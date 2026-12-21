@@ -466,5 +466,5 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
 
    private static final String[] RICH_TITLE_SCRIPTS = {
       "./cell/*/value", "./cell/*/driver", "./cell/*/leadingDriver", "./cell/*/tooltip",
-      "./altText" };
+      "./cell/*/target", "./altText" };
 }

@@ -119,7 +119,22 @@ public final class ResolvedRun implements Serializable {
    }
 
    /**
-    * @return "symbol", "badge" or "key", or null for text.
+    * A progress bar; the box is the track, the fill starts at its left.
+    * @param fill the fill colour.
+    * @param fillWidth the fill's width, kept within the track.
+    */
+   public static ResolvedRun progress(Font font, Color fill, int x, int top, int width,
+                                      int height, Color track, int fillWidth)
+   {
+      ResolvedRun run = new ResolvedRun(RunKind.PROGRESS, "", font, fill, x, top, width, height,
+                                        0, null, null, null, null);
+      run.track = track;
+      run.fillWidth = Math.max(0, Math.min(width, fillWidth));
+      return run;
+   }
+
+   /**
+    * @return "symbol", "badge", "key" or "progress", or null for text.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public String getKind() {
@@ -130,6 +145,8 @@ public final class ResolvedRun implements Serializable {
          return "badge";
       case KEY:
          return "key";
+      case PROGRESS:
+         return "progress";
       default:
          return null;
       }
@@ -276,6 +293,30 @@ public final class ResolvedRun implements Serializable {
       return keyLines;
    }
 
+   /**
+    * @return a progress bar's track colour as #rrggbb, or null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getTrackColor() {
+      return track == null ? null : String.format("#%06x", track.getRGB() & 0xFFFFFF);
+   }
+
+   /**
+    * @return a progress bar's track colour, or null.
+    */
+   @JsonIgnore
+   public Color getAwtTrack() {
+      return track;
+   }
+
+   /**
+    * @return the width of a progress bar's fill, or null for another run.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Integer getFillWidth() {
+      return fillWidth;
+   }
+
    private final RunKind kind;
    private final String text;
    private final Font font;
@@ -294,4 +335,6 @@ public final class ResolvedRun implements Serializable {
    private Integer moreX;
    private Integer moreTop;
    private int keyLines = 1;
+   private Color track;
+   private Integer fillWidth;
 }

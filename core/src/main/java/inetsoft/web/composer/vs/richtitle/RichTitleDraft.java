@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.richtitle;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
@@ -551,6 +552,55 @@ public class RichTitleDraft implements Serializable {
          this.tooltip = tooltip;
       }
 
+      /**
+       * @return a progress bar's target design value, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public String getTarget() {
+         return target;
+      }
+
+      public void setTarget(String target) {
+         this.target = target;
+      }
+
+      /**
+       * @return a progress bar's fixed width in px, 0 for one that takes the rest of its line,
+       *         or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Integer getBarWidth() {
+         return barWidth;
+      }
+
+      public void setBarWidth(Integer barWidth) {
+         this.barWidth = barWidth;
+      }
+
+      /**
+       * @return a progress bar's height in px, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Integer getBarHeight() {
+         return barHeight;
+      }
+
+      public void setBarHeight(Integer barHeight) {
+         this.barHeight = barHeight;
+      }
+
+      /**
+       * @return a progress bar's track colour, or null for the default or any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public String getTrack() {
+         return track;
+      }
+
+      public void setTrack(String track) {
+         this.track = track;
+      }
+
       private String type = "text";
       private boolean valueRun;
       private boolean spaceBefore;
@@ -570,6 +620,10 @@ public class RichTitleDraft implements Serializable {
       private boolean showStateWord;
       private String leadingDriver;
       private String tooltip;
+      private String target;
+      private Integer barWidth;
+      private Integer barHeight;
+      private String track;
    }
 
    /**

@@ -30,7 +30,7 @@ public final class RichTitleFinding implements Serializable {
    public enum Kind { FONT, GLYPH, SCRIPT }
 
    public enum Field {
-      FONT, VALUE, NULL_TEXT, STATE_WORD, TOOLTIP, DRIVER, LEADING_DRIVER, RULE
+      FONT, VALUE, NULL_TEXT, STATE_WORD, TOOLTIP, DRIVER, LEADING_DRIVER, RULE, TARGET
    }
 
    private RichTitleFinding(Kind kind, Field field, String rule, String family, String chars,

@@ -62,6 +62,11 @@ export class VSRichTitle {
          .replace(/\r\n|\r|\n/g, "<br>");
    }
 
+   // a capsule's corner radius
+   progressRadius(width: number, height: number): number {
+      return Math.min(width, height) / 2;
+   }
+
    infoBox(run: RichTitleRunModel, line: RichTitleLineModel):
       { left: number, top: number, width: number, height: number }
    {

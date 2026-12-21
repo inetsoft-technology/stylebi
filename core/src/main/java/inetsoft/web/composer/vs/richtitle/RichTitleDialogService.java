@@ -319,8 +319,15 @@ public class RichTitleDialogService {
          String altTextError = null;
 
          for(TitleRun run : rich.getRuns()) {
-            addFailure(found, run, run instanceof TextRun ? ((TextRun) run).getValue() : null,
+            addFailure(found, run, run instanceof TextRun ? ((TextRun) run).getValue() :
+                          run instanceof ProgressRun ? ((ProgressRun) run).getValue() : null,
                        RichTitleFinding.Field.VALUE, failures);
+
+            if(run instanceof ProgressRun) {
+               addFailure(found, run, ((ProgressRun) run).getTarget(),
+                          RichTitleFinding.Field.TARGET, failures);
+            }
+
             addFailure(found, run, run.getDriver(), RichTitleFinding.Field.DRIVER,
                        failures);
 

@@ -138,6 +138,14 @@ public final class RichTitleLocalization {
    }
 
    /**
+    * @return the bar's translated missing text, else its own.
+    */
+   public static String nullText(ProgressRun run, RunTranslator tr) {
+      String text = tr.translate(nullTextChild(run));
+      return text != null ? text : run.getNullText();
+   }
+
+   /**
     * @return the info tooltip, translated while it is literal and unwritten.
     */
    public static String tooltipText(SymbolRun run, RunTranslator tr) {
@@ -242,6 +250,16 @@ public final class RichTitleLocalization {
                addTextRows((TextRun) run, catalog, rows);
                String design = ((TextRun) run).getValue().getDValue();
                before.append(' ').append(design == null ? "" : design);
+            }
+            else if(run instanceof ProgressRun) {
+               // a bar draws no text; only its missing text is translated
+               String nullText = ((ProgressRun) run).getNullText();
+               String text = oneLine(nullText);
+
+               if(!text.isEmpty() && !TextRun.DEFAULT_NULL_TEXT.equals(nullText)) {
+                  rows.add(new Row(nullTextChild(run),
+                                   catalog.getString("Title no-data text") + ": " + text, text));
+               }
             }
             else if(run instanceof SymbolRun) {
                SymbolRun symbol = (SymbolRun) run;

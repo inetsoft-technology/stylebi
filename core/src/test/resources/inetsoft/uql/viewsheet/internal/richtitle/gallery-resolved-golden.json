@@ -1,0 +1,6562 @@
+{
+  "gallery-s1.xml/A/200/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#4b5563",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 34,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "color" : "#146c2e",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "  +12.4%",
+                "top" : 17,
+                "width" : 52,
+                "x" : 15
+              },
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "  vs…",
+                "top" : 18,
+                "width" : 30,
+                "x" : 67
+              }
+            ],
+            "top" : 0,
+            "width" : 97,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      106,
+      78
+    ],
+    "contentHeight" : 55,
+    "laneHeight" : 55,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      34
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/A/200/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#4b5563",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 34,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "color" : "#146c2e",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "  +12.4%",
+                "top" : 17,
+                "width" : 52,
+                "x" : 15
+              },
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "  vs…",
+                "top" : 18,
+                "width" : 30,
+                "x" : 67
+              }
+            ],
+            "top" : 0,
+            "width" : 97,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      106,
+      78
+    ],
+    "contentHeight" : 55,
+    "laneHeight" : 55,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      34
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/A/480/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#4b5563",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 34,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "color" : "#146c2e",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "  +12.4%",
+                "top" : 17,
+                "width" : 52,
+                "x" : 15
+              },
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "  vs Q2",
+                "top" : 18,
+                "width" : 42,
+                "x" : 67
+              }
+            ],
+            "top" : 0,
+            "width" : 109,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      386,
+      78
+    ],
+    "contentHeight" : 55,
+    "laneHeight" : 55,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      34
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/A/480/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#4b5563",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 34,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "color" : "#146c2e",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "  +12.4%",
+                "top" : 17,
+                "width" : 52,
+                "x" : 15
+              },
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "  vs Q2",
+                "top" : 18,
+                "width" : 42,
+                "x" : 67
+              }
+            ],
+            "top" : 0,
+            "width" : 109,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 34,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      386,
+      78
+    ],
+    "contentHeight" : 55,
+    "laneHeight" : 55,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      34
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/B/200/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480   So…",
+                "top" : 0,
+                "width" : 108,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 108,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      112,
+      72
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/B/200/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480   So…",
+                "top" : 0,
+                "width" : 108,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 108,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      112,
+      72
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/B/480/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Updated 9:40 AM",
+                "top" : 0,
+                "width" : 90,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 90,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480   South 9,115   West 20,307",
+                "top" : 0,
+                "width" : 240,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 240,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 18
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      374,
+      90
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/B/480/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Updated 9:40 AM",
+                "top" : 0,
+                "width" : 90,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 90,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480   South 9,115   West 20,307",
+                "top" : 0,
+                "width" : 240,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 240,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 18
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      374,
+      90
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/C/200/dark" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [ ],
+            "top" : 0,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [ ],
+            "top" : 2,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : "#fde8e8",
+        "boxHeight" : 20,
+        "boxWidth" : 52,
+        "boxX" : 20,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#b42318",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 36,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 36,
+            "x" : 28
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      2,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/C/200/light" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [ ],
+            "top" : 0,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [ ],
+            "top" : 2,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : "#fde8e8",
+        "boxHeight" : 20,
+        "boxWidth" : 52,
+        "boxX" : 20,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#b42318",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 36,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 36,
+            "x" : 28
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      2,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/C/480/dark" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Service uptime",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target 99.0%   +0.8 pts",
+                "top" : 0,
+                "width" : 138,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 138,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : "#fde8e8",
+        "boxHeight" : 20,
+        "boxWidth" : 52,
+        "boxX" : 20,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#b42318",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 36,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 36,
+            "x" : 28
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      282,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/C/480/light" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Service uptime",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target 99.0%   +0.8 pts",
+                "top" : 0,
+                "width" : 138,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 138,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : "#fde8e8",
+        "boxHeight" : 20,
+        "boxWidth" : 52,
+        "boxX" : 20,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#b42318",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 36,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 36,
+            "x" : 28
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      282,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/D/200/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Heal…",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 114,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 4
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 130,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by stag…",
+                "top" : 0,
+                "width" : 114,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 114,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 114,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : "#e7f5ec",
+        "boxHeight" : 22,
+        "boxWidth" : 70,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#146c2e",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "+2.1% WoW",
+                "top" : 0,
+                "width" : 54,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 54,
+            "x" : 8
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 130,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "On track 18   At risk 4   Stalle…",
+                "top" : 0,
+                "width" : 198,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 198,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 200,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      114,
+      70
+    ],
+    "contentHeight" : 72,
+    "laneHeight" : 72,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      16
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/D/200/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Heal…",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 114,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 4
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 130,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by stag…",
+                "top" : 0,
+                "width" : 114,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 114,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 114,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : "#e7f5ec",
+        "boxHeight" : 22,
+        "boxWidth" : 70,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#146c2e",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "+2.1% WoW",
+                "top" : 0,
+                "width" : 54,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 54,
+            "x" : 8
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 130,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "On track 18   At risk 4   Stalle…",
+                "top" : 0,
+                "width" : 198,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 198,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 200,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      114,
+      70
+    ],
+    "contentHeight" : 72,
+    "laneHeight" : 72,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      16
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s1.xml/D/480/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Health",
+                "top" : 0,
+                "width" : 120,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 120,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 394,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 4
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 410,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by stage · FY27",
+                "top" : 0,
+                "width" : 156,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 156,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 394,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : "#e7f5ec",
+        "boxHeight" : 22,
+        "boxWidth" : 70,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#146c2e",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "+2.1% WoW",
+                "top" : 0,
+                "width" : 54,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 54,
+            "x" : 8
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 410,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "On track 18   At risk 4   Stalled 2",
+                "top" : 0,
+                "width" : 210,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 210,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 480,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      394,
+      70
+    ],
+    "contentHeight" : 72,
+    "laneHeight" : 72,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      16
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s1.xml/D/480/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Health",
+                "top" : 0,
+                "width" : 120,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 120,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 394,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 4
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 410,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#6b7280",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by stage · FY27",
+                "top" : 0,
+                "width" : 156,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 156,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 394,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : "#e7f5ec",
+        "boxHeight" : 22,
+        "boxWidth" : 70,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#146c2e",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "+2.1% WoW",
+                "top" : 0,
+                "width" : 54,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 54,
+            "x" : 8
+          }
+        ],
+        "radius" : 999,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 70,
+        "x" : 410,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "On track 18   At risk 4   Stalled 2",
+                "top" : 0,
+                "width" : 210,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 210,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 480,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      394,
+      70
+    ],
+    "contentHeight" : 72,
+    "laneHeight" : 72,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      16
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/A/200/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#cac4d0",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 37,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "badge" : {
+                  "background" : "#2a4344",
+                  "radius" : 12,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#3fbfb2",
+                    "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 10,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 10,
+                    "x" : 8
+                  },
+                  "textHeight" : 17,
+                  "textTop" : 3,
+                  "textX" : 22
+                },
+                "color" : "#3fbfb2",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 23,
+                "kind" : "badge",
+                "text" : "12.4%",
+                "top" : 14,
+                "width" : 63,
+                "x" : 25
+              }
+            ],
+            "top" : 0,
+            "width" : 88,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      106,
+      78
+    ],
+    "contentHeight" : 58,
+    "laneHeight" : 58,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      37
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/A/200/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#555555",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 37,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "badge" : {
+                  "background" : "#e0f5f3",
+                  "radius" : 12,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#19766d",
+                    "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 10,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 10,
+                    "x" : 8
+                  },
+                  "textHeight" : 17,
+                  "textTop" : 3,
+                  "textX" : 22
+                },
+                "color" : "#19766d",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 23,
+                "kind" : "badge",
+                "text" : "12.4%",
+                "top" : 14,
+                "width" : 63,
+                "x" : 25
+              }
+            ],
+            "top" : 0,
+            "width" : 88,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 106,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 122,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      106,
+      78
+    ],
+    "contentHeight" : 58,
+    "laneHeight" : 58,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      37
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/A/480/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#cac4d0",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 37,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "badge" : {
+                  "background" : "#2a4344",
+                  "radius" : 12,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#3fbfb2",
+                    "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 10,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 10,
+                    "x" : 8
+                  },
+                  "textHeight" : 17,
+                  "textTop" : 3,
+                  "textX" : 22
+                },
+                "color" : "#3fbfb2",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 23,
+                "kind" : "badge",
+                "text" : "12.4%",
+                "top" : 14,
+                "width" : 63,
+                "x" : 25
+              },
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "vs Q2",
+                "top" : 18,
+                "width" : 30,
+                "x" : 98
+              }
+            ],
+            "top" : 0,
+            "width" : 128,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      386,
+      78
+    ],
+    "contentHeight" : 58,
+    "laneHeight" : 58,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      37
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/A/480/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 13,
+            "height" : 17,
+            "runs" : [
+              {
+                "ascent" : 13,
+                "color" : "#555555",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 17,
+                "text" : "Revenue",
+                "top" : 0,
+                "width" : 46,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 46,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 17,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Q3 2026",
+                "top" : 0,
+                "width" : 42,
+                "x" : 0
+              }
+            ],
+            "top" : 1,
+            "width" : 42,
+            "x" : 36
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 30,
+            "height" : 37,
+            "runs" : [
+              {
+                "ascent" : 30,
+                "color" : "#222222",
+                "cssFont" : "bold 30px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 34,
+                "text" : "—",
+                "top" : 0,
+                "width" : 15,
+                "x" : 0
+              },
+              {
+                "ascent" : 13,
+                "badge" : {
+                  "background" : "#e0f5f3",
+                  "radius" : 12,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#19766d",
+                    "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 10,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 10,
+                    "x" : 8
+                  },
+                  "textHeight" : 17,
+                  "textTop" : 3,
+                  "textX" : 22
+                },
+                "color" : "#19766d",
+                "cssFont" : "bold 13px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 23,
+                "kind" : "badge",
+                "text" : "12.4%",
+                "top" : 14,
+                "width" : 63,
+                "x" : 25
+              },
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "vs Q2",
+                "top" : 18,
+                "width" : 30,
+                "x" : 98
+              }
+            ],
+            "top" : 0,
+            "width" : 128,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 386,
+        "x" : 0,
+        "y" : 21
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 37,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target $4.50M",
+                "top" : 0,
+                "width" : 78,
+                "x" : 0
+              }
+            ],
+            "top" : 18,
+            "width" : 78,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 78,
+        "x" : 402,
+        "y" : 21
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      386,
+      78
+    ],
+    "contentHeight" : 58,
+    "laneHeight" : 58,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      17,
+      37
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/B/200/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              },
+              {
+                "ascent" : 0,
+                "color" : "#3fbfb2",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 1L9.5 9L0.5 9Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 75
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "3.1…",
+                "top" : 0,
+                "width" : 24,
+                "x" : 87
+              }
+            ],
+            "top" : 0,
+            "width" : 111,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      112,
+      72
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/B/200/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              },
+              {
+                "ascent" : 0,
+                "color" : "#19766d",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 1L9.5 9L0.5 9Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 75
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "3.1…",
+                "top" : 0,
+                "width" : 24,
+                "x" : 87
+              }
+            ],
+            "top" : 0,
+            "width" : 111,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 112,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      112,
+      72
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/B/480/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Updated 9:40 AM",
+                "top" : 0,
+                "width" : 90,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 90,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              },
+              {
+                "ascent" : 0,
+                "color" : "#3fbfb2",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 1L9.5 9L0.5 9Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 75
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "3.1%   South 9,115",
+                "top" : 0,
+                "width" : 108,
+                "x" : 87
+              },
+              {
+                "ascent" : 0,
+                "color" : "#e8954a",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 9L9.5 1L0.5 1Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 198
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "1.2%   West 20,307",
+                "top" : 0,
+                "width" : 108,
+                "x" : 210
+              },
+              {
+                "ascent" : 0,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M1 5L1 5C1 5.552 1.448 6 2 6L8 6C8.552 6 9 5.552 9 5L9 5C9 4.448 8.552 4 8 4L2 4C1.448 4 1 4.448 1 5Z",
+                "text" : "",
+                "top" : 3,
+                "width" : 9,
+                "x" : 321
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "0.0%",
+                "top" : 0,
+                "width" : 24,
+                "x" : 333
+              }
+            ],
+            "top" : 0,
+            "width" : 357,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 18
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      374,
+      90
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/B/480/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 14,
+            "height" : 18,
+            "runs" : [
+              {
+                "ascent" : 14,
+                "color" : "#222222",
+                "cssFont" : "bold 14px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 18,
+                "text" : "Orders by Region",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 18,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Updated 9:40 AM",
+                "top" : 0,
+                "width" : 90,
+                "x" : 0
+              }
+            ],
+            "top" : 2,
+            "width" : 90,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "North 12,480",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              },
+              {
+                "ascent" : 0,
+                "color" : "#19766d",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 1L9.5 9L0.5 9Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 75
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "3.1%   South 9,115",
+                "top" : 0,
+                "width" : 108,
+                "x" : 87
+              },
+              {
+                "ascent" : 0,
+                "color" : "#9d5817",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 9L9.5 1L0.5 1Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 198
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "1.2%   West 20,307",
+                "top" : 0,
+                "width" : 108,
+                "x" : 210
+              },
+              {
+                "ascent" : 0,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M1 5L1 5C1 5.552 1.448 6 2 6L8 6C8.552 6 9 5.552 9 5L9 5C9 4.448 8.552 4 8 4L2 4C1.448 4 1 4.448 1 5Z",
+                "text" : "",
+                "top" : 3,
+                "width" : 9,
+                "x" : 321
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "0.0%",
+                "top" : 0,
+                "width" : 24,
+                "x" : 333
+              }
+            ],
+            "top" : 0,
+            "width" : 357,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 374,
+        "x" : 0,
+        "y" : 22
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 16,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Total 41,902",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 72,
+            "x" : 18
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 90,
+        "x" : 390,
+        "y" : 22
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      374,
+      90
+    ],
+    "contentHeight" : 38,
+    "laneHeight" : 38,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      18,
+      16
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/C/200/dark" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [ ],
+            "top" : 0,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [ ],
+            "top" : 3,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#463a31",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#e8954a",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 50,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 50,
+            "x" : 22
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      2,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/C/200/light" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [ ],
+            "top" : 0,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [ ],
+            "top" : 3,
+            "width" : 0,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 2,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#fbeee2",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#9d5817",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 50,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 50,
+            "x" : 22
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 128,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      2,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/C/480/dark" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Service uptime",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target 99.0%",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              },
+              {
+                "ascent" : 0,
+                "color" : "#3fbfb2",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 1L9.5 9L0.5 9Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 75
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "0.8 pts",
+                "top" : 0,
+                "width" : 42,
+                "x" : 87
+              }
+            ],
+            "top" : 3,
+            "width" : 129,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#463a31",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#e8954a",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 50,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 50,
+            "x" : 22
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      282,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/C/480/light" : {
+    "cells" : [
+      {
+        "background" : "#0f766e",
+        "boxHeight" : 60,
+        "boxWidth" : 94,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 60,
+        "lines" : [
+          {
+            "ascent" : 28,
+            "height" : 32,
+            "runs" : [
+              {
+                "ascent" : 28,
+                "color" : "#ffffff",
+                "cssFont" : "bold 28px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 32,
+                "text" : "98.2%",
+                "top" : 0,
+                "width" : 70,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 70,
+            "x" : 12
+          },
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#ffffff",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "SLA",
+                "top" : 0,
+                "width" : 18,
+                "x" : 0
+              }
+            ],
+            "top" : 38,
+            "width" : 18,
+            "x" : 38
+          }
+        ],
+        "radius" : 18,
+        "row" : 0,
+        "rowSpan" : 2,
+        "width" : 94,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Service uptime",
+                "top" : 0,
+                "width" : 112,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 112,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 20,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Last 30 days",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              }
+            ],
+            "top" : 4,
+            "width" : 72,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Target 99.0%",
+                "top" : 0,
+                "width" : 72,
+                "x" : 0
+              },
+              {
+                "ascent" : 0,
+                "color" : "#19766d",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 9,
+                "kind" : "symbol",
+                "path" : "M5 1L9.5 9L0.5 9Z",
+                "text" : "",
+                "top" : 4,
+                "width" : 9,
+                "x" : 75
+              },
+              {
+                "ascent" : 12,
+                "color" : "#222222",
+                "cssFont" : "12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "0.8 pts",
+                "top" : 0,
+                "width" : 42,
+                "x" : 87
+              }
+            ],
+            "top" : 3,
+            "width" : 129,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 282,
+        "x" : 110,
+        "y" : 24
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 2,
+        "colSpan" : 1,
+        "height" : 36,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#fbeee2",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#9d5817",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "Breach",
+                "top" : 0,
+                "width" : 50,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 50,
+            "x" : 22
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 72,
+        "x" : 408,
+        "y" : 24
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      94,
+      282,
+      72
+    ],
+    "contentHeight" : 60,
+    "laneHeight" : 60,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      20,
+      36
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/D/200/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Hea…",
+                "top" : 0,
+                "width" : 104,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 104,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 109,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 9
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 125,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by sta…",
+                "top" : 0,
+                "width" : 108,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 108,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 109,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#2a4344",
+                  "radius" : 11,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#3fbfb2",
+                    "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 9,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 9,
+                    "x" : 7
+                  },
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 20
+                },
+                "color" : "#3fbfb2",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "2.1% WoW",
+                "top" : 0,
+                "width" : 75,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 75,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 125,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#2a4344",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#3fbfb2",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "On track 18",
+                "top" : 0,
+                "width" : 80,
+                "x" : 0
+              },
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#46412f",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#e8c547",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "At risk 4",
+                "top" : 0,
+                "width" : 68,
+                "x" : 89
+              }
+            ],
+            "top" : 0,
+            "width" : 157,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 200,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      109,
+      75
+    ],
+    "contentHeight" : 78,
+    "laneHeight" : 78,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      22
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/D/200/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Hea…",
+                "top" : 0,
+                "width" : 104,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 104,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 109,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 9
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 125,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by sta…",
+                "top" : 0,
+                "width" : 108,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 108,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 109,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#e0f5f3",
+                  "radius" : 11,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#19766d",
+                    "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 9,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 9,
+                    "x" : 7
+                  },
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 20
+                },
+                "color" : "#19766d",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "2.1% WoW",
+                "top" : 0,
+                "width" : 75,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 75,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 125,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#e0f5f3",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#19766d",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "On track 18",
+                "top" : 0,
+                "width" : 80,
+                "x" : 0
+              },
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#fbf1cc",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#7d6200",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "At risk 4",
+                "top" : 0,
+                "width" : 68,
+                "x" : 89
+              }
+            ],
+            "top" : 0,
+            "width" : 157,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 200,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      109,
+      75
+    ],
+    "contentHeight" : 78,
+    "laneHeight" : 78,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      22
+    ],
+    "shortened" : true,
+    "width" : 200
+  },
+  "gallery-s3.xml/D/480/dark" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Health",
+                "top" : 0,
+                "width" : 120,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 120,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 389,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 9
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 405,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#a8a5ad",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by stage · FY27",
+                "top" : 0,
+                "width" : 156,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 156,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 389,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#2a4344",
+                  "radius" : 11,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#3fbfb2",
+                    "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 9,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 9,
+                    "x" : 7
+                  },
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 20
+                },
+                "color" : "#3fbfb2",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "2.1% WoW",
+                "top" : 0,
+                "width" : 75,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 75,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 405,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#2a4344",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#3fbfb2",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "On track 18",
+                "top" : 0,
+                "width" : 80,
+                "x" : 0
+              },
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#46412f",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#e8c547",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "At risk 4",
+                "top" : 0,
+                "width" : 68,
+                "x" : 89
+              },
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#47454c",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#cac4d0",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "Stalled 2",
+                "top" : 0,
+                "width" : 68,
+                "x" : 166
+              }
+            ],
+            "top" : 0,
+            "width" : 234,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 480,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      389,
+      75
+    ],
+    "contentHeight" : 78,
+    "laneHeight" : 78,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      22
+    ],
+    "shortened" : false,
+    "width" : 480
+  },
+  "gallery-s3.xml/D/480/light" : {
+    "cells" : [
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 16,
+            "height" : 20,
+            "runs" : [
+              {
+                "ascent" : 16,
+                "color" : "#222222",
+                "cssFont" : "bold 16px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 20,
+                "text" : "Pipeline Health",
+                "top" : 0,
+                "width" : 120,
+                "x" : 0
+              }
+            ],
+            "top" : 6,
+            "width" : 120,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 389,
+        "x" : 0,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 26,
+        "lines" : [
+          {
+            "ascent" : 22,
+            "height" : 26,
+            "runs" : [
+              {
+                "ascent" : 22,
+                "color" : "#222222",
+                "cssFont" : "bold 22px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 26,
+                "text" : "$12.6M",
+                "top" : 0,
+                "width" : 66,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 66,
+            "x" : 9
+          }
+        ],
+        "radius" : 0,
+        "row" : 0,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 405,
+        "y" : 0
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 12,
+            "height" : 16,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "color" : "#646464",
+                "cssFont" : "italic 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 16,
+                "text" : "Open deals by stage · FY27",
+                "top" : 0,
+                "width" : 156,
+                "x" : 0
+              }
+            ],
+            "top" : 3,
+            "width" : 156,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 389,
+        "x" : 0,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 1,
+        "colSpan" : 1,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#e0f5f3",
+                  "radius" : 11,
+                  "symbol" : {
+                    "ascent" : 0,
+                    "color" : "#19766d",
+                    "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                    "height" : 9,
+                    "kind" : "symbol",
+                    "path" : "M5 1L9.5 9L0.5 9Z",
+                    "text" : "",
+                    "top" : 7,
+                    "width" : 9,
+                    "x" : 7
+                  },
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 20
+                },
+                "color" : "#19766d",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "2.1% WoW",
+                "top" : 0,
+                "width" : 75,
+                "x" : 0
+              }
+            ],
+            "top" : 0,
+            "width" : 75,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 1,
+        "rowSpan" : 1,
+        "width" : 75,
+        "x" : 405,
+        "y" : 30
+      },
+      {
+        "background" : null,
+        "boxHeight" : 0,
+        "boxWidth" : 0,
+        "boxX" : 0,
+        "boxY" : 0,
+        "col" : 0,
+        "colSpan" : 2,
+        "height" : 22,
+        "lines" : [
+          {
+            "ascent" : 15,
+            "height" : 22,
+            "runs" : [
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#e0f5f3",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#19766d",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "On track 18",
+                "top" : 0,
+                "width" : 80,
+                "x" : 0
+              },
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#fbf1cc",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#7d6200",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "At risk 4",
+                "top" : 0,
+                "width" : 68,
+                "x" : 89
+              },
+              {
+                "ascent" : 12,
+                "badge" : {
+                  "background" : "#dedcd8",
+                  "radius" : 11,
+                  "textHeight" : 16,
+                  "textTop" : 3,
+                  "textX" : 7
+                },
+                "color" : "#555555",
+                "cssFont" : "bold 12px Roboto, roboto, arial, helvetica, sans-serif",
+                "height" : 22,
+                "kind" : "badge",
+                "text" : "Stalled 2",
+                "top" : 0,
+                "width" : 68,
+                "x" : 166
+              }
+            ],
+            "top" : 0,
+            "width" : 234,
+            "x" : 0
+          }
+        ],
+        "radius" : 0,
+        "row" : 2,
+        "rowSpan" : 1,
+        "width" : 480,
+        "x" : 0,
+        "y" : 56
+      }
+    ],
+    "columnGap" : 16,
+    "columnWidths" : [
+      389,
+      75
+    ],
+    "contentHeight" : 78,
+    "laneHeight" : 78,
+    "offsetY" : 0,
+    "rowGap" : 4,
+    "rowHeights" : [
+      26,
+      22,
+      22
+    ],
+    "shortened" : false,
+    "width" : 480
+  }
+}

@@ -113,6 +113,9 @@ public final class RichTitleDrafts {
          else if(run instanceof KeyRun) {
             c.getRuns().add(fromKey((KeyRun) run));
          }
+         else if(run instanceof ProgressRun) {
+            c.getRuns().add(fromProgress((ProgressRun) run));
+         }
       }
 
       return c;
@@ -127,6 +130,21 @@ public final class RichTitleDrafts {
       RunColor color = run.getForeground();
       r.setForeground(color == null || color.getSeries() != null ? null : color.toAttribute());
       r.setBreakBefore(run.isBreakBefore());
+      return r;
+   }
+
+   // the bar's fill is its foreground
+   private static RichTitleDraft.Run fromProgress(ProgressRun run) {
+      RichTitleDraft.Run r = new RichTitleDraft.Run();
+      copyCommon(run, r);
+      r.setType("progress");
+      r.setValue(run.getValue().getDValue() == null ? "" : run.getValue().getDValue());
+      r.setTarget(run.getTarget().getDValue() == null ? "" : run.getTarget().getDValue());
+      r.setBarWidth(run.getBarWidth());
+      r.setBarHeight(run.getBarHeight());
+      r.setTrack(attribute(run.getTrack()));
+      String nullText = run.getNullText();
+      r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
       return r;
    }
 
@@ -200,7 +218,8 @@ public final class RichTitleDrafts {
       run.setHideWhenEmpty(r.isHideWhenEmpty());
       run.setDriver(r.getDriver());
       run.setBreakBefore(r.isBreakBefore());
-      run.setForeground(run instanceof BadgeRun || run instanceof KeyRun ?
+      run.setForeground(run instanceof BadgeRun || run instanceof KeyRun ||
+                           run instanceof ProgressRun ?
                            plainColor(r.getForeground()) : RunColor.parse(r.getForeground()));
       run.setFont(toFont(r.getFont()));
    }
@@ -436,6 +455,19 @@ public final class RichTitleDrafts {
                KeyRun key = new KeyRun(r.getId());
                applyCommon(r, key);
                cell.getRuns().add(key);
+            }
+            else if("progress".equals(r.getType())) {
+               ProgressRun bar = new ProgressRun(r.getId(),
+                                                 r.getValue() == null ? "" : r.getValue(),
+                                                 r.getTarget() == null ? "" : r.getTarget());
+               applyCommon(r, bar);
+               // the setters keep the sizes in range
+               bar.setBarWidth(r.getBarWidth() == null ? ProgressRun.FILL : r.getBarWidth());
+               bar.setBarHeight(r.getBarHeight() == null ?
+                                   ProgressRun.DEFAULT_HEIGHT : r.getBarHeight());
+               bar.setTrack(plainColor(r.getTrack()));
+               bar.setNullText(r.getNullText());
+               cell.getRuns().add(bar);
             }
          }
       }

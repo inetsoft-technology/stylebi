@@ -428,6 +428,65 @@ describe("rich title rule ops", () => {
    });
 });
 
+describe("progress run rule helpers", () => {
+   function progressRun(): RichTitleRunDraft {
+      return {
+         type: "progress", id: "p1", value: "=Text1.value", target: "100", nullText: null,
+         format: null, font: null, foreground: null, breakBefore: false, barWidth: 0,
+         barHeight: 8, track: null, driver: null, highlights: null, hideWhenEmpty: false
+      };
+   }
+
+   it("theDriverFieldShowsOnlyWhenSetOrOpened", () => {
+      const r = progressRun();
+      expect(driverFieldShown(r, false)).toBe(false);
+      expect(driverFieldShown(r, true)).toBe(true);
+      r.driver = "=x";
+      expect(driverFieldShown(r, false)).toBe(true);
+      r.driver = "  ";
+      expect(driverFieldShown(r, false)).toBe(false);
+   });
+
+   it("hideWhenMissingNeverReadsTheDriver", () => {
+      const r = progressRun();
+      r.hideWhenEmpty = true;
+      expect(driverUsers(r)).toEqual([]);
+      r.driver = "=x";
+      expect(driverUsers(r)).toEqual([]);
+   });
+
+   it("rulesWithConditionsReadTheDriver", () => {
+      const r = progressRun();
+      r.hideWhenEmpty = true;
+      r.highlights = seedPair("HIGHER_BETTER");
+      expect(driverUsers(r)).toEqual(["_#(js:Highlight rules) (2)"]);
+   });
+
+   it("theHideLabelNamesTheValueOrTargetWhateverTheDriver", () => {
+      const label = "_#(js:Hide when the value or target is missing)";
+      const r = progressRun();
+      expect(hideLabel(r)).toBe(label);
+      r.driver = "=x";
+      expect(hideLabel(r)).toBe(label);
+   });
+
+   it("aColouredRuleGetsNoColourAloneHint", () => {
+      const r = progressRun();
+      r.driver = "=x";
+      r.highlights = [{ ...seedPair("HIGHER_BETTER")[0], background: null }];
+      expect(colourAloneHint(cellOf(r), r)).toBeNull();
+   });
+
+   it("aNewRuleStartsEmptyOnABar", () => {
+      const r = progressRun();
+      const added = addRule(r, "Good");
+      expect(r.highlights).toEqual([added]);
+      expect(added).toEqual({
+         name: "Good", conditions: [], foreground: null, background: null, font: null
+      });
+   });
+});
+
 describe("driver helpers", () => {
    const SERIES = "series:f=Region;v=East";
 

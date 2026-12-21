@@ -21,6 +21,12 @@ import {
 
 export const RICH_TITLE_CAPS = { rows: 6, columns: 4, runsPerCell: 12 };
 export const SERIES_PREFIX = "series:";
+// what an unset progress fill draws, for the dialog's swatch
+export const PROGRESS_DEFAULT_FILL = { light: "#0490ff", dark: "#4fa5ff" };
+// progress bar sizes in px, as the server clamps them
+export const PROGRESS_BAR = {
+   fixedWidth: 96, minWidth: 16, maxWidth: 1000, height: 8, minHeight: 2, maxHeight: 16
+};
 
 export interface RowEntry {
    row: number;
@@ -78,7 +84,8 @@ export function runLabel(run: RichTitleRunDraft, col: number): string {
 
    const value = run.value == null ? "" : run.value;
    const v = value.length > 30 ? value.substring(0, 30) + "…" : value;
-   const kind = run.type === "badge" ? "_#(js:Badge)" : "_#(js:Text)";
+   const kind = run.type === "badge" ? "_#(js:Badge)" :
+      run.type === "progress" ? "_#(js:Progress)" : "_#(js:Text)";
    return `_#(js:Col) ${col + 1} · ${kind} "${v}"`;
 }
 
@@ -141,6 +148,18 @@ function createRun(draft: RichTitleDraft, type: RichTitleRunType): RichTitleRunD
    if(type === "key") {
       run.type = type;
       run.value = "";
+   }
+   // a bar takes the rest of its line until a width is set
+   else if(type === "progress") {
+      run.type = type;
+      run.value = "";
+      run.target = "";
+      run.barWidth = 0;
+      run.barHeight = PROGRESS_BAR.height;
+      run.track = null;
+      run.driver = null;
+      run.highlights = null;
+      run.hideWhenEmpty = false;
    }
    else if(type !== "text") {
       run.type = type;
@@ -337,7 +356,8 @@ export function addKey(draft: RichTitleDraft,
 function markSpaceBefore(cell: RichTitleCellDraft, run: RichTitleRunDraft): void {
    const before = cell.runs[cell.runs.indexOf(run) - 1];
 
-   if(run.type === "text" && before && before.type === "text") {
+   // after a bar too, so the words keep a space when the bar is dropped or hidden
+   if(run.type === "text" && before && (before.type === "text" || before.type === "progress")) {
       run.spaceBefore = true;
    }
 }

@@ -164,6 +164,9 @@ public final class RichTitleResolver {
                   ink(run, Tone.MUTED.ink(dark), dark, SeriesColors.NONE), entries,
                   Catalog.getCatalog().getString("+{0} more")));
             }
+            else if(run instanceof ProgressRun) {
+               content.put(run.getId(), progress((ProgressRun) run, titleFormat, dark));
+            }
             else if(run instanceof SymbolRun) {
                SymbolRun symbol = (SymbolRun) run;
                Font font = font(run, titleFormat, false);
@@ -320,6 +323,27 @@ public final class RichTitleResolver {
 
       return RunContent.badge(text, font(run, titleFormat, true), ink, fill,
                               run.leadingDirection());
+   }
+
+   // the box's and the title's ink never colour a bar
+   private static RunContent progress(ProgressRun run, VSCompositeFormat titleFormat,
+                                      boolean dark)
+   {
+      Color fill = ink(run, ProgressRun.defaultFill(dark), dark, SeriesColors.NONE);
+      RunColor track = run.getTrack();
+      Color trackColor = track == null ? null : track.resolve(RunColor.Role.FILL, dark);
+      float scale = titleFormat == null ? 1 : titleFormat.getRScaleFont();
+      int fixed = run.isFill() ? 0 : scaled(run.getBarWidth(), scale, 1);
+      int min = run.isFill() ? scaled(ProgressRun.FILL_MIN_WIDTH, scale, 1) : fixed;
+      int height = scaled(run.getBarHeight(), scale, ProgressRun.MIN_HEIGHT);
+      ProgressBar bar = new ProgressBar(fixed, min, height,
+                                        trackColor == null ? Tone.MUTED.fill(dark) : trackColor,
+                                        run.fraction());
+      return RunContent.progress(font(run, titleFormat, false), fill, bar);
+   }
+
+   private static int scaled(int px, float scale, int least) {
+      return Math.max(least, Math.round(px * scale));
    }
 
    private static Color ink(TitleRun run, Color inherited, boolean dark, SeriesColors series) {

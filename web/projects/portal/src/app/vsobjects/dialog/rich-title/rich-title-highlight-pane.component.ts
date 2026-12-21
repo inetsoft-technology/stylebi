@@ -33,7 +33,7 @@ import {
    RichTitleRunPreview, RichTitleSeriesOption, RichTitleTone
 } from "./rich-title-draft";
 import { findingText } from "./rich-title-checks";
-import { capMessage, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
+import { capMessage, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import { chipColor, RichTitleRuleChip, RichTitleRuleList } from "./rich-title-rule-list.component";
 import {
    colourAloneHint, driverNowText, insertDirectionSymbol, insertStateBadge
@@ -90,7 +90,8 @@ export class RichTitleHighlightPane {
 
    get runInk(): string | null {
       return shownColor(this.run?.foreground ?? null, this.tones, this.dark, "text", this.series) ??
-         this.boxInk;
+         (this.run?.type === "progress" ? PROGRESS_DEFAULT_FILL[this.dark ? "dark" : "light"] :
+            this.boxInk);
    }
 
    get hint(): "text" | "badge" | null {
@@ -131,7 +132,8 @@ export class RichTitleHighlightPane {
 
    readonly chip = (rule: RichTitleRuleDraft): RichTitleRuleChip => {
       const badge = this.run.type === "badge";
-      const ink = rule.foreground || this.run.foreground || (badge ? NEUTRAL : null);
+      const ink = rule.foreground || this.run.foreground || (badge ? NEUTRAL :
+         this.run.type === "progress" ? PROGRESS_DEFAULT_FILL[this.dark ? "dark" : "light"] : null);
       const fill = rule.background || this.run.background || NEUTRAL;
       return {
          ink: chipColor(ink, false, this.tones, this.dark),

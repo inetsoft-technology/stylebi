@@ -1708,6 +1708,306 @@ describe("RichTitleRunPane", () => {
       expect(editor.assemblyName).toBe("Chart1");
    });
 
+   describe("progress run", () => {
+      // in the Fill column unless another cell is given
+      function progressRun(extra: Partial<RichTitleRunDraft> = {}, cellIndex: number = 0): void {
+         create(d => d.cells[cellIndex].runs[0] = {
+            type: "progress", id: "p1", value: "=Text1.value", target: "100", nullText: null,
+            format: null, font: null, foreground: null, breakBefore: false, barWidth: 0,
+            barHeight: 8, track: null, driver: null, highlights: null, hideWhenEmpty: false,
+            ...extra
+         });
+         pane.cell = draft.cells[cellIndex];
+         pane.run = draft.cells[cellIndex].runs[0];
+         comp.detectChanges();
+      }
+
+      function stepper(id: string): HTMLInputElement {
+         return comp.nativeElement.querySelector("#" + id);
+      }
+
+      // the steppers take their ngModel value after a tick
+      async function settle(): Promise<void> {
+         comp.detectChanges();
+         await comp.whenStable();
+         await new Promise(resolve => setTimeout(resolve));
+         comp.detectChanges();
+      }
+
+      function type(id: string, text: string): void {
+         const input = stepper(id);
+         input.value = text;
+         input.dispatchEvent(new Event("input", { bubbles: true }));
+         comp.detectChanges();
+      }
+
+      function leave(id: string): void {
+         stepper(id).dispatchEvent(new Event("blur"));
+         comp.detectChanges();
+      }
+
+      function colourFields(): RichTitleColorField[] {
+         return comp.debugElement.queryAll(By.directive(RichTitleColorField))
+            .map(f => f.componentInstance);
+      }
+
+      it("showsValueTargetSizeChecksColourAndPlacementOnly", () => {
+         progressRun();
+         expect(headings()).toEqual([
+            "_#(js:Content)", "_#(js:Data checks)", "_#(js:Colour)", "_#(js:Place in title)"
+         ]);
+         expect(labels()).toEqual([
+            "_#(js:Value)", "_#(js:Target)",
+            "_#(js:If the value or target is missing, screen readers say)", "_#(js:Width)",
+            "_#(js:Height)", "_#(js:Hide when the value or target is missing)", "_#(js:Bar)",
+            "_#(js:Track)", "_#(js:Column)", "_#(js:Start a new line)"
+         ]);
+
+         for(const id of [
+            "rich-title-type", "rich-title-null-text", "rich-title-format-mode",
+            "rich-title-font-mode", "rich-title-polarity", "rich-title-value-run",
+            "rich-title-space-before", "rich-title-add-dot", "rich-title-shape",
+            "rich-title-leading", "rich-title-symbol-size", "rich-title-bar-width"
+         ])
+         {
+            expect(comp.nativeElement.querySelector("#" + id), id).toBeNull();
+         }
+
+         expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+         expect(comp.nativeElement.querySelector("formatting-pane")).toBeNull();
+      });
+
+      it("valueAndTargetWriteTheDraft", () => {
+         progressRun();
+         const value = comp.debugElement.query(By.css("#rich-title-value")).componentInstance;
+         const target = comp.debugElement.query(By.css("#rich-title-target")).componentInstance;
+         expect(target.value).toBe("100");
+         expect(comp.nativeElement.querySelector("#rich-title-target input")
+            .getAttribute("aria-labelledby")).toBe("rich-title-target-label");
+         expect(comp.nativeElement.querySelector("#rich-title-target-label").textContent.trim())
+            .toBe("_#(js:Target)");
+         value.valueChange.emit("=Text2.value");
+         target.valueChange.emit("$(quota)");
+         expect(pane.run.value).toBe("=Text2.value");
+         expect(pane.run.target).toBe("$(quota)");
+         target.valueChange.emit(null);
+         expect(pane.run.target).toBe("");
+         expect(changed).toBe(3);
+      });
+
+      it("theTargetHasItsOwnFindingsTrapsAndTextValues", () => {
+         progressRun({ target: "=sum(table, 'col', 'cond')" });
+         const failed = { kind: "SCRIPT", field: "TARGET", message: "boom" } as any;
+         pane.findings = [failed];
+         pane.textValues = [{ name: "Text3", label: "Sum(Quota)", hidden: false }];
+         comp.detectChanges();
+         const notes = notesUnder("rich-title-target");
+         expect(notes).toContain(findingText(failed));
+         expect(notes).toContain(trapText("aggregate"));
+         expect(notesUnder("rich-title-value")).toEqual([]);
+         const toggle: HTMLButtonElement = comp.nativeElement.querySelector("#rich-title-target")
+            .closest(".shell-form-row--field").querySelector(".rich-title-text-values-link");
+         expect(toggle.getAttribute("data-field")).toBe("target");
+         toggle.click();
+         comp.detectChanges();
+         comp.nativeElement.querySelector(".rich-title-text-value-item").click();
+         comp.detectChanges();
+         expect(pane.run.target).toBe("=Text3.value");
+         expect(pane.run.value).toBe("=Text1.value");
+      });
+
+      it("theTipsCanOpenUnderTheTarget", () => {
+         progressRun();
+         const tips: HTMLButtonElement = comp.nativeElement.querySelector("#rich-title-target")
+            .closest(".shell-form-row--field").querySelector(".rich-title-tips-link");
+         tips.click();
+         comp.detectChanges();
+         expect(comp.nativeElement.querySelector("#rich-title-target")
+            .closest(".shell-form-row--field").querySelector(".rich-title-tips")).not.toBeNull();
+      });
+
+      it("theMissingTextSitsUnderTheTargetAndWritesNullWhenEmpty", () => {
+         progressRun({ nullText: "no quota" });
+         const kids = kidsOf("rich-title-target");
+         const input: HTMLInputElement = kids.querySelector("#rich-title-progress-null-text");
+         expect(input.value).toBe("no quota");
+         input.value = "";
+         input.dispatchEvent(new Event("input"));
+         expect(pane.run.nullText).toBeNull();
+         input.value = "no target yet";
+         input.dispatchEvent(new Event("input"));
+         expect(pane.run.nullText).toBe("no target yet");
+         expect(changed).toBe(2);
+         const failed = { kind: "GLYPH", field: "NULL_TEXT", chars: "★", family: "Arial" } as any;
+         pane.findings = [failed];
+         comp.detectChanges();
+         expect(notesUnder("rich-title-progress-null-text")).toEqual([findingText(failed)]);
+      });
+
+      it("fillIsTheDefaultWidthAndFixedRevealsThePixelBox", () => {
+         progressRun();
+         const options = Array.from(select("rich-title-bar-width-mode").options);
+         expect(options.map(o => [o.value, o.textContent.trim()]))
+            .toEqual([["fill", "_#(js:richTitle.width.fill)"], ["fixed", "_#(js:Fixed)"]]);
+         expect(select("rich-title-bar-width-mode").value).toBe("fill");
+         expect(stepper("rich-title-bar-width")).toBeNull();
+         choose("rich-title-bar-width-mode", "fixed");
+         expect(pane.run.barWidth).toBe(96);
+         expect(kidsOf("rich-title-bar-width-mode").querySelector("#rich-title-bar-width"))
+            .not.toBeNull();
+         expect(stepper("rich-title-bar-width").getAttribute("aria-label"))
+            .toBe("_#(js:Width in pixels)");
+         choose("rich-title-bar-width-mode", "fill");
+         expect(pane.run.barWidth).toBe(0);
+         expect(stepper("rich-title-bar-width")).toBeNull();
+         expect(changed).toBe(2);
+      });
+
+      it("theWidthBoxKeeps16To1000AndNotesARangeWhileTyping", async () => {
+         progressRun({ barWidth: 120 });
+         await settle();
+         const note = "_#(js:From 16 to 1000 px.)";
+         expect(stepper("rich-title-bar-width").value).toBe("120");
+         type("rich-title-bar-width", "2000");
+         expect(notesUnder("rich-title-bar-width")).toEqual([note]);
+         leave("rich-title-bar-width");
+         expect(pane.run.barWidth).toBe(1000);
+         expect(notesUnder("rich-title-bar-width")).toEqual([]);
+         type("rich-title-bar-width", "5");
+         expect(notesUnder("rich-title-bar-width")).toEqual([note]);
+         leave("rich-title-bar-width");
+         expect(pane.run.barWidth).toBe(16);
+         type("rich-title-bar-width", "240");
+         expect(notesUnder("rich-title-bar-width")).toEqual([]);
+         leave("rich-title-bar-width");
+         expect(pane.run.barWidth).toBe(240);
+         expect(changed).toBe(3);
+      });
+
+      it("theHeightBoxKeeps2To16AndNotesARangeWhileTyping", async () => {
+         progressRun();
+         await settle();
+         const note = "_#(js:From 2 to 16 px.)";
+         expect(stepper("rich-title-bar-height").value).toBe("8");
+         expect(comp.nativeElement.querySelector("label[for='rich-title-bar-height']")
+            .textContent.trim()).toBe("_#(js:Height)");
+         type("rich-title-bar-height", "17");
+         expect(notesUnder("rich-title-bar-height")).toEqual([note]);
+         leave("rich-title-bar-height");
+         expect(pane.run.barHeight).toBe(16);
+         type("rich-title-bar-height", "1");
+         leave("rich-title-bar-height");
+         expect(pane.run.barHeight).toBe(2);
+         type("rich-title-bar-height", "abc");
+         leave("rich-title-bar-height");
+         expect(pane.run.barHeight).toBe(2);
+         type("rich-title-bar-height", "6");
+         expect(notesUnder("rich-title-bar-height")).toEqual([]);
+         leave("rich-title-bar-height");
+         expect(pane.run.barHeight).toBe(6);
+         expect(changed).toBe(3);
+      });
+
+      it("aFillBarInAnAutoColumnSaysItStaysAt40px", () => {
+         const note = "_#(js:In an Auto column the bar stays at 40 px unless another cell makes the column wider.)";
+         progressRun();
+         expect(comp.nativeElement.textContent).not.toContain(note);
+         progressRun({}, 1);
+         expect(kidsOf("rich-title-bar-width-mode").textContent.trim()).toBe(note);
+         choose("rich-title-bar-width-mode", "fixed");
+         expect(comp.nativeElement.textContent).not.toContain(note);
+      });
+
+      it("theDriverDefaultsToTheRatioAndHideReadsTheData", () => {
+         progressRun();
+         expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+         expect(comp.nativeElement.querySelector("#rich-title-driver-line").textContent)
+            .toContain("_#(js:Driver: the ratio of value to target)");
+         expect(comp.nativeElement.querySelector("#rich-title-driver-users").textContent.trim())
+            .toBe("_#(js:Highlight rules read this number.)");
+         comp.nativeElement.querySelector("#rich-title-driver-open").click();
+         comp.detectChanges();
+         const driver = comp.debugElement.query(By.css("#rich-title-driver")).componentInstance;
+         expect(driver.promptString).toBe("_#(js:Empty: the ratio)");
+         const hide: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-hide-empty");
+         hide.click();
+         comp.detectChanges();
+         expect(pane.run.hideWhenEmpty).toBe(true);
+         expect(comp.nativeElement.querySelector("#rich-title-driver-users").textContent.trim())
+            .toBe("_#(js:Highlight rules read this number.)");
+         pane.run.highlights = seedPair("HIGHER_BETTER");
+         comp.detectChanges();
+         expect(comp.nativeElement.querySelector("#rich-title-driver-users").textContent.trim())
+            .toBe("_#(js:Used by:) _#(js:Highlight rules) (2)");
+      });
+
+      it("theDriverAndHideTooltipsDescribeTheBar", () => {
+         const driverTip = "_#(js:The number that highlight rules check. Leave it empty to use the ratio of value to target.)";
+         const hideTip = "_#(js:Missing means the value or the target is empty, NaN, infinite or not a number, or the target is zero or negative. A line or cell left empty takes no space.)";
+         const tips = (): string[] => {
+            const box: HTMLElement = comp.nativeElement.querySelector("#rich-title-driver");
+            const hide: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-hide-empty");
+            return [box.querySelector("input").title, box.parentElement.querySelector("label").title,
+                    hide.title, hide.labels[0].title];
+         };
+
+         progressRun({ driver: "[x]" });
+         expect(tips()).toEqual([driverTip, driverTip, hideTip, hideTip]);
+         const checks: HTMLElement =
+            comp.nativeElement.querySelector("[aria-labelledby='rich-title-group-checks']");
+         const titles = Array.from<HTMLElement>(checks.querySelectorAll("[title]"))
+            .map(el => el.title).join(" ");
+         expect(titles).not.toContain("Auto symbols");
+         expect(titles).not.toContain("series");
+
+         create(d => d.cells[0].runs[0].driver = "[x]");
+         expect(tips()).toEqual([
+            "_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)",
+            "_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)",
+            "_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)",
+            "_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)"
+         ]);
+      });
+
+      it("barAndTrackColoursOfferTonesAndFixedButNoSeries", () => {
+         progressRun();
+         pane.tones = TONES;
+         pane.series = [{
+            key: "f=Region;v=East", label: "East", color: "#aa0000", fixed: true, measure: false,
+            field: "Region", aggregate: null
+         }];
+         comp.detectChanges();
+         const [bar, track] = colourFields();
+         expect(colourFields().length).toBe(2);
+         expect(comp.debugElement.query(By.directive(RichTitleBadgeColorField))).toBeNull();
+         expect([bar.label, bar.role, bar.nullLabel, bar.inherited, bar.series])
+            .toEqual(["_#(js:Bar)", "text", "_#(js:Default)", "#0490ff", null]);
+         expect([track.label, track.role, track.nullTone, track.series])
+            .toEqual(["_#(js:Track)", "background", "muted", null]);
+         expect(track.inherited).toBe(TONES.find(t => t.name === "muted").lightFill);
+         expect(comp.nativeElement.textContent).not.toContain("_#(js:Series)");
+         bar.colorChange.emit("tone:good");
+         track.colorChange.emit("#334455");
+         expect(pane.run.foreground).toBe("tone:good");
+         expect(pane.run.track).toBe("#334455");
+         track.colorChange.emit(null);
+         expect(pane.run.track).toBeNull();
+         expect(changed).toBe(3);
+         pane.dark = true;
+         comp.detectChanges();
+         expect(colourFields()[0].inherited).toBe("#4fa5ff");
+      });
+
+      it("theTrackShowsMutedSelectedWhenUnset", () => {
+         progressRun();
+         const buttons = Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll(
+            "#rich-title-track-colour button"));
+         const muted = buttons.find(b => b.textContent.trim() === "_#(js:Muted)");
+         expect(muted.getAttribute("aria-pressed")).toBe("true");
+         expect(buttons.some(b => b.textContent.trim() === "_#(js:Inherit)")).toBe(false);
+      });
+   });
+
    describe("legend symbols", () => {
       const legends = [{
          type: "color", field: "Region", targets: ["Region"], node: false, dimension: true

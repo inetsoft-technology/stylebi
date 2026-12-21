@@ -119,6 +119,25 @@ public final class RunContent {
    }
 
    /**
+    * A progress bar.
+    * @param font the font whose line the bar sits on.
+    * @param fill the fill colour.
+    */
+   public static RunContent progress(Font font, Color fill, ProgressBar bar) {
+      RunContent content = new RunContent(RunKind.PROGRESS, null, font, fill, null, null, null,
+                                          0, false, null, null);
+      content.bar = bar;
+      return content;
+   }
+
+   /**
+    * @return a progress run's bar, or null for another run.
+    */
+   public ProgressBar getProgress() {
+      return bar;
+   }
+
+   /**
     * @return a key's entries, or null for another run.
     */
    public KeyEntries getKeys() {
@@ -216,13 +235,14 @@ public final class RunContent {
          Objects.equals(compact, c.compact) && Objects.equals(font, c.font) &&
          Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape &&
          Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label) &&
-         Objects.equals(keys, c.keys) && Objects.equals(more, c.more);
+         Objects.equals(keys, c.keys) && Objects.equals(more, c.more) &&
+         Objects.equals(bar, c.bar);
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun, tooltip,
-                          label, keys, more);
+                          label, keys, more, bar);
    }
 
    private final RunKind kind;
@@ -238,4 +258,5 @@ public final class RunContent {
    private final String label;
    private final KeyEntries keys;
    private final String more;
+   private ProgressBar bar;
 }

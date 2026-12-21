@@ -224,6 +224,7 @@ public final class RichTitleLayout {
          for(Line line : item.lines) {
             shortened |= RichTitleFit.fit(line, avail, m);
             shortened |= cutKeys(line, room);
+            RichTitleFit.placeBars(line, Math.min(avail, room));
             sumH += line.height;
          }
 
@@ -686,6 +687,9 @@ public final class RichTitleLayout {
          else if(seg.kind == RunKind.KEY) {
             key(seg, rc, m, item.keyWrap ? 2 : 1);
          }
+         else if(seg.kind == RunKind.PROGRESS) {
+            progress(seg, rc, m);
+         }
 
          line.runs.add(seg);
       }
@@ -739,6 +743,16 @@ public final class RichTitleLayout {
       if(lines == 2) {
          seg.height = 2 * seg.key.lineHeight();
       }
+   }
+
+   // a bar counts for its fixed width, or its least width until its line is fitted; at least
+   // a line of its font tall
+   private static void progress(Seg seg, RunContent rc, TextMeasurer m) {
+      seg.metrics = new Metrics(seg.font, m);
+      seg.bar = rc.getProgress();
+      seg.width = seg.bar.fixedWidth() > 0 ? seg.bar.fixedWidth() : seg.bar.minWidth();
+      seg.height = Math.max(seg.height, seg.bar.height());
+      seg.setOff = seg.metrics.badgeSetOff;
    }
 
    // a wrapping cell whose saved runs are all keys
@@ -1157,6 +1171,11 @@ public final class RichTitleLayout {
                                    key.moreTop(), key.lines());
          }
 
+         if(kind == RunKind.PROGRESS) {
+            return ResolvedRun.progress(font, color, x, barTop, width, bar.height(), bar.track(),
+                                        (int) Math.round(width * bar.fraction()));
+         }
+
          return new ResolvedRun(text, font, color, x, lineAscent - ascent, width, height,
                                 ascent);
       }
@@ -1182,6 +1201,10 @@ public final class RichTitleLayout {
       KeyLayout key;
       // a key's content, to lay it out again on one line
       RunContent keyContent;
+      // a progress run's bar, null for any other segment
+      ProgressBar bar;
+      // the bar's top in its line, set once the line is fitted
+      int barTop;
       int textX;
       int textHeight;
       int textAscent;

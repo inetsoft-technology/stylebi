@@ -32,8 +32,35 @@
 .rich-title-run,
 .rich-title-symbol,
 .rich-title-badge,
-.rich-title-badge-text {
+.rich-title-badge-text,
+.rich-title-progress {
   position: absolute;
+}
+
+// a fill narrower than the bar is high stays inside the round ends
+.rich-title-progress {
+  overflow: hidden;
+}
+
+.rich-title-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+// inline backgrounds turn Canvas here, so system colours draw the bar
+@media (forced-colors: active) {
+  // inside the box, so the size stays the server's
+  .rich-title-progress {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  // !important: beats the inline colour
+  .rich-title-progress-fill {
+    forced-color-adjust: none;
+    background: Highlight !important;
+  }
 }
 
 .rich-title-key {

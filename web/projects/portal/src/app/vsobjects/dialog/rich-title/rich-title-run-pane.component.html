@@ -64,7 +64,7 @@
 </ng-template>
 <div class="rich-title-run-pane">
   <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:This run)</span></div>
-  @if (!isKey) {
+  @if (!isKey && !isProgress) {
     <div class="shell-form-row--field">
       <div class="form-floating">
         <select class="form-control" id="rich-title-type"
@@ -188,86 +188,163 @@
           <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
           <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
         </div>
-        <div class="rich-title-kids">
+        @if (isProgress) {
           <div class="shell-form-row--field">
             <div class="form-floating">
-              <input type="text" class="form-control" id="rich-title-null-text"
-                title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)"
-                [value]="run.nullText == null ? '' : run.nullText"
-                (input)="setNullText($any($event.target).value)">
-              <label for="rich-title-null-text"
-                title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)">_#(js:If the value is missing, show)</label>
+              <dynamic-combo-box id="rich-title-target" [editable]="true"
+                [variables]="variableValues"
+                [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
+                [columnTreeRoot]="scriptTreeModel?.columnTree"
+                [functionTreeRoot]="scriptTreeModel?.functionTree"
+                [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+                [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+                ariaLabelledby="rich-title-target-label"
+                [value]="run.target == null ? '' : run.target" (valueChange)="setTarget($event)">
+              </dynamic-combo-box>
+              <label id="rich-title-target-label">_#(js:Target)</label>
             </div>
-            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'TARGET'}"></ng-container>
+            <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.target}"></ng-container>
+            <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'target'}"></ng-container>
           </div>
-        </div>
-        <div class="shell-form-row--field">
-          <div class="form-floating">
-            <select class="form-control" id="rich-title-format-mode"
-              (change)="setFormatMode($any($event.target).value)">
-              <option value="none" [selected]="!run.format">_#(js:None)</option>
-              <option value="format" [selected]="!!run.format">_#(js:Format)</option>
-            </select>
-            <label for="rich-title-format-mode">_#(js:Format)</label>
-          </div>
-        </div>
-        @if (run.format) {
           <div class="rich-title-kids">
-            @if (vizShell) {
-              <div class="form-floating" #formatField>
-                <dropdown-view #formatDropdown [label]="formatLabel" [isOk]="false"
-                  placement="bottom" [anchorElement]="formatField" [followAnchor]="true"
-                  (closed)="changed.emit()">
-                  <formatting-pane [formatModel]="run.format" [footer]="true" [vsId]="vsId"
-                    [variableValues]="variableValues" (onApply)="formatDropdown.close()"
-                    (click)="changed.emit()" (change)="changed.emit()">
-                  </formatting-pane>
-                </dropdown-view>
+            <div class="shell-form-row--field">
+              <div class="form-floating">
+                <input type="text" class="form-control" id="rich-title-progress-null-text"
+                  title="_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only.)"
+                  [value]="run.nullText == null ? '' : run.nullText"
+                  (input)="setNullText($any($event.target).value)">
+                <label for="rich-title-progress-null-text"
+                  title="_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only.)">_#(js:If the value or target is missing, screen readers say)</label>
               </div>
-            }
-            @else {
-              <formatting-pane [formatModel]="run.format" [vsId]="vsId"
-                [variableValues]="variableValues" (onApply)="changed.emit()"
-                (click)="changed.emit()" (change)="changed.emit()">
-              </formatting-pane>
+              <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
+            </div>
+          </div>
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <select class="form-control" id="rich-title-bar-width-mode"
+                (change)="setBarWidthMode($any($event.target).value)">
+                <option value="fill" [selected]="!barFixed">_#(js:richTitle.width.fill)</option>
+                <option value="fixed" [selected]="barFixed">_#(js:Fixed)</option>
+              </select>
+              <label for="rich-title-bar-width-mode">_#(js:Width)</label>
+            </div>
+          </div>
+          @if (barFixed) {
+            <div class="rich-title-kids">
+              <div class="shell-form-row--field">
+                <number-stepper [id]="'rich-title-bar-width'" [min]="barSizes.minWidth"
+                  [max]="barSizes.maxWidth" [unit]="'px'" ariaLabel="_#(js:Width in pixels)"
+                  [ngModel]="run.barWidth" (ngModelChange)="setBarWidth($event)"
+                  [ngModelOptions]="{standalone: true}"
+                  (input)="typedBarSize('width', $any($event.target).value)"></number-stepper>
+                @if (barRangeNote === 'width') {
+                  <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: '_#(js:From 16 to 1000 px.)'}"></ng-container>
+                }
+              </div>
+            </div>
+          }
+          @else if (!barGrows) {
+            <div class="rich-title-kids">
+              <div class="rich-title-why small" id="rich-title-bar-auto-note">_#(js:In an Auto column the bar stays at 40 px unless another cell makes the column wider.)</div>
+            </div>
+          }
+          <div class="shell-form-row--field">
+            <label class="form-label" for="rich-title-bar-height">_#(js:Height)</label>
+            <number-stepper [id]="'rich-title-bar-height'" [min]="barSizes.minHeight"
+              [max]="barSizes.maxHeight" [unit]="'px'"
+              [ngModel]="run.barHeight" (ngModelChange)="setBarHeight($event)"
+              [ngModelOptions]="{standalone: true}"
+              (input)="typedBarSize('height', $any($event.target).value)"></number-stepper>
+            @if (barRangeNote === 'height') {
+              <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: '_#(js:From 2 to 16 px.)'}"></ng-container>
             }
           </div>
+        }
+        @else {
+          <div class="rich-title-kids">
+            <div class="shell-form-row--field">
+              <div class="form-floating">
+                <input type="text" class="form-control" id="rich-title-null-text"
+                  title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)"
+                  [value]="run.nullText == null ? '' : run.nullText"
+                  (input)="setNullText($any($event.target).value)">
+                <label for="rich-title-null-text"
+                  title="_#(js:Shown in place of a missing value. Leave blank to show a dash.)">_#(js:If the value is missing, show)</label>
+              </div>
+              <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
+            </div>
+          </div>
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <select class="form-control" id="rich-title-format-mode"
+                (change)="setFormatMode($any($event.target).value)">
+                <option value="none" [selected]="!run.format">_#(js:None)</option>
+                <option value="format" [selected]="!!run.format">_#(js:Format)</option>
+              </select>
+              <label for="rich-title-format-mode">_#(js:Format)</label>
+            </div>
+          </div>
+          @if (run.format) {
+            <div class="rich-title-kids">
+              @if (vizShell) {
+                <div class="form-floating" #formatField>
+                  <dropdown-view #formatDropdown [label]="formatLabel" [isOk]="false"
+                    placement="bottom" [anchorElement]="formatField" [followAnchor]="true"
+                    (closed)="changed.emit()">
+                    <formatting-pane [formatModel]="run.format" [footer]="true" [vsId]="vsId"
+                      [variableValues]="variableValues" (onApply)="formatDropdown.close()"
+                      (click)="changed.emit()" (change)="changed.emit()">
+                    </formatting-pane>
+                  </dropdown-view>
+                </div>
+              }
+              @else {
+                <formatting-pane [formatModel]="run.format" [vsId]="vsId"
+                  [variableValues]="variableValues" (onApply)="changed.emit()"
+                  (click)="changed.emit()" (change)="changed.emit()">
+                </formatting-pane>
+              }
+            </div>
+          }
         }
       }
-      <div class="shell-form-row--field">
-        <div class="form-floating">
-          <select class="form-control" id="rich-title-font-mode"
-            (change)="setFontMode($any($event.target).value)">
-            <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
-            <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
-          </select>
-          <label for="rich-title-font-mode">_#(js:Font)</label>
+      @if (!isProgress) {
+        <div class="shell-form-row--field">
+          <div class="form-floating">
+            <select class="form-control" id="rich-title-font-mode"
+              (change)="setFontMode($any($event.target).value)">
+              <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
+              <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
+            </select>
+            <label for="rich-title-font-mode">_#(js:Font)</label>
+          </div>
+          @if (!run.font) {
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
+          }
         </div>
-        @if (!run.font) {
-          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
+        @if (run.font) {
+          <div class="rich-title-kids">
+            @if (vizShell) {
+              @for (owner of [run]; track owner.id) {
+                <div class="form-floating" #fontField>
+                  <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
+                    [anchorElement]="fontField" [followAnchor]="true">
+                    <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
+                      (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
+                  </dropdown-view>
+                </div>
+              }
+            }
+            @else {
+              @for (owner of [run]; track owner.id) {
+                <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+                  (onApply)="changed.emit()"></font-pane>
+              }
+            }
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
+          </div>
         }
-      </div>
-      @if (run.font) {
-        <div class="rich-title-kids">
-          @if (vizShell) {
-            @for (owner of [run]; track owner.id) {
-              <div class="form-floating" #fontField>
-                <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
-                  [anchorElement]="fontField" [followAnchor]="true">
-                  <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
-                    (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
-                </dropdown-view>
-              </div>
-            }
-          }
-          @else {
-            @for (owner of [run]; track owner.id) {
-              <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
-                (onApply)="changed.emit()"></font-pane>
-            }
-          }
-          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
-        </div>
       }
     </div>
   }
@@ -327,12 +404,12 @@
               [operatorTreeRoot]="scriptTreeModel?.operatorTree"
               [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
               [value]="run.driver == null ? '' : run.driver"
-              [promptString]="run.type === 'symbol' ? '' : '_#(js:Empty: the value)'"
-              tooltip="_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)"
+              [promptString]="run.type === 'symbol' ? '' : isProgress ? '_#(js:Empty: the ratio)' : '_#(js:Empty: the value)'"
+              [tooltip]="driverTip"
               ariaLabelledby="rich-title-driver-label"
               (valueChange)="setDriver($event)">
             </dynamic-combo-box>
-            <label id="rich-title-driver-label" title="_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)">_#(js:richTitle.driver)</label>
+            <label id="rich-title-driver-label" [title]="driverTip">_#(js:richTitle.driver)</label>
           </div>
           @if (driverNote) {
             <small class="form-text text-muted">{{driverNote}}</small>
@@ -344,7 +421,7 @@
       }
       @else {
         <div class="rich-title-driver-line" id="rich-title-driver-line">
-          <span>_#(js:Driver: the value)</span>
+          <span>{{isProgress ? '_#(js:Driver: the ratio of value to target)' : '_#(js:Driver: the value)'}}</span>
           <button type="button" class="btn btn-link btn-sm" id="rich-title-driver-open"
             (click)="openDriver()">_#(js:Use a different number)</button>
         </div>
@@ -352,10 +429,10 @@
       <div class="rich-title-why small" id="rich-title-driver-users">{{driverUsersText}}</div>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
-          title="_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)"
+          [title]="hideTip"
           [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
         <label class="form-check-label" for="rich-title-hide-empty"
-          title="_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)">{{hideText}}</label>
+          [title]="hideTip">{{hideText}}</label>
       </div>
       @if (run.type === 'badge') {
         <div class="shell-form-row--field">
@@ -413,6 +490,18 @@
           label="_#(js:Colour)" [tones]="tones" [dark]="dark" [inherited]="inheritedInk"
           (colorsChange)="setBadgeColors($event)">
         </rich-title-badge-color-field>
+      }
+      @else if (isProgress) {
+        <label class="form-label mb-0">_#(js:Bar)</label>
+        <rich-title-color-field id="rich-title-bar-colour" [color]="run.foreground"
+          nullLabel="_#(js:Default)" label="_#(js:Bar)" [role]="'text'" [tones]="tones"
+          [series]="null" [darkLook]="dark" [inherited]="barInk" (colorChange)="setColor($event)">
+        </rich-title-color-field>
+        <label class="form-label mb-0 mt-1">_#(js:Track)</label>
+        <rich-title-color-field id="rich-title-track-colour" [color]="run.track"
+          [nullTone]="'muted'" label="_#(js:Track)" [role]="'background'" [tones]="tones"
+          [series]="null" [darkLook]="dark" [inherited]="trackInk" (colorChange)="setTrack($event)">
+        </rich-title-color-field>
       }
       @else {
         <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"

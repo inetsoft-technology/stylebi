@@ -22,8 +22,8 @@ import {
    addColumn, addKey, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
    deleteColumn, deleteRow,
    deleteRun, draftFromPlain, hasKey, insertSeriesDot, maxColSpan, maxRowSpan, moveRun,
-   moveRunToColumn, newRunId, RICH_TITLE_CAPS, rowEntries, rowTargetColumn, runLabel,
-   showsSeriesDot, spansFillColumn
+   moveRunToColumn, newRunId, PROGRESS_BAR, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS, rowEntries,
+   rowTargetColumn, runLabel, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -404,6 +404,112 @@ describe("rich title draft ops", () => {
       expect(addRun(draft, { cell: c, run: c.runs[0] }, "badge")).toBeNull();
       expect(addRun(draft, { row: 0 }, "badge")).toBeNull();
       expect(c.runs.length).toBe(12);
+   });
+
+   describe("progress run", () => {
+      it("addRunAddsAProgressBarWithItsDefaults", () => {
+         const draft = fixture();
+         const added = addRun(draft, { row: 0 }, "progress");
+         expect(added).toEqual({
+            type: "progress", id: "r7", value: "", target: "", nullText: null, format: null,
+            font: null, foreground: null, breakBefore: false, barWidth: 0, barHeight: 8,
+            track: null, driver: null, highlights: null, hideWhenEmpty: false
+         });
+         expect(at(draft, 0, 0).runs).toContain(added);
+      });
+
+      it("aProgressBarGetsNoSpaceBeforeButTheTextAfterItDoes", () => {
+         const draft = fixture();
+         const c = at(draft, 0, 0);
+         const added = addRun(draft, { cell: c, run: c.runs[0] }, "progress");
+         expect(c.runs[1]).toBe(added);
+         expect(added.spaceBefore).toBeUndefined();
+         const text = addRun(draft, { cell: c, run: added }, "text");
+         expect(text.spaceBefore).toBe(true);
+      });
+
+      it("aTextRunAddedAfterABarGetsSpaceBefore", () => {
+         const draft = fixture();
+         const c = at(draft, 0, 0);
+         const bar = addRun(draft, { cell: c, run: c.runs[0] }, "progress");
+         const viaRun = addRun(draft, { cell: c, run: bar }, "text");
+         expect(c.runs[2]).toBe(viaRun);
+         expect(viaRun.spaceBefore).toBe(true);
+
+         const last = addRun(draft, { cell: c, run: viaRun }, "progress");
+         expect(c.runs[c.runs.length - 1]).toBe(last);
+         const viaRow = addRun(draft, { row: 0 }, "text");
+         expect(c.runs[c.runs.length - 1]).toBe(viaRow);
+         expect(viaRow.spaceBefore).toBe(true);
+      });
+
+      it("aRunAfterASymbolOrBadgeOrANonTextRunAfterABarGetsNoSpaceBefore", () => {
+         const draft = fixture();
+         const c = at(draft, 0, 0);
+         c.runs[0].type = "symbol";
+         expect(addRun(draft, { cell: c, run: c.runs[0] }, "text").spaceBefore).toBeFalsy();
+         c.runs[0].type = "badge";
+         expect(addRun(draft, { cell: c, run: c.runs[0] }, "text").spaceBefore).toBeFalsy();
+
+         c.runs[0].type = "progress";
+
+         for(const type of ["symbol", "badge", "progress", "key"] as const) {
+            const added = addRun(draft, { cell: c, run: c.runs[0] }, type);
+            expect(c.runs[1]).toBe(added);
+            expect(added.spaceBefore).toBeFalsy();
+         }
+      });
+
+      it("theBoardSequenceSpacesOnlyTheTextAfterTheBar", () => {
+         const draft: RichTitleDraft = {
+            columns: [{ width: "FILL", align: "START" }],
+            rows: [{ height: 0, vAlign: "BASELINE" }],
+            cells: [],
+            runIdMark: 0
+         };
+         const percent = addRun(draft, { row: 0 }, "text");
+         percent.value = "72%";
+         const c = at(draft, 0, 0);
+         const bar = addRun(draft, { cell: c, run: percent }, "progress");
+         const target = addRun(draft, { cell: c, run: bar }, "text");
+         target.value = "Target $3.2M";
+
+         expect(c.runs.map(r => r.type)).toEqual(["text", "progress", "text"]);
+         expect(c.runs.filter(r => r.spaceBefore).map(r => r.value)).toEqual(["Target $3.2M"]);
+         expect(target.spaceBefore).toBe(true);
+      });
+
+      it("aProgressBarCountsTowardTheCellCap", () => {
+         const draft = fixture();
+         const c = at(draft, 0, 0);
+         c.runs = Array.from({ length: 11 }, (_, i) => run("c" + i, "v"));
+         const bar = addRun(draft, { cell: c, run: c.runs[10] }, "progress");
+         expect(bar).not.toBeNull();
+         expect(c.runs.length).toBe(12);
+         expect(addRun(draft, { cell: c, run: c.runs[0] }, "progress")).toBeNull();
+         expect(addRun(draft, { cell: c, run: c.runs[0] }, "text")).toBeNull();
+         expect(c.runs.length).toBe(12);
+      });
+
+      it("runLabelNamesAProgressBarAndItsValue", () => {
+         const bar = run("p", "=Text1.value");
+         bar.type = "progress";
+         expect(runLabel(bar, 0)).toBe("_#(js:Col) 1 · _#(js:Progress) \"=Text1.value\"");
+         bar.value = "y".repeat(40);
+         expect(runLabel(bar, 2)).toBe(`_#(js:Col) 3 · _#(js:Progress) "${"y".repeat(30)}…"`);
+         bar.value = null;
+         expect(runLabel(bar, 0)).toBe("_#(js:Col) 1 · _#(js:Progress) \"\"");
+      });
+
+      it("theDefaultFillIsTheModernBluePair", () => {
+         expect(PROGRESS_DEFAULT_FILL).toEqual({ light: "#0490ff", dark: "#4fa5ff" });
+      });
+
+      it("theBarSizesMatchTheServer", () => {
+         expect(PROGRESS_BAR).toEqual({
+            fixedWidth: 96, minWidth: 16, maxWidth: 1000, height: 8, minHeight: 2, maxHeight: 16
+         });
+      });
    });
 
    it("convertingIntoABadgeClearsItsColours", () => {

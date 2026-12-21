@@ -185,7 +185,7 @@ export function driverFieldShown(run: RichTitleRunDraft, opened: boolean): boole
       return false;
    }
 
-   return run.type !== "text" || driverSet(run) || opened;
+   return (run.type !== "text" && run.type !== "progress") || driverSet(run) || opened;
 }
 
 function driverSet(run: RichTitleRunDraft): boolean {
@@ -210,8 +210,10 @@ export function driverUsers(run: RichTitleRunDraft): string[] {
       users.push("_#(js:Highlight rules) (" + rules + ")");
    }
 
-   // a series colour is checked on its own, the Driver only when one is set
-   if(run.hideWhenEmpty && (!isSeriesColor(run.foreground) || driverSet(run))) {
+   // a series colour is checked on its own, the Driver only when one is set; a bar checks its data
+   if(run.hideWhenEmpty && run.type !== "progress" &&
+      (!isSeriesColor(run.foreground) || driverSet(run)))
+   {
       users.push("_#(js:Hide when missing)");
    }
 
@@ -219,6 +221,10 @@ export function driverUsers(run: RichTitleRunDraft): string[] {
 }
 
 export function hideLabel(run: RichTitleRunDraft): string {
+   if(run.type === "progress") {
+      return "_#(js:Hide when the value or target is missing)";
+   }
+
    const series = isSeriesColor(run.foreground);
    const driver = driverSet(run);
 

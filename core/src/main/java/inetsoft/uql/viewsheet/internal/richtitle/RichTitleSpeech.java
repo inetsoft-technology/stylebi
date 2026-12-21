@@ -21,6 +21,8 @@ import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.util.Catalog;
 import inetsoft.util.ExtendedDecimalFormat;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.Format;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -91,6 +93,23 @@ public final class RichTitleSpeech {
       }
 
       return text.toString();
+   }
+
+   /**
+    * @return the bar's whole percent of target, or its missing text when the ratio is missing.
+    */
+   static String progressText(ProgressRun run, RunTranslator tr) {
+      Double ratio = run.ratio();
+
+      if(ratio == null) {
+         return RichTitleLocalization.nullText(run, tr == null ? RunTranslator.NONE : tr);
+      }
+
+      double percent = ratio * 100;
+      // past a long's range a double has no fraction left to round
+      Object whole = Math.abs(percent) < 1e18 ? (Object) Math.round(percent) :
+         BigDecimal.valueOf(percent).setScale(0, RoundingMode.HALF_UP);
+      return Catalog.getCatalog().getString("{0}% of target", whole);
    }
 
    static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat, RunTranslator tr) {
