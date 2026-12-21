@@ -32,7 +32,7 @@ import {
    RichTitleRunDraft
 } from "./rich-title-draft";
 import { trapText } from "./rich-title-checks";
-import { capMessage, deleteRun, runLabel } from "./rich-title-draft-ops";
+import { capMessage, deleteRun, moveRunToColumn, runLabel } from "./rich-title-draft-ops";
 import { driverField } from "./rich-title-rule-ops";
 import { TONES } from "./rich-title-test-tones";
 
@@ -40,6 +40,7 @@ const LESS_THAN = 3;
 const GREATER_THAN = 4;
 const BOX_CAP = "_#(js:A box can have at most 8 rules.)";
 const DELETED = "_#(js:The run this box followed was deleted. Pick a run or use a different number.)";
+const MOVED = "_#(js:The run this box followed is now in another cell. Pick a run or use a different number.)";
 const UNFOLLOWABLE = "_#(js:The run this box followed can no longer be followed. Pick a run or use a different number.)";
 
 @Component({ selector: "vs-condition-dialog", template: "" })
@@ -574,6 +575,13 @@ describe("RichTitleBoxHighlightPane", () => {
       expect(text(".rich-title-box-follow-note")).toBe(DELETED);
       expect(follows().value).toBe("");
       expect(button("_#(js:Use a different number)")).toBeDefined();
+   });
+
+   it("aRunMovedToAnotherCellGetsTheMovedNote", () => {
+      create();
+      expect(moveRunToColumn(draft, cell, cell.runs[1], 0)).toBe(true);
+      comp.detectChanges();
+      expect(text(".rich-title-box-follow-note")).toBe(MOVED);
    });
 
    it("aRunThatTurnsIntoACaptionGetsTheUnfollowableNote", () => {

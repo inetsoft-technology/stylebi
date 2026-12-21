@@ -19,7 +19,7 @@
 import {
    RichTitleBoxDraft, RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
-import { deleteRun, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
+import { deleteRun, moveRun, moveRunToColumn, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import {
    boxColourAloneHint, boxDriverExpression, followableRuns, followedRun, followNote, followRun,
    insertBoxStateBadge, isFollowable, startBoxRules, useOwnDriver
@@ -148,7 +148,7 @@ describe("followedRun and followNote", () => {
       expect(followedRun(cell)).toBeNull();
       cell.box.follow = "r2";
       expect(followedRun(cell).id).toBe("r2");
-      expect(followNote(cell)).toBeNull();
+      expect(followNote(cell, draftOf(cell))).toBeNull();
    });
 
    it("deletedRunGivesDeleted", () => {
@@ -156,20 +156,42 @@ describe("followedRun and followNote", () => {
       const draft = draftOf(cell);
       cell.box.follow = "r2";
       deleteRun(draft, cell, cell.runs[1]);
-      expect(followNote(cell)).toBe("deleted");
+      expect(followNote(cell, draft)).toBe("deleted");
       expect(followedRun(cell)).toBeNull();
+   });
+
+   it("aRunMovedToAnotherCellGivesMoved", () => {
+      const cell = ticketsCell();
+      const draft = draftOf(cell);
+      draft.columns = [{ width: "FILL", align: "START" }, { width: "AUTO", align: "END" }];
+      cell.box.follow = "r2";
+      expect(moveRunToColumn(draft, cell, cell.runs[1], 1)).toBe(true);
+      expect(followNote(cell, draft)).toBe("moved");
+      expect(followedRun(cell)).toBeNull();
+   });
+
+   it("aRunMovedByArrowGivesMoved", () => {
+      const cell = ticketsCell();
+      const below: RichTitleCellDraft = { ...ticketsCell(), row: 1, box: box(), runs: [run("x1", "x")] };
+      const draft = draftOf(cell, below);
+      draft.rows = [{ height: 0, vAlign: "BASELINE" }, { height: 0, vAlign: "BASELINE" }];
+      cell.box.follow = "r3";
+      cell.runs[2].value = "=n";
+      expect(moveRun(draft, cell, cell.runs[2], 1)).toBe(true);
+      expect(followNote(cell, draft)).toBe("moved");
    });
 
    it("literalValueGivesUnfollowable", () => {
       const cell = ticketsCell();
       cell.box.follow = "r2";
       cell.runs[1].value = "412";
-      expect(followNote(cell)).toBe("unfollowable");
+      expect(followNote(cell, draftOf(cell))).toBe("unfollowable");
       expect(followedRun(cell)).toBeNull();
    });
 
    it("noFollowGivesNoNote", () => {
-      expect(followNote(ticketsCell())).toBeNull();
+      const cell = ticketsCell();
+      expect(followNote(cell, draftOf(cell))).toBeNull();
    });
 });
 

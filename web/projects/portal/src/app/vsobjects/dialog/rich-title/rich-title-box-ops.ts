@@ -45,7 +45,9 @@ export function followedRun(cell: RichTitleCellDraft): RichTitleRunDraft | null 
    return run && isFollowable(run) ? run : null;
 }
 
-export function followNote(cell: RichTitleCellDraft): "deleted" | "unfollowable" | null {
+export function followNote(cell: RichTitleCellDraft, draft: RichTitleDraft)
+   : "deleted" | "moved" | "unfollowable" | null
+{
    const id = cell.box?.follow;
 
    if(!id) {
@@ -53,7 +55,12 @@ export function followNote(cell: RichTitleCellDraft): "deleted" | "unfollowable"
    }
 
    const run = cell.runs.find(r => r.id === id);
-   return !run ? "deleted" : isFollowable(run) ? null : "unfollowable";
+   if(!run) {
+      const elsewhere = draft.cells.some(c => c !== cell && c.runs.some(r => r.id === id));
+      return elsewhere ? "moved" : "deleted";
+   }
+
+   return isFollowable(run) ? null : "unfollowable";
 }
 
 export function startBoxRules(box: RichTitleBoxDraft, cell: RichTitleCellDraft): void {

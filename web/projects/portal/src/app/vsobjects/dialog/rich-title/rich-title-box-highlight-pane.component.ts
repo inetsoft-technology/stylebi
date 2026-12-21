@@ -104,9 +104,11 @@ export class RichTitleBoxHighlightPane {
    }
 
    get followNoteText(): string | null {
-      switch(followNote(this.cell)) {
+      switch(followNote(this.cell, this.draft)) {
       case "deleted":
          return "_#(js:The run this box followed was deleted. Pick a run or use a different number.)";
+      case "moved":
+         return "_#(js:The run this box followed is now in another cell. Pick a run or use a different number.)";
       case "unfollowable":
          return "_#(js:The run this box followed can no longer be followed. Pick a run or use a different number.)";
       default:
