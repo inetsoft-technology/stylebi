@@ -1,0 +1,72 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+@if (actionsAtEnd) {
+  <div class="rich-title-highlight-header">
+    <ng-container [ngTemplateOutlet]="actions"></ng-container>
+  </div>
+}
+@else {
+  <ng-container [ngTemplateOutlet]="actions"></ng-container>
+}
+<div class="rich-title-rules">
+  @for (rule of rules; track rule) {
+    @let look = chip(rule);
+    <button type="button" class="rich-title-rule" [class.selected]="rule === selected"
+      [class.rich-title-rule-now]="isNow(rule)" [attr.aria-pressed]="rule === selected"
+      (click)="select(rule)">
+      <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="look.pill"
+        [style.color]="look.ink" [style.background-color]="look.fill">{{displayName(rule)}}</span>
+      @if (isMarked(rule)) {
+        <span class="rich-title-run-mark" aria-hidden="true">!</span><span class="visually-hidden"> _#(js:has warnings)</span>
+      }
+      <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
+      @if (isNow(rule)) {
+        <span class="rich-title-rule-now-mark" title="_#(js:This rule matches the current data.)">_#(js:now)</span>
+      }
+    </button>
+  }
+</div>
+<div class="rich-title-rule-buttons">
+  <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+    (click)="rename()">_#(js:Rename)</button>
+  <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(-1)"
+    title="_#(js:Rules are tried in order, and the first one that matches is used.)"
+    (click)="move(-1)">_#(js:Up)</button>
+  <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(1)"
+    title="_#(js:Rules are tried in order, and the first one that matches is used.)"
+    (click)="move(1)">_#(js:Down)</button>
+  <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+    (click)="deleteSelected()">_#(js:Delete)</button>
+</div>
+@if (selected; as rule) {
+  <ng-container [ngTemplateOutlet]="ruleFields" [ngTemplateOutletContext]="{ $implicit: rule }"></ng-container>
+}
+<ng-template #actions>
+  <div class="rich-title-highlight-actions">
+    <span class="rich-title-cap" [attr.title]="atCap ? capTitle : null">
+      <button type="button" class="btn btn-default btn-sm" [disabled]="atCap"
+        [attr.title]="atCap ? capTitle : null" (click)="add()">+ _#(js:Add)</button>
+    </span>
+    <span class="rich-title-cap"
+      title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)">
+      <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+        title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)"
+        (click)="editConditions()">_#(js:Edit conditions)…</button>
+    </span>
+  </div>
+</ng-template>

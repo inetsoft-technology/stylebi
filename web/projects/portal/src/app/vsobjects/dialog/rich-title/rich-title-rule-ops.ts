@@ -60,6 +60,11 @@ export function ruleDisplayName(name: string): string {
    return name === BETTER ? "_#(js:Better)" : name === WORSE ? "_#(js:Worse)" : name;
 }
 
+// what the Driver reads now, for the line under the rules
+export function driverNowText(text: string | null | undefined): string {
+   return text == null ? "_#(js:Driver is empty)" : "_#(js:Driver now:) " + text;
+}
+
 export function seedPair(polarity: RichTitlePolarity): RichTitleRuleDraft[] {
    return polarity === "HIGHER_WORSE" ?
       [rule(WORSE, GREATER_THAN, "tone:bad"), rule(BETTER, LESS_THAN, "tone:good")] :

@@ -76,56 +76,22 @@
           (click)="useOwn()">_#(js:Use a different number)</button>
       </div>
     }
-    <div class="rich-title-highlight-actions">
-      <span class="rich-title-cap" [attr.title]="atCap ? capTitle : null">
-        <button type="button" class="btn btn-default btn-sm" [disabled]="atCap"
-          [attr.title]="atCap ? capTitle : null" (click)="add()">+ _#(js:Add)</button>
-      </span>
-      <span class="rich-title-cap"
-        title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)">
-        <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-          title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)"
-          (click)="editConditions()">_#(js:Edit conditions)…</button>
-      </span>
-    </div>
-    <div class="rich-title-rules">
-      @for (rule of rules; track rule) {
-        <button type="button" class="rich-title-rule" [class.selected]="rule === selected"
-          [class.rich-title-rule-now]="isNow(rule)" [attr.aria-pressed]="rule === selected"
-          (click)="select(rule)">
-          <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="!!chipFill(rule)"
-            [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{displayName(rule)}}</span>
-          <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
-          @if (isNow(rule)) {
-            <span class="rich-title-rule-now-mark" title="_#(js:This rule matches the current data.)">_#(js:now)</span>
-          }
-        </button>
-      }
-    </div>
-    <div class="rich-title-rule-buttons">
-      <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-        (click)="rename()">_#(js:Rename)</button>
-      <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(-1)"
-        title="_#(js:Rules are tried in order, and the first one that matches is used.)"
-        (click)="move(-1)">_#(js:Up)</button>
-      <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(1)"
-        title="_#(js:Rules are tried in order, and the first one that matches is used.)"
-        (click)="move(1)">_#(js:Down)</button>
-      <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-        (click)="deleteSelected()">_#(js:Delete)</button>
-    </div>
-    @if (selected; as rule) {
-      <div class="rich-title-kids">
-        <div class="shell-form-row--field">
-          <label class="form-label">_#(js:Colour)</label>
-          <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
-            noneLabel="_#(js:Unchanged)" [neutralTone]="true" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
-            [inherited]="titleInk" [baseBackground]="box.background" [baseForeground]="box.foreground"
-            (colorsChange)="setColors($event)">
-          </rich-title-badge-color-field>
+    <rich-title-rule-list [owner]="box" [capTitle]="capTitle" [match]="preview?.match"
+      [chip]="chip" [driverType]="driverType" [conditionDialog]="conditionDialog"
+      (adding)="startRules()" (changed)="changed.emit()">
+      <ng-template let-rule>
+        <div class="rich-title-kids">
+          <div class="shell-form-row--field">
+            <label class="form-label">_#(js:Colour)</label>
+            <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
+              noneLabel="_#(js:Unchanged)" [neutralTone]="true" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
+              [inherited]="titleInk" [baseBackground]="box.background" [baseForeground]="box.foreground"
+              (colorsChange)="setColors(rule, $event)">
+            </rich-title-badge-color-field>
+          </div>
         </div>
-      </div>
-    }
+      </ng-template>
+    </rich-title-rule-list>
     @if (driverShown) {
       <div class="rich-title-driver-now text-muted">{{driverLine}}</div>
     }

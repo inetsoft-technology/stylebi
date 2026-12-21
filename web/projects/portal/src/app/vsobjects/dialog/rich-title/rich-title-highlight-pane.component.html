@@ -17,108 +17,69 @@
 -->
 <div class="rich-title-highlight-pane">
   <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:Highlight)</span><span class="rich-title-scope-note">_#(js:this run)</span></div>
-  <div class="rich-title-highlight-header">
-    <div class="rich-title-highlight-actions">
-      <span class="rich-title-cap" [attr.title]="atCap ? capTitle : null">
-        <button type="button" class="btn btn-default btn-sm" [disabled]="atCap"
-          [attr.title]="atCap ? capTitle : null" (click)="add()">+ _#(js:Add)</button>
-      </span>
-      <span class="rich-title-cap"
-        title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)">
-        <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-          title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)"
-          (click)="editConditions()">_#(js:Edit conditions)…</button>
-      </span>
-    </div>
-  </div>
-  <div class="rich-title-rules">
-    @for (rule of rules; track rule) {
-      <button type="button" class="rich-title-rule" [class.selected]="rule === selected"
-        [class.rich-title-rule-now]="isNow(rule)" [attr.aria-pressed]="rule === selected"
-        (click)="select(rule)">
-        <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="run.type === 'badge'"
-          [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{displayName(rule)}}</span>
-        @if (ruleFindings(rule).length > 0) {
-          <span class="rich-title-run-mark" aria-hidden="true">!</span><span class="visually-hidden"> _#(js:has warnings)</span>
-        }
-        <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
-        @if (isNow(rule)) {
-          <span class="rich-title-rule-now-mark" title="_#(js:This rule matches the current data.)">_#(js:now)</span>
-        }
-      </button>
-    }
-  </div>
-  <div class="rich-title-rule-buttons">
-    <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-      (click)="rename()">_#(js:Rename)</button>
-    <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(-1)"
-      title="_#(js:Rules are tried in order, and the first one that matches is used.)"
-      (click)="move(-1)">_#(js:Up)</button>
-    <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(1)"
-      title="_#(js:Rules are tried in order, and the first one that matches is used.)"
-      (click)="move(1)">_#(js:Down)</button>
-    <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-      (click)="deleteSelected()">_#(js:Delete)</button>
-  </div>
-  @if (selected; as rule) {
-    <div class="rich-title-kids">
-      <div class="shell-form-row--field">
-        <label class="form-label">_#(js:Colour)</label>
-        @if (run.type === 'badge') {
-          <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
-            noneLabel="_#(js:Unchanged)" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
-            [inherited]="boxInk" [baseBackground]="run.background" [baseForeground]="run.foreground"
-            (colorsChange)="setBadgeColors($event)">
-          </rich-title-badge-color-field>
-        }
-        @else {
-          <rich-title-color-field [color]="rule.foreground" nullLabel="_#(js:Unchanged)"
-            label="_#(js:Colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
-            [inherited]="runInk" (colorChange)="setColor($event)">
-          </rich-title-color-field>
+  <rich-title-rule-list [owner]="run" [capTitle]="capTitle" [match]="preview?.match"
+    [chip]="chip" [marked]="hasFindings" [driverType]="driverType"
+    [conditionDialog]="conditionDialog" [actionsAtEnd]="true" (changed)="changed.emit()">
+    <ng-template let-rule>
+      <div class="rich-title-kids">
+        <div class="shell-form-row--field">
+          <label class="form-label">_#(js:Colour)</label>
+          @if (run.type === 'badge') {
+            <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
+              noneLabel="_#(js:Unchanged)" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
+              [inherited]="boxInk" [baseBackground]="run.background" [baseForeground]="run.foreground"
+              (colorsChange)="setBadgeColors(rule, $event)">
+            </rich-title-badge-color-field>
+          }
+          @else {
+            <rich-title-color-field [color]="rule.foreground" nullLabel="_#(js:Unchanged)"
+              label="_#(js:Colour)" [role]="'text'" [tones]="tones" [darkLook]="dark"
+              [inherited]="runInk" (colorChange)="setColor(rule, $event)">
+            </rich-title-color-field>
+          }
+        </div>
+        @if (run.type !== 'symbol') {
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <select class="form-control" id="rich-title-rule-font-mode"
+                (change)="setFontMode(rule, $any($event.target).value)">
+                <option value="inherit" [selected]="!rule.font">_#(js:Unchanged)</option>
+                <option value="custom" [selected]="!!rule.font">_#(js:Custom font)</option>
+              </select>
+              <label for="rich-title-rule-font-mode">_#(js:Font)</label>
+            </div>
+          </div>
+          @if (rule.font) {
+            <div class="rich-title-kids">
+              @if (vizShell) {
+                @for (owner of [rule]; track ruleKey(owner)) {
+                  <div class="form-floating" #fontField>
+                    <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
+                      [anchorElement]="fontField" [followAnchor]="true">
+                      <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
+                        (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
+                    </dropdown-view>
+                  </div>
+                }
+              }
+              @else {
+                @for (owner of [rule]; track ruleKey(owner)) {
+                  <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+                    (onApply)="changed.emit()"></font-pane>
+                }
+              }
+            </div>
+          }
+          @for (finding of ruleFindings(rule); track $index) {
+            <div class="rich-title-field-note small" role="note">
+              <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+              <span>{{findingText(finding)}}</span>
+            </div>
+          }
         }
       </div>
-      @if (run.type !== 'symbol') {
-        <div class="shell-form-row--field">
-          <div class="form-floating">
-            <select class="form-control" id="rich-title-rule-font-mode"
-              (change)="setFontMode($any($event.target).value)">
-              <option value="inherit" [selected]="!rule.font">_#(js:Unchanged)</option>
-              <option value="custom" [selected]="!!rule.font">_#(js:Custom font)</option>
-            </select>
-            <label for="rich-title-rule-font-mode">_#(js:Font)</label>
-          </div>
-        </div>
-        @if (rule.font) {
-          <div class="rich-title-kids">
-            @if (vizShell) {
-              @for (owner of [rule]; track ruleKey(owner)) {
-                <div class="form-floating" #fontField>
-                  <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
-                    [anchorElement]="fontField" [followAnchor]="true">
-                    <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
-                      (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
-                  </dropdown-view>
-                </div>
-              }
-            }
-            @else {
-              @for (owner of [rule]; track ruleKey(owner)) {
-                <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
-                  (onApply)="changed.emit()"></font-pane>
-              }
-            }
-          </div>
-        }
-        @for (finding of ruleFindings(rule); track $index) {
-          <div class="rich-title-field-note small" role="note">
-            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
-            <span>{{findingText(finding)}}</span>
-          </div>
-        }
-      }
-    </div>
-  }
+    </ng-template>
+  </rich-title-rule-list>
   <div class="rich-title-driver-now text-muted">{{driverLine}}</div>
   @if (hint === 'text') {
     <div class="rich-title-hint">

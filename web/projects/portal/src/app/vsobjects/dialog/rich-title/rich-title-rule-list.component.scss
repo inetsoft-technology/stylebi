@@ -1,0 +1,99 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// the rows lay out as the pane's own
+:host {
+  display: contents;
+}
+
+.rich-title-highlight-header {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rich-title-highlight-actions,
+.rich-title-rule-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.rich-title-rules {
+  margin-top: 0.25rem;
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 3px;
+  min-height: 1.75rem;
+}
+
+.rich-title-rule {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.125rem 0.25rem;
+}
+
+.rich-title-rule.selected {
+  background: var(--bs-primary-bg-subtle, #cfe2ff);
+}
+
+.rich-title-rule-chip {
+  flex: 0 0 auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rich-title-rule-pill {
+  padding: 0 0.375rem;
+  border-radius: 999px;
+}
+
+// the row's gap sets it off
+.rich-title-rule .rich-title-run-mark {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
+.rich-title-rule-condition {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875em;
+  opacity: 0.8;
+}
+
+.rich-title-rule-now-mark {
+  flex: 0 0 auto;
+  font-size: 0.75em;
+  padding: 0 0.25rem;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+
+.rich-title-rule-buttons {
+  margin-top: 0.25rem;
+}
