@@ -79,6 +79,18 @@ public class RichTitleRunPreview implements Serializable {
    }
 
    /**
+    * @return the one-line text a text run shows, or null for another run.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getText() {
+      return text;
+   }
+
+   public void setText(String text) {
+      this.text = text;
+   }
+
+   /**
     * @return the font, character and script findings of the run, or null for none.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -95,4 +107,5 @@ public class RichTitleRunPreview implements Serializable {
    private String match;
    private String driverType;
    private String driverText;
+   private String text;
 }

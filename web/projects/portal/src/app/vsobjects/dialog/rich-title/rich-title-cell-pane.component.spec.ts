@@ -17,10 +17,12 @@
  */
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
+   RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
+import { RichTitleBoxHighlightPane } from "./rich-title-box-highlight-pane.component";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { addKey, addText, deleteRow, draftFromPlain } from "./rich-title-draft-ops";
 import { RichTitleColorField } from "./rich-title-color-field.component";
@@ -557,5 +559,64 @@ describe("RichTitleCellPane", () => {
       check("rich-title-wrap", false);
       expect(pane.cell.wrap).toBe(false);
       expect(changed).toBe(2);
+   });
+
+   it("the box Highlight sits under Box after Fill the cell", () => {
+      create();
+      expect(comp.nativeElement.querySelector("rich-title-box-highlight")).toBeNull();
+      check("rich-title-box", true);
+      const kids: HTMLElement = comp.nativeElement.querySelector(".rich-title-kids");
+      const section: HTMLElement = kids.querySelector("rich-title-box-highlight");
+      expect(section).not.toBeNull();
+      expect(section.previousElementSibling.querySelector("#rich-title-fill")).not.toBeNull();
+      expect(section.nextElementSibling).toBeNull();
+   });
+
+   it("the box Highlight gets the cell, the preview and the chart's script context", () => {
+      const trees = <ScriptPaneTreeModel> <any> { columnTree: { label: "columns" } };
+      const boxPreview: RichTitleBoxPreview = {
+         row: 0, col: 0, match: "Late", driverType: "double", driverText: "412"
+      };
+      create();
+      pane.tones = TONES;
+      pane.dark = true;
+      pane.titleInk = "#e6e1e5";
+      pane.vsId = "rt1";
+      pane.objectId = "Chart1";
+      pane.variableValues = ["region"];
+      pane.scriptTreeModel = trees;
+      pane.boxPreview = boxPreview;
+      check("rich-title-box", true);
+      const section = comp.debugElement.query(By.directive(RichTitleBoxHighlightPane))
+         .componentInstance as RichTitleBoxHighlightPane;
+      expect(section.draft).toBe(draft);
+      expect(section.cell).toBe(pane.cell);
+      expect(section.tones).toBe(TONES);
+      expect(section.dark).toBe(true);
+      expect(section.titleInk).toBe("#e6e1e5");
+      expect(section.preview).toBe(boxPreview);
+      expect(section.vsId).toBe("rt1");
+      expect(section.objectId).toBe("Chart1");
+      expect(section.variableValues).toEqual(["region"]);
+      expect(section.scriptTreeModel).toBe(trees);
+      expect(changed).toBe(1);
+      section.changed.emit();
+      expect(changed).toBe(2);
+   });
+
+   it("turning the box off drops it with its rules", () => {
+      create();
+      pane.cell.box = {
+         background: null, foreground: null, radius: 0,
+         padding: { top: 3, left: 8, bottom: 3, right: 8 }, fill: false, id: "r9",
+         follow: null, driver: "=[x]",
+         highlights: [{ name: "Late", conditions: [], foreground: null, background: null, font: null }]
+      };
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector("rich-title-box-highlight")).not.toBeNull();
+      check("rich-title-box", false);
+      expect(pane.cell.box).toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-box-highlight")).toBeNull();
+      expect(changed).toBe(1);
    });
 });

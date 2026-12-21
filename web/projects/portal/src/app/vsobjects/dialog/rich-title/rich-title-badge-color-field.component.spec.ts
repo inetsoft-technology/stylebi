@@ -84,6 +84,43 @@ describe("RichTitleBadgeColorField", () => {
       expect(fields().length).toBe(0);
    });
 
+   describe("neutralTone", () => {
+      function createWithNeutral(background: string | null, foreground: string | null): void {
+         create(background, foreground, false, TONES, "_#(js:Unchanged)");
+         comp.componentInstance.neutralTone = true;
+         comp.detectChanges();
+      }
+
+      it("addsANeutralToneChipAfterTheNoneChip", () => {
+         createWithNeutral(null, null);
+         expect(buttons().map(b => b.textContent.trim())).toEqual([
+            "_#(js:Unchanged)", "_#(js:Neutral)", "_#(js:Good)", "_#(js:Bad)", "_#(js:Warning)",
+            "_#(js:Muted)", "_#(js:Custom colour)…"]);
+         expect(button("_#(js:Unchanged)").getAttribute("aria-pressed")).toBe("true");
+         expect(button("_#(js:Neutral)").getAttribute("aria-pressed")).toBe("false");
+      });
+
+      it("choosingNeutralWritesTheNeutralToneAndShowsItSelected", () => {
+         createWithNeutral(null, null);
+         button("_#(js:Neutral)").click();
+         expect(emitted).toEqual([{ background: "tone:neutral", foreground: "tone:neutral" }]);
+         comp.componentInstance.background = "tone:neutral";
+         comp.componentInstance.foreground = "tone:neutral";
+         comp.detectChanges();
+         expect(button("_#(js:Neutral)").getAttribute("aria-pressed")).toBe("true");
+         expect(button("_#(js:Unchanged)").getAttribute("aria-pressed")).toBe("false");
+         expect(button("_#(js:Custom colour)…").getAttribute("aria-pressed")).toBe("false");
+         expect(fields().length).toBe(0);
+      });
+
+      it("isOffByDefault", () => {
+         create(null, null, false, TONES, "_#(js:Unchanged)");
+         expect(buttons().map(b => b.textContent.trim())).toEqual([
+            "_#(js:Unchanged)", "_#(js:Good)", "_#(js:Bad)", "_#(js:Warning)", "_#(js:Muted)",
+            "_#(js:Custom colour)…"]);
+      });
+   });
+
    it("aToneWritesBothColours", () => {
       create(null, null);
       button("_#(js:Good)").click();

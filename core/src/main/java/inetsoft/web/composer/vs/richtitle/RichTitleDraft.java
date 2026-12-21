@@ -283,11 +283,47 @@ public class RichTitleDraft implements Serializable {
          this.fill = fill;
       }
 
+      public String getId() {
+         return id;
+      }
+
+      public void setId(String id) {
+         this.id = id;
+      }
+
+      public String getFollow() {
+         return follow;
+      }
+
+      public void setFollow(String follow) {
+         this.follow = follow;
+      }
+
+      public String getDriver() {
+         return driver;
+      }
+
+      public void setDriver(String driver) {
+         this.driver = driver;
+      }
+
+      public List<Rule> getHighlights() {
+         return highlights;
+      }
+
+      public void setHighlights(List<Rule> highlights) {
+         this.highlights = highlights == null ? new ArrayList<>() : highlights;
+      }
+
       private String background;
       private String foreground;
       private int radius;
       private Padding padding = new Padding();
       private boolean fill;
+      private String id;
+      private String follow;
+      private String driver;
+      private List<Rule> highlights = new ArrayList<>();
    }
 
    @JsonIgnoreProperties(ignoreUnknown = true)

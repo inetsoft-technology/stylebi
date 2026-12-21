@@ -80,11 +80,19 @@ public final class RichTitleLocalization {
     * @return the child of the run's rule name, or null when the name can't be a key part.
     */
    public static String ruleChild(TitleRun run, String ruleName) {
-      if(ruleName == null || ruleName.contains(SEPARATOR)) {
+      return ruleChild(run.getId(), ruleName);
+   }
+
+   /**
+    * @return the child of a rule name owned by a run or a box, or null when it can't be a key
+    * part.
+    */
+   public static String ruleChild(String ownerId, String ruleName) {
+      if(ownerId == null || ruleName == null || ruleName.contains(SEPARATOR)) {
          return null;
       }
 
-      return "Rule." + run.getId() + "." + ruleName;
+      return "Rule." + ownerId + "." + ruleName;
    }
 
    /**
@@ -182,6 +190,25 @@ public final class RichTitleLocalization {
    }
 
    /**
+    * @return the box's rule name as shown: a seeded name through the catalog, another through
+    * the translator, else the name; a box without an ID has no translation.
+    */
+   public static String boxRuleWord(CellBox box, String name, RunTranslator tr) {
+      if(name == null || name.isEmpty()) {
+         return name;
+      }
+
+      if(isSeededRuleName(name)) {
+         return Catalog.getCatalog().getString(name);
+      }
+
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
+      String child = ruleChild(box == null ? null : box.getId(), name);
+      String text = child == null ? null : translator.translate(child);
+      return text != null ? text : name;
+   }
+
+   /**
     * @return the badge's matched state word as shown, or null.
     */
    public static String stateWord(BadgeRun badge, RunTranslator tr) {
@@ -232,6 +259,8 @@ public final class RichTitleLocalization {
                }
             }
          }
+
+         addBoxRows(cell.getBox(), catalog, rows);
       }
 
       String sentence = rt.getAltTextValue();
@@ -242,6 +271,21 @@ public final class RichTitleLocalization {
       }
 
       return rows;
+   }
+
+   private static void addBoxRows(CellBox box, Catalog catalog, List<Row> rows) {
+      if(box == null || box.getId() == null || !box.hasRules()) {
+         return;
+      }
+
+      for(String name : box.getHighlightGroup().getNames()) {
+         String child = ruleChild(box.getId(), name);
+
+         if(!isSeededRuleName(name) && child != null) {
+            String line = oneLine(name);
+            rows.add(new Row(child, catalog.getString("Title box rule") + ": " + line, line));
+         }
+      }
    }
 
    private static void addTextRows(TextRun run, Catalog catalog, List<Row> rows) {

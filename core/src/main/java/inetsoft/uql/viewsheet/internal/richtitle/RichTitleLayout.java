@@ -84,7 +84,7 @@ public final class RichTitleLayout {
       for(Item item : pass.items) {
          TitleColumn.Align align = item.cell.getAlign() != null ? item.cell.getAlign() :
             rt.getColumns().get(item.col).getAlign();
-         cells.add(resolve(item, align, dark));
+         cells.add(resolve(item, align, dark, content));
          leads |= leadRows[item.row];
       }
 
@@ -975,14 +975,24 @@ public final class RichTitleLayout {
       return rowH;
    }
 
-   private static ResolvedCell resolve(Item item, TitleColumn.Align align, boolean dark) {
+   private static ResolvedCell resolve(Item item, TitleColumn.Align align, boolean dark,
+                                       Map<String, RunContent> content)
+   {
       ResolvedCell cell = new ResolvedCell(item.row, item.col, item.rowSpan, item.colSpan,
                                            item.x, item.y, item.width, item.height);
       CellBox box = item.cell.getBox();
 
       if(box != null) {
-         cell.setBackgroundColor(box.getBackground() == null ? null :
-                                    box.getBackground().resolve(RunColor.Role.FILL, dark));
+         RunContent matched = content.get(CellBox.contentKey(item.cell));
+
+         if(matched != null && matched.getFill() != null) {
+            cell.setBackgroundColor(matched.getFill());
+         }
+         else {
+            cell.setBackgroundColor(box.getBackground() == null ? null :
+                                       box.getBackground().resolve(RunColor.Role.FILL, dark));
+         }
+
          cell.setRadius(box.getRadius());
       }
 

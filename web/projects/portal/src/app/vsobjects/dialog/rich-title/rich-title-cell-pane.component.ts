@@ -17,18 +17,21 @@
  */
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { FormsModule } from "@angular/forms";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleTone
+   RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleRunPreview,
+   RichTitleTone
 } from "./rich-title-draft";
 import { maxColSpan, maxRowSpan, spansFillColumn } from "./rich-title-draft-ops";
+import { RichTitleBoxHighlightPane } from "./rich-title-box-highlight-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 
 @Component({
    selector: "rich-title-cell-pane",
    templateUrl: "rich-title-cell-pane.component.html",
    styleUrls: ["rich-title-groups.scss", "rich-title-cell-pane.component.scss"],
-   imports: [FormsModule, NumberStepperComponent, RichTitleColorField]
+   imports: [FormsModule, NumberStepperComponent, RichTitleBoxHighlightPane, RichTitleColorField]
 })
 export class RichTitleCellPane {
    @Input() draft: RichTitleDraft;
@@ -38,6 +41,12 @@ export class RichTitleCellPane {
    // what the box's Inherit and None show, as #rrggbb
    @Input() titleInk: string | null = null;
    @Input() laneBackground: string | null = null;
+   @Input() boxPreview: RichTitleBoxPreview | null = null;
+   @Input() runPreviews: RichTitleRunPreview[] = [];
+   @Input() vsId: string;
+   @Input() objectId: string;
+   @Input() variableValues: string[] = [];
+   @Input() scriptTreeModel: ScriptPaneTreeModel = null;
    @Output() changed = new EventEmitter<void>();
 
    get scopeNote(): string {

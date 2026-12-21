@@ -45,7 +45,7 @@ public final class RichTitleMatch {
    }
 
    /**
-    * Keeps on every run the name of its first matching rule, or null.
+    * Keeps on every run and box the name of its first matching rule, or null.
     */
    public static void match(RichTitle rt, VariableTable vars, Object querySandbox) {
       if(rt == null) {
@@ -57,6 +57,16 @@ public final class RichTitleMatch {
          RunHighlight rule = group == null ? null :
             firstMatch(group, run.getDriverValue(), vars, querySandbox);
          run.setMatchName(rule == null ? null : rule.getName());
+      }
+
+      for(TitleCell cell : rt.getCells()) {
+         CellBox box = cell.getBox();
+
+         if(box != null) {
+            RunHighlight rule = box.getHighlightGroup() == null ? null :
+               firstMatch(box.getHighlightGroup(), box.getDriverValue(cell), vars, querySandbox);
+            box.setMatchName(rule == null ? null : rule.getName());
+         }
       }
    }
 
@@ -187,7 +197,12 @@ public final class RichTitleMatch {
             number = ((Number) driver).doubleValue();
          }
 
-         return number == null || number.isNaN() || number.isInfinite() ? null : number;
+         if(number == null || number.isNaN() || number.isInfinite()) {
+            return null;
+         }
+
+         // the shared comparison orders -0.0 below 0
+         return number == 0.0 ? Double.valueOf(0.0) : number;
       }
 
       if(XSchema.isDateType(type)) {

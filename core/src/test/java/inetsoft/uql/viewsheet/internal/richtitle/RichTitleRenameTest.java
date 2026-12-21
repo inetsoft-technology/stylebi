@@ -87,6 +87,32 @@ class RichTitleRenameTest {
    }
 
    @Test
+   void renameReachesTheBoxDriverAndRules() {
+      CellBox box = new CellBox();
+      box.setId("r9");
+      box.setDriver("=Text1.value");
+      RunHighlight rule = RichTitleRuleFixtures.rule("Hot", XSchema.DOUBLE, XCondition.GREATER_THAN,
+                                                     0.0);
+      ExpressionValue threshold = new ExpressionValue();
+      threshold.setType(ExpressionValue.JAVASCRIPT);
+      threshold.setExpression("Text1.value");
+      condition(rule).setValue(0, threshold);
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight("Hot", rule);
+      box.setHighlightGroup(group);
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setBox(box);
+      RichTitle title = new RichTitle();
+      title.getCells().add(cell);
+
+      title.renameDepended("Text1", "Revenue", new Viewsheet());
+
+      assertEquals("=Revenue.value", box.getDriver().getDValue());
+      assertEquals("Revenue.value",
+                   ((ExpressionValue) condition(rule).getValue(0)).getExpression());
+   }
+
+   @Test
    void aRichTitleInfoRenamesItsRunsAndItsPlainTitle() {
       TitleInfo info = new TitleInfo();
       info.setTitleValue("=Text1.value");
