@@ -25,12 +25,14 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { NEVER } from "rxjs";
+import { NEVER, of, Subject, throwError } from "rxjs";
 import { vi } from "vitest";
 import { StompClientService } from "../../../../../../shared/stomp/stomp-client.service";
 import { AssetType } from "../../../../../../shared/data/asset-type";
 import { AssetConstants } from "../../../common/data/asset-constants";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { MoveAssetDialogComponent } from "../../../portal/data/move-asset-dialog/move-asset-dialog.component";
+import { InputNameDialog } from "../../../widget/dialog/input-name-dialog/input-name-dialog.component";
 import { PortalDataBrowserModel } from "../../../portal/data/data-folder-browser/portal-data-browser-model";
 import { WorksheetBrowserInfo } from "../../../portal/data/model/worksheet-browser-info";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
@@ -72,6 +74,7 @@ describe("WorksheetRootPageComponent", () => {
    let http: HttpTestingController;
    let manager: DatasourcesManagerService;
    let el: HTMLElement;
+   let stompConnect: any;
 
    function create(width = 1189, model: PortalDataBrowserModel = listing()) {
       fixture = TestBed.createComponent(WorksheetRootPageComponent);
@@ -82,6 +85,8 @@ describe("WorksheetRootPageComponent", () => {
       http.expectOne(r => r.url.endsWith("api/portal/data/browser") && r.params.get("scope") === "1")
          .flush(model);
       fixture.detectChanges();
+      // focus needs the page in the document
+      document.body.appendChild(el);
    }
 
    const rows = () => Array.from(el.querySelectorAll<HTMLElement>(".dsm-body [role=row]"));
@@ -103,8 +108,9 @@ describe("WorksheetRootPageComponent", () => {
       TestBed.configureTestingModule({
          providers: [provideHttpClient(), provideHttpClientTesting(),
             // the change feed of the page connects to the server; no server here
-            { provide: StompClientService, useValue: { connect: () => NEVER } }]
+            { provide: StompClientService, useValue: { connect: (...args: any[]) => stompConnect(...args) } }]
       });
+      stompConnect = vi.fn().mockReturnValue(NEVER);
       http = TestBed.inject(HttpTestingController);
       manager = TestBed.inject(DatasourcesManagerService);
    });
@@ -112,6 +118,7 @@ describe("WorksheetRootPageComponent", () => {
    afterEach(() => {
       vi.useRealTimers();
       vi.restoreAllMocks();
+      el?.remove();
    });
 
    it("should request the worksheet browser of the global scope and nothing of the data sources", () => {
@@ -181,6 +188,16 @@ describe("WorksheetRootPageComponent", () => {
       expect(icon("ws-var")).toContain("variable-icon");
       expect(icon("ws-mat")).toContain("materialized-worksheet-icon");
       expect(icon("Examples")).toContain("folder-icon");
+   });
+
+   it("should give the kind icon before the materialized icon, as the tree does", () => {
+      create(1189, listing({ files: [
+         item("var-mat", { workSheetType: AssetConstants.VARIABLE_ASSET, materialized: true }),
+         item("plain-mat", { materialized: true })] }));
+      const icon = (name: string) => rowOf(name).querySelector(".dsm-name-icon").className;
+      expect(icon("var-mat")).toContain("variable-icon");
+      expect(icon("var-mat")).not.toContain("materialized");
+      expect(icon("plain-mat")).toContain("materialized-worksheet-icon");
    });
 
    it("should truncate with the full name as the tooltip", () => {
@@ -317,12 +334,39 @@ describe("WorksheetRootPageComponent", () => {
    });
 
    describe("states", () => {
-      it("should show the empty state when the folder has only the Private folder", () => {
+      it("should keep the Private row and show the empty text below it when it is the only row (I4)", () => {
          create(1189, listing({ files: [], folders: [PRIVATE] }));
-         expect(el.querySelector(".dsm-state--empty .dsm-state-title").textContent).toBe("_#(js:No data worksheets yet)");
-         expect(el.querySelector(".dsm-state--empty .dsm-state-line").textContent)
+         expect(names()).toEqual(["Private Data Worksheet"]);
+         expect(el.querySelector(".dsm-grid")).not.toBeNull();
+         const state = el.querySelector(".dsm-state--below");
+         expect(state.textContent).toContain("_#(js:No data worksheets yet)");
+         expect(state.querySelector(".dsm-state-line").textContent)
             .toBe("_#(js:Create a data worksheet to prepare data for your dashboards.)");
-         expect(el.querySelector(".dsm-empty-new").textContent).toBe("_#(js:New data worksheet)");
+         expect(state.querySelector(".dsm-empty-new").textContent).toBe("_#(js:New data worksheet)");
+         // the text is below the grid
+         expect(el.querySelector(".dsm-grid").compareDocumentPosition(state) &
+            Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+         // and the Private folder can still be opened
+         click(rowOf("Private Data Worksheet"));
+         expect(rowOf("Private Data Worksheet").classList).toContain("dsm-row--selected");
+      });
+
+      it("should show no text below the grid when there are other rows", () => {
+         create();
+         expect(el.querySelector(".dsm-state--below")).toBeNull();
+      });
+
+      it("should keep the folder-empty state for a normal folder with no rows at all", () => {
+         create();
+         component.go({ path: "Examples" });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: false, folders: [], files: [],
+               currentFolder: [item("", { path: "/", type: AssetType.FOLDER }),
+                  item("Examples", { type: AssetType.FOLDER })] }));
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-state--empty .dsm-state-title").textContent)
+            .toBe("_#(This folder is empty)");
+         expect(el.querySelector(".dsm-grid")).toBeNull();
       });
 
       it("should show the no-access state with no button for a user without access", () => {
@@ -465,5 +509,423 @@ describe("WorksheetRootPageComponent", () => {
       fixture.detectChanges();
       expect(component.crumbs.map(c => c.label)).toEqual(["_#(js:Data Worksheets)", "_#(js:User Worksheet)"]);
       expect(component.isRoot).toBe(false);
+   });
+
+   // ---- review round 1 -----------------------------------------------------------------
+
+   const REMOVE = (r: any) => r.url.endsWith("composer/asset-tree/remove-asset");
+   const BROWSER_ROOT = (r: any) => r.url.endsWith("api/portal/data/browser") &&
+      r.params.get("scope") === "1";
+
+   /** Pick Delete in the row menu; the client confirmation is answered with `answer`. */
+   function startDelete(name: string, ...answers: string[]) {
+      const dialog = vi.spyOn(ComponentTool, "showMessageDialog");
+
+      answers.forEach(a => dialog.mockResolvedValueOnce(<any> a));
+      menuItems(name).find(i => i.getAttribute("data-item") === "delete").click();
+      return dialog;
+   }
+
+   async function removeRequest() {
+      return vi.waitFor(() => {
+         const open = http.match(REMOVE);
+         expect(open.length).toBe(1);
+         return open[0];
+      });
+   }
+
+   const selectedNames = () => Array.from(el.querySelectorAll<HTMLElement>(".dsm-row--selected"))
+      .map(r => r.querySelector(".dsm-name-text").textContent.trim());
+
+   describe("websocket of the page (I1)", () => {
+      function connection() {
+         return { subscribe: vi.fn(), disconnect: vi.fn() };
+      }
+
+      it("should connect once and release the connection when the page is destroyed", () => {
+         const conn = connection();
+         stompConnect.mockReturnValue(of(conn));
+         create();
+
+         expect(stompConnect).toHaveBeenCalledTimes(1);
+         expect(stompConnect).toHaveBeenCalledWith("../vs-events");
+         expect(conn.subscribe.mock.calls.map(c => c[0])).toContain("/user/asset-changed");
+         expect(conn.disconnect).not.toHaveBeenCalled();
+
+         fixture.destroy();
+         expect(conn.disconnect).toHaveBeenCalledTimes(1);
+      });
+
+      it("should release one connection for each time the page is opened and closed", () => {
+         const conns: any[] = [];
+         stompConnect.mockImplementation(() => {
+            const conn = connection();
+            conns.push(conn);
+            return of(conn);
+         });
+
+         for(let i = 0; i < 5; i++) {
+            create();
+            fixture.destroy();
+            el.remove();
+         }
+
+         expect(conns.length).toBe(5);
+         expect(conns.every(c => c.disconnect.mock.calls.length === 1)).toBe(true);
+      });
+
+      it("should not keep a connection that completes after the page was closed", () => {
+         const pending = new Subject<any>();
+         const conn = connection();
+         stompConnect.mockReturnValue(pending);
+         create();
+         fixture.destroy();
+
+         pending.next(conn);
+
+         expect(conn.subscribe).not.toHaveBeenCalled();
+      });
+
+      it("should survive a failed connect with the list still shown", () => {
+         const log = vi.spyOn(console, "error").mockImplementation(() => {});
+         stompConnect.mockReturnValue(throwError(() => new Error("no server")));
+         create();
+         expect(names()).toContain("ws-plain");
+         expect(log).toHaveBeenCalled();
+      });
+   });
+
+   describe("reload on change (G13)", () => {
+      it("should reload when an asset changes anywhere, and after the page's own actions", () => {
+         vi.useFakeTimers();
+         const conn = { subscribe: vi.fn(), disconnect: vi.fn() };
+         stompConnect.mockReturnValue(of(conn));
+         create();
+         const handler = conn.subscribe.mock.calls.find(c => c[0] === "/user/asset-changed")[1];
+
+         handler({ frame: { body: JSON.stringify({}) } });
+         vi.advanceTimersByTime(600);
+         http.expectOne(BROWSER_ROOT).flush(listing({ files: [item("ws-new")] }));
+         fixture.detectChanges();
+         expect(names()).toContain("ws-new");
+
+         component.refresh();
+         http.expectOne(BROWSER_ROOT).flush(listing());
+         fixture.detectChanges();
+         expect(names()).toContain("ws-plain");
+      });
+   });
+
+   describe("delete answers (I3)", () => {
+      it("should focus the next row after the server deleted, without selecting it", async () => {
+         create();
+         click(rowOf("ws-plain"));
+         startDelete("ws-plain", "ok");
+
+         (await removeRequest()).flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing({ files: [item("ws-locked"), item("ws-mat"), item("ws-var")] }));
+         fixture.detectChanges();
+
+         expect(document.activeElement).toBe(rowOf("ws-var"));
+         expect(selectedNames()).toEqual([]);
+         expect(component.rowSelectedKeysTopLevel()).toEqual([]);
+         expect(el.querySelector(".dsm-panel-name")).toBeNull();
+      });
+
+      it("should focus the previous row after the last row was deleted", async () => {
+         create();
+         click(rowOf("ws-var"));
+         startDelete("ws-var", "ok");
+
+         (await removeRequest()).flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing({ files: [item("ws-plain"), item("ws-locked"), item("ws-mat")] }));
+         fixture.detectChanges();
+
+         expect(document.activeElement).toBe(rowOf("ws-plain"));
+         expect(selectedNames()).toEqual([]);
+      });
+
+      it("should focus the page heading after the only row was deleted", async () => {
+         create();
+         component.go({ path: "Examples" });
+         const folderModel = (files: WorksheetBrowserInfo[]) => listing({ root: false, folders: [], files,
+            currentFolder: [item("", { path: "/", type: AssetType.FOLDER }),
+               item("Examples", { type: AssetType.FOLDER })] });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(folderModel([item("Examples/only", { name: "only" })]));
+         fixture.detectChanges();
+         click(rowOf("only"));
+         startDelete("only", "ok");
+
+         (await removeRequest()).flush(null);
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(folderModel([]));
+         fixture.detectChanges();
+
+         await vi.waitFor(() => expect(document.activeElement).toBe(el.querySelector(".dsm-title")));
+         expect(selectedNames()).toEqual([]);
+      });
+
+      it("should keep selection and focus when the user cancels the first confirmation", async () => {
+         create();
+         click(rowOf("ws-plain"));
+         component.focusRow("ws-plain");
+         const dialog = startDelete("ws-plain", "cancel");
+
+         await vi.waitFor(() => expect(dialog).toHaveBeenCalled());
+         await Promise.resolve();
+         http.expectNone(REMOVE);
+         http.expectNone(BROWSER_ROOT);
+         expect(selectedNames()).toEqual(["ws-plain"]);
+         expect(document.activeElement).toBe(rowOf("ws-plain"));
+      });
+
+      it("should keep selection and focus when the server asks and the user cancels", async () => {
+         create();
+         click(rowOf("ws-plain"));
+         component.focusRow("ws-plain");
+         const dialog = startDelete("ws-plain", "ok", "cancel");
+
+         (await removeRequest()).flush({ type: "CONFIRM", message: "used by a dashboard" });
+         await vi.waitFor(() => expect(dialog).toHaveBeenCalledTimes(2));
+         await Promise.resolve();
+         await Promise.resolve();
+
+         http.expectNone(REMOVE);
+         http.expectNone(BROWSER_ROOT);
+         expect(selectedNames()).toEqual(["ws-plain"]);
+         expect(document.activeElement).toBe(rowOf("ws-plain"));
+      });
+
+      it("should keep selection and focus when the server refuses, and show its text", async () => {
+         create();
+         click(rowOf("ws-plain"));
+         component.focusRow("ws-plain");
+         startDelete("ws-plain", "ok");
+
+         (await removeRequest()).flush({ type: "ERROR", message: "No way" });
+         fixture.detectChanges();
+
+         http.expectNone(BROWSER_ROOT);
+         expect(selectedNames()).toEqual(["ws-plain"]);
+         expect(document.activeElement).toBe(rowOf("ws-plain"));
+      });
+
+      it("should not open the drawer for a delete at a narrow pane", async () => {
+         create(900);
+         startDelete("ws-plain", "ok");
+
+         (await removeRequest()).flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing({ files: [item("ws-locked"), item("ws-mat"), item("ws-var")] }));
+         fixture.detectChanges();
+
+         expect(el.querySelector(".dsm-panel--overlay")).toBeNull();
+      });
+   });
+
+   describe("the shown folder is gone (I2)", () => {
+      it("should go up to the nearest folder that exists and say so", () => {
+         create();
+         component.go({ path: "Examples/sub" });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples/sub"))
+            .flush(listing({ root: false, folders: [], files: [item("Examples/sub/a", { name: "a" })] }));
+         fixture.detectChanges();
+
+         component.reload();
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples/sub"))
+            .flush("gone", { status: 404, statusText: "Not Found" });
+         // Examples is gone too
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush("gone", { status: 404, statusText: "Not Found" });
+         http.expectOne(BROWSER_ROOT).flush(listing());
+         fixture.detectChanges();
+
+         expect(component.path).toBe("");
+         expect(component.crumbs.map(c => c.label)).toEqual(["_#(js:Data Worksheets)"]);
+         expect(el.querySelector(".dsm-message").textContent)
+            .toBe("_#(js:The folder is no longer available)");
+         expect(el.querySelector(".dsm-state--error")).toBeNull();
+         expect(names()).toContain("ws-plain");
+      });
+
+      it("should keep the selection of rows that remain, by row key", () => {
+         create();
+         component.go({ path: "Examples" });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: false, folders: [], files: [item("Examples/a", { name: "a" })] }));
+         fixture.detectChanges();
+         // a row that exists in the parent too
+         (<any> component).selected.add("ws-plain");
+
+         component.reload();
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush("gone", { status: 404, statusText: "Not Found" });
+         http.expectOne(BROWSER_ROOT).flush(listing());
+         fixture.detectChanges();
+
+         expect(selectedNames()).toEqual(["ws-plain"]);
+      });
+
+      it("should show the load error at the root, where there is nothing to go up to", () => {
+         create();
+         component.reload();
+         http.expectOne(BROWSER_ROOT).flush("x", { status: 500, statusText: "Server Error" });
+         fixture.detectChanges();
+
+         expect(el.querySelector(".dsm-state--error")).not.toBeNull();
+         expect(el.querySelector(".dsm-message")).toBeNull();
+      });
+   });
+
+   describe("Private row keys", () => {
+      it("should not take part in a Ctrl+Space selection", () => {
+         create();
+         component.focusRow("User Worksheet");
+         rowOf("Private Data Worksheet").dispatchEvent(new KeyboardEvent("keydown",
+            { key: " ", ctrlKey: true, bubbles: true, cancelable: true }));
+         fixture.detectChanges();
+
+         expect(selectedNames()).toEqual([]);
+      });
+   });
+
+   describe("no data source capability is reached (G7)", () => {
+      it("should have no data source capabilities and never fail on a page action", () => {
+         create();
+         expect(component.hasSources).toBe(false);
+         expect((<any> component).ds).toBeNull();
+         const error = vi.spyOn(console, "error").mockImplementation(() => {});
+         const request = vi.spyOn(manager, "requestNewWorksheet");
+
+         click(el.querySelector(".dsm-new-source"));
+         component.sortBy(<any> "name");
+         component.sortBy(<any> "created");
+         click(rowOf("ws-plain"));
+         click(rowOf("Examples"));
+         fixture.detectChanges();
+
+         expect(request).toHaveBeenCalledTimes(1);
+         expect(error).not.toHaveBeenCalled();
+         http.expectNone(r => r.url.includes("api/data/datasources"));
+      });
+   });
+
+   describe("New Folder (J12)", () => {
+      function pickName(name: string) {
+         return vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+            (_modal: any, cls: any, onOk: any) => {
+               expect(cls).toBe(InputNameDialog);
+               onOk(name);
+               return <any> {};
+            });
+      }
+
+      it("should send the tree's add-folder call with the shown folder and reload", () => {
+         create();
+         component.go({ path: "Examples" });
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples"))
+            .flush(listing({ root: false, folders: [], files: [] }));
+         pickName("Reports");
+
+         component.newFolder();
+         const request = http.expectOne(r => r.url.endsWith("composer/asset-tree/add-folder"));
+         expect((<any> request.request.body).name).toBe("Reports");
+         expect((<any> request.request.body).parent.path).toBe("Examples");
+         expect((<any> request.request.body).parent.scope).toBe(1);
+         request.flush(null);
+         http.expectOne(r => r.url.endsWith("api/portal/data/browser/Examples")).flush(listing({ root: false, folders: [], files: [] }));
+      });
+
+      it("should create the folder in the user scope inside the Private folder", () => {
+         create();
+         component.go({ path: "User Worksheet" });
+         http.expectOne(r => r.url.includes("api/portal/data/browser/User"))
+            .flush(listing({ root: true, folders: [], files: [] }));
+         fixture.detectChanges();
+         pickName("Mine");
+
+         component.newFolder();
+         http.expectOne(r => r.url.endsWith("api/portal/get-current-user"))
+            .flush({ name: { name: "admin", orgID: "host-org" } });
+         const request = http.expectOne(r => r.url.endsWith("composer/asset-tree/add-folder"));
+         expect((<any> request.request.body).parent.scope).toBe(4);
+         expect((<any> request.request.body).parent.path).toBe("/");
+         expect((<any> request.request.body).parent.user).toContain("admin");
+         request.flush(null);
+         http.expectOne(r => r.url.includes("api/portal/data/browser/User"))
+            .flush(listing({ root: true, folders: [], files: [] }));
+      });
+   });
+
+   describe("Move (J12)", () => {
+      function pickTarget(target: [string, number]) {
+         const dialog: any = {};
+         const open = vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+            (_modal: any, cls: any, onOk: any) => {
+               expect(cls).toBe(MoveAssetDialogComponent);
+               setTimeout(() => onOk(target));
+               return dialog;
+            });
+         return { dialog, open };
+      }
+
+      it("should open the Portal move dialog, then send the change-asset call and reload", async () => {
+         create();
+         const { dialog } = pickTarget(["Examples", 1]);
+         click(rowOf("ws-plain"));
+
+         component.moveInfos([component.rows.find(r => r.info.name === "ws-plain").info]);
+         expect(dialog.originalPaths).toEqual(["ws-plain"]);
+         expect(dialog.parentScope).toBe(1);
+
+         const request = await vi.waitFor(() => {
+            const open = http.match(r => r.url.endsWith("composer/asset-tree/change-asset"));
+            expect(open.length).toBe(1);
+            return open[0];
+         });
+         const body: any = request.request.body;
+         expect(body.parent.path).toBe("Examples");
+         expect(body.parent.scope).toBe(1);
+         expect(body.entries.map((e: any) => e.path)).toEqual(["ws-plain"]);
+         request.flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing());
+      });
+
+      it("should move into the Private folder with the user's entry", async () => {
+         create();
+         pickTarget(["/", 4]);
+
+         component.moveInfos([component.rows.find(r => r.info.name === "ws-plain").info]);
+         const user = await vi.waitFor(() => {
+            const open = http.match(r => r.url.endsWith("api/portal/get-current-user"));
+            expect(open.length).toBe(1);
+            return open[0];
+         });
+         user.flush({ name: { name: "admin", orgID: "host-org" } });
+
+         const request = http.expectOne(r => r.url.endsWith("composer/asset-tree/change-asset"));
+         const body: any = request.request.body;
+         expect(body.parent.scope).toBe(4);
+         expect(body.parent.path).toBe("/");
+         expect(body.parent.user).toContain("admin");
+         request.flush(null);
+         http.expectOne(BROWSER_ROOT).flush(listing());
+      });
+   });
+
+   describe("search request (J12)", () => {
+      it("should search the Private folder with the user scope and the path inside it", () => {
+         vi.useFakeTimers();
+         create(1500);
+         component.go({ path: "User Worksheet/sub" });
+         http.expectOne(r => r.url.includes("api/portal/data/browser/User"))
+            .flush(listing({ root: false, folders: [], files: [] }));
+         component.onSearchInput("q");
+         vi.advanceTimersByTime(400);
+
+         const request = http.expectOne(r => r.method === "POST" && r.url.endsWith("api/data/search/datasets"));
+         expect(request.request.body).toEqual({ query: "q", path: "sub", scope: 4 });
+         request.flush({ assets: [], assetNames: [] });
+      });
    });
 });

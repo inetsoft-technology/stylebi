@@ -134,13 +134,13 @@ describe("AssetTreePane - Data Worksheet root", () => {
       expect(openRootPage).not.toHaveBeenCalled();
    });
 
-   it("should handle a root that was selected while Enter is pressed (the tree's Enter-click)", () => {
+   it("should leave the Enter key on a selected root to step 3: no Enter fallback for the root", () => {
       vi.useFakeTimers();
       (comp as any).selectedNodes = [folder(AssetConstants.GLOBAL_SCOPE, "/")];
       (comp as any).onTreeKeydown(<any> { key: "Enter", target: document.body });
       vi.runAllTimers();
       vi.useRealTimers();
-      expect(openRootPage).toHaveBeenCalledWith("worksheet");
+      expect(openRootPage).not.toHaveBeenCalled();
    });
 
    describe("the chevron", () => {
@@ -180,5 +180,38 @@ describe("AssetTreePane - Data Worksheet root", () => {
    it("should leave the Data Source behaviour as it is", () => {
       comp.onNodesSelected([dataSourceRoot()]);
       expect(open).not.toHaveBeenCalled();
+   });
+
+   describe("the tree's own open-asset test is unchanged (G12)", () => {
+      /** The tree's substring test over the parent node's path: pinned as it is today. */
+      function openTab(parentPath: string, id = "1^2^__NULL__^" + parentPath + "/ws^host-org") {
+         (<any> comp).opendTabs = [{ asset: { id } }];
+         (<any> comp).assetTree = {
+            root: {},
+            findAssetTreeNodeParentFromIdentifier: () => ({ data: { path: parentPath } })
+         };
+      }
+
+      const entry = (path: string) => ({ scope: 1, type: AssetType.FOLDER, path, folder: true,
+         identifier: "1^1^__NULL__^" + path + "^host-org", properties: {} }) as any;
+
+      it("should still refuse a folder whose path is a substring of the open item's folder", () => {
+         openTab("Examples2");
+         // the over-refusal of the tree (Examples2 contains Examples): kept as it was
+         expect((<any> comp).isAssetOpened(entry("Examples"))).toBe(true);
+         expect((<any> comp).containsOpenedLibraryAssets(entry("Examples")).length).toBe(1);
+      });
+
+      it("should not refuse an unrelated folder", () => {
+         openTab("Other");
+         expect((<any> comp).isAssetOpened(entry("Examples"))).toBe(false);
+      });
+
+      it("should hand the same tests to the shared service for the tree's own operations", () => {
+         openTab("Examples2");
+         const ctx = (<any> comp).operationsContext;
+         expect(ctx.isOpened(entry("Examples"))).toBe(true);
+         expect(ctx.openedTabs(entry("Examples")).length).toBe(1);
+      });
    });
 });

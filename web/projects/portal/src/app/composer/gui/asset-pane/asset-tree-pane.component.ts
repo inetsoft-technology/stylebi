@@ -394,7 +394,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
          if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
             (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
-             this.isWorksheetEntry(nodes[0].data) || this.isWorksheetRoot(nodes[0].data)) &&
+             this.isWorksheetEntry(nodes[0].data)) &&
             !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);

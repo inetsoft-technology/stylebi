@@ -343,7 +343,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    /** Set by a keyboard navigation so the grid keeps focus when the new folder has loaded. */
    private focusAfterLoad = false;
 
-   private load(select: string = null): void {
+   private load(select: string = null, pick: boolean = true): void {
       const seq = ++this.loadSeq;
       this.loading = this.rows.length === 0;
       this.loadError = false;
@@ -375,7 +375,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             }
 
             if(select) {
-               this.selectOnly(select);
+               if(pick) {
+                  this.selectOnly(select);
+               }
+
                this.focusKey = select;
                this.scrollToFocus();
             }
@@ -392,7 +395,14 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.cdr.markForCheck();
          },
          error: () => {
-            if(seq === this.loadSeq) {
+            if(seq === this.loadSeq && this.ws && this.path && !this.searching) {
+               // the shown folder was deleted or renamed elsewhere: go up to the nearest folder
+               // that exists; the selection stays by row key (rows that remain)
+               this.path = parentPath(this.path);
+               this.notify("_#(js:The folder is no longer available)");
+               this.load(select, pick);
+            }
+            else if(seq === this.loadSeq) {
                this.focusAfterLoad = false;
                this.loading = false;
                this.refreshing = false;
@@ -1230,7 +1240,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          event.preventDefault();
 
          // a model row does not take part in a multiple selection
-         if(current.level === 1) {
+         if(current.level === 1 && !current.pinned) {
             this.toggle(current.key);
             this.anchorKey = current.key;
          }
@@ -1759,10 +1769,6 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       this.strategy.showInfo?.(row.info);
    }
 
-   openAlternate(row: ManagerRow): void {
-      this.strategy.openAlternate?.(row.info);
-   }
-
    /** Rename of a row; the focus stays on the renamed row. */
    renameRow(row: ManagerRow): void {
       if(!this.strategy.rename || !row || !row.info.editable) {
@@ -1836,6 +1842,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       const next = this.ws ? this.focusAfterDelete(items) : undefined;
 
+      // runs once the server answered: a refused or cancelled delete keeps selection and focus
       this.strategy.delete(items, (success, message) => {
          if(success) {
             this.selected.clear();
@@ -1844,7 +1851,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                this.pendingHeadingFocus = true;
             }
 
-            this.changed(next);
+            // the next row takes the focus only; it is not selected
+            this.changed(next, false);
          }
 
          this.notify(message);
@@ -1866,10 +1874,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    /** Something changed on the server: reload and let the sidebar tree follow. */
-   private changed(select: string = null): void {
+   private changed(select: string = null, pick: boolean = true): void {
       if(select && !this.searching) {
          this.focusAfterLoad = true;
-         this.load(select);
+         this.load(select, pick);
       }
       else {
          this.reload();
@@ -2172,8 +2180,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    // ---- empty states -------------------------------------------------------------------
 
    get emptyKind(): "none" | "folder" | "noSources" | "noAccess" | "search" {
-      // the Private folder is not content
-      if(this.loading || this.loadError || this.rows.some(r => !r.pinned) ||
+      // a root with only the Private folder keeps its grid (see emptyBelowKind)
+      if(this.loading || this.loadError || this.rows.length > 0 ||
          (this.searching && this.rows.length > 0))
       {
          return "none";
@@ -2185,6 +2193,20 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       if(!this.isRoot) {
          return "folder";
+      }
+
+      return this.canCreate ? "noSources" : "noAccess";
+   }
+
+   /**
+    * The root holds only the Private folder: the grid stays (the Private row must stay reachable)
+    * and the empty text of the page is shown below it.
+    */
+   get emptyBelowKind(): "none" | "noSources" | "noAccess" {
+      if(!this.ws || this.loading || this.loadError || this.searching || this.rows.length === 0 ||
+         this.rows.some(r => !r.pinned))
+      {
+         return "none";
       }
 
       return this.canCreate ? "noSources" : "noAccess";

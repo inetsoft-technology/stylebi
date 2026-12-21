@@ -118,12 +118,12 @@ export class SheetTabSelectorComponent {
       links?.[target]?.focus();
    }
 
-   /** The type icon of a data source editor tab. */
    /** The icon class of a root page tab: the CSS class of its root row, never the label. */
    rootPageIcon(tab: ComposerTabModel): string {
       return tab?.type === "rootPage" ? ROOT_PAGES[rootPageKindOf(tab.asset.id)]?.iconClass : null;
    }
 
+   /** The type icon of a data source editor tab. */
    editorIcon(tab: ComposerTabModel): string {
       if(tab.type !== "datasourceEditor") {
          return null;

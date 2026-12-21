@@ -523,7 +523,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.subscriptions.add(this.datasourcesManagerService.newQueryRequests
          .subscribe(request => this.openDatasourcesNewQuery(request)));
       this.subscriptions.add(this.datasourcesManagerService.openSheetRequests
-         .subscribe(event => this.openSheet(event)));
+         .subscribe(event => {
+            // like the tree's open: the worksheet joins the Recent list
+            if(event.type === "worksheet" && event.assetId) {
+               this.composerRecentService.addRecentlyViewed(createAssetEntry(event.assetId));
+            }
+
+            this.openSheet(event);
+         }));
       this.subscriptions.add(this.datasourcesManagerService.newWorksheetRequests
          .subscribe(() => this.openNewWorksheet()));
       this.subscriptions.add(this.datasourceEditorService.infoCloseRequests

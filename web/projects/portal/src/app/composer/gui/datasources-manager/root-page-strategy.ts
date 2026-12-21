@@ -88,8 +88,6 @@ export interface RootPageHost {
 
 /** A folder listing in the page's own terms: the strategy maps its server model to this. */
 export interface RootPageListing<I> {
-   /** The row that stays first in every sort (the Private folder), by its key. */
-   pinned?: string;
    /** The rows of the folder, folders included. */
    list: I[];
    /** The breadcrumb chain of the folder; it may start with an unnamed root. */
@@ -122,8 +120,6 @@ export interface RootPageStrategy<I = DataSourceInfo> {
    rename?(info: I, done: (select?: string) => void): void;
    /** Open a row's detail view ("Show Info" of a worksheet). */
    showInfo?(info: I): void;
-   /** Open a row in its alternative editor (a dashboard in Metadata mode). */
-   openAlternate?(info: I): void;
    /** The icon class of a row. */
    rowIcon?(info: I): string;
    /** The row is the Private folder: it is first, inert and has the note. */

@@ -169,8 +169,13 @@ export class AssetOperationsService {
 
    // ---- delete -------------------------------------------------------------------------
 
+   /**
+    * Send a remove request. `settled` runs once the answer is final: true when the asset was
+    * deleted (no message body), false when the server refused or the user cancelled a CONFIRM.
+    */
    dispatchRemoveAssetEvent(entry: AssetEntry, confirmed: boolean = false,
-                            ctx: AssetOperationsContext = null): void
+                            ctx: AssetOperationsContext = null,
+                            settled?: (deleted: boolean) => void): void
    {
       const event = new RemoveAssetEvent(entry, confirmed);
 
@@ -181,26 +186,58 @@ export class AssetOperationsService {
 
                if(messageCommand.type !== "CONFIRM") {
                   this.message(ctx ?? <any> {}, messageCommand.message);
+                  settled?.(false);
                }
                else if(!confirmed) {
                   this.confirm(messageCommand.message, () => {
-                     this.dispatchRemoveAssetEvent(entry, true, ctx);
-                  });
+                     this.dispatchRemoveAssetEvent(entry, true, ctx, settled);
+                  }, () => settled?.(false));
                }
+               else {
+                  settled?.(false);
+               }
+            }
+            else {
+               settled?.(true);
             }
          });
    }
 
    /**
     * Ask "Delete the selected asset(s)?" (or the folder text), then close the tabs of the deleted
-    * items and ask the server. `after` runs once every request answered.
+    * items and ask the server. `after` runs once, when every request has its final answer, with
+    * true when at least one asset was deleted (nothing changed when it is false).
     */
-   deleteAssets(entries: AssetEntry[], ctx: AssetOperationsContext, after?: () => void): void {
-      const hasFolder = entries.some(entry => entry.folder);
+   deleteAssets(entries: AssetEntry[], ctx: AssetOperationsContext,
+                after?: (deleted: boolean) => void): void
+   {
+      let hasFolder = false;
+
+      for(const entry of entries) {
+         // if(this.isAssetOpened(entry)) {
+         //    this.showMessage("_#(js:common.tree.deleteForbidden)");
+         //    return;
+         // }
+
+         if(entry.folder) {
+            hasFolder = true;
+         }
+      }
+
       const message = hasFolder ? "_#(js:common.tree.removeFolder)" :
          "_#(js:common.tree.deleteSelected)";
 
       this.confirm(message, () => {
+         let pending = entries.length;
+         let any = false;
+         const settled = (deleted: boolean) => {
+            any = any || deleted;
+
+            if(--pending === 0) {
+               after?.(any);
+            }
+         };
+
          entries.forEach((entry) => {
             const openedtabs = this.containsOpenedLibraryAssets(entry, ctx);
 
@@ -212,10 +249,8 @@ export class AssetOperationsService {
                this.editors.closeInfoFor(entry.path);
             }
 
-            this.dispatchRemoveAssetEvent(entry, false, ctx);
+            this.dispatchRemoveAssetEvent(entry, false, ctx, settled);
          });
-
-         after?.();
       });
    }
 

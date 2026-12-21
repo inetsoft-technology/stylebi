@@ -16,9 +16,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
-import { inject, Injectable } from "@angular/core";
+import { inject, Injectable, OnDestroy } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { Observable, of, Subject } from "rxjs";
+import { Observable, of, Subject, Subscription } from "rxjs";
 import { map } from "rxjs/operators";
 import { AssetEntry, createAssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
@@ -105,12 +105,12 @@ export function locationOf(scope: number, path: string): string {
    return !path || path === "/" ? PRIVATE_LOCATION : PRIVATE_LOCATION + "/" + path;
 }
 
-/** The icon class of a row; the same classes the tree and the portal list use. */
+/**
+ * The icon class of a row, in the tree's order (gui-tool): the kind icon first, the
+ * materialized icon only for a plain worksheet.
+ */
 export function worksheetIcon(info: WorksheetRowInfo): string {
-   if(info.materialized) {
-      return "materialized-worksheet-icon";
-   }
-   else if(info.type?.name === "FOLDER") {
+   if(info.type?.name === "FOLDER") {
       return "folder-icon";
    }
 
@@ -119,7 +119,7 @@ export function worksheetIcon(info: WorksheetRowInfo): string {
    case AssetConstants.VARIABLE_ASSET: return "variable-icon";
    case AssetConstants.CONDITION_ASSET: return "condition-icon";
    case AssetConstants.DATE_RANGE_ASSET: return "date-range-icon";
-   default: return "worksheet-icon";
+   default: return info.materialized ? "materialized-worksheet-icon" : "worksheet-icon";
    }
 }
 
@@ -169,7 +169,7 @@ export function toWorksheetRow(item: WorksheetBrowserInfo): WorksheetRowInfo {
  * New Folder, and the Info tab and sheet editors of Composer. Provided by its page.
  */
 @Injectable()
-export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo> {
+export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo>, OnDestroy {
    private readonly http = inject(HttpClient);
    private readonly modal = inject(NgbModal);
    private readonly operations = inject(AssetOperationsService);
@@ -178,6 +178,7 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo> {
    private readonly assetClient = inject(AssetClientService, { optional: true });
    private host: RootPageHost = null;
    private readonly changes = new Subject<void>();
+   private changeSubscription: Subscription;
 
    readonly profile = WORKSHEET_PROFILE;
    /** The page reloads when assets change anywhere (tree, other tabs, other users). */
@@ -185,9 +186,20 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo> {
 
    constructor() {
       if(this.assetClient) {
+         // one connection for the life of the page (the strategy is provided by the page)
+         this.changeSubscription = this.assetClient.assetChanged.subscribe({
+            next: () => this.changes.next(),
+            // a failed connect is logged by the client; the page just stops following changes
+            error: () => {}
+         });
          this.assetClient.connect();
-         this.assetClient.assetChanged.subscribe(() => this.changes.next());
       }
+   }
+
+   ngOnDestroy(): void {
+      this.changeSubscription?.unsubscribe();
+      this.assetClient?.disconnect();
+      this.changes.complete();
    }
 
    attach(host: RootPageHost): void {
@@ -427,7 +439,11 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo> {
 
    delete(infos: DataSourceInfo[], after: (success: boolean, message: string) => void): void {
       this.operations.deleteAssets(infos.map(info => this.entryOf(info)), this.context,
-         () => after(true, null));
+         deleted => {
+            if(deleted) {
+               after(true, null);
+            }
+         });
    }
 
    notifyChanged(): void {

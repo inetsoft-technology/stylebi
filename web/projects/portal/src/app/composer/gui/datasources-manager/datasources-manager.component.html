@@ -421,6 +421,21 @@
             }
           </div>
         </div>
+        @if(emptyBelowKind !== 'none') {
+          <div class="dsm-state dsm-state--empty dsm-state--below" role="status">
+            @if(emptyBelowKind === 'noSources') {
+              <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
+              <span class="dsm-state-title">{{texts.noItemsTitle}}</span>
+              <span class="dsm-state-line">{{texts.noItemsLine}}</span>
+              <button type="button" class="btn btn-default dsm-btn dsm-empty-new" (click)="newDataSource()">{{texts.newLabel}}</button>
+            }
+            @else {
+              <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
+              <span class="dsm-state-title">{{texts.noAccessTitle}}</span>
+              <span class="dsm-state-line">{{texts.noAccessLine}}</span>
+            }
+          </div>
+        }
       }
     </section>
 

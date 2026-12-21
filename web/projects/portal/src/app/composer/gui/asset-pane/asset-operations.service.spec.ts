@@ -23,7 +23,7 @@
  */
 import { TestBed } from "@angular/core/testing";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { vi } from "vitest";
 import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
@@ -206,6 +206,75 @@ describe("AssetOperationsService", () => {
          await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
          await Promise.resolve();
          expect(model.sendModel).toHaveBeenCalledTimes(1);
+      });
+   });
+
+   describe("delete answers (I3)", () => {
+      it("should report deleted only after the server answered with no message", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         const answer = new Subject<any>();
+         model.sendModel.mockReturnValue(answer);
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalled());
+         expect(after).not.toHaveBeenCalled();
+
+         answer.next({ body: null });
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(true);
+      });
+
+      it("should report not deleted when the server refuses, and show its text", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         model.sendModel.mockReturnValue(of({ body: { type: "ERROR", message: "no way" } }));
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(after).toHaveBeenCalled());
+         expect(after).toHaveBeenCalledWith(false);
+         expect(message).toHaveBeenCalledWith("no way");
+      });
+
+      it("should report not deleted when the user cancels the server's confirmation", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog")
+            .mockResolvedValueOnce("ok").mockResolvedValue("cancel");
+         model.sendModel.mockReturnValue(of({ body: { type: "CONFIRM", message: "used" } }));
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(after).toHaveBeenCalled());
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(false);
+      });
+
+      it("should report deleted after the confirmation is accepted and the second request passes", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         model.sendModel.mockReturnValueOnce(of({ body: { type: "CONFIRM", message: "used" } }))
+            .mockReturnValue(of({ body: null }));
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(after).toHaveBeenCalled());
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(true);
+      });
+
+      it("should wait for every request and report once", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         const a = new Subject<any>();
+         const b = new Subject<any>();
+         model.sendModel.mockReturnValueOnce(a).mockReturnValueOnce(b);
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "a"), entry(AssetType.WORKSHEET, "b")], ctx,
+            after);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalledTimes(2));
+         a.next({ body: { type: "ERROR", message: "no" } });
+         expect(after).not.toHaveBeenCalled();
+         b.next({ body: null });
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(true);
       });
    });
 
