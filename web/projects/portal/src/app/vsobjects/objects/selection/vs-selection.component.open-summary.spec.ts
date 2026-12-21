@@ -138,11 +138,13 @@ describe("VSSelection open list summary (#84705)", () => {
       function send(comp: any, labels: string[], selected: string[], searchString: string) {
          const m: any = Object.assign(makeMockListModel(),
             { vizModern: true, enabled: true, dropdown: false, titleVisible: true, searchString });
+         // as the server sends it: no label when it equals the value, filled in after the setter
          const values = labels.map(l => makeSelectionValue(
-            { label: l, value: l, state: selected.includes(l) ? 9 : 8 }));
+            { label: null, value: l, state: selected.includes(l) ? 9 : 8 }));
          m.selectionList.selectionValues = values;
          comp["_controller"] = createMockController(m);
          comp.model = m;
+         values.forEach(v => v.label = v.value);
          comp.selectionValues = values;
       }
 
@@ -172,6 +174,78 @@ describe("VSSelection open list summary (#84705)", () => {
          send(comp, ["Europe"], [], "Eu");
          send(comp, ["Asia", "Europe"], [], "");
          expect(comp.ddSummary).toBe("_#(js:All)");
+      });
+
+      it("keeps several hidden selected values, in order, with no blank entries", async () => {
+         const comp = await make(3, []);
+         const all = ["Africa", "Asia", "Europe", "Oceania"];
+         send(comp, all, ["Asia", "Africa", "Europe"], "");
+         expect(comp.ddSummary).toBe("Africa, Asia, Europe");
+         send(comp, ["Europe"], ["Europe"], "Eu");
+         expect(comp.ddSummary).toBe("Africa, Asia, Europe");
+         expect(comp.ddCount).toBe(3);
+         send(comp, ["Europe"], ["Africa"].filter(() => false), "Eu");
+         expect(comp.ddSummary).toBe("Africa, Asia");
+         expect(comp.ddCount).toBe(2);
+         send(comp, ["Europe"], ["Europe"], "Eu");
+         expect(comp.ddSummary).toBe("Africa, Asia, Europe");
+      });
+
+      it("keeps all selected values when the search matches none of them", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe", "Oceania"], ["Asia", "Oceania"], "");
+         send(comp, [], [], "zzq");
+         expect(comp.ddSummary).toBe("Asia, Oceania");
+         expect(comp.ddCount).toBe(2);
+         expect(comp.ddSelectedLabels.every(l => l !== "")).toBe(true);
+      });
+
+      it("shows a value selected during the search even after a new query hides it", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe", "Oceania"], ["Asia"], "");
+         send(comp, ["Oceania"], ["Oceania"], "Oc");
+         expect(comp.ddSummary).toBe("Asia, Oceania");
+         send(comp, ["Europe"], [], "Eu");
+         expect(comp.ddSummary).toBe("Asia, Oceania");
+         expect(comp.ddCount).toBe(2);
+      });
+
+      it("follows the full list when the search is closed", async () => {
+         const comp = await make(3, []);
+         send(comp, ["Asia", "Europe"], ["Asia", "Europe"], "");
+         send(comp, ["Europe"], ["Europe"], "Eu");
+         send(comp, ["Asia", "Europe"], ["Asia", "Europe"], "");
+         expect(comp.ddSummary).toBe("Asia, Europe");
+      });
+
+      it("names a selected value whose real value is empty, never a blank", async () => {
+         const comp = await make(3, []);
+         send(comp, ["", "Europe"], [""], "");
+         expect(comp.ddSummary).toBe("_#(js:Empty)");
+         send(comp, ["Europe"], ["Europe"], "Eu");
+         expect(comp.ddSummary).toBe("_#(js:Empty), Europe");
+         expect(comp.ddCount).toBe(2);
+      });
+
+      it("keeps a selected tree leaf under a collapsed node while a search hides it", async () => {
+         const comp = await make(3, []);
+         const leaf = (v: string, state: number) =>
+            makeSelectionValue({ label: null, value: v, state, level: 1 });
+         const tree = (leaves: any[], searchString: string) => {
+            const node: any = { ...makeCompositeRoot("group"), label: "group", state: 8 };
+            node.selectionList.selectionValues = leaves;
+            const m: any = Object.assign(makeMockListModel(),
+               { vizModern: true, enabled: true, dropdown: false, titleVisible: true,
+                  searchString, root: node });
+            m.selectionList.selectionValues = [node];
+            comp["_controller"] = createMockController(m);
+            comp.model = m;
+         };
+         tree([leaf("a", 9), leaf("b", 8), leaf("c", 9)], "");
+         expect(comp.ddSummary).toBe("a, c");
+         tree([leaf("b", 8)], "b");
+         expect(comp.ddSummary).toBe("a, c");
+         expect(comp.ddCount).toBe(2);
       });
 
       it("keeps the open title summary on while the selected value is hidden", async () => {

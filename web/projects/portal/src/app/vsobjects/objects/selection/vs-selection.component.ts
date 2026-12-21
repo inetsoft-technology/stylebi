@@ -2430,15 +2430,20 @@ export class VSSelection extends NavigationComponent<VSSelectionBaseModel>
    private collectLeafEntries(model: VSSelectionBaseModel): { selected: SelectedEntry[], unselected: Set<string> } {
       const selected: SelectedEntry[] = [];
       const unselected = new Set<string>();
+      // the server omits a label equal to the value, and fillValue() supplies it only after the
+      // model setter has run, so fall back to the value here; the key uses the value alone so it is
+      // the same before and after that
       const collect = (values: SelectionValueModel[], path: string) => {
          for(const v of values || []) {
-            const label = v.label == undefined ? "" : v.label;
+            const text = v.label ?? v.value ?? "";
 
             if(isCompositeSelectionValue(v) && v.selectionList?.selectionValues?.length) {
-               collect(v.selectionList.selectionValues, path + label + "\u0001");
+               collect(v.selectionList.selectionValues, path + (v.value ?? text) + "\u0001");
             }
             else {
-               const key = path + label + "\u0000" + v.value;
+               const key = path + (v.value ?? text);
+               // a selected value whose text is empty is shown as Empty, never as a blank
+               const label = text === "" ? "_#(js:Empty)" : text;
 
                if(SelectionValue.isSelected(v.state)) {
                   selected.push({ key, label });
