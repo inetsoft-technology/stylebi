@@ -87,7 +87,6 @@ import { AssemblyActionEvent } from "../../../common/action/assembly-action-even
 import {
    CancelEvent,
    VSChartEvent,
-   VSChartMaxModeEvent,
    VSChartPlotResizeEvent,
    VSChartRefreshEvent
 } from "../../event/vs-chart-event";
@@ -99,7 +98,6 @@ import { VSUtil } from "../../util/vs-util";
 import { AbstractVSObject } from "../abstract-vsobject.component";
 import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
-import { exitChipLead } from "../mini-toolbar/exit-chip";
 import { NavigationKeys } from "../navigation-keys";
 import { SelectableObject } from "../selectable-object";
 import { DetailDndInfo } from "../table/detail-dnd-info";
@@ -972,9 +970,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {
          this.measureMaxBox();
-         const lead = this.getMaxModeLead();
-         let chartEvent = lead > 0 ? new VSChartMaxModeEvent(this.model, this.container, lead) :
-            new VSChartEvent(this.model, true, this.container);
+         let chartEvent = new VSChartEvent(this.model, true, this.container);
          this.viewsheetClient.sendEvent(CHART_MAX_MODE_URL, chartEvent);
          this.maxModeChange.emit({assembly: this.model.absoluteName, maxMode: true});
 
@@ -986,19 +982,6 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       this.dataTipService.hideDataTip();
       this.adhocFilterService.hideAdhocFilter();
       this.model.selectedAnnotations = [];
-   }
-
-   /**
-    * The width the enlarged chart's rich title keeps clear at the right end of the rows beside the
-    * labelled way back, which the strip in its lane draws at rest. 0 without a rich title lane.
-    */
-   private getMaxModeLead(): number {
-      if(!this.tipsInStrip || !this.model?.richTitle) {
-         return 0;
-      }
-
-      const element: Element = this.chartContainer?.nativeElement ?? document.body;
-      return exitChipLead(getComputedStyle(element).fontFamily);
    }
 
    closeMaxMode(): void {

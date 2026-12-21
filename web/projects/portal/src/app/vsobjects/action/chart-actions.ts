@@ -713,8 +713,8 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
          label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
          icon: () => "contract-icon",
          enabled: () => true,
-         // the card's Back to dashboard pill is the way back on a modern strip (#84748)
-         visible: () => this.model.maxMode && !this.vsWizardPreview && !this.exitInPill &&
+         // the viewer toolbar's Back to dashboard is the way back on a modern strip (#84760)
+         visible: () => this.model.maxMode && !this.vsWizardPreview && !this.exitInToolbar &&
             (this.binding || this.model.maxMode &&
              this.isActionVisibleInViewer("Close Max Mode") && !this.isDataTip() &&
              !this.isPopComponent()) && this.isActionVisibleInViewer("Show Actual Size")

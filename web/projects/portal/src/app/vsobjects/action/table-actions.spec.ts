@@ -1165,7 +1165,7 @@ describe("TableActions", () => {
          expect(close.label()).toBe("_#(js:Back to dashboard)");
       });
 
-      it("leaves the way back to the card's pill: not on the enlarged strip, still in the menu", () => {
+      it("leaves the way back to the viewer toolbar: not on the enlarged strip, still in the menu", () => {
          const { actions } = modernActions();
          const visibleIds = (groups: any[]) => groups.reduce(
             (acc, g) => acc.concat(g.actions.filter(a => a.visible()).map(a => a.id())), []);

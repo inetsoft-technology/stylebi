@@ -112,10 +112,6 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       this.pillElement = ref?.nativeElement ?? null;
       this.observePill();
    }
-   @ViewChild("trail") set trail(ref: ElementRef<HTMLElement>) {
-      this.trailElement = ref?.nativeElement ?? null;
-      this.observePill();
-   }
    @ViewChild("lead") set lead(ref: ElementRef<HTMLElement>) {
       this.leadElement = ref?.nativeElement ?? null;
       this.observePill();
@@ -166,7 +162,6 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    private leadElement: HTMLElement = null;
    private pillObserver: ResizeObserver = null;
    private pillWidth: number;
-   private trailElement: HTMLElement = null;
    // a rich lane's pointer watch, and the one that follows the pointer while the pill steps
    // aside for an info button
    private stripListener: (event: MouseEvent) => void = null;
@@ -298,10 +293,6 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
          if(this.leadElement) {
             this.pillObserver.observe(this.leadElement);
          }
-
-         if(this.trailElement) {
-            this.pillObserver.observe(this.trailElement);
-         }
       }
    }
 
@@ -310,8 +301,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       // with a marker, the pill's left margin is the gap between them
       const gap = lead > 0 && this.pillElement ?
          parseFloat(getComputedStyle(this.pillElement).marginLeft) || 0 : 0;
-      const width = (this.pillElement?.offsetWidth ?? 0) + lead + gap +
-         (this.trailElement?.offsetWidth ?? 0);
+      const width = (this.pillElement?.offsetWidth ?? 0) + lead + gap;
 
       if(width > 0 && width !== this.pillWidth) {
          this.pillWidth = width;
@@ -387,12 +377,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     * (viewer-app's viewer-mobile-toolbar) instead, so it never gets a resident kebab here.
     */
    get shownLeadingItems(): MiniToolbarLeadingItem[] {
-      return this.stripItems.filter(item => !item.trailing);
-   }
-
-   /** The items drawn right of the strip: the way back from max mode, past the kebab. */
-   get shownTrailingItems(): MiniToolbarLeadingItem[] {
-      return this.stripItems.filter(item => item.trailing);
+      return this.stripItems;
    }
 
    private get stripItems(): MiniToolbarLeadingItem[] {
@@ -427,12 +412,9 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       return states.some(s => s.own !== false);
    }
 
-   /**
-    * Whether an item with a label draws as a labelled chip. A rich lane draws its items as icons,
-    * except the way back from max mode, which keeps its label.
-    */
+   /** Whether an item with a label draws as a labelled chip. A rich lane draws its items as icons. */
    labelled(item: MiniToolbarLeadingItem): boolean {
-      return !!item.label && (!this.richLane || item.id === "exit-max-mode");
+      return !!item.label && !this.richLane;
    }
 
    /** The chip's text: the value of a single state, or a count when several are active. */

@@ -1206,25 +1206,13 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       expect(root.querySelectorAll(".mini-toolbar-state-row").length).toBe(1);
    });
 
-   it("keeps the way back from max mode a labelled chip; the other items stay icons", async () => {
-      const exitMaxMode = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
-         label: "Back to dashboard", actionId: "chart close-max-mode" };
-      const leadingItem = vi.fn();
-      const { fixture } = await renderRichLane(false,
-         { leadingItems: [dateComparison, ownState, exitMaxMode] }, { leadingItemClick: leadingItem });
-      const root: HTMLElement = fixture.nativeElement;
-      const lead = root.querySelector<HTMLElement>(".mini-toolbar-leading");
-      const chips = lead.querySelectorAll<HTMLElement>(".mini-toolbar-chip");
+   it("draws every item as an icon, none a labelled chip", async () => {
+      const { fixture } = await renderRichLane(false, { leadingItems: [dateComparison, ownState] });
+      const lead = fixture.nativeElement.querySelector(".mini-toolbar-leading");
 
-      expect(chips.length).toBe(1);
-      expect(chips[0].querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
-      expect(chips[0].querySelector("button").title).toBe("Back to dashboard (Esc)");
+      expect(lead.querySelectorAll(".mini-toolbar-chip-text").length).toBe(0);
       expect(lead.querySelectorAll(".mini-toolbar-leading-item").length).toBe(2);
-      // nearest the strip, as the container orders it
-      expect(lead.lastElementChild).toBe(chips[0]);
-
-      chips[0].querySelector("button").click();
-      expect(leadingItem).toHaveBeenCalledWith(exitMaxMode);
+      expect(fixture.nativeElement.querySelector(".mini-toolbar-trailing")).toBeNull();
    });
 
    it("draws the chip on the marker's backdrop, which is its outline", async () => {
@@ -1240,7 +1228,6 @@ describe("MiniToolbar rendered - rich title lane strip", () => {
       expect(styleText).toMatch(new RegExp(chip + "background:\\s*transparent"));
    });
 
-   // an enlarged chart's row 1 keeps a lead for the way back, so the box stays whole at rest
    it("steps only the revealed strip aside by the shift it is given", async () => {
       const { fixture } = await renderRichLane(false, { revealShift: 120, pinned: true });
       const host: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar");

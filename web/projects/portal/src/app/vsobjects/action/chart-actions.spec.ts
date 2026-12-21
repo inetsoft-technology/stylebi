@@ -1912,7 +1912,7 @@ describe("ChartActions", () => {
          expect(labelOf(false).every(l => l === "Show Actual Size")).toBe(true);
       });
 
-      it("leaves the way back out of an enlarged modern chart's strip: the card's pill carries it", () => {
+      it("leaves the way back out of an enlarged modern chart's strip: the viewer toolbar carries it", () => {
          const visibleIds = (groups: any[]) => groups.reduce(
             (acc, g) => acc.concat(g.actions.filter(a => a.visible()).map(a => a.id())), []);
          const make = (modern: boolean, context: any) => {

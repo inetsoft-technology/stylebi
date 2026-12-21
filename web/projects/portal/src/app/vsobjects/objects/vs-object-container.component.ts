@@ -67,7 +67,6 @@ import { infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft } from "./t
 import { PlaceholderDragElement } from "../../widget/placeholder-drag-element/placeholder-drag-element.component";
 import { MiniToolbar } from "./mini-toolbar/mini-toolbar.component";
 import { MiniToolbarLeadingItem } from "./mini-toolbar/mini-toolbar-leading-item";
-import { EXIT_MAX_MODE_LABEL } from "./mini-toolbar/exit-chip";
 import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import {
    ActiveStateModel, clearState, clearStates, stateLabel
@@ -574,16 +573,6 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
-    * Whether an enlarged card with no usable title lane draws its way back beside the corner
-    * kebab: the corner kebab's own mount conditions, in max mode, where state icons stay out.
-    */
-   private hasCornerExit(object: VSObjectModel): boolean {
-      return !!object.vizModern && !this.mobile && !this.hideMiniToolbar && !!object.enabled &&
-         this.isMiniToolbarVisible(object) && !this.isChromeSuppressed(object) &&
-         this.isCornerKebab(object);
-   }
-
-   /**
     * Whether this assembly's strip renders in its title lane, under the same conditions as the
     * strip's mount in the template.
     */
@@ -622,21 +611,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    public getLeadingItems(object: VSObjectModel): MiniToolbarLeadingItem[] {
       const inLane = this.stripInLane(object);
       const model = <any> object;
-      // An enlarged component always shows the way back, at the strip's right end, past the kebab:
-      // nearest the card's edge, where the viewer's own close control also sits.
-      const exitItem: MiniToolbarLeadingItem = model.maxMode && object.vizModern &&
-         this.hasMaxModeAction(object) &&
-         (inLane || this.hasCornerExit(object) || this.hasFloatingKebab(object)) ?
-         {
-            id: "exit-max-mode", icon: "contract-icon",
-            tooltip: "_#(js:Back to dashboard) (Esc)",
-            label: EXIT_MAX_MODE_LABEL,
-            trailing: true,
-            actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
-         } : null;
-
       if(!inLane && !this.stateIconsInCorner(object)) {
-         return exitItem ? [exitItem] : NO_LEADING_ITEMS;
+         return NO_LEADING_ITEMS;
       }
 
       const items: MiniToolbarLeadingItem[] = [];
@@ -671,10 +647,6 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          items.push({ id: "drill-filter", icon: "filter-active-icon", tooltip: VSObjectContainer.plainText(object.drillTip) });
       }
 
-      if(exitItem) {
-         items.push(exitItem);
-      }
-
       return items;
    }
 
@@ -687,9 +659,6 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /** The action that ends an enlarged view, for the components whose strip has one. */
-   /** Room for the Back-to-dashboard pill: 143px at 12px type plus slack for longer translations. */
-   private static EXIT_PILL_RESERVE = 150;
-
    private static MAX_MODE_ACTIONS: { [type: string]: string } = {
       VSChart: "chart close-max-mode",
       VSTable: "table close-max-mode",
@@ -722,11 +691,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * the strip's width, from its buttons, and a gap. Never less than the lone kebab's 48px.
     */
    public getFloatingReserve(object: VSObjectModel, i: number): number {
-      // the Back-to-dashboard pill sits at the strip's right end, past the kebab, so the title also
-      // clears it: its box, the 6px gap to the strip, and a gap. A fixed estimate,
-      // not a measurement, so the value does not change between change-detection passes.
-      const pill = this.hasMaxModeAction(object) ? VSObjectContainer.EXIT_PILL_RESERVE + 6 : 0;
-      return Math.max(48, this.getFloatingStripWidth(i) + pill + 8);
+      return Math.max(48, this.getFloatingStripWidth(i) + 8);
    }
 
    private getFloatingStripWidth(i: number): number {

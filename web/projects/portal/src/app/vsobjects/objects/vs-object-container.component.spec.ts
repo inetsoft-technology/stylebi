@@ -20,7 +20,6 @@ import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import { DateTipHelper } from "./data-tip/date-tip-helper";
 import { makeComponent, makeDataTipService, makeObjectFormat, makeVSObject, makeVsInfo }
    from "./vs-object-container.component.test-helpers";
-import { EXIT_MAX_MODE_LABEL } from "./mini-toolbar/exit-chip";
 
 // Bug #76461 / #76458: a max-mode (enlarged) assembly and a different assembly's active
 // Data Tip popup both received the identical +99999 z-index boost from
@@ -552,14 +551,6 @@ describe("VSObjectContainer corner kebab", () => {
          expect(clearComp.getAnchoredToolbarWidth(clear)).toBe(lane);
          expect(clearComp.getRevealShift(clear)).toBe(0);
       });
-
-      it("labels the way back with the text the lead is measured from", () => {
-         const obj = richChart({ maxMode: true, enabled: true });
-         const comp = viewerComponent(obj);
-         const exit = comp.getLeadingItems(obj).find(item => item.id === "exit-max-mode");
-
-         expect(exit.label).toBe(EXIT_MAX_MODE_LABEL);
-      });
    });
 
    it("leaves an untitled max-mode selection list on the floating strip", () => {
@@ -711,7 +702,7 @@ describe("VSObjectContainer exit-enlarged button", () => {
       }
    });
 
-   it("draws the way back as the strip's trailing item, for every enlarged card that has it (#84716)", () => {
+   it("draws no way back on the card: the viewer toolbar carries the one (#84760)", () => {
       const { comp } = makeComponent();
       const exitOf = (object: any) =>
          comp.getLeadingItems(object).find(item => item.id === "exit-max-mode");
@@ -719,26 +710,18 @@ describe("VSObjectContainer exit-enlarged button", () => {
          vizModern: true, enabled: true, ...({ maxMode: true } as any), ...extra
       });
 
-      // an enlarged list or tree: the floating strip
       for(const objectType of ["VSSelectionList", "VSSelectionTree"]) {
          const object = modern({ objectType });
-         const exit = exitOf(object);
 
          expect(comp.isFloatingMaxModeSelection(object)).toBe(true);
-         expect(exit.trailing).toBe(true);
-         expect(exit.actionId).toBe(({ VSSelectionList: "selection-list close-max-mode", VSSelectionTree: "selection-tree close-max-mode" } as any)[objectType]);
-         expect(comp.getLeadingItems(object).filter(item => !item.trailing)).toEqual([]);
+         expect(comp.hasMaxModeAction(object)).toBe(true);
+         expect(comp.getLeadingItems(object)).toEqual([]);
       }
 
-      // an enlarged card in a title lane or in the corner
       expect(exitOf(modern({ objectType: "VSChart", titleVisible: true,
-                             titleFormat: { height: 30 } })).trailing).toBe(true);
-      expect(exitOf(modern({ objectType: "VSTable", titleVisible: false })).trailing).toBe(true);
-
-      // not for a card that is not enlarged, a classic card or a component with no close action
-      expect(exitOf(modern({ objectType: "VSSelectionList", maxMode: false }))).toBeUndefined();
-      expect(exitOf(modern({ objectType: "VSSelectionList", vizModern: false }))).toBeUndefined();
-      expect(exitOf(modern({ objectType: "VSGauge" }))).toBeUndefined();
+                             titleFormat: { height: 30 } }))).toBeUndefined();
+      expect(exitOf(modern({ objectType: "VSTable", titleVisible: false }))).toBeUndefined();
+      expect(exitOf(modern({ objectType: "VSCalcTable" }))).toBeUndefined();
    });
 
    it("hands the strip the title lane its controls size to (#84716)", () => {
@@ -763,11 +746,11 @@ describe("VSObjectContainer exit-enlarged button", () => {
 
       expect(comp.getToolbarLeft(list, 0)).toBe(0);
       expect(comp.getFloatingToolbarWidth(list)).toBe(1381);
-      // the title clears the strip and the Back-to-dashboard pill (#84703, #84716), never less than the
-      // lone kebab's room: 0 strip + 6 gap + 150 pill + 8
-      expect(comp.getFloatingReserve(list, 0)).toBe(164);
+      // the title clears the strip alone (#84703, #84760: no pill), never less than the lone
+      // kebab's room: 0 strip + 8, floored at 48
+      expect(comp.getFloatingReserve(list, 0)).toBe(48);
       (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(141);
-      expect(comp.getFloatingReserve(list, 0)).toBe(305);
+      expect(comp.getFloatingReserve(list, 0)).toBe(149);
    });
 
    it("keeps an enlarged list's title clear of its floating kebab, modern only (#84696)", () => {
