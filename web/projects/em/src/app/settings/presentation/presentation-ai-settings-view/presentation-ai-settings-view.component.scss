@@ -13,3 +13,8 @@
   letter-spacing: var(--mat-form-field-subscript-text-tracking, normal);
   color: var(--mat-form-field-subscript-text-color, rgba(0, 0, 0, 0.6));
 }
+
+.events-warning {
+  color: #c62828;
+  font-weight: 500;
+}
