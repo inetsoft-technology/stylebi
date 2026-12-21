@@ -702,7 +702,7 @@ describe("one hover grey per surface (D7)", () => {
          [sel, `(light: "${light}" ${lightLevel}, dark: "${darkToken}" ${darkLevel})`]));
    });
 
-   it("(#84664) the .viewer-toolbar row holds outside the Portal viewers; there it is the cool tint, hovered by a chip", () => {
+   it("(#84664) the .viewer-toolbar row holds outside the Portal viewers (and, #84834, /viewer and the Composer); there it is the cool tint, hovered by a chip", () => {
       const portal = ":where(:root:not(.custom-theme)) body.viz-shell :is(.report-tab-body, .dashboard-tab-container) .viewer-toolbar";
       const row = CONTAINERS.find(c => c[0] === ".viewer-toolbar");
       const mapped = compiled.filter(([sels]) => sels.length === 1 && sels[0] === portal);
@@ -1577,6 +1577,11 @@ describe("Portal header band (Bug #84664)", () => {
    const DARK_GATE = ":where(:root:not(.custom-theme)).shell-dark body.viz-shell";
    const HOST = ":is(.report-tab-body, .dashboard-tab-container)";
    const STRIP = `${HOST} > .portal-sub-navbar`;
+   // Bug #84834: the hosts that declare the height and surface, and the non-mobile toolbar of /viewer
+   // and the Composer that the second set of toolbar rules is written for
+   const DECL_HOST = ":is(.report-tab-body, .dashboard-tab-container, .viewer-view-container, .composer-body)";
+   const NEW_HOSTS = ":is(.viewer-view-container, .composer-body)";
+   const TB = `${NEW_HOSTS} .viewer-toolbar:not(.mobile)`;
    const css = () => compiledGlobal();
    // the compiled rules whose selector list holds `selector`
    const rulesWith = (selector: string) => rulesOf(css()).filter(r => r.selectors.includes(selector));
@@ -1590,16 +1595,17 @@ describe("Portal header band (Bug #84664)", () => {
    };
    // the same selector with the host list reduced to one class: the specificity is equal
    const spec = (selector: string) => specificity(selector.replace(HOST, ".report-tab-body")
+      .replace(NEW_HOSTS, ".viewer-view-container")
       .replace(":is(.history-open, .active)", ".active"));
    const beats = (winner: string, loser: string) =>
       expect(compareSpecificity(spec(winner), spec(loser)), `${winner} over ${loser}`)
          .toBeGreaterThan(0);
 
-   it("[D13] declares --inet-viewer-toolbar-height: 40px once, under the two Portal hosts only", () => {
+   it("[D13] declares --inet-viewer-toolbar-height: 40px once, under the four hosts (Portal, /viewer, Composer) only", () => {
       const declaring = rulesOf(css()).filter(r => valueOf(r.body, "--inet-viewer-toolbar-height") != null);
 
       expect(declaring.length).toBe(1);
-      expect(declaring[0].selectors).toEqual([`${GATE} ${HOST}`]);
+      expect(declaring[0].selectors).toEqual([`${GATE} ${DECL_HOST}`]);
       expect(valueOf(declaring[0].body, "--inet-viewer-toolbar-height")).toBe("40px");
    }, 60000);
 
@@ -1613,16 +1619,17 @@ describe("Portal header band (Bug #84664)", () => {
       expect(scss).toMatch(/\.viewer-toolbar \{[^}]*height: var\(--inet-viewer-toolbar-height, 33px\);/);
    });
 
-   it("[T32a, D14] --inet-chrome-toolbar is #F9FAFC (light) and #252428 (dark), mapped on the Portal toolbar only", () => {
-      expect(valueOf(one(`${GATE} ${HOST}`).body, "--inet-chrome-toolbar")).toBe("#F9FAFC");
-      expect(valueOf(one(`${DARK_GATE} ${HOST}`).body, "--inet-chrome-toolbar")).toBe("#252428");
+   it("[T32a, D14] --inet-chrome-toolbar is #F9FAFC (light) and #252428 (dark), mapped on the viewer toolbars only", () => {
+      expect(valueOf(one(`${GATE} ${DECL_HOST}`).body, "--inet-chrome-toolbar")).toBe("#F9FAFC");
+      expect(valueOf(one(`${DARK_GATE} ${DECL_HOST}`).body, "--inet-chrome-toolbar")).toBe("#252428");
       // declared nowhere else, so Classic and custom themes never see it
       expect(rulesOf(css()).filter(r => valueOf(r.body, "--inet-chrome-toolbar") != null).length).toBe(2);
 
       const mapped = rulesOf(css()).filter(r => valueOf(r.body, "--inet-vs-toolbar-bg-color")
          === "var(--inet-chrome-toolbar)");
 
-      expect(mapped.map(r => r.selectors)).toEqual([[`${GATE} ${HOST} .viewer-toolbar`]]);
+      // the Portal toolbar, and (#84834) the non-mobile toolbar of /viewer and the Composer
+      expect(mapped.map(r => r.selectors)).toEqual([[`${GATE} ${HOST} .viewer-toolbar`], [`${GATE} ${TB}`]]);
    }, 60000);
 
    it("[T32b-c] the toolbar has no border, and a one-pixel inset hairline", () => {
@@ -1841,6 +1848,143 @@ describe("Portal header band (Bug #84664)", () => {
       expect(read("app/widget/responsive-tabs/responsive-tabs.component.scss")).toMatch(/\.nav-item \{\s*height: 40px;/);
    }, 60000);
 
+   // ---- Bug #84834: the viewer toolbar in standalone /viewer and the Composer preview and link view.
+   // Expected values are the issue's (b) Values table and (c) criteria, not the code under test.
+   const NEW_RULES = [
+      `${GATE} ${TB}`,
+      `${GATE} ${TB}.viewer-toolbar-visible`,
+      `${GATE} ${TB} :is(.viewer-left-toolbar, .viewer-right-toolbar)`,
+      `${GATE} ${TB} .viewer-toolbar-btn`,
+      `${GATE} ${TB} .viewer-toolbar-btn i`,
+      `${GATE} ${TB} .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before`,
+      `${GATE} ${TB} .viewer-toolbar-btn:focus-visible`
+   ];
+
+   it("[T2, 19] every rule that reaches .composer-body or .viewer-view-container starts with the host list and has .viewer-toolbar:not(.mobile) as the first compound after it", () => {
+      const text = css();
+      const from = text.indexOf("--inet-viewer-toolbar-height: 40px;");
+      const to = text.indexOf(".contextmenu-container:has(> .history-menu__item) {", from);
+      const selectors = rulesOf(text.slice(from, to)).flatMap(r => r.selectors)
+         .map(s => s.replace(/^@media[^{]*\{\s*/, ""))
+         .filter(s => s.includes(".composer-body") || s.includes(".viewer-view-container"));
+
+      expect(selectors.length).toBeGreaterThan(NEW_RULES.length);
+
+      for(const s of selectors) {
+         // the declaration rule is the one rule that lists the hosts on their own
+         if(s === `${GATE} ${DECL_HOST}` || s === `${DARK_GATE} ${DECL_HOST}`) {
+            continue;
+         }
+
+         const gate = s.startsWith(DARK_GATE) ? DARK_GATE : GATE;
+
+         expect(s.startsWith(`${gate} ${TB}`), s).toBe(true);
+      }
+
+      for(const r of NEW_RULES) {
+         expect(rulesWith(r).length, r).toBeGreaterThan(0);
+      }
+   }, 60000);
+
+   it("[T3, 16, N1] the compiled Portal selectors are unchanged; only the declaration rule's host list is wider", () => {
+      const text = css();
+      const from = text.indexOf("--inet-viewer-toolbar-height: 40px;");
+      const to = text.indexOf(".contextmenu-container:has(> .history-menu__item) {", from);
+      const portal = rulesOf(text.slice(from, to)).flatMap(r => r.selectors)
+         .map(s => s.replace(/^@media[^{]*\{\s*/, ""))
+         .filter(s => s.includes(`${HOST} .viewer-toolbar`));
+
+      expect(portal).toEqual([
+         `${GATE} ${HOST} .viewer-toolbar`,
+         `${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-visible`,
+         `${GATE} ${HOST} .viewer-toolbar :is(.viewer-left-toolbar, .viewer-right-toolbar)`,
+         `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn`,
+         `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn i`,
+         `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before`,
+         `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn:focus-visible`,
+         `${GATE} ${HOST} .viewer-toolbar`
+      ]);
+      // the Portal values are the same as before
+      expect(valueOf(one(`${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-visible`).body, "padding")).toBe("0 12px 0 6px");
+      expect(valueOf(one(`${GATE} ${HOST} .viewer-toolbar`).body, "box-shadow"))
+         .toBe("inset 0 -1px 0 0 var(--inet-chrome-hairline)");
+   }, 60000);
+
+   it("[1-9, 14, D3] the /viewer and Composer toolbar rules carry the issue's values", () => {
+      const surface = one(`${GATE} ${TB}`);
+      const layout = one(`${GATE} ${TB}.viewer-toolbar-visible`);
+
+      // 2: the surface mapping sits in the :not(.mobile) rule (the mobile toolbar keeps its own surface)
+      expect(valueOf(surface.body, "--inet-vs-toolbar-bg-color")).toBe("var(--inet-chrome-toolbar)");
+      // 3a, 3b
+      expect(valueOf(surface.body, "border-bottom-width")).toBe("0");
+      expect(valueOf(surface.body, "box-shadow")).toBe("inset 0 -1px 0 0 var(--inet-chrome-hairline)");
+      // 4a, 4b
+      expect(valueOf(layout.body, "padding")).toBe("0 12px 0 6px");
+      expect(valueOf(layout.body, "align-items")).toBe("center");
+      // 5b, 5d
+      expect(valueOf(one(`${GATE} ${TB} :is(.viewer-left-toolbar, .viewer-right-toolbar)`).body, "gap")).toBe("4px");
+      expect(valueOf(one(`${GATE} ${TB} .viewer-toolbar-btn`).body, "border-radius")).toBe("var(--inet-radius-lg)");
+      // 6
+      expect(valueOf(one(`${GATE} ${TB} .viewer-toolbar-btn i`).body, "color")).toBe("var(--inet-text-color)");
+      // 7a
+      expect(valueOf(one(`${GATE} ${TB} .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before`).body, "inset"))
+         .toBe("0");
+      // 8
+      const focus = one(`${GATE} ${TB} .viewer-toolbar-btn:focus-visible`).body.replace(/\s+/g, " ");
+
+      expect(focus).toContain("outline: 2px solid var(--inet-band-focus-ring-color) !important;");
+      expect(focus).toContain("outline-offset: -2px !important;");
+      expect(focus).toContain("box-shadow: none !important;");
+      // 4a over the component's padding, 8 over the component and global focus rules
+      beats(`${GATE} ${TB}.viewer-toolbar-visible`, ".viewer-toolbar[_ngcontent-ng-c0].viewer-toolbar-visible[_ngcontent-ng-c0]");
+      beats(`${GATE} ${TB}`, ".bb-gray");
+      beats(`${GATE} ${TB} .viewer-toolbar-btn:focus-visible`,
+         ".viewer-toolbar[_ngcontent-ng-c0] .viewer-toolbar-btn[_ngcontent-ng-c0]:focus-visible");
+      beats(`${GATE} ${TB} .viewer-toolbar-btn:focus-visible`, ".icon-hover-bg:focus");
+      beats(`${GATE} ${TB} .viewer-toolbar-btn:focus-visible`, ".accessible .icon-hover-bg:focus");
+   }, 60000);
+
+   it("[T5, 3b] the new toolbar hairline is --inet-chrome-hairline, and is the only box-shadow the new rules set besides the focus ring", () => {
+      const shadows = NEW_RULES.flatMap(r => rulesWith(r).filter(x => !forcedColors(x)))
+         .map(r => [r.selectors[0], valueOf(r.body, "box-shadow")])
+         .filter(([, v]) => v != null);
+
+      expect(shadows).toEqual([
+         [`${GATE} ${TB}`, "inset 0 -1px 0 0 var(--inet-chrome-hairline)"],
+         [`${GATE} ${TB} .viewer-toolbar-btn:focus-visible`, "none !important"]
+      ]);
+   }, 60000);
+
+   it("[T4, 13] Classic and custom themes do not match the new rules; no new rule is outside the gate", () => {
+      const text = css();
+      const from = text.indexOf("--inet-viewer-toolbar-height: 40px;");
+      const to = text.indexOf(".contextmenu-container:has(> .history-menu__item) {", from);
+      const mine = rulesOf(text.slice(from, to)).flatMap(r => r.selectors)
+         .map(s => s.replace(/^@media[^{]*\{\s*/, ""))
+         .filter(s => s.includes(".composer-body") || s.includes(".viewer-view-container"));
+
+      for(const s of mine) {
+         // the gate is :root without .custom-theme and body.viz-shell: Classic has body.viz-classic
+         expect(s.startsWith(":where(:root:not(.custom-theme)"), s).toBe(true);
+         expect(s, s).toContain("body.viz-shell");
+         expect(s, s).not.toContain("viz-classic");
+      }
+
+      // the variable and the surface are declared nowhere outside the gated rules
+      for(const name of ["--inet-viewer-toolbar-height", "--inet-chrome-toolbar"]) {
+         for(const r of rulesOf(text).filter(r => valueOf(r.body, name) != null)) {
+            expect(r.selectors.every(s => s.startsWith(":where(:root:not(.custom-theme)")), `${name} ${r.selectors}`).toBe(true);
+         }
+      }
+   }, 60000);
+
+   it("[18, T6] the variable is declared once in the sources, in _themeable.scss", () => {
+      const scss = read("scss/_themeable.scss");
+
+      expect(scss.match(/--inet-viewer-toolbar-height\s*:/g)?.length).toBe(1);
+   });
+
    it("[X44] forced colors: borders in CanvasText (on top for a bottom strip), the marker in Highlight", () => {
       const text = css();
       const start = text.indexOf(`@media (forced-colors: active) {\n  ${GATE} ${STRIP},`);
@@ -1851,6 +1995,8 @@ describe("Portal header band (Bug #84664)", () => {
          .replace(/\s+/g, " ");
 
       expect(media).toContain(`${GATE} ${STRIP}, ${GATE} ${HOST} .viewer-toolbar { border-bottom: 1px solid CanvasText; box-shadow: none; }`);
+      // 14 (#84834): the new hosts' toolbar gets the same border, in its own rule
+      expect(media).toContain(`${GATE} ${TB} { border-bottom: 1px solid CanvasText; box-shadow: none; }`);
       expect(media).toContain(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar { border-bottom-width: 0; border-top: 1px solid CanvasText; }`);
       expect(media).toContain("background-color: Highlight; forced-color-adjust: none;");
    }, 60000);
@@ -1858,7 +2004,7 @@ describe("Portal header band (Bug #84664)", () => {
    it("every new header rule is modern-only and off on themed pages", () => {
       const text = css();
       const from = text.indexOf("--inet-viewer-toolbar-height: 40px;");
-      const start = text.lastIndexOf(`${GATE} ${HOST} {`, from);
+      const start = text.lastIndexOf(`${GATE} ${DECL_HOST} {`, from);
       const to = text.indexOf(".contextmenu-container:has(> .history-menu__item) {", from);
 
       expect(start).toBeGreaterThanOrEqual(0);
@@ -2169,7 +2315,8 @@ describe("canvas, backdrop and lines (Bug #84646)", () => {
       const css = compiledGlobal();
       const readers = rulesOf(css).filter(r => valueOf(r.body, "box-shadow")?.includes("var(--inet-chrome-hairline)"));
 
-      expect(readers.length).toBe(4);
+      // (#84834: the /viewer and Composer toolbar is the fifth reader)
+      expect(readers.length).toBe(5);
       expect(rulesOf(css).filter(r => /wizard-tool-bar|title-bar/.test(r.selectors.join()
          .replace(/:not\(\.(wizard-tool-bar|title-bar)\)/g, ""))
          && valueOf(r.body, "box-shadow")?.includes("chrome-hairline")).length).toBe(0);

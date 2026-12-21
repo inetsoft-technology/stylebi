@@ -2601,10 +2601,17 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
 // .composer-bottom-tabs, ...), the global .hover-bg-secondary and the drill page tabs are not edited:
 // everything below is scoped to the Repository strip (.report-tab-body) and the Pinboard strip
 // (.dashboard-tab-container), whose child-scoped selectors outrank the component rules of 40px.
+// The viewer toolbar (non-mobile) takes the same look in standalone /viewer (.viewer-view-container)
+// and in the Composer preview and link view (.composer-body), Bug #84834: the toolbar block at the end
+// repeats the Portal rules for those two hosts.
 $hb-gate: ":where(:root:not(.custom-theme)) body.viz-shell";
 $hb-gate-dark: ":where(:root:not(.custom-theme)).shell-dark body.viz-shell";
 $hb-host: ":is(.report-tab-body, .dashboard-tab-container)";
 $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar";
+// the hosts that declare the toolbar height and surface (the two Portal hosts, /viewer, the Composer)
+$hb-decl-host: ":is(.report-tab-body, .dashboard-tab-container, .viewer-view-container, .composer-body)";
+// the non-mobile viewer toolbar of standalone /viewer and the Composer (Bug #84834)
+$hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile)";
 
 // Navbar hover: the cool alpha chip on the full 44px tile (black .06 light, white .08 dark). Re-declared
 // on .portal-navbar only: the Composer band reads its own copy of the token, resolved on body, so its
@@ -2616,18 +2623,18 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
 
 // The toolbar's height: one custom property for the writers of 33 (viewer-app.component.scss, and
 // the drill tab bar's top in viewer-view.component.ts and viewer-app.component.ts). Declared only
-// under the two Portal hosts; the Composer preview, the embedded viewer and /viewer leave it
-// undefined and keep the 33px fallback.
-#{$hb-gate} #{$hb-host} {
+// under the two Portal hosts, standalone /viewer and the Composer; the embedded viewer and Classic
+// leave it undefined and keep the 33px fallback.
+#{$hb-gate} #{$hb-decl-host} {
   --inet-viewer-toolbar-height: 40px;
   // The Portal viewer toolbar's surface (new token): a cool tint a step off the white strip above it,
   // and the strip's own surface in the dark shell. Declared here, under the two hosts, and not on
   // :root: Classic content and custom themes never see it. Mapped to --inet-vs-toolbar-bg-color on
-  // the Portal viewers' toolbar only (below).
+  // the non-mobile viewer toolbar of those hosts only (below).
   --inet-chrome-toolbar: #F9FAFC;
 }
 
-#{$hb-gate-dark} #{$hb-host} {
+#{$hb-gate-dark} #{$hb-decl-host} {
   --inet-chrome-toolbar: #252428;
 }
 
@@ -2794,7 +2801,7 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
   box-shadow: none !important;
 }
 
-// Toolbar (Portal viewers only): 40px, the cool tint, a hairline instead of the 1px border
+// Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, the cool tint, a hairline instead of the 1px border
 #{$hb-gate} #{$hb-host} .viewer-toolbar {
   --inet-vs-toolbar-bg-color: var(--inet-chrome-toolbar);
   border-bottom-width: 0;
@@ -2834,11 +2841,52 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
   box-shadow: none !important;
 }
 
+// Toolbar of standalone /viewer and the Composer preview and link view (Bug #84834): the Portal rules
+// above, repeated for the non-mobile toolbar. The mobile toolbar keeps today's look.
+#{$hb-gate} #{$hb-tb} {
+  --inet-vs-toolbar-bg-color: var(--inet-chrome-toolbar);
+  border-bottom-width: 0;
+  box-shadow: inset 0 -1px 0 0 var(--inet-chrome-hairline);
+}
+
+// over the component's .viewer-toolbar.viewer-toolbar-visible (padding-right 4px)
+#{$hb-gate} #{$hb-tb}.viewer-toolbar-visible {
+  align-items: center;
+  padding: 0 12px 0 6px;
+}
+
+#{$hb-gate} #{$hb-tb} :is(.viewer-left-toolbar, .viewer-right-toolbar) {
+  gap: 4px;
+}
+
+#{$hb-gate} #{$hb-tb} .viewer-toolbar-btn {
+  border-radius: var(--inet-radius-lg);
+}
+
+#{$hb-gate} #{$hb-tb} .viewer-toolbar-btn i {
+  color: var(--inet-text-color);
+}
+
+#{$hb-gate} #{$hb-tb} .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before {
+  inset: 0;
+}
+
+#{$hb-gate} #{$hb-tb} .viewer-toolbar-btn:focus-visible {
+  outline: 2px solid var(--inet-band-focus-ring-color) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
 // Windows forced colors: the hairlines become real borders (the heights are kept by border-box), and
 // the marker is painted in the system highlight
 @media (forced-colors: active) {
   #{$hb-gate} #{$hb-strip},
   #{$hb-gate} #{$hb-host} .viewer-toolbar {
+    border-bottom: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  #{$hb-gate} #{$hb-tb} {
     border-bottom: 1px solid CanvasText;
     box-shadow: none;
   }
