@@ -107,7 +107,7 @@
               <span class="visually-hidden">_#(Create)</span>
             </a>
             <ng-template #addDropdown>
-              <ul role="menu" class="dropdown-pane portal-dropdown bt-highlight-primary">
+              <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary">
                 <li class="dropdown-item no-hover">_#(Create New):</li>
                 <li class="dropdown-item" [class.disabled]="!model.newDatasourceEnabled"
                   (click)="showListings()">
@@ -177,7 +177,7 @@
             <span class="visually-hidden">_#(Setting)</span>
           </a>
           <ng-template #accountDropdown>
-            <ul role="menu" class="dropdown-pane portal-dropdown bt-highlight-primary">
+            <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary">
               <div class="account-user-name bg-darken1">
                 @if (!model.currentUser || model.currentUser.anonymous) {
                   <span>
