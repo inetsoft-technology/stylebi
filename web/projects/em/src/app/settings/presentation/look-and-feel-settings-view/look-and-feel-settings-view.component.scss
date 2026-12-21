@@ -28,6 +28,41 @@
         width: 100%;
       }
 
+      // the portal and composer appearance (E1): a small heading, then each control with its
+      // hint aligned with the control's label text
+      > .shell-heading {
+        margin-top: 16px;
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      > .look-and-feel-hint {
+        // Material's secondary text (rgba(0, 0, 0, .54) on the white card in EM's light theme)
+        color: var(--mat-form-field-outlined-label-text-color, rgba(0, 0, 0, .54));
+        font-size: 12px;
+        line-height: 16px;
+        margin: 2px 0 8px;
+
+        // a checkbox's label text starts after its state layer and the label's 4px padding
+        &.checkbox-hint {
+          margin-left: calc(var(--mat-checkbox-state-layer-size, 40px) + 4px);
+        }
+
+        // an outlined field's label text starts after its 16px padding
+        &.field-hint {
+          margin-left: 16px;
+        }
+
+        &.shell-last {
+          margin-bottom: 16px;
+        }
+      }
+
+      > .mat-mdc-form-field.shell-allow-users,
+      > .mat-mdc-form-field.shell-appearance {
+        margin-top: 12px;
+      }
+
       > .linked-fields {
         width: 100%;
 

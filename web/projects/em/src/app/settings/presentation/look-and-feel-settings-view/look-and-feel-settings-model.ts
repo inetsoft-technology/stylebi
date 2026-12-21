@@ -42,4 +42,9 @@ export interface LookAndFeelSettingsModel {
    modernVisualization: boolean;
    darkMode: boolean;
    visualizationDensity: string;
+   // the portal and composer appearance as stored in the save's scope: "light" or "dark", or at
+   // organization scope "site" (no value of its own); null on a save writes nothing
+   shellDefaultAppearance?: string;
+   // whether users may choose their own appearance: "yes" or "no", or "site" as above
+   shellAllowUsersChoose?: string;
 }

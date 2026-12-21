@@ -43,6 +43,15 @@ import { MatCard, MatCardTitle, MatCardContent } from "@angular/material/card";
 import { NgIf } from "@angular/common";
 import { MatTooltip } from "@angular/material/tooltip";
 
+/**
+ * The site values of the portal and composer appearance, which an organization follows when
+ * it has no value of its own.
+ */
+export interface ShellSiteSettings {
+   defaultAppearance: string; // "light" or "dark"
+   allowUsersChoose: string; // "yes" or "no"
+}
+
 
 @Searchable({
    route: "/settings/presentation/settings#look-and-feel",
@@ -67,6 +76,8 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
    @Input() securityEnabled: boolean = false;
    @Input() isSysAdmin: boolean = false;
    @Input() orgId: string;
+   // the site's portal appearance and lock at organization scope, null at site scope
+   @Input() shellSite: ShellSiteSettings | null = null;
    @Output() modelChanged = new EventEmitter<PresentationSettingsChanges>();
    isMultiTenant: boolean = false;
    snackBarConfig: MatSnackBarConfig;
@@ -86,6 +97,10 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
          this.form.get("modernVisualization").setValue(model.modernVisualization, {emitEvent: false});
          this.form.get("darkMode").setValue(!!model.darkMode, {emitEvent: false});
          this.form.get("visualizationDensity").setValue(model.visualizationDensity ?? "compact", {emitEvent: false});
+         this.loadedShellDefaultAppearance = model.shellDefaultAppearance ?? null;
+         this.loadedShellAllowUsersChoose = model.shellAllowUsersChoose ?? null;
+         this.form.get("shellDefaultAppearance").setValue(this.loadedShellDefaultAppearance, {emitEvent: false});
+         this.form.get("shellAllowUsersChoose").setValue(this.loadedShellAllowUsersChoose, {emitEvent: false});
          this.updateFormFile("Logo", model);
          this.updateFormFile("Favicon", model);
          this.updateFormFile("Viewsheet", model);
@@ -110,6 +125,10 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
          this.form.get("modernVisualization").setValue(true, {emitEvent: false});
          this.form.get("darkMode").setValue(false, {emitEvent: false});
          this.form.get("visualizationDensity").setValue("compact", {emitEvent: false});
+         this.loadedShellDefaultAppearance = null;
+         this.loadedShellAllowUsersChoose = null;
+         this.form.get("shellDefaultAppearance").setValue(null, {emitEvent: false});
+         this.form.get("shellAllowUsersChoose").setValue(null, {emitEvent: false});
       }
    }
 
@@ -118,6 +137,9 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
    faviconErrorMatcher: ErrorStateMatcher;
    viewsheetErrorMatcher: ErrorStateMatcher;
    private _model: LookAndFeelSettingsModel;
+   // the portal appearance and its lock as loaded: a value equal to these is sent as null
+   private loadedShellDefaultAppearance: string = null;
+   private loadedShellAllowUsersChoose: string = null;
    private destroy$ = new Subject<void>();
 
    constructor(private dialog: MatDialog, fb: UntypedFormBuilder, defaultErrorMatcher: ErrorStateMatcher,
@@ -138,7 +160,9 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
             selectedTheme: ["default"],
             modernVisualization: [true],
             darkMode: [false],
-            visualizationDensity: ["compact"]
+            visualizationDensity: ["compact"],
+            shellDefaultAppearance: [null],
+            shellAllowUsersChoose: [null]
          },
          {
             validator: [
@@ -196,6 +220,42 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
       this.destroy$.complete();
    }
 
+   /**
+    * Whether the page edits an organization's settings, which may follow the site setting.
+    */
+   get shellOrgScope(): boolean {
+      return !!this.shellSite;
+   }
+
+   /**
+    * Whether users may not choose their own appearance: the control's value, or the site value
+    * when the organization follows the site setting.
+    */
+   get shellLocked(): boolean {
+      const value = this.form.get("shellAllowUsersChoose").value;
+      return (value === "site" ? this.shellSite?.allowUsersChoose : value) === "no";
+   }
+
+   /**
+    * Whether the appearance in effect is dark: the control's value, or the site value when the
+    * organization follows the site setting.
+    */
+   get shellDark(): boolean {
+      const value = this.form.get("shellDefaultAppearance").value;
+      return (value === "site" ? this.shellSite?.defaultAppearance : value) === "dark";
+   }
+
+   /**
+    * The site-scope "Allow users to choose" checkbox, checked when users may choose.
+    */
+   get shellAllowChecked(): boolean {
+      return this.form.get("shellAllowUsersChoose").value !== "no";
+   }
+
+   setShellAllowUsersChoose(allow: boolean): void {
+      this.form.get("shellAllowUsersChoose").setValue(allow ? "yes" : "no");
+   }
+
    editUserFonts() {
       let dialogRef = this.dialog.open(EditFontsDialogComponent, {
          role: "dialog",
@@ -228,6 +288,12 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
       this.model.modernVisualization = this.form.get("modernVisualization").value;
       this.model.darkMode = this.form.get("darkMode").value;
       this.model.visualizationDensity = this.form.get("visualizationDensity").value;
+      // the portal appearance and its lock are sent only when changed, so an unrelated save
+      // doesn't give an organization that follows the site setting a value of its own
+      this.model.shellDefaultAppearance =
+         this.changedValue("shellDefaultAppearance", this.loadedShellDefaultAppearance);
+      this.model.shellAllowUsersChoose =
+         this.changedValue("shellAllowUsersChoose", this.loadedShellAllowUsersChoose);
       this.model.defaultFont = this.form.get("defaultFonts").value;
       this.updateModelFile("Logo");
       this.updateModelFile("Favicon");
@@ -249,6 +315,11 @@ export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
          modelType: PresentationSettingsType.LOOK_AND_FEEL_SETTINGS_MODEL,
          valid: this.form.valid
       });
+   }
+
+   private changedValue(name: string, loaded: string): string {
+      const value = this.form.get(name).value;
+      return value === loaded ? null : value;
    }
 
    private updateFormFile(type: string, model: LookAndFeelSettingsModel) {

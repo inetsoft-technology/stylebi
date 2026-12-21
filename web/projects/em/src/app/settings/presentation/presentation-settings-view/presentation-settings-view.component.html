@@ -41,6 +41,7 @@
           [isSysAdmin]="isSysAdmin"
           [orgId]="orgSettings || !isSysAdmin ? orgId : null"
           [model]="model?.lookAndFeelSettingsModel"
+          [shellSite]="model?.shellSiteDefaultAppearance ? { defaultAppearance: model.shellSiteDefaultAppearance, allowUsersChoose: model.shellSiteAllowUsersChoose } : null"
           [securityEnabled]="model?.securityEnabled"
           (modelChanged)="onModelChanged($event)">
         </em-look-and-feel-settings-view>

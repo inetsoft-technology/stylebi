@@ -51,4 +51,7 @@ export interface PresentationSettingsModel {
    aiSettingsModel?: PresentationAISettingsModel;
    securityEnabled?: boolean;
    orgSettings?: boolean;
+   // the site's portal appearance and lock, shown as the inherited value at organization scope
+   shellSiteDefaultAppearance?: string;
+   shellSiteAllowUsersChoose?: string;
 }
