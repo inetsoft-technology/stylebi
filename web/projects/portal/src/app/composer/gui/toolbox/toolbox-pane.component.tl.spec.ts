@@ -654,3 +654,83 @@ describe("ToolboxPane — classic (no viz-shell) keeps the component tree", () =
       expect((comp as any).combinationTreeRoot.children).toEqual([bindingRoot]);
    });
 });
+
+// Bug #84837: Components and Data headings under the modern look; the custom theme keeps the pinned
+// tiles under "Toolbox"; Classic keeps the tree root Toolbox.
+describe("ToolboxPane - DATA heading", () => {
+   const COLLAPSED_KEY = "inetsoft.composer.toolbox.componentsCollapsed";
+
+   beforeEach(() => {
+      localStorage.removeItem(COLLAPSED_KEY);
+      document.body.classList.add("viz-shell");
+      document.documentElement.classList.remove("custom-theme");
+   });
+   afterEach(() => {
+      localStorage.removeItem(COLLAPSED_KEY);
+      document.body.classList.remove("viz-shell");
+      document.documentElement.classList.remove("custom-theme");
+   });
+
+   it("H1a: should head the pinned tiles Components, not Toolbox", async () => {
+      const { container } = await renderComponent({});
+
+      expect(container.querySelector(".toolbox-components__title").textContent.trim())
+         .toBe("_#(Components)");
+   });
+
+   it("H1b/H4: should show the Data heading below the tiles in the same sticky wrapper", async () => {
+      const { container } = await renderComponent({});
+      const wrapper = container.querySelector(".toolbox-pinned");
+      const data = container.querySelector(".toolbox-data-head");
+
+      expect(data).not.toBeNull();
+      expect(data.textContent.trim()).toBe("_#(Data)");
+      expect(wrapper.contains(data)).toBe(true);
+      expect(wrapper.contains(container.querySelector(".toolbox-components"))).toBe(true);
+      expect(wrapper.children[0]).toBe(container.querySelector(".toolbox-components"));
+      expect(wrapper.children[1]).toBe(data);
+   });
+
+   it("H3b: should keep the Data heading when the components are folded", async () => {
+      localStorage.setItem(COLLAPSED_KEY, "true");
+      const { container } = await renderComponent({});
+
+      expect(container.querySelectorAll(".toolbox-components__tile").length).toBe(0);
+      expect(container.querySelector(".toolbox-pinned .toolbox-data-head")).not.toBeNull();
+   });
+
+   it("P3: should keep Toolbox and show no Data heading with a custom theme", async () => {
+      document.documentElement.classList.add("custom-theme");
+      const { container } = await renderComponent({});
+
+      expect(container.querySelector(".toolbox-components__title").textContent.trim())
+         .toBe("_#(Toolbox)");
+      expect(container.querySelector(".toolbox-data-head")).toBeNull();
+      expect(container.querySelectorAll(".toolbox-components__tile").length).toBeGreaterThan(0);
+   });
+
+   it("D1: should follow html.custom-theme on every change detection", async () => {
+      const { container, fixture } = await renderComponent({});
+      expect(container.querySelector(".toolbox-data-head")).not.toBeNull();
+
+      document.documentElement.classList.add("custom-theme");
+      fixture.detectChanges();
+
+      expect(container.querySelector(".toolbox-data-head")).toBeNull();
+      expect(container.querySelector(".toolbox-components__title").textContent.trim())
+         .toBe("_#(Toolbox)");
+   });
+});
+
+describe("ToolboxPane - Classic keeps the tree root Toolbox", () => {
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+
+   it("P1/P2: should show the Toolbox tree, no pinned section and no Data heading", async () => {
+      const { container, fixture } = await renderComponent({});
+
+      expect(container.querySelector(".toolbox-pinned")).toBeNull();
+      expect(container.querySelector(".toolbox-data-head")).toBeNull();
+      expect(container.querySelector("tree")).not.toBeNull();
+      expect(fixture.componentInstance.toolbox.label).toBe("_#(js:Toolbox)");
+   });
+});

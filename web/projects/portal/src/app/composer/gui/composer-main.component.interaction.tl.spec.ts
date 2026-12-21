@@ -839,3 +839,244 @@ describe("ComposerMainComponent -- editAsset and agent state (Bug #82242)", () =
       expect(comp.composerAgentState.active).toBe(false);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Bug #84837: left panel tabs (modern look on top, Insert; Classic and custom theme unchanged)
+// ---------------------------------------------------------------------------
+
+function leftBar(container: HTMLElement): HTMLElement {
+   return container.querySelector(".component-pane-container > .composer-tab-content > ul") as HTMLElement;
+}
+
+function leftLinks(container: HTMLElement): HTMLElement[] {
+   return Array.from(leftBar(container).querySelectorAll("li.nav-item > a.nav-link"));
+}
+
+function visibleLinks(container: HTMLElement): HTMLElement[] {
+   return Array.from(leftBar(container).querySelectorAll("li.nav-item:not(.nav-disabled) > a.nav-link"));
+}
+
+/** The dashboard editor: Assets, Insert (selected) and Format. */
+function showDashboardTabs(comp: ComposerMainComponent, fixture: any) {
+   comp.toolboxDisabled = false;
+   comp.formatPaneDisabled = false;
+   comp.navTabHidden = false;
+   comp.selectedTab = SidebarTab.TOOLBOX;
+   fixture.detectChanges();
+}
+
+function press(link: HTMLElement, key: string): KeyboardEvent {
+   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+   link.dispatchEvent(event);
+   return event;
+}
+
+describe("ComposerMain - left panel tabs, modern", () => {
+   beforeEach(() => {
+      document.body.classList.add("viz-shell");
+      document.documentElement.classList.remove("custom-theme");
+   });
+
+   afterEach(() => {
+      document.body.classList.remove("viz-shell");
+      document.documentElement.classList.remove("custom-theme");
+   });
+
+   it("B1a/B2a: should put the bar first in the DOM and label the middle tab Insert", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const container = fixture.nativeElement as HTMLElement;
+      const content = leftBar(container).parentElement;
+
+      expect(content.firstElementChild).toBe(leftBar(container));
+      expect(content.children[1].classList.contains("composer-tab-content-body")).toBe(true);
+      expect(visibleLinks(container).map(a => a.textContent.trim()))
+         .toEqual(["_#(Assets)", "_#(Insert)", "_#(Format)"]);
+   });
+
+   it("K2a-K2d: should expose tablist, tab, aria-selected and a roving tabindex", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const container = fixture.nativeElement as HTMLElement;
+      const bar = leftBar(container);
+
+      expect(bar.getAttribute("role")).toBe("tablist");
+      expect(bar.getAttribute("aria-label")).toBe("_#(Tabs)");
+      expect(Array.from(bar.querySelectorAll("li.nav-item")).every(li => li.getAttribute("role") === "none"))
+         .toBe(true);
+      const links = visibleLinks(container);
+      expect(links.every(a => a.getAttribute("role") === "tab")).toBe(true);
+      expect(links.map(a => a.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+      expect(links.map(a => a.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
+
+      comp.onTabClick(SidebarTab.FORMAT);
+      fixture.detectChanges();
+
+      expect(links.map(a => a.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+      expect(links.map(a => a.getAttribute("tabindex"))).toEqual(["-1", "-1", "0"]);
+   });
+
+   it("K2d: should give no tab tabindex 0 when no visible tab is selected", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      comp.selectedTab = SidebarTab.WORKSHEET_COMPOSITE_TABLE_SIDEBAR;
+      fixture.detectChanges();
+
+      expect(leftLinks(fixture.nativeElement).some(a => a.getAttribute("tabindex") === "0")).toBe(false);
+   });
+
+   it("K3a: ArrowRight and ArrowLeft should select the next and previous tab and wrap", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const links = visibleLinks(fixture.nativeElement);
+
+      links[1].focus();
+      press(links[1], "ArrowRight");
+      expect(comp.selectedTab).toBe(SidebarTab.FORMAT);
+      expect(document.activeElement).toBe(links[2]);
+
+      press(links[2], "ArrowRight");
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+      expect(document.activeElement).toBe(links[0]);
+
+      press(links[0], "ArrowLeft");
+      expect(comp.selectedTab).toBe(SidebarTab.FORMAT);
+      expect(document.activeElement).toBe(links[2]);
+
+      press(links[2], "ArrowLeft");
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+   });
+
+   it("K3a: arrow keys should skip hidden tabs", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      comp.formatPaneDisabled = true;
+      comp.scriptDisabled = true;
+      comp.selectedTab = SidebarTab.TOOLBOX;
+      fixture.detectChanges();
+      const links = leftLinks(fixture.nativeElement);
+
+      press(links[1], "ArrowRight");
+
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+   });
+
+   it("K3b: Home and End should select the first and the last visible tab", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const links = visibleLinks(fixture.nativeElement);
+
+      press(links[1], "End");
+      expect(comp.selectedTab).toBe(SidebarTab.FORMAT);
+
+      press(links[2], "Home");
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+   });
+
+   it("K3c: Enter and Space should select the focused tab, Space without scrolling", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const links = visibleLinks(fixture.nativeElement);
+
+      const enter = press(links[2], "Enter");
+      expect(comp.selectedTab).toBe(SidebarTab.FORMAT);
+      expect(enter.defaultPrevented).toBe(true);
+
+      const space = press(links[0], " ");
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+      expect(space.defaultPrevented).toBe(true);
+   });
+
+   it("K3: other keys should do nothing and keep the default", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const links = visibleLinks(fixture.nativeElement);
+
+      const event = press(links[1], "a");
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+   });
+
+   it("D1: should follow html.custom-theme and body.viz-shell on every change detection", async () => {
+      const { comp, fixture } = await renderComponent();
+      showDashboardTabs(comp, fixture);
+      const container = fixture.nativeElement as HTMLElement;
+      expect(leftBar(container).getAttribute("role")).toBe("tablist");
+
+      document.documentElement.classList.add("custom-theme");
+      fixture.detectChanges();
+      expect(leftBar(container).getAttribute("role")).toBeNull();
+      expect(visibleLinks(container)[1].textContent.trim()).toBe("_#(Toolbox)");
+
+      document.documentElement.classList.remove("custom-theme");
+      document.body.classList.remove("viz-shell");
+      fixture.detectChanges();
+      expect(leftBar(container).getAttribute("role")).toBeNull();
+
+      document.body.classList.add("viz-shell");
+      fixture.detectChanges();
+      expect(leftBar(container).getAttribute("role")).toBe("tablist");
+      expect(visibleLinks(container)[1].textContent.trim()).toBe("_#(Insert)");
+   });
+});
+
+describe("ComposerMain - left panel tabs, Classic and custom theme", () => {
+   afterEach(() => {
+      document.body.classList.remove("viz-shell");
+      document.documentElement.classList.remove("custom-theme");
+   });
+
+   const looks: [string, () => void][] = [
+      ["Classic (no viz-shell)", () => document.body.classList.remove("viz-shell")],
+      ["custom theme", () => {
+         document.body.classList.add("viz-shell");
+         document.documentElement.classList.add("custom-theme");
+      }],
+   ];
+
+   for(const [name, setup] of looks) {
+      it(`P1/P3/K5: ${name} should keep the label Toolbox, no role, aria-selected or tabindex`, async () => {
+         setup();
+         const { comp, fixture } = await renderComponent();
+         showDashboardTabs(comp, fixture);
+         const container = fixture.nativeElement as HTMLElement;
+         const bar = leftBar(container);
+
+         expect(visibleLinks(container).map(a => a.textContent.trim()))
+            .toEqual(["_#(Assets)", "_#(Toolbox)", "_#(Format)"]);
+         expect(bar.hasAttribute("role")).toBe(false);
+         expect(bar.hasAttribute("aria-label")).toBe(false);
+
+         for(const li of Array.from(bar.querySelectorAll("li"))) {
+            expect(li.hasAttribute("role")).toBe(false);
+         }
+
+         for(const link of leftLinks(container)) {
+            expect(link.hasAttribute("role")).toBe(false);
+            expect(link.hasAttribute("aria-selected")).toBe(false);
+            expect(link.hasAttribute("tabindex")).toBe(false);
+         }
+      });
+
+      it(`K5: ${name} should ignore the keys`, async () => {
+         setup();
+         const { comp, fixture } = await renderComponent();
+         showDashboardTabs(comp, fixture);
+         const links = visibleLinks(fixture.nativeElement);
+
+         const event = press(links[1], "ArrowRight");
+
+         expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+         expect(event.defaultPrevented).toBe(false);
+      });
+
+      it(`B1a: ${name} should also have the bar first in the DOM`, async () => {
+         setup();
+         const { fixture } = await renderComponent();
+
+         const bar = leftBar(fixture.nativeElement);
+         expect(bar.parentElement.firstElementChild).toBe(bar);
+      });
+   }
+});

@@ -207,3 +207,109 @@ describe("dialog tabs underline, modern shell (#84399)", () => {
       }
    });
 });
+
+/**
+ * Bug #84837, modern look: the Composer left panel tab bar. Source-guarded and rendered on DOM
+ * fixtures; the modern rules in composer-main.component.scss are all scoped to the bar of the left
+ * panel, so the dialog gate above and these rules never meet.
+ */
+describe("left panel tab gate (#84837)", () => {
+   const scss = stripComments(read("../app/composer/gui/composer-main.component.scss"));
+   const MODERN = ":host-context(body.viz-shell):host-context(html:not(.custom-theme)) {";
+   // the modern block follows the unconditional .tabs-bottom-split rules (the 44px band has the same gate)
+   const modern = ruleFrom(scss.slice(scss.indexOf(".tabs-bottom-split > li > a {")), MODERN);
+   const BAR = ".component-pane-container > .composer-tab-content > ul";
+   const selector = BAR;
+   let host: HTMLElement;
+
+   beforeEach(() => {
+      host = document.createElement("div");
+      document.body.appendChild(host);
+   });
+
+   afterEach(() => host.remove());
+
+   it("every modern tab rule is scoped to the left panel bar", () => {
+      const rules = Array.from(modern.matchAll(/^ {2}(\S[^{\n]*)\{/gm)).map(m => m[1].trim());
+
+      expect(rules.length).toBeGreaterThan(0);
+
+      for(const rule of rules) {
+         expect(rule.startsWith(".component-pane-container > .composer-tab-content"), rule).toBe(true);
+      }
+
+      expect(modern).toContain(BAR + " {");
+   });
+
+   it("the specificity chain of the candidate is not shipped", () => {
+      expect(scss).not.toMatch(/:not\(\.b[1-5]\)/);
+   });
+
+   it("the old bottom bar rules apply only outside the modern gate", () => {
+      const old = ruleFrom(scss, ":host-context(body:not(.viz-shell)),");
+
+      expect(old).toContain(":host-context(html.custom-theme)");
+      expect(old).toMatch(/padding-bottom: 33px;/);
+      expect(old).toMatch(/padding-left: 3px;/);
+      // the unconditional rules keep neither the padding nor the link padding
+      const unconditional = ruleFrom(scss, ".component-pane-container > .composer-tab-content {");
+      expect(unconditional).not.toMatch(/padding/);
+   });
+
+   it("the Classic base rule is unconditional and the modern rule overrides it", () => {
+      const base = ruleFrom(scss, BAR + ".tabs-bottom-split {");
+
+      expect(base.replace(/\s+/g, " ")).toBe(
+         BAR + ".tabs-bottom-split { position: absolute; bottom: 0; left: 0; right: 0; }");
+      expect(ruleFrom(modern, BAR + " {")).toMatch(/top: 0;\s+bottom: auto;/);
+   });
+
+   it("the link is a block container so that text-overflow paints an ellipsis (BLK1)", () => {
+      const link = ruleFrom(modern, "> li.nav-item > a.nav-link {");
+
+      expect(link).toMatch(/display: block;/);
+      expect(link).not.toMatch(/display: flex/);
+      expect(link).toMatch(/overflow: hidden;/);
+      expect(link).toMatch(/text-overflow: ellipsis;/);
+      expect(link).toMatch(/line-height: 31px;/);
+      expect(link).toMatch(/padding: 0 8px;/);
+   });
+
+   it("the bar reaches the left panel bar and no other tab bar", () => {
+      const reaches = (markup: string, find: string): boolean => {
+         host.innerHTML = markup;
+         return (host.querySelector(find) as HTMLElement).matches(selector);
+      };
+      const left = '<div class="component-pane-container"><div class="composer-tab-content">' +
+         '<ul class="nav nav-tabs tabs-bottom composer-bottom-tabs tabs-bottom-split"></ul>' +
+         '<div class="composer-tab-content-body"></div></div></div>';
+
+      // the left bar
+      expect(reaches(left, "ul")).toBe(true);
+      // the bottom sheet tabs (editor pane)
+      expect(reaches('<div class="editor-pane-container"><div class="composer-tab-content">' +
+         '<ul class="nav nav-tabs tabs-bottom composer-bottom-tabs"></ul></div></div>', "ul")).toBe(false);
+      // the binding-editor tabs (Data Source, Format)
+      expect(reaches('<div class="component-pane-container"><div class="composer-tab-content">' +
+         '<div class="composer-tab-content-body"><div class="tab-body">' +
+         '<ul class="nav nav-tabs tabs-bottom composer-bottom-tabs tabs-bottom-split"></ul>' +
+         "</div></div></div></div>", "ul")).toBe(false);
+      // the viewer page tabs
+      expect(reaches('<div class="viewer-bottom-tabs"><div class="viewer-bottom-tabs-scroller">' +
+         '<ul class="nav nav-tabs tabs-bottom"></ul></div></div>', "ul")).toBe(false);
+   });
+
+   it("the dialog gate does not reach the left bar", () => {
+      document.body.classList.add("viz-shell");
+      host.innerHTML = '<div class="component-pane-container"><div class="composer-tab-content">' +
+         '<ul class="nav nav-tabs tabs-bottom tabs-bottom-split"></ul></div></div>';
+
+      expect((host.querySelector("ul") as HTMLElement)
+         .matches(".viz-shell .modal-body .nav-tabs:not(.tabs-bottom)")).toBe(false);
+      document.body.classList.remove("viz-shell");
+   });
+
+   it("every colour is a token", () => {
+      expect(modern).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+   });
+});
