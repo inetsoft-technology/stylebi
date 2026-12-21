@@ -1,0 +1,143 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+@if (box) {
+  <div class="rich-title-box-highlight">
+    <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:Highlight)</span><span class="rich-title-scope-note">_#(js:this box)</span></div>
+    @if (ownDriver) {
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <dynamic-combo-box id="rich-title-box-driver" [editable]="true"
+            [variables]="variableValues"
+            [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
+            [columnTreeRoot]="scriptTreeModel?.columnTree"
+            [functionTreeRoot]="scriptTreeModel?.functionTree"
+            [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+            [value]="box.driver ?? ''"
+            ariaLabelledby="rich-title-box-driver-label"
+            (valueChange)="setDriver($event)">
+          </dynamic-combo-box>
+          <label id="rich-title-box-driver-label">_#(js:richTitle.driver)</label>
+        </div>
+        @for (kind of trapKinds; track kind) {
+          <div class="rich-title-field-note small" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>{{trapText(kind)}}</span>
+          </div>
+        }
+        @if (followable.length > 0) {
+          <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="rich-title-box-follow-run"
+            (click)="follow()">_#(js:Follow a run)</button>
+        }
+      </div>
+    }
+    @else {
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-box-follow"
+            (change)="follow($any($event.target).value)">
+            @if (!followed) {
+              <option value="" disabled selected></option>
+            }
+            @for (run of followable; track run.id) {
+              <option [value]="run.id" [selected]="run === followed">{{runText(run)}}</option>
+            }
+          </select>
+          <label for="rich-title-box-follow">_#(js:Follows)</label>
+        </div>
+        @if (followNoteText) {
+          <div class="rich-title-field-note small rich-title-box-follow-note" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>{{followNoteText}}</span>
+          </div>
+        }
+        <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="rich-title-box-own"
+          (click)="useOwn()">_#(js:Use a different number)</button>
+      </div>
+    }
+    <div class="rich-title-highlight-actions">
+      <span class="rich-title-cap" [attr.title]="atCap ? capTitle : null">
+        <button type="button" class="btn btn-default btn-sm" [disabled]="atCap"
+          [attr.title]="atCap ? capTitle : null" (click)="add()">+ _#(js:Add)</button>
+      </span>
+      <span class="rich-title-cap"
+        title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)">
+        <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+          title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)"
+          (click)="editConditions()">_#(js:Edit conditions)…</button>
+      </span>
+    </div>
+    <div class="rich-title-rules">
+      @for (rule of rules; track rule) {
+        <button type="button" class="rich-title-rule" [class.selected]="rule === selected"
+          [class.rich-title-rule-now]="isNow(rule)" [attr.aria-pressed]="rule === selected"
+          (click)="select(rule)">
+          <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="!!chipFill(rule)"
+            [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{displayName(rule)}}</span>
+          <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
+          @if (isNow(rule)) {
+            <span class="rich-title-rule-now-mark" title="_#(js:This rule matches the current data.)">_#(js:now)</span>
+          }
+        </button>
+      }
+    </div>
+    <div class="rich-title-rule-buttons">
+      <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+        (click)="rename()">_#(js:Rename)</button>
+      <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(-1)"
+        title="_#(js:Rules are tried in order, and the first one that matches is used.)"
+        (click)="move(-1)">_#(js:Up)</button>
+      <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(1)"
+        title="_#(js:Rules are tried in order, and the first one that matches is used.)"
+        (click)="move(1)">_#(js:Down)</button>
+      <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+        (click)="deleteSelected()">_#(js:Delete)</button>
+    </div>
+    @if (selected; as rule) {
+      <div class="rich-title-kids">
+        <div class="shell-form-row--field">
+          <label class="form-label">_#(js:Colour)</label>
+          <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
+            noneLabel="_#(js:Unchanged)" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
+            [inherited]="titleInk" [baseBackground]="box.background" [baseForeground]="box.foreground"
+            (colorsChange)="setColors($event)">
+          </rich-title-badge-color-field>
+        </div>
+      </div>
+    }
+    @if (driverShown) {
+      <div class="rich-title-driver-now text-muted">{{driverLine}}</div>
+    }
+    @if (hint) {
+      <div class="rich-title-hint">
+        <span>_#(js:Only colour shows the state.)</span>
+        <button type="button" class="btn btn-link btn-sm" (click)="insertBadge()">+ _#(js:State badge)</button>
+        @if (capNote) {
+          <div class="rich-title-hint-cap text-danger">{{capNote}}</div>
+        }
+      </div>
+    }
+  </div>
+}
+<ng-template #conditionDialog let-close="close" let-dismiss="dismiss">
+  <vs-condition-dialog (onCommit)="close($event)" (onCancel)="dismiss($event)"
+    [model]="conditionModel" [runtimeId]="vsId" [assemblyName]="objectId"
+    [variableValues]="variableValues" [supportApply]="false" [isHighlight]="true"
+    [resizeable]="true" [nonSupportBrowseFields]="driverOnly">
+  </vs-condition-dialog>
+</ng-template>

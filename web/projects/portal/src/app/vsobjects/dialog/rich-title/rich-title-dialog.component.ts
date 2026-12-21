@@ -30,8 +30,8 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
-   RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitleLegendSymbolEdits,
-   RichTitlePreviewModel,
+   RichTitleBoxPreview, RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft,
+   RichTitleLegendSymbolEdits, RichTitlePreviewModel,
    RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
    RichTitleRunType, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
@@ -288,6 +288,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    previewOf(run: RichTitleRunDraft): RichTitleRunPreview | null {
       return this.preview?.runs?.find(r => r.id === run.id) || null;
+   }
+
+   boxPreviewOf(cell: RichTitleCellDraft): RichTitleBoxPreview | null {
+      return this.preview?.boxes?.find(b => b.row === cell.row && b.col === cell.col) || null;
    }
 
    paneChanged(): void {

@@ -23,8 +23,9 @@ import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { RichTitleModel } from "../../model/rich-title-model";
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitlePreviewModel, RichTitleRunDraft
+   RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitlePreviewModel, RichTitleRunDraft
 } from "./rich-title-draft";
 import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
@@ -1606,6 +1607,32 @@ describe("RichTitleDialog", () => {
       expect(cell.dark).toBe(true);
       expect(cell.titleInk).toBe("#e6e1e5");
       expect(cell.laneBackground).toBe("#313034");
+   });
+
+   it("the cell pane gets its box's preview and the chart's script context", () => {
+      const trees = <ScriptPaneTreeModel> <any> { columnTree: { label: "columns" } };
+      create();
+      dialog.variableValues = ["region"];
+      dialog.scriptTreeModel = trees;
+      const boxes: RichTitleBoxPreview[] = [
+         { row: 0, col: 0, match: null, driverType: "double", driverText: "1" },
+         { row: 1, col: 0, match: "Late", driverType: "double", driverText: "412" }
+      ];
+      settle(previewModel(1, { boxes }));
+      dialog.selectRun(dialog.draft.cells[2], dialog.draft.cells[2].runs[0]);
+      comp.detectChanges();
+      const pane = comp.debugElement.query(By.directive(RichTitleCellPane))
+         .componentInstance as RichTitleCellPane;
+      expect(pane.boxPreview).toBe(boxes[1]);
+      expect(pane.vsId).toBe("rt/1.a");
+      expect(pane.objectId).toBe("Chart1");
+      expect(pane.variableValues).toEqual(["region"]);
+      expect(pane.scriptTreeModel).toBe(trees);
+      dialog.selectRun(dialog.draft.cells[1], dialog.draft.cells[1].runs[0]);
+      comp.detectChanges();
+      expect(comp.debugElement.query(By.directive(RichTitleCellPane)).componentInstance.boxPreview)
+         .toBeNull();
+      expect(dialog.boxPreviewOf(dialog.draft.cells[0])).toBe(boxes[0]);
    });
 
    it("asks before deleting a column that holds runs", async () => {
