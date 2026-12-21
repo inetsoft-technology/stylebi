@@ -545,18 +545,22 @@ describe("MiniToolbar kebab split (Step 8)", () => {
             { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
               states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] },
             { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
-              label: "Back to dashboard", actionId: "chart close-max-mode" }
+              label: "Back to dashboard", trailing: true, actionId: "chart close-max-mode" }
          ];
          fixture.detectChanges();
          const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
          const lead: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-leading");
+         const trail: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-trailing");
 
-         // the chip is in the measured marker, so its label widens the strip
-         expect(lead.querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
-         expect(observed.map(o => o.target)).toEqual([pill, lead]);
+         // the chip is right of the strip and measured with it, so its label widens the strip
+         expect(trail.querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
+         expect(lead.querySelector(".mini-toolbar-chip-text")).toBeNull();
+         expect(pill.nextElementSibling).toBe(trail);
+         expect(observed.map(o => o.target)).toEqual([pill, lead, trail]);
 
          Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
-         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 160 });
+         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 28 });
+         Object.defineProperty(trail, "offsetWidth", { configurable: true, value: 132 });
          pill.style.marginLeft = "4px";
          observed[1].callback();
          expect(fixture.componentInstance.widths).toEqual([236]);
@@ -782,6 +786,87 @@ describe("MiniToolbar.showToolbarContainer", () => {
       ]);
 
       expect(comp.showToolbarContainer).toBe(true);
+   });
+});
+
+// The way back from max mode sits at the strip's right end and an enlarged selection strip sizes
+// its controls to the lane (#84716).
+describe("MiniToolbar trailing item and lane-sized controls", () => {
+   const exit = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
+      label: "Back to dashboard", trailing: true, actionId: "selection-list close-max-mode" };
+   const state = { id: "drill-filter", icon: "filter-active-icon", tooltip: "t" };
+
+   function strip(): MiniToolbar {
+      const comp = makeToolbar();
+      comp.mobileDevice = false;
+      return comp;
+   }
+
+   it("splits the trailing item from the leading ones, on every strip that draws chrome", () => {
+      for(const set of [(c: MiniToolbar) => c.anchorInTitleLane = true,
+                        (c: MiniToolbar) => c.cornerKebab = true])
+      {
+         const comp = strip();
+         set(comp);
+         comp.leadingItems = [state, exit];
+
+         expect(comp.shownLeadingItems).toEqual([state]);
+         expect(comp.shownTrailingItems).toEqual([exit]);
+      }
+
+      const float = strip();
+      float.enlargedStrip = true;
+      float.alignEnd = true;
+      float.vizModern = true;
+      float.leadingItems = [exit];
+      expect(float.floatStrip).toBe(true);
+      expect(float.shownTrailingItems).toEqual([exit]);
+   });
+
+   it("draws nothing on a strip with no chrome or on touch", () => {
+      const plain = strip();
+      plain.leadingItems = [exit];
+      expect(plain.shownTrailingItems).toEqual([]);
+
+      const touch = strip();
+      touch.anchorInTitleLane = true;
+      touch.mobileDevice = true;
+      touch.leadingItems = [exit];
+      expect(touch.shownTrailingItems).toEqual([]);
+   });
+
+   it("sizes an enlarged strip's controls to its lane: 3px clear, 18px to 24px", () => {
+      const comp = strip();
+      comp.enlargedStrip = true;
+      comp.vizModern = true;
+
+      expect(comp.controlHeight).toBeNull();
+      const heights: number[][] = [];
+
+      for(const lane of [20, 26, 30, 40]) {
+         comp.laneHeight = lane;
+         heights.push([comp.controlHeight, comp.topY]);
+      }
+
+      // lane 20 floors at 18, 26 takes 20, 30 and up cap at 24; each row is centred in its lane
+      expect(heights).toEqual([[18, 1], [20, 3], [24, 3], [24, 8]]);
+
+      // a lane that starts below a 1px card border takes the controls down with it
+      comp.laneHeight = 26;
+      comp.laneTop = 1;
+      expect(comp.topY).toBe(4);
+   });
+
+   it("leaves an anchored strip and a lane-less one at their fixed height", () => {
+      const anchored = strip();
+      anchored.anchorInTitleLane = true;
+      anchored.laneHeight = 26;
+      expect(anchored.controlHeight).toBeNull();
+
+      const laneless = strip();
+      laneless.enlargedStrip = true;
+      laneless.vizModern = true;
+      expect(laneless.controlHeight).toBeNull();
    });
 });
 

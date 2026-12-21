@@ -21,14 +21,16 @@
   [class.mini-toolbar--pinned]="pinned && (kebabResident || richLane)"
   [class.mini-toolbar--corner]="cornerKebab"
   [class.mini-toolbar--float-strip]="floatStrip"
-  [class.mini-toolbar--has-leading]="shownLeadingItems.length > 0"
+  [class.mini-toolbar--has-leading]="shownLeadingItems.length > 0 || shownTrailingItems.length > 0"
+  [class.mini-toolbar--has-trailing]="shownTrailingItems.length > 0"
   [class.mini-toolbar--rich-lane]="richLane"
   [class.mini-toolbar--align-end]="alignedEnd"
   [style.top.px]="topY"
   [style.left.px]="leftPx"
   [style.z-index]="zIndex"
   [style.width.px]="anchorInTitleLane || cornerKebab || alignedEnd ? width : null"
-  [style.--mini-toolbar-reveal-shift]="revealShift > 0 ? revealShift + 'px' : null">
+  [style.--mini-toolbar-reveal-shift]="revealShift > 0 ? revealShift + 'px' : null"
+  [style.--mini-toolbar-ctl]="controlHeight != null ? controlHeight + 'px' : null">
   @if (shownLeadingItems.length > 0) {
     <!-- State icons left of the strip. A sibling of the container, not inside it: the anchored
          container is transparent until hover, and these stay visible. -->
@@ -142,6 +144,21 @@
             <span class="visually-hidden">{{kebabLabel}}</span>
           </button>
         </div>
+      }
+    </div>
+  }
+  @if (shownTrailingItems.length > 0) {
+    <!-- The way back from max mode, right of the strip and its kebab: the end nearest the card's
+         edge. A sibling after the container, so Tab reaches it last, as it reads. -->
+    <div #trail class="mini-toolbar-trailing">
+      @for (item of shownTrailingItems; track item.id) {
+        <span class="mini-toolbar-chip mini-toolbar-exit">
+          <button type="button" class="btn btn-sm mini-toolbar-chip-body mini-toolbar-chip-body-solo"
+            title="{{item.tooltip}}" (click)="onLeadingClick(item, $event)">
+            <i [class]="item.icon + ' icon-size-small'" aria-hidden="true"></i>
+            <span class="mini-toolbar-chip-text">{{item.label}}</span>
+          </button>
+        </span>
       }
     </div>
   }

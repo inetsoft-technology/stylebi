@@ -385,6 +385,8 @@
           [anchorInTitleLane]="anchored"
           [cornerKebab]="corner"
           [enlargedStrip]="enlargedStrip"
+          [laneHeight]="enlargedStrip ? getStripLaneHeight(vsObject) : 0"
+          [laneTop]="enlargedStrip && !vsObject.vizDark ? 1 : 0"
           [leadingItems]="getLeadingItems(vsObject)"
           [pinned]="pinnedToolbar === vsObject.absoluteName"
           (leadingItemClick)="onLeadingItemClick(vsObject, $event)"
@@ -400,37 +402,6 @@
           [assembly]="vsObject.absoluteName"
           [keyNavigation]="keyNavigation" [forceHide]="toolbarForceHidden(vsObject)">
         </mini-toolbar>
-        @if (corner && vsObject.maxMode && vsObject.vizModern && hasMaxModeAction(vsObject)) {
-          <!-- An enlarged card with no title lane has only the corner kebab, which hides the way
-               back in its menu. This stays visible beside it. -->
-          <div class="exit-max-mode-lane"
-               [style.top.px]="getToolbarTop(vsObject, i)"
-               [style.left.px]="getToolbarLeft(vsObject, i)"
-               [style.width.px]="getCornerToolbarWidth(vsObject)"
-               [style.z-index]="getMiniToolbarZIndex(vsObject)">
-            <button type="button" class="btn btn-sm exit-max-mode-button"
-                    title="_#(Back to dashboard)" (click)="exitMaxMode(vsObject, $event)">
-              <i class="contract-icon" aria-hidden="true"></i>
-              <span>_#(Back to dashboard)</span>
-            </button>
-          </div>
-        }
-        @if (isFloatingMaxModeSelection(vsObject) && vsObject.vizModern && hasMaxModeAction(vsObject)) {
-          <!-- An enlarged selection list or tree keeps its floating strip: no title lane carries
-               the way back as a leading item, so it is drawn here, ending where the kebab starts. -->
-          <div class="exit-max-mode-lane exit-max-mode-lane--floating"
-               [class.viz-dark]="vsObject.vizDark"
-               [style.top.px]="getFloatingExitLaneTop(vsObject, i)"
-               [style.left.px]="0"
-               [style.width.px]="getFloatingExitLaneWidth(vsObject, i)"
-               [style.z-index]="getMiniToolbarZIndex(vsObject)">
-            <button type="button" class="btn btn-sm exit-max-mode-button"
-                    title="_#(Back to dashboard) (Esc)" (click)="exitMaxMode(vsObject, $event)">
-              <i class="contract-icon" aria-hidden="true"></i>
-              <span>_#(Back to dashboard)</span>
-            </button>
-          </div>
-        }
       }
     </div>
   } @else {

@@ -574,6 +574,16 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
+    * Whether an enlarged card with no usable title lane draws its way back beside the corner
+    * kebab: the corner kebab's own mount conditions, in max mode, where state icons stay out.
+    */
+   private hasCornerExit(object: VSObjectModel): boolean {
+      return !!object.vizModern && !this.mobile && !this.hideMiniToolbar && !!object.enabled &&
+         this.isMiniToolbarVisible(object) && !this.isChromeSuppressed(object) &&
+         this.isCornerKebab(object);
+   }
+
+   /**
     * Whether this assembly's strip renders in its title lane, under the same conditions as the
     * strip's mount in the template.
     */
@@ -611,15 +621,27 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
    public getLeadingItems(object: VSObjectModel): MiniToolbarLeadingItem[] {
       const inLane = this.stripInLane(object);
+      const model = <any> object;
+      // An enlarged component always shows the way back, at the strip's right end, past the kebab:
+      // nearest the card's edge, where the viewer's own close control also sits.
+      const exitItem: MiniToolbarLeadingItem = model.maxMode && object.vizModern &&
+         this.hasMaxModeAction(object) &&
+         (inLane || this.hasCornerExit(object) || this.hasFloatingKebab(object)) ?
+         {
+            id: "exit-max-mode", icon: "contract-icon",
+            tooltip: "_#(js:Back to dashboard) (Esc)",
+            label: EXIT_MAX_MODE_LABEL,
+            trailing: true,
+            actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
+         } : null;
 
       if(!inLane && !this.stateIconsInCorner(object)) {
-         return NO_LEADING_ITEMS;
+         return exitItem ? [exitItem] : NO_LEADING_ITEMS;
       }
 
       const items: MiniToolbarLeadingItem[] = [];
       const tips = VSObjectContainer.isTipType(object);
       const chart = Tool.equalsIgnoreCase(object.objectType, "VSChart");
-      const model = <any> object;
       const dc: string = tips ? VSObjectContainer.plainText(model.dateComparisonDescription) : null;
       const notApplied = !!model.dateComparisonDefined && !model.appliedDateComparison;
 
@@ -649,15 +671,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          items.push({ id: "drill-filter", icon: "filter-active-icon", tooltip: VSObjectContainer.plainText(object.drillTip) });
       }
 
-      // An enlarged component always shows the way back, nearest the strip. It is a leading item,
-      // so the revealed strip grows leftward and pushes it along instead of covering it.
-      if(inLane && model.maxMode && object.vizModern && this.hasMaxModeAction(object)) {
-         items.push({
-            id: "exit-max-mode", icon: "contract-icon",
-            tooltip: "_#(js:Back to dashboard) (Esc)",
-            label: EXIT_MAX_MODE_LABEL,
-            actionId: VSObjectContainer.MAX_MODE_ACTIONS[object.objectType]
-         });
+      if(exitItem) {
+         items.push(exitItem);
       }
 
       return items;
@@ -707,8 +722,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * the strip's width, from its buttons, and a gap. Never less than the lone kebab's 48px.
     */
    public getFloatingReserve(object: VSObjectModel, i: number): number {
-      // the Back-to-dashboard pill sits between the title and the strip (getFloatingExitLaneWidth),
-      // so the title also clears it: its box, the 6px gap to the strip, and a gap. A fixed estimate,
+      // the Back-to-dashboard pill sits at the strip's right end, past the kebab, so the title also
+      // clears it: its box, the 6px gap to the strip, and a gap. A fixed estimate,
       // not a measurement, so the value does not change between change-detection passes.
       const pill = this.hasMaxModeAction(object) ? VSObjectContainer.EXIT_PILL_RESERVE + 6 : 0;
       return Math.max(48, this.getFloatingStripWidth(i) + pill + 8);
@@ -729,34 +744,15 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
-    * Where the floating kebab's row sits, so the pill shares its y. Mirrors MiniToolbarComponent.topY:
-    * above the stored top (30, stale in max mode) by the strip's height once that top is past 20 or
-    * the search bar forces the strip above, and never above the origin.
+    * The title lane the enlarged selection strip centres itself in: the title's height, zero when
+    * the title is hidden (the strip then keeps its fixed place at the card's top).
     */
-   public getFloatingExitLaneTop(object: VSObjectModel, i: number): number {
-      const top = this.getToolbarTop(object, i);
-      const above = top > 20 || !!(<any> object).searchDisplayed ?
-         top - GuiTool.getMiniToolbarHeight(true) : top;
-
-      return Math.max(0, above);
-   }
-
-   /**
-    * The pill's lane for a floating max-mode selection: from the left edge to a 6px gap short of
-    * the strip, so the button right-aligns against the kebab.
-    */
-   public getFloatingExitLaneWidth(object: VSObjectModel, i: number): number {
-      return Math.max(0, this.getFloatingToolbarWidth(object) - this.getFloatingStripWidth(i) - 6);
+   public getStripLaneHeight(object: VSObjectModel): number {
+      return anchoredLaneHeight(object);
    }
 
    public hasMaxModeAction(object: VSObjectModel): boolean {
       return !!VSObjectContainer.MAX_MODE_ACTIONS[object.objectType];
-   }
-
-   /** Returns an enlarged component to the dashboard, through the same action as the strip's. */
-   public exitMaxMode(object: VSObjectModel, event: MouseEvent): void {
-      event.stopPropagation();
-      this.emitExitMaxMode(object);
    }
 
    private emitExitMaxMode(object: VSObjectModel): void {
