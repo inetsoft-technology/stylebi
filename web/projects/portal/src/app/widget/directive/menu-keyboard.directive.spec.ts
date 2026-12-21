@@ -125,4 +125,19 @@ describe("MenuKeyboardDirective (Bug #84830)", () => {
       expect(document.activeElement).not.toBe(f3.nativeElement.querySelector(".a"));
       f3.destroy();
    });
+
+   it("does nothing when no trigger is bound (classic look)", () => {
+      const host = fixture.componentInstance;
+      host.trigger = null;
+      fixture.detectChanges();
+      el(".c").focus();
+      for(const key of ["ArrowDown", "ArrowUp", "Home", "End", " ", "Tab"]) {
+         const event = press(key);
+         expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(document.activeElement).toBe(el(".c"));
+      expect(host.clicked).toEqual([]);
+      expect(host.closed).toBe(0);
+   });
 });

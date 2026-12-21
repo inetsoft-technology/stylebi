@@ -60,6 +60,11 @@ export class MenuKeyboardDirective implements AfterViewInit {
 
    @HostListener("keydown", ["$event"])
    onKeydown(event: KeyboardEvent): void {
+      // no trigger bound: the classic look, where the menu keeps its own keyboard behavior
+      if(!this.trigger) {
+         return;
+      }
+
       if(event.altKey || event.ctrlKey || event.metaKey) {
          return;
       }
