@@ -310,9 +310,51 @@ public final class RichTitleText {
 
          if(!text.isEmpty()) {
             texts.add(text);
+
+            if(spoken) {
+               String word = boxWord(cell, tr);
+
+               if(word != null) {
+                  texts.add(word);
+               }
+            }
          }
       }
 
       return texts;
+   }
+
+   // the matched box rule as its own entry, unless a shown badge in the cell says it already
+   private static String boxWord(TitleCell cell, RunTranslator tr) {
+      CellBox box = cell.getBox();
+      String match = box == null ? null : box.getMatchName();
+
+      if(match == null || match.isEmpty()) {
+         return null;
+      }
+
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
+      String word = RichTitleLocalization.boxRuleWord(box, match, translator);
+
+      if(word == null || word.isEmpty()) {
+         return null;
+      }
+
+      for(TitleRun run : cell.getRuns()) {
+         if(run instanceof BadgeRun && !run.isHidden()) {
+            BadgeRun badge = (BadgeRun) run;
+            String badgeMatch = badge.getMatchName();
+
+            if(badgeMatch != null && !badgeMatch.isEmpty() &&
+               (badge.isShowStateWord() || badge.getPolarity() != null) &&
+               word.equalsIgnoreCase(
+                  RichTitleLocalization.ruleWord(badge, badgeMatch, translator)))
+            {
+               return null;
+            }
+         }
+      }
+
+      return word;
    }
 }
