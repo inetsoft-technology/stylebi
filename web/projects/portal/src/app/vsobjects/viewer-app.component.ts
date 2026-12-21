@@ -237,6 +237,7 @@ import { BlockMouseDirective } from "../widget/mouse-event/block-mouse.directive
 import { EnterClickDirective } from "../widget/directive/enter-click.directive";
 import { DefaultFocusDirective } from "../widget/directive/default-focus.directive";
 import { OutOfZoneDirective } from "../widget/directive/out-of-zone.directive";
+import { fitToolbar, TOOLBAR_COMPACT_CLASSES } from "./viewer-toolbar-fit";
 import { PagingControlComponent } from "../widget/scroll/paging-control.component";
 import { ChartPaletteService } from "../widget/color-picker/chart-palette.service";
 
@@ -876,6 +877,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngAfterViewChecked(): void {
       this.setViewerToolbarDefinitions();
+      this.observeToolbarGroups();
    }
 
    ngOnDestroy(): void {
@@ -3117,9 +3119,38 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.toolbarObserver?.disconnect();
       this.observedToolbar = toolbar;
       this.zone.runOutsideAngular(() => {
-         this.toolbarObserver = new ResizeObserver(() => this.updateDataStampVisibility());
+         this.toolbarObserver = new ResizeObserver(() => this.updateToolbarLayout());
          this.toolbarObserver.observe(toolbar);
       });
+   }
+
+   /**
+    * Also watches the two button groups, so that a control that appears or disappears (the Back
+    * button while an object is enlarged, the data stamp) re-fits the row. Observing an element that
+    * is already observed does nothing, so this is cheap to call on every check.
+    */
+   private observeToolbarGroups(): void {
+      const toolbar: HTMLElement = this.viewerToolbar?.nativeElement;
+
+      if(!this.toolbarObserver || !toolbar) {
+         return;
+      }
+
+      toolbar.querySelectorAll(".viewer-left-toolbar, .viewer-right-toolbar")
+         .forEach(group => this.toolbarObserver.observe(group));
+   }
+
+   /** The data stamp gives way first, then the toolbar's compacting steps (#84827). */
+   private updateToolbarLayout(): void {
+      const toolbar: HTMLElement = this.viewerToolbar?.nativeElement;
+
+      // the stamp's room is measured on the uncompacted row
+      toolbar?.classList.remove(...TOOLBAR_COMPACT_CLASSES);
+      this.updateDataStampVisibility();
+
+      if(toolbar && !this.mobileDevice) {
+         fitToolbar(toolbar);
+      }
    }
 
    processSetComposedDashboardCommand(command: SetComposedDashboardCommand): void {
