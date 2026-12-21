@@ -58,7 +58,9 @@ function describeTree(root: HTMLElement): string {
       const attrs = Array.from(node.attributes)
          .filter(a => !IGNORED_ATTRIBUTES.test(a.name) && a.name !== "id")
          .map(a => `${a.name}=${JSON.stringify(a.value)}`).sort().join(" ");
-      lines.push(`${"  ".repeat(depth)}${node.tagName.toLowerCase()}${node.id ? "#" + node.id : ""}`
+      // the id of the host element is TestBed's counter ("root0", "root12"), it is not the page's
+      const id = depth > 0 && node.id ? "#" + node.id : "";
+      lines.push(`${"  ".repeat(depth)}${node.tagName.toLowerCase()}${id}`
          + `${classes}${attrs ? " [" + attrs + "]" : ""}`);
       Array.from(node.children).forEach(child => walk(child, depth + 1));
    };

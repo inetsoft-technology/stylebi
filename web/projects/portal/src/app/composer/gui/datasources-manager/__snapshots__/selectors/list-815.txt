@@ -1,4 +1,4 @@
-div#root2
+div
   div.dsm.dsm--narrow [aria-label="_#(Data Sources)" role="region"]
     header.dsm-header
       div.dsm-titles

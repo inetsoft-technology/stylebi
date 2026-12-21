@@ -1,4 +1,4 @@
-div#root0
+div
   div.dsm.dsm--inline [aria-label="_#(Data Sources)" role="region"]
     header.dsm-header
       div.dsm-titles
