@@ -34,10 +34,10 @@ import {
    boxColourAloneHint, followableRuns, followedRun, followNote, followRun, insertBoxStateBadge,
    startBoxRules, useOwnDriver
 } from "./rich-title-box-ops";
-import { TrapKind, trapNotes, trapText } from "./rich-title-checks";
+import { findingText, TrapKind, trapNotes, trapText } from "./rich-title-checks";
 import {
-   RichTitleBoxDraft, RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft,
-   RichTitleRunDraft, RichTitleRunPreview, RichTitleTone
+   RichTitleBoxDraft, RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitleFinding,
+   RichTitleRuleDraft, RichTitleRunDraft, RichTitleRunPreview, RichTitleTone
 } from "./rich-title-draft";
 import { capMessage, RICH_TITLE_CAPS, runLabel } from "./rich-title-draft-ops";
 import {
@@ -138,6 +138,12 @@ export class RichTitleBoxHighlightPane {
    // the preview reads a box only once a rule has a condition
    get driverShown(): boolean {
       return this.rules.some(r => r.conditions?.length > 0);
+   }
+
+   readonly findingText = findingText;
+
+   get driverFindings(): RichTitleFinding[] {
+      return (this.preview?.findings || []).filter(f => f.field === "DRIVER");
    }
 
    get driverLine(): string {

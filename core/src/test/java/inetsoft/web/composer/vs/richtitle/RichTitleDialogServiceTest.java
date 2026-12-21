@@ -405,6 +405,24 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void aFailingBoxDriverReportsItsErrorOnTheBox() throws Exception {
+      RichTitleDraft draft = draftWith(List.of(runNode("text", "r2", "=nosuch.value")));
+      RichTitleDraft.Box box = new RichTitleDraft.Box();
+      box.setDriver("=nosuchbox.value");
+      draft.getCells().get(0).setBox(box);
+
+      RichTitlePreviewModel model = preview(draft);
+
+      assertEquals(1, model.getBoxes().size());
+      List<RichTitleFinding> findings = model.getBoxes().get(0).getFindings();
+      assertEquals(1, findings.size());
+      assertEquals(RichTitleFinding.Kind.SCRIPT, findings.get(0).getKind());
+      assertEquals(RichTitleFinding.Field.DRIVER, findings.get(0).getField());
+      assertTrue(findings.get(0).getMessage().contains("nosuchbox"));
+      assertEquals(1, model.getRuns().get(1).getFindings().size(), "the run's is unchanged");
+   }
+
+   @Test
    void aFailingExpressionReportsItsError() throws Exception {
       ObjectNode symbol = runNode("symbol", "r3", "");
       symbol.put("shape", "AUTO");

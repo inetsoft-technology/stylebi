@@ -343,6 +343,21 @@ public class RichTitleDialogService {
             preview.setFindings(found.get(preview.getId()));
          }
 
+         for(RichTitleBoxPreview preview : model.getBoxes()) {
+            for(TitleCell cell : rich.getCells()) {
+               CellBox cellBox = cell.getBox();
+               DynamicValue own = cellBox == null ? null : cellBox.getDriver();
+
+               if(cell.getRow() == preview.getRow() && cell.getCol() == preview.getCol() &&
+                  own != null && failures.containsKey(own))
+               {
+                  String message = failures.get(own);
+                  preview.setFindings(List.of(RichTitleFinding.script(
+                     RichTitleFinding.Field.DRIVER, message.isEmpty() ? null : message)));
+               }
+            }
+         }
+
          model.setMissingTitleFont(result == null ? null : result.missingTitleFont());
          model.setAltTextError(altTextError);
       }

@@ -184,6 +184,7 @@ export interface RichTitleBoxPreview {
    match: string | null;
    driverType: string;
    driverText: string | null;
+   findings?: RichTitleFinding[];
 }
 
 export interface RichTitleSeriesOption {

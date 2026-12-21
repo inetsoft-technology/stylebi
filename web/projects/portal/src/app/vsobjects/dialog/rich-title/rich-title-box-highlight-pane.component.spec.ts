@@ -310,6 +310,16 @@ describe("RichTitleBoxHighlightPane", () => {
       expect(button("_#(js:Use a different number)")).toBeUndefined();
    });
 
+   it("anOwnDriverScriptFindingShowsUnderTheDriverField", () => {
+      const view: RichTitleBoxPreview = {
+         ...preview(null, null),
+         findings: [{ kind: "SCRIPT", field: "DRIVER", message: "nosuch is not defined" }]
+      };
+      create(ticketsCell({ driver: "=nosuch.value", highlights: slaRules() }), view);
+      expect(comp.nativeElement.querySelector(".shell-form-row--field").textContent)
+         .toContain("nosuch is not defined");
+   });
+
    it("followARunRestoresFollow", () => {
       create(ticketsCell({ driver: "=[x]", highlights: slaRules() }));
       document.body.appendChild(comp.nativeElement);

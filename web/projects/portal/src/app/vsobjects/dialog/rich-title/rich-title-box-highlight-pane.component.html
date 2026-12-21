@@ -34,6 +34,12 @@
           </dynamic-combo-box>
           <label id="rich-title-box-driver-label">_#(js:richTitle.driver)</label>
         </div>
+        @for (finding of driverFindings; track $index) {
+          <div class="rich-title-field-note small" role="note">
+            <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+            <span>{{findingText(finding)}}</span>
+          </div>
+        }
         @for (kind of trapKinds; track kind) {
           <div class="rich-title-field-note small" role="note">
             <span class="rich-title-warn-glyph" aria-hidden="true"></span>

@@ -17,7 +17,11 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFinding;
+
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * What the preview found for one cell box that has rules: its matched rule and its driver.
@@ -85,7 +89,20 @@ public class RichTitleBoxPreview implements Serializable {
       this.driverText = driverText;
    }
 
+   /**
+    * @return the script findings of the box's own driver, or null for none.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public List<RichTitleFinding> getFindings() {
+      return findings == null || findings.isEmpty() ? null : findings;
+   }
+
+   public void setFindings(List<RichTitleFinding> findings) {
+      this.findings = findings;
+   }
+
    private int row;
+   private List<RichTitleFinding> findings;
    private int col;
    private String match;
    private String driverType;
