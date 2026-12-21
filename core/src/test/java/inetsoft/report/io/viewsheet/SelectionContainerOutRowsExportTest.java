@@ -44,8 +44,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A container showing the current selection draws one collapsed row per selection outside it,
- * and stacks its children below them. A marked container's rows follow the density (30 at
- * comfortable), so the stacking and every format's drawing must use that height too, or the
+ * and stacks its children below them. A marked container's rows follow the density (36 at
+ * comfortable, C1i of 84709: the lane is the data row plus 8), so the stacking and every format's drawing must use that height too, or the
  * children overlap the rows. An unmarked container keeps 20.
  */
 @ExtendWith(SpringExtension.class)
@@ -55,10 +55,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class SelectionContainerOutRowsExportTest {
-   // two outside selections: the child moves down by two rows of 30
+   // two outside selections: the child moves down by two rows of 36 (the comfortable lane, C1i)
    @Test
    void aMarkedContainersChildrenStackBelowItsDensityOutRows() {
-      assertEquals(60, childTop(VizMark.MODERN_LIGHT, true) - childTop(VizMark.MODERN_LIGHT, false));
+      assertEquals(72, childTop(VizMark.MODERN_LIGHT, true) - childTop(VizMark.MODERN_LIGHT, false));
    }
 
    @Test
@@ -68,7 +68,7 @@ class SelectionContainerOutRowsExportTest {
 
    @Test
    void htmlDrawsAMarkedContainersOutRowsAtTheDensityHeight() {
-      assertEquals(List.of(30.0, 30.0), htmlOutRowHeights(VizMark.MODERN_LIGHT));
+      assertEquals(List.of(36.0, 36.0), htmlOutRowHeights(VizMark.MODERN_LIGHT));
    }
 
    @Test
@@ -79,7 +79,7 @@ class SelectionContainerOutRowsExportTest {
    // html also moves each child's offset to just below the rows it drew
    @Test
    void htmlPlacesAMarkedContainersChildrenBelowItsDensityOutRows() {
-      assertEquals(60, htmlChildOffset(VizMark.MODERN_LIGHT, true) -
+      assertEquals(72, htmlChildOffset(VizMark.MODERN_LIGHT, true) -
                        htmlChildOffset(VizMark.MODERN_LIGHT, false));
    }
 
@@ -105,12 +105,12 @@ class SelectionContainerOutRowsExportTest {
 
    @Test
    void aMarkedContainerWithAHiddenTitleDrawsItsOutRowsFromItsTop() {
-      assertEquals(List.of(38.0, 68.0), drawn(VizMark.MODERN_LIGHT, false).rows);
+      assertEquals(List.of(38.0, 74.0), drawn(VizMark.MODERN_LIGHT, false).rows);
    }
 
    @Test
    void aMarkedContainerWithAVisibleTitleDrawsItsOutRowsUnderTheTitleAsBefore() {
-      assertEquals(List.of(68.0, 98.0), drawn(VizMark.MODERN_LIGHT, true).rows);
+      assertEquals(List.of(74.0, 110.0), drawn(VizMark.MODERN_LIGHT, true).rows);
    }
 
    @Test
@@ -122,7 +122,7 @@ class SelectionContainerOutRowsExportTest {
    void aMarkedContainerWithAHiddenTitleStacksItsChildUnderTheRowsFromItsTop() {
       CurrentSelectionVSAssembly container = container(VizMark.MODERN_LIGHT, true, false);
       VSAssembly child = (VSAssembly) container.getViewsheet().getAssembly("SelectionList2");
-      assertEquals(98f, CoordinateHelper.getContainerChildTop(container, child, 38, null));
+      assertEquals(110f, CoordinateHelper.getContainerChildTop(container, child, 38, null));
    }
 
    private static Probe drawn(VizMark mark, boolean titleVisible) {
