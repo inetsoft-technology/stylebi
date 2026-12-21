@@ -3140,6 +3140,13 @@ p-data-sources-tree-view .tree-container {
   }
 }
 
+// The phone layout has no white left panel (.repository-tree-pane is the desktop split), so the tree
+// and its search toolbar sit on the cool canvas: the toolbar takes the canvas, not the warm side-panel
+// surface it kept (Bug #84646 follow-up). Light only: dark keeps today's toolbar surface.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell p-repository-mobile-view p-repository-tree-view {
+  --inet-repository-tree-toolbar-bg-color: var(--inet-chrome-canvas);
+}
+
 // the Data tab has no star: the field runs to the same right edge as the row fills
 .viz-shell p-data-sources-tree-view .repository-tree-toolbar {
   padding-right: 0;

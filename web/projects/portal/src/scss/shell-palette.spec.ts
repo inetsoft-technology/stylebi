@@ -2056,6 +2056,15 @@ describe("canvas, backdrop and lines (Bug #84646)", () => {
       expect(read("scss/_variables.scss")).not.toContain("--inet-chrome-hairline");
    }, 60000);
 
+   it("phone Repository search toolbar: the canvas token in light, nothing in dark or under a custom theme", () => {
+      const rule = oneRule(`${LIGHT84646} p-repository-mobile-view p-repository-tree-view`);
+
+      expect(valueOf(rule.body, "--inet-repository-tree-toolbar-bg-color")).toBe("var(--inet-chrome-canvas)");
+      // the dark toolbar keeps today's surface, and a custom theme is outside the gate
+      expect(rulesExactly([`${DARK84646} p-repository-mobile-view p-repository-tree-view`])).toEqual([]);
+      expect(rule.selectors[0]).toContain(":not(.custom-theme)");
+   }, 60000);
+
    it("C8a/C8c: body, .tab-body and .schedule-content paint the canvas token, explicitly", () => {
       const rule = oneRule(`${GATE84646} .tab-body`, `${GATE84646} .schedule-content.schedule-content`,
          GATE84646);

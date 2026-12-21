@@ -40,7 +40,7 @@
       globalPostParams = /*[[${postParams}]]*/ null;
   </script>
 </head>
-<body oncontextmenu="return false">
+<body oncontextmenu="return false" data-th-classappend="${vizShell} == true ? 'viz-shell' : ''">
   <div class="loading-splash is-loading">
     <img data-th-if="${not #strings.isEmpty(customLoadingLogo)}"
          class="loading-splash__logo"
