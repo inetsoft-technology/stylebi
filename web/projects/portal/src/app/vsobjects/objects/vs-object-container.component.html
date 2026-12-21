@@ -385,7 +385,7 @@
           [anchorInTitleLane]="anchored"
           [cornerKebab]="corner"
           [enlargedStrip]="enlargedStrip"
-          [laneHeight]="enlargedStrip ? getStripLaneHeight(vsObject) : 0"
+          [laneHeight]="enlargedStrip || corner ? getStripLaneHeight(vsObject) : 0"
           [laneTop]="enlargedStrip && !vsObject.vizDark ? 1 : 0"
           [leadingItems]="getLeadingItems(vsObject)"
           [pinned]="pinnedToolbar === vsObject.absoluteName"

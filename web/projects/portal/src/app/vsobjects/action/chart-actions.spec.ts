@@ -1912,6 +1912,26 @@ describe("ChartActions", () => {
          expect(labelOf(false).every(l => l === "Show Actual Size")).toBe(true);
       });
 
+      it("leaves the way back out of an enlarged modern chart's strip: the card's pill carries it", () => {
+         const visibleIds = (groups: any[]) => groups.reduce(
+            (acc, g) => acc.concat(g.actions.filter(a => a.visible()).map(a => a.id())), []);
+         const make = (modern: boolean, context: any) => {
+            const model = createModel();
+            model.vizModern = modern;
+            model.maxMode = true;
+            return new ChartActions(model, popService, context);
+         };
+
+         const viewer = make(true, viewerContext);
+         expect(visibleIds(viewer.toolbarActions)).not.toContain("chart close-max-mode");
+         // the text item (right-click and kebab) stays, and Esc is the viewer's
+         expect(visibleIds(viewer.menuActions)).toContain("chart close-max-mode");
+
+         // classic keeps its strip button
+         expect(visibleIds(make(false, viewerContext).toolbarActions))
+            .toContain("chart close-max-mode");
+      });
+
       it("puts the stable actions first when the gate is on", () => {
          const model = createModel();
          model.vizModern = true;

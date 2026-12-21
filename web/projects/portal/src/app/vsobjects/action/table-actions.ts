@@ -285,7 +285,8 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
          icon: () => "contract-icon",
          enabled: () => true,
-         visible: () => this.closeMaxModeVisible
+         // the card's Back to dashboard pill is the way back on a modern strip (#84748)
+         visible: () => this.closeMaxModeVisible && !this.exitInPill
       };
       const showDetails = {
          id: () => "table show-details",

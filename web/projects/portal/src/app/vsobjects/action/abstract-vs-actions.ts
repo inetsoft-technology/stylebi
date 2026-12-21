@@ -160,6 +160,17 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
                        anchoredLaneHeight(this.model), this.model.objectFormat.height);
    }
 
+   /**
+    * Whether an enlarged modern card draws its own Back to dashboard pill at the strip's right end
+    * (the container's trailing exit item), so the strip carries no second, icon-only way back. The
+    * pill's mount conditions: the anchoring host, the modern design, touch excluded (no pill there).
+    * The menu entry (right-click and kebab text item) and Esc are unaffected.
+    */
+   protected get exitInPill(): boolean {
+      return this.anchoringHost && this.resident && !this.mobileDevice &&
+         !!(<any> this.model).maxMode;
+   }
+
    // Below the height floor in the anchoring host nothing is drawn, so the dismissal would name a
    // control that does not exist.
    private get chromeSuppressed(): boolean {
