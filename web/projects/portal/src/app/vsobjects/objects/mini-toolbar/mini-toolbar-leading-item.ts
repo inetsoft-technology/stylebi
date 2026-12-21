@@ -32,11 +32,6 @@ export interface MiniToolbarLeadingItem {
    label?: string;
    /** Draws the item in the warning colour (Date Comparison defined but not applied). */
    warning?: boolean;
-   /**
-    * Draws the item right of the strip, at the end of the lane nearest the card's edge, instead of
-    * left of it. Only the way back from max mode is placed so.
-    */
-   trailing?: boolean;
    /** The action id emitted on click; the item is not clickable when absent. */
    actionId?: string;
    /**

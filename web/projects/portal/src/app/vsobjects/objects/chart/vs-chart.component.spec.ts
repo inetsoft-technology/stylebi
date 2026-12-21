@@ -33,7 +33,6 @@ import { DndService } from "../../../common/dnd/dnd.service";
 import { FullScreenService } from "../../../common/services/full-screen.service";
 import { TestUtils } from "../../../common/test/test-utils";
 import { GuiTool } from "../../../common/util/gui-tool";
-import { EXIT_MAX_MODE_LABEL } from "../mini-toolbar/exit-chip";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { ChartService } from "../../../graph/services/chart.service";
 import { InteractService } from "../../../widget/interact/interact.service";
@@ -981,46 +980,18 @@ describe("VSChart Tests", () => {
          expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
       });
 
-      it("sends the room row 1 keeps for the way back when its strip is in a rich lane", () => {
+      it("sends no lead for the way back: the viewer toolbar carries it, not the card (#84760)", () => {
          const chart = createChart();
          chart.tipsInStrip = true;
          chart.model.richTitle = <any> { cells: [] };
-         const measure = vi.spyOn(GuiTool, "measureText").mockReturnValue(100);
+         const measure = vi.spyOn(GuiTool, "measureText");
          chart.openMaxMode();
          vi.advanceTimersByTime(100);
 
          const events = maxModeEvents();
          expect(events.length).toBe(1);
-         // the chip's chrome 40, its measured label 100 and the gap 8
-         expect(events[0][1].maxModeLead).toBe(148);
+         expect("maxModeLead" in events[0][1]).toBe(false);
          expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
-         expect(measure.mock.calls[0][0]).toBe(EXIT_MAX_MODE_LABEL);
-         expect(measure.mock.calls[0][1]).toMatch(/^12px /);
-
-         // the way back sends no lead
-         sendEvent.mockClear();
-         chart.closeMaxMode();
-         expect(maxModeEvents().length).toBe(1);
-         expect("maxModeLead" in maxModeEvents()[0][1]).toBe(false);
-      });
-
-      it("sends no lead without a rich title or with its strip out of the lane", () => {
-         const measure = vi.spyOn(GuiTool, "measureText").mockReturnValue(100);
-
-         for(const [tipsInStrip, rich] of [[false, true], [true, false]]) {
-            const chart = createChart();
-            chart.tipsInStrip = tipsInStrip;
-            chart.model.richTitle = rich ? <any> { cells: [] } : undefined;
-            chart.openMaxMode();
-            vi.advanceTimersByTime(100);
-
-            const events = maxModeEvents();
-            expect(events.length).toBe(1);
-            expect("maxModeLead" in events[0][1]).toBe(false);
-            expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
-            sendEvent.mockClear();
-         }
-
          expect(measure).not.toHaveBeenCalled();
       });
 

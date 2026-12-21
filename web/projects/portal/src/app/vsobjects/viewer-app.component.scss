@@ -362,13 +362,14 @@ main {
   overflow: visible;
 }
 
-// Back to dashboard: shown first in the toolbar while a component is enlarged. Like the clear-all
-// pill, the shared 32px square would clip the label, so it grows to fit it.
+// Back to dashboard: in the right group, before the bookmark, while a component is enlarged. Like
+// the clear-all pill, the shared 32px square would clip the label, so it grows to fit it.
 .viewer-back-to-dashboard-button {
   width: auto;
   align-self: center;
   margin: 0 8px 0 4px;
-  padding: 0 10px 0 4px;
+  padding: 0 10px 0 6px;
+  flex: 0 0 auto;
   white-space: nowrap;
   border: 1px solid var(--inet-default-border-color, #cfcfcf);
   border-radius: 13px;

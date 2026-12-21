@@ -539,34 +539,6 @@ describe("MiniToolbar kebab split (Step 8)", () => {
          fixture.destroy();
       });
 
-      it("counts the labelled way back from max mode in the marker's width", () => {
-         const fixture = pillHost(true);
-         fixture.componentInstance.leadingItems = [
-            { id: "states", icon: "filter-active-icon", tooltip: "Brush: Region = North",
-              states: [{ kind: "brush", text: "Region = North", scope: "dashboard", own: true }] },
-            { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
-              label: "Back to dashboard", trailing: true, actionId: "chart close-max-mode" }
-         ];
-         fixture.detectChanges();
-         const pill = fixture.nativeElement.querySelector(".mini-toolbar-container");
-         const lead: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-leading");
-         const trail: HTMLElement = fixture.nativeElement.querySelector(".mini-toolbar-trailing");
-
-         // the chip is right of the strip and measured with it, so its label widens the strip
-         expect(trail.querySelector(".mini-toolbar-chip-text").textContent).toBe("Back to dashboard");
-         expect(lead.querySelector(".mini-toolbar-chip-text")).toBeNull();
-         expect(pill.nextElementSibling).toBe(trail);
-         expect(observed.map(o => o.target)).toEqual([pill, lead, trail]);
-
-         Object.defineProperty(pill, "offsetWidth", { configurable: true, value: 72 });
-         Object.defineProperty(lead, "offsetWidth", { configurable: true, value: 28 });
-         Object.defineProperty(trail, "offsetWidth", { configurable: true, value: 132 });
-         pill.style.marginLeft = "4px";
-         observed[1].callback();
-         expect(fixture.componentInstance.widths).toEqual([236]);
-         fixture.destroy();
-      });
-
       it("does not measure a strip outside a rich lane", () => {
          const fixture = pillHost(false);
 
@@ -789,11 +761,8 @@ describe("MiniToolbar.showToolbarContainer", () => {
    });
 });
 
-// The way back from max mode sits at the strip's right end and an enlarged selection strip sizes
-// its controls to the lane (#84716).
-describe("MiniToolbar trailing item and lane-sized controls", () => {
-   const exit = { id: "exit-max-mode", icon: "contract-icon", tooltip: "Back to dashboard (Esc)",
-      label: "Back to dashboard", trailing: true, actionId: "selection-list close-max-mode" };
+// An enlarged selection strip sizes its controls to the lane (#84716).
+describe("MiniToolbar lane-sized controls", () => {
    const state = { id: "drill-filter", icon: "filter-active-icon", tooltip: "t" };
 
    function strip(): MiniToolbar {
@@ -802,37 +771,22 @@ describe("MiniToolbar trailing item and lane-sized controls", () => {
       return comp;
    }
 
-   it("splits the trailing item from the leading ones, on every strip that draws chrome", () => {
-      for(const set of [(c: MiniToolbar) => c.anchorInTitleLane = true,
-                        (c: MiniToolbar) => c.cornerKebab = true])
-      {
-         const comp = strip();
-         set(comp);
-         comp.leadingItems = [state, exit];
+   it("has no trailing slot: every item is a leading one, and a strip with no chrome or touch draws none", () => {
+      const comp = strip();
+      comp.anchorInTitleLane = true;
+      comp.leadingItems = [state];
+      expect(comp.shownLeadingItems).toEqual([state]);
+      expect("shownTrailingItems" in comp).toBe(false);
 
-         expect(comp.shownLeadingItems).toEqual([state]);
-         expect(comp.shownTrailingItems).toEqual([exit]);
-      }
-
-      const float = strip();
-      float.enlargedStrip = true;
-      float.alignEnd = true;
-      float.vizModern = true;
-      float.leadingItems = [exit];
-      expect(float.floatStrip).toBe(true);
-      expect(float.shownTrailingItems).toEqual([exit]);
-   });
-
-   it("draws nothing on a strip with no chrome or on touch", () => {
       const plain = strip();
-      plain.leadingItems = [exit];
-      expect(plain.shownTrailingItems).toEqual([]);
+      plain.leadingItems = [state];
+      expect(plain.shownLeadingItems).toEqual([]);
 
       const touch = strip();
       touch.anchorInTitleLane = true;
       touch.mobileDevice = true;
-      touch.leadingItems = [exit];
-      expect(touch.shownTrailingItems).toEqual([]);
+      touch.leadingItems = [state];
+      expect(touch.shownLeadingItems).toEqual([]);
    });
 
    it("sizes an enlarged strip's controls to its lane: 3px clear, 18px to 24px", () => {
@@ -924,17 +878,14 @@ describe("MiniToolbar.labelled", () => {
    }
 
    it("labels every item with a label on a plain lane", () => {
-      const comp = toolbar(false);
-
-      expect(comp.labelled(dateComparison)).toBe(true);
-      expect(comp.labelled(exitMaxMode)).toBe(true);
+      expect(toolbar(false).labelled(dateComparison)).toBe(true);
    });
 
-   it("keeps only the way back from max mode labelled on a rich lane", () => {
+   it("labels nothing on a rich lane: its items are icons", () => {
       const comp = toolbar(true);
 
       expect(comp.labelled(dateComparison)).toBe(false);
-      expect(comp.labelled(exitMaxMode)).toBe(true);
+      expect(comp.labelled(exitMaxMode)).toBe(false);
    });
 
    it("never labels an item without a label", () => {

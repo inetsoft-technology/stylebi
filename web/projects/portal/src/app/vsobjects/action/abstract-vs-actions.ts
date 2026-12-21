@@ -161,14 +161,15 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
    }
 
    /**
-    * Whether an enlarged modern card draws its own Back to dashboard pill at the strip's right end
-    * (the container's trailing exit item), so the strip carries no second, icon-only way back. The
-    * pill's mount conditions: the anchoring host, the modern design, touch excluded (no pill there).
-    * The menu entry (right-click and kebab text item) and Esc are unaffected.
+    * Whether the viewer toolbar is drawing the one Back to dashboard control for an enlarged modern
+    * card (its right group, before the bookmark), so the strip carries no second, icon-only way
+    * back (#84760). Where the toolbar is not shown (hidden by the host, an embedded viewer, no
+    * Toolbar permission) or touch, the strip keeps its own button. The menu entry (right-click and kebab text item) and Esc
+    * are unaffected.
     */
-   protected get exitInPill(): boolean {
+   protected get exitInToolbar(): boolean {
       return this.anchoringHost && this.resident && !this.mobileDevice &&
-         !!(<any> this.model).maxMode;
+         !!(<any> this.model).maxMode && this.contextProvider.maxModeBackInToolbar();
    }
 
    // Below the height floor in the anchoring host nothing is drawn, so the dismissal would name a

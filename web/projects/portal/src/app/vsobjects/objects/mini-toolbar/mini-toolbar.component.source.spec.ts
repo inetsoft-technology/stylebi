@@ -17,14 +17,12 @@
  */
 
 /**
- * Source guard for the strip's way back and its reveal, since jsdom has no layout to measure:
- * the width an enlarged chart's title keeps clear is the labelled chip as the stylesheet draws
- * it, and the assembly-hover reveal steps the strip aside as the strip's own reveals do.
+ * Source guard for the strip's labelled chip and its reveal, since jsdom has no layout to measure:
+ * the assembly-hover reveal steps the strip aside as the strip's own reveals do.
  */
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { EXIT_CHIP_CHROME, EXIT_CHIP_FONT_SIZE } from "./exit-chip";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => readFileSync(join(__dirname, path), "utf-8").replace(/\r\n/g, "\n");
@@ -81,29 +79,6 @@ function sides(values: number[]): { left: number, right: number } {
 }
 
 describe("mini-toolbar.component.scss source guard", () => {
-   // the chip body: padding, an icon, the gap and the label; the backdrop's border around it
-   it("the chip's chrome in exit-chip.ts is the chip as the stylesheet draws it", () => {
-      const chip = rule(scss, "\n.mini-toolbar-chip {");
-      const body = own(rule(chip, ".mini-toolbar-chip-body {"));
-      const backdrop = rule(scss, "\n.mini-toolbar--rich-lane .mini-toolbar-leading {");
-      const richChip = own(rule(backdrop, ".mini-toolbar-chip {"));
-      const padding = sides(px(body, "padding"));
-      const gap = px(body, "gap")[0];
-      const icon = px(own(rule(icons, "\n.icon-size-small {")), "font-size")[0];
-      const border = px(own(backdrop), "border")[0];
-
-      expect(px(body, "border")).toEqual([0]);
-      expect(px(richChip, "border")).toEqual([0]);
-      expect(px(richChip, "margin")).toEqual([0]);
-      expect(EXIT_CHIP_CHROME).toBe(padding.left + icon + gap + padding.right + 2 * border);
-   });
-
-   it("the chip's text size is the one the lead is measured in", () => {
-      const text = own(rule(rule(scss, "\n.mini-toolbar-chip {"), ".mini-toolbar-chip-text {"));
-
-      expect(px(text, "font-size")).toEqual([parseFloat(EXIT_CHIP_FONT_SIZE)]);
-   });
-
    // one icon and one label, so one gap
    it("the labelled chip holds the small icon and its label", () => {
       const at = html.indexOf("@else if(labelled(item) && !cornerKebab)");

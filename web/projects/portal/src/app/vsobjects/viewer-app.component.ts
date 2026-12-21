@@ -663,6 +663,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       ngbDatepickerConfig.minDate = {year: 1900, month: 1, day: 1};
       ngbDatepickerConfig.maxDate = {year: 2099, month: 12, day: 31};
       this.embed = this.contextProvider.embed;
+      this.contextProvider.maxModeBackInToolbar = () => this.isMaxModeBackShown();
 
       this.subscriptions.add(this.currentUserService.getPortalCurrentUser().subscribe(user => this.currOrgID = user?.name?.orgID ?? null));
    }
@@ -1168,6 +1169,17 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       if(this.dataFreshness != null) {
          this.dataFreshnessSettled = true;
       }
+   }
+
+   /**
+    * Whether the toolbar draws its Back to dashboard control: the toolbar is rendered and permitted
+    * (not hidden by the host, an embedded viewer or the Toolbar permission), it is not the touch
+    * toolbar, and an enlarged component can be returned. Where it is false the enlarged card's
+    * strip keeps its own way back.
+    */
+   isMaxModeBackShown(): boolean {
+      return !this.hideToolbar && this.toolbarVisible && !this.mobileDevice &&
+         !this.mobileToolbarVisible && this.isMaxModeExitVisible();
    }
 
    /** Whether an enlarged component is showing that the toolbar can return to the dashboard. */

@@ -642,63 +642,6 @@
   border-color: var(--inet-viz-hairline-dark);
 }
 
-// The way back from max mode (#84716): a labelled chip at the strip's right end, past the kebab, nearest
-// the card's edge. It stays visible at rest, like the state icons, so it takes the same explicit
-// visibility and pointer events. Its height follows the lane (--mini-toolbar-ctl, set for an enlarged
-// selection strip) and is the 24px chip otherwise; the 5px right margin is the kebab's inset.
-.mini-toolbar-trailing {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-self: center;
-  pointer-events: all;
-  visibility: visible;
-}
-
-.mini-toolbar-chip.mini-toolbar-exit {
-  height: var(--mini-toolbar-ctl, 24px);
-  margin: 1px 5px 1px 0;
-  flex: 0 0 auto;
-  white-space: nowrap;
-
-  .mini-toolbar-chip-text {
-    overflow: visible;
-  }
-}
-
-.mini-toolbar--float-strip .mini-toolbar-chip.mini-toolbar-exit {
-  margin: 0 5px 0 0;
-}
-
-.mini-toolbar-chip.mini-toolbar-exit:hover {
-  background: var(--inet-collapse-handle-hover-bg-color);
-}
-
-// dark: transparent over the card, with the ink and an outline that reads against it (3:1)
-:host-context(.viz-dark) .mini-toolbar-chip.mini-toolbar-exit {
-  background: transparent;
-  color: var(--inet-viz-text-dark);
-  border-color: var(--inet-viz-text-subtle-dark);
-
-  &:hover {
-    background: var(--inet-viz-hover-bg-dark);
-    color: var(--inet-viz-hover-text-dark);
-  }
-}
-
-// A card with no title lane: the chip floats over the plot beside the round kebab, so it takes the
-// corner's shadow and the kebab's 26px height, and sits 4px from the kebab like the state icons.
-.mini-toolbar--has-trailing.mini-toolbar--corner {
-  .mini-toolbar-container {
-    margin-right: 4px;
-  }
-
-  .mini-toolbar-chip.mini-toolbar-exit {
-    height: var(--mini-toolbar-ctl, 26px);
-    margin: 0;
-    box-shadow: var(--inet-shadow-low);
-  }
-}
-
 // An enlarged selection strip sizes its controls to the lane: the row, the buttons, the kebab and the
 // way back all take --mini-toolbar-ctl, so a short lane (compact 26, dense 20) leaves each one clear of
 // its borders. The glyphs shrink with the row; the widths stay.
