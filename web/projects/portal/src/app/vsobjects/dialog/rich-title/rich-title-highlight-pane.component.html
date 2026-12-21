@@ -95,7 +95,7 @@
               @for (owner of [rule]; track ruleKey(owner)) {
                 <div class="form-floating" #fontField>
                   <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
-                    [anchorElement]="fontField">
+                    [anchorElement]="fontField" [followAnchor]="true">
                     <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
                       (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
                   </dropdown-view>

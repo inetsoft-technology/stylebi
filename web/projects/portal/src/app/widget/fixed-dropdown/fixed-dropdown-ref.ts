@@ -49,6 +49,8 @@ export class DropdownRef {
          dropdownCmptRef.changeDetectorRef.detectChanges();
          // no-op unless the dropdown opted in with fitViewport
          dropdown.reposition(false);
+         // no-op unless the dropdown opted in with followAnchor
+         dropdown.startFollowingAnchor();
          this.stackService.push(dropdown);
       });
    }

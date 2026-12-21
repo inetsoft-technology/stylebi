@@ -216,7 +216,8 @@
             @if (vizShell) {
               <div class="form-floating" #formatField>
                 <dropdown-view #formatDropdown [label]="formatLabel" [isOk]="false"
-                  placement="bottom" [anchorElement]="formatField" (closed)="changed.emit()">
+                  placement="bottom" [anchorElement]="formatField" [followAnchor]="true"
+                  (closed)="changed.emit()">
                   <formatting-pane [formatModel]="run.format" [footer]="true" [vsId]="vsId"
                     [variableValues]="variableValues" (onApply)="formatDropdown.close()"
                     (click)="changed.emit()" (change)="changed.emit()">
@@ -252,7 +253,7 @@
             @for (owner of [run]; track owner.id) {
               <div class="form-floating" #fontField>
                 <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
-                  [anchorElement]="fontField">
+                  [anchorElement]="fontField" [followAnchor]="true">
                   <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
                     (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
                 </dropdown-view>

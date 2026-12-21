@@ -23,7 +23,8 @@
           [dropdownPlacement]="bottomPlacement ? 'bottom' : 'mouse'"
           [dropdownOffset]="bottomPlacement ? 4 : 0" [flip]="bottomPlacement"
           [closeOnAncestorScroll]="bottomPlacement"
-          [anchorElement]="bottomPlacement ? anchorElement : null">
+          [anchorElement]="bottomPlacement ? anchorElement : null"
+          [followAnchor]="bottomPlacement && followAnchor">
     <span class="custom-select-trigger__text">{{label ? label : "&nbsp;"}}</span>
     <i class="custom-select-trigger__icon dropdown-caret icon-color-default"
        [class.chevron-up-icon]="open"

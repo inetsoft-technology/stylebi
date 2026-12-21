@@ -39,4 +39,6 @@ export interface DropdownOptions {
    flip?: boolean;
    flipAnchorTop?: number;
    flipGap?: number;
+   // opt-in: while open, the pane moves with this element when the layout moves it
+   followAnchor?: Element;
 }

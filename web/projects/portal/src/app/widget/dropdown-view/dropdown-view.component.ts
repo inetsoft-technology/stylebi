@@ -38,6 +38,9 @@ export class DropdownView {
    @Input() placement: "mouse" | "bottom" = "mouse";
    // the element whose box the "bottom" popup is placed against; default: the trigger button
    @Input() anchorElement: Element = null;
+   // opt-in (default false), "bottom" only: the open popup moves with anchorElement when the
+   // layout around it moves it
+   @Input() followAnchor: boolean = false;
    @Output() onToggle = new EventEmitter<string>();
    @Output() closed = new EventEmitter<boolean>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
