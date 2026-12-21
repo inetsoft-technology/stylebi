@@ -43,10 +43,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class ContainerChildTopTest {
    private static final String[] CHILDREN = { "L1", "S1", "L2", "S2" };
 
+   // the lane is the comfortable 36 (C1i, 84709): 38 + lane + two out rows of one lane = 146, then the
+   // dropdown (a lane, 36), the slider (40 + lane = 76) and the stored 230 list
    @Test
    void exportDrawsAMarkedContainersChildrenWhereTheBrowserStacksThem() {
       CurrentSelectionVSAssembly container = container(VizMark.MODERN_LIGHT);
-      assertArrayEquals(new float[] { 128, 158, 228, 458 }, exportTops(container));
+      assertArrayEquals(new float[] { 146, 182, 258, 488 }, exportTops(container));
    }
 
    @Test
@@ -64,7 +66,7 @@ class ContainerChildTopTest {
          heights[i] = CoordinateHelper.getAssemblySize(child(container, CHILDREN[i]), null).height;
       }
 
-      assertArrayEquals(new int[] { 30, 70, 230, 30 }, heights);
+      assertArrayEquals(new int[] { 36, 76, 230, 36 }, heights);
    }
 
    // the legacy stacking ignores a slider's lane; out of scope, and its exports still read it
@@ -84,14 +86,14 @@ class ContainerChildTopTest {
          tops[i] = container.getChildTop(child(container, CHILDREN[i]), 38);
       }
 
-      assertArrayEquals(new float[] { 128, 158, 228, 458 }, tops);
+      assertArrayEquals(new float[] { 146, 182, 258, 488 }, tops);
    }
 
    @Test
    void aMarkedContainerStoresTheStackItDraws() {
       CurrentSelectionVSAssembly container = container(VizMark.MODERN_LIGHT);
       container.layout();
-      assertArrayEquals(new int[] { 128, 158, 228, 458 }, storedTops(container));
+      assertArrayEquals(new int[] { 146, 182, 258, 488 }, storedTops(container));
    }
 
    @Test
@@ -101,25 +103,25 @@ class ContainerChildTopTest {
 
       container.layout();
 
-      assertArrayEquals(new int[] { 128, 158, 228, 458 }, storedTops(container));
+      assertArrayEquals(new int[] { 146, 182, 258, 488 }, storedTops(container));
    }
 
    private static CurrentSelectionVSAssemblyInfo info(CurrentSelectionVSAssembly container) {
       return (CurrentSelectionVSAssemblyInfo) container.getVSAssemblyInfo();
    }
 
-   // two 30px rows from the container top, then the dropdown, the slider (40 + 30) and the list
+   // two 36px rows (C1i) from the container top, then the dropdown, the slider (40 + 36) and the list
    @Test
    void aMarkedContainerWithAHiddenTitleDrawsItsChildrenFromItsTop() {
       CurrentSelectionVSAssembly container = container(VizMark.MODERN_LIGHT, "comfortable", false);
-      assertArrayEquals(new float[] { 98, 128, 198, 428 }, exportTops(container));
+      assertArrayEquals(new float[] { 110, 146, 222, 452 }, exportTops(container));
    }
 
    @Test
    void aMarkedContainerWithAHiddenTitleStoresTheStackItDraws() {
       CurrentSelectionVSAssembly container = container(VizMark.MODERN_LIGHT, "comfortable", false);
       container.layout();
-      assertArrayEquals(new int[] { 98, 128, 198, 428 }, storedTops(container));
+      assertArrayEquals(new int[] { 110, 146, 222, 452 }, storedTops(container));
    }
 
    @Test
@@ -130,9 +132,10 @@ class ContainerChildTopTest {
       assertArrayEquals(new int[] { 98, 118, 158, 298 }, storedTops(container));
    }
 
-   // the first child sits under the two out rows, and under the title lane only while it shows
+   // the first child sits under the two out rows, and under the title lane only while it shows;
+   // the lane is 36 / 32 / 28 (C1i), so visible = 38 + 3 lanes and hidden = 38 + 2 lanes
    @ParameterizedTest
-   @CsvSource({ "comfortable, 128, 98", "compact, 116, 90", "dense, 98, 78" })
+   @CsvSource({ "comfortable, 146, 110", "compact, 134, 102", "dense, 122, 94" })
    void aHiddenTitleGivesUpItsLaneAtEveryTier(String density, float visible, float hidden) {
       assertEquals(visible, exportTops(container(VizMark.MODERN_LIGHT, density, true))[0]);
       assertEquals(hidden, exportTops(container(VizMark.MODERN_LIGHT, density, false))[0]);
@@ -148,7 +151,7 @@ class ContainerChildTopTest {
    void onlyAMarkedContainersHiddenTitleDropsTheLane() {
       assertTrue(info(container(VizMark.MODERN_LIGHT, "comfortable", false)).isTitleLaneDropped());
       assertEquals(0, info(container(VizMark.MODERN_LIGHT, "comfortable", false)).getTitleLaneHeight());
-      assertEquals(30, info(container(VizMark.MODERN_LIGHT, "comfortable", true)).getTitleLaneHeight());
+      assertEquals(36, info(container(VizMark.MODERN_LIGHT, "comfortable", true)).getTitleLaneHeight());
       assertFalse(info(container(null, "comfortable", false)).isTitleLaneDropped());
       assertEquals(20, info(container(null, "comfortable", false)).getTitleLaneHeight());
       assertEquals(20, info(container(null, "comfortable", true)).getTitleLaneHeight());
@@ -195,7 +198,7 @@ class ContainerChildTopTest {
       container.getVSAssemblyInfo().setPixelOffset(new Point(418, 38));
       container.getVSAssemblyInfo().setPixelSize(new Dimension(300, 600));
       info(container).setTitleVisibleValue(titleVisible);
-      int lane = mark != null ? 30 : 20;
+      int lane = mark != null ? 36 : 20;
 
       list(vs, "L1", mark, SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE, lane);
       slider(vs, "S1", mark, false, 40);

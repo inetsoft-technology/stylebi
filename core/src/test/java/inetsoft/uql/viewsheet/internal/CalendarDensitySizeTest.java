@@ -77,9 +77,10 @@ class CalendarDensitySizeTest {
 
    @Test
    void eachTierStacksItsRowsUnderTheLaneAndBand() {
-      assertEquals(new Dimension(300, 332), sizeAt("comfortable"));
-      assertEquals(new Dimension(300, 300), sizeAt("compact"));
-      assertEquals(new Dimension(300, 266), sizeAt("dense"));
+      // R9: lane 36 / 32 / 28 + the 36px month band + seven rows of 38 / 34 / 30
+      assertEquals(new Dimension(300, 338), sizeAt("comfortable"));
+      assertEquals(new Dimension(300, 306), sizeAt("compact"));
+      assertEquals(new Dimension(300, 274), sizeAt("dense"));
    }
 
    @Test
@@ -92,14 +93,19 @@ class CalendarDensitySizeTest {
    // every density matrix falls back to dense for a value it does not know
    @Test
    void anUnrecognizedDensityTakesTheDenseSize() {
-      assertEquals(new Dimension(300, 266), sizeAt("spacious"));
+      assertEquals(new Dimension(300, 274), sizeAt("spacious"));
    }
 
    @Test
    void theRecognizerAcceptsOnlySeededSizes() {
+      // the legacy 300 (which is no tier any more) and the three new tiers
       assertTrue(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 300)));
-      assertTrue(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 332)));
-      assertTrue(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 266)));
+      assertTrue(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 338)));
+      assertTrue(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 306)));
+      assertTrue(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 274)));
+      // C6: the old comfortable and dense tier sizes are an author size
+      assertFalse(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 332)));
+      assertFalse(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 266)));
       assertFalse(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 162)));
       assertFalse(VSDensityDefaults.isSeededCalendarSize(new Dimension(600, 300)));
       assertFalse(VSDensityDefaults.isSeededCalendarSize(new Dimension(300, 301)));
@@ -108,11 +114,11 @@ class CalendarDensitySizeTest {
 
    @Test
    void aNewCalendarTakesItsTiersBox() {
-      assertEquals(new Dimension(300, 332),
+      assertEquals(new Dimension(300, 338),
                    info(created("comfortable", VizMark.MODERN_LIGHT)).getPixelSize());
-      assertEquals(new Dimension(300, 300),
+      assertEquals(new Dimension(300, 306),
                    info(created("compact", VizMark.MODERN_LIGHT)).getPixelSize());
-      assertEquals(new Dimension(300, 266),
+      assertEquals(new Dimension(300, 274),
                    info(created("dense", VizMark.MODERN_LIGHT)).getPixelSize());
    }
 
@@ -148,12 +154,12 @@ class CalendarDensitySizeTest {
 
    @Test
    void theSeedLeavesAnUnmarkedCalendarAlone() {
-      CalendarVSAssemblyInfo info = marked("comfortable", new Dimension(300, 266));
+      CalendarVSAssemblyInfo info = marked("comfortable", new Dimension(300, 274));
       info.setVizMark(null);
 
       info.seedDensitySize(VizContext.of(info));
 
-      assertEquals(new Dimension(300, 266), info.getPixelSize());
+      assertEquals(new Dimension(300, 274), info.getPixelSize());
    }
 
    // a dropdown draws only its stored width, so its height can follow harmlessly
@@ -164,15 +170,15 @@ class CalendarDensitySizeTest {
 
       info.seedDensitySize(VizContext.of(info));
 
-      assertEquals(new Dimension(300, 332), info.getPixelSize());
+      assertEquals(new Dimension(300, 338), info.getPixelSize());
    }
 
    @Test
    void aToggledDoubleWidthLeavesTheRuleAndTogglingBackReturnsIt() {
-      CalendarVSAssemblyInfo info = marked("comfortable", new Dimension(600, 332));
+      CalendarVSAssemblyInfo info = marked("comfortable", new Dimension(600, 338));
       assertFalse(info.followsDensitySize());
 
-      info.setPixelSize(new Dimension(300, 332));
+      info.setPixelSize(new Dimension(300, 338));
       assertTrue(info.followsDensitySize());
    }
 
@@ -184,7 +190,7 @@ class CalendarDensitySizeTest {
 
       info.resetSize(VizContext.of(info));
 
-      assertEquals(new Dimension(300, 332), info.getPixelSize());
+      assertEquals(new Dimension(300, 338), info.getPixelSize());
       assertFalse(info.isUserSize());
    }
 
@@ -195,15 +201,15 @@ class CalendarDensitySizeTest {
 
       vs.getViewsheetInfo().setVizDensity("comfortable");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Dimension(300, 332), info(calendar).getPixelSize());
+      assertEquals(new Dimension(300, 338), info(calendar).getPixelSize());
 
       vs.getViewsheetInfo().setVizDensity("dense");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Dimension(300, 266), info(calendar).getPixelSize());
+      assertEquals(new Dimension(300, 274), info(calendar).getPixelSize());
 
       vs.getViewsheetInfo().setVizDensity("compact");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Dimension(300, 300), info(calendar).getPixelSize());
+      assertEquals(new Dimension(300, 306), info(calendar).getPixelSize());
    }
 
    @Test
@@ -215,7 +221,7 @@ class CalendarDensitySizeTest {
       vs.getViewsheetInfo().setVizDensity("dense");
       VizModernizeUtil.reseed(vs);
 
-      assertEquals(new Dimension(300, 266), info(calendar).getPixelSize());
+      assertEquals(new Dimension(300, 274), info(calendar).getPixelSize());
    }
 
    @Test
@@ -227,7 +233,7 @@ class CalendarDensitySizeTest {
       vs.getViewsheetInfo().setVizDensity("comfortable");
       VizModernizeUtil.reseed(vs);
 
-      assertEquals(new Dimension(300, 300), info(calendar).getPixelSize());
+      assertEquals(new Dimension(300, 306), info(calendar).getPixelSize());
    }
 
    // a bottom-tabs strip sits under its children, so a child the density resizes has to move
@@ -251,12 +257,12 @@ class CalendarDensitySizeTest {
 
       vs.getViewsheetInfo().setVizDensity("comfortable");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Dimension(300, 332), info(calendar).getPixelSize());
-      assertEquals(new Point(78, 722 - 332), info(calendar).getPixelOffset());
+      assertEquals(new Dimension(300, 338), info(calendar).getPixelSize());
+      assertEquals(new Point(78, 722 - 338), info(calendar).getPixelOffset());
 
       vs.getViewsheetInfo().setVizDensity("dense");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Point(78, 722 - 266), info(calendar).getPixelOffset());
+      assertEquals(new Point(78, 722 - 274), info(calendar).getPixelOffset());
    }
 
    // a dropdown sits on the strip by its title lane, which follows density while its box does not
@@ -271,11 +277,11 @@ class CalendarDensitySizeTest {
 
       vs.getViewsheetInfo().setVizDensity("comfortable");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Point(78, 722 - 30), info(calendar).getPixelOffset());
+      assertEquals(new Point(78, 722 - 36), info(calendar).getPixelOffset());
 
       vs.getViewsheetInfo().setVizDensity("dense");
       VizModernizeUtil.reseed(vs);
-      assertEquals(new Point(78, 722 - 20), info(calendar).getPixelOffset());
+      assertEquals(new Point(78, 722 - 28), info(calendar).getPixelOffset());
    }
 
    // top tabs hang their children below the strip, so a resize there needs no move
@@ -290,7 +296,7 @@ class CalendarDensitySizeTest {
       vs.getViewsheetInfo().setVizDensity("comfortable");
       VizModernizeUtil.reseed(vs);
 
-      assertEquals(new Dimension(300, 332), info(calendar).getPixelSize());
+      assertEquals(new Dimension(300, 338), info(calendar).getPixelSize());
       assertEquals(new Point(78, 746), info(calendar).getPixelOffset());
    }
 

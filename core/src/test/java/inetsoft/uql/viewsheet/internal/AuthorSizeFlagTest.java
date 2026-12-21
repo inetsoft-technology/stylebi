@@ -119,9 +119,9 @@ class AuthorSizeFlagTest {
       VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
 
       assertEquals(new Dimension(100, 120), kept.getVSAssemblyInfo().getPixelSize());
-      assertEquals(new Dimension(132, 202), followed.getVSAssemblyInfo().getPixelSize());
+      assertEquals(new Dimension(132, 208), followed.getVSAssemblyInfo().getPixelSize());
       assertEquals(new Dimension(300, 240), keptBox.getVSAssemblyInfo().getPixelSize());
-      assertEquals(new Dimension(300, 360), followedBox.getVSAssemblyInfo().getPixelSize());
+      assertEquals(new Dimension(300, 432), followedBox.getVSAssemblyInfo().getPixelSize());
    }
 
    private static SelectionListVSAssembly unmarkedList(Viewsheet vs, String name, boolean userSize) {
@@ -153,7 +153,7 @@ class AuthorSizeFlagTest {
 
       container.seedChromeDefaults(VizContext.of(container));
 
-      assertEquals(new Dimension(300, 360), container.getPixelSize());
+      assertEquals(new Dimension(300, 432), container.getPixelSize());
    }
 
    @Test
@@ -170,9 +170,9 @@ class AuthorSizeFlagTest {
       list.resetSize(VizContext.of(list));
       tree.resetSize(VizContext.of(tree));
 
-      assertEquals(new Dimension(300, 360), container.getPixelSize());
-      assertEquals(new Dimension(132, 202), list.getPixelSize());
-      assertEquals(new Dimension(132, 202), tree.getPixelSize());
+      assertEquals(new Dimension(300, 432), container.getPixelSize());
+      assertEquals(new Dimension(132, 208), list.getPixelSize());
+      assertEquals(new Dimension(132, 208), tree.getPixelSize());
       assertFalse(container.isUserSize() || list.isUserSize() || tree.isUserSize());
    }
 
@@ -194,7 +194,7 @@ class AuthorSizeFlagTest {
    @Test
    void followsDensitySizeNeedsTheUnflaggedBoxAtASizeTheRuleWrites() {
       CurrentSelectionVSAssemblyInfo container = new CurrentSelectionVSAssemblyInfo();
-      container.setPixelSize(new Dimension(300, 360));
+      container.setPixelSize(new Dimension(300, 432));
       assertTrue(container.followsDensitySize());
 
       container.setUserSize(true);
@@ -205,7 +205,7 @@ class AuthorSizeFlagTest {
       assertFalse(odd.followsDensitySize());
 
       SelectionListVSAssemblyInfo list = new SelectionListVSAssemblyInfo();
-      list.setPixelSize(new Dimension(132, 202));
+      list.setPixelSize(new Dimension(132, 208));
       assertTrue(list.followsDensitySize());
       list.setPixelSize(new Dimension(200, 300));
       assertFalse(list.followsDensitySize());

@@ -122,14 +122,15 @@ class AbstractLayoutTest {
    @Test
    void aMarkedContainedListTakesItsTierHeightInADeviceLayout() {
       Viewsheet applied = containerLayout().apply(containerViewsheet(VizMark.MODERN_LIGHT, false));
-      assertEquals(202, layoutHeight(applied, "SelectionList1"));
+      // comfortable tier box: inset 16 + lane 36 + 5 rows of 28 + inset 16 (C1f, 84709)
+      assertEquals(208, layoutHeight(applied, "SelectionList1"));
    }
 
-   // lane 30 + 6 rows of 28 + inset 16 + 16
+   // lane 36 (C1f, 84709) + 6 rows of 28 + inset 16 + 16
    @Test
    void anAuthorSizedMarkedContainedListFitsItsRowsInADeviceLayout() {
       Viewsheet applied = containerLayout().apply(containerViewsheet(VizMark.MODERN_LIGHT, true));
-      assertEquals(230, layoutHeight(applied, "SelectionList1"));
+      assertEquals(236, layoutHeight(applied, "SelectionList1"));
    }
 
    // 6 rows of defh with no title, as before

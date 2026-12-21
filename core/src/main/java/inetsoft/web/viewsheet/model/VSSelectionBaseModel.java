@@ -40,6 +40,12 @@ public abstract class VSSelectionBaseModel<T extends AbstractSelectionVSAssembly
       dropdown = assemblyInfo.isAdhocFilter() ? false :
          assemblyInfo.getShowType() == SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE;
       singleSelection = assemblyInfo.isSingleSelection();
+
+      if(dropdown && assemblyInfo.getMaxSize() == null) {
+         // the closed field of a top-level dropdown is a form field, not a title lane
+         getTitleFormat().setHeight(assemblyInfo.getDropdownTitleHeight());
+      }
+
       showText = assemblyInfo.isShowText();
       showBar = assemblyInfo.isShowBar();
       this.measure = measure;

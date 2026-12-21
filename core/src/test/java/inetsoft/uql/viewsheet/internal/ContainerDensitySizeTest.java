@@ -54,9 +54,10 @@ class ContainerDensitySizeTest {
    @Test
    void aFreshContainerTakesTwelveLanesAtEachTier() {
       Dimension legacy = new Dimension(300, 240);
-      assertEquals(new Dimension(300, 360), seeded("comfortable", VizMark.MODERN_LIGHT, legacy));
-      assertEquals(new Dimension(300, 312), seeded("compact", VizMark.MODERN_LIGHT, legacy));
-      assertEquals(new Dimension(300, 240), seeded("dense", VizMark.MODERN_LIGHT, legacy));
+      // R8: twelve lanes of 36 / 32 / 28
+      assertEquals(new Dimension(300, 432), seeded("comfortable", VizMark.MODERN_LIGHT, legacy));
+      assertEquals(new Dimension(300, 384), seeded("compact", VizMark.MODERN_LIGHT, legacy));
+      assertEquals(new Dimension(300, 336), seeded("dense", VizMark.MODERN_LIGHT, legacy));
    }
 
    @Test
@@ -67,15 +68,31 @@ class ContainerDensitySizeTest {
 
    @Test
    void aDensityChangeMovesASeededSizeToTheNewTier() {
-      assertEquals(new Dimension(300, 312),
+      assertEquals(new Dimension(300, 384),
+                   seeded("compact", VizMark.MODERN_LIGHT, new Dimension(300, 432)));
+   }
+
+   @Test
+   void anOldTierSizeIsAnAuthorSizeAndKeptOnADensityChange() {
+      // C6: the old comfortable (360) and compact (312) boxes are no longer seeded values
+      assertEquals(new Dimension(300, 360),
                    seeded("compact", VizMark.MODERN_LIGHT, new Dimension(300, 360)));
+      assertEquals(new Dimension(300, 312),
+                   seeded("comfortable", VizMark.MODERN_LIGHT, new Dimension(300, 312)));
+   }
+
+   @Test
+   void theLegacyEqualOldDenseSizeIsStillSeeded() {
+      // the old dense 300x240 equals the legacy default, which stays recognised (N3)
+      assertEquals(new Dimension(300, 336),
+                   seeded("dense", VizMark.MODERN_LIGHT, new Dimension(300, 240)));
    }
 
    @Test
    void revertRestoresTheLegacySize() {
       SreeEnv.setProperty("viewsheet.density", "comfortable");
       CurrentSelectionVSAssemblyInfo info = new CurrentSelectionVSAssemblyInfo();
-      info.setPixelSize(new Dimension(300, 360));
+      info.setPixelSize(new Dimension(300, 432));
       info.setVizMark(null);
 
       info.seedChromeDefaults(VizContext.ofTransition(null, null));
@@ -88,21 +105,24 @@ class ContainerDensitySizeTest {
    void openingAnUnmarkedContainerLeavesATierSizedBoxAlone() {
       SreeEnv.setProperty("viewsheet.density", "comfortable");
       CurrentSelectionVSAssemblyInfo info = new CurrentSelectionVSAssemblyInfo();
-      info.setPixelSize(new Dimension(300, 360));
+      info.setPixelSize(new Dimension(300, 432));
       info.setVizMark(null);
 
       VizModernizeUtil.reseedAfterRestore(info);
 
-      assertEquals(new Dimension(300, 360), info.getPixelSize());
+      assertEquals(new Dimension(300, 432), info.getPixelSize());
    }
 
    @Test
    void theRecognizerAcceptsOnlySeededSizes() {
       assertTrue(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 240)));
-      assertTrue(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 312)));
-      assertTrue(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 360)));
-      assertFalse(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 361)));
-      assertFalse(VSDensityDefaults.isSeededContainerSize(new Dimension(320, 360)));
+      assertTrue(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 336)));
+      assertTrue(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 384)));
+      assertTrue(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 432)));
+      assertFalse(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 312)), "old compact");
+      assertFalse(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 360)), "old comfortable");
+      assertFalse(VSDensityDefaults.isSeededContainerSize(new Dimension(300, 433)));
+      assertFalse(VSDensityDefaults.isSeededContainerSize(new Dimension(320, 432)));
       assertFalse(VSDensityDefaults.isSeededContainerSize(null));
    }
 }

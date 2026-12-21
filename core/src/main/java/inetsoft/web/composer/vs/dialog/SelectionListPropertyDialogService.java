@@ -299,7 +299,7 @@ public class SelectionListPropertyDialogService {
       if(showType == SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
          // uses titleHeight directly rather than getBottomTabChildHeight() because
          // showTypeValue hasn't been set on the info yet at this point
-         size.height = selectionListAssemblyInfo.getTitleHeight();
+         size.height = selectionListAssemblyInfo.getDropdownTitleHeight();
       }
       else if(showType != oldShowType) {
          // marked, the box a container expand rebuilds too; unmarked, its rows at the stored cell

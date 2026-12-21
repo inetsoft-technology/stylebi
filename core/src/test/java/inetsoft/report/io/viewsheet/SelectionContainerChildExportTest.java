@@ -92,8 +92,8 @@ class SelectionContainerChildExportTest {
    }
 
    // a marked comfortable container at (418, 38), 300 x 210, title hidden: Customer (180) above
-   // Region (30) at 38 and 218, as the viewer draws them; under the 30px lane Region would sit
-   // at 248, past the bottom
+   // Region (30) at 38 and 218, as the viewer draws them; under the 36px lane (C1i) Region would sit
+   // at 254, past the bottom
    @Test
    void aHiddenTitleMarkedContainersFirstListIsExportedAtItsTop() {
       CurrentSelectionVSAssembly container = lists(VizMark.MODERN_LIGHT, false);
@@ -130,7 +130,7 @@ class SelectionContainerChildExportTest {
    }
 
    // a slider is measured from its stored offset, which layout() writes as drawn: under Customer
-   // (160) it sits at 198 and keeps its 40; under the lane it would sit at 228, cut to 20
+   // (160) it sits at 198 and keeps its 40; under the 36px lane it would sit at 234, cut to 14
    @Test
    void aHiddenTitleMarkedContainersSliderIsClippedFromWhereItIsDrawn() {
       CurrentSelectionVSAssembly container = sliderStack(VizMark.MODERN_LIGHT, false, false);
@@ -144,7 +144,8 @@ class SelectionContainerChildExportTest {
       CurrentSelectionVSAssembly container = sliderStack(VizMark.MODERN_LIGHT, true, false);
       VSAssembly slider = childOf(container, "Slider");
       matchLayout(container).prepareAssembly(slider);
-      assertEquals(20, slider.getPixelSize().height);
+      // 38 + lane 36 + Customer 160 = 234, so 248 - 234 = 14 is left (C1i, 84709)
+      assertEquals(14, slider.getPixelSize().height);
    }
 
    @Test

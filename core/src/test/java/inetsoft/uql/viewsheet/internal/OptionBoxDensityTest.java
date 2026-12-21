@@ -87,7 +87,8 @@ class OptionBoxDensityTest {
    @ParameterizedTest
    @MethodSource("types")
    void aNewMarkedBoxIsTheLaneOverOneRowAtEveryTier(Supplier<ListInputVSAssemblyInfo> type) {
-      int[][] tiers = { { 20, 20, 40 }, { 26, 24, 50 }, { 30, 28, 58 } };
+      // C1, R10: lane 28 / 32 / 36 over one row 20 / 24 / 28
+      int[][] tiers = { { 28, 20, 48 }, { 32, 24, 56 }, { 36, 28, 64 } };
       String[] modes = { "dense", "compact", "comfortable" };
 
       for(int i = 0; i < modes.length; i++) {
@@ -111,20 +112,21 @@ class OptionBoxDensityTest {
 
       open(info);
 
-      assertEquals(58, info.getPixelSize().height);
+      assertEquals(64, info.getPixelSize().height);
       assertEquals(AssetUtil.defh, info.getCellHeightValue());
       assertEquals(28, info.getCellHeight());
    }
 
    @ParameterizedTest
    @MethodSource("types")
-   void aFormerDenseBoxReturnsToTheLegacySize(Supplier<ListInputVSAssemblyInfo> type) {
+   void aFormerDenseBoxTakesTheDenseTierBox(Supplier<ListInputVSAssemblyInfo> type) {
+      // the earlier doubled-control box (48) happens to equal the new dense tier box (28 + 20)
       SreeEnv.setProperty("viewsheet.density", "dense");
       ListInputVSAssemblyInfo info = marked(type, 48, 28);
 
       open(info);
 
-      assertEquals(40, info.getPixelSize().height);
+      assertEquals(48, info.getPixelSize().height);
       assertEquals(20, info.getCellHeight());
    }
 
@@ -205,18 +207,18 @@ class OptionBoxDensityTest {
    void aDensityChangeMovesAFollowingBox(Supplier<ListInputVSAssemblyInfo> type) {
       ListInputVSAssemblyInfo info = marked(type, 40, 20);
       open(info);
-      assertEquals(58, info.getPixelSize().height);
+      assertEquals(64, info.getPixelSize().height);
 
       SreeEnv.setProperty("viewsheet.density", "compact");
       open(info);
 
-      assertEquals(50, info.getPixelSize().height);
+      assertEquals(56, info.getPixelSize().height);
    }
 
    @ParameterizedTest
    @MethodSource("types")
    void theSizeHooks(Supplier<ListInputVSAssemblyInfo> type) {
-      ListInputVSAssemblyInfo following = marked(type, 58, 20);
+      ListInputVSAssemblyInfo following = marked(type, 64, 20);
       assertTrue(following.takesDensitySize());
       assertTrue(following.densitySizeIsHeightOnly());
       assertTrue(following.followsDensitySize());
@@ -226,14 +228,14 @@ class OptionBoxDensityTest {
       ListInputVSAssemblyInfo flagged = marked(type, 140, 20);
       flagged.setUserSize(true);
       flagged.resetSize(VizContext.of(flagged));
-      assertEquals(new Dimension(200, 58), flagged.getPixelSize());
+      assertEquals(new Dimension(200, 64), flagged.getPixelSize());
       assertFalse(flagged.isUserSize());
    }
 
    @ParameterizedTest
    @MethodSource("types")
    void aFlaggedOrUnmarkedRowDoesNotResolve(Supplier<ListInputVSAssemblyInfo> type) {
-      ListInputVSAssemblyInfo flagged = marked(type, 58, 20);
+      ListInputVSAssemblyInfo flagged = marked(type, 64, 20);
       flagged.setUserCellHeight(true);
       assertEquals(20, flagged.getCellHeight());
 

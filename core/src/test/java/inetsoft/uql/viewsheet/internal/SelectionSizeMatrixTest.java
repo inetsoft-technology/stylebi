@@ -43,9 +43,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class SelectionSizeMatrixTest {
    @Test
    void theSizeMatrixHoldsFiveRowsAtEveryTier() {
-      assertEquals(new Dimension(132, 202), sizeAt("comfortable"));
-      assertEquals(new Dimension(124, 170), sizeAt("compact"));
-      assertEquals(new Dimension(116, 136), sizeAt("dense"));
+      // R7: inset + lane (28 / 32 / 36) + five rows (20 / 24 / 28) + inset
+      assertEquals(new Dimension(132, 208), sizeAt("comfortable"));
+      assertEquals(new Dimension(124, 176), sizeAt("compact"));
+      assertEquals(new Dimension(116, 144), sizeAt("dense"));
    }
 
    @Test
@@ -58,12 +59,17 @@ class SelectionSizeMatrixTest {
    @Test
    void theRecognitionPredicateAcceptsOnlySeededSizes() {
       assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(100, 120)), "legacy");
-      assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(132, 202)), "comfortable");
-      assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(124, 170)), "compact");
-      assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(116, 136)), "dense");
+      assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(132, 208)), "comfortable");
+      assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(124, 176)), "compact");
+      assertTrue(VSDensityDefaults.isSeededSelectionSize(new Dimension(116, 144)), "dense");
+
+      // C6: a box saved at an old tier size is an author size
+      assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(132, 202)), "old comfortable");
+      assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(124, 170)), "old compact");
+      assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(116, 136)), "old dense");
 
       assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(300, 400)), "author size");
-      assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(132, 203)), "one off the tier");
+      assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(132, 209)), "one off the tier");
       assertFalse(VSDensityDefaults.isSeededSelectionSize(new Dimension(202, 132)), "axes swapped");
    }
 

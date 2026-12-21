@@ -48,6 +48,15 @@
   }
 }
 
+// Modern look (#84709): the 12px text box centred in the lane reads high (the line box reserves
+// descender space), so it sits 1px lower: card top to text top 12.5 / 16.5 / 20.5 in a table lane
+// and 8.5 / 10.5 / 12.5 below the lane top elsewhere, the same offset the selection list title has.
+// A visual shift only: the lane, the header line and the strip do not move.
+:host-context(.viz-modern) .vs-title .title-content.non-editable-text .title-text {
+  position: relative;
+  top: 1px;
+}
+
 .vs-title.inactive {
   opacity: 0.4;
 }

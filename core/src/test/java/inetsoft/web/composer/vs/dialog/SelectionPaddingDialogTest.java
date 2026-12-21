@@ -154,7 +154,7 @@ class SelectionPaddingDialogTest {
 
    // never sized: the List box is the tier box, and the dropdown keeps its own six rows
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202, 28", "compact, 170, 24", "dense, 136, 20" })
+   @CsvSource({ "comfortable, 208, 28", "compact, 176, 24", "dense, 144, 20" })
    void aFreshMarkedListSwitchedToListTakesItsTierBox(String density, int height, int row)
       throws Exception
    {
@@ -166,15 +166,15 @@ class SelectionPaddingDialogTest {
                    "the dropdown popup");
    }
 
-   // dragged to 230 at comfortable: the author's box, holding six rows, comes back as dragged
+   // dragged to 236 at comfortable: the author's box, holding six rows, comes back as dragged
    @Test
    void anAuthorDraggedMarkedListSwitchedToListKeepsItsBox() throws Exception {
       SelectionListVSAssemblyInfo info = seededList("comfortable");
-      info.setPixelSize(new Dimension(132, 230));
+      info.setPixelSize(new Dimension(132, 236));
       info.setUserSize(true);
       info.setListHeight(6);
 
-      assertEquals(230, switchedToList(info).getPixelSize().height);
+      assertEquals(236, switchedToList(info).getPixelSize().height);
    }
 
    // a Height typed in Dropdown mode sizes the popup, not a box nobody sized
@@ -185,7 +185,7 @@ class SelectionPaddingDialogTest {
 
       SelectionListVSAssemblyInfo saved = switchedToList(info);
 
-      assertEquals(202, saved.getPixelSize().height);
+      assertEquals(208, saved.getPixelSize().height);
       assertEquals(10, saved.getListHeight());
    }
 
@@ -219,19 +219,19 @@ class SelectionPaddingDialogTest {
       SelectionListVSAssemblyInfo saved = submit(model);
 
       assertFalse(saved.isUserSize());
-      assertEquals(new Dimension(200, 202), saved.getPixelSize());
+      assertEquals(new Dimension(200, 208), saved.getPixelSize());
       assertEquals(6, saved.getListHeight(), "a new width refits no row");
 
       Mockito.reset(dialogService, viewsheet);
       clearInvocations(vsObjectPropertyService);
       SelectionListVSAssemblyInfo listed = switchedToList(saved);
 
-      assertEquals(202, listed.getPixelSize().height);
+      assertEquals(208, listed.getPixelSize().height);
       assertEquals(6, listed.getListHeight());
    }
 
-   // a typed height refits the rows as a drag does: 300 - 30 holds nine whole 28px rows (an author-sized box takes no vertical inset, #79565), so
-   // the box comes back from Dropdown at 30 + 9 x 28 = 282, not the 300 typed
+   // a typed height refits the rows as a drag does: 300 - 36 holds nine whole 28px rows (an author-sized box takes no vertical inset, #79565), so
+   // the box comes back from Dropdown at 36 + 9 x 28 = 288, not the 300 typed
    @Test
    void aHeightTypedInSizeAndPositionRefitsTheRows() throws Exception {
       SelectionListVSAssemblyInfo info = seededList("comfortable");
@@ -250,7 +250,7 @@ class SelectionPaddingDialogTest {
       clearInvocations(vsObjectPropertyService);
       SelectionListVSAssemblyInfo listed = switchedToList(saved);
 
-      assertEquals(282, listed.getPixelSize().height);
+      assertEquals(288, listed.getPixelSize().height);
       assertEquals(9, listed.getListHeight());
    }
 
@@ -285,7 +285,7 @@ class SelectionPaddingDialogTest {
       SelectionListVSAssemblyInfo saved = submit(model);
 
       assertFalse(saved.isUserSize());
-      assertEquals(new Dimension(200, 202), saved.getPixelSize());
+      assertEquals(new Dimension(200, 208), saved.getPixelSize());
    }
 
    // the real size reads and writes, so the dialog records what the author typed
@@ -386,12 +386,12 @@ class SelectionPaddingDialogTest {
       return write(info, model);
    }
 
-   // dragged to 230 (six rows), then Follow the default density ticked: the box goes back to 202
-   // and the rows stay the dropdown's; the box is no longer the author's, so it opens to 202
+   // dragged to 236 (six rows), then Follow the default density ticked: the box goes back to 208
+   // and the rows stay the dropdown's; the box is no longer the author's, so it opens to 208
    @Test
    void followingTheDensitySizeLeavesTheRowsAlone() throws Exception {
       SelectionListVSAssemblyInfo info = seededList("comfortable");
-      info.setPixelSize(new Dimension(132, 230));
+      info.setPixelSize(new Dimension(132, 236));
       info.setUserSize(true);
       info.setListHeight(6);
 
@@ -399,9 +399,9 @@ class SelectionPaddingDialogTest {
       model.getSelectionGeneralPaneModel().getSizePositionPaneModel().setSizeFollowsDensity(true);
       SelectionListVSAssemblyInfo saved = write(info, model);
 
-      assertEquals(new Dimension(132, 202), saved.getPixelSize());
+      assertEquals(new Dimension(132, 208), saved.getPixelSize());
       assertEquals(6, saved.getListHeight());
-      assertEquals(202, saved.getContainedListHeight());
+      assertEquals(208, saved.getContainedListHeight());
    }
 
    // an untouched list arrives with the size box ticked; made a dropdown with a Height of 10 in
@@ -418,6 +418,23 @@ class SelectionPaddingDialogTest {
       SelectionListVSAssemblyInfo saved = write(info, model);
 
       assertEquals(10, saved.getListHeight());
+   }
+
+   // C7a, T8: switching to Dropdown writes the form-control box (24 / 28 / 30), not the lane
+   @ParameterizedTest
+   @CsvSource({ "comfortable, 30", "compact, 28", "dense, 24" })
+   void aListMadeADropdownTakesTheControlHeight(String density, int control) throws Exception {
+      SelectionListVSAssemblyInfo info = seededList(density);
+
+      SelectionListPropertyDialogModel model = load(info);
+      model.getSelectionGeneralPaneModel().setShowType(SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
+      wire(info);
+      lenient().when(viewsheet.getPixelSize(any()))
+         .thenAnswer(inv -> ((AssemblyInfo) inv.getArgument(0)).getPixelSize());
+      SelectionListVSAssemblyInfo saved = submit(model);
+
+      assertEquals(control, saved.getPixelSize().height);
+      assertNotEquals(saved.getTitleHeight(), saved.getPixelSize().height, "not the lane");
    }
 
    @Mock VSOutputService vsOutputService;

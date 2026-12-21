@@ -55,7 +55,7 @@ class RangeSliderTitleHeightDialogTest {
       SizePositionPaneModel model = new SizePositionPaneModel();
       RangeSliderPropertyDialogService.readTitleHeight(slider(VizMark.MODERN_LIGHT), model, true);
 
-      assertEquals(26, model.getTitleHeight());
+      assertEquals(32, model.getTitleHeight());
       assertTrue(model.getTitleHeightFollowsDensity());
    }
 
@@ -90,7 +90,7 @@ class RangeSliderTitleHeightDialogTest {
 
       assertFalse(info.isUserTitleHeight());
       assertEquals(AssetUtil.defh, info.getTitleHeightValue());
-      assertEquals(26, info.getTitleHeight());
+      assertEquals(32, info.getTitleHeight());
    }
 
    @Test

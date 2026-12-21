@@ -73,6 +73,9 @@ import {
 } from "../interaction-states";
 
 const NO_LEADING_ITEMS: MiniToolbarLeadingItem[] = [];
+
+/** The 1px border of a selection list, tree or calendar card, above its flush title lane. */
+const CARD_BORDER = 1;
 import { VSViewsheet } from "./viewsheet/vs-viewsheet.component";
 import { VSThermometer } from "./thermometer/vs-thermometer.component";
 import { VSTextInput } from "./text-input/vs-text-input.component";
@@ -863,6 +866,26 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
    }
 
    /**
+    * The card's own border above a flush title lane. A selection list, tree or calendar draws its
+    * lane inside a 1px card border and takes no inset above it, so the strip, centred in the lane,
+    * starts one pixel lower than the object's top; every other type's lane starts at the inset it
+    * already adds. Zero in max mode, where the card fills the view.
+    */
+   private static getLaneBorder(object: VSObjectModel): number {
+      const type = object.objectType;
+
+      if(!object.vizModern || (<any> object).maxMode ||
+         !(Tool.equalsIgnoreCase(type, "VSSelectionList") ||
+            Tool.equalsIgnoreCase(type, "VSSelectionTree") ||
+            Tool.equalsIgnoreCase(type, "VSCalendar")))
+      {
+         return 0;
+      }
+
+      return CARD_BORDER;
+   }
+
+   /**
     * How far a marked table's card draws below objectFormat.top, as the table published it; zero
     * in max mode, where the card fills the view.
     */
@@ -903,7 +926,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          const overhang = (<VSChartModel> object).topLabelOverhang || 0;
 
          return object.objectFormat.top + VSObjectContainer.getCardTopShift(object) +
-            VSObjectContainer.getLaneInset(object).top - overhang + centring;
+            VSObjectContainer.getLaneInset(object).top + VSObjectContainer.getLaneBorder(object) -
+            overhang + centring;
       }
 
       if(this.isToolbarAnchored(object)) {
@@ -919,8 +943,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          // a shrunk table in bottom tabs draws its card below objectFormat.top; a table's lane is
          // lifted with its title (see titleLaneLift)
          return object.objectFormat.top + VSObjectContainer.getCardTopShift(object) +
-            VSObjectContainer.getLaneInset(object).top + centring -
-            VSObjectContainer.getTableTitleLift(object);
+            VSObjectContainer.getLaneInset(object).top + VSObjectContainer.getLaneBorder(object) +
+            centring - VSObjectContainer.getTableTitleLift(object);
       }
 
       let actionHeight = 28;

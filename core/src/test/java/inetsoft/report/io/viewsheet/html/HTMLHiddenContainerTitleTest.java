@@ -52,15 +52,17 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class HTMLHiddenContainerTitleTest {
-   // the viewer draws Category 38-68, Customer 68-218 and Product 218-248 in the 210px container
+   // the viewer draws Category 38-74, Customer 74-224 and Product 224-260 in the 222px container (210 at the old
+   // 30px lane, grown by the 12px the lane adds over the two dropdowns' stack);
+   // a dropdown is a lane, 36 at comfortable (C1f, 84709)
    @Test
    void aMarkedContainersListIsWrittenWhereTheViewerDrawsIt() {
-      assertArrayEquals(new double[] { 68, 150 }, box(list(VizMark.MODERN_LIGHT, false, "Customer")));
+      assertArrayEquals(new double[] { 74, 150 }, box(list(VizMark.MODERN_LIGHT, false, "Customer")));
    }
 
    @Test
    void aMarkedContainersBottomListKeepsItsHeight() {
-      assertArrayEquals(new double[] { 218, 30 }, box(list(VizMark.MODERN_LIGHT, false, "Product")));
+      assertArrayEquals(new double[] { 224, 36 }, box(list(VizMark.MODERN_LIGHT, false, "Product")));
    }
 
    // clipped under the 20px lane, then moved up by it, as before
@@ -72,13 +74,13 @@ class HTMLHiddenContainerTitleTest {
 
    @Test
    void aVisibleTitleKeepsTheListsUnderItAsBefore() {
-      assertArrayEquals(new double[] { 98, 150 }, box(list(VizMark.MODERN_LIGHT, true, "Customer")));
+      assertArrayEquals(new double[] { 110, 150 }, box(list(VizMark.MODERN_LIGHT, true, "Customer")));
    }
 
-   // the viewer draws Category 58-88 and the collapsed slider 88-118
+   // the viewer draws Category 58-94 and the collapsed slider 94-130 (the lane is 36, C1j)
    @Test
    void aMarkedContainersSliderMovesUpWithTheLists() {
-      assertArrayEquals(new double[] { 88, 30 }, box(slider(VizMark.MODERN_LIGHT, false)));
+      assertArrayEquals(new double[] { 94, 36 }, box(slider(VizMark.MODERN_LIGHT, false)));
    }
 
    @Test
@@ -88,11 +90,11 @@ class HTMLHiddenContainerTitleTest {
 
    @Test
    void aVisibleTitleKeepsTheSliderUnderItAsBefore() {
-      assertArrayEquals(new double[] { 118, 30 }, box(slider(VizMark.MODERN_LIGHT, true)));
+      assertArrayEquals(new double[] { 130, 36 }, box(slider(VizMark.MODERN_LIGHT, true)));
    }
 
    private static String list(VizMark mark, boolean titleVisible, String name) {
-      CurrentSelectionVSAssembly container = container(mark, titleVisible, 38, 210);
+      CurrentSelectionVSAssembly container = container(mark, titleVisible, 38, 222);
       Viewsheet vs = container.getViewsheet();
       member(vs, "Category", mark, SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE, 150);
       member(vs, "Customer", mark, SelectionVSAssemblyInfo.LIST_SHOW_TYPE, 150);

@@ -257,12 +257,12 @@ class ChartRichTitleResolveTest {
       info.setRichTitle(RichTitleFixtures.pattern("A"));
       ResolvedRichTitle rt = info.resolveRichTitle(600);
       assertEquals(rt.getContentHeight() + vpad, rt.getLaneHeight());
-      assertTrue(rt.getLaneHeight() > 26);
+      assertTrue(rt.getLaneHeight() > 32);
 
       info.setRichTitle(oneRun(new Font("Dialog", Font.PLAIN, 10), null));
       rt = info.resolveRichTitle(600);
-      assertEquals(26, rt.getLaneHeight());
-      assertEquals((26 - vpad - rt.getContentHeight()) / 2, rt.getOffsetY());
+      assertEquals(32, rt.getLaneHeight());
+      assertEquals((32 - vpad - rt.getContentHeight()) / 2, rt.getOffsetY());
    }
 
    @Test
@@ -350,8 +350,8 @@ class ChartRichTitleResolveTest {
       ResolvedRichTitle rt = info.resolveRichTitle(600);
 
       // the density minimum holds the lane; the inner box is the lane less 3 + 1 + 1 + 3
-      assertEquals(26, rt.getLaneHeight());
-      assertEquals((26 - 8 - rt.getContentHeight()) / 2, rt.getOffsetY());
+      assertEquals(32, rt.getLaneHeight());
+      assertEquals((32 - 8 - rt.getContentHeight()) / 2, rt.getOffsetY());
    }
 
    @Test

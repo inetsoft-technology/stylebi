@@ -696,7 +696,7 @@ describe("Group 12 — anchored toolbar geometry: chart and table anchored in ma
       comp.vsInfo = makeVsInfo([obj]);
 
       expect(comp.isToolbarAnchored(obj)).toBe(true);
-      expect(comp.getToolbarTop(obj, 0)).toBe(42);
+      expect(comp.getToolbarTop(obj, 0)).toBe(43);   // top + 1px card border + centring (#84709 C4c)
       expect(comp.getToolbarLeft(obj, 0)).toBe(250);
       expect(comp.getAnchoredToolbarWidth(obj)).toBe(600);
       expect(comp.getToolbarLeft(obj, 0) + comp.getAnchoredToolbarWidth(obj)).toBe(250 + 600);
@@ -720,7 +720,7 @@ describe("Group 12 — anchored toolbar geometry: chart and table anchored in ma
       obj.titleFormat = { height: 30 };
       comp.vsInfo = makeVsInfo([obj]);
 
-      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 2);   // top + centring, no inset
+      expect(comp.getToolbarTop(obj, 0)).toBe(40 + 1 + 2);   // top + card border + centring, no inset
       expect(comp.getToolbarLeft(obj, 0)).toBe(250);
       expect(comp.getAnchoredToolbarWidth(obj)).toBe(600);
    });

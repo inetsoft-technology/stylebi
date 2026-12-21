@@ -99,7 +99,7 @@ class SelectionContainerSizeFollowTest {
       service.setSelectionContainerPropertyModel("Viewsheet1", "CurrentSelection1", model, "", null,
                                                  commandDispatcher);
 
-      assertEquals(new Dimension(300, 360), seenBySetSize.get());
+      assertEquals(new Dimension(300, 432), seenBySetSize.get());
       ArgumentCaptor<CurrentSelectionVSAssemblyInfo> captor =
          ArgumentCaptor.forClass(CurrentSelectionVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(

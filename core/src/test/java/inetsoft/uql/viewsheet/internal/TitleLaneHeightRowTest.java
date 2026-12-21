@@ -56,18 +56,19 @@ class TitleLaneHeightRowTest {
    @Test
    void includedTypesTakeTheDensityRow() {
       SreeEnv.setProperty("viewsheet.density", "compact");
-      assertEquals(26, marked(new ChartVSAssemblyInfo()).getTitleHeight(), "chart");
-      assertEquals(26, marked(new TableVSAssemblyInfo()).getTitleHeight(), "table");
-      assertEquals(26, marked(new CrosstabVSAssemblyInfo()).getTitleHeight(), "crosstab");
-      assertEquals(26, marked(new CalcTableVSAssemblyInfo()).getTitleHeight(), "calc table");
-      assertEquals(26, marked(new EmbeddedTableVSAssemblyInfo()).getTitleHeight(), "embedded table");
-      assertEquals(26, marked(new SelectionListVSAssemblyInfo()).getTitleHeight(), "selection list");
-      assertEquals(26, marked(new SelectionTreeVSAssemblyInfo()).getTitleHeight(), "selection tree");
-      assertEquals(26, marked(new CurrentSelectionVSAssemblyInfo()).getTitleHeight(), "selection container");
-      assertEquals(26, marked(new CalendarVSAssemblyInfo()).getTitleHeight(), "calendar");
-      assertEquals(26, marked(new TimeSliderVSAssemblyInfo()).getTitleHeight(), "range slider");
-      assertEquals(26, marked(new CheckBoxVSAssemblyInfo()).getTitleHeight(), "check box");
-      assertEquals(26, marked(new RadioButtonVSAssemblyInfo()).getTitleHeight(), "radio button");
+      // C1: every titled type takes the compact lane, 32
+      assertEquals(32, marked(new ChartVSAssemblyInfo()).getTitleHeight(), "chart");
+      assertEquals(32, marked(new TableVSAssemblyInfo()).getTitleHeight(), "table");
+      assertEquals(32, marked(new CrosstabVSAssemblyInfo()).getTitleHeight(), "crosstab");
+      assertEquals(32, marked(new CalcTableVSAssemblyInfo()).getTitleHeight(), "calc table");
+      assertEquals(32, marked(new EmbeddedTableVSAssemblyInfo()).getTitleHeight(), "embedded table");
+      assertEquals(32, marked(new SelectionListVSAssemblyInfo()).getTitleHeight(), "selection list");
+      assertEquals(32, marked(new SelectionTreeVSAssemblyInfo()).getTitleHeight(), "selection tree");
+      assertEquals(32, marked(new CurrentSelectionVSAssemblyInfo()).getTitleHeight(), "selection container");
+      assertEquals(32, marked(new CalendarVSAssemblyInfo()).getTitleHeight(), "calendar");
+      assertEquals(32, marked(new TimeSliderVSAssemblyInfo()).getTitleHeight(), "range slider");
+      assertEquals(32, marked(new CheckBoxVSAssemblyInfo()).getTitleHeight(), "check box");
+      assertEquals(32, marked(new RadioButtonVSAssemblyInfo()).getTitleHeight(), "radio button");
    }
 
    @Test
@@ -93,7 +94,7 @@ class TitleLaneHeightRowTest {
    void theStoredHeightIsUnchangedWhileTheRowResolvesIt() {
       SreeEnv.setProperty("viewsheet.density", "comfortable");
       ChartVSAssemblyInfo info = marked(new ChartVSAssemblyInfo());
-      assertEquals(30, info.getTitleHeight(), "the lane resolves live");
+      assertEquals(36, info.getTitleHeight(), "the lane resolves live");
       assertEquals(AssetUtil.defh, info.getTitleHeightValue(), "the stored height does not move");
    }
 }

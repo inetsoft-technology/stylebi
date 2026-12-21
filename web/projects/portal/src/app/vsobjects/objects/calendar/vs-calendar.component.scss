@@ -52,6 +52,13 @@
   }
 }
 
+// Modern look (#84709): the title text sits 1px lower so it centres in the 28 / 32 / 36 lane
+// (lane top to text top 8.5 / 10.5 / 12.5), the offset the selection list title has.
+:host-context(.viz-modern) .calendar-title .non-editable-text.title-text {
+  position: relative;
+  top: 1px;
+}
+
 .calendar-title.inactive {
   opacity: 0.4 !important;
 }

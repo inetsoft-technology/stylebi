@@ -77,7 +77,7 @@ class CalendarSizeFollowsDensityTest {
 
    @Test
    void aMarkedSingleCalendarIsOfferedTicked() throws Exception {
-      assertEquals(Boolean.TRUE, read(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332))));
+      assertEquals(Boolean.TRUE, read(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338))));
    }
 
    @Test
@@ -89,11 +89,11 @@ class CalendarSizeFollowsDensityTest {
    void noCheckboxForAnUnmarkedCalendarADropdownOrADoubleCalendar() throws Exception {
       assertNull(read(calendar(null, new Dimension(300, 300))));
 
-      CalendarVSAssemblyInfo dropdown = calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332));
+      CalendarVSAssemblyInfo dropdown = calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338));
       dropdown.setShowTypeValue(CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
       assertNull(read(dropdown));
 
-      CalendarVSAssemblyInfo twoMonths = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 332));
+      CalendarVSAssemblyInfo twoMonths = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 338));
       twoMonths.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
       assertNull(read(twoMonths));
    }
@@ -105,24 +105,24 @@ class CalendarSizeFollowsDensityTest {
 
       CalendarVSAssemblyInfo result = save(info, Boolean.TRUE, new Dimension(400, 500));
 
-      assertEquals(new Dimension(300, 332), result.getPixelSize());
+      assertEquals(new Dimension(300, 338), result.getPixelSize());
       assertFalse(result.isUserSize());
    }
 
    @Test
    void untickingFlagsTheSize() throws Exception {
       CalendarVSAssemblyInfo result =
-         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332)), Boolean.FALSE,
-              new Dimension(300, 332));
+         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338)), Boolean.FALSE,
+              new Dimension(300, 338));
 
-      assertEquals(new Dimension(300, 332), result.getPixelSize());
+      assertEquals(new Dimension(300, 338), result.getPixelSize());
       assertTrue(result.isUserSize());
    }
 
    @Test
    void aTypedSizeFlagsTheSize() throws Exception {
       CalendarVSAssemblyInfo result =
-         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332)), null,
+         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338)), null,
               new Dimension(300, 250));
 
       assertEquals(new Dimension(300, 250), result.getPixelSize());
@@ -133,8 +133,8 @@ class CalendarSizeFollowsDensityTest {
    @Test
    void anUnchangedSizeKeepsFollowing() throws Exception {
       CalendarVSAssemblyInfo result =
-         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332)), null,
-              new Dimension(300, 332));
+         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338)), null,
+              new Dimension(300, 338));
 
       assertFalse(result.isUserSize());
       assertTrue(result.followsDensitySize());
@@ -155,33 +155,33 @@ class CalendarSizeFollowsDensityTest {
 
       CalendarVSAssemblyInfo result = save(info, Boolean.TRUE, new Dimension(300, 400));
 
-      assertEquals(new Dimension(300, 332), result.getPixelSize());
-      assertEquals(new Point(50, 420 - 332), result.getPixelOffset());
+      assertEquals(new Dimension(300, 338), result.getPixelSize());
+      assertEquals(new Point(50, 420 - 338), result.getPixelOffset());
    }
 
    // the dialog doubles the width on a switch to double; the checkbox must not undo that
    @Test
    void aTickedSingleSwitchedToDoubleKeepsTheDoubledWidth() throws Exception {
       CalendarVSAssemblyInfo result =
-         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332)), Boolean.TRUE,
-              new Dimension(600, 332), CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE,
+         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338)), Boolean.TRUE,
+              new Dimension(600, 338), CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE,
               CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
 
-      assertEquals(new Dimension(600, 332), result.getPixelSize());
+      assertEquals(new Dimension(600, 338), result.getPixelSize());
       assertFalse(result.isUserSize());
    }
 
    // the dialog's own resize on a mode switch is not the author's size
    @Test
    void aDoubleSwitchedBackToSingleFollowsAgain() throws Exception {
-      CalendarVSAssemblyInfo info = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 332));
+      CalendarVSAssemblyInfo info = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 338));
       info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
 
       CalendarVSAssemblyInfo result =
-         save(info, null, new Dimension(300, 332), CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE,
+         save(info, null, new Dimension(300, 338), CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE,
               CalendarVSAssemblyInfo.SINGLE_CALENDAR_MODE);
 
-      assertEquals(new Dimension(300, 332), result.getPixelSize());
+      assertEquals(new Dimension(300, 338), result.getPixelSize());
       assertFalse(result.isUserSize());
       assertTrue(result.followsDensitySize());
    }
@@ -189,12 +189,12 @@ class CalendarSizeFollowsDensityTest {
    // Apply keeps the dialog open, so OK resends the answer read while the calendar was single
    @Test
    void okAfterApplyKeepsADoubleCalendarsWidth() throws Exception {
-      CalendarVSAssemblyInfo info = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 332));
+      CalendarVSAssemblyInfo info = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 338));
       info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
 
-      CalendarVSAssemblyInfo result = save(info, Boolean.TRUE, new Dimension(600, 332));
+      CalendarVSAssemblyInfo result = save(info, Boolean.TRUE, new Dimension(600, 338));
 
-      assertEquals(new Dimension(600, 332), result.getPixelSize());
+      assertEquals(new Dimension(600, 338), result.getPixelSize());
    }
 
    @Test
@@ -210,23 +210,23 @@ class CalendarSizeFollowsDensityTest {
    @Test
    void anUntickSavedWithASwitchIsKept() throws Exception {
       CalendarVSAssemblyInfo result =
-         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332)), Boolean.FALSE,
-              new Dimension(600, 332), CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE,
+         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338)), Boolean.FALSE,
+              new Dimension(600, 338), CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE,
               CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
 
-      assertEquals(new Dimension(600, 332), result.getPixelSize());
+      assertEquals(new Dimension(600, 338), result.getPixelSize());
       assertTrue(result.isUserSize());
    }
 
    // the box stays on screen after an Apply to double, so it can still be unticked before OK
    @Test
    void anUntickOnADoubleCalendarIsKept() throws Exception {
-      CalendarVSAssemblyInfo info = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 332));
+      CalendarVSAssemblyInfo info = calendar(VizMark.MODERN_LIGHT, new Dimension(600, 338));
       info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
 
-      CalendarVSAssemblyInfo result = save(info, Boolean.FALSE, new Dimension(600, 332));
+      CalendarVSAssemblyInfo result = save(info, Boolean.FALSE, new Dimension(600, 338));
 
-      assertEquals(new Dimension(600, 332), result.getPixelSize());
+      assertEquals(new Dimension(600, 338), result.getPixelSize());
       assertTrue(result.isUserSize());
    }
 
@@ -245,10 +245,10 @@ class CalendarSizeFollowsDensityTest {
    @Test
    void okAfterATickedApplyKeepsTheTierSize() throws Exception {
       CalendarVSAssemblyInfo result =
-         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 332)), Boolean.TRUE,
+         save(calendar(VizMark.MODERN_LIGHT, new Dimension(300, 338)), Boolean.TRUE,
               new Dimension(400, 500));
 
-      assertEquals(new Dimension(300, 332), result.getPixelSize());
+      assertEquals(new Dimension(300, 338), result.getPixelSize());
       assertFalse(result.isUserSize());
    }
 

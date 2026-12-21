@@ -81,7 +81,7 @@ class SelectionTreeShowTypeSizeTest {
 
    // never sized: the List box is the tier box, and the dropdown keeps its own six rows
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202", "compact, 170", "dense, 136" })
+   @CsvSource({ "comfortable, 208", "compact, 176", "dense, 144" })
    void aFreshMarkedTreeSwitchedToListTakesItsTierBox(String density, int height)
       throws Exception
    {
@@ -94,7 +94,7 @@ class SelectionTreeShowTypeSizeTest {
    // title hidden: the tier box already holds the lane, so the box does not come back a lane
    // short; and the dropdown's eight rows do not size it
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202", "compact, 170", "dense, 136" })
+   @CsvSource({ "comfortable, 208", "compact, 176", "dense, 144" })
    void aMarkedTreeWithAHiddenTitleSwitchedToListTakesItsTierBox(String density, int height)
       throws Exception
    {
@@ -105,15 +105,15 @@ class SelectionTreeShowTypeSizeTest {
       assertEquals(height, switchedToList(info).getPixelSize().height);
    }
 
-   // the author's box, holding six rows: lane 30 + 6 x 28 + 16 + 16
+   // the author's box, holding six rows: lane 36 + 6 x 28 + 16 + 16
    @Test
    void anAuthorSizedMarkedTreeSwitchedToListKeepsItsBox() throws Exception {
       SelectionTreeVSAssemblyInfo info = seededTree("comfortable");
-      info.setPixelSize(new Dimension(132, 230));
+      info.setPixelSize(new Dimension(132, 236));
       info.setUserSize(true);
       info.setListHeight(6);
 
-      assertEquals(230, switchedToList(info).getPixelSize().height);
+      assertEquals(236, switchedToList(info).getPixelSize().height);
    }
 
    // title hidden: the rebuild still counts the title lane, as a list's does, so the author's box
@@ -125,7 +125,7 @@ class SelectionTreeShowTypeSizeTest {
       info.setUserSize(true);
       info.setListHeight(6);
 
-      assertEquals(30 + 6 * 28 + 32, switchedToList(info).getPixelSize().height);
+      assertEquals(36 + 6 * 28 + 32, switchedToList(info).getPixelSize().height);
    }
 
    // unmarked: six 20px rows and a 20px cell for the title, exactly as before
@@ -136,7 +136,7 @@ class SelectionTreeShowTypeSizeTest {
       assertEquals(6 * 20 + 20, switchedToList(info).getPixelSize().height);
    }
 
-   // dragged to 342, then Follow the default density ticked: the box goes back to 202 and the
+   // dragged to 342, then Follow the default density ticked: the box goes back to 208 and the
    // dropdown's ten rows stay
    @Test
    void followingTheDensitySizeLeavesATreesRowsAlone() throws Exception {
@@ -151,12 +151,12 @@ class SelectionTreeShowTypeSizeTest {
       model.getSelectionGeneralPaneModel().getSizePositionPaneModel().setSizeFollowsDensity(true);
       SelectionTreeVSAssemblyInfo saved = submit(model);
 
-      assertEquals(new Dimension(132, 202), saved.getPixelSize());
+      assertEquals(new Dimension(132, 208), saved.getPixelSize());
       assertEquals(10, saved.getListHeight());
    }
 
-   // a typed height refits the rows as a list's does: 300 - 30 holds nine whole 28px rows (an author-sized box takes no vertical inset, #79565),
-   // so the box comes back from Dropdown at 30 + 9 x 28 = 282, not the 300 typed
+   // a typed height refits the rows as a list's does: 300 - 36 holds nine whole 28px rows (an author-sized box takes no vertical inset, #79565),
+   // so the box comes back from Dropdown at 36 + 9 x 28 = 288, not the 300 typed
    @Test
    void aHeightTypedInSizeAndPositionRefitsATreesRows() throws Exception {
       SelectionTreeVSAssemblyInfo info = seededTree("comfortable");
@@ -185,7 +185,7 @@ class SelectionTreeShowTypeSizeTest {
       clearInvocations(vsObjectPropertyService);
       SelectionTreeVSAssemblyInfo listed = switchedToList(saved);
 
-      assertEquals(282, listed.getPixelSize().height);
+      assertEquals(288, listed.getPixelSize().height);
       assertEquals(9, listed.getListHeight());
    }
 
