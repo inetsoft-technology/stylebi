@@ -3657,6 +3657,8 @@ public abstract class GraphGenerator {
                point.setSizeFrame(new StaticSizeFrame(1));
             }
 
+            point.setShapeFrame(new StaticShapeFrame(GShape.FILLED_CIRCLE));
+
             if(desc.getPlotDescriptor().isPointLine()) {
                String markerShape = desc.getPlotDescriptor().getMarkerShape();
                int markerSize = desc.getPlotDescriptor().getMarkerSize();
