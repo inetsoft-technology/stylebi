@@ -256,6 +256,76 @@ describe("AssetTreeComponent — addDeleteDataSources when root exists", () => {
 
       expect(ASSET_TREE_SERVICE_MOCK.getAssetTreeNode).toHaveBeenCalled();
    });
+
+   // the Composer reloads the data sources when the focused sheet changes; what the user had
+   // opened must stay open
+   it("should keep the open data source branches when the data sources are reloaded", async () => {
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockReturnValue(makeTreeResponse());
+      CURRENT_USER_SERVICE_MOCK.getPortalCurrentUser.mockReturnValue(of({ name: { orgID: "" } }));
+
+      const { comp } = await renderComponent({ datasources: true });
+      const openFolder = makeNode("db-folder", "Examples", [], false);
+      openFolder.expanded = true;
+      comp.dataSourcesTree.expanded = true;
+      comp.dataSourcesTree.children = [openFolder];
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockClear();
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockReturnValue(makeTreeResponse());
+
+      comp.addDeleteDataSources(true);
+
+      expect(comp.dataSourcesTree.expanded).toBe(true);
+      const events: LoadAssetTreeNodesEvent[] =
+         ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mock.calls.map(call => call[0]);
+      const refresh = events.find(e => e.getTargetEntry()?.identifier === "ds-root" &&
+         e.getExpandedDescendants().length > 0);
+      expect(refresh).toBeTruthy();
+      expect(refresh.getExpandedDescendants()[0].getTargetEntry().identifier).toBe("db-folder");
+   });
+
+   it("should open again a branch that comes back from the server with its children",
+      async () =>
+   {
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockReturnValue(makeTreeResponse());
+      CURRENT_USER_SERVICE_MOCK.getPortalCurrentUser.mockReturnValue(of({ name: { orgID: "" } }));
+
+      const { comp } = await renderComponent({ datasources: true });
+      const oldFolder = makeNode("db-folder", "Examples", [], false);
+      oldFolder.expanded = true;
+      comp.dataSourcesTree.expanded = true;
+      comp.dataSourcesTree.children = [oldFolder];
+
+      // the server sends the folder with its children but never marks it expanded
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockImplementation((event: LoadAssetTreeNodesEvent) => {
+         if(event.getTargetEntry()?.identifier === "ds-root") {
+            const folder = makeNode("db-folder", "Examples",
+               [makeNode("db", "Orders", [], false)], false);
+            return of({ treeNodeModel: { ...makeDataSourceNode(), children: [folder] },
+                        parameters: null });
+         }
+
+         return makeTreeResponse();
+      });
+
+      comp.addDeleteDataSources(true);
+
+      const folder = comp.dataSourcesTree.children.find(c => c.data.identifier === "db-folder");
+      expect(folder.expanded).toBe(true);
+   });
+
+   it("should leave the data sources collapsed when they were collapsed before the reload",
+      async () =>
+   {
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockReturnValue(makeTreeResponse());
+      CURRENT_USER_SERVICE_MOCK.getPortalCurrentUser.mockReturnValue(of({ name: { orgID: "" } }));
+
+      const { comp } = await renderComponent({ datasources: true });
+      comp.dataSourcesTree.expanded = false;
+      ASSET_TREE_SERVICE_MOCK.getAssetTreeNode.mockReturnValue(makeTreeResponse());
+
+      comp.addDeleteDataSources(true);
+
+      expect(comp.dataSourcesTree.expanded).toBeFalsy();
+   });
 });
 
 // ---------------------------------------------------------------------------
