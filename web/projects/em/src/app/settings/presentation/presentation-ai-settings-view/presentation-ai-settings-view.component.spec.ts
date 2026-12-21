@@ -17,6 +17,7 @@
  */
 
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { vi } from "vitest";
 import { NoopAnimationsModule } from "@angular/platform-browser/animations";
 import { PresentationSettingsChanges } from "../presentation-settings-view/presentation-settings-view.component";
 import { PresentationAISettingsModel } from "./presentation-ai-settings-model";
@@ -92,9 +93,9 @@ describe("PresentationAISettingsViewComponent — wiz settings", () => {
 
 /**
  * The identity events Redis settings (Bug #84174) live in the wiz block and are shown only when the
- * server sends "wizEventsRedisUrl". The password works like the LDAP provider password: a stored
- * password arrives as an opaque placeholder that is shown in both fields and sent back unchanged,
- * a new one must match the verify field, and emptying both fields clears it.
+ * server sends "wizEventsRedisUrl". A stored password arrives as an opaque placeholder that is
+ * shown in the single password field and sent back unchanged; a typed one is sent, and emptying
+ * the field clears a stored password.
  */
 describe("PresentationAISettingsViewComponent - identity events Redis settings", () => {
    const PLACEHOLDER = "********";
@@ -132,8 +133,8 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       return fixture.nativeElement as HTMLElement;
    }
 
-   function passwordInputs(element: HTMLElement): HTMLInputElement[] {
-      return Array.from(element.querySelectorAll<HTMLInputElement>("input[type=password]"));
+   function passwordInput(element: HTMLElement): HTMLInputElement {
+      return element.querySelector<HTMLInputElement>("input[type=password]");
    }
 
    function textInput(element: HTMLElement, name: string): HTMLInputElement {
@@ -150,6 +151,13 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       return emitted[emitted.length - 1];
    }
 
+   function visibleHints(element: HTMLElement): string[] {
+      return Array.from(element.querySelectorAll<HTMLElement>("mat-hint > span"))
+         .filter(h => h.closest("mat-form-field").contains(passwordInput(element)))
+         .filter(h => h.style.display !== "none")
+         .map(h => h.textContent.trim());
+   }
+
    function lastModel(): PresentationAISettingsModel {
       return last().model as PresentationAISettingsModel;
    }
@@ -159,31 +167,31 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
 
       expect(element.textContent).toContain("_#(Wiz Service URL)");
       expect(element.textContent).not.toContain("_#(em.presentation.wizEvents.title)");
-      expect(passwordInputs(element).length).toBe(0);
+      expect(passwordInput(element)).toBeNull();
    });
 
-   it("shows the section when the server sends wizEventsRedisUrl", () => {
+   it("shows the section with a single password field when the server sends wizEventsRedisUrl",
+      () =>
+   {
       const element = render(eventsModel());
 
       expect(element.textContent).toContain("_#(em.presentation.wizEvents.title)");
-      expect(passwordInputs(element).length).toBe(2);
+      expect(element.querySelectorAll("input[type=password]").length).toBe(1);
+      expect(element.textContent).not.toContain("_#(Verify Password)");
       expect(textInput(element, "events-url")).toBeTruthy();
       expect(textInput(element, "events-user")).toBeTruthy();
       expect(textInput(element, "events-ca-file")).toBeTruthy();
    });
 
-   it("shows a stored password as the placeholder in both fields and sends it back unchanged",
-      () =>
-   {
+   it("shows a stored password as the placeholder and sends it back unchanged", () => {
       const element = render(eventsModel({
          wizEventsRedisUrl: "rediss://redis:6380",
          wizEventsRedisPassword: PLACEHOLDER,
          wizEventsRedisPasswordSet: true
       }));
-      const [password, verify] = passwordInputs(element);
+      const password = passwordInput(element);
 
       expect(password.value).toBe(PLACEHOLDER);
-      expect(verify.value).toBe(PLACEHOLDER);
       expect(password.getAttribute("autocomplete")).toBe("new-password");
 
       type(textInput(element, "events-user"), "writer");
@@ -191,62 +199,69 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       expect(last().valid).toBe(true);
       expect(lastModel().wizEventsRedisPassword).toBe(PLACEHOLDER);
       expect(lastModel().wizEventsRedisPasswordClear).toBeFalsy();
+      expect(visibleHints(element)).toEqual(["_#(em.presentation.wizEvents.password.hint)"]);
    });
 
-   it("requires the verify field to match a new password", () => {
+   it("sends a typed password without Clear", () => {
       const element = render(eventsModel({
          wizEventsRedisPassword: PLACEHOLDER,
          wizEventsRedisPasswordSet: true
       }));
-      const [password, verify] = passwordInputs(element);
 
-      type(password, "new-secret");
-      expect(last().valid).toBe(false);
-      expect(element.textContent).toContain("_#(em.securityLdapProp.pwdMatch)");
+      type(passwordInput(element), "new-secret");
 
-      type(verify, "new-secret");
       expect(last().valid).toBe(true);
-      expect(element.textContent).not.toContain("_#(em.securityLdapProp.pwdMatch)");
       expect(lastModel().wizEventsRedisPassword).toBe("new-secret");
       expect(lastModel().wizEventsRedisPasswordClear).toBeFalsy();
    });
 
-   it("sends Clear and an empty password when both fields are emptied", () => {
+   it("sends Clear and an empty password when a stored password is emptied", () => {
       const element = render(eventsModel({
+         wizEventsRedisUrl: "rediss://redis:6380",
          wizEventsRedisPassword: PLACEHOLDER,
          wizEventsRedisPasswordSet: true
       }));
-      const [password, verify] = passwordInputs(element);
 
-      type(password, "");
-      expect(last().valid).toBe(false);
+      type(passwordInput(element), "");
 
-      type(verify, "");
       expect(last().valid).toBe(true);
       expect(lastModel().wizEventsRedisPassword).toBe("");
       expect(lastModel().wizEventsRedisPasswordClear).toBe(true);
+      expect(visibleHints(element)).toEqual(["_#(em.presentation.wizEvents.passwordRemoved)"]);
    });
 
-   it("does not send Clear when no password was stored", () => {
+   it("sends nothing when no password was stored and the field is empty", () => {
       const element = render(eventsModel());
-      const [password, verify] = passwordInputs(element);
 
-      type(password, "abc");
-      type(verify, "abc");
-      type(password, "");
-      type(verify, "");
+      type(passwordInput(element), "abc");
+      type(passwordInput(element), "");
 
-      expect(last().valid).toBe(true);
       expect(lastModel().wizEventsRedisPassword).toBe("");
       expect(lastModel().wizEventsRedisPasswordClear).toBeFalsy();
    });
 
-   it("re-initialises the form from a fresh model and keeps no typed password", () => {
+   it("selects the untouched placeholder on focus, but not a typed value", () => {
       const element = render(eventsModel({
          wizEventsRedisPassword: PLACEHOLDER,
          wizEventsRedisPasswordSet: true
       }));
-      type(passwordInputs(element)[0], "typed-secret");
+      const password = passwordInput(element);
+      const select = vi.spyOn(password, "select");
+
+      password.dispatchEvent(new Event("focus"));
+      expect(select).toHaveBeenCalledTimes(1);
+
+      type(password, "typed");
+      password.dispatchEvent(new Event("focus"));
+      expect(select).toHaveBeenCalledTimes(1);
+   });
+
+   it("re-initialises the field from a fresh model and keeps no typed password", () => {
+      const element = render(eventsModel({
+         wizEventsRedisPassword: PLACEHOLDER,
+         wizEventsRedisPasswordSet: true
+      }));
+      type(passwordInput(element), "typed-secret");
 
       fixture.componentInstance.model = eventsModel({
          wizEventsRedisPassword: "#saved#",
@@ -254,9 +269,7 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       });
       fixture.detectChanges();
 
-      const [password, verify] = passwordInputs(element);
-      expect(password.value).toBe("#saved#");
-      expect(verify.value).toBe("#saved#");
+      expect(passwordInput(element).value).toBe("#saved#");
       expect(JSON.stringify(fixture.componentInstance.model)).not.toContain("typed-secret");
    });
 
@@ -280,19 +293,10 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
    });
 
    it("shows exactly one password hint in each state", () => {
-      function visibleHints(element: HTMLElement): string[] {
-         const field = passwordInputs(element)[0].closest("mat-form-field");
-         return Array.from(field.querySelectorAll<HTMLElement>("mat-hint > span"))
-            .filter(h => h.style.display !== "none")
-            .map(h => h.textContent.trim());
-      }
-
       const element = render(eventsModel({ wizEventsRedisUrl: "rediss://redis:6380" }));
       expect(visibleHints(element)).toEqual(["_#(em.presentation.wizEvents.passwordMissing)"]);
 
-      const [password, verify] = passwordInputs(element);
-      type(password, "abc");
-      type(verify, "abc");
+      type(passwordInput(element), "abc");
       expect(visibleHints(element)).toEqual(["_#(em.presentation.wizEvents.password.hint)"]);
    });
 });
