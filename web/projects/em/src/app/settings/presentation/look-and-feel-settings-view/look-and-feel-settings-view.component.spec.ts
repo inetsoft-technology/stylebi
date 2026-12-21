@@ -288,11 +288,15 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
       };
       const appearanceSelect = (): Element => el().querySelector(".shell-appearance mat-select");
       const allowSelect = (): Element => el().querySelector(".shell-allow-users mat-select");
+      const dashboardCheckbox = (): Element =>
+         el().querySelector("mat-checkbox[formcontrolname=darkMode] input[type=checkbox]");
 
       // site scope, locked dark: the checkbox reads the kept-choices line, the select the hint
       create(lafModel({ shellDefaultAppearance: "dark", shellAllowUsersChoose: "no" }));
       expect(describedBy(allowCheckbox())).toEqual([KEPT]);
       expect(describedBy(appearanceSelect())).toContain(EVERYONE_DARK);
+      // the dashboards checkbox reads its own hint
+      expect(describedBy(dashboardCheckbox())).toEqual([DASHBOARD_DARK_HINT]);
 
       // allowed: no kept-choices line, the select reads the Preferences hint
       allowCheckbox().click();
@@ -306,6 +310,33 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
              { defaultAppearance: "dark", allowUsersChoose: "no" });
       expect(describedBy(allowSelect())).toContain(KEPT);
       expect(describedBy(appearanceSelect())).toContain(ORG_EVERYONE_DARK);
+
+      // org scope, the org's own "Allowed": no kept-choices line, so the select names nothing
+      component.form.get("shellAllowUsersChoose").setValue("yes");
+      fixture.detectChanges();
+      expect(describedBy(allowSelect())).toEqual([]);
+      expect(describedBy(appearanceSelect())).toContain(HINT);
+   });
+
+   // Review 3 Minor 1: the app's own order. The view renders before the isMultiTenant reply
+   // arrives (false), then the reply (true) and a full change detection with its dev-mode check.
+   // The app runs on zone.js, whose tick after the reply refreshes the whole view; this TestBed
+   // doesn't, so markForCheck stands in for it
+   it("multiTenantReplyAfterFirstRender", () => {
+      fixture = TestBed.createComponent(LookAndFeelSettingsViewComponent);
+      component = fixture.componentInstance;
+      http = TestBed.inject(HttpTestingController);
+      fixture.componentRef.setInput("shellSite", null);
+      fixture.componentRef.setInput(
+         "model", lafModel({ shellDefaultAppearance: "dark", shellAllowUsersChoose: "no" }));
+      fixture.detectChanges();
+      expect(text()).toContain(EVERYONE_DARK);
+
+      http.expectOne("../api/em/navbar/isMultiTenant").flush(true);
+      fixture.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+      expect(text()).toContain(EVERYONE_DARK_MT);
+      expect(text()).not.toContain(EVERYONE_DARK);
    });
 
    it("untouchedSendsNull", async () => {

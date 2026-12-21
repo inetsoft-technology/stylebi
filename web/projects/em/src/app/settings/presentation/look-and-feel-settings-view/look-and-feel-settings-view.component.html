@@ -46,8 +46,8 @@
           </mat-select>
         </mat-form-field>
         @if (form.controls.modernVisualization?.value) {
-          <mat-checkbox formControlName="darkMode">_#(em.presentation.lookAndFeel.dashboardDarkMode)</mat-checkbox>
-          <div class="look-and-feel-hint checkbox-hint">_#(em.presentation.lookAndFeel.dashboardDarkMode.hint)</div>
+          <mat-checkbox formControlName="darkMode" [aria-describedby]="dashboardDarkHintId">_#(em.presentation.lookAndFeel.dashboardDarkMode)</mat-checkbox>
+          <div class="look-and-feel-hint checkbox-hint" [id]="dashboardDarkHintId">_#(em.presentation.lookAndFeel.dashboardDarkMode.hint)</div>
         }
         <div class="shell-heading">_#(em.presentation.lookAndFeel.shell.heading)</div>
         <div class="look-and-feel-hint">_#(em.presentation.lookAndFeel.shell.scope)</div>

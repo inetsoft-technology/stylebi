@@ -29,9 +29,12 @@
       }
 
       // the portal and composer appearance (E1): a small heading, then each control with its
-      // hint aligned with the control's label text
+      // hint aligned with the control's label text. The section stands apart from the settings
+      // around it: 32px (two 16px steps) above the heading and after its last hint, at least the
+      // space above "Dark Mode for New Dashboards" (the field's 20px subscript line, the checkbox's
+      // 5px margin and the 11px of its state layer above the box)
       > .shell-heading {
-        margin-top: 16px;
+        margin-top: 32px;
         font-size: 14px;
         font-weight: 500;
       }
@@ -54,7 +57,7 @@
         }
 
         &.shell-last {
-          margin-bottom: 16px;
+          margin-bottom: 32px;
         }
       }
 

@@ -74,10 +74,11 @@ export interface ShellSiteSettings {
 })
 export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
    private static nextId = 0;
-   // the ids of the portal appearance hints, which their controls name in aria-describedby
+   // the ids of the dashboards and portal appearance hints, which their controls name in aria-describedby
    private readonly shellHintPrefix = "em-shell-hint-" + LookAndFeelSettingsViewComponent.nextId++;
    readonly shellKeptHintId = this.shellHintPrefix + "-kept";
    readonly shellAppearanceHintId = this.shellHintPrefix + "-appearance";
+   readonly dashboardDarkHintId = this.shellHintPrefix + "-dashboard";
    @Input() securityEnabled: boolean = false;
    @Input() isSysAdmin: boolean = false;
    @Input() orgId: string;
