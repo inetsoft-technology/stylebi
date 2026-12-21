@@ -379,14 +379,19 @@ public class MirrorQuery extends AssetQuery {
 
    /**
     * Get the conditions that this mirror pushes to its base, on the columns of this mirror: the
-    * conditions taken from the mirrors above, and its own conditions unless they hold memory
-    * only conditions (the mirror of a worksheet table gets a copy of the runtime conditions of
-    * its base, which is applied by the base).
+    * conditions taken from the mirrors above, and its own conditions except the ones that hold
+    * memory only conditions. The own list is the designer list and the runtime list of this
+    * mirror. The mirror of a worksheet table gets a copy of the runtime conditions of its base
+    * (the memory only range of a slider on the base, applied by the base), so the own list can
+    * hold the worksheet conditions of the designer together with a memory only range. Only the
+    * top level AND groups that hold a memory only condition are left out, the others (e.g. the
+    * worksheet condition of the mirror, bug #84130) are pushed. A list that cannot be separated
+    * (OR on the top level) is left out as a whole if it holds a memory only condition.
     */
    private ConditionList getConditionsToPush() {
       ConditionList own = getPreConditionList();
       List<ConditionList> lists = new ArrayList<>();
-      lists.add(own == null || own.isEmpty() || hasMemoryOnlyCondition(own) ? null : own.clone());
+      lists.add(own == null || own.isEmpty() ? null : withoutMemoryOnlyGroups(own));
       lists.add(absorbed == null ? null : absorbed.clone());
       ConditionList conds = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
 
@@ -437,6 +442,47 @@ public class MirrorQuery extends AssetQuery {
       lists.add(conds.clone());
       absorbed = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
       addAbsorbedKey(conds);
+   }
+
+   /**
+    * Get a copy of a condition list without the top level AND groups (see
+    * {@link PreAssetQuery#getTopLevelGroups}) that hold a memory only condition.
+    *
+    * @return the copy, <tt>null</tt> if nothing is left.
+    */
+   private static ConditionList withoutMemoryOnlyGroups(ConditionList conds) {
+      List<int[]> groups = getTopLevelGroups(conds);
+
+      // cannot be separated
+      if(groups == null) {
+         return hasMemoryOnlyCondition(conds) ? null : conds.clone();
+      }
+
+      ConditionList copy = conds.clone();
+      ConditionList result = new ConditionList();
+
+      for(int[] group : groups) {
+         boolean memoryOnly = false;
+
+         for(int i = group[0]; i <= group[1] && !memoryOnly; i += 2) {
+            XCondition xcond = copy.getConditionItem(i).getXCondition();
+            memoryOnly = xcond instanceof Condition && ((Condition) xcond).isMemoryOnly();
+         }
+
+         if(memoryOnly) {
+            continue;
+         }
+
+         if(result.getSize() > 0) {
+            result.append(new JunctionOperator(JunctionOperator.AND, 0));
+         }
+
+         for(int i = group[0]; i <= group[1]; i++) {
+            result.append(copy.getItem(i));
+         }
+      }
+
+      return result.isEmpty() ? null : result;
    }
 
    private static boolean hasMemoryOnlyCondition(ConditionList conds) {
