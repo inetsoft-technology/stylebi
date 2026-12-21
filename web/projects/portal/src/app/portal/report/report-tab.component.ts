@@ -269,6 +269,11 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
       }
    }
 
+   // Bug #84830: the strip entries are Tab stops in the modern look
+   get modern(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    get historyBarEnabled(): boolean {
       return this.historyBarService.isHistoryBarEnabled;
    }

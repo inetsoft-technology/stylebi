@@ -52,8 +52,11 @@ export class ResponsiveTabsStub {}
 @Component({ selector: "router-outlet", template: "", standalone: true })
 export class RouterOutletStub {}
 
-@Directive({ selector: "[fixedDropdown]", standalone: true })
-export class FixedDropdownStub {}
+@Directive({ selector: "[fixedDropdown]", exportAs: "fixedDropdown", standalone: true })
+export class FixedDropdownStub {
+   closed = true;
+   close(): void {}
+}
 
 @Directive({ selector: "[enterClick]", standalone: true })
 export class EnterClickStub {}

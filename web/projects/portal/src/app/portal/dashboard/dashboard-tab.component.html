@@ -25,55 +25,60 @@
       <ul class="nav nav-inline ms-auto">
         @if (!mobile) {
           <li class="nav-item tab" [class.disabled]="!model.editable">
-            <a class="nav-icon icon-size-medium icon-hover-bg nav-link"
+            <a #gearTrigger #gearDd="fixedDropdown"
+              class="nav-icon icon-size-medium icon-hover-bg nav-link"
               [fixedDropdown]="model.editable ? settingsDropdown : null"
               title="_#(Pinboard Configuration)" dropdownPlacement="bottom"
-              aria-haspopup="true" tabindex="-1" role="button" enterClick>
+              aria-haspopup="true" [attr.tabindex]="modern && model.editable ? 0 : -1"
+              role="button" enterClick [clickOnSpace]="modern" [returnFocusOnEsc]="modern"
+              [attr.aria-expanded]="modern ? !gearDd.closed : null"
+              [attr.aria-label]="modern ? '_#(Pinboard Configuration)' : null">
               <i class="setting-icon" aria-hidden="true"></i>
               <span class="visually-hidden">_#(Settings)</span>
             </a>
           </li>
+        <ng-template #settingsDropdown>
+          <ul role="menu" class="dropdown-pane portal-dropdown bt-highlight-primary"
+            [menuKeyboard]="modern ? gearTrigger : null" (closeMenu)="gearDd.close()">
+            <li class="dropdown-item" [class.disabled]="!model.editable" (click)="newDashboard()"
+              enterClick tabindex="-1" role="menuitem" [attr.aria-disabled]="!model.editable"
+              defaultFocus [autoSelect]="false" [preventScroll]="true">
+              <i class="add-icon icon-size-medium" aria-hidden="true"></i>
+              <a class="p-2">
+                _#(Add)
+              </a>
+            </li>
+            <li class="dropdown-item" [class.disabled]="editDeleteDashboardDisabled()"
+              (click)="editDashboard(selectedDashboard)"
+              enterClick tabindex="-1" role="menuitem"
+              [attr.aria-disabled]="editDeleteDashboardDisabled()">
+              <i class="edit-icon icon-size-medium" aria-hidden="true"></i>
+              <a class="p-2">
+                _#(Edit)
+              </a>
+            </li>
+            <li class="dropdown-item"
+              [class.disabled]="editDeleteDashboardDisabled()"
+              (click)="deleteDashboard()"
+              enterClick tabindex="-1" role="menuitem"
+              [attr.aria-disabled]="editDeleteDashboardDisabled()">
+              <i class="trash-icon icon-size-medium" aria-hidden="true"></i>
+              <a class="p-2">
+                _#(Delete)
+              </a>
+            </li>
+            <li class="dropdown-item" [class.disabled]="!model.editable"
+              (click)="openArrangeDashboardDialog()"
+              enterClick tabindex="-1" role="menuitem" [attr.aria-disabled]="!model.editable">
+              <i class="order-column-icon icon-size-medium" aria-hidden="true"></i>
+              <a class="p-2">
+                _#(Arrange)
+              </a>
+            </li>
+          </ul>
+        </ng-template>
         }
       </ul>
-      <ng-template #settingsDropdown>
-        <ul role="menu" class="dropdown-pane portal-dropdown bt-highlight-primary">
-          <li class="dropdown-item" [class.disabled]="!model.editable" (click)="newDashboard()"
-            enterClick tabindex="-1" role="menuitem" [attr.aria-disabled]="!model.editable"
-            defaultFocus [autoSelect]="false" [preventScroll]="true">
-            <i class="add-icon icon-size-medium" aria-hidden="true"></i>
-            <a class="p-2">
-              _#(Add)
-            </a>
-          </li>
-          <li class="dropdown-item" [class.disabled]="editDeleteDashboardDisabled()"
-            (click)="editDashboard(selectedDashboard)"
-            enterClick tabindex="-1" role="menuitem"
-            [attr.aria-disabled]="editDeleteDashboardDisabled()">
-            <i class="edit-icon icon-size-medium" aria-hidden="true"></i>
-            <a class="p-2">
-              _#(Edit)
-            </a>
-          </li>
-          <li class="dropdown-item"
-            [class.disabled]="editDeleteDashboardDisabled()"
-            (click)="deleteDashboard()"
-            enterClick tabindex="-1" role="menuitem"
-            [attr.aria-disabled]="editDeleteDashboardDisabled()">
-            <i class="trash-icon icon-size-medium" aria-hidden="true"></i>
-            <a class="p-2">
-              _#(Delete)
-            </a>
-          </li>
-          <li class="dropdown-item" [class.disabled]="!model.editable"
-            (click)="openArrangeDashboardDialog()"
-            enterClick tabindex="-1" role="menuitem" [attr.aria-disabled]="!model.editable">
-            <i class="order-column-icon icon-size-medium" aria-hidden="true"></i>
-            <a class="p-2">
-              _#(Arrange)
-            </a>
-          </li>
-        </ul>
-      </ng-template>
     </div>
     <div class="dashboard-container viewer-pane">
       <router-outlet></router-outlet>

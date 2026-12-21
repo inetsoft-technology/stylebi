@@ -38,6 +38,7 @@ import { ComponentTool } from "../common/util/component-tool";
 import { GuiTool } from "../common/util/gui-tool";
 import { DefaultFocusDirective } from "../widget/directive/default-focus.directive";
 import { EnterClickDirective } from "../widget/directive/enter-click.directive";
+import { MenuKeyboardDirective } from "../widget/directive/menu-keyboard.directive";
 import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { SecurityEnabledEvent } from "../../../../em/src/app/settings/security/security-settings-page/security-enabled-event";
 import { PortalCreationPermissions } from "./custom/portal-creation-permissions";
@@ -70,6 +71,7 @@ declare const window: any;
     AiAssistantPanelComponent,
     FixedDropdownDirective,
     EnterClickDirective,
+    MenuKeyboardDirective,
     DefaultFocusDirective,
     WizDraggableButtonDirective
 ],
@@ -101,6 +103,11 @@ export class PortalAppComponent implements OnInit, OnDestroy {
    private destroy$ = new Subject<void>();
    private isGettingStartedShown: boolean = false;
    private readonly _onMessage = (evt: MessageEvent) => this.handleMessageEvent(evt);
+
+   // Bug #84830: the modern look's keyboard markup (Tab stops, roles, menu keys); Classic keeps its markup
+   get modern(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    get openComposerEnabled(): boolean {
       return this.model.composerEnabled;

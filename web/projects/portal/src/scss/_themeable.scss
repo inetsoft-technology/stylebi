@@ -2294,7 +2294,8 @@ wizard-binding-tree .bg-node-selected {
 // keyboard focus: the inset tile ring in the shell ring colour, over the light shell's re-binding
 :where(:root:not(.custom-theme)) body.viz-shell .portal-navbar .portal-nav-item:has(> .nav-link:focus-visible) {
   --inet-focus-ring-color: var(--inet-band-focus-ring-color);
-  box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-band-focus-ring-color);
+  // 2px like the strip and toolbar rings (Bug #84830)
+  box-shadow: inset 0 0 0 2px var(--inet-band-focus-ring-color);
 }
 
 // An open Create or account dropdown keeps its tile's hover fill. The dropdown marks nothing on its
@@ -2840,6 +2841,18 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
   outline-offset: -2px !important;
   box-shadow: none !important;
 }
+
+// keyboard focus of the strip controls (Bug #84830): the Pinboard tabs (li), the recent entries and the
+// Pinboard gear and "more" toggle (a), all the same 2px inset ring as the History button. !important
+// beats the global outline reset of focusable non-form elements.
+#{$hb-gate} #{$hb-strip} li.nav-item[role="tab"]:focus-visible,
+#{$hb-gate} #{$hb-strip} .nav-link[role="link"]:focus-visible,
+#{$hb-gate} #{$hb-strip} .nav-link[role="button"]:focus-visible {
+  outline: 2px solid var(--inet-band-focus-ring-color) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
 // Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, cool tint, hairline instead of the 1px border
 // Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, the cool tint, a hairline instead of the 1px border
 #{$hb-gate} #{$hb-host} .viewer-toolbar {
@@ -2934,6 +2947,17 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
   outline: 2px solid var(--inet-band-focus-ring-color) !important;
   outline-offset: -2px !important;
   box-shadow: none !important;
+}
+
+@media (forced-colors: active) {
+  // keyboard focus (Bug #84830): a box-shadow ring is dropped in forced colors, so the rings are outlines
+  #{$hb-gate} .portal-navbar .portal-nav-item:has(> .nav-link:focus-visible),
+  #{$hb-gate} #{$hb-strip} li.nav-item[role="tab"]:focus-visible,
+  #{$hb-gate} #{$hb-strip} .nav-link[role="link"]:focus-visible,
+  #{$hb-gate} #{$hb-strip} .nav-link[role="button"]:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
 }
 
 // Windows forced colors: the hairlines become real borders (the heights are kept by border-box), and

@@ -34,6 +34,7 @@ import { FixedDropdownService } from "./fixed-dropdown.service";
 
 @Directive({
     selector: "[fixedDropdown]",
+    exportAs: "fixedDropdown",
     standalone: true
 })
 export class FixedDropdownDirective implements OnDestroy {
@@ -52,6 +53,9 @@ export class FixedDropdownDirective implements OnDestroy {
    @Input() fitViewport: boolean = false;
    // opt-in (Bug #84351, default false): Esc returns focus to this element (modern look)
    @Input() returnFocusOnEsc: boolean = false;
+   // opt-in (Bug #84830): the element that takes focus back on Esc when it is not this element
+   // (a focusable child of a non-focusable host)
+   @Input() returnFocusElement: Element = null;
    // opt-ins of the Format panel popups (Bug #84086), all off by default: a gap in px between the
    // anchor and a "bottom" popup, the element whose box positions the popup (default: this
    // element; focus and scroll-close still use this element), and opening above the anchor when
@@ -192,7 +196,7 @@ export class FixedDropdownDirective implements OnDestroy {
 
          if(this.returnFocusOnEsc) {
             options.returnFocusOnEsc = true;
-            options.anchor = this.elementRef.nativeElement;
+            options.anchor = this.returnFocusElement || this.elementRef.nativeElement;
          }
 
          if(this.fitViewport) {

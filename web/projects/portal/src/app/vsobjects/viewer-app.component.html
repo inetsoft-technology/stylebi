@@ -244,7 +244,8 @@
       <!-- TODO add user actions here -->
     </div>
     <input #fileSelector class="hidden-input" type="file" id="xlsInput" name="xlsInput"
-           aria-hidden="true" accept=".xls,.xlsx" (change)="importExcelFile($event)"/>
+           aria-hidden="true" accept=".xls,.xlsx" (change)="importExcelFile($event)"
+           [attr.tabindex]="modernKeyboard ? -1 : null"/>
     <ng-template #shareDropdown>
       <ul role="menu" class="dropdown-pane share-menu" [class.mobile-dropdown]="mobileDevice">
         <li class="dropdown-item" [class.disabled]="isShareEmailDisabled()"

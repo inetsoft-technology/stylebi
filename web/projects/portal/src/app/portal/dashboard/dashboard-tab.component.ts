@@ -41,6 +41,7 @@ import { ComponentTool } from "../../common/util/component-tool";
 import { DefaultFocusDirective } from "../../widget/directive/default-focus.directive";
 import { FixedDropdownDirective } from "../../widget/fixed-dropdown/fixed-dropdown.directive";
 import { EnterClickDirective } from "../../widget/directive/enter-click.directive";
+import { MenuKeyboardDirective } from "../../widget/directive/menu-keyboard.directive";
 import { ResponsiveTabsComponent } from "../../widget/responsive-tabs/responsive-tabs.component";
 
 
@@ -51,7 +52,8 @@ const DELETE_DASHBOARD_URI: string = "../api/portal/dashboard/deleteDashboard/";
     templateUrl: "dashboard-tab.component.html",
     styleUrls: ["../portal-tab.component.scss", "dashboard-tab.component.scss"],
     providers: [DashboardService],
-    imports: [ResponsiveTabsComponent, EnterClickDirective, FixedDropdownDirective, DefaultFocusDirective, RouterOutlet]
+    imports: [ResponsiveTabsComponent, EnterClickDirective, FixedDropdownDirective, DefaultFocusDirective,
+              RouterOutlet, MenuKeyboardDirective]
 })
 export class DashboardTabComponent implements OnInit, OnDestroy {
    model: DashboardTabModel;
@@ -59,6 +61,11 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
    selectedDashboardIndex: number = -1;
    selectedDashboardName: string;
    mobile: boolean;
+
+   // Bug #84830: modern look keyboard reach (the gear is a Tab stop); Classic keeps tabindex -1
+   get modern(): boolean {
+      return GuiTool.isVizShell();
+   }
    private subscriptions = new Subscription();
    private readonly dashboardTabState = inject(DashboardTabStateService);
 

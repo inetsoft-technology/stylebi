@@ -120,6 +120,8 @@ export interface RenderOpts {
    composerOpen?: boolean;
    portalTabs?: PortalTab[];
    queryParams?: Record<string, string>;
+   // directives to compile the template with (the default is none, so only logic is tested)
+   componentImports?: any[];
 }
 
 export interface AppComponentMocks {
@@ -164,7 +166,7 @@ export async function renderComponent(opts: RenderOpts = {}): Promise<AppCompone
 
    const { fixture } = await render(PortalAppComponent, {
       schemas:            [NO_ERRORS_SCHEMA],
-      componentImports:   [AsyncPipe],
+      componentImports:   opts.componentImports ?? [AsyncPipe],
       componentProviders: [
          { provide: HttpClient,               useValue: httpMock },
          { provide: AiAssistantService,       useValue: aiAssistantSvc },
