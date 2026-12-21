@@ -71,4 +71,18 @@ describe("viewer toolbar Back to dashboard control", () => {
 
       expect(ts).toContain("this.contextProvider.maxModeBackInToolbar = () => this.isMaxModeBackShown();");
    });
+
+   // #84827: at about 440px the labelled pill pushed Undo, Redo, Edit, Refresh and Email off the left edge
+   it("collapses to the icon alone below 480px, keeping its accessible name", () => {
+      const scss = readFileSync(join(__dirname, "viewer-app.component.scss"), "utf-8").replace(/\r\n/g, "\n");
+      const rule = scss.substring(scss.indexOf(".viewer-back-to-dashboard-button {"));
+      const media = rule.substring(rule.indexOf("@media (max-width: 479.98px)"));
+      const block = media.substring(0, media.indexOf("\n  }\n}") + 1);
+
+      expect(media.startsWith("@media (max-width: 479.98px)")).toBe(true);
+      expect(block).toMatch(/\.viewer-back-to-dashboard-label\s*\{\s*display:\s*none;/);
+      expect(block).toContain("width: 26px;");
+      // the name comes from the button, not from the hidden label
+      expect(html).toContain("aria-label=\"_#(Back to dashboard) (Esc)\"");
+   });
 });

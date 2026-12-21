@@ -385,6 +385,20 @@ main {
     font-size: 12px;
     vertical-align: middle;
   }
+
+  // Below 480px (the width where the toolbar stops justifying its groups) the label no longer fits
+  // beside Undo, Redo, Edit, Refresh and Email and pushes them off the left edge (#84827). The
+  // button keeps its aria-label and title, so it collapses to the round icon alone.
+  @media (max-width: 479.98px) {
+    width: 26px;
+    margin: 0 4px;
+    padding: 0;
+    justify-content: center;
+
+    .viewer-back-to-dashboard-label {
+      display: none;
+    }
+  }
 }
 
 // Clear all: the funnel with the count of active interaction states beside it
