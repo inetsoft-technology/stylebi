@@ -2812,6 +2812,25 @@ $hb-strip: ":is(.report-tab-body, .dashboard-tab-container) > .portal-sub-navbar
   gap: 4px;
 }
 
+// Narrow window (#84847): viewer-toolbar-fit.ts adds compact-4 when the three steps in
+// viewer-app.component.scss are still not enough. The 4px gaps and the band padding close up (the
+// buttons keep their 28px hit area, above the 24px minimum of WCAG 2.2 target size). A row that is
+// still wider than the band, in a window narrower than any the portal is designed for, is aligned to
+// its start so the band scrolls to every control instead of cutting the left ones off.
+#{$hb-gate} #{$hb-host} .viewer-toolbar.viewer-toolbar-compact-4.viewer-toolbar-visible {
+  padding: 0 6px 0 4px;
+}
+
+#{$hb-gate} #{$hb-host} .viewer-toolbar.viewer-toolbar-compact-4 :is(.viewer-left-toolbar, .viewer-right-toolbar) {
+  gap: 0;
+}
+
+@media (max-width: 479.98px) {
+  #{$hb-gate} #{$hb-host} .viewer-toolbar.viewer-toolbar-compact-4 {
+    justify-content: safe flex-end;
+  }
+}
+
 #{$hb-gate} #{$hb-host} .viewer-toolbar .viewer-toolbar-btn {
   border-radius: var(--inet-radius-lg);
 }

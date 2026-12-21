@@ -28,18 +28,23 @@
  *   1  the Back to dashboard and Clear filters pills lose their labels (icon only)
  *   2  the Full Screen button is hidden and the Back pill's margins close up
  *   3  the buttons narrow from 32px to 28px
+ *   4  (modern look only: the rules are in _themeable.scss, #84847) the 4px gaps between the buttons and the band padding close up
  *
  * Back keeps its aria-label and title at every step, and stays in the tab order.
  */
 export const TOOLBAR_COMPACT_CLASSES = [
-   "viewer-toolbar-compact-1", "viewer-toolbar-compact-2", "viewer-toolbar-compact-3"
+   "viewer-toolbar-compact-1", "viewer-toolbar-compact-2", "viewer-toolbar-compact-3",
+   "viewer-toolbar-compact-4"
 ];
 
 /** Tolerance for sub-pixel layout, in px. */
 const EDGE_TOLERANCE = 0.5;
 
+/** Tolerance for the scrollWidth test, in px: scrollWidth and clientWidth are integers. */
+const SCROLL_TOLERANCE = 1;
+
 /**
- * Whether the first or last drawn child of the toolbar lies outside it. A child with no width
+ * Whether the toolbar scrolls, or its first or last drawn child lies outside it. A child with no width
  * (display: none) is not drawn and is skipped.
  */
 export function toolbarOverflows(toolbar: HTMLElement): boolean {
@@ -56,7 +61,15 @@ export function toolbarOverflows(toolbar: HTMLElement): boolean {
       }
    }
 
-   return !!first && (first.left < box.left - EDGE_TOLERANCE || last.right > box.right + EDGE_TOLERANCE);
+   // the band's own padding is not a child edge, but it is part of scrollWidth: a row that fits
+   // between the first and last child can still be scrollable (#84847). jsdom has no layout and
+   // reports 0 for both.
+   // (both are rounded to whole pixels, so 1px is the smallest difference that is real). Modern look
+   // only: Classic keeps the child-edge test it always had.
+   const scrolls = !!toolbar.ownerDocument?.body?.classList.contains("viz-shell") &&
+      toolbar.scrollWidth > toolbar.clientWidth + SCROLL_TOLERANCE;
+
+   return scrolls || (!!first && (first.left < box.left - EDGE_TOLERANCE || last.right > box.right + EDGE_TOLERANCE));
 }
 
 /**
