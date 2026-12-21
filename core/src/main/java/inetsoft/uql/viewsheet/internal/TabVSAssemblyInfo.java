@@ -672,7 +672,7 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
       }
       else if(info instanceof SelectionBaseVSAssemblyInfo selInfo) {
          if(selInfo.getShowTypeValue() == SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
-            return selInfo.getTitleHeight();
+            return selInfo.getDropdownTitleHeight();
          }
       }
 

@@ -55,7 +55,7 @@ class OptionHeightsDialogTest {
    private static CheckBoxVSAssemblyInfo checkBox(VizMark mark) {
       CheckBoxVSAssemblyInfo info = new CheckBoxVSAssemblyInfo();
       info.setVizMark(mark);
-      info.setPixelSize(new Dimension(200, 58));
+      info.setPixelSize(new Dimension(200, 64));
       return info;
    }
 
@@ -69,7 +69,7 @@ class OptionHeightsDialogTest {
    void readShowsTheResolvedHeightsAndOffersBothCheckboxes() {
       SizePositionPaneModel model = read(checkBox(VizMark.MODERN_LIGHT));
 
-      assertEquals(30, model.getTitleHeight());
+      assertEquals(36, model.getTitleHeight());
       assertEquals(28, model.getCellHeight());
       assertEquals(Boolean.TRUE, model.getTitleHeightFollowsDensity());
       assertEquals(Boolean.TRUE, model.getCellHeightFollowsDensity());
@@ -130,7 +130,7 @@ class OptionHeightsDialogTest {
       VSDialogService.applyOptionHeights(info, model);
 
       assertFalse(info.isUserTitleHeight());
-      assertEquals(30, info.getTitleHeight());
+      assertEquals(36, info.getTitleHeight());
       assertFalse(info.isUserCellHeight());
       assertEquals(28, info.getCellHeight());
    }
@@ -169,7 +169,7 @@ class OptionHeightsDialogTest {
    @Test
    void anAuthorLaneWithAFollowedBoxSizesTheBoxFromTheNewLane() {
       Viewsheet vs = new Viewsheet();
-      CheckBoxVSAssemblyInfo info = inViewsheet(vs, 58, 20);
+      CheckBoxVSAssemblyInfo info = inViewsheet(vs, 64, 20);
       SizePositionPaneModel model = readWithSize(info);
       model.setTitleHeightFollowsDensity(false);
       model.setTitleHeight(40);
@@ -188,7 +188,7 @@ class OptionHeightsDialogTest {
 
       new VSDialogService(null, null).applyOptionListSize(info, model, vs);
 
-      assertEquals(58, info.getPixelSize().height);
+      assertEquals(64, info.getPixelSize().height);
       assertEquals(20, info.getCellHeightValue());
       assertEquals(28, info.getCellHeight());
    }
@@ -239,7 +239,7 @@ class OptionHeightsDialogTest {
 
       VSDialogService.readOptionHeights(info, model);
 
-      assertEquals(30, model.getTitleHeight());
+      assertEquals(36, model.getTitleHeight());
       assertEquals(28, model.getCellHeight());
       assertEquals(Boolean.TRUE, model.getTitleHeightFollowsDensity());
       assertEquals(Boolean.TRUE, model.getCellHeightFollowsDensity());

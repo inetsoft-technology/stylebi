@@ -104,8 +104,8 @@ class BottomTabsReseedTest {
       gate(true);
       VizModernizeUtil.modernize(vs);
 
-      assertEquals(new Dimension(124, 170), list.getPixelSize(), "premise: the size rule ran");
-      assertEquals(new Point(78, STRIP - 170), list.getPixelOffset());
+      assertEquals(new Dimension(124, 176), list.getPixelSize(), "premise: the size rule ran");
+      assertEquals(new Point(78, STRIP - 176), list.getPixelOffset());
    }
 
    @Test
@@ -115,7 +115,7 @@ class BottomTabsReseedTest {
       tabs(vs, true, "SelA");
       gate(true);
       VizModernizeUtil.modernize(vs);
-      list.setPixelOffset(new Point(78, STRIP - 170));
+      list.setPixelOffset(new Point(78, STRIP - 176));
 
       VizModernizeUtil.revert(vs);
 
@@ -133,8 +133,8 @@ class BottomTabsReseedTest {
 
       VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
 
-      assertEquals(new Dimension(124, 170), list.getPixelSize(), "premise: the size rule ran");
-      assertEquals(new Point(78, STRIP - 170), list.getPixelOffset());
+      assertEquals(new Dimension(124, 176), list.getPixelSize(), "premise: the size rule ran");
+      assertEquals(new Point(78, STRIP - 176), list.getPixelOffset());
    }
 
    // a dropdown stands on the strip by its title lane, which Modernize moves while its box stays
@@ -152,7 +152,10 @@ class BottomTabsReseedTest {
       VizModernizeUtil.modernize(vs);
 
       assertNotEquals(legacyLane, list.getTitleHeight(), "premise: the lane moved");
-      assertEquals(new Point(78, STRIP - list.getTitleHeight()), list.getPixelOffset());
+      // C13b: a top-level dropdown stands on the strip by its control height (compact 28), not
+      // its lane (32)
+      assertEquals(28, list.getDropdownTitleHeight());
+      assertEquals(new Point(78, STRIP - 28), list.getPixelOffset());
    }
 
    // top tabs hang their children below the strip, so a resize there needs no move
@@ -166,7 +169,7 @@ class BottomTabsReseedTest {
       gate(true);
       VizModernizeUtil.modernize(vs);
 
-      assertEquals(new Dimension(124, 170), list.getPixelSize(), "premise: the size rule ran");
+      assertEquals(new Dimension(124, 176), list.getPixelSize(), "premise: the size rule ran");
       assertEquals(new Point(78, STRIP + 24), list.getPixelOffset());
    }
 
@@ -193,24 +196,24 @@ class BottomTabsReseedTest {
    // an open after the org density moved re-runs the size rule; the bottom edge stays put
    @Test
    void aRestoreKeepsAResizedBottomTabsListOnTheStrip() throws Exception {
-      SelectionListVSAssemblyInfo list = restoredList(true, STRIP - 170);
+      SelectionListVSAssemblyInfo list = restoredList(true, STRIP - 176);
       SreeEnv.setProperty("viewsheet.density", "comfortable");
 
       restore(list);
 
-      assertEquals(new Dimension(132, 202), list.getPixelSize(), "premise: the size rule ran");
-      assertEquals(new Point(78, STRIP - 202), list.getPixelOffset());
+      assertEquals(new Dimension(132, 208), list.getPixelSize(), "premise: the size rule ran");
+      assertEquals(new Point(78, STRIP - 208), list.getPixelOffset());
    }
 
    @Test
    void aRestoreToASmallerTierKeepsTheListOnTheStrip() throws Exception {
-      SelectionListVSAssemblyInfo list = restoredList(true, STRIP - 170);
+      SelectionListVSAssemblyInfo list = restoredList(true, STRIP - 176);
       SreeEnv.setProperty("viewsheet.density", "dense");
 
       restore(list);
 
-      assertEquals(new Dimension(116, 136), list.getPixelSize(), "premise: the size rule ran");
-      assertEquals(new Point(78, STRIP - 136), list.getPixelOffset());
+      assertEquals(new Dimension(116, 144), list.getPixelSize(), "premise: the size rule ran");
+      assertEquals(new Point(78, STRIP - 144), list.getPixelOffset());
    }
 
    // a shift, not a re-flush: a child off the strip keeps its distance from it
@@ -221,7 +224,7 @@ class BottomTabsReseedTest {
 
       restore(list);
 
-      assertEquals(new Point(78, 300 + 170 - 202), list.getPixelOffset());
+      assertEquals(new Point(78, 300 + 176 - 208), list.getPixelOffset());
    }
 
    @Test
@@ -230,7 +233,7 @@ class BottomTabsReseedTest {
 
       restore(list);
 
-      assertEquals(new Dimension(124, 170), list.getPixelSize());
+      assertEquals(new Dimension(124, 176), list.getPixelSize());
       assertEquals(new Point(78, 300), list.getPixelOffset());
    }
 
@@ -241,7 +244,7 @@ class BottomTabsReseedTest {
 
       restore(list);
 
-      assertEquals(new Dimension(132, 202), list.getPixelSize(), "premise: the size rule ran");
+      assertEquals(new Dimension(132, 208), list.getPixelSize(), "premise: the size rule ran");
       assertEquals(new Point(78, STRIP + 24), list.getPixelOffset());
    }
 
@@ -271,7 +274,7 @@ class BottomTabsReseedTest {
       assertEquals(new Point(78, 300), list.getPixelOffset());
    }
 
-   // the former seed left a 60px box; the open rewrites it to 58 and keeps its bottom on the strip
+   // the former seed left a 60px box; the open rewrites it to 64 and keeps its bottom on the strip
    @Test
    void aRestoreKeepsACheckboxWithAFormerBoxOnTheStrip() throws Exception {
       gate(true);
@@ -290,7 +293,7 @@ class BottomTabsReseedTest {
       checkBox.writeState(new PrintWriter(sw), true);
       checkBox.parseState(Tool.parseXML(new StringReader(sw.toString())).getDocumentElement());
 
-      assertEquals(58, info.getPixelSize().height, "premise: the box rule ran");
-      assertEquals(new Point(78, STRIP - 58), info.getPixelOffset());
+      assertEquals(64, info.getPixelSize().height, "premise: the box rule ran");
+      assertEquals(new Point(78, STRIP - 64), info.getPixelOffset());
    }
 }

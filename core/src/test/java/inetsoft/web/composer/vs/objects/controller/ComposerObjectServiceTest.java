@@ -227,7 +227,7 @@ class ComposerObjectServiceTest {
       vs.getVSAssemblyInfo().setName("vs1");
       SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "SelectionList1");
       list.getVSAssemblyInfo().setPixelOffset(new Point(0, 0));
-      list.getVSAssemblyInfo().setPixelSize(new Dimension(132, 202));
+      list.getVSAssemblyInfo().setPixelSize(new Dimension(132, 208));
       vs.addAssembly(list);
 
       resize(vs, "SelectionList1", 100, 120);
@@ -241,10 +241,10 @@ class ComposerObjectServiceTest {
       vs.getVSAssemblyInfo().setName("vs1");
       SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "SelectionList1");
       list.getVSAssemblyInfo().setPixelOffset(new Point(0, 0));
-      list.getVSAssemblyInfo().setPixelSize(new Dimension(132, 202));
+      list.getVSAssemblyInfo().setPixelSize(new Dimension(132, 208));
       vs.addAssembly(list);
 
-      resize(vs, "SelectionList1", 132, 202);
+      resize(vs, "SelectionList1", 132, 208);
 
       assertFalse(list.getVSAssemblyInfo().isUserSize(), "a position-only change is not the author's size");
    }
@@ -269,7 +269,7 @@ class ComposerObjectServiceTest {
       vs.getVSAssemblyInfo().setName("vs1");
       SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(vs, "SelectionTree1");
       tree.getVSAssemblyInfo().setPixelOffset(new Point(0, 0));
-      tree.getVSAssemblyInfo().setPixelSize(new Dimension(132, 202));
+      tree.getVSAssemblyInfo().setPixelSize(new Dimension(132, 208));
       vs.addAssembly(tree);
 
       resize(vs, "SelectionTree1", 100, 120);
@@ -362,9 +362,9 @@ class ComposerObjectServiceTest {
       assertFalse(text.getVSAssemblyInfo().isUserSize(), "an auto-size text takes no density size");
    }
 
-   // a 30/26/20 lane over 28/24/20 rows inside 16/12/8 of inset on each edge: six whole rows
+   // a 36/32/28 lane over 28/24/20 rows inside 16/12/8 of inset on each edge: six whole rows
    @ParameterizedTest
-   @CsvSource({ "comfortable, 230", "compact, 194", "dense, 160" })
+   @CsvSource({ "comfortable, 236", "compact, 200", "dense, 164" })
    void aDraggedMarkedListStoresTheRowsItsBoxHolds(String density, int height) throws Exception {
       Viewsheet vs = tierViewsheet(density);
       SelectionListVSAssembly list = markedList(vs);
@@ -375,17 +375,17 @@ class ComposerObjectServiceTest {
       assertEquals(6, list.getSelectionListInfo().getListHeight());
    }
 
-   // ten rows would rebuild 342, and a box nobody sized 202
+   // ten rows would rebuild 348, and a box nobody sized 208
    @Test
    void aDraggedMarkedListRebuildsTheBoxItWasDraggedTo() throws Exception {
       Viewsheet vs = tierViewsheet("comfortable");
       SelectionListVSAssembly list = markedList(vs);
       list.getSelectionListInfo().setListHeight(10);
 
-      resize(vs, "SelectionList1", 132, 230);
+      resize(vs, "SelectionList1", 132, 236);
 
       assertTrue(list.getSelectionListInfo().isUserSize());
-      assertEquals(230, list.getSelectionListInfo().getContainedListHeight(),
+      assertEquals(236, list.getSelectionListInfo().getContainedListHeight(),
                    "what a container expand and a switch back from Dropdown rebuild");
    }
 
@@ -396,7 +396,7 @@ class ComposerObjectServiceTest {
 
       resize(vs, "SelectionList1", 132, 70);
 
-      assertEquals(1, list.getSelectionListInfo().getListHeight(), "70 - 30 - 32 leaves 8px");
+      assertEquals(1, list.getSelectionListInfo().getListHeight(), "70 - 36 - 32 leaves 2px");
    }
 
    // Align and Distribute resend the height unchanged, and a width drag changes no row
@@ -406,7 +406,7 @@ class ComposerObjectServiceTest {
       SelectionListVSAssembly list = markedList(vs);
       list.getSelectionListInfo().setListHeight(9);
 
-      resize(vs, "SelectionList1", 300, 202);
+      resize(vs, "SelectionList1", 300, 208);
 
       assertEquals(9, list.getSelectionListInfo().getListHeight());
    }
@@ -417,13 +417,13 @@ class ComposerObjectServiceTest {
       Viewsheet vs = tierViewsheet("comfortable");
       SelectionListVSAssembly list = markedList(vs);
       SelectionListVSAssemblyInfo info = list.getSelectionListInfo();
-      assertEquals(new Dimension(132, 202), info.getPixelSize());
+      assertEquals(new Dimension(132, 208), info.getPixelSize());
 
-      resize(vs, "SelectionList1", 200, 202);
+      resize(vs, "SelectionList1", 200, 208);
 
       assertFalse(info.isUserSize());
       assertEquals(6, info.getListHeight());
-      assertEquals(202, info.getContainedListHeight());
+      assertEquals(208, info.getContainedListHeight());
    }
 
    // Align and Match Width move or re-widen a box and resend its height
@@ -432,10 +432,10 @@ class ComposerObjectServiceTest {
       Viewsheet vs = tierViewsheet("comfortable");
       SelectionListVSAssembly list = markedList(vs);
 
-      resize(vs, "SelectionList1", 40, 60, 300, 202);
+      resize(vs, "SelectionList1", 40, 60, 300, 208);
 
       assertFalse(list.getSelectionListInfo().isUserSize());
-      assertEquals(202, list.getSelectionListInfo().getContainedListHeight());
+      assertEquals(208, list.getSelectionListInfo().getContainedListHeight());
    }
 
    @Test
@@ -447,12 +447,12 @@ class ComposerObjectServiceTest {
       info.initDefaultFormat();
       info.setPixelOffset(new Point(0, 0));
       vs.addAssembly(tree);
-      assertEquals(new Dimension(132, 202), info.getPixelSize());
+      assertEquals(new Dimension(132, 208), info.getPixelSize());
 
-      resize(vs, "SelectionTree1", 200, 202);
+      resize(vs, "SelectionTree1", 200, 208);
 
       assertFalse(info.isUserSize());
-      assertEquals(202, info.getContainedListHeight());
+      assertEquals(208, info.getContainedListHeight());
    }
 
    // the rule is the type's, not the mark's; the unmarked rows are written as before

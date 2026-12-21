@@ -70,14 +70,14 @@ class ContainedListHeightTest {
    // a box the author sized is rebuilt from its rows: lane + six rows + inset at each tier
    @Test
    void anAuthorSizedMarkedListInAContainerFitsItsRows() {
-      assertEquals(230, authorSized("comfortable").getContainedListHeight());
-      assertEquals(194, authorSized("compact").getContainedListHeight());
-      assertEquals(156, authorSized("dense").getContainedListHeight());
+      assertEquals(236, authorSized("comfortable").getContainedListHeight());
+      assertEquals(200, authorSized("compact").getContainedListHeight());
+      assertEquals(164, authorSized("dense").getContainedListHeight());
    }
 
    // a box nobody sized is the tier box, so a mode round trip cannot resize it
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202", "compact, 170", "dense, 136" })
+   @CsvSource({ "comfortable, 208", "compact, 176", "dense, 144" })
    void aMarkedListTheAuthorNeverSizedOpensToItsTierBox(String density, int height) {
       assertEquals(height, list(density, VizMark.MODERN_LIGHT).getContainedListHeight());
    }
@@ -90,12 +90,12 @@ class ContainedListHeightTest {
       info.setCellHeight(25);
       info.setUserCellHeight(true);
 
-      assertEquals(202, info.getContainedListHeight());
+      assertEquals(208, info.getContainedListHeight());
    }
 
    // the tier box already holds the title lane, shown or not
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202", "compact, 170", "dense, 136" })
+   @CsvSource({ "comfortable, 208", "compact, 176", "dense, 144" })
    void aNeverSizedMarkedTreeOpensToItsTierBoxWithItsTitleHidden(String density, int height) {
       SreeEnv.setProperty("viewsheet.density", density);
       SelectionTreeVSAssemblyInfo info = new SelectionTreeVSAssemblyInfo();
@@ -128,7 +128,7 @@ class ContainedListHeightTest {
       info.setCellHeight(25);
       info.setUserCellHeight(true);
 
-      assertEquals(30 + 6 * 25 + 32, info.getContainedListHeight());
+      assertEquals(36 + 6 * 25 + 32, info.getContainedListHeight());
    }
 
    // the rows an author-sized box holds are the rows it is rebuilt from

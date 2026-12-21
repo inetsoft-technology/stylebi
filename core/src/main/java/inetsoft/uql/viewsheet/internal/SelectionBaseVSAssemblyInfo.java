@@ -393,6 +393,25 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
    }
 
    /**
+    * The height of this assembly's box and header field when it shows as a dropdown. A marked,
+    * top-level dropdown whose lane follows density is a form field, so it takes the control height
+    * (24 / 28 / 30), level with a combo box; inside a selection container the child keeps the
+    * container lane, and an author lane wins. Independent of the current show type, so a dialog
+    * can ask it before it writes the new one.
+    */
+   public int getDropdownTitleHeight() {
+      int lane = getTitleHeight();
+
+      if(getVizMark() == null || isUserTitleHeight() ||
+         titleInfo.getTitleHeight() != getLegacyTitleHeight() || isInSelectionContainer())
+      {
+         return lane;
+      }
+
+      return VSDensityDefaults.controlHeight(VizContext.of(this));
+   }
+
+   /**
     * Get the selection title height value.
     * @return the title height value of the selection assembly.
     */

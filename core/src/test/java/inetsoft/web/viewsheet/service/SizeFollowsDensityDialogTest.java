@@ -73,7 +73,7 @@ class SizeFollowsDensityDialogTest {
    void readOffersTheCheckboxForAGovernedMarkedBox() {
       SizePositionPaneModel following = new SizePositionPaneModel();
       VSDialogService.readSizeFollowsDensity(
-         container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false), following, true);
+         container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false), following, true);
       assertEquals(Boolean.TRUE, following.getSizeFollowsDensity());
 
       SizePositionPaneModel authored = new SizePositionPaneModel();
@@ -102,7 +102,7 @@ class SizeFollowsDensityDialogTest {
    void readOffersNoCheckboxWhenNotGovernedUnmarkedOrWithoutADensitySize() {
       SizePositionPaneModel notGoverned = new SizePositionPaneModel();
       VSDialogService.readSizeFollowsDensity(
-         container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false), notGoverned, false);
+         container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false), notGoverned, false);
       assertNull(notGoverned.getSizeFollowsDensity());
 
       SizePositionPaneModel unmarked = new SizePositionPaneModel();
@@ -125,10 +125,10 @@ class SizeFollowsDensityDialogTest {
 
       VSDialogService.applyDensitySize(info, model);
 
-      assertEquals(new Dimension(300, 360), info.getPixelSize());
+      assertEquals(new Dimension(300, 432), info.getPixelSize());
       assertFalse(info.isUserSize());
       assertEquals(300, model.getWidth());
-      assertEquals(360, model.getHeight());
+      assertEquals(432, model.getHeight());
    }
 
    @Test
@@ -141,8 +141,8 @@ class SizeFollowsDensityDialogTest {
 
       VSDialogService.applyDensitySize(info, model);
 
-      assertEquals(new Dimension(300, 240), info.getPixelSize());
-      assertEquals(240, model.getHeight());
+      assertEquals(new Dimension(300, 336), info.getPixelSize());
+      assertEquals(336, model.getHeight());
    }
 
    @Test
@@ -155,56 +155,56 @@ class SizeFollowsDensityDialogTest {
       VSDialogService.recordAuthorSize(info, model, shown);
 
       assertFalse(info.isUserSize());
-      assertEquals(new Dimension(300, 360), info.getPixelSize());
+      assertEquals(new Dimension(300, 432), info.getPixelSize());
    }
 
    @Test
    void notFollowingSetsTheFlagEvenForAnUnchangedSize() {
-      CurrentSelectionVSAssemblyInfo info = container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false);
+      CurrentSelectionVSAssemblyInfo info = container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false);
 
-      VSDialogService.recordAuthorSize(info, model(false, 300, 360), new Dimension(300, 360));
+      VSDialogService.recordAuthorSize(info, model(false, 300, 432), new Dimension(300, 432));
 
       assertTrue(info.isUserSize());
    }
 
    @Test
    void noAnswerSetsTheFlagOnlyOnAChange() {
-      CurrentSelectionVSAssemblyInfo unchanged = container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false);
-      VSDialogService.recordAuthorSize(unchanged, model(null, 300, 360), new Dimension(300, 360));
+      CurrentSelectionVSAssemblyInfo unchanged = container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false);
+      VSDialogService.recordAuthorSize(unchanged, model(null, 300, 432), new Dimension(300, 432));
       assertFalse(unchanged.isUserSize(), "applying the dialog for a title change leaves the box following");
 
-      CurrentSelectionVSAssemblyInfo changed = container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false);
-      VSDialogService.recordAuthorSize(changed, model(null, 300, 240), new Dimension(300, 360));
+      CurrentSelectionVSAssemblyInfo changed = container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false);
+      VSDialogService.recordAuthorSize(changed, model(null, 300, 240), new Dimension(300, 432));
       assertTrue(changed.isUserSize());
 
-      CurrentSelectionVSAssemblyInfo wider = container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false);
-      VSDialogService.recordAuthorSize(wider, model(null, 280, 360), new Dimension(300, 360));
+      CurrentSelectionVSAssemblyInfo wider = container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false);
+      VSDialogService.recordAuthorSize(wider, model(null, 280, 432), new Dimension(300, 432));
       assertTrue(wider.isUserSize());
    }
 
    // a list or tree's rows follow its height, so only a new height claims its box
    @Test
    void noAnswerFlagsAListOrTreeOnlyOnANewHeight() {
-      SelectionListVSAssemblyInfo wider = list(new Dimension(132, 202), false);
-      VSDialogService.recordAuthorSize(wider, model(null, 200, 202), new Dimension(132, 202));
+      SelectionListVSAssemblyInfo wider = list(new Dimension(132, 208), false);
+      VSDialogService.recordAuthorSize(wider, model(null, 200, 208), new Dimension(132, 208));
       assertFalse(wider.isUserSize());
 
-      SelectionTreeVSAssemblyInfo widerTree = tree(new Dimension(132, 202));
-      VSDialogService.recordAuthorSize(widerTree, model(null, 200, 202), new Dimension(132, 202));
+      SelectionTreeVSAssemblyInfo widerTree = tree(new Dimension(132, 208));
+      VSDialogService.recordAuthorSize(widerTree, model(null, 200, 208), new Dimension(132, 208));
       assertFalse(widerTree.isUserSize());
 
-      SelectionListVSAssemblyInfo taller = list(new Dimension(132, 202), false);
-      VSDialogService.recordAuthorSize(taller, model(null, 132, 230), new Dimension(132, 202));
+      SelectionListVSAssemblyInfo taller = list(new Dimension(132, 208), false);
+      VSDialogService.recordAuthorSize(taller, model(null, 132, 230), new Dimension(132, 208));
       assertTrue(taller.isUserSize());
    }
 
    // the dialog writes the typed size before recording it; the untick sticks through the width
    @Test
    void untickingAndWideningAListDoesNotFlagIt() {
-      SelectionListVSAssemblyInfo info = list(new Dimension(132, 202), false);
-      info.setPixelSize(new Dimension(200, 202));
+      SelectionListVSAssemblyInfo info = list(new Dimension(132, 208), false);
+      info.setPixelSize(new Dimension(200, 208));
 
-      VSDialogService.recordAuthorSize(info, model(false, 200, 202), new Dimension(132, 202));
+      VSDialogService.recordAuthorSize(info, model(false, 200, 208), new Dimension(132, 208));
 
       assertFalse(info.isUserSize());
    }
@@ -212,9 +212,9 @@ class SizeFollowsDensityDialogTest {
    // with no new size the box would still follow, so the untick is kept as the author's claim
    @Test
    void untickingAListWithoutResizingFlagsIt() {
-      SelectionListVSAssemblyInfo info = list(new Dimension(132, 202), false);
+      SelectionListVSAssemblyInfo info = list(new Dimension(132, 208), false);
 
-      VSDialogService.recordAuthorSize(info, model(false, 132, 202), new Dimension(132, 202));
+      VSDialogService.recordAuthorSize(info, model(false, 132, 208), new Dimension(132, 208));
 
       assertTrue(info.isUserSize());
    }
@@ -222,12 +222,12 @@ class SizeFollowsDensityDialogTest {
    // shown unticked only because it is off its tier size, as a width drag leaves it
    @Test
    void applyingAWidenedListUntouchedDoesNotFlagIt() {
-      SelectionListVSAssemblyInfo info = list(new Dimension(200, 202), false);
+      SelectionListVSAssemblyInfo info = list(new Dimension(200, 208), false);
       SizePositionPaneModel read = new SizePositionPaneModel();
       VSDialogService.readSizeFollowsDensity(info, read, true);
       assertEquals(Boolean.FALSE, read.getSizeFollowsDensity());
 
-      VSDialogService.recordAuthorSize(info, model(false, 200, 202), new Dimension(200, 202));
+      VSDialogService.recordAuthorSize(info, model(false, 200, 208), new Dimension(200, 208));
 
       assertFalse(info.isUserSize());
    }
@@ -244,9 +244,9 @@ class SizeFollowsDensityDialogTest {
 
    @Test
    void applyingAWidenedTreeUntouchedDoesNotFlagIt() {
-      SelectionTreeVSAssemblyInfo info = tree(new Dimension(200, 202));
+      SelectionTreeVSAssemblyInfo info = tree(new Dimension(200, 208));
 
-      VSDialogService.recordAuthorSize(info, model(false, 200, 202), new Dimension(200, 202));
+      VSDialogService.recordAuthorSize(info, model(false, 200, 208), new Dimension(200, 208));
 
       assertFalse(info.isUserSize());
    }
@@ -299,7 +299,7 @@ class SizeFollowsDensityDialogTest {
 
       SizePositionPaneModel box = new SizePositionPaneModel();
       VSDialogService.readSizeFollowsDensity(
-         container(VizMark.MODERN_LIGHT, new Dimension(300, 360), false), box, true);
+         container(VizMark.MODERN_LIGHT, new Dimension(300, 432), false), box, true);
       assertFalse(box.isDensityHeightOnly());
    }
 

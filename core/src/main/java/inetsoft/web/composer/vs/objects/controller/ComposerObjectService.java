@@ -378,7 +378,12 @@ public class ComposerObjectService {
 
             if(type == DROPDOWN_SHOW_TYPE) {
                Dimension size = assembly.getPixelSize();
-               assembly.setPixelSize(new Dimension(size.width, defh));
+               SelectionListVSAssemblyInfo listInfo =
+                  ((SelectionListVSAssembly) assembly).getSelectionListInfo();
+               // a marked top-level dropdown is a form field; unmarked keeps the legacy height
+               int height = listInfo.getVizMark() != null ?
+                  listInfo.getDropdownTitleHeight() : defh;
+               assembly.setPixelSize(new Dimension(size.width, height));
             }
          }
 

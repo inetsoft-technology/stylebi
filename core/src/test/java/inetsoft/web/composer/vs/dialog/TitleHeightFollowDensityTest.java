@@ -54,7 +54,7 @@ class TitleHeightFollowDensityTest {
       model.setTitleHeightFollowsDensity(
          info.getVizMark() == null ? null : !info.isUserTitleHeight());
 
-      assertEquals(26, model.getTitleHeight(), "the dialog shows the derived lane");
+      assertEquals(32, model.getTitleHeight(), "the dialog shows the derived lane");
       assertTrue(model.getTitleHeightFollowsDensity());
    }
 
@@ -91,7 +91,7 @@ class TitleHeightFollowDensityTest {
 
       assertFalse(info.isUserTitleHeight(), "the flag is cleared");
       assertEquals(AssetUtil.defh, info.getTitleHeightValue(), "the pinned height is discarded");
-      assertEquals(26, info.getTitleHeight(), "the row now resolves the lane");
+      assertEquals(32, info.getTitleHeight(), "the row now resolves the lane");
    }
 
    @Test
@@ -109,7 +109,7 @@ class TitleHeightFollowDensityTest {
 
       applyTitleHeight(model, info);
 
-      assertEquals(30, info.getTitleHeight(), "following the comfortable lane after");
+      assertEquals(36, info.getTitleHeight(), "following the comfortable lane after");
    }
 
    @Test

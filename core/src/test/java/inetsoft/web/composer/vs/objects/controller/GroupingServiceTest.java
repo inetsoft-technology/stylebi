@@ -205,13 +205,13 @@ class GroupingServiceTest {
    // nobody sized the box, so it is the tier box
    @Test
    void aNeverSizedMarkedListDroppedIntoAContainerTakesItsTierBox() throws Exception {
-      assertEquals(202, droppedHeight(VizMark.MODERN_LIGHT, false));
+      assertEquals(208, droppedHeight(VizMark.MODERN_LIGHT, false));
    }
 
-   // lane 30 + 6 rows of 28 + inset 16 + 16
+   // lane 36 + 6 rows of 28 + inset 16 + 16
    @Test
    void anAuthorSizedMarkedListDroppedIntoAContainerFitsItsRows() throws Exception {
-      assertEquals(230, droppedHeight(VizMark.MODERN_LIGHT, true));
+      assertEquals(236, droppedHeight(VizMark.MODERN_LIGHT, true));
    }
 
    @Test
@@ -253,7 +253,7 @@ class GroupingServiceTest {
 
    @Test
    void aHiddenMarkedSliderDroppedIntoAContainerKeepsItsLane() throws Exception {
-      assertEquals(30, droppedSliderHeight(VizMark.MODERN_LIGHT, true, 60));
+      assertEquals(36, droppedSliderHeight(VizMark.MODERN_LIGHT, true, 60));
    }
 
    @Test

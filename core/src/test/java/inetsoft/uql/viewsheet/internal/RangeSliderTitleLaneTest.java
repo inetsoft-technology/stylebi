@@ -50,9 +50,10 @@ class RangeSliderTitleLaneTest {
 
    @Test
    void aMarkedSliderTakesTheLaneAtEachTier() {
-      assertEquals(30, slider("comfortable", VizMark.MODERN_LIGHT).getTitleHeight());
-      assertEquals(26, slider("compact", VizMark.MODERN_LIGHT).getTitleHeight());
-      assertEquals(20, slider("dense", VizMark.MODERN_LIGHT).getTitleHeight());
+      // C1: the title row of a range slider in a container is 28 / 32 / 36
+      assertEquals(36, slider("comfortable", VizMark.MODERN_LIGHT).getTitleHeight());
+      assertEquals(32, slider("compact", VizMark.MODERN_LIGHT).getTitleHeight());
+      assertEquals(28, slider("dense", VizMark.MODERN_LIGHT).getTitleHeight());
    }
 
    @Test
@@ -68,7 +69,7 @@ class RangeSliderTitleLaneTest {
       assertEquals(AssetUtil.defh, slider("comfortable", null).getTitleHeight());
    }
 
-   // the lane is 30 now, but a slider collapsed before that was stored at 20
+   // the lane is 36 now, but a slider collapsed before that was stored at 20
    @Test
    void aMarkedSliderIsCollapsedByItsHiddenFlag() {
       TimeSliderVSAssemblyInfo info = slider("comfortable", VizMark.MODERN_LIGHT);
@@ -76,7 +77,7 @@ class RangeSliderTitleLaneTest {
       assertTrue(info.isCollapsedInContainer(20));
 
       info.setHidden(false);
-      assertFalse(info.isCollapsedInContainer(30));
+      assertFalse(info.isCollapsedInContainer(36));
    }
 
    @Test

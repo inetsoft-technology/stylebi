@@ -85,13 +85,13 @@ class VSSelectionContainerServiceTest {
 
    // a box nobody sized opens to the tier box, whatever the dropdown's rows
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202", "compact, 170", "dense, 136" })
+   @CsvSource({ "comfortable, 208", "compact, 176", "dense, 144" })
    void expandingANeverSizedMarkedListOpensToItsTierBox(String density, int height)
       throws Exception
    {
       vs.getViewsheetInfo().setVizDensity(density);
       container(VizMark.MODERN_LIGHT, 800, "SelectionList1");
-      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 30);
+      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 36);
 
       service.applySelection(rvs, "SelectionList1", false, dispatcher, "");
 
@@ -104,12 +104,12 @@ class VSSelectionContainerServiceTest {
    @Test
    void expandingAnAuthorSizedMarkedListFitsItsRowsAtTheTier() throws Exception {
       container(VizMark.MODERN_LIGHT, 800, "SelectionList1");
-      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 30);
+      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 36);
       list.getSelectionListInfo().setUserSize(true);
 
       service.applySelection(rvs, "SelectionList1", false, dispatcher, "");
 
-      assertEquals(230, list.getPixelSize().height, "lane 30 + 6 rows of 28 + inset 16 + 16");
+      assertEquals(236, list.getPixelSize().height, "lane 36 + 6 rows of 28 + inset 16 + 16");
    }
 
    @Test
@@ -126,11 +126,11 @@ class VSSelectionContainerServiceTest {
    @Test
    void aMarkedListInAnUnmarkedContainerOpensToItsTierBox() throws Exception {
       container(null, 800, "SelectionList1");
-      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 30);
+      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 36);
 
       service.applySelection(rvs, "SelectionList1", false, dispatcher, "");
 
-      assertEquals(202, list.getPixelSize().height);
+      assertEquals(208, list.getPixelSize().height);
    }
 
    @Test
@@ -146,50 +146,50 @@ class VSSelectionContainerServiceTest {
    @Test
    void expandingInADeviceLayoutWritesTheLayoutSize() throws Exception {
       container(VizMark.MODERN_LIGHT, 800, "SelectionList1");
-      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 30);
-      list.getSelectionListInfo().setLayoutSize(new Dimension(300, 30));
+      SelectionListVSAssembly list = list("SelectionList1", VizMark.MODERN_LIGHT, false, 36);
+      list.getSelectionListInfo().setLayoutSize(new Dimension(300, 36));
 
       service.applySelection(rvs, "SelectionList1", false, dispatcher, "");
 
-      assertEquals(202, list.getSelectionListInfo().getLayoutSize().height);
-      assertEquals(30, list.getPixelSize().height, "the pixel size is left to the design layout");
+      assertEquals(208, list.getSelectionListInfo().getLayoutSize().height);
+      assertEquals(36, list.getPixelSize().height, "the pixel size is left to the design layout");
    }
 
-   // the 470 box leaves 400 under its 40 and its 30 lane; the open 230, the lane 30 and the 172
-   // the opening list's tier box adds are 432. The old estimate counted that body as 6 rows of
+   // the 470 box leaves 394 under its 40 and its 36 lane; the open 236, the lane 36 and the 172
+   // the opening list's tier box adds are 444. The old estimate counted that body as 6 rows of
    // 20, so it collapsed nothing and the container overflowed
    @Test
    void expandingCollapsesASiblingTheTierBoxWouldOverflow() throws Exception {
       container(VizMark.MODERN_LIGHT, 470, "SelectionList1", "SelectionList2");
-      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 230);
-      SelectionListVSAssembly closed = list("SelectionList2", VizMark.MODERN_LIGHT, false, 30);
+      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 236);
+      SelectionListVSAssembly closed = list("SelectionList2", VizMark.MODERN_LIGHT, false, 36);
 
       service.applySelection(rvs, "SelectionList2", false, dispatcher, "");
 
-      assertEquals(202, closed.getPixelSize().height);
-      assertEquals(30, open.getPixelSize().height, "the open sibling collapses to its lane");
+      assertEquals(208, closed.getPixelSize().height);
+      assertEquals(36, open.getPixelSize().height, "the open sibling collapses to its lane");
       assertEquals(SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE,
                    open.getSelectionListInfo().getShowTypeValue());
    }
 
-   // two collapsed rows are 60 at comfortable; the old estimate counted them as 40. The lists
-   // need 432 (open 230, lane 30, the tier box's 172 body): 560 - 40 - 30 - 60 leaves 430 and
-   // collapses, where 40 would leave 450 and not
+   // two collapsed rows are 72 at comfortable; the old estimate counted them as 40. The lists
+   // need 444 (open 236, lane 36, the tier box's 172 body): 580 - 40 - 36 - 72 leaves 432 and
+   // collapses, where 40 would leave 464 and not
    @Test
    void theOverflowEstimateCountsCollapsedRowsAtTheTierHeight() throws Exception {
       CurrentSelectionVSAssembly container =
-         container(VizMark.MODERN_LIGHT, 560, "SelectionList1", "SelectionList2");
+         container(VizMark.MODERN_LIGHT, 580, "SelectionList1", "SelectionList2");
       list("Outside1", null, false, 20);
       list("Outside2", null, false, 20);
-      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 230);
-      list("SelectionList2", VizMark.MODERN_LIGHT, false, 30);
+      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 236);
+      list("SelectionList2", VizMark.MODERN_LIGHT, false, 36);
       container.setShowCurrentSelectionValue(true);
       container.updateOutSelection();
       assertEquals(2, container.getOutSelectionTitles().length, "the two lists outside");
 
       service.applySelection(rvs, "SelectionList2", false, dispatcher, "");
 
-      assertEquals(30, open.getPixelSize().height, "the open sibling collapses to make room");
+      assertEquals(36, open.getPixelSize().height, "the open sibling collapses to make room");
    }
 
    @Test
@@ -208,7 +208,7 @@ class VSSelectionContainerServiceTest {
    void expandingAMarkedSliderStoresItsBody(String density, int body) throws Exception {
       vs.getViewsheetInfo().setVizDensity(density);
       container(VizMark.MODERN_LIGHT, 800, "RangeSlider1");
-      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 30);
+      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 36);
 
       service.applySelection(rvs, "RangeSlider1", false, dispatcher, "");
 
@@ -218,7 +218,7 @@ class VSSelectionContainerServiceTest {
    @Test
    void expandingTwiceStoresTheSameBody() throws Exception {
       container(VizMark.MODERN_LIGHT, 800, "RangeSlider1");
-      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 30);
+      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 36);
 
       service.applySelection(rvs, "RangeSlider1", false, dispatcher, "");
       service.applySelection(rvs, "RangeSlider1", true, dispatcher, "");
@@ -227,25 +227,25 @@ class VSSelectionContainerServiceTest {
       assertEquals(82, info.getPixelSize().height);
    }
 
-   // the box leaves 330 under its 40 and its 30 lane; the open 230, the lane 30 and the 82 body
-   // are 342, where a 40 body would be 300 and collapse nothing
+   // the box leaves 324 under its 40 and its 36 lane; the open 236, the lane 36 and the 82 body
+   // are 354, where a 40 body would be 312 and collapse nothing
    @Test
    void expandingAMarkedSliderCollapsesASiblingItsBodyWouldOverflow() throws Exception {
       container(VizMark.MODERN_LIGHT, 400, "SelectionList1", "RangeSlider1");
-      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 230);
-      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 30);
+      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 236);
+      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 36);
 
       service.applySelection(rvs, "RangeSlider1", false, dispatcher, "");
 
-      assertEquals(30, open.getPixelSize().height, "the open sibling collapses to its lane");
+      assertEquals(36, open.getPixelSize().height, "the open sibling collapses to its lane");
       assertEquals(82, info.getPixelSize().height);
    }
 
-   // hidden at the comfortable lane of 30, then Reverted so the lane reads 20
+   // hidden at the comfortable lane of 36, then Reverted so the lane reads 20
    @Test
    void aRevertedSliderCollapsedAtTheTierLaneStillExpands() throws Exception {
       container(null, 800, "RangeSlider1");
-      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", null, true, 30);
+      TimeSliderVSAssemblyInfo info = slider("RangeSlider1", null, true, 36);
 
       service.applySelection(rvs, "RangeSlider1", false, dispatcher, "");
 
@@ -261,7 +261,7 @@ class VSSelectionContainerServiceTest {
       service.applySelection(rvs, "RangeSlider1", true, dispatcher, "");
 
       assertTrue(info.isHidden());
-      assertEquals(30, info.getPixelSize().height);
+      assertEquals(36, info.getPixelSize().height);
    }
 
    @Test
@@ -278,17 +278,17 @@ class VSSelectionContainerServiceTest {
       assertEquals(25, info.getTitleHeight(), "the pinned lane is kept, and not stored");
    }
 
-   // read as open, the overflow estimate would collapse it again and store it at 30
+   // read as open, the overflow estimate would collapse it again and store it at 36
    @Test
    void aCollapsedMarkedSliderIsNotCollapsedAgainForRoom() throws Exception {
       container(VizMark.MODERN_LIGHT, 500, "RangeSlider1", "SelectionList1", "SelectionList2");
       TimeSliderVSAssemblyInfo slider = slider("RangeSlider1", VizMark.MODERN_LIGHT, true, 20);
-      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 230);
-      list("SelectionList2", VizMark.MODERN_LIGHT, false, 30);
+      SelectionListVSAssembly open = list("SelectionList1", VizMark.MODERN_LIGHT, true, 236);
+      list("SelectionList2", VizMark.MODERN_LIGHT, false, 36);
 
       service.applySelection(rvs, "SelectionList2", false, dispatcher, "");
 
-      assertEquals(30, open.getPixelSize().height, "the open list makes the room");
+      assertEquals(36, open.getPixelSize().height, "the open list makes the room");
       assertEquals(20, slider.getPixelSize().height, "the collapsed slider is left alone");
       assertTrue(slider.isHidden());
    }

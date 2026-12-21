@@ -855,3 +855,92 @@ describe("VSObjectContainer click pins the strip", () => {
       expect(click("VSGauge")).toBeNull();
    });
 });
+
+// #84709 C4, R6: the strip is centred in the title lane. A selection list, tree and calendar draw
+// the lane inside a 1px card border with no inset above it, so the strip top takes that border,
+// in the anchored position and in the hidden-title corner position alike; other types add none.
+describe("VSObjectContainer strip centring in the title lane (#84709)", () => {
+   const scrollless = { scrollHeight: 600, clientHeight: 600 } as any;
+   // lane 28 / 32 / 36: the 26px band has 1 / 3 / 5px of clearance, the kebab 3 / 5 / 7
+   const lanes: Array<[number, number]> = [[28, 1], [32, 3], [36, 5]];
+
+   const anchoredObject = (objectType: any, lane: number, overrides: any = {}): any =>
+      Object.assign(makeVSObject({
+         absoluteName: objectType + "1",
+         objectType,
+         objectFormat: makeObjectFormat({ top: 40, left: 250, width: 400, height: 300 }),
+      }), {
+         vizModern: true,
+         titleVisible: true,
+         titleFormat: { height: lane },
+         padding: undefined,
+      }, overrides);
+
+   const viewerComponent = (obj: any) => {
+      const { comp } = makeComponent({
+         context: { viewer: true, preview: false, binding: false } as any,
+         vsObjectActions: [{ showingActions: [], toolbarActions: [] } as any],
+      });
+      comp.containerRef = scrollless;
+      comp.vsInfo = makeVsInfo([obj]);
+      return comp;
+   };
+
+   for(const type of ["VSSelectionList", "VSSelectionTree", "VSCalendar"]) {
+      it(`adds the 1px card border to the ${type} strip top at every lane`, () => {
+         for(const [lane, clearance] of lanes) {
+            const obj = anchoredObject(type, lane);
+            const comp = viewerComponent(obj);
+
+            expect(comp.isToolbarAnchored(obj)).toBe(true);
+            // card top + border + band clearance, so the band sits inside the lane
+            expect(comp.getToolbarTop(obj, 0)).toBe(40 + 1 + clearance);
+            // kebab centre (strip top + 13) is the lane centre (card top + border + lane / 2)
+            expect(comp.getToolbarTop(obj, 0) + 13).toBe(40 + 1 + lane / 2);
+         }
+      });
+
+      it(`adds the border to the ${type} corner kebab of a hidden title`, () => {
+         for(const [lane, clearance] of lanes) {
+            const obj = anchoredObject(type, lane, { titleVisible: false });
+            const comp = viewerComponent(obj);
+
+            expect(comp.isCornerKebab(obj)).toBe(true);
+            expect(comp.getToolbarTop(obj, 0)).toBe(40 + 1 + clearance);
+         }
+      });
+   }
+
+   it("adds no border in max mode, where the strip floats on the object's own top", () => {
+      const obj = anchoredObject("VSSelectionList", 32, { maxMode: true });
+      const comp = viewerComponent(obj);
+
+      expect(comp.getToolbarTop(obj, 0)).toBe(40);
+   });
+
+   it("adds no border to a classic list", () => {
+      const obj = anchoredObject("VSSelectionList", 32, { vizModern: false });
+      const comp = viewerComponent(obj);
+
+      expect(comp.isToolbarAnchored(obj)).toBe(false);
+      expect(comp.getToolbarTop(obj, 0)).toBe(40);
+   });
+
+   it("keeps the chart and container strip exact without the border term", () => {
+      for(const [lane, clearance] of lanes) {
+         const chart = anchoredObject("VSChart", lane, { padding: { top: 12, left: 10, bottom: 12, right: 6 } });
+         const container = anchoredObject("VSSelectionContainer", lane);
+
+         expect(viewerComponent(chart).getToolbarTop(chart, 0)).toBe(40 + 12 + clearance);
+         expect(viewerComponent(container).getToolbarTop(container, 0)).toBe(40 + clearance);
+      }
+   });
+
+   it("anchors at dense now that the lane holds the 26px band", () => {
+      const obj = anchoredObject("VSSelectionList", 28);
+      const comp = viewerComponent(obj);
+
+      expect(comp.isCornerKebab(obj)).toBe(false);
+      expect(comp.isToolbarAnchored(obj)).toBe(true);
+   });
+});

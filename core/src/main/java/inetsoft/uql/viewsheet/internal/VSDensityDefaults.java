@@ -33,12 +33,11 @@ import java.util.function.Supplier;
  * The height matrix matches the browser-DOM density tokens in _viz-tokens.scss so the live
  * model, export, and non-assembly DOM surfaces agree. The row and header matrices are RENDERED
  * heights; a table stores them less the cell padding render adds back (see
- * excludedCellPaddingHeight). Dense equals AssetUtil.defh for row and title
- * height, so enabling modern at the default mode reflows nothing for a data-surface type whose
- * legacy default is AssetUtil.defh. A marked calendar is the exception - its legacy title lane
- * has always been taller, so it shrinks to the dense height. Control height is the one exception
- * to dense parity by design: a standalone form input reads as cramped at the tightest data-row
- * height, so it steps up even at dense (see controlHeight()).
+ * excludedCellPaddingHeight). The title lane is the data row plus TITLE_LANE_EXTRA at every
+ * density (see titleHeight()), so even dense no longer equals the legacy AssetUtil.defh lane:
+ * a marked object takes a taller lane than its legacy default at every tier. Dense row height
+ * still equals AssetUtil.defh. Control height steps up even at dense: a standalone form input
+ * reads as cramped at the tightest data-row height (see controlHeight()).
  */
 public final class VSDensityDefaults {
    private VSDensityDefaults() {
@@ -173,9 +172,9 @@ public final class VSDensityDefaults {
    }
 
    /**
-    * The title lane's height. Compact and comfortable borrow the header row's steps so the lane can
-    * hold the 24px anchored strip with clearance; dense stays at defh, which is the one tier that
-    * must equal legacy and the one where the strip does not anchor at all.
+    * The title lane's height: the data row plus 8px at every density (28 / 32 / 36). That is one
+    * step taller than the header row and the 26px strip band, so the title has air and the strip
+    * anchors in every tier, dense included.
     */
    public static int titleHeight(VizContext ctx) {
       return ctx.modern ? titleHeightForMode(ctx.density) : AssetUtil.defh;
@@ -337,8 +336,8 @@ public final class VSDensityDefaults {
    }
 
    /**
-    * The default size of a selection container: twelve title lanes, what the legacy 300x240 held
-    * at 20px. Its children collapse to one lane each, so capacity counts lanes, not rows. The
+    * The default size of a selection container: twelve title lanes (the legacy 300x240 held twelve
+    * at 20px). Its children collapse to one lane each, so capacity counts lanes, not rows. The
     * width has no density opinion and the container no inset.
     */
    public static Dimension containerSize(VizContext ctx) {
@@ -385,8 +384,8 @@ public final class VSDensityDefaults {
    /**
     * The default size of a calendar: its title lane, the month band and seven rows - the weekday
     * header and six weeks. Rows fill the box, so this is the only way density reaches them.
-    * Compact equals the legacy 300x300, so the default tier is unchanged. Density has no opinion
-    * on the width.
+    * No tier equals the legacy 300x300 (the 306px compact box is a lane taller than it). Density has
+    * no opinion on the width.
     */
    public static Dimension calendarSize(VizContext ctx) {
       if(!ctx.modern) {
@@ -484,18 +483,18 @@ public final class VSDensityDefaults {
    }
 
    /**
-    * Title-lane height for a density mode. Unrecognized modes fall back to dense.
+    * Title-lane height for a density mode: the data row plus TITLE_LANE_EXTRA. Unrecognized modes
+    * fall back to dense.
     */
    static int titleHeightForMode(String mode) {
-      switch(mode) {
-      case COMFORTABLE:
-         return 30;
-      case COMPACT:
-         return 26;
-      default:
-         return AssetUtil.defh;
-      }
+      return rowHeightForMode(mode) + TITLE_LANE_EXTRA;
    }
+
+   /**
+    * What the title lane holds over a data row, so the title has air and the strip band (26px)
+    * has clearance in every tier.
+    */
+   static final int TITLE_LANE_EXTRA = 8;
 
    /**
     * Form-input control height for a density mode. Unrecognized modes fall back to dense.

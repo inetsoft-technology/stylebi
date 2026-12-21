@@ -118,7 +118,7 @@ class OutSelectionRowHeightTest {
    }
 
    private static final String[] MODES = { "dense", "compact", "comfortable" };
-   private static final int[] TIERS = { 20, 26, 30 };
+   private static final int[] TIERS = { 28, 32, 36 };
 
    @Test
    void markedContainerRowsFollowTheTitleMatrix() {

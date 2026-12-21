@@ -48,9 +48,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class SelectionDensitySizeTest {
    @Test
    void aFreshListTakesTheTierSize() {
-      assertEquals(new Dimension(132, 202), sizeAfterSeed("comfortable", new Dimension(100, 120)));
-      assertEquals(new Dimension(124, 170), sizeAfterSeed("compact", new Dimension(100, 120)));
-      assertEquals(new Dimension(116, 136), sizeAfterSeed("dense", new Dimension(100, 120)));
+      assertEquals(new Dimension(132, 208), sizeAfterSeed("comfortable", new Dimension(100, 120)));
+      assertEquals(new Dimension(124, 176), sizeAfterSeed("compact", new Dimension(100, 120)));
+      assertEquals(new Dimension(116, 144), sizeAfterSeed("dense", new Dimension(100, 120)));
    }
 
    @Test
@@ -60,7 +60,7 @@ class SelectionDensitySizeTest {
 
    @Test
    void aDensityChangeMovesASeededSizeToTheNewTier() {
-      assertEquals(new Dimension(124, 170), sizeAfterSeed("compact", new Dimension(132, 202)),
+      assertEquals(new Dimension(124, 176), sizeAfterSeed("compact", new Dimension(132, 208)),
                    "a size seeded at comfortable follows to compact rather than stranding");
    }
 
@@ -69,7 +69,7 @@ class SelectionDensitySizeTest {
    void revertRestoresTheLegacySize() {
       SreeEnv.setProperty("viewsheet.density", "comfortable");
       SelectionListVSAssemblyInfo info = new SelectionListVSAssemblyInfo();
-      info.setPixelSize(new Dimension(132, 202));
+      info.setPixelSize(new Dimension(132, 208));
       info.setVizMark(null);
 
       info.seedChromeDefaults(VizContext.ofTransition(null, null));
@@ -94,12 +94,12 @@ class SelectionDensitySizeTest {
    void openingAnUnmarkedListLeavesATierSizedBoxAlone() {
       SreeEnv.setProperty("viewsheet.density", "comfortable");
       SelectionListVSAssemblyInfo info = new SelectionListVSAssemblyInfo();
-      info.setPixelSize(new Dimension(132, 202));
+      info.setPixelSize(new Dimension(132, 208));
       info.setVizMark(null);
 
       VizModernizeUtil.reseedAfterRestore(info);
 
-      assertEquals(new Dimension(132, 202), info.getPixelSize());
+      assertEquals(new Dimension(132, 208), info.getPixelSize());
    }
 
    @Test
@@ -159,7 +159,7 @@ class SelectionDensitySizeTest {
 
    // the rows are the dropdown's own six, as legacy's; the box it opens to is the tier box
    @ParameterizedTest
-   @CsvSource({ "comfortable, 202", "compact, 170", "dense, 136" })
+   @CsvSource({ "comfortable, 208", "compact, 176", "dense, 144" })
    void aFreshMarkedListKeepsSixRows(String density, int height) {
       SelectionListVSAssemblyInfo info = created(density, VizMark.MODERN_LIGHT);
 
@@ -193,13 +193,13 @@ class SelectionDensitySizeTest {
       SreeEnv.setProperty("viewsheet.density", "dense");
       info.seedChromeDefaults(VizContext.of(info));
 
-      assertEquals(new Dimension(116, 136), info.getPixelSize());
+      assertEquals(new Dimension(116, 144), info.getPixelSize());
       assertEquals(6, info.getListHeight());
-      assertEquals(136, info.getContainedListHeight());
+      assertEquals(144, info.getContainedListHeight());
    }
 
    // a density change moves pixels, not rows: an author's box keeps its size and its row count.
-   // It takes no top or bottom inset (#79565), so the contained height is 20 + 6 x 20
+   // It takes no top or bottom inset (#79565), so the contained height is 28 + 6 x 20
    @Test
    void aDensityChangeLeavesAnAuthorSizedListsRows() {
       SelectionListVSAssemblyInfo info = created("comfortable", VizMark.MODERN_LIGHT);
@@ -212,7 +212,7 @@ class SelectionDensitySizeTest {
 
       assertEquals(new Dimension(132, 230), info.getPixelSize());
       assertEquals(6, info.getListHeight());
-      assertEquals(140, info.getContainedListHeight());
+      assertEquals(148, info.getContainedListHeight());
    }
 
    // a dropdown's rows are the author's, even when its box still carries a seeded size
@@ -236,7 +236,7 @@ class SelectionDensitySizeTest {
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.seedChromeDefaults(VizContext.ofTransition(null, VizMark.MODERN_LIGHT));
 
-      assertEquals(new Dimension(132, 202), info.getPixelSize());
+      assertEquals(new Dimension(132, 208), info.getPixelSize());
       assertEquals(6, info.getListHeight());
    }
 
@@ -272,7 +272,7 @@ class SelectionDensitySizeTest {
 
       info.seedChromeDefaults(VizContext.of(info));
 
-      assertEquals(new Dimension(132, 202), info.getPixelSize());
+      assertEquals(new Dimension(132, 208), info.getPixelSize());
       assertEquals(6, info.getListHeight());
    }
 
