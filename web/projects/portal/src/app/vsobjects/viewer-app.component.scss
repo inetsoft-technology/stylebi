@@ -34,8 +34,9 @@ main {
   z-index: 10499; // below modal dialog
 }
 
-// --inet-viewer-toolbar-height is declared only in a modern Portal viewer (_themeable.scss, 40px);
-// everywhere else it is undefined and every reader below falls back to today's 33px
+// --inet-viewer-toolbar-height is declared only in the modern look (_themeable.scss, 40px) on the
+// Portal viewers, standalone /viewer and the Composer; everywhere else (Classic, custom themes, the
+// embedded viewer) it is undefined and every reader below falls back to today's 33px
 .expired-vs-mask {
   position: absolute;
   top: var(--inet-viewer-toolbar-height, 33px);
