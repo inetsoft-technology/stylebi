@@ -2543,6 +2543,12 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
     }
   }
 
+  // the folded Save menu is open (Bug #84848): a step stronger than hover (75% orange, 5.8:1 for the
+  // label), so an open menu reads differently from a closed one. Focus-visible below still wins.
+  &[aria-expanded="true"] {
+    background-color: color-mix(in srgb, var(--inet-primary-color) 75%, var(--inet-shell-surface-default));
+  }
+
   &:focus-visible {
     background-color: var(--inet-band-focus-ring-color);
 
@@ -2578,6 +2584,12 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
     &, span, i {
       color: var(--inet-button-primary-text-color);
     }
+  }
+
+  // the folded Save menu is open (Bug #84848): the hover fill (#F0A75A, 8.5:1 for the dark label), kept
+  // under hover and focus, so an open menu differs from a closed one; the focus ring stays on top
+  &[aria-expanded="true"] {
+    background-color: var(--inet-button-primary-hover-bg-color);
   }
 }
 

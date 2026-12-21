@@ -1261,6 +1261,11 @@ describe("band surface (Bug #84645)", () => {
          .toBe("var(--inet-band-focus-ring-color)");
       expect(valueOf(ruleDeclaring(`${DARK} ${save}`, "background-color").body, "background-color")).toBe("var(--inet-button-primary-bg-color)");
       expect(valueOf(ruleDeclaring(`${DARK} ${save}:focus-visible`, "outline-offset").body, "outline-offset")).toBe("2px");
+      // Bug #84848: the folded Save menu toggle shows an open state that differs from closed
+      expect(valueOf(ruleDeclaring(`${LIGHT} ${save}[aria-expanded=true]`, "background-color").body, "background-color"))
+         .toBe("color-mix(in srgb, var(--inet-primary-color) 75%, var(--inet-shell-surface-default))");
+      expect(valueOf(ruleDeclaring(`${DARK} ${save}[aria-expanded=true]`, "background-color").body, "background-color"))
+         .toBe("var(--inet-button-primary-hover-bg-color)");
       // C24.a: the 1px edge beats .toolbar-btn's border-width: 0 !important; every Save state keeps the 1px
       // border (transparent when there is no edge) so the button never changes size
       expect(valueOf(ruleDeclaring(`${LIGHT} ${save}`, "border").body, "border")).toBe("1px solid var(--inet-primary-color)");
