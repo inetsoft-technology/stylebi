@@ -56,15 +56,17 @@
                 <p class="tile-kicker" data-th-if="${modernLook}" data-th-text="#{index.user}">User</p>
                 <p class="tile-kicker" data-th-unless="${modernLook}" data-th-text="#{index.userdesigner}">User &amp; Designer</p>
                 <h3 class="tile-title" data-th-text="#{index.portal}">Dashboard Portal</h3>
-                <p class="tile-copy" data-th-if="${modernLook}" data-th-text="#{index.view.dashboards}">View Dashboards</p>
+                <p class="tile-copy" data-th-if="${modernLook}" data-th-text="#{index.explore.analyze.dashboards}">Explore, Analyze and Interact</p>
                 <p class="tile-copy" data-th-unless="${modernLook}" data-th-text="#{index.design.view.dashboards}">Design and View Dashboards</p>
               </div>
             </div>
 
             <ul class="feature-list" data-th-if="${modernLook}">
               <li data-th-text="#{index.dashboard.repository}">Dashboard Repository</li>
-              <li data-th-text="#{index.browse.open.dashboards}">Browse and Open Dashboards</li>
-              <li data-th-text="#{index.share.export.dashboards}">Share and Export Dashboards</li>
+              <li data-th-text="#{index.interact.filter.drill}">Filter, Sort and Drill into Data</li>
+              <li data-th-text="#{index.save.bookmarks}">Save Bookmarks of Your Views</li>
+              <li data-th-text="#{index.schedule.email.dashboards}">Schedule and Email Dashboards</li>
+              <li data-th-text="#{index.export.share.dashboards}">Export and Share Dashboards</li>
             </ul>
             <ul class="feature-list" data-th-unless="${modernLook}">
               <li data-th-text="#{index.dashboard.repository}">Dashboard Repository</li>
@@ -75,8 +77,8 @@
             </ul>
 
             <div class="tile-footer">
-              <span class="tile-meta" data-th-if="${modernLook}" data-th-text="#{index.browse.share.analytics.content}">
-                Browse and share analytics content.
+              <span class="tile-meta" data-th-if="${modernLook}" data-th-text="#{index.explore.share.analytics.content}">
+                Explore and share analytics content.
               </span>
               <span class="tile-meta" data-th-unless="${modernLook}" data-th-text="#{index.build.browse.share.analytics.content}">
                 Build, browse, and share analytics content.
@@ -97,15 +99,17 @@
               <div>
                 <p class="tile-kicker" data-th-text="#{index.designer}">Designer</p>
                 <h3 class="tile-title" data-th-text="#{index.composer}">Composer</h3>
-                <p class="tile-copy" data-th-text="#{index.design.dashboards.worksheets}">Design Dashboards and Worksheets</p>
+                <p class="tile-copy" data-th-text="#{index.model.design.dashboards}">Model Data and Design Dashboards</p>
               </div>
             </div>
 
             <ul class="feature-list">
               <li data-th-text="#{index.connect.sources}">Connect to Data Sources</li>
               <li data-th-text="#{index.upload.files}">Upload Data Files</li>
-              <li data-th-text="#{index.create.queries.worksheets}">Create Queries Data Worksheets</li>
-              <li data-th-text="#{index.design.dashboards}">Design Dashboards</li>
+              <li data-th-text="#{index.create.queries.and.worksheets}">Create Queries and Data Worksheets</li>
+              <li data-th-text="#{index.build.semantic.models}">Build Semantic Models</li>
+              <li data-th-text="#{index.design.interactive.dashboards}">Design Interactive Dashboards</li>
+              <li data-th-text="#{index.extend.scripts.styles}">Extend with Scripts and Table Styles</li>
             </ul>
 
             <div class="tile-footer">
