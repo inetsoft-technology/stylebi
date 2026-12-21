@@ -116,12 +116,28 @@ class RichTitleBoxSpeechTest {
    void everyBoxRuleGetsALocalizationRow() {
       RichTitle t = title(true, false);
       assertTrue(RichTitleLocalization.rows(t).contains(new RichTitleLocalization.Row(
-         "Rule.r9.Warning", "Title rule: Warning", "Warning")));
+         "Rule.r9.Warning", "Title box rule: Warning", "Warning")));
       assertTrue(RichTitleLocalization.children(t).contains("Rule.r9.Warning"));
 
       RichTitle plain = title(false, true);
       assertTrue(RichTitleLocalization.rows(plain).stream()
                     .noneMatch(row -> row.child().startsWith("Rule.")));
+   }
+
+   @Test
+   void aBadgeRuleRowIsLabelledApartFromTheBoxRuleRow() {
+      RichTitle t = title(true, false);
+      BadgeRun badge = badge("Warning");
+      badge.setPolarity(Polarity.HIGHER_WORSE);
+      t.getCells().get(0).getRuns().add(badge);
+      var rows = RichTitleLocalization.rows(t);
+      var boxRow = rows.stream().filter(r -> r.child().equals("Rule.r9.Warning")).findFirst().get();
+      var badgeRow = rows.stream()
+         .filter(r -> r.child().startsWith("Rule.") && !r.child().equals("Rule.r9.Warning"))
+         .findFirst().get();
+      assertEquals("Title box rule: Warning", boxRow.label());
+      assertEquals("Title rule: Warning", badgeRow.label());
+      assertEquals("Warning", badgeRow.seed());
    }
 
    @Test

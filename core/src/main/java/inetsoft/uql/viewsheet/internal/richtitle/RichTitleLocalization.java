@@ -283,7 +283,7 @@ public final class RichTitleLocalization {
 
          if(!isSeededRuleName(name) && child != null) {
             String line = oneLine(name);
-            rows.add(new Row(child, catalog.getString("Title rule") + ": " + line, line));
+            rows.add(new Row(child, catalog.getString("Title box rule") + ": " + line, line));
          }
       }
    }
