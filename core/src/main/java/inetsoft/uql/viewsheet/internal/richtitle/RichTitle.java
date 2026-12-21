@@ -273,7 +273,47 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
     * @return the larger of the mark and the highest {@code rN} id in use.
     */
    public int getEffectiveRunIdMark() {
-      return Math.max(runIdMark, highestRunId(getRuns()));
+      return Math.max(runIdMark, Math.max(highestRunId(getRuns()), highestBoxId()));
+   }
+
+   private int highestBoxId() {
+      int max = 0;
+
+      for(String id : boxIds()) {
+         max = Math.max(max, idNumber(id));
+      }
+
+      return max;
+   }
+
+   // ids of the boxes that have rules
+   private List<String> boxIds() {
+      List<String> ids = new ArrayList<>();
+
+      for(TitleCell cell : cells) {
+         CellBox box = cell.getBox();
+
+         if(box != null && box.hasRules() && box.getId() != null) {
+            ids.add(box.getId());
+         }
+      }
+
+      return ids;
+   }
+
+   private static int idNumber(String id) {
+      Matcher matcher = RUN_ID.matcher(id);
+
+      if(matcher.matches()) {
+         try {
+            return Integer.parseInt(matcher.group(1));
+         }
+         catch(NumberFormatException ex) {
+            // too large to be one this method made
+         }
+      }
+
+      return 0;
    }
 
    private static int highestRunId(List<TitleRun> runs) {
@@ -310,6 +350,8 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
             used.add(run.getId());
          }
 
+         used.addAll(boxIds());
+
          for(int k = 1; ; k++) {
             if(!used.contains("r" + k)) {
                return "r" + k;
@@ -338,7 +380,21 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          }
       }
 
-      runIdMark = Math.max(runIdMark, highestRunId(runs));
+      List<CellBox> badBoxes = new ArrayList<>();
+
+      for(TitleCell cell : cells) {
+         CellBox box = cell.getBox();
+
+         if(box != null && box.hasRules()) {
+            String id = box.getId();
+
+            if(id == null || !VALID_RUN_ID.matcher(id).matches() || !ids.add(id)) {
+               badBoxes.add(box);
+            }
+         }
+      }
+
+      runIdMark = Math.max(runIdMark, Math.max(highestRunId(runs), highestBoxId()));
 
       for(TitleRun run : bad) {
          String id = nextRunId();
@@ -346,14 +402,20 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          ids.add(id);
       }
 
-      runIdMark = Math.max(runIdMark, highestRunId(runs));
+      for(CellBox box : badBoxes) {
+         String id = nextRunId();
+         box.setId(id);
+         ids.add(id);
+      }
+
+      runIdMark = Math.max(runIdMark, Math.max(highestRunId(runs), highestBoxId()));
    }
 
    @Override
    public void writeXML(PrintWriter writer) {
       int mark = getEffectiveRunIdMark();
       writer.println("<richTitle" +
-                     (mark > highestRunId(getRuns()) ? " runIdMark=\"" + mark + "\"" : "") +
+                     (mark > Math.max(highestRunId(getRuns()), highestBoxId()) ? " runIdMark=\"" + mark + "\"" : "") +
                      (infoFootnote ? " infoFootnote=\"true\"" : "") + ">");
 
       if(altText != null) {
@@ -409,6 +471,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       CellBox box = cell.getBox();
 
       if(box != null) {
+         boolean rules = box.hasRules();
          writer.print("<box");
 
          if(box.getBackground() != null) {
@@ -433,7 +496,28 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
             writer.print(" fill=\"true\"");
          }
 
-         writer.println("/>");
+         if(!rules) {
+            writer.println("/>");
+         }
+         else {
+            if(box.getId() != null) {
+               writer.print(" id=\"" + Tool.escape(box.getId()) + "\"");
+            }
+
+            if(box.getFollow() != null) {
+               writer.print(" follow=\"" + Tool.escape(box.getFollow()) + "\"");
+            }
+
+            writer.println(">");
+
+            if(box.driverValue() != null) {
+               writer.print("<driver><![CDATA[" + Tool.cdataText(box.driverValue()) +
+                            "]]></driver>");
+            }
+
+            box.getHighlightGroup().writeXML(writer);
+            writer.println("</box>");
+         }
       }
 
       for(TitleRun run : cell.getRuns()) {
@@ -514,6 +598,17 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
                   // keep the default padding
                }
             }
+         }
+
+         box.setId(Tool.getAttribute(bnode, "id"));
+         box.setFollow(Tool.getAttribute(bnode, "follow"));
+         box.setDriver(Tool.getChildValueByTagName(bnode, "driver"));
+         Element gnode = Tool.getChildNodeByTagName(bnode, "HighlightGroup");
+
+         if(gnode != null) {
+            RunHighlightGroup group = new RunHighlightGroup();
+            group.parseXML(gnode);
+            box.setHighlightGroup(group);
          }
 
          cell.setBox(box);

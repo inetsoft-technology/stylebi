@@ -17,6 +17,10 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.report.filter.Highlight;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.DynamicValue2;
+
 import java.awt.Insets;
 import java.io.Serializable;
 import java.util.Objects;
@@ -65,11 +69,102 @@ public class CellBox implements Cloneable, Serializable {
       this.fill = fill;
    }
 
+   public String getId() {
+      return id;
+   }
+
+   public void setId(String id) {
+      this.id = id;
+   }
+
+   /**
+    * @return the id of the run whose value the box follows, or null.
+    */
+   public String getFollow() {
+      return follow;
+   }
+
+   public void setFollow(String follow) {
+      this.follow = follow;
+   }
+
+   /**
+    * @return the box's own driver, or null.
+    */
+   public DynamicValue2 getDriver() {
+      return driver;
+   }
+
+   /**
+    * Sets the driver's design value; null or empty clears it.
+    */
+   public void setDriver(String value) {
+      driver = value == null || value.isEmpty() ? null : new DynamicValue2(value, XSchema.STRING);
+   }
+
+   /**
+    * @return the highlight rules of the box, or null for none.
+    */
+   public RunHighlightGroup getHighlightGroup() {
+      return highlightGroup;
+   }
+
+   public void setHighlightGroup(RunHighlightGroup highlightGroup) {
+      this.highlightGroup = highlightGroup;
+   }
+
+   /**
+    * @return true if at least one rule has a condition.
+    */
+   public boolean hasRules() {
+      return highlightGroup != null && highlightGroup.hasRules();
+   }
+
+   /**
+    * @return the name of the rule that matched at runtime, or null.
+    */
+   public String getMatchName() {
+      return matchName;
+   }
+
+   public void setMatchName(String matchName) {
+      this.matchName = matchName;
+   }
+
+   /**
+    * @return the rule that matched at runtime, or null for none.
+    */
+   public RunHighlight getMatch() {
+      if(highlightGroup == null || matchName == null) {
+         return null;
+      }
+
+      Highlight rule = highlightGroup.getHighlight(matchName);
+      return rule instanceof RunHighlight ? (RunHighlight) rule : null;
+   }
+
+   public void resetRuntimeValues() {
+      if(driver != null) {
+         driver.setRValue(null);
+      }
+
+      matchName = null;
+   }
+
+   // the driver's design value, null when unset or empty
+   String driverValue() {
+      String text = driver == null ? null : driver.getDValue();
+      return text == null || text.isEmpty() ? null : text;
+   }
+
    @Override
    public CellBox clone() {
       try {
          CellBox copy = (CellBox) super.clone();
          copy.padding = (Insets) padding.clone();
+         copy.driver = driver == null ? null : (DynamicValue2) driver.clone();
+         copy.highlightGroup =
+            highlightGroup == null ? null : (RunHighlightGroup) highlightGroup.clone();
          return copy;
       }
       catch(CloneNotSupportedException ex) {
@@ -85,11 +180,20 @@ public class CellBox implements Cloneable, Serializable {
 
       CellBox box = (CellBox) obj;
       return radius == box.radius && fill == box.fill && Objects.equals(background, box.background) &&
-         Objects.equals(foreground, box.foreground) && Objects.equals(padding, box.padding);
+         Objects.equals(foreground, box.foreground) && Objects.equals(padding, box.padding) &&
+         hasRules() == box.hasRules() &&
+         (!hasRules() || Objects.equals(id, box.id) && Objects.equals(follow, box.follow) &&
+            Objects.equals(driverValue(), box.driverValue()) &&
+            Objects.equals(highlightGroup, box.highlightGroup));
    }
 
    @Override
    public int hashCode() {
+      if(hasRules()) {
+         return Objects.hash(background, foreground, radius, padding, fill, id, follow,
+                             driverValue(), highlightGroup);
+      }
+
       return Objects.hash(background, foreground, radius, padding, fill);
    }
 
@@ -98,4 +202,9 @@ public class CellBox implements Cloneable, Serializable {
    private int radius = 0;
    private boolean fill = false;
    private Insets padding = new Insets(3, 8, 3, 8);
+   private String id;
+   private String follow;
+   private DynamicValue2 driver;
+   private RunHighlightGroup highlightGroup;
+   private String matchName;
 }
