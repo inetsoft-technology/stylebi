@@ -22,6 +22,7 @@ import { RichTitleColorField, shownColor, toneLabel } from "./rich-title-color-f
 const TONE_PREFIX = "tone:";
 const NEUTRAL = TONE_PREFIX + "neutral";
 const BADGE_TONES = ["good", "bad", "warning", "muted"];
+const BOX_TONES = ["neutral", ...BADGE_TONES];
 
 export interface BadgeColors {
    background: string | null;
@@ -40,6 +41,8 @@ export class RichTitleBadgeColorField {
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
    @Input() noneLabel: string | null = null;
+   // offers the neutral tone as its own chip beside the none chip
+   @Input() neutralTone: boolean = false;
    // names the choice group for screen readers
    @Input() label: string = null;
    // the run's inherited text colour, drawn by automatic text on a fixed fill
@@ -48,8 +51,11 @@ export class RichTitleBadgeColorField {
    @Input() baseBackground: string | null = null;
    @Input() baseForeground: string | null = null;
    @Output() colorsChange = new EventEmitter<BadgeColors>();
-   readonly toneNames = BADGE_TONES;
    readonly toneLabel = toneLabel;
+
+   get toneNames(): string[] {
+      return this.neutralTone ? BOX_TONES : BADGE_TONES;
+   }
 
    get isNeutral(): boolean {
       return !this.background && !this.foreground;

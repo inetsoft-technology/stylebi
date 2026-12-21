@@ -509,6 +509,21 @@ describe("RichTitleBoxHighlightPane", () => {
       expect(changed).toBe(2);
    });
 
+   it("theRuleColourOffersNeutral", () => {
+      create(ticketsCell({ follow: "r2", background: "tone:warning", foreground: "#222222",
+                          highlights: [rule("Late", [cond(GREATER_THAN, 300)])] }));
+      const field = comp.debugElement.query(By.directive(RichTitleBadgeColorField))
+         .componentInstance as RichTitleBadgeColorField;
+      expect(field.neutralTone).toBe(true);
+      const neutral = Array.from<HTMLButtonElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-badge-choice"))
+         .find(b => b.textContent.trim() === "_#(js:Neutral)");
+      neutral.click();
+      comp.detectChanges();
+      expect(cell.box.highlights[0].background).toBe("tone:neutral");
+      expect(cell.box.highlights[0].foreground).toBe("tone:neutral");
+   });
+
    it("aBoxRuleHasNoFontPolarityOrStateWord", () => {
       create();
       expect(q("font-pane")).toBeNull();

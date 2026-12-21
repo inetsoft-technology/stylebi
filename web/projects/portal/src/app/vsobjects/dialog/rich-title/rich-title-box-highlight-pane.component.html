@@ -119,7 +119,7 @@
         <div class="shell-form-row--field">
           <label class="form-label">_#(js:Colour)</label>
           <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
-            noneLabel="_#(js:Unchanged)" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
+            noneLabel="_#(js:Unchanged)" [neutralTone]="true" label="_#(js:Colour)" [tones]="tones" [dark]="dark"
             [inherited]="titleInk" [baseBackground]="box.background" [baseForeground]="box.foreground"
             (colorsChange)="setColors($event)">
           </rich-title-badge-color-field>
