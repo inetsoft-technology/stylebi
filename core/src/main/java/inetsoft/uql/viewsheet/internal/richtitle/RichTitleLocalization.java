@@ -202,8 +202,9 @@ public final class RichTitleLocalization {
          return Catalog.getCatalog().getString(name);
       }
 
+      RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       String child = ruleChild(box == null ? null : box.getId(), name);
-      String text = child == null ? null : tr.translate(child);
+      String text = child == null ? null : translator.translate(child);
       return text != null ? text : name;
    }
 

@@ -231,6 +231,16 @@ class RichTitleBoxResolveTest {
       }
 
       assertEquals(2, runs.get());
+
+      for(Map<String, RunContent> content : new Map[] { unmatched, matched }) {
+         cache.get(rt, content, null, 400, 20, 0, false, 0, () -> {
+            runs.incrementAndGet();
+            return RichTitleResolver.resolve(rt, content, null, 400, 20, 0, false,
+                                             new FakeTextMeasurer());
+         });
+      }
+
+      assertEquals(2, runs.get());
    }
 
    private static void assertSame(ResolvedRichTitle a, ResolvedRichTitle b) {

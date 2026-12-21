@@ -7701,7 +7701,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Tests the rules of a rich title's runs against their drivers, keeping each run's match.
+    * Tests the rules of a rich title's runs and cell boxes against their drivers, keeping each match.
     * Run it after the title's values are executed. Inside a match of the same chart on this
     * thread it does nothing.
     * @param assembly the chart the title belongs to.

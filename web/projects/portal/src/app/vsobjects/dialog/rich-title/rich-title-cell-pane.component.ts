@@ -20,7 +20,8 @@ import { FormsModule } from "@angular/forms";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
 import {
-   RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleTone
+   RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleRunPreview,
+   RichTitleTone
 } from "./rich-title-draft";
 import { maxColSpan, maxRowSpan, spansFillColumn } from "./rich-title-draft-ops";
 import { RichTitleBoxHighlightPane } from "./rich-title-box-highlight-pane.component";
@@ -41,6 +42,7 @@ export class RichTitleCellPane {
    @Input() titleInk: string | null = null;
    @Input() laneBackground: string | null = null;
    @Input() boxPreview: RichTitleBoxPreview | null = null;
+   @Input() runPreviews: RichTitleRunPreview[] = [];
    @Input() vsId: string;
    @Input() objectId: string;
    @Input() variableValues: string[] = [];

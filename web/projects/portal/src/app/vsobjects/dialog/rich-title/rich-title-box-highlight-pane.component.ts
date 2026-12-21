@@ -37,7 +37,7 @@ import {
 import { TrapKind, trapNotes, trapText } from "./rich-title-checks";
 import {
    RichTitleBoxDraft, RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft,
-   RichTitleRunDraft, RichTitleTone
+   RichTitleRunDraft, RichTitleRunPreview, RichTitleTone
 } from "./rich-title-draft";
 import { capMessage, RICH_TITLE_CAPS, runLabel } from "./rich-title-draft-ops";
 import {
@@ -64,6 +64,7 @@ export class RichTitleBoxHighlightPane {
    // what the cell's runs draw without a box text colour, as #rrggbb
    @Input() titleInk: string | null = null;
    @Input() preview: RichTitleBoxPreview | null = null;
+   @Input() runPreviews: RichTitleRunPreview[] = [];
    @Input() vsId: string;
    @Input() objectId: string;
    @Input() variableValues: string[] = [];
@@ -154,7 +155,8 @@ export class RichTitleBoxHighlightPane {
    }
 
    runText(run: RichTitleRunDraft): string {
-      return runLabel(run, this.cell.col);
+      const text = this.runPreviews?.find(p => p.id === run.id)?.text;
+      return text ? text : runLabel(run, this.cell.col);
    }
 
    follow(id?: string): void {

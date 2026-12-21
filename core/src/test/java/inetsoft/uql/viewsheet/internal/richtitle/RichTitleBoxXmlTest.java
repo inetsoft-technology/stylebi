@@ -112,6 +112,20 @@ class RichTitleBoxXmlTest {
    }
 
    @Test
+   void aRuledBoxHashesLikeItsClone() throws Exception {
+      RichTitle t = ruled("r5", "r2");
+      TitleCell cell = findCell(t, 0, 0);
+      CellBox box = cell.getBox();
+
+      assertEquals(box, box.clone());
+      assertEquals(box.hashCode(), box.clone().hashCode());
+      assertEquals(cell, cell.clone());
+      assertEquals(cell.hashCode(), cell.clone().hashCode());
+      assertEquals(t, t.clone());
+      assertEquals(t.hashCode(), t.clone().hashCode());
+   }
+
+   @Test
    void matchNameIsRuntimeOnly() throws Exception {
       RichTitle t = ruled("r5", null);
       CellBox box = findCell(t, 0, 0).getBox();

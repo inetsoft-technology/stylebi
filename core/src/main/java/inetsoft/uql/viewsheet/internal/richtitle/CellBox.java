@@ -197,10 +197,10 @@ public class CellBox implements Cloneable, Serializable {
    }
 
    /**
-    * @return the own driver when the box has rules and the driver is set, else none.
+    * @return the own driver when it is set, else none.
     */
    public List<DynamicValue> getDynamicValues() {
-      return hasRules() && driverValue() != null ? List.of(driver) : List.of();
+      return driverValue() != null ? List.of(driver) : List.of();
    }
 
    public void resetRuntimeValues() {
@@ -251,7 +251,7 @@ public class CellBox implements Cloneable, Serializable {
    public int hashCode() {
       if(hasRules()) {
          return Objects.hash(background, foreground, radius, padding, fill, id, follow,
-                             driverValue(), highlightGroup);
+                             driverValue(), highlightGroup.getRules());
       }
 
       return Objects.hash(background, foreground, radius, padding, fill);

@@ -194,7 +194,7 @@
         }
         <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" [tones]="tones" [dark]="dark"
           [titleInk]="preview?.titleInk" [laneBackground]="preview?.background"
-          [boxPreview]="boxPreviewOf(sel.cell)" [vsId]="runtimeId" [objectId]="objectId"
+          [boxPreview]="boxPreviewOf(sel.cell)" [runPreviews]="preview?.runs ?? []" [vsId]="runtimeId" [objectId]="objectId"
           [variableValues]="variableValues" [scriptTreeModel]="scriptTreeModel"
           (changed)="paneChanged()">
         </rich-title-cell-pane>

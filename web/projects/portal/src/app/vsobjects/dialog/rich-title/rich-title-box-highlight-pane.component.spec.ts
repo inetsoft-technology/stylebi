@@ -247,6 +247,28 @@ describe("RichTitleBoxHighlightPane", () => {
       expect(button("_#(js:Follow a run)")).toBeUndefined();
    });
 
+   it("aFollowsOptionShowsTheRunsShownTextAndFallsBackWithoutAPreview", () => {
+      create();
+      expect(follows().options[0].textContent.trim()).toBe(runLabel(cell.runs[1], 1));
+      pane.runPreviews = [{ id: "r2", match: null, driverType: "double", driverText: "99.3",
+                            text: "99.3%" }];
+      comp.detectChanges();
+      expect(follows().options[0].textContent.trim()).toBe("99.3%");
+      pane.runPreviews = [{ id: "r2", match: null, driverType: "double", driverText: null,
+                            text: "" }];
+      comp.detectChanges();
+      expect(follows().options[0].textContent.trim()).toBe(runLabel(cell.runs[1], 1));
+   });
+
+   it("theFirstRulesConditionDialogIsTypedByTheBoxPreview", () => {
+      create(ticketsCell({ follow: "r2", highlights: [] }), preview(null, "Online", "string"));
+      const first = rule("Healthy");
+      cell.box.highlights = [first];
+      answers.push({ cancel: true });
+      pane.editConditions(first);
+      expect(pane.conditionModel.fields).toEqual([driverField("string")]);
+   });
+
    it("aBoxThatFollowsNothingYetOffersABlankChoice", () => {
       create(ticketsCell(), null);
       const select = follows();

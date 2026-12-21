@@ -24,6 +24,7 @@ import inetsoft.uql.VariableTable;
 import inetsoft.uql.XCondition;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.DynamicValue;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -175,8 +176,11 @@ class RichTitleBoxMatchTest {
 
       box.setHighlightGroup(null);
       assertFalse(title.hasRules());
-      assertFalse(title.getDynamicValues().contains(box.getDriver()));
+      assertTrue(title.getDynamicValues().contains(box.getDriver()));
       assertEquals(0, title.getAllVariables().length);
+      DynamicValue own = box.getDriver();
+      box.setDriver(null);
+      assertFalse(title.getDynamicValues().contains(own));
    }
 
    private static String matchName(RichTitle title, VariableTable vars) {

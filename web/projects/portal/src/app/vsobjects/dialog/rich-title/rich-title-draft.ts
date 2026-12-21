@@ -174,6 +174,8 @@ export interface RichTitleRunPreview {
    match: string | null;
    driverType: string;
    driverText: string | null;
+   // the one-line text a text run shows
+   text?: string | null;
 }
 
 export interface RichTitleBoxPreview {

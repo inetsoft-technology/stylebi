@@ -270,7 +270,7 @@ public class RichTitleDialogService {
       model.setSample(RichTitleSample.isCut(box, objectId));
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
       model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
-      model.setRuns(runPreviews(rich));
+      model.setRuns(runPreviews(rich, titleFormat, tr));
       model.setBoxes(boxPreviews(rich));
       addFindings(model, rich, titleFormat, tr, failures);
 
@@ -649,21 +649,31 @@ public class RichTitleDialogService {
    /**
     * @return each run's match and driver, in reading order.
     */
-   private static List<RichTitleRunPreview> runPreviews(RichTitle rich) {
+   static List<RichTitleRunPreview> runPreviews(RichTitle rich,
+                                                        VSCompositeFormat titleFormat,
+                                                        RunTranslator tr) {
       List<RichTitleRunPreview> runs = new ArrayList<>();
 
       for(TitleRun run : rich.getRuns()) {
          Object driver = run.getDriverValue();
-         runs.add(new RichTitleRunPreview(run.getId(), run.getMatchName(),
-                                          RichTitleMatch.driverType(driver),
-                                          RichTitleMatch.driverText(driver)));
+         RichTitleRunPreview preview =
+            new RichTitleRunPreview(run.getId(), run.getMatchName(),
+                                    RichTitleMatch.driverType(driver),
+                                    RichTitleMatch.driverText(driver));
+
+         if(run instanceof TextRun) {
+            preview.setText(RichTitleText.runText((TextRun) run, titleFormat, tr));
+         }
+
+         runs.add(preview);
       }
 
       return runs;
    }
 
    /**
-    * @return the match and driver of each cell box that has rules, in reading order.
+    * @return the match and driver of each cell box that follows a run or has a driver of its own,
+    * in reading order.
     */
    static List<RichTitleBoxPreview> boxPreviews(RichTitle rich) {
       List<RichTitleBoxPreview> boxes = new ArrayList<>();
@@ -671,7 +681,7 @@ public class RichTitleDialogService {
       for(TitleCell cell : rich.getCells()) {
          CellBox box = cell.getBox();
 
-         if(box != null && box.hasRules()) {
+         if(box != null && (hasDriverSource(box))) {
             Object driver = box.getDriverValue(cell);
             boxes.add(new RichTitleBoxPreview(cell.getRow(), cell.getCol(), box.getMatchName(),
                                               RichTitleMatch.driverType(driver),
@@ -680,6 +690,12 @@ public class RichTitleDialogService {
       }
 
       return boxes;
+   }
+
+   private static boolean hasDriverSource(CellBox box) {
+      String own = box.getDriver() == null ? null : box.getDriver().getDValue();
+      return box.getFollow() != null && !box.getFollow().isEmpty() ||
+         own != null && !own.isEmpty();
    }
 
    /**

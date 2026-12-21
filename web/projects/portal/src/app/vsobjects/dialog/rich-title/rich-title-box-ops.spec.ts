@@ -1,6 +1,6 @@
 /*
  * This file is part of StyleBI.
- * Copyright (C) 2024  InetSoft Technology
+ * Copyright (C) 2026  InetSoft Technology
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -200,6 +200,16 @@ describe("boxColourAloneHint", () => {
       cell.box.highlights = [toned("tone:bad")];
       expect(boxColourAloneHint(cell)).toBe(true);
       expect(insertBoxStateBadge(draft, cell)).not.toBeNull();
+      expect(boxColourAloneHint(cell)).toBe(false);
+   });
+
+   it("falseWithoutADriverAndNoStateBadgeIsOffered", () => {
+      const cell = ticketsCell();
+      cell.runs = [];
+      cell.box.highlights = [toned("tone:bad")];
+      expect(boxDriverExpression(cell.box, cell)).toBeNull();
+      expect(boxColourAloneHint(cell)).toBe(false);
+      cell.runs.push(<RichTitleRunDraft> { type: "badge", showStateWord: true, driver: null });
       expect(boxColourAloneHint(cell)).toBe(false);
    });
 

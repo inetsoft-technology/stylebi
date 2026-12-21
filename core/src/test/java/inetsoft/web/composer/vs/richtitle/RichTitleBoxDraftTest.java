@@ -116,6 +116,37 @@ class RichTitleBoxDraftTest {
       assertEquals("99.3", previews.get(0).getDriverText());
    }
 
+   @Test
+   void aBoxWithoutRulesFollowingAStringRunIsPreviewed() {
+      RichTitle t = title("r5", "r1", null);
+      t.getCells().get(0).getBox().setHighlightGroup(null);
+      ((BadgeRun) t.getCells().get(0).getRuns().get(0)).setDriver("Online");
+      List<RichTitleBoxPreview> previews = RichTitleDialogService.boxPreviews(t);
+
+      assertEquals(1, previews.size());
+      assertEquals("string", previews.get(0).getDriverType());
+      assertEquals("Online", previews.get(0).getDriverText());
+      assertNull(previews.get(0).getMatch());
+   }
+
+   @Test
+   void aRunPreviewCarriesTheShownTextOfAnExpressionValue() {
+      RichTitle t = title("r5", "r1", null);
+      TextRun text = new TextRun("r2", "");
+      text.getValue().setDValue("=1 + 1");
+      text.getValue().setRValue(Double.valueOf(2));
+      t.getCells().get(0).getRuns().add(text);
+      List<RichTitleRunPreview> runs = RichTitleDialogService.runPreviews(t, null, null);
+
+      assertEquals("Uptime", runs.get(0).getText());
+      assertEquals("2", runs.get(1).getText());
+   }
+
+   @Test
+   void aBoxRuleWordNeedsNoTranslator() {
+      assertEquals("Custom", RichTitleLocalization.boxRuleWord(new CellBox(), "Custom", null));
+   }
+
    private static RichTitle title(String id, String follow, String driver) {
       BadgeRun badge = new BadgeRun("r1", "Uptime");
       badge.setDriver("99.3");
