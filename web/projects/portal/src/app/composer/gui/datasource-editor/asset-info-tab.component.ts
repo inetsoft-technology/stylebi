@@ -58,10 +58,14 @@ export class AssetInfoTabComponent implements OnInit, OnDestroy {
    ngOnInit(): void {
       this.subscription = this.host.paramMap.pipe(
          switchMap(params => {
-            this.worksheet = params.get("assetType") !== "logicalModel";
-            return this.load(params);
+            const worksheet = params.get("assetType") !== "logicalModel";
+            return this.load(params).pipe(map(item => ({ item, worksheet })));
          })
-      ).subscribe(item => this.item = item);
+      ).subscribe(shown => {
+         // the kind flag changes together with the item it describes
+         this.worksheet = shown.worksheet;
+         this.item = shown.item;
+      });
    }
 
    ngOnDestroy(): void {

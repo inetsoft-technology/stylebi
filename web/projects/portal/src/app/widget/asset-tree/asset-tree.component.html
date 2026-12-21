@@ -24,7 +24,7 @@
     [hoverShowScroll]="true"
     [initSelectedNodesExpanded]="initSelectedNodesExpanded"
     (nodeExpanded)="nodeExpanded($event)" (nodesSelected)="selectNodes($event)"
-    (dblclickNode)="doubleclickNode($event)"
+    (dblclickNode)="doubleclickNode($event)" (nodeClicked)="nodeClicked.emit($event)"
     (onContextmenu)="contextmenuTreeNode($event)"
     [hasMenuFunction]="hasMenuFunction"
     [isRejectFunction]="isRejectFunction"

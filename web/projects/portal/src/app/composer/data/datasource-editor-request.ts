@@ -72,7 +72,7 @@ export type DatasourceEditorNavigation =
 export const INFO_TAB_KEY = "info";
 
 /** What an info request describes: the path that closing or opening that item matches. */
-export function infoTargetPath(request: DatasourceEditorRequest): string {
+export function infoTargetPath(request: DatasourceEditorRequest): string | null {
    return request?.kind === "assetInfo" ? dec(request.params.path) : null;
 }
 

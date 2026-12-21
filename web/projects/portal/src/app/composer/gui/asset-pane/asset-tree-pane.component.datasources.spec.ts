@@ -214,7 +214,7 @@ describe("AssetTreePane - Data Source root", () => {
 
       it("should show a clicked model in the shared Info tab", () => {
          comp.focusedSheet = { type: "viewsheet" } as any;
-         comp.onNodesSelected([model()]);
+         comp.onNodeClicked(model());
 
          expect(open).toHaveBeenCalledWith({ kind: "assetInfo", assetType: "logicalModel",
             path: "Examples/Orders/Order Model", database: "Examples/Orders", name: "Order Model" });
@@ -222,9 +222,18 @@ describe("AssetTreePane - Data Source root", () => {
          expect(show).not.toHaveBeenCalled();
       });
 
+      it("should open nothing on the mouse down that starts a drag, only on the click", () => {
+         comp.focusedSheet = { type: "viewsheet" } as any;
+         comp.onNodesSelected([model()]);
+
+         expect(open).not.toHaveBeenCalled();
+         expect(show).not.toHaveBeenCalled();
+      });
+
       it("should not navigate the manager while a worksheet is focused", () => {
          comp.focusedSheet = { type: "worksheet" } as any;
          comp.onNodesSelected([model()]);
+         comp.onNodeClicked(model());
 
          expect(open).not.toHaveBeenCalled();
       });
@@ -239,18 +248,22 @@ describe("AssetTreePane - Data Source root", () => {
       });
 
       it("should not open a model the user cannot edit, or one that is gone", () => {
+         const closeInfo = vi.spyOn(editors, "closeInfoFor");
          list.mockReturnValue(of([{ ...entry, editable: false } as any]));
          comp.openNodeSheet(model());
          list.mockReturnValue(of([]));
          comp.openNodeSheet(model());
 
          expect(openModel).not.toHaveBeenCalled();
+         // a model that cannot be opened leaves the Info tab alone
+         expect(closeInfo).not.toHaveBeenCalled();
       });
 
       it("should do nothing in the classic look", () => {
          document.body.classList.remove("viz-shell");
          (comp as any).assetTree = { selectNodes: vi.fn() };
          comp.onNodesSelected([model()]);
+         comp.onNodeClicked(model());
          comp.openNodeSheet(model());
 
          expect(show).not.toHaveBeenCalled();
@@ -260,8 +273,9 @@ describe("AssetTreePane - Data Source root", () => {
 
       it("should leave an extended model alone", () => {
          comp.focusedSheet = { type: "viewsheet" } as any;
-         comp.onNodesSelected([node(AssetType.EXTENDED_LOGIC_MODEL, "x/y/z",
-            { prefix: "x", source: "z" })]);
+         const extended = node(AssetType.EXTENDED_LOGIC_MODEL, "x/y/z", { prefix: "x", source: "z" });
+         comp.onNodesSelected([extended]);
+         comp.onNodeClicked(extended);
 
          expect(show).not.toHaveBeenCalled();
          expect(open).not.toHaveBeenCalled();
@@ -283,6 +297,9 @@ describe("AssetTreePane - Data Source root", () => {
       it("should show a clicked worksheet in the shared Info tab, not open it", () => {
          comp.focusedSheet = { type: "viewsheet" } as any;
          comp.onNodesSelected([sheet()]);
+         expect(open).not.toHaveBeenCalled();
+
+         comp.onNodeClicked(sheet());
 
          expect(open).toHaveBeenCalledWith({ kind: "assetInfo", assetType: "worksheet",
             path: "Examples/Sales", scope: AssetConstants.QUERY_SCOPE, name: "Sales" });
@@ -292,6 +309,7 @@ describe("AssetTreePane - Data Source root", () => {
       it("should keep a single click quiet while a worksheet is focused", () => {
          comp.focusedSheet = { type: "worksheet" } as any;
          comp.onNodesSelected([sheet()]);
+         comp.onNodeClicked(sheet());
 
          expect(open).not.toHaveBeenCalled();
       });
@@ -317,9 +335,18 @@ describe("AssetTreePane - Data Source root", () => {
          expect(open).not.toHaveBeenCalled();
       });
 
+      it("should not show info for a click on a folder or a viewsheet", () => {
+         comp.focusedSheet = { type: "viewsheet" } as any;
+         comp.onNodeClicked(node(AssetType.DATA_SOURCE_FOLDER, "Examples"));
+         comp.onNodeClicked(node(AssetType.VIEWSHEET, "dash"));
+
+         expect(open).not.toHaveBeenCalled();
+      });
+
       it("should do nothing special in the classic look", () => {
          document.body.classList.remove("viz-shell");
          comp.onNodesSelected([sheet()]);
+         comp.onNodeClicked(sheet());
          comp.openNodeSheet(sheet());
 
          expect(open).not.toHaveBeenCalled();

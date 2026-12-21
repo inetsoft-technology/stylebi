@@ -257,20 +257,16 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private showDataSource(entry: AssetEntry, enter: boolean): void {
       const worksheet = this.focusedSheet?.type === "worksheet";
 
+      // a plain selection (the tree selects on mouse down) shows nothing: the Info tab opens on
+      // the click, which does not happen when the mouse goes on to drag the item
       if(this.isModelEntry(entry)) {
          if(enter) {
             this.openModelEditor(entry);
-         }
-         else if(!worksheet) {
-            this.showInfo(entry);
          }
       }
       else if(this.isWorksheetEntry(entry)) {
          if(enter) {
             this.openWorksheet(entry);
-         }
-         else if(!worksheet) {
-            this.showInfo(entry);
          }
       }
       else if(this.isDataSourceRoot(entry)) {
@@ -286,6 +282,24 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
       else if(!worksheet) {
          this.datasourcesManager.show({ path: this.parentFolder(entry.path), select: entry.path });
+      }
+   }
+
+   /**
+    * A plain click on a worksheet or data model, with no worksheet focused. It is not a drag
+    * (a drag has no click), so the viewsheet that the item may be dragged onto stays in front.
+    */
+   onNodeClicked(node: TreeNodeModel): void {
+      const entry: AssetEntry = node?.data;
+
+      if(!GuiTool.isVizShell() || this.deployed || this.enterPending ||
+         this.focusedSheet?.type === "worksheet")
+      {
+         return;
+      }
+
+      if(this.isModelEntry(entry) || this.isWorksheetEntry(entry)) {
+         this.showInfo(entry);
       }
    }
 
@@ -317,12 +331,14 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private openModelEditor(entry: AssetEntry): void {
       const database = entry.properties["prefix"];
       const name = entry.properties["source"];
-      this.datasourceEditorService.closeInfoFor(database + "/" + name);
 
       this.datasourceModels.list(database, false).subscribe(models => {
          const model = models.find(m => m.kind === "logicalModel" && m.name === name);
 
          if(model?.editable) {
+            // the editor replaces the Info tab of the same model; a model that cannot be opened
+            // leaves the Info tab alone
+            this.datasourceEditorService.closeInfoFor(database + "/" + name);
             this.datasourceEditorService.openModel(model);
          }
       });
