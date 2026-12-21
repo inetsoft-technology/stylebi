@@ -1069,6 +1069,27 @@ class RichTitleLayoutTest {
    }
 
    @Test
+   void aMatchedHuggingBoxWhoseBadgesAllDroppedPaintsNothing() {
+      TitleCell cell = fillCell();
+      badge(cell, "OK", F10, PILL, null);
+      CellBox box = pillBox(false);
+      box.setId("r9");
+      cell.setBox(box);
+      content.put(CellBox.contentKey(cell), RunContent.boxFill(new Color(0xfff3cd)));
+      ResolvedRichTitle wide = layout(400);
+      ResolvedCell shown = at(wide, 0, 0);
+      assertEquals("#fff3cd", shown.getBackground());
+      assertTrue(shown.getBoxWidth() > 16);
+
+      ResolvedCell c = at(layout(20), 0, 0);
+      assertTrue(c.getLines().get(0).getRuns().isEmpty());
+      assertNull(c.getBackground());
+      assertNull(c.getBackgroundColor());
+      assertEquals(0, c.getBoxWidth());
+      assertEquals(0, c.getBoxHeight());
+   }
+
+   @Test
    void aFillBoxStillPaintsItsCellWhenItsBadgesDrop() {
       TitleCell cell = fillCell();
       badge(cell, "OK", F10, PILL, null);

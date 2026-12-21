@@ -146,6 +146,14 @@ public class CellBox implements Cloneable, Serializable {
    }
 
    /**
+    * @return the key of the cell's matched fill in the resolved content, which no run id can
+    *         equal.
+    */
+   public static String contentKey(TitleCell cell) {
+      return "box@" + cell.getRow() + "," + cell.getCol();
+   }
+
+   /**
     * @return true if a box can follow the run: a text run or badge with a driver or a value that
     *         is not literal, or a symbol other than info with a driver.
     */

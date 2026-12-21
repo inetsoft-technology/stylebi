@@ -138,6 +138,25 @@ class RichTitleInputSubmitTest {
    }
 
    @Test
+   void aRefreshOffTextInputRecoloursABoxThresholdOnSubmit() throws Exception {
+      textInput("limit");
+      TitleCell cell = markedChart().getRichTitle().getCells().get(0);
+      CellBox boxed = new CellBox();
+      boxed.setDriver("5");
+      RunHighlight hot = rule("Hot", XSchema.DOUBLE, XCondition.GREATER_THAN, limit());
+      hot.setRunBackground(RunColor.fixed(new Color(0xff0000)));
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight(hot.getName(), hot);
+      boxed.setHighlightGroup(group);
+      cell.setBox(boxed);
+      box().executeView(CHART, true);
+
+      assertEquals(RED, submitBox("limit", "3"), "Driver 5 > limit 3");
+      assertNotEquals(RED, submitBox("limit", "9"), "Driver 5 is not > limit 9");
+      assertEquals(RED, submitBox("limit", "4"), "Driver 5 > limit 4");
+   }
+
+   @Test
    void aRefreshOffTextInputRecoloursAnExpressionThresholdOnSubmit() throws Exception {
       textInput("goal");
       ruledChart(expression("goal.value"));
@@ -212,6 +231,12 @@ class RichTitleInputSubmitTest {
       VSChartModel model = lastChartModel(send(input, value));
       return model.getRichTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
          .getColor();
+   }
+
+   // the background of the title's first cell in the last chart model the submit sent
+   private String submitBox(String input, String value) throws Exception {
+      return lastChartModel(send(input, value)).getRichTitle().getCells().get(0)
+         .getBackground();
    }
 
    private static List<String> runTexts(VSChartModel model) {

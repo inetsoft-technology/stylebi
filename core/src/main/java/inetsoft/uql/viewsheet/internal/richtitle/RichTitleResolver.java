@@ -121,7 +121,17 @@ public final class RichTitleResolver {
       SeriesColors colors = series == null ? SeriesColors.NONE : series;
 
       for(TitleCell cell : rt.getCells()) {
-         Color boxColor = cell.getBox() == null ? null : ink(cell.getBox().getForeground(), dark);
+         CellBox box = cell.getBox();
+         RunHighlight boxMatch = box == null ? null : box.getMatch();
+         RunColor boxFg = boxMatch != null && boxMatch.getRunForeground() != null ?
+            boxMatch.getRunForeground() : box == null ? null : box.getForeground();
+         Color boxColor = ink(boxFg, dark);
+
+         if(boxMatch != null && boxMatch.getRunBackground() != null) {
+            content.put(CellBox.contentKey(cell), RunContent.boxFill(
+               boxMatch.getRunBackground().resolve(RunColor.Role.FILL, dark)));
+         }
+
          Color inherited = boxColor != null ? boxColor : titleInk(titleFormat);
 
          for(TitleRun run : cell.getRuns()) {

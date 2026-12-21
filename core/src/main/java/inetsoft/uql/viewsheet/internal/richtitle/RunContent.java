@@ -79,6 +79,13 @@ public final class RunContent {
    }
 
    /**
+    * A box's matched fill, which the layout paints instead of the box's own.
+    */
+   public static RunContent boxFill(Color fill) {
+      return new RunContent(null, null, null, null, fill, null, null, 0, false, null, null);
+   }
+
+   /**
     * @param leading the resolved leading symbol, never AUTO, or null for none.
     */
    public static RunContent badge(String text, Font font, Color ink, Color fill,
