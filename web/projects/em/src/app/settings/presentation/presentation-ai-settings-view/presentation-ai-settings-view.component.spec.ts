@@ -279,14 +279,20 @@ describe("PresentationAISettingsViewComponent - identity events Redis settings",
       expect(lastModel().wizEventsRedisAllowPlaintext).toBe(true);
    });
 
-   it("hints that events stay off until a password is set when a URL has no password", () => {
-      const element = render(eventsModel({ wizEventsRedisUrl: "rediss://redis:6380" }));
+   it("shows exactly one password hint in each state", () => {
+      function visibleHints(element: HTMLElement): string[] {
+         const field = passwordInputs(element)[0].closest("mat-form-field");
+         return Array.from(field.querySelectorAll<HTMLElement>("mat-hint > span"))
+            .filter(h => h.style.display !== "none")
+            .map(h => h.textContent.trim());
+      }
 
-      expect(element.textContent).toContain("_#(em.presentation.wizEvents.passwordMissing)");
+      const element = render(eventsModel({ wizEventsRedisUrl: "rediss://redis:6380" }));
+      expect(visibleHints(element)).toEqual(["_#(em.presentation.wizEvents.passwordMissing)"]);
 
       const [password, verify] = passwordInputs(element);
       type(password, "abc");
       type(verify, "abc");
-      expect(element.textContent).not.toContain("_#(em.presentation.wizEvents.passwordMissing)");
+      expect(visibleHints(element)).toEqual(["_#(em.presentation.wizEvents.password.hint)"]);
    });
 });

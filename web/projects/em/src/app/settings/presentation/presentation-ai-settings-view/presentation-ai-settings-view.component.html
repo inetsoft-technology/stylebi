@@ -82,7 +82,10 @@
                     <input matInput type="password" data-test="events-password"
                            autocomplete="new-password" formControlName="password"
                            [errorStateMatcher]="passwordErrorMatcher" (input)="emitModel()">
-                    <mat-hint>{{ passwordMissing ? "_#(em.presentation.wizEvents.passwordMissing)" : "_#(em.presentation.wizEvents.password.hint)" }}</mat-hint>
+                    <mat-hint>
+                      <span [style.display]="passwordMissing ? 'none' : null">_#(em.presentation.wizEvents.password.hint)</span>
+                      <span [style.display]="passwordMissing ? null : 'none'">_#(em.presentation.wizEvents.passwordMissing)</span>
+                    </mat-hint>
                   </mat-form-field>
                   <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
                                   subscriptSizing="dynamic">
