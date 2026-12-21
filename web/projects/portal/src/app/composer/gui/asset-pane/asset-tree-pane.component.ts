@@ -220,6 +220,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          !!entry.properties?.["prefix"] && !!entry.properties?.["source"];
    }
 
+   /** A data worksheet leaf. */
+   private isWorksheetEntry(entry: AssetEntry): boolean {
+      return !!entry && entry.type === AssetType.WORKSHEET && !!entry.path;
+   }
+
    private parentFolder(path: string): string {
       const index = path.lastIndexOf("/");
       return index < 0 ? "" : path.substring(0, index);
@@ -238,7 +243,9 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       const entry: AssetEntry = nodes[0].data;
 
-      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry)) {
+      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) &&
+         !this.isWorksheetEntry(entry))
+      {
          return;
       }
 
@@ -250,13 +257,16 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private showDataSource(entry: AssetEntry, enter: boolean): void {
       const worksheet = this.focusedSheet?.type === "worksheet";
 
+      // a plain selection (the tree selects on mouse down) shows nothing: the Info tab opens on
+      // the click, which does not happen when the mouse goes on to drag the item
       if(this.isModelEntry(entry)) {
          if(enter) {
             this.openModelEditor(entry);
          }
-         else if(!worksheet) {
-            const database = entry.properties["prefix"];
-            this.datasourcesManager.show({ path: this.parentFolder(database), select: database });
+      }
+      else if(this.isWorksheetEntry(entry)) {
+         if(enter) {
+            this.openWorksheet(entry);
          }
       }
       else if(this.isDataSourceRoot(entry)) {
@@ -275,6 +285,48 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
    }
 
+   /**
+    * A plain click on a worksheet or data model, with no worksheet focused. It is not a drag
+    * (a drag has no click), so the viewsheet that the item may be dragged onto stays in front.
+    */
+   onNodeClicked(node: TreeNodeModel): void {
+      const entry: AssetEntry = node?.data;
+
+      if(!GuiTool.isVizShell() || this.deployed || this.enterPending ||
+         this.focusedSheet?.type === "worksheet")
+      {
+         return;
+      }
+
+      if(this.isModelEntry(entry) || this.isWorksheetEntry(entry)) {
+         this.showInfo(entry);
+      }
+   }
+
+   /**
+    * A single click on a worksheet or data model: the one shared Info tab shows it. The item is
+    * opened for editing by a double click or Enter.
+    */
+   private showInfo(entry: AssetEntry): void {
+      if(this.isModelEntry(entry)) {
+         const database = entry.properties["prefix"];
+         const name = entry.properties["source"];
+         this.datasourceEditorService.open({ kind: "assetInfo", assetType: "logicalModel",
+            path: database + "/" + name, database, name });
+      }
+      else {
+         this.datasourceEditorService.open({ kind: "assetInfo", assetType: "worksheet",
+            path: entry.path, scope: entry.scope,
+            name: entry.path.substring(entry.path.lastIndexOf("/") + 1) });
+      }
+   }
+
+   /** Open the worksheet for editing; it replaces the Info tab when that shows the worksheet. */
+   private openWorksheet(entry: AssetEntry): void {
+      this.datasourceEditorService.closeInfoFor(entry.path);
+      this.openSheetFromAsset([entry]);
+   }
+
    /** Open the logical model in an editor tab; the editor needs its physical view. */
    private openModelEditor(entry: AssetEntry): void {
       const database = entry.properties["prefix"];
@@ -284,6 +336,9 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          const model = models.find(m => m.kind === "logicalModel" && m.name === name);
 
          if(model?.editable) {
+            // the editor replaces the Info tab of the same model; a model that cannot be opened
+            // leaves the Info tab alone
+            this.datasourceEditorService.closeInfoFor(database + "/" + name);
             this.datasourceEditorService.openModel(model);
          }
       });
@@ -310,8 +365,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          const nodes = this.selectedNodes;
 
          if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
-            (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data)) &&
-            !this.deployed)
+            (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
+             this.isWorksheetEntry(nodes[0].data)) && !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);
          }
@@ -414,6 +469,10 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
 
       if(!this.deployed) {
+         if(GuiTool.isVizShell() && this.isWorksheetEntry(node?.data)) {
+            this.datasourceEditorService.closeInfoFor(node.data.path);
+         }
+
          this.openSheetFromAsset([node.data]);
       }
    }

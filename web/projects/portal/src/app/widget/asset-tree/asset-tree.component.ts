@@ -99,6 +99,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    @Output() nodeSelected = new EventEmitter<TreeNodeModel>();
    @Output() pathSelected = new EventEmitter<TreeNodeModel[]>();
    @Output() dblclickNode = new EventEmitter<TreeNodeModel>();
+   /** A plain click on a node (not during a drag, not with a modifier key). */
+   @Output() nodeClicked = new EventEmitter<TreeNodeModel>();
    @Output() onContextmenu = new EventEmitter<[MouseEvent, TreeNodeModel, TreeNodeModel[]]>();
    @Output() nodeDrag = new EventEmitter<any>();
    @Output() nodeDrop = new EventEmitter<TreeNodeModel>();

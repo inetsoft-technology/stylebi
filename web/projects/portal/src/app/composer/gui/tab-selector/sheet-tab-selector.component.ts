@@ -139,6 +139,8 @@ export class SheetTabSelectorComponent {
          return "vpm-icon";
       case "modelBrowser":
          return "db-model-icon";
+      case "assetInfo":
+         return "info-icon";
       default:
          return "database-icon";
       }

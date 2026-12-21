@@ -26,6 +26,7 @@
             [forceType]="focusedSheet?.type"
             [showContextmenu]="true" [multiSelect]="true"
             (dblclickNode)="openNodeSheet($event)"
+            (nodeClicked)="onNodeClicked($event)"
             (onContextmenu)="openAssetTreeContextmenu($event)"
             [hasMenuFunction]="hasMenuFunction()"
             [isRejectFunction]="isRejectFunction()"

@@ -23,6 +23,8 @@ export interface DatasourceEditorTabHost {
    canLeave(): Promise<boolean>;
    /** Tell the editor that its model, or the physical view it is built on, was renamed. */
    nameChanged?(oldName: string, newName: string, kind?: string): void;
+   /** Show another item in the shared Info tab. */
+   update?(request: DatasourceEditorRequest): void;
 }
 
 /**

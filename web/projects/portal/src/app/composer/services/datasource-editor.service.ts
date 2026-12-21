@@ -92,6 +92,7 @@ export class DatasourceEditorService {
    private readonly injector = inject(Injector);
    private readonly openSubject = new Subject<DatasourceEditorRequest>();
    private readonly closeSubject = new Subject<DatasourceEditorAsset>();
+   private readonly infoCloseSubject = new Subject<string>();
    private readonly focusSubject = new Subject<DatasourceEditorRequest>();
    private readonly savedSubject = new Subject<DatasourceEditorSaved>();
    private readonly modelChangeSubject = new Subject<DatasourceModelChange>();
@@ -298,5 +299,17 @@ export class DatasourceEditorService {
 
    get closeRequests(): Observable<DatasourceEditorAsset> {
       return this.closeSubject.asObservable();
+   }
+
+   /**
+    * The item at the path is being opened for editing: close the shared Info tab if it shows
+    * that item, so the editor replaces it instead of opening beside it.
+    */
+   closeInfoFor(path: string): void {
+      this.infoCloseSubject.next(path);
+   }
+
+   get infoCloseRequests(): Observable<string> {
+      return this.infoCloseSubject.asObservable();
    }
 }

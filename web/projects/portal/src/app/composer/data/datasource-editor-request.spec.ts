@@ -18,7 +18,8 @@
 import { Tool } from "../../../../../shared/util/tool";
 import {
    buildDatasourceEditorRequest, DatasourceEditorOptions, describeDatasourceEditor,
-   isDatasourceEditorDeleted, parseDatasourceEditorNavigation, retargetDatasourceEditorRequest
+   infoTargetPath, INFO_TAB_KEY, isDatasourceEditorDeleted, parseDatasourceEditorNavigation,
+   retargetDatasourceEditorRequest
 } from "./datasource-editor-request";
 
 describe("datasource editor requests", () => {
@@ -208,5 +209,42 @@ describe("extended views and models of a renamed or deleted base", () => {
 
       expect(isDatasourceEditorDeleted(request,
          { kind: "physicalView", database: "Sales/Orders", name: "BaseView", newName: null })).toBe(true);
+   });
+});
+
+describe("the shared Info tab request (#84708)", () => {
+   it("should give every info request the one shared tab key", () => {
+      const sheet = buildDatasourceEditorRequest(
+         { kind: "assetInfo", assetType: "worksheet", path: "Examples/Sales", scope: 1, name: "Sales" });
+      const model = buildDatasourceEditorRequest(
+         { kind: "assetInfo", assetType: "logicalModel", path: "DB/M", database: "DB", name: "M" });
+
+      expect(describeDatasourceEditor(sheet).key).toBe(INFO_TAB_KEY);
+      expect(describeDatasourceEditor(model).key).toBe(INFO_TAB_KEY);
+      expect(describeDatasourceEditor(sheet).label).toBe("_#(js:Info)");
+   });
+
+   it("should carry the item in the request, encoded as the other routes are", () => {
+      const request = buildDatasourceEditorRequest(
+         { kind: "assetInfo", assetType: "worksheet", path: "My Folder/Sales", scope: 2, name: "Sales" });
+
+      expect(request.params.assetType).toBe("worksheet");
+      expect(request.params.scope).toBe("2");
+      expect(Tool.byteDecode(request.params.path)).toBe("My Folder/Sales");
+      expect(infoTargetPath(request)).toBe("My Folder/Sales");
+   });
+
+   it("should have no target path for any other kind", () => {
+      expect(infoTargetPath(buildDatasourceEditorRequest({ kind: "datasource", path: "A" }))).toBeNull();
+      expect(infoTargetPath(null)).toBeNull();
+   });
+
+   it("should neither retarget nor delete an info request when a model is renamed or deleted", () => {
+      const request = buildDatasourceEditorRequest(
+         { kind: "assetInfo", assetType: "logicalModel", path: "DB/M", database: "DB", name: "M" });
+      const change = <any> { kind: "logicalModel", database: "DB", name: "M", newName: "N" };
+
+      expect(isDatasourceEditorDeleted(request, change)).toBe(false);
+      expect(retargetDatasourceEditorRequest(request, change)).toBeNull();
    });
 });
