@@ -159,6 +159,10 @@ export class FixedDropdownService {
          dropdown.flipAnchorTop = options.flipAnchorTop;
          dropdown.flipGap = options.flipGap || 0;
       }
+
+      if(options.followAnchor) {
+         dropdown.followAnchor = options.followAnchor;
+      }
    }
 
    get container(): Element {

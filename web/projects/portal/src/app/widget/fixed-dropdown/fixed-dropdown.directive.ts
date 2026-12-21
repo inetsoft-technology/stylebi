@@ -59,6 +59,9 @@ export class FixedDropdownDirective implements OnDestroy {
    @Input() dropdownOffset: number = 0;
    @Input() anchorElement: Element = null;
    @Input() flip: boolean = false;
+   // opt-in (default false): an open "bottom" popup moves with its anchor element when the layout
+   // moves the element
+   @Input() followAnchor: boolean = false;
    private _zIndex: number = null;
    private dropdown: DropdownRef = null;
    private isDropdownOpenOnMousedown: boolean;
@@ -200,6 +203,10 @@ export class FixedDropdownDirective implements OnDestroy {
             options.flip = true;
             options.flipAnchorTop = this.getPositionAnchor().getBoundingClientRect().top;
             options.flipGap = this.dropdownOffset || 0;
+         }
+
+         if(this.followAnchor && this.dropdownPlacement === "bottom") {
+            options.followAnchor = this.getPositionAnchor();
          }
 
          this.openChange.emit(true);

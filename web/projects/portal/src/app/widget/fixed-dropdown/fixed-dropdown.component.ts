@@ -72,6 +72,8 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    // top of the anchor and the gap kept between it and the pane, set with flip
    flipAnchorTop: number = 0;
    flipGap: number = 0;
+   // opt-in (default null): the element the open pane moves with, see startFollowingAnchor
+   followAnchor: Element = null;
    @Output() onOpen = new EventEmitter<void>(true);
    @Output() onClose = new EventEmitter<void>();
    @HostBinding("class.fixed-dropdown") fixedDropdownCSS: boolean = true;
@@ -82,6 +84,9 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    // Initially have opacity 0 to prevent showing the viewport repositioning.
    private opacity: number = 0;
    private resizeObserver: ResizeObserver;
+   // watches followAnchor and its ancestors; followBox is the anchor's last box
+   private followObserver: ResizeObserver;
+   private followBox: DOMRect;
    // ngb-modal-window elements present when this dropdown opened; a modal not in this set was
    // opened after the dropdown and is above it
    private modalsAtOpen: Set<Element> = new Set();
@@ -156,6 +161,10 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
       this.listeners.forEach((callback) => callback());
       this.resizeObserver?.disconnect();
       this.resizeObserver = null;
+      this.followObserver?.disconnect();
+      this.followObserver = null;
+      // a late onOpen must not start following a closed pane
+      this.followAnchor = null;
    }
 
    @HostBinding("style.top.px")
@@ -313,6 +322,54 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
 
       this.resizeObserver = new ResizeObserver(() => this.applyCap());
       this.resizeObserver.observe(this.elementRef.nativeElement);
+   }
+
+   /**
+    * Only with followAnchor, called once the pane is placed: while open, the pane keeps the place it
+    * took next to the anchor (under it with its gap, or above it when it flipped) when the layout
+    * moves the anchor. Content above the anchor growing or shrinking resizes the anchor's ancestors,
+    * so the anchor and its ancestors are watched; a scroll is left to closeOnAncestorScroll.
+    */
+   startFollowingAnchor(): void {
+      if(!this.followAnchor || this.followObserver || typeof ResizeObserver === "undefined") {
+         return;
+      }
+
+      this.followBox = this.followAnchor.getBoundingClientRect();
+      this.followObserver = new ResizeObserver(() => this.followAnchorMove());
+
+      for(let node = this.followAnchor; node; node = node.parentElement) {
+         this.followObserver.observe(node);
+      }
+   }
+
+   // moves the pane by the distance the anchor moved since the last check
+   private followAnchorMove(): void {
+      const anchor = this.followAnchor;
+
+      if(!anchor || !this.followBox || !anchor.isConnected) {
+         return;
+      }
+
+      const box = anchor.getBoundingClientRect();
+
+      // a hidden anchor has no box: leave the pane where it is
+      if(!box.width && !box.height) {
+         return;
+      }
+
+      const dx = box.left - this.followBox.left;
+      const dy = box.top - this.followBox.top;
+
+      if(!dx && !dy) {
+         return;
+      }
+
+      this.followBox = box;
+      this.dropdownPosition = new Point(this.dropdownPosition.x + dx, this.dropdownPosition.y + dy);
+      const host: HTMLElement = this.elementRef.nativeElement;
+      host.style.left = this.dropdownPosition.x + "px";
+      host.style.top = this.dropdownPosition.y + "px";
    }
 
    // check if target is the backdrop of a modal dialog

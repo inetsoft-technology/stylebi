@@ -91,9 +91,22 @@
         </div>
         @if (rule.font) {
           <div class="rich-title-kids">
-            @for (owner of [rule]; track ruleKey(owner)) {
-              <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
-                (onApply)="changed.emit()"></font-pane>
+            @if (vizShell) {
+              @for (owner of [rule]; track ruleKey(owner)) {
+                <div class="form-floating" #fontField>
+                  <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
+                    [anchorElement]="fontField" [followAnchor]="true">
+                    <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
+                      (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
+                  </dropdown-view>
+                </div>
+              }
+            }
+            @else {
+              @for (owner of [rule]; track ruleKey(owner)) {
+                <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+                  (onApply)="changed.emit()"></font-pane>
+              }
             }
           </div>
         }

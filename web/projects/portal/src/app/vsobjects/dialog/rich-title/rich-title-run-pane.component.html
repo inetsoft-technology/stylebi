@@ -213,10 +213,24 @@
         </div>
         @if (run.format) {
           <div class="rich-title-kids">
-            <formatting-pane [formatModel]="run.format" [vsId]="vsId"
-              [variableValues]="variableValues" (onApply)="changed.emit()"
-              (click)="changed.emit()" (change)="changed.emit()">
-            </formatting-pane>
+            @if (vizShell) {
+              <div class="form-floating" #formatField>
+                <dropdown-view #formatDropdown [label]="formatLabel" [isOk]="false"
+                  placement="bottom" [anchorElement]="formatField" [followAnchor]="true"
+                  (closed)="changed.emit()">
+                  <formatting-pane [formatModel]="run.format" [footer]="true" [vsId]="vsId"
+                    [variableValues]="variableValues" (onApply)="formatDropdown.close()"
+                    (click)="changed.emit()" (change)="changed.emit()">
+                  </formatting-pane>
+                </dropdown-view>
+              </div>
+            }
+            @else {
+              <formatting-pane [formatModel]="run.format" [vsId]="vsId"
+                [variableValues]="variableValues" (onApply)="changed.emit()"
+                (click)="changed.emit()" (change)="changed.emit()">
+              </formatting-pane>
+            }
           </div>
         }
       }
@@ -235,9 +249,22 @@
       </div>
       @if (run.font) {
         <div class="rich-title-kids">
-          @for (owner of [run]; track owner.id) {
-            <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
-              (onApply)="changed.emit()"></font-pane>
+          @if (vizShell) {
+            @for (owner of [run]; track owner.id) {
+              <div class="form-floating" #fontField>
+                <dropdown-view #fontDropdown [label]="fontLabel(owner.font)" placement="bottom"
+                  [anchorElement]="fontField" [followAnchor]="true">
+                  <font-pane [fontModel]="owner.font" [footer]="true" (onFontChange)="changed.emit()"
+                    (onApply)="changed.emit(); fontDropdown.close()"></font-pane>
+                </dropdown-view>
+              </div>
+            }
+          }
+          @else {
+            @for (owner of [run]; track owner.id) {
+              <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"
+                (onApply)="changed.emit()"></font-pane>
+            }
           }
           <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'FONT'}"></ng-container>
         </div>

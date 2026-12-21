@@ -16,12 +16,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClientTestingModule } from "@angular/common/http/testing";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ApplicationRef } from "@angular/core";
+import { ComponentFixture, fakeAsync, flush, TestBed, tick } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { FormatTool } from "../../../common/util/format-tool";
 import { FontInfo } from "../../../common/data/format-info-model";
 import { FormattingPane } from "../../../format/objects/formatting-pane.component";
+import { DropdownView } from "../../../widget/dropdown-view/dropdown-view.component";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
@@ -1926,6 +1929,338 @@ describe("RichTitleRunPane", () => {
          expect(group.getAttribute("role")).toBe("group");
          expect(comp.nativeElement.querySelector("#rich-title-group-symbols").textContent.trim())
             .toBe(heading);
+      });
+   });
+
+   describe("font and format popups", () => {
+      const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
+
+      function font(size: string): FontInfo {
+         return {
+            fontFamily: "Default", fontSize: size, fontStyle: "normal", fontUnderline: "normal",
+            fontStrikethrough: "normal", fontWeight: "normal"
+         } as FontInfo;
+      }
+
+      function cards(): HTMLElement[] {
+         return Array.from(document.body.querySelectorAll<HTMLElement>(".fixed-dropdown"));
+      }
+
+      // the field a choice reveals, on the rail under the choice's row
+      function fieldUnder(id: string): HTMLElement {
+         return kidsOf(id).querySelector<HTMLElement>(":scope > .form-floating > dropdown-view");
+      }
+
+      function triggerText(field: HTMLElement): string {
+         return field.querySelector(".custom-select-trigger__text").textContent.trim();
+      }
+
+      // runs in fakeAsync: the card's view, then its stack entry and outside-press listeners
+      function open(field: HTMLElement): HTMLElement {
+         field.querySelector<HTMLElement>(".dropdown-button").click();
+         comp.detectChanges();
+         TestBed.inject(ApplicationRef).tick();
+         tick();
+         expect(cards().length).toBe(1);
+         return cards()[0];
+      }
+
+      function press(el: Element): void {
+         const init = { bubbles: true, cancelable: true, detail: 1 };
+         el.dispatchEvent(new MouseEvent("mousedown", init));
+         el.dispatchEvent(new MouseEvent("mouseup", init));
+         el.dispatchEvent(new MouseEvent("click", init));
+         tick();
+         comp.detectChanges();
+      }
+
+      it("classicKeepsTheFontAndFormatPanesInline", () => {
+         expect(document.body.classList.contains("viz-shell")).toBe(false);
+         create(d => {
+            d.cells[0].runs[0].font = font("14");
+            d.cells[0].runs[0].format = {
+               type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+               format: null
+            };
+         });
+         const fontPane = kidsOf("rich-title-font-mode").querySelector("font-pane");
+         expect(fontPane.querySelector(".popup-editor__button .submit-icon")).not.toBeNull();
+         expect(fontPane.querySelector(".fp-footer")).toBeNull();
+         const formatPane = kidsOf("rich-title-format-mode").querySelector("formatting-pane");
+         expect(formatPane.querySelector(".popup-editor__button .submit-icon")).not.toBeNull();
+         expect(formatPane.querySelector(".fp-footer")).toBeNull();
+         expect(comp.debugElement.query(By.directive(FontPane)).componentInstance.footer).toBe(false);
+         expect(comp.debugElement.query(By.directive(FormattingPane)).componentInstance.footer)
+            .toBe(false);
+         expect(comp.nativeElement.querySelector("dropdown-view")).toBeNull();
+         expect(cards().length).toBe(0);
+      });
+
+      describe("in the modern look", () => {
+         beforeEach(() => document.body.classList.add("viz-shell"));
+
+         afterEach(() => {
+            // teardown does not read the switch, so restore it first
+            document.body.classList.remove("viz-shell");
+
+            try {
+               // an open card closes with its field
+               comp?.destroy();
+            }
+            finally {
+               document.body.querySelectorAll(".fixed-dropdown").forEach(e => e.remove());
+            }
+         });
+
+         // a resize observer whose callbacks the spec fires for the elements it watches
+         class FakeResizeObserver {
+            static all: FakeResizeObserver[] = [];
+            targets: Element[] = [];
+            disconnected = false;
+
+            constructor(private callback: () => void) {
+               FakeResizeObserver.all.push(this);
+            }
+
+            observe(target: Element): void {
+               this.targets.push(target);
+            }
+
+            unobserve(): void {
+            }
+
+            disconnect(): void {
+               this.disconnected = true;
+            }
+
+            static resize(target: Element): void {
+               FakeResizeObserver.all
+                  .filter(o => !o.disconnected && o.targets.includes(target))
+                  .forEach(o => o.callback());
+            }
+         }
+
+         function rect(left: number, top: number, width: number, height: number): DOMRect {
+            return { x: left, y: top, left, top, right: left + width, bottom: top + height, width,
+                     height, toJSON: () => ({}) } as DOMRect;
+         }
+
+         // runs in fakeAsync: the open card stays 4 px under its field while the layout above the
+         // pane moves the field (jsdom has no layout: the boxes are stubbed)
+         function expectTheCardToFollow(field: HTMLElement, apply: (card: HTMLElement) => void) {
+            FakeResizeObserver.all = [];
+            vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+            try {
+               const wrapper = field.parentElement;
+               let top = 300;
+               wrapper.getBoundingClientRect = () => rect(40, top, 300, 30);
+               field.querySelector<HTMLElement>(".dropdown-button").click();
+               // its class comes with its first check
+               const card = document.body.querySelector<HTMLElement>(":scope > fixed-dropdown");
+               // the card measures where its style puts it, as in a browser
+               card.getBoundingClientRect = () =>
+                  rect(parseFloat(card.style.left) || 0, parseFloat(card.style.top) || 0, 316, 275);
+               comp.detectChanges();
+               TestBed.inject(ApplicationRef).tick();
+               tick();
+               expect(cards()).toEqual([card]);
+               expect(card.style.top).toBe("334px");
+               expect(card.style.left).toBe("40px");
+               const watching = FakeResizeObserver.all.filter(o => o.targets.includes(wrapper));
+               // a taller preview answer pushes the panes, and the field, down
+               top = 314;
+               FakeResizeObserver.resize(comp.nativeElement);
+               expect(card.style.top).toBe("348px");
+               expect(card.style.left).toBe("40px");
+               // a shorter one moves them back up
+               top = 306;
+               FakeResizeObserver.resize(comp.nativeElement);
+               expect(card.style.top).toBe("340px");
+               expect(cards()).toEqual([card]);
+               apply(card);
+               expect(cards().length).toBe(0);
+               // the closed card stops watching
+               expect(watching.length).toBe(1);
+               expect(watching[0].disconnected).toBe(true);
+            }
+            finally {
+               vi.unstubAllGlobals();
+            }
+         }
+
+         it("customFontIsAFieldThatOpensTheFontCardUnderIt", fakeAsync(() => {
+            create();
+            choose("rich-title-font-mode", "custom");
+            expect(changed).toBe(1);
+            // the choice reveals the field; only a click on it opens the card
+            expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+            expect(cards().length).toBe(0);
+            const field = fieldUnder("rich-title-font-mode");
+            expect(triggerText(field)).toBe("Default-11");
+            const view: DropdownView =
+               comp.debugElement.query(By.directive(DropdownView)).componentInstance;
+            expect(view.bottomPlacement).toBe(true);
+            expect(view.anchorElement).toBe(field.parentElement);
+            // the default stacking puts the card above the modal
+            expect(view.zIndex).toBeUndefined();
+            const card = open(field);
+            expect(card.parentElement).toBe(document.body);
+            expect(comp.nativeElement.contains(card)).toBe(false);
+            expect(card.querySelector("font-pane .popup-editor__container--panel")).not.toBeNull();
+            expect(card.querySelector("font-pane .fp-footer .btn-primary").textContent.trim())
+               .toBe("_#(Apply)");
+            expect(card.querySelector(".popup-editor__button")).toBeNull();
+            expect(changed).toBe(1);
+            choose("rich-title-font-mode", "inherit");
+            expect(pane.run.font).toBeNull();
+            expect(nextOf("rich-title-font-mode")?.classList.contains("rich-title-kids")).toBeFalsy();
+            expect(cards().length).toBe(0);
+            flush();
+         }));
+
+         it("theFontCardEditsTheRunAndApplySendsItAndCloses", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].font = font("14"));
+            const field = fieldUnder("rich-title-font-mode");
+            expect(triggerText(field)).toBe("Default-14");
+            const card = open(field);
+            press(card.querySelector("button[title='_#(Bold)']"));
+            expect(pane.run.font.fontWeight).toBe("bold");
+            expect(changed).toBe(1);
+            // a press inside keeps the card open
+            expect(cards()).toEqual([card]);
+            expect(triggerText(field)).toBe("Default-14-bold");
+            press(card.querySelector(".fp-footer .btn-primary"));
+            expect(changed).toBe(2);
+            expect(cards().length).toBe(0);
+            flush();
+         }));
+
+         it("aRunSwitchGivesAFreshFontCardReadingTheNewFont", fakeAsync(() => {
+            const init = vi.spyOn(FontPane.prototype, "ngOnInit");
+
+            try {
+               create(d => {
+                  d.cells[0].runs[0].font = font("14");
+                  d.cells[1].runs[0].font = font("20");
+               });
+               const first = init.mock.contexts[init.mock.contexts.length - 1] as FontPane;
+               expect(first.fontModel).toBe(draft.cells[0].runs[0].font);
+               expect(first.footer).toBe(true);
+               const card = open(fieldUnder("rich-title-font-mode"));
+               press(card.querySelector("button[title='_#(Bold)']"));
+               pane.run = draft.cells[1].runs[0];
+               pane.cell = draft.cells[1];
+               comp.detectChanges();
+               // the open card goes with its run's field
+               expect(cards().length).toBe(0);
+               const second = init.mock.contexts[init.mock.contexts.length - 1] as FontPane;
+               expect(second).not.toBe(first);
+               expect(second._font.fontSize).toBe("20");
+               expect(second._font.fontWeight).toBe("normal");
+               expect(triggerText(fieldUnder("rich-title-font-mode"))).toBe("Default-20");
+               expect(draft.cells[0].runs[0].font.fontWeight).toBe("bold");
+               flush();
+            }
+            finally {
+               init.mockRestore();
+            }
+         }));
+
+         it("fontFindingsSitUnderTheFontFieldNotInTheCard", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].font = font("12"));
+            pane.findings = [{ kind: "FONT", field: "FONT", family: "Zed" }];
+            comp.detectChanges();
+            expect(notesUnder("rich-title-font-mode")).toEqual([]);
+            const kids = kidsOf("rich-title-font-mode");
+            const note = kids.lastElementChild;
+            expect(note.classList.contains("rich-title-field-note")).toBe(true);
+            expect(note.textContent.replace(/\s+/g, " ").trim()).toBe(findingText(pane.findings[0]));
+            expect(note.previousElementSibling.querySelector("dropdown-view")).not.toBeNull();
+            const card = open(fieldUnder("rich-title-font-mode"));
+            expect(card.querySelector(".rich-title-field-note")).toBeNull();
+            expect(kids.lastElementChild).toBe(note);
+            flush();
+         }));
+
+         it("formatIsAFieldThatOpensTheFormatCardUnderIt", fakeAsync(() => {
+            create();
+            choose("rich-title-format-mode", "format");
+            expect(pane.run.format.type).toBe(FORMAT_TYPE);
+            expect(comp.nativeElement.querySelector("formatting-pane")).toBeNull();
+            expect(cards().length).toBe(0);
+            const field = fieldUnder("rich-title-format-mode");
+            expect(triggerText(field)).toBe(FormatTool.getFormatString(pane.run.format));
+            const view: DropdownView =
+               comp.debugElement.query(By.directive(DropdownView)).componentInstance;
+            // the Format panel's 1039 would put the card under the modal
+            expect(view.zIndex).toBeUndefined();
+            const card = open(field);
+            expect(card.querySelector("formatting-pane .popup-editor__container--panel"))
+               .not.toBeNull();
+            expect(card.querySelector("formatting-pane .fp-footer .btn-primary")).not.toBeNull();
+            expect(card.querySelector(".popup-editor__button .submit-icon")).toBeNull();
+            flush();
+         }));
+
+         it("aFormatTypePickIsSentWhenTheFormatCardCloses", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].format = {
+               type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+               format: null
+            });
+            const field = fieldUnder("rich-title-format-mode");
+            const card = open(field);
+            press(card.querySelector("custom-select .custom-select-trigger"));
+            // the Format Type list stacks on the card
+            expect(cards().length).toBe(2);
+            const number = Array.from(document.body.querySelectorAll<HTMLElement>(
+               ".fixed-dropdown .custom-select-option")).find(o => /Number/.test(o.textContent));
+            const before = changed;
+            number.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 }));
+            tick();
+            comp.detectChanges();
+            expect(pane.run.format.format).toBe("DecimalFormat");
+            // the pick itself sends nothing and keeps the card open
+            expect(changed).toBe(before);
+            expect(cards()).toEqual([card]);
+            press(comp.nativeElement.querySelector("#rich-title-null-text"));
+            expect(cards().length).toBe(0);
+            expect(changed).toBe(before + 1);
+            expect(triggerText(field)).toBe(FormatTool.getFormatString(pane.run.format));
+            expect(triggerText(field)).toContain("Number");
+            flush();
+         }));
+
+         it("theFormatCardsApplySendsTheRunAndCloses", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].format = {
+               type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+               format: "DecimalFormat"
+            });
+            const card = open(fieldUnder("rich-title-format-mode"));
+            expect(changed).toBe(0);
+            press(card.querySelector(".fp-footer .btn-primary"));
+            // the press inside the pane, then the close
+            expect(changed).toBe(2);
+            expect(cards().length).toBe(0);
+            flush();
+         }));
+
+         it("theOpenFontCardFollowsItsFieldWhenThePreviewAboveChangesHeight", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].font = font("14"));
+            expectTheCardToFollow(fieldUnder("rich-title-font-mode"),
+               card => press(card.querySelector(".fp-footer .btn-primary")));
+            flush();
+         }));
+
+         it("theOpenFormatCardFollowsItsFieldWhenThePreviewAboveChangesHeight", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].format = {
+               type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+               format: "DecimalFormat"
+            });
+            expectTheCardToFollow(fieldUnder("rich-title-format-mode"),
+               card => press(card.querySelector(".fp-footer .btn-primary")));
+            flush();
+         }));
       });
    });
 });
