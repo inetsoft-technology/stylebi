@@ -41,7 +41,9 @@ import {
    statusFromServer, statusIcon, StatusState, StatusView, tableWidth, TEST_TIMEOUT_MS,
    totalModelCount, typeSplit
 } from "./datasources-manager.logic";
-import { ROOT_PAGE_STRATEGY, RootPageStrategy } from "./root-page-strategy";
+import {
+   DataSourceCapabilities, hasDataSourceCapabilities, ROOT_PAGE_STRATEGY, RootPageStrategy
+} from "./root-page-strategy";
 
 const SILENT_RELOAD_DELAY = 500;
 
@@ -118,7 +120,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    private readonly zone = inject(NgZone);
    private readonly destroyRef = inject(DestroyRef);
    private readonly service = inject(DatasourcesManagerService);
-   private readonly strategy: RootPageStrategy = inject(ROOT_PAGE_STRATEGY);
+   private readonly strategy: RootPageStrategy<DataSourceInfo> = inject(ROOT_PAGE_STRATEGY);
+   /** The data source part of the strategy; null for a strategy without status and models. */
+   private readonly ds: DataSourceCapabilities =
+      hasDataSourceCapabilities(this.strategy) ? this.strategy : null;
    private readonly dragService = inject(DragService);
    private readonly domService = inject(DomService);
    private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -173,7 +178,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    readonly notTestedLabel = "_#(js:Not tested)";
 
    ngOnInit(): void {
-      this.strategy.editorSaved.pipe(takeUntilDestroyed(this.destroyRef))
+      this.strategy.editorSaved?.pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(() => this.scheduleSilentReload());
       this.appInfo?.isEnterprise().pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(enterprise => this.enterprise = !!enterprise);
@@ -304,11 +309,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                return;
             }
 
-            this.canCreate = !!model.newDatasourceEnabled;
-            this.vpmAvailable = !!model.newVpmEnabled;
-            this.chain = model.currentFolder || [];
-            this.isRoot = !!model.root;
-            this.setRows(model.dataSourceList || []);
+            this.canCreate = model.canCreate;
+            this.vpmAvailable = !!model.vpmAvailable;
+            this.chain = model.chain;
+            this.isRoot = model.root;
+            this.setRows(model.list);
             this.loading = false;
             this.refreshing = false;
             this.service.reportFolder(this.path);
@@ -525,6 +530,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** Load the models of a database. A silent load keeps what is shown until it returns. */
    loadChildren(key: string, silent: boolean = false): void {
+      if(!this.ds) {
+         return;
+      }
+
       const row = this.topRow(key);
 
       if(!row) {
@@ -540,7 +549,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          this.rebuildDatabase(row);
       }
 
-      this.strategy.listChildren(key, this.vpmAvailable).subscribe({
+      this.ds.listChildren(key, this.vpmAvailable).subscribe({
          next: entries => {
             if(seq !== this.childSeq.get(key)) {
                return;
@@ -728,11 +737,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** Reload the saved statuses; never runs a live test. */
    private fetchSavedStatuses(paths: string[]): void {
-      if(paths.length === 0) {
+      if(!this.ds || paths.length === 0) {
          return;
       }
 
-      this.strategy.statuses(paths, false).subscribe({
+      this.ds.statuses(paths, false).subscribe({
          next: statuses => {
             paths.forEach((path, i) => {
                if(!this.testSubs.has(path)) {
@@ -820,6 +829,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    testRows(rows: ManagerRow[]): void {
+      if(!this.ds) {
+         return;
+      }
+
       const targets = rows.filter(r => !r.folder && !this.testSubs.has(r.key));
 
       if(targets.length === 0) {
@@ -831,7 +844,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       for(const row of targets) {
          this.applyStatus(row.key, { state: "testing",
             message: "_#(js:data.datasources.attemptingToConnectToDataSource)" });
-         const sub = this.strategy.statuses([row.key], true)
+         const sub = this.ds.statuses([row.key], true)
             .pipe(timeout(TEST_TIMEOUT_MS), map(res => statusFromServer(res?.[0])),
                   catchError(() => of(this.failedStatus())))
             .subscribe(status => {
@@ -1284,7 +1297,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
             this.loading = false;
             this.refreshing = false;
-            this.setRows(result.dataSourceInfos || []);
+            this.setRows(result);
             this.fetchSavedStatuses(this.rows.filter(r => !r.folder).map(r => r.key));
             this.refreshOpenChildren();
             this.cdr.markForCheck();
@@ -1481,7 +1494,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       if(model.kind === "physicalView") {
          items.push(this.item("newLogicalModel", "_#(js:New Logical Model)", !model.editable,
-            () => this.strategy.newLogicalModel(model)));
+            () => this.ds.newLogicalModel(model)));
       }
 
       if(this.enterprise && model.kind !== "vpm") {
@@ -1489,7 +1502,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             model.kind === "physicalView" ? "_#(js:Create Extended View)" :
                "_#(js:Create Extended Model)",
             !(database?.info.editable && model.editable),
-            () => this.strategy.createExtended(model)));
+            () => this.ds.createExtended(model)));
       }
 
       items.push(this.item("details", "_#(js:Details)", false, () => this.openOverlay("row", true)));
@@ -1529,7 +1542,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       if(!row.folder && (type === "DATABASE" || type === "DATA_SOURCE")) {
          items.push(this.item("newQuery", "_#(js:New Query)", !info.queryCreatable, () =>
-            this.strategy.newQuery(info)));
+            this.ds.newQuery(info)));
       }
 
       if(this.isDatabase(row)) {
@@ -1558,7 +1571,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      this.strategy.openListing(this.path);
+      this.ds.openListing(this.path);
    }
 
    get newModelReason(): string {
@@ -1567,31 +1580,31 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    openModelEntry(entry: DataModelEntry): void {
       if(entry.editable) {
-         this.strategy.openModel(entry);
+         this.ds.openModel(entry);
       }
    }
 
    newDataModel(row: ManagerRow): void {
       if(this.isDatabase(row) && row.info.editable) {
-         this.strategy.newDataModel(row.key);
+         this.ds.newDataModel(row.key);
       }
    }
 
    openModelBrowser(row: ManagerRow): void {
       if(this.isDatabase(row)) {
-         this.strategy.openModelBrowser(row.key);
+         this.ds.openModelBrowser(row.key);
       }
    }
 
    openVpmBrowser(row: ManagerRow): void {
       if(this.isDatabase(row) && this.vpmAvailable) {
-         this.strategy.openVpmBrowser(row.key);
+         this.ds.openVpmBrowser(row.key);
       }
    }
 
    renameModel(row: ManagerRow): void {
       if(row?.model?.editable) {
-         this.strategy.renameModel(row.model, (newName?: string) => {
+         this.ds.renameModel(row.model, (newName?: string) => {
             if(newName && newName !== row.model.name) {
                this.renamedKeys.set(row.key, this.childKey({ ...row.model, name: newName }));
             }
@@ -1603,7 +1616,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    deleteModel(row: ManagerRow): void {
       if(row?.model?.deletable) {
-         this.strategy.deleteModel(row.model, () => this.modelsChanged());
+         this.ds.deleteModel(row.model, () => this.modelsChanged());
       }
    }
 
@@ -1615,7 +1628,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    edit(row: ManagerRow): void {
       if(row?.model) {
          if(row.model.editable) {
-            this.strategy.openModel(row.model);
+            this.ds.openModel(row.model);
          }
 
          return;
@@ -1629,7 +1642,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    refreshMetadata(row: ManagerRow): void {
-      this.strategy.refreshMetadata(row.info.path).subscribe({
+      this.ds.refreshMetadata(row.info.path).subscribe({
          next: () => this.notify("_#(js:data.datasources.refreshSuccess)"),
          error: () => this.notify("_#(js:data.datasources.refreshError)")
       });

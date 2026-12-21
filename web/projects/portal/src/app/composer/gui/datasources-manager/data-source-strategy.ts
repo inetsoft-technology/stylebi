@@ -48,7 +48,7 @@ import { DatasourceEditorService } from "../../services/datasource-editor.servic
 import { DataModelEntry, DatasourceModelsService } from "../../services/datasource-models.service";
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { editorKindOf, isFolderInfo, parentPath } from "./datasources-manager.logic";
-import { RootPageStrategy } from "./root-page-strategy";
+import { DataSourceCapabilities, RootPageListing, RootPageStrategy } from "./root-page-strategy";
 
 const BROWSER_URI = "../api/data/datasources/browser";
 const SEARCH_URI = "../api/data/search/dataSources";
@@ -67,7 +67,7 @@ const DELETE_URI = "../api/data/datasources/deleteDataSources";
  * DatasourceBrowserService.
  */
 @Injectable()
-export class DataSourceStrategy implements RootPageStrategy {
+export class DataSourceStrategy implements RootPageStrategy<DataSourceInfo>, DataSourceCapabilities {
    private readonly http = inject(HttpClient);
    private readonly modal = inject(NgbModal);
    private readonly service = inject(DatasourcesManagerService);
@@ -77,20 +77,27 @@ export class DataSourceStrategy implements RootPageStrategy {
 
    readonly editorSaved = this.editors.editorSaved;
 
-   browse(path: string): Observable<DataSourceBrowserModel> {
+   browse(path: string): Observable<RootPageListing<DataSourceInfo>> {
       let params = new HttpParams().set("modelCounts", "true");
 
       if(path) {
          params = params.set("path", path);
       }
 
-      return this.http.get<DataSourceBrowserModel>(BROWSER_URI, { params });
+      return this.http.get<DataSourceBrowserModel>(BROWSER_URI, { params }).pipe(map(model => ({
+         list: model.dataSourceList || [],
+         chain: model.currentFolder || [],
+         root: !!model.root,
+         canCreate: !!model.newDatasourceEnabled,
+         vpmAvailable: !!model.newVpmEnabled
+      })));
    }
 
-   search(query: string, path: string): Observable<SearchDataSourceResultsModel> {
+   search(query: string, path: string): Observable<DataSourceInfo[]> {
       return this.http.post<SearchDataSourceResultsModel>(SEARCH_URI,
          new SearchCommand(query, path || "/", 0),
-         { params: new HttpParams().set("modelCounts", "true") });
+         { params: new HttpParams().set("modelCounts", "true") })
+         .pipe(map(result => result.dataSourceInfos || []));
    }
 
    statuses(paths: string[], live: boolean): Observable<DataSourceStatus[]> {
