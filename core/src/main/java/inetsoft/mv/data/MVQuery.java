@@ -156,6 +156,22 @@ public final class MVQuery {
       }
    }
 
+   /**
+    * Set the groups whose string values that differ only by case are one group, see
+    * MVQueryBuilder.getFoldGroups. The sub query groups them in each block with the case
+    * folding map of the block (SubMVQuery.setFoldMaps), the merge joins them across blocks.
+    */
+   public void setFoldGroups(boolean[] foldGroups) {
+      this.foldGroups = foldGroups;
+   }
+
+   /**
+    * Get the groups whose case variants are one group, may be null.
+    */
+   boolean[] getFoldGroups() {
+      return foldGroups;
+   }
+
    private void init() {
       dcnt = groups.length;
       mcnt = aggregates.length;
@@ -366,7 +382,7 @@ public final class MVQuery {
 
       // only the grouped merge assumes comparator order; detail rows keep the stored order
       if(!detail && (resort && !Tool.isCaseSensitive() || resortBits)) {
-         rowList.sort(new MVRow2.RowComparator(order, bitKeys));
+         rowList.sort(new MVRow2.RowComparator(order, bitKeys, foldGroups));
       }
 
       rowList.forEach(rows::add);
@@ -1038,6 +1054,7 @@ public final class MVQuery {
    private int sccnt;
    private boolean sdonly;
    private int[] sdictIdxes;
+   private boolean[] foldGroups;
 
    private static final String MV_EXECUTION_INFO = "mv-execution-info";
    private static final Logger LOG = LoggerFactory.getLogger(MVQuery.class);

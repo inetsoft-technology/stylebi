@@ -1137,6 +1137,79 @@ public class XDimDictionary extends XSwappable implements Cloneable {
    }
 
    /**
+    * Get the case folding map of this dictionary: the dictionary values that compare equal
+    * case insensitively (Tool.compare, the comparator {@link #getEqualsVals} uses for an
+    * equals/in condition) form one class, represented by the smallest index of the class,
+    * which is the case sensitive smallest value since the dictionary is sorted case
+    * sensitively. A grouped MV query maps every other index of a class to its representative
+    * so the case variants are one group (Bug #84772).
+    *
+    * @return the (index, representative index) pairs of the values that are not the
+    * representative of their class, ascending by index, or null if this is not a string
+    * dictionary or no two values differ only by case.
+    */
+   public int[] getCaseFoldMap() {
+      validate();
+      Object[] values = access();
+
+      if(overflow || values == null || values.length < 2 ||
+         (cls != String.class && cls != Character.class) ||
+         (range != null && isNumberRange()))
+      {
+         return null;
+      }
+
+      synchronized(this) {
+         if(foldValues == values) {
+            return foldMap;
+         }
+
+         List<Integer> idxs = new ArrayList<>(values.length);
+
+         for(int i = 0; i < values.length; i++) {
+            if(values[i] != null) {
+               idxs.add(i);
+            }
+         }
+
+         // stable sort: the indexes of a class stay ascending, the first is the representative
+         idxs.sort((a, b) -> Tool.compare(values[a].toString(), values[b].toString(),
+                                          false, false));
+         List<int[]> pairs = new ArrayList<>();
+         int rep = -1;
+
+         for(int i = 0; i < idxs.size(); i++) {
+            int idx = idxs.get(i);
+
+            if(rep >= 0 && Tool.compare(values[rep].toString(), values[idx].toString(),
+                                        false, false) == 0)
+            {
+               pairs.add(new int[] { idx, rep });
+            }
+            else {
+               rep = idx;
+            }
+         }
+
+         int[] map = null;
+
+         if(!pairs.isEmpty()) {
+            pairs.sort(Comparator.comparingInt(pair -> pair[0]));
+            map = new int[pairs.size() * 2];
+
+            for(int i = 0; i < pairs.size(); i++) {
+               map[i * 2] = pairs.get(i)[0];
+               map[i * 2 + 1] = pairs.get(i)[1];
+            }
+         }
+
+         foldMap = map;
+         foldValues = values;
+         return map;
+      }
+   }
+
+   /**
     * Get the indexes (ascending, as strings) of the dictionary values that equal one of the
     * specified values, compared case insensitively (Tool.compare, as the in-memory condition
     * evaluation does). Trailing blanks are significant. A null or empty value maps to the null
@@ -1374,6 +1447,9 @@ public class XDimDictionary extends XSwappable implements Cloneable {
    private static final String OVERFLOW = "__OVER_FLOW__";
 
    private Object[] values;
+   // the case folding map (getCaseFoldMap) and the values it was built from
+   private transient Object[] foldValues;
+   private transient int[] foldMap;
    private DimValueList rawValues = new DimValueList();
    private int[] range; // integer value range
    private boolean overflow;

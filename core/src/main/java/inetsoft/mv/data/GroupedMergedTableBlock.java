@@ -20,7 +20,6 @@ package inetsoft.mv.data;
 import inetsoft.util.swap.XSwappableObjectList;
 
 import java.io.IOException;
-import java.util.Comparator;
 
 /**
  * MergedTableBlock, the grouped XTableBlock as query result on server side.
@@ -36,7 +35,8 @@ public final class GroupedMergedTableBlock extends MergedTableBlock {
       super(query, block);
 
       rows = new XSwappableObjectList<>(MVRow2.class);
-      comparator = new MVRow2.RowComparator(query.order, query.getBitKeys());
+      comparator = new MVRow2.RowComparator(query.order, query.getBitKeys(),
+                                            query.getFoldGroups());
    }
 
    /**
@@ -78,6 +78,8 @@ public final class GroupedMergedTableBlock extends MergedTableBlock {
 
          // add aggregate from row2 to row1
          if(rc == 0) {
+            comparator.keepRepresentative(row1, row2);
+
             if(dimAggregate) {
                row1.add(row2.aggregates2);
             }
@@ -136,6 +138,6 @@ public final class GroupedMergedTableBlock extends MergedTableBlock {
    }
 
    private XSwappableObjectList<MVRow2> rows;
-   private Comparator<MVRow> comparator;
+   private MVRow2.RowComparator comparator;
    private int rcnt;
 }
