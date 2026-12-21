@@ -1506,7 +1506,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    }
 
    // ArrowUp and ArrowDown visit every enabled row (disabled rows are not in the list), Escape closes
-   // and returns to the toggle, Tab and Shift+Tab leave the menu. Home and End are out of scope.
+   // and returns to the toggle, Tab and Shift+Tab leave the menu. Home and End jump to the first and
+   // last enabled row.
    onLayoutMenuKeydown(event: KeyboardEvent, dropdown: NgbDropdown): void {
       const trigger = document.getElementById("editorLayoutMenuButton");
 
@@ -1516,6 +1517,12 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          event.preventDefault();
          event.stopPropagation();
          this.focusLayoutRow(event.key === "ArrowDown" ? "next" : "prev");
+         break;
+      case "Home":
+      case "End":
+         event.preventDefault();
+         event.stopPropagation();
+         this.focusLayoutRow(event.key === "Home" ? "first" : "last");
          break;
       case "Escape":
          event.preventDefault();

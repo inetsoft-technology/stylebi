@@ -413,6 +413,39 @@ describe("compact band: one Layout menu [C17-C23]", () => {
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
    });
 
+   it("C21: Home and End move to the first and last enabled row", async () => {
+      const { root, fixture } = await render(viewsheet({ scale: 1 }));
+      const toggle = layoutToggle(root);
+      const menu = root.querySelector(".layout-menu") as HTMLElement;
+      const enabled = () => Array.from(menu.querySelectorAll<HTMLElement>("[role^=menuitem]:not([disabled])"));
+      const settle = async () => {
+         fixture.detectChanges();
+         await new Promise(r => setTimeout(r, 10));
+         fixture.detectChanges();
+      };
+
+      toggle.focus();
+      toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      toggle.click();
+      await settle();
+
+      const press = async (key: string) => {
+         (document.activeElement as HTMLElement).dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+         await settle();
+      };
+
+      await press("End");
+      expect(document.activeElement).toBe(enabled()[enabled().length - 1]);
+      expect(enabled().filter(r => r.tabIndex === 0)).toEqual([enabled()[enabled().length - 1]]);
+      await press("Home");
+      expect(document.activeElement).toBe(enabled()[0]);
+      await press("ArrowDown");
+      await press("ArrowDown");
+      await press("Home");
+      expect(document.activeElement).toBe(enabled()[0]);
+   });
+
    it("C21: ArrowUp on the toggle opens the menu on the last enabled row", async () => {
       const { root, fixture } = await render(viewsheet({ scale: 1 }));
       const toggle = layoutToggle(root);
