@@ -24,6 +24,7 @@ import { By } from "@angular/platform-browser";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo } from "../../../common/data/format-info-model";
 import { ConditionPipe } from "../../../widget/condition/condition.pipe";
+import { DropdownView } from "../../../widget/dropdown-view/dropdown-view.component";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { AddHighlightDialog } from "../../../widget/highlight/add-highlight-dialog.component";
 import { VSConditionDialog } from "../vs-condition-dialog.component";
@@ -891,11 +892,17 @@ describe("RichTitleHighlightPane", () => {
          });
 
          afterEach(() => {
-            // an open card closes with its field
-            comp?.destroy();
-            document.body.querySelectorAll(".fixed-dropdown").forEach(e => e.remove());
-            init.mockRestore();
+            // teardown does not read the switch, so restore it first
             document.body.classList.remove("viz-shell");
+
+            try {
+               // an open card closes with its field
+               comp?.destroy();
+            }
+            finally {
+               document.body.querySelectorAll(".fixed-dropdown").forEach(e => e.remove());
+               init.mockRestore();
+            }
          });
 
          it("aRuleCustomFontIsAFieldThatOpensTheFontCardUnderIt", fakeAsync(() => {
@@ -913,6 +920,10 @@ describe("RichTitleHighlightPane", () => {
             expect(triggerText(field)).toBe("Roboto-14-bold");
             expect(lastPane().fontModel).toBe(font);
             expect(lastPane().footer).toBe(true);
+            const view: DropdownView =
+               comp.debugElement.query(By.directive(DropdownView)).componentInstance;
+            // the default stacking puts the card above the modal
+            expect(view.zIndex).toBeUndefined();
             const card = open(field);
             expect(card.parentElement).toBe(document.body);
             expect(card.querySelector("font-pane .popup-editor__container--panel")).not.toBeNull();
@@ -970,6 +981,66 @@ describe("RichTitleHighlightPane", () => {
             expect(card.querySelector(".rich-title-field-note")).toBeNull();
             expect(kids.nextElementSibling).toBe(note);
             flush();
+         }));
+
+         it("theOpenRuleFontCardFollowsItsFieldWhenThePreviewAboveChangesHeight", fakeAsync(() => {
+            const observers: { targets: Element[], callback: () => void }[] = [];
+            vi.stubGlobal("ResizeObserver", class {
+               targets: Element[] = [];
+
+               constructor(public callback: () => void) {
+                  observers.push(this);
+               }
+
+               observe(target: Element): void {
+                  this.targets.push(target);
+               }
+
+               unobserve(): void {
+               }
+
+               disconnect(): void {
+                  observers.splice(observers.indexOf(this), 1);
+               }
+            });
+
+            try {
+               create(textRun("r1", [{ ...rule("A"), font: ruleFont() }]));
+               const field = fontField();
+               const wrapper = field.parentElement;
+               const rect = (left: number, top: number, width: number, height: number) => ({
+                  x: left, y: top, left, top, right: left + width, bottom: top + height, width,
+                  height, toJSON: () => ({})
+               } as DOMRect);
+               let top = 300;
+               wrapper.getBoundingClientRect = () => rect(40, top, 300, 30);
+               field.querySelector<HTMLElement>(".dropdown-button").click();
+               // its class comes with its first check
+               const card = document.body.querySelector<HTMLElement>(":scope > fixed-dropdown");
+               // the card measures where its style puts it, as in a browser
+               card.getBoundingClientRect = () =>
+                  rect(parseFloat(card.style.left) || 0, parseFloat(card.style.top) || 0, 316, 275);
+               comp.detectChanges();
+               TestBed.inject(ApplicationRef).tick();
+               tick();
+               expect(cards()).toEqual([card]);
+               expect(card.style.top).toBe("334px");
+               // a taller preview answer pushes the panes, and the field, down
+               top = 318;
+               observers.filter(o => o.targets.includes(comp.nativeElement))
+                  .forEach(o => o.callback());
+               expect(card.style.top).toBe("352px");
+               expect(card.style.left).toBe("40px");
+               expect(observers.filter(o => o.targets.includes(wrapper)).length).toBe(1);
+               press(card.querySelector(".fp-footer .btn-primary"));
+               expect(cards().length).toBe(0);
+               // the closed card stops watching
+               expect(observers.filter(o => o.targets.includes(wrapper))).toEqual([]);
+               flush();
+            }
+            finally {
+               vi.unstubAllGlobals();
+            }
          }));
       });
    });

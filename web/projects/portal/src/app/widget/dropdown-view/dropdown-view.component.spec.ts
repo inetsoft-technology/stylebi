@@ -164,5 +164,53 @@ describe("DropdownView placement [#84086 G-6]", () => {
          expect(dir.flip).toBe(true);
          expect(dir.closeOnAncestorScroll).toBe(true);
          expect(dir.anchorElement).toBe(fixture.nativeElement.querySelector(".anchor-box"));
+         expect(dir.followAnchor).toBe(false);
       });
+});
+
+// followAnchor is a second opt-in on top of bottom: off unless a host sets it
+@Component({
+   imports: [DropdownView],
+   template: `
+      <div #anchor class="anchor-box"></div>
+      <dropdown-view label="Font" [placement]="placement" [anchorElement]="anchor"
+                     [followAnchor]="follow">
+         <button type="button">Apply</button>
+      </dropdown-view>
+   `
+})
+class FollowHostComponent {
+   placement: "mouse" | "bottom" = "bottom";
+   follow = true;
+}
+
+describe("DropdownView followAnchor", () => {
+   function followOf(placement: "mouse" | "bottom", follow: boolean, modern: boolean): boolean {
+      document.body.classList.toggle("viz-shell", modern);
+      const fixture = TestBed.createComponent(FollowHostComponent);
+      fixture.componentInstance.placement = placement;
+      fixture.componentInstance.follow = follow;
+      fixture.detectChanges();
+      const result = fixture.debugElement.query(By.directive(FixedDropdownDirective))
+         .injector.get(FixedDropdownDirective).followAnchor;
+      fixture.destroy();
+      return result;
+   }
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({
+         imports: [FollowHostComponent],
+         providers: [FixedDropdownService, DropdownStackService],
+         schemas: [NO_ERRORS_SCHEMA]
+      }).compileComponents();
+   });
+
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("forwards followAnchor only with bottom, Modern and the opt-in", () => {
+      expect(followOf("bottom", true, true)).toBe(true);
+      expect(followOf("bottom", false, true)).toBe(false);
+      expect(followOf("bottom", true, false)).toBe(false);
+      expect(followOf("mouse", true, true)).toBe(false);
+   });
 });

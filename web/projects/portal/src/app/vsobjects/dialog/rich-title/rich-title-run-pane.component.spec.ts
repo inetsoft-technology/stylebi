@@ -2000,11 +2000,94 @@ describe("RichTitleRunPane", () => {
          beforeEach(() => document.body.classList.add("viz-shell"));
 
          afterEach(() => {
-            // an open card closes with its field
-            comp?.destroy();
-            document.body.querySelectorAll(".fixed-dropdown").forEach(e => e.remove());
+            // teardown does not read the switch, so restore it first
             document.body.classList.remove("viz-shell");
+
+            try {
+               // an open card closes with its field
+               comp?.destroy();
+            }
+            finally {
+               document.body.querySelectorAll(".fixed-dropdown").forEach(e => e.remove());
+            }
          });
+
+         // a resize observer whose callbacks the spec fires for the elements it watches
+         class FakeResizeObserver {
+            static all: FakeResizeObserver[] = [];
+            targets: Element[] = [];
+            disconnected = false;
+
+            constructor(private callback: () => void) {
+               FakeResizeObserver.all.push(this);
+            }
+
+            observe(target: Element): void {
+               this.targets.push(target);
+            }
+
+            unobserve(): void {
+            }
+
+            disconnect(): void {
+               this.disconnected = true;
+            }
+
+            static resize(target: Element): void {
+               FakeResizeObserver.all
+                  .filter(o => !o.disconnected && o.targets.includes(target))
+                  .forEach(o => o.callback());
+            }
+         }
+
+         function rect(left: number, top: number, width: number, height: number): DOMRect {
+            return { x: left, y: top, left, top, right: left + width, bottom: top + height, width,
+                     height, toJSON: () => ({}) } as DOMRect;
+         }
+
+         // runs in fakeAsync: the open card stays 4 px under its field while the layout above the
+         // pane moves the field (jsdom has no layout: the boxes are stubbed)
+         function expectTheCardToFollow(field: HTMLElement, apply: (card: HTMLElement) => void) {
+            FakeResizeObserver.all = [];
+            vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+            try {
+               const wrapper = field.parentElement;
+               let top = 300;
+               wrapper.getBoundingClientRect = () => rect(40, top, 300, 30);
+               field.querySelector<HTMLElement>(".dropdown-button").click();
+               // its class comes with its first check
+               const card = document.body.querySelector<HTMLElement>(":scope > fixed-dropdown");
+               // the card measures where its style puts it, as in a browser
+               card.getBoundingClientRect = () =>
+                  rect(parseFloat(card.style.left) || 0, parseFloat(card.style.top) || 0, 316, 275);
+               comp.detectChanges();
+               TestBed.inject(ApplicationRef).tick();
+               tick();
+               expect(cards()).toEqual([card]);
+               expect(card.style.top).toBe("334px");
+               expect(card.style.left).toBe("40px");
+               const watching = FakeResizeObserver.all.filter(o => o.targets.includes(wrapper));
+               // a taller preview answer pushes the panes, and the field, down
+               top = 314;
+               FakeResizeObserver.resize(comp.nativeElement);
+               expect(card.style.top).toBe("348px");
+               expect(card.style.left).toBe("40px");
+               // a shorter one moves them back up
+               top = 306;
+               FakeResizeObserver.resize(comp.nativeElement);
+               expect(card.style.top).toBe("340px");
+               expect(cards()).toEqual([card]);
+               apply(card);
+               expect(cards().length).toBe(0);
+               // the closed card stops watching
+               expect(watching.length).toBe(1);
+               expect(watching[0].disconnected).toBe(true);
+            }
+            finally {
+               vi.unstubAllGlobals();
+            }
+         }
 
          it("customFontIsAFieldThatOpensTheFontCardUnderIt", fakeAsync(() => {
             create();
@@ -2108,6 +2191,10 @@ describe("RichTitleRunPane", () => {
             expect(cards().length).toBe(0);
             const field = fieldUnder("rich-title-format-mode");
             expect(triggerText(field)).toBe(FormatTool.getFormatString(pane.run.format));
+            const view: DropdownView =
+               comp.debugElement.query(By.directive(DropdownView)).componentInstance;
+            // the Format panel's 1039 would put the card under the modal
+            expect(view.zIndex).toBeUndefined();
             const card = open(field);
             expect(card.querySelector("formatting-pane .popup-editor__container--panel"))
                .not.toBeNull();
@@ -2152,8 +2239,26 @@ describe("RichTitleRunPane", () => {
             const card = open(fieldUnder("rich-title-format-mode"));
             expect(changed).toBe(0);
             press(card.querySelector(".fp-footer .btn-primary"));
-            expect(changed).toBeGreaterThan(0);
+            // the press inside the pane, then the close
+            expect(changed).toBe(2);
             expect(cards().length).toBe(0);
+            flush();
+         }));
+
+         it("theOpenFontCardFollowsItsFieldWhenThePreviewAboveChangesHeight", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].font = font("14"));
+            expectTheCardToFollow(fieldUnder("rich-title-font-mode"),
+               card => press(card.querySelector(".fp-footer .btn-primary")));
+            flush();
+         }));
+
+         it("theOpenFormatCardFollowsItsFieldWhenThePreviewAboveChangesHeight", fakeAsync(() => {
+            create(d => d.cells[0].runs[0].format = {
+               type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+               format: "DecimalFormat"
+            });
+            expectTheCardToFollow(fieldUnder("rich-title-format-mode"),
+               card => press(card.querySelector(".fp-footer .btn-primary")));
             flush();
          }));
       });
