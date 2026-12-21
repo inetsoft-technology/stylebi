@@ -58,7 +58,7 @@ export interface ShellSiteSettings {
    title: "Look & Feel",
    keywords: [
       "em.settings", "em.settings.presentation", "em.settings.look",
-      "em.settings.feel"
+      "em.settings.feel", "em.settings.dark", "em.settings.appearance"
    ]
 })
 @ContextHelp({
@@ -73,6 +73,11 @@ export interface ShellSiteSettings {
     imports: [NgIf, FormsModule, ReactiveFormsModule, MatCard, MatCardTitle, MatCardContent, MatFormField, MatLabel, MatSelect, MatOption, MatCheckbox, FileChooserComponent, MatIcon, MatSuffix, MatError, MatButton, MatTooltip]
 })
 export class LookAndFeelSettingsViewComponent implements OnInit, OnDestroy {
+   private static nextId = 0;
+   // the ids of the portal appearance hints, which their controls name in aria-describedby
+   private readonly shellHintPrefix = "em-shell-hint-" + LookAndFeelSettingsViewComponent.nextId++;
+   readonly shellKeptHintId = this.shellHintPrefix + "-kept";
+   readonly shellAppearanceHintId = this.shellHintPrefix + "-appearance";
    @Input() securityEnabled: boolean = false;
    @Input() isSysAdmin: boolean = false;
    @Input() orgId: string;

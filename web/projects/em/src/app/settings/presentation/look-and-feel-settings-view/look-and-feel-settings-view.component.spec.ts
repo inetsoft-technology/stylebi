@@ -41,6 +41,8 @@ const SITE_ALLOWED = "_#(em.presentation.lookAndFeel.shell.siteSettingAllowed)";
 const SITE_NOT_ALLOWED = "_#(em.presentation.lookAndFeel.shell.siteSettingNotAllowed)";
 const EVERYONE_DARK = "_#(em.presentation.lookAndFeel.shell.everyoneDark)";
 const EVERYONE_LIGHT = "_#(em.presentation.lookAndFeel.shell.everyoneLight)";
+const EVERYONE_DARK_MT = "_#(em.presentation.lookAndFeel.shell.everyoneDarkMultiTenant)";
+const EVERYONE_LIGHT_MT = "_#(em.presentation.lookAndFeel.shell.everyoneLightMultiTenant)";
 const ORG_EVERYONE_DARK = "_#(em.presentation.lookAndFeel.shell.orgEveryoneDark)";
 
 interface Site {
@@ -80,7 +82,7 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
    const html = (): string => el().innerHTML;
 
    // site is null at site scope (the global settings), the inherited values at org scope
-   const create = (model: LookAndFeelSettingsModel, site: Site | null = null) => {
+   const create = (model: LookAndFeelSettingsModel, site: Site | null = null, multiTenant = false) => {
       fixture = TestBed.createComponent(LookAndFeelSettingsViewComponent);
       component = fixture.componentInstance;
       http = TestBed.inject(HttpTestingController);
@@ -88,8 +90,8 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
       component.modelChanged.subscribe(c => emitted.push(c));
       fixture.componentRef.setInput("shellSite", site);
       fixture.componentRef.setInput("model", model);
-      fixture.detectChanges();
-      http.expectOne("../api/em/navbar/isMultiTenant").flush(false);
+      // the view asks whether the site is multi-tenant when it is created
+      http.expectOne("../api/em/navbar/isMultiTenant").flush(multiTenant);
       fixture.detectChanges();
    };
 
@@ -248,6 +250,62 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
       expect(text()).toContain(DEFAULT_APPEARANCE);
       expect(text()).toContain(HINT);
       expect(text()).not.toContain(KEPT);
+   });
+
+   // R1: on a multi-tenant site an organization's own setting wins over the site lock, so the
+   // site-scope hint says so; single-tenant and org-scope hints keep their text
+   it("multiTenantSiteLockNamesOrgSetting", () => {
+      create(lafModel({ shellDefaultAppearance: "dark", shellAllowUsersChoose: "no" }), null, true);
+      expect(text()).toContain(EVERYONE_DARK_MT);
+      expect(text()).not.toContain(EVERYONE_DARK);
+      fixture.destroy();
+
+      create(lafModel({ shellDefaultAppearance: "light", shellAllowUsersChoose: "no" }), null, true);
+      expect(text()).toContain(EVERYONE_LIGHT_MT);
+      expect(text()).not.toContain(EVERYONE_LIGHT);
+      fixture.destroy();
+
+      create(lafModel({ shellDefaultAppearance: "dark", shellAllowUsersChoose: "no" }));
+      expect(text()).toContain(EVERYONE_DARK);
+      expect(text()).not.toContain(EVERYONE_DARK_MT);
+      fixture.destroy();
+
+      create(lafModel({ shellDefaultAppearance: "site", shellAllowUsersChoose: "site" }),
+             { defaultAppearance: "dark", allowUsersChoose: "no" }, true);
+      expect(text()).toContain(ORG_EVERYONE_DARK);
+      expect(text()).not.toContain(EVERYONE_DARK_MT);
+   });
+
+   // R6: each control names its hints, so a screen reader reads them with it
+   it("hintsDescribeTheirControls", () => {
+      const describedBy = (control: Element): string[] => {
+         const ids = (control.getAttribute("aria-describedby") ?? "").split(" ").filter(id => id);
+         return ids.map(id => {
+            const hints = el().querySelectorAll(`[id="${id}"]`);
+            expect(hints.length).toBe(1);
+            return hints[0].textContent.trim();
+         });
+      };
+      const appearanceSelect = (): Element => el().querySelector(".shell-appearance mat-select");
+      const allowSelect = (): Element => el().querySelector(".shell-allow-users mat-select");
+
+      // site scope, locked dark: the checkbox reads the kept-choices line, the select the hint
+      create(lafModel({ shellDefaultAppearance: "dark", shellAllowUsersChoose: "no" }));
+      expect(describedBy(allowCheckbox())).toEqual([KEPT]);
+      expect(describedBy(appearanceSelect())).toContain(EVERYONE_DARK);
+
+      // allowed: no kept-choices line, the select reads the Preferences hint
+      allowCheckbox().click();
+      fixture.detectChanges();
+      expect(describedBy(allowCheckbox())).toEqual([]);
+      expect(describedBy(appearanceSelect())).toContain(HINT);
+      fixture.destroy();
+
+      // org scope, locked by the site
+      create(lafModel({ shellDefaultAppearance: "site", shellAllowUsersChoose: "site" }),
+             { defaultAppearance: "dark", allowUsersChoose: "no" });
+      expect(describedBy(allowSelect())).toContain(KEPT);
+      expect(describedBy(appearanceSelect())).toContain(ORG_EVERYONE_DARK);
    });
 
    it("untouchedSendsNull", async () => {

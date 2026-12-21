@@ -54,7 +54,8 @@
         @if (shellOrgScope) {
           <mat-form-field appearance="outline" color="accent" class="shell-allow-users" subscriptSizing="dynamic">
             <mat-label>_#(em.presentation.lookAndFeel.shell.allowUsers)</mat-label>
-            <mat-select formControlName="shellAllowUsersChoose">
+            <mat-select formControlName="shellAllowUsersChoose"
+                        [aria-describedby]="shellLocked ? shellKeptHintId : null">
               <mat-option value="site">
                 @if (shellSite?.allowUsersChoose === "no") {
                   _#(em.presentation.lookAndFeel.shell.siteSettingNotAllowed)
@@ -68,14 +69,15 @@
             </mat-select>
           </mat-form-field>
           @if (shellLocked) {
-            <div class="look-and-feel-hint field-hint">_#(em.presentation.lookAndFeel.shell.keptChoices)</div>
+            <div class="look-and-feel-hint field-hint" [id]="shellKeptHintId">_#(em.presentation.lookAndFeel.shell.keptChoices)</div>
           }
         }
         @else {
           <mat-checkbox class="shell-allow-users" [checked]="shellAllowChecked"
+                        [aria-describedby]="shellLocked ? shellKeptHintId : null"
                         (change)="setShellAllowUsersChoose($event.checked)">_#(em.presentation.lookAndFeel.shell.allowUsers)</mat-checkbox>
           @if (shellLocked) {
-            <div class="look-and-feel-hint checkbox-hint">_#(em.presentation.lookAndFeel.shell.keptChoices)</div>
+            <div class="look-and-feel-hint checkbox-hint" [id]="shellKeptHintId">_#(em.presentation.lookAndFeel.shell.keptChoices)</div>
           }
         }
         <mat-form-field appearance="outline" color="accent" class="shell-appearance" subscriptSizing="dynamic">
@@ -87,7 +89,7 @@
               _#(em.presentation.lookAndFeel.shell.defaultAppearance)
             }
           </mat-label>
-          <mat-select formControlName="shellDefaultAppearance">
+          <mat-select formControlName="shellDefaultAppearance" [aria-describedby]="shellAppearanceHintId">
             @if (shellOrgScope) {
               <mat-option value="site">
                 @if (shellSite?.defaultAppearance === "dark") {
@@ -102,7 +104,7 @@
             <mat-option value="dark">_#(Dark)</mat-option>
           </mat-select>
         </mat-form-field>
-        <div class="look-and-feel-hint field-hint shell-last">
+        <div class="look-and-feel-hint field-hint shell-last" [id]="shellAppearanceHintId">
           @if (!shellLocked) {
             _#(em.presentation.lookAndFeel.shell.hint)
           }
@@ -112,6 +114,14 @@
             }
             @else {
               _#(em.presentation.lookAndFeel.shell.orgEveryoneLight)
+            }
+          }
+          @else if (isMultiTenant) {
+            @if (shellDark) {
+              _#(em.presentation.lookAndFeel.shell.everyoneDarkMultiTenant)
+            }
+            @else {
+              _#(em.presentation.lookAndFeel.shell.everyoneLightMultiTenant)
             }
           }
           @else {
