@@ -183,6 +183,17 @@ class RichTitleBoxMatchTest {
       assertFalse(title.getDynamicValues().contains(own));
    }
 
+   @Test
+   void aBoxFollowingANegativeZeroRunHasNoBelowZeroMatch() {
+      TextRun value = new TextRun("r2", "=delta");
+      value.getValue().setRValue(-0.0);
+      RichTitle title = title(box("r2", null,
+                                  group(rule("Neg", XSchema.DOUBLE, XCondition.LESS_THAN, 0.0))),
+                              value);
+
+      assertNull(matchName(title, new VariableTable()));
+   }
+
    private static String matchName(RichTitle title, VariableTable vars) {
       RichTitleMatch.match(title, vars, null);
       return title.getCells().get(0).getBox().getMatchName();

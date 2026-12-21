@@ -197,7 +197,12 @@ public final class RichTitleMatch {
             number = ((Number) driver).doubleValue();
          }
 
-         return number == null || number.isNaN() || number.isInfinite() ? null : number;
+         if(number == null || number.isNaN() || number.isInfinite()) {
+            return null;
+         }
+
+         // the shared comparison orders -0.0 below 0
+         return number == 0.0 ? Double.valueOf(0.0) : number;
       }
 
       if(XSchema.isDateType(type)) {

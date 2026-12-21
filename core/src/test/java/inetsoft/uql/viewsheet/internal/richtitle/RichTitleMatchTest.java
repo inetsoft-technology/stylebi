@@ -246,6 +246,31 @@ class RichTitleMatchTest {
       assertNull(RichTitleMatch.driverText(Double.NaN));
    }
 
+   @Test
+   void aNegativeZeroDriverReadsAsZero() {
+      Object[] zeros = { -0.0, -0.0f, "-0.0" };
+
+      for(Object zero : zeros) {
+         assertNull(name(group(rule("Below", XSchema.DOUBLE, XCondition.LESS_THAN, 0.0)), zero),
+                    "< 0 for " + zero);
+         assertEquals("AtLeast",
+                      name(group(atLeastZero()), zero), ">= 0 for " + zero);
+         assertEquals("Zero",
+                      name(group(rule("Zero", XSchema.DOUBLE, XCondition.EQUAL_TO, 0.0)), zero),
+                      "== 0 for " + zero);
+      }
+
+      assertNull(name(group(rule("Below", XSchema.DOUBLE, XCondition.LESS_THAN, 0.0)), 0.0));
+      assertEquals("Below",
+                   name(group(rule("Below", XSchema.DOUBLE, XCondition.LESS_THAN, 0.0)), -0.5));
+   }
+
+   private static RunHighlight atLeastZero() {
+      RunHighlight rule = rule("AtLeast", XSchema.DOUBLE, XCondition.GREATER_THAN, 0.0);
+      rule.getConditionGroup().getXCondition(0).setEqual(true);
+      return rule;
+   }
+
    private static String name(RunHighlightGroup group, Object driver) {
       return name(group, driver, new VariableTable(), null);
    }
