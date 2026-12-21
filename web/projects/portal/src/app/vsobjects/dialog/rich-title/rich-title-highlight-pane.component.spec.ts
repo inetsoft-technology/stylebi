@@ -16,8 +16,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClientTestingModule } from "@angular/common/http/testing";
-import { Component, EventEmitter, Input, Output, TemplateRef } from "@angular/core";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import {
+   ApplicationRef, Component, EventEmitter, Input, Output, TemplateRef
+} from "@angular/core";
+import { ComponentFixture, fakeAsync, flush, TestBed, tick } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { FontInfo } from "../../../common/data/format-info-model";
@@ -815,5 +817,160 @@ describe("RichTitleHighlightPane", () => {
    it("aSymbolGetsNoHint", () => {
       create(symbolRun([rule("Up", [cond(GREATER_THAN, 0)], "tone:good")]));
       expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+   });
+
+   describe("rule font popup", () => {
+      function ruleFont(): FontInfo {
+         return {
+            fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+            fontStrikethrough: "normal", fontWeight: "bold"
+         } as FontInfo;
+      }
+
+      function cards(): HTMLElement[] {
+         return Array.from(document.body.querySelectorAll<HTMLElement>(".fixed-dropdown"));
+      }
+
+      // the rail under the rule's Font row
+      function fontKids(): HTMLElement {
+         const row = comp.nativeElement.querySelector("#rich-title-rule-font-mode")
+            .closest(".shell-form-row--field");
+         const kids = row.nextElementSibling as HTMLElement;
+         expect(kids?.classList.contains("rich-title-kids")).toBe(true);
+         return kids;
+      }
+
+      function fontField(): HTMLElement {
+         return fontKids().querySelector<HTMLElement>(":scope > .form-floating > dropdown-view");
+      }
+
+      function triggerText(field: HTMLElement): string {
+         return field.querySelector(".custom-select-trigger__text").textContent.trim();
+      }
+
+      // runs in fakeAsync: the card's view, then its stack entry and outside-press listeners
+      function open(field: HTMLElement): HTMLElement {
+         field.querySelector<HTMLElement>(".dropdown-button").click();
+         comp.detectChanges();
+         TestBed.inject(ApplicationRef).tick();
+         tick();
+         expect(cards().length).toBe(1);
+         return cards()[0];
+      }
+
+      function press(el: Element): void {
+         const init = { bubbles: true, cancelable: true, detail: 1 };
+         el.dispatchEvent(new MouseEvent("mousedown", init));
+         el.dispatchEvent(new MouseEvent("mouseup", init));
+         el.dispatchEvent(new MouseEvent("click", init));
+         tick();
+         comp.detectChanges();
+      }
+
+      it("classicKeepsTheRuleFontPaneInline", () => {
+         expect(document.body.classList.contains("viz-shell")).toBe(false);
+         create(textRun("r1", [{ ...rule("A"), font: ruleFont() }]));
+         const fontPane = fontKids().querySelector("font-pane");
+         expect(fontPane.querySelector(".popup-editor__button .submit-icon")).not.toBeNull();
+         expect(fontPane.querySelector(".fp-footer")).toBeNull();
+         expect(comp.debugElement.query(By.directive(FontPane)).componentInstance.footer).toBe(false);
+         expect(comp.nativeElement.querySelector("dropdown-view")).toBeNull();
+         expect(cards().length).toBe(0);
+      });
+
+      describe("in the modern look", () => {
+         let init: { mock: { contexts: unknown[] }, mockRestore(): void };
+
+         function lastPane(): FontPane {
+            return init.mock.contexts[init.mock.contexts.length - 1] as FontPane;
+         }
+
+         beforeEach(() => {
+            document.body.classList.add("viz-shell");
+            init = vi.spyOn(FontPane.prototype, "ngOnInit");
+         });
+
+         afterEach(() => {
+            // an open card closes with its field
+            comp?.destroy();
+            document.body.querySelectorAll(".fixed-dropdown").forEach(e => e.remove());
+            init.mockRestore();
+            document.body.classList.remove("viz-shell");
+         });
+
+         it("aRuleCustomFontIsAFieldThatOpensTheFontCardUnderIt", fakeAsync(() => {
+            const target = twoRules();
+            target.font = ruleFont();
+            create(target);
+            choose("rich-title-rule-font-mode", "custom");
+            const font = pane.run.highlights[0].font;
+            expect(font).toEqual(target.font);
+            expect(font).not.toBe(target.font);
+            // the choice reveals the field; only a click on it opens the card
+            expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+            expect(cards().length).toBe(0);
+            const field = fontField();
+            expect(triggerText(field)).toBe("Roboto-14-bold");
+            expect(lastPane().fontModel).toBe(font);
+            expect(lastPane().footer).toBe(true);
+            const card = open(field);
+            expect(card.parentElement).toBe(document.body);
+            expect(card.querySelector("font-pane .popup-editor__container--panel")).not.toBeNull();
+            expect(card.querySelector("font-pane .fp-footer .btn-primary").textContent.trim())
+               .toBe("_#(Apply)");
+            expect(card.querySelector(".popup-editor__button")).toBeNull();
+            press(card.querySelector("button[title='_#(Bold)']"));
+            expect(font.fontWeight).toBe("normal");
+            expect(target.font.fontWeight).toBe("bold");
+            expect(changed).toBe(2);
+            // a press inside keeps the card open
+            expect(cards()).toEqual([card]);
+            expect(triggerText(field)).toBe("Roboto-14");
+            press(card.querySelector(".fp-footer .btn-primary"));
+            expect(changed).toBe(3);
+            expect(cards().length).toBe(0);
+            choose("rich-title-rule-font-mode", "inherit");
+            expect(pane.run.highlights[0].font).toBeNull();
+            expect(comp.nativeElement.querySelector("dropdown-view")).toBeNull();
+            flush();
+         }));
+
+         it("aRuleSwitchGivesAFreshFontCardReadingTheNewRule", fakeAsync(() => {
+            const fontB = { ...ruleFont(), fontSize: "20" };
+            create(textRun("r1", [
+               { ...rule("A"), font: ruleFont() }, { ...rule("B"), font: fontB }
+            ]));
+            const first = lastPane();
+            expect(first.fontModel).toBe(pane.run.highlights[0].font);
+            open(fontField());
+            press(rows()[1]);
+            // the open card goes with its rule's field
+            expect(cards().length).toBe(0);
+            const second = lastPane();
+            expect(second).not.toBe(first);
+            expect(second.fontModel).toBe(fontB);
+            expect(second._font.fontSize).toBe("20");
+            expect(triggerText(fontField())).toBe("Roboto-20-bold");
+            flush();
+         }));
+
+         it("ruleFindingsSitUnderTheFontFieldNotInTheCard", fakeAsync(() => {
+            const view: RichTitleRunPreview = {
+               ...preview(null),
+               findings: [{ kind: "FONT", field: "RULE", rule: "A", family: "Roboto" }]
+            };
+            create(textRun("r1", [{ ...rule("A"), font: ruleFont() }]), [], view);
+            pane.findings = view.findings;
+            comp.detectChanges();
+            const kids = fontKids();
+            const note = kids.nextElementSibling;
+            expect(note.classList.contains("rich-title-field-note")).toBe(true);
+            expect(note.textContent.trim()).toBe(findingText(view.findings[0]));
+            const card = open(fontField());
+            expect(card.querySelector(".rich-title-field-note")).toBeNull();
+            expect(kids.nextElementSibling).toBe(note);
+            flush();
+         }));
+      });
    });
 });
