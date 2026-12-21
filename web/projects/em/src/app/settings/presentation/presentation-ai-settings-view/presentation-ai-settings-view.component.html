@@ -75,27 +75,18 @@
                          placeholder="stylebi-events" (input)="emitModel()">
                   <mat-hint>_#(em.presentation.wizEvents.user.hint)</mat-hint>
                 </mat-form-field>
-                <ng-container [formGroup]="passwordForm">
-                  <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
-                                  subscriptSizing="dynamic">
-                    <mat-label>_#(Password)</mat-label>
-                    <input matInput type="password" data-test="events-password"
-                           autocomplete="new-password" formControlName="password"
-                           [errorStateMatcher]="passwordErrorMatcher" (input)="emitModel()">
-                    <mat-hint>
-                      <span [style.display]="passwordMissing ? 'none' : null">_#(em.presentation.wizEvents.password.hint)</span>
-                      <span [style.display]="passwordMissing ? null : 'none'">_#(em.presentation.wizEvents.passwordMissing)</span>
-                    </mat-hint>
-                  </mat-form-field>
-                  <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
-                                  subscriptSizing="dynamic">
-                    <mat-label>_#(Verify Password)</mat-label>
-                    <input matInput type="password" data-test="events-verify-password"
-                           autocomplete="new-password" formControlName="verifyPassword"
-                           [errorStateMatcher]="passwordErrorMatcher" (input)="emitModel()">
-                    <mat-error>_#(em.securityLdapProp.pwdMatch)</mat-error>
-                  </mat-form-field>
-                </ng-container>
+                <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
+                                subscriptSizing="dynamic">
+                  <mat-label>_#(Password)</mat-label>
+                  <input matInput type="password" data-test="events-password"
+                         autocomplete="new-password" [formControl]="passwordControl"
+                         (focus)="selectPlaceholder($event)" (input)="emitModel()">
+                  <mat-hint>
+                    <span [style.display]="passwordRemoved || passwordMissing ? 'none' : null">_#(em.presentation.wizEvents.password.hint)</span>
+                    <span [style.display]="passwordMissing ? null : 'none'">_#(em.presentation.wizEvents.passwordMissing)</span>
+                    <span class="events-warning" [style.display]="passwordRemoved ? null : 'none'">_#(em.presentation.wizEvents.passwordRemoved)</span>
+                  </mat-hint>
+                </mat-form-field>
                 <mat-checkbox data-test="events-allow-plaintext"
                               [(ngModel)]="model.wizEventsRedisAllowPlaintext"
                               (change)="emitModel()">
