@@ -20,10 +20,12 @@ package inetsoft.report.composition.execution;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.report.script.viewsheet.OutputVSAScriptable;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.util.LockRestoreException;
 import inetsoft.util.script.ScriptException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -135,6 +137,55 @@ class ViewsheetSandboxUpdateFailureCacheTest {
          VSTableLens lens = box.getVSTableLens("Crosstab1", false);
          assertNotNull(lens);
          assertEquals(3, lens.getRowCount());
+      }
+   }
+
+   /**
+    * A table whose column refresh loses the sandbox lock: the read fails with the same
+    * exception, nothing is cached, and the next read gets the data.
+    */
+   @Test
+   void getDataDoesNotCacheALockLostInTheColumnRefresh() throws Exception {
+      ViewsheetSandbox box = sandbox();
+      AtomicBoolean failing = new AtomicBoolean(true);
+      DataVSAQuery query = tableQuery();
+      Mockito.when(query.getDefaultColumnSelection()).thenAnswer(inv -> {
+         if(failing.getAndSet(false)) {
+            throw new LockRestoreException("lock lost");
+         }
+
+         return new ColumnSelection();
+      });
+
+      try(MockedStatic<VSAQuery> st = mockQuery(query)) {
+         assertThrows(LockRestoreException.class, () -> box.getData("Table1"));
+         assertNull(dmap(box).get("Table1", DataMap.NORMAL), "nothing cached");
+         assertNotNull(box.getData("Table1"), "the next read gets the data");
+      }
+   }
+
+   /**
+    * A script reading the value of an output whose data value fails gets null, and gets the
+    * data once the value works, without a reset.
+    */
+   @Test
+   void outputValueGetsTheDataOnceItsDataValueWorks() throws Exception {
+      ViewsheetSandbox box = sandbox();
+      TextVSAssembly text = (TextVSAssembly) box.getViewsheet().getAssembly("Text1");
+      text.setTextValue(FAILING);
+      VSAQuery query = Mockito.mock(VSAQuery.class);
+      Mockito.when(query.getData()).thenReturn(42);
+      OutputVSAScriptable scriptable = new OutputVSAScriptable(box);
+      scriptable.setAssembly("Text1");
+
+      try(MockedStatic<VSAQuery> st = mockQuery(query)) {
+         for(int i = 1; i <= 2; i++) {
+            assertNull(scriptable.getMember("value"), "read " + i);
+            assertNull(dmap(box).get("Text1", DataMap.NORMAL), "nothing cached after read " + i);
+         }
+
+         text.setTextValue("ok");
+         assertEquals(42, scriptable.getMember("value"));
       }
    }
 
