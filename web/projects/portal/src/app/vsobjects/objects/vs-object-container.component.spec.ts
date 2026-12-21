@@ -650,10 +650,10 @@ describe("VSObjectContainer corner kebab", () => {
    });
 });
 
-// An enlarged chart with no title lane has only the corner kebab, so the card draws a labelled
-// button beside it. The button reuses the strip's own close action.
+// The way back from max mode is a labelled chip at the right end of the strip, past the kebab (#84716).
+// It reuses the strip's own close action.
 describe("VSObjectContainer exit-enlarged button", () => {
-   it("sends the chart's close-max-mode action and keeps the click off the chart", () => {
+   it("sends the chart's close-max-mode action", () => {
       const { comp } = makeComponent();
       const chart = makeVSObject({ absoluteName: "Chart1", ...({ maxMode: true } as any) });
       const emitted: AssemblyActionEvent<any>[] = [];
@@ -661,11 +661,10 @@ describe("VSObjectContainer exit-enlarged button", () => {
       onAssemblyActionEvent.subscribe(e => emitted.push(e));
       comp.vsInfo = makeVsInfo([chart]) as any;
       comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
-      const event = { stopPropagation: vi.fn() } as any;
 
-      comp.exitMaxMode(chart, event);
+      comp.onLeadingItemClick(chart, { id: "exit-max-mode", icon: "", tooltip: "",
+                                       actionId: "chart close-max-mode" });
 
-      expect(event.stopPropagation).toHaveBeenCalled();
       expect(emitted.length).toBe(1);
       expect(emitted[0].id).toBe("chart close-max-mode");
       expect(emitted[0].model).toBe(chart);
@@ -685,7 +684,7 @@ describe("VSObjectContainer exit-enlarged button", () => {
          comp.vsObjectActions = [{ onAssemblyActionEvent } as any];
 
          expect(comp.hasMaxModeAction(object)).toBe(true);
-         comp.exitMaxMode(object, { stopPropagation: vi.fn() } as any);
+         comp.onLeadingItemClick(object, { id: "exit-max-mode", icon: "", tooltip: "", actionId: id });
          expect(emitted[0].id).toBe(id);
       }
    });
@@ -712,40 +711,44 @@ describe("VSObjectContainer exit-enlarged button", () => {
       }
    });
 
-   it("draws the floating pill only for an enlarged selection list or tree, ending short of the strip (#84696)", () => {
-      const { comp, miniToolbarSvc } = makeComponent();
-      const open = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: false } as any) });
-      const chart = makeVSObject({ objectType: "VSChart", ...({ maxMode: true } as any) });
-      const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any) });
+   it("draws the way back as the strip's trailing item, for every enlarged card that has it (#84716)", () => {
+      const { comp } = makeComponent();
+      const exitOf = (object: any) =>
+         comp.getLeadingItems(object).find(item => item.id === "exit-max-mode");
+      const modern = (extra: any) => makeVSObject({
+         vizModern: true, enabled: true, ...({ maxMode: true } as any), ...extra
+      });
 
-      expect(comp.isFloatingMaxModeSelection(open)).toBe(false);
-      expect(comp.isFloatingMaxModeSelection(chart)).toBe(false);
-      expect(comp.isFloatingMaxModeSelection(list)).toBe(true);
+      // an enlarged list or tree: the floating strip
+      for(const objectType of ["VSSelectionList", "VSSelectionTree"]) {
+         const object = modern({ objectType });
+         const exit = exitOf(object);
 
-      // the lane runs from the card's left edge to 6px short of the strip, which fills the card's
-      // right end (#84703)
-      list.objectFormat.width = 700;
-      comp.vsObjectActions = [{ showingActions: [] } as any];
-      expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(694);
-      (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(141);
-      expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(553);
-      (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(900);
-      expect(comp.getFloatingExitLaneWidth(list, 0)).toBe(0);
+         expect(comp.isFloatingMaxModeSelection(object)).toBe(true);
+         expect(exit.trailing).toBe(true);
+         expect(exit.actionId).toBe(({ VSSelectionList: "selection-list close-max-mode", VSSelectionTree: "selection-tree close-max-mode" } as any)[objectType]);
+         expect(comp.getLeadingItems(object).filter(item => !item.trailing)).toEqual([]);
+      }
+
+      // an enlarged card in a title lane or in the corner
+      expect(exitOf(modern({ objectType: "VSChart", titleVisible: true,
+                             titleFormat: { height: 30 } })).trailing).toBe(true);
+      expect(exitOf(modern({ objectType: "VSTable", titleVisible: false })).trailing).toBe(true);
+
+      // not for a card that is not enlarged, a classic card or a component with no close action
+      expect(exitOf(modern({ objectType: "VSSelectionList", maxMode: false }))).toBeUndefined();
+      expect(exitOf(modern({ objectType: "VSSelectionList", vizModern: false }))).toBeUndefined();
+      expect(exitOf(modern({ objectType: "VSGauge" }))).toBeUndefined();
    });
 
-   it("puts the pill on the kebab's row: the strip's own top, floored at the origin (#84696)", () => {
+   it("hands the strip the title lane its controls size to (#84716)", () => {
       const { comp } = makeComponent();
-      const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any) });
-      const top = vi.spyOn(comp, "getToolbarTop");
+      const list = makeVSObject({ objectType: "VSSelectionList", ...({ maxMode: true } as any),
+                                  titleVisible: true, titleFormat: { height: 26 } } as any);
 
-      top.mockReturnValue(30);
-      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(4);
-      top.mockReturnValue(20);
-      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(20);
-      (<any> list).searchDisplayed = true;
-      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(0);
-      top.mockReturnValue(40);
-      expect(comp.getFloatingExitLaneTop(list, 0)).toBe(14);
+      expect(comp.getStripLaneHeight(list)).toBe(26);
+      (<any> list).titleVisible = false;
+      expect(comp.getStripLaneHeight(list)).toBe(0);
    });
 
    it("starts the enlarged strip's box at the card's origin and spans the card (#84703)", () => {
@@ -760,7 +763,7 @@ describe("VSObjectContainer exit-enlarged button", () => {
 
       expect(comp.getToolbarLeft(list, 0)).toBe(0);
       expect(comp.getFloatingToolbarWidth(list)).toBe(1381);
-      // the title clears the strip and the Back-to-dashboard pill (#84703), never less than the
+      // the title clears the strip and the Back-to-dashboard pill (#84703, #84716), never less than the
       // lone kebab's room: 0 strip + 6 gap + 150 pill + 8
       expect(comp.getFloatingReserve(list, 0)).toBe(164);
       (miniToolbarSvc.getEnlargedStripWidth as any).mockReturnValue(141);

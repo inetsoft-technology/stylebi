@@ -45,6 +45,8 @@ import { ESCAPE_RETURNED_ATTR } from "../../../widget/fixed-dropdown/actions-con
  * 3. Implement getActions() in the vsobject class.
  */
 
+const NO_ITEMS: MiniToolbarLeadingItem[] = [];
+
 @Component({
     selector: "mini-toolbar",
     templateUrl: "mini-toolbar.component.html",
@@ -82,6 +84,12 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    // Set by the host for an enlarged selection list or tree: a floating strip drawn like the
    // anchored one, with no box of its own over the card.
    @Input() enlargedStrip: boolean = false;
+   // The title lane an enlarged strip centres in; 0 without one. The controls size to it, so a short
+   // lane (compact, dense) keeps clear of its borders.
+   @Input() laneHeight: number = 0;
+   // Where that lane starts below the strip's box: the light card's 1px border, which the dark card
+   // does not draw.
+   @Input() laneTop: number = 0;
    // Set by the composer canvas so a modern floating strip lies at the card's right end
    @Input() alignEnd: boolean = false;
    // State icons (Date Comparison, drill filter) drawn left of an anchored strip, always visible.
@@ -102,6 +110,10 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    @Output() pillWidthChange = new EventEmitter<number>();
    @ViewChild("pill") set pill(ref: ElementRef<HTMLElement>) {
       this.pillElement = ref?.nativeElement ?? null;
+      this.observePill();
+   }
+   @ViewChild("trail") set trail(ref: ElementRef<HTMLElement>) {
+      this.trailElement = ref?.nativeElement ?? null;
       this.observePill();
    }
    @ViewChild("lead") set lead(ref: ElementRef<HTMLElement>) {
@@ -154,6 +166,7 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    private leadElement: HTMLElement = null;
    private pillObserver: ResizeObserver = null;
    private pillWidth: number;
+   private trailElement: HTMLElement = null;
    // a rich lane's pointer watch, and the one that follows the pointer while the pill steps
    // aside for an info button
    private stripListener: (event: MouseEvent) => void = null;
@@ -285,6 +298,10 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
          if(this.leadElement) {
             this.pillObserver.observe(this.leadElement);
          }
+
+         if(this.trailElement) {
+            this.pillObserver.observe(this.trailElement);
+         }
       }
    }
 
@@ -293,7 +310,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       // with a marker, the pill's left margin is the gap between them
       const gap = lead > 0 && this.pillElement ?
          parseFloat(getComputedStyle(this.pillElement).marginLeft) || 0 : 0;
-      const width = (this.pillElement?.offsetWidth ?? 0) + lead + gap;
+      const width = (this.pillElement?.offsetWidth ?? 0) + lead + gap +
+         (this.trailElement?.offsetWidth ?? 0);
 
       if(width > 0 && width !== this.pillWidth) {
          this.pillWidth = width;
@@ -369,9 +387,27 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
     * (viewer-app's viewer-mobile-toolbar) instead, so it never gets a resident kebab here.
     */
    get shownLeadingItems(): MiniToolbarLeadingItem[] {
-      return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice &&
-         this.leadingItems ?
-         this.leadingItems : [];
+      return this.stripItems.filter(item => !item.trailing);
+   }
+
+   /** The items drawn right of the strip: the way back from max mode, past the kebab. */
+   get shownTrailingItems(): MiniToolbarLeadingItem[] {
+      return this.stripItems.filter(item => item.trailing);
+   }
+
+   private get stripItems(): MiniToolbarLeadingItem[] {
+      return (this.anchorInTitleLane || this.cornerKebab || this.floatStrip) &&
+         !this.mobileDevice && this.leadingItems ? this.leadingItems : NO_ITEMS;
+   }
+
+   /**
+    * The height of an enlarged strip's controls, sized to its lane: 3px of clearance above and
+    * below, no taller than 24px and no shorter than 18px. Null without a lane, where the strip keeps
+    * its fixed 26px.
+    */
+   get controlHeight(): number {
+      return this.floatStrip && this.laneHeight > 0 ?
+         Math.min(24, Math.max(18, this.laneHeight - 6)) : null;
    }
 
    /**
@@ -699,6 +735,11 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
       // subtract and no viewport clamping to do — an anchored strip cannot leave the assembly.
       if(this.anchorInTitleLane || this.cornerKebab) {
          return this.top;
+      }
+
+      // An enlarged strip with a lane centres its controls in it, from where the lane starts.
+      if(this.controlHeight != null) {
+         return this.laneTop + Math.max(0, Math.floor((this.laneHeight - this.controlHeight) / 2));
       }
 
       // don't cover resize handle in composer
