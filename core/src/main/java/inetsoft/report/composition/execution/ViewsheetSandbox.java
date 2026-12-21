@@ -17,6 +17,8 @@
  */
 package inetsoft.report.composition.execution;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import inetsoft.analytic.composition.ViewsheetEngine;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.graph.data.DataSet;
@@ -6488,9 +6490,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                   // formula: the next read would take it for no table (#77949)
                   // Nor a table that failed to load in a scheduled run: a reader that swallowed
                   // it, e.g. an export precheck, would leave the export no table (#78071)
+                  // Nor a failed update before the table's query
                   if(LockStallException.find(ex) != null ||
                      SwapFileReadException.find(ex) != null || ScriptTimeoutGuard.isStop(ex) ||
-                     TableLoadException.find(ex) != null)
+                     TableLoadException.find(ex) != null || isUpdateFailure(ex))
                   {
                      cache = false;
                   }
@@ -6844,9 +6847,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             // Nor a load failure of a scheduled run, which only a reader that must fail gets:
             // a reader that swallowed it, e.g. an export precheck, would leave the next one
             // no data (#78071)
+            // Nor a failed update before the query, e.g. a chart title expression
             if(LockStallException.find(ex) != null || SwapFileReadException.find(ex) != null ||
                ScriptTimeoutGuard.isStop(ex) ||
-               TableLoadException.find(ex) != null)
+               TableLoadException.find(ex) != null || isUpdateFailure(ex))
             {
                cache = false;
             }
@@ -7551,6 +7555,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       return records;
    }
 
+   /**
+    * Check if an exception failed the update that runs before an assembly's query in
+    * doExecuteData(), e.g. a chart title expression. No query ran, so it is not cached as no
+    * data: every read of every data type fails alike until the cause is gone.
+    */
+   private static boolean isUpdateFailure(Exception ex) {
+      return updateFailures.getIfPresent(ex) != null;
+   }
+
    private Object doExecuteData(String name, int type, boolean[] cancelled) throws Exception {
       // execute combobox column option data
       if(name.contains(FORM_OPTION)) {
@@ -7582,6 +7595,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          try {
             updateAssembly(assembly);
+         }
+         catch(Exception ex) {
+            // no query ran, see isUpdateFailure()
+            updateFailures.put(ex, Boolean.TRUE);
+            throw ex;
          }
          finally {
             if(marked) {
@@ -10278,6 +10296,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       ThreadLocal.withInitial(HashSet::new);
    // assemblies whose data fetch this thread is preparing
    private static final ThreadLocal<Set<String>> fetchingData = new ThreadLocal<>();
+   // failures of the update before an assembly's query, by identity, see isUpdateFailure()
+   private static final Cache<Throwable, Boolean> updateFailures =
+      Caffeine.newBuilder().weakKeys().build();
    private static final Logger LOG = LoggerFactory.getLogger(ViewsheetSandbox.class);
    private static final String FORM_OPTION = "__FORM_OPTION__";
    private static final String DEBOUNCER_KEY = "ViewsheetSandbox.debouncer";
