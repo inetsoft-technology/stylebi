@@ -79,6 +79,7 @@ public class RichTitleFootnotePainter implements Painter {
    protected void drawRun(Graphics g, ResolvedFootnote.Run run, float x, float baseline) {
       g.setFont(run.font());
       g.setColor(run.color());
+
       if(pen == null) {
          Common.drawString(g, run.text(), x, baseline);
       }

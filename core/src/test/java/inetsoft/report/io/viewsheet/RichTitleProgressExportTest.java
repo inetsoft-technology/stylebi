@@ -20,6 +20,9 @@ package inetsoft.report.io.viewsheet;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.report.PDFPrinter;
+import inetsoft.report.PdfContent;
+import inetsoft.report.PdfTextExtension;
 import inetsoft.report.SectionBand;
 import inetsoft.report.TabularSheet;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -27,7 +30,7 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.PainterElementDef;
 import inetsoft.report.internal.SectionElementDef;
-import inetsoft.report.io.viewsheet.html.HTMLVSExporter;
+import inetsoft.report.io.viewsheet.pdf.PDFCoordinateHelper;
 import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
 import inetsoft.report.io.viewsheet.svg.PNGVSExporter;
 import inetsoft.sree.internal.cluster.Cluster;
@@ -51,6 +54,8 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import javax.imageio.ImageIO;
 import java.awt.*;
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -58,21 +63,18 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Every export that draws a rich title draws its progress bar: the title image a PDF, HTML or
- * PNG export carries, and the painter the print layout adds, show the fill from the bar's left
+ * Every export that draws a rich title draws its progress bar: the title a PDF export draws, the
+ * title image a PNG export carries, and the painter the print layout adds, show the fill from the bar's left
  * to its fill width and the track after it, where the resolved title puts them.
  */
-@ExtendWith(SpringExtension.class)
+@ExtendWith({ SpringExtension.class, PdfTextExtension.class })
 @ContextConfiguration(
    classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
    initializers = ConfigurationContextInitializer.class
@@ -93,26 +95,23 @@ class RichTitleProgressExportTest {
    }
 
    @Test
-   void aPdfTitleImageCarriesTheBar() throws Exception {
+   void aPdfTitleCarriesTheBar() throws Exception {
       boardChart(VizMark.MODERN_LIGHT);
       CapturingPdf exporter = new CapturingPdf();
 
       export(exporter);
 
-      assertEquals(1, exporter.titleImages.size(), "precondition: the title image is written");
-      assertBarAtItsBox(exporter.titleImages.get(0), IMAGE_SCALE, exporter.rich, LIGHT_FILL,
-                        LIGHT_TRACK);
+      assertBarAtItsBox(exporter, LIGHT_FILL, LIGHT_TRACK);
    }
 
    @Test
-   void aDarkPdfTitleImageCarriesTheDarkBar() throws Exception {
+   void aDarkPdfTitleCarriesTheDarkBar() throws Exception {
       boardChart(VizMark.MODERN_DARK);
       CapturingPdf exporter = new CapturingPdf();
 
       export(exporter);
 
-      assertBarAtItsBox(exporter.titleImages.get(0), IMAGE_SCALE, exporter.rich, DARK_FILL,
-                        DARK_TRACK);
+      assertBarAtItsBox(exporter, DARK_FILL, DARK_TRACK);
    }
 
    @Test
@@ -128,27 +127,6 @@ class RichTitleProgressExportTest {
       assertEquals(screen.getFillWidth(), exported.getFillWidth());
       assertEquals(Math.round(exported.getWidth() * 0.72), (long) exported.getFillWidth());
       assertNotNull(info.getRichTitle(), "premise: the chart has its title");
-   }
-
-   @Test
-   void anHtmlPageCarriesTheBarInItsTitleImage() throws Exception {
-      stubSvgSupport();
-      boardChart(VizMark.MODERN_LIGHT);
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      CapturingHtml exporter = new CapturingHtml(out);
-
-      export(exporter);
-      exporter.write();
-      String html = out.toString(StandardCharsets.UTF_8);
-
-      Matcher img = Pattern.compile("<img id='richTitle_" + CHART +
-                                    "'[^>]*src='data:image/png;base64,([^']+)'").matcher(html);
-      assertTrue(img.find(), "the page has the title image: " + html);
-      BufferedImage written = ImageIO.read(new ByteArrayInputStream(
-         Base64.getDecoder().decode(img.group(1))));
-      assertEquals(exporter.titleImages.get(0).getWidth(), written.getWidth(),
-                   "precondition: the title image is the one written");
-      assertBarAtItsBox(written, IMAGE_SCALE, exporter.rich, LIGHT_FILL, LIGHT_TRACK);
    }
 
    @Test
@@ -226,7 +204,11 @@ class RichTitleProgressExportTest {
       export(deleted);
 
       assertTrue(runs(hidden.rich).stream().noneMatch(r -> "progress".equals(r.getKind())));
-      assertImagesEqual(deleted.titleImages.get(0), hidden.titleImages.get(0));
+      PdfContent expected = deleted.content();
+      PdfContent actual = hidden.content();
+      assertFalse(expected.texts().isEmpty(), "precondition: the title is drawn");
+      assertEquals(expected.texts(), actual.texts());
+      assertEquals(expected.fills(), actual.fills());
    }
 
    @Test
@@ -239,20 +221,39 @@ class RichTitleProgressExportTest {
 
       export(exporter);
 
-      assertEquals(1, exporter.titleImages.size(), "precondition: the title image is written");
-      BufferedImage img = exporter.titleImages.get(0);
       assertTrue(runs(exporter.rich).stream().noneMatch(r -> "progress".equals(r.getKind())));
-      assertImagesEqual(RichTitlePainter.toImage(exporter.rich, img.getWidth() / IMAGE_SCALE,
-                                                 img.getHeight() / IMAGE_SCALE, IMAGE_SCALE),
-                        img);
+      PdfContent pdf = exporter.content();
+      assertFalse(pdf.texts().isEmpty(), "precondition: the title is drawn");
+      assertEquals(List.of(), pdf.fills(LIGHT_FILL));
+      assertEquals(List.of(), pdf.fills(LIGHT_TRACK));
+   }
 
-      for(int x = 0; x < img.getWidth(); x++) {
-         for(int y = 0; y < img.getHeight(); y++) {
-            int p = img.getRGB(x, y) | 0xff000000;
-            assertNotEquals(LIGHT_FILL.getRGB(), p, "a fill pixel at " + x + "," + y);
-            assertNotEquals(LIGHT_TRACK.getRGB(), p, "a track pixel at " + x + "," + y);
-         }
-      }
+   // the track fills the bar's box, the fill its share from the left, over the track
+   private static void assertBarAtItsBox(CapturingPdf exporter, Color fill, Color track) {
+      Rectangle box = box(exporter.rich);
+      int fillWidth = onlyBar(exporter.rich).getFillWidth();
+      assertTrue(fillWidth > 0 && fillWidth < box.width, "premise: a part filled: " + fillWidth);
+      PdfContent pdf = exporter.content();
+      assertEquals(List.of(), pdf.imageAlphas(), "no image");
+      assertEquals(1, pdf.fills(track).size(), "one track: " + pdf.fills());
+      assertEquals(1, pdf.fills(fill).size(), "one fill: " + pdf.fills());
+      PdfContent.Path trackPath = pdf.fills(track).get(0);
+      PdfContent.Path fillPath = pdf.fills(fill).get(0);
+
+      assertBounds(box, box.width, exporter.origin, trackPath);
+      assertBounds(box, fillWidth, exporter.origin, fillPath);
+      assertTrue(pdf.fills().indexOf(trackPath) < pdf.fills().indexOf(fillPath),
+                 "the fill is over the track");
+   }
+
+   private static void assertBounds(Rectangle box, int width, Point2D origin,
+                                    PdfContent.Path path)
+   {
+      assertEquals(origin.getX() + box.x, path.bounds().getX(), 0.01);
+      assertEquals(origin.getY() + box.y, path.bounds().getY(), 0.01);
+      assertEquals(width, path.bounds().getWidth(), 0.01);
+      assertEquals(box.height, path.bounds().getHeight(), 0.01);
+      assertEquals(1f, path.alpha());
    }
 
    // centre row of the bar: the fill colour inside its share, the track colour after it
@@ -339,17 +340,6 @@ class RichTitleProgressExportTest {
    private static int distance(int p, Color c) {
       return Math.abs(((p >> 16) & 0xff) - c.getRed()) + Math.abs(((p >> 8) & 0xff) -
          c.getGreen()) + Math.abs((p & 0xff) - c.getBlue());
-   }
-
-   private static void assertImagesEqual(BufferedImage expected, BufferedImage actual) {
-      assertEquals(expected.getWidth(), actual.getWidth(), "width");
-      assertEquals(expected.getHeight(), actual.getHeight(), "height");
-
-      for(int x = 0; x < expected.getWidth(); x++) {
-         for(int y = 0; y < expected.getHeight(); y++) {
-            assertEquals(expected.getRGB(x, y), actual.getRGB(x, y), x + "," + y);
-         }
-      }
    }
 
    // the bar's box in the title's own coordinates
@@ -465,14 +455,29 @@ class RichTitleProgressExportTest {
    }
 
    /**
-    * Exports only the chart and keeps the title images it writes; the chart body and the PDF
-    * text are not drawn, as they need batik and ArabicTextUtilImpl, which core lacks.
+    * Exports only the chart into an uncompressed PDF, without its body, which needs batik, and
+    * without the lane chrome.
     */
    private static final class CapturingPdf extends PDFVSExporter {
       CapturingPdf() {
+         this(new ByteArrayOutputStream());
+      }
+
+      private CapturingPdf(ByteArrayOutputStream out) {
          super(LibManagerProvider.getInstance(), Cluster.getInstance(),
-               FileSystemService.getInstance(), DataSpace.getDataSpace(),
-               new ByteArrayOutputStream());
+               FileSystemService.getInstance(), DataSpace.getDataSpace(), out);
+         this.out = out;
+         printer().setCompressText(false);
+      }
+
+      // what the page draws, once the export is done
+      private PdfContent content() {
+         printer().dispose();
+         return new PdfContent(out.toString(StandardCharsets.ISO_8859_1));
+      }
+
+      private PDFPrinter printer() {
+         return ((PDFCoordinateHelper) getHelper()).getPrinter();
       }
 
       @Override
@@ -506,67 +511,18 @@ class RichTitleProgressExportTest {
       }
 
       @Override
-      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                     BufferedImage img, Insets insets, String alt,
-                                     boolean footnote)
+      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                   ResolvedRichTitle rich, Insets insets, String alt)
       {
-         if(!footnote) {
-            titleImages.add(img);
-         }
-
-         super.writeTitleImage(info, titleObj, img, insets, alt, footnote);
+         Rectangle2D bounds = getTitleImageBounds(getHelper(), box, insets);
+         origin = new Point2D.Double(bounds.getX(), bounds.getY());
+         super.drawRichTitle(info, box, rich, insets, alt);
       }
 
-      private final List<BufferedImage> titleImages = new ArrayList<>();
+      private final ByteArrayOutputStream out;
+      private Point2D origin;
       private ResolvedRichTitle rich;
       private ChartVSAssemblyInfo richChart;
-   }
-
-   // an HTML export of the chart only, its body not painted
-   private static final class CapturingHtml extends HTMLVSExporter {
-      CapturingHtml(ByteArrayOutputStream out) {
-         super(out);
-      }
-
-      @Override
-      protected boolean needExport(VSAssembly assembly) {
-         return super.needExport(assembly) && isChart(assembly);
-      }
-
-      @Override
-      protected void writeChart(ChartVSAssembly chartAsm, VGraph vgraph, DataSet data,
-                                boolean imgOnly)
-      {
-      }
-
-      @Override
-      protected void writeSliceChart(ChartVSAssembly assembly, DataSet data, VGraphPair pair,
-                                     boolean match, boolean imgOnly)
-      {
-      }
-
-      @Override
-      protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
-                                    ResolvedRichTitle rich)
-      {
-         this.rich = rich;
-         super.writeRichTitle(titleObj, info, rich);
-      }
-
-      @Override
-      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                     BufferedImage img, Insets insets, String alt,
-                                     boolean footnote)
-      {
-         if(!footnote) {
-            titleImages.add(img);
-         }
-
-         super.writeTitleImage(info, titleObj, img, insets, alt, footnote);
-      }
-
-      private final List<BufferedImage> titleImages = new ArrayList<>();
-      private ResolvedRichTitle rich;
    }
 
    // a PNG export of the chart only, its body not painted

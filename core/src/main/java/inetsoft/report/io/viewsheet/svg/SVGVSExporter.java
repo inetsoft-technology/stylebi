@@ -21,6 +21,7 @@ import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.internal.DimensionD;
 import inetsoft.report.*;
+import inetsoft.report.Painter;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
@@ -33,7 +34,7 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
-import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Tool;
 import inetsoft.util.XPortalHelper;
 import org.slf4j.Logger;
@@ -530,6 +531,53 @@ public class SVGVSExporter extends AbstractVSExporter {
    @Override
    protected CoordinateHelper getHelper() {
       return helper;
+   }
+
+   /**
+    * Check if a rich title is drawn as an image instead of as shapes.
+    */
+   protected boolean drawsTitleAsImage() {
+      return false;
+   }
+
+   @Override
+   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                ResolvedRichTitle rich, Insets insets, String alt)
+   {
+      if(drawsTitleAsImage()) {
+         super.drawRichTitle(info, box, rich, insets, alt);
+         return;
+      }
+
+      drawTitle(new RichTitlePainter(rich, alt), box, insets);
+   }
+
+   @Override
+   protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                               ResolvedFootnote footnote, String alt)
+   {
+      if(drawsTitleAsImage()) {
+         super.drawFootnote(info, box, footnote, alt);
+         return;
+      }
+
+      drawTitle(new RichTitleFootnotePainter(footnote, alt), box, new Insets(0, 0, 0, 0));
+   }
+
+   private void drawTitle(Painter painter, TextVSAssembly box, Insets insets) {
+      Rectangle2D bounds = getTitleImageBounds(helper, box, insets);
+      Graphics2D g = (Graphics2D) helper.getGraphics().create();
+
+      try {
+         g.clip(bounds);
+         // the bounds may be fractional
+         g.translate(bounds.getX(), bounds.getY());
+         painter.paint(g, 0, 0, (int) Math.round(bounds.getWidth()),
+                       (int) Math.round(bounds.getHeight()));
+      }
+      finally {
+         g.dispose();
+      }
    }
 
    @Override

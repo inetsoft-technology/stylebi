@@ -1,0 +1,216 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.io.viewsheet;
+
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.io.viewsheet.svg.PNGVSExporter;
+import inetsoft.report.io.viewsheet.svg.SVGVSExporter;
+import inetsoft.test.*;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.awt.*;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * An SVG export draws a rich title and its footnote as shapes; a PNG export keeps their images.
+ * Runs the real exporters, which need batik.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(
+   classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
+   initializers = ConfigurationContextInitializer.class
+)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome(importResources = "/inetsoft/graph/GraphRenderTest.zip")
+@Tag("core")
+@Tag("integration")
+class RichTitleSvgExportTest {
+   @Test
+   void theTitleAddsShapesAndNoImage() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      String without = svg();
+      info.setRichTitle(colouredTitle());
+
+      String with = svg();
+
+      assertEquals(count(without, "<image"), count(with, "<image"), "no image for the title");
+      assertTrue(paths(with, INK).size() > paths(without, INK).size(),
+                 "the text and symbol are filled shapes in their colour");
+      assertTrue(count(with, "<text") == count(without, "<text"), "the text is outlined");
+   }
+
+   @Test
+   void theFootnoteAddsShapesAndNoImage() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      RichTitle title = infoTitle();
+      info.setRichTitle(title);
+      String off = svg();
+      title.setInfoFootnote(true);
+
+      String on = svg();
+
+      assertEquals(count(off, "<image"), count(on, "<image"), "no image for the footnote");
+      assertTrue(count(on, "<path") > count(off, "<path"), "the footnote is shapes");
+   }
+
+   @Test
+   void theTitleLeavesTheGraphicsAsItWas() throws Exception {
+      markedChart().setRichTitle(colouredTitle());
+      List<String> drawn = new ArrayList<>();
+      SVGVSExporter exporter = new SVGVSExporter(new ByteArrayOutputStream()) {
+         @Override
+         protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                      ResolvedRichTitle rich, Insets insets, String alt)
+         {
+            Graphics2D g = ReflectionTestUtils.invokeMethod(getHelper(), "getGraphics");
+            Shape clip = g.getClip();
+            AffineTransform transform = g.getTransform();
+            super.drawRichTitle(info, box, rich, insets, alt);
+            assertEquals(clip == null ? null : clip.getBounds2D(),
+                         g.getClip() == null ? null : g.getClip().getBounds2D());
+            assertEquals(transform, g.getTransform());
+            drawn.add("title");
+         }
+      };
+
+      export(exporter);
+
+      // the exporter logs a failed title and goes on, so count it
+      assertEquals(List.of("title"), drawn);
+   }
+
+   @Test
+   void aPngKeepsTheTitleAndFootnoteImages() throws Exception {
+      RichTitle title = infoTitle();
+      title.setInfoFootnote(true);
+      markedChart().setRichTitle(title);
+      List<Boolean> footnotes = new ArrayList<>();
+
+      export(new PNGVSExporter(new ByteArrayOutputStream()) {
+         @Override
+         protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                        BufferedImage img, Insets insets, String alt,
+                                        boolean footnote)
+         {
+            footnotes.add(footnote);
+            super.writeTitleImage(info, box, img, insets, alt, footnote);
+         }
+      });
+
+      assertEquals(List.of(false, true), footnotes);
+   }
+
+   private static RichTitle colouredTitle() {
+      RichTitle title = infoTitle();
+      TitleCell cell = title.getCells().get(0);
+      cell.getRuns().forEach(r -> r.setForeground(RunColor.parse("#19766d")));
+      return title;
+   }
+
+   // "Revenue" and an info symbol with text
+   private static RichTitle infoTitle() {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Revenue"));
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
+      symbol.setTooltipValue("Revenue this month from active customers.");
+      cell.getRuns().add(symbol);
+      title.getCells().add(cell);
+      return title;
+   }
+
+   // the elements that carry the colour, as an attribute or in a style
+   private static List<String> paths(String svg, String color) {
+      List<String> found = new ArrayList<>();
+      Matcher elements = Pattern.compile("<[a-z]+ [^>]*" + Pattern.quote(color) + "[^>]*>").matcher(svg);
+
+      while(elements.find()) {
+         found.add(elements.group());
+      }
+
+      return found;
+   }
+
+   private static int count(String text, String part) {
+      return text.split(Pattern.quote(part), -1).length - 1;
+   }
+
+   private String svg() throws Exception {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      SVGVSExporter exporter = new SVGVSExporter(out);
+      export(exporter);
+      exporter.write();
+      return out.toString(StandardCharsets.UTF_8);
+   }
+
+   private void export(AbstractVSExporter exporter) throws Exception {
+      RuntimeViewsheet rvs = viewsheetResource.getRuntimeViewsheet();
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElseThrow();
+      exporter.setSandbox(box);
+      exporter.setAssetEntry(rvs.getEntry());
+      exporter.setRuntimeViewsheet(rvs);
+      exporter.export(box, "Current View", 0, null);
+   }
+
+   private ChartVSAssemblyInfo markedChart() {
+      ViewsheetSandbox box =
+         viewsheetResource.getRuntimeViewsheet().getViewsheetSandbox().orElseThrow();
+      ChartVSAssemblyInfo info =
+         (ChartVSAssemblyInfo) box.getViewsheet().getAssembly("Chart1").getInfo();
+      info.setTitleVisibleValue(true);
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      return info;
+   }
+
+   private static OpenViewsheetEvent createOpenViewsheetEvent() {
+      OpenViewsheetEvent event = new OpenViewsheetEvent();
+      event.setEntryId("1^128^__NULL__^TEST_GraphRender");
+      event.setViewer(true);
+      return event;
+   }
+
+   @RegisterExtension
+   RuntimeViewsheetExtension viewsheetResource =
+      new RuntimeViewsheetExtension(createOpenViewsheetEvent());
+
+   private static final String INK = "rgb(25,118,109)";
+}

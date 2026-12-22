@@ -49,7 +49,6 @@ import inetsoft.report.io.excel.SheetMaxRowsException;
 import inetsoft.report.io.viewsheet.excel.CSVVSExporter;
 import inetsoft.report.io.viewsheet.excel.ExcelVSUtil;
 import inetsoft.report.io.viewsheet.html.HTMLVSExporter;
-import inetsoft.report.io.viewsheet.pdf.PDFCoordinateHelper;
 import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
 import inetsoft.report.io.viewsheet.svg.PNGVSExporter;
 import inetsoft.report.painter.PresenterPainter;
@@ -4636,8 +4635,7 @@ public abstract class AbstractVSExporter implements VSExporter {
 
    /**
     * Write a chart's rich title image over the title text box, inset by the title border and
-    * padding. Draws through the coordinate helper, if any, or for a PDF through its printer;
-    * formats without one override this.
+    * padding. Draws through the coordinate helper, if any; formats without one override this.
     * @param box the text box the image is drawn over.
     * @param insets the title border and padding, in pixels.
     * @param alt the image's alternative text, or null for none.
@@ -4653,56 +4651,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          return;
       }
 
-      Rectangle2D bounds = getTitleImageBounds(helper, box, insets);
-
-      if(helper instanceof PDFCoordinateHelper) {
-         drawOpaquePdfImage(((PDFCoordinateHelper) helper).getPrinter(), img, bounds, alt);
-      }
-      else {
-         helper.drawImage(img, bounds);
-      }
-   }
-
-   /**
-    * Draws an image as the PDF helper does, but always opaque: a PDF image takes the fill alpha
-    * in force, and a translucent title fill leaves one set. A tagged PDF makes an image with
-    * alternative text a figure, any other image an artifact.
-    */
-   private static void drawOpaquePdfImage(PDFPrinter printer, Image img, Rectangle2D bounds,
-                                          String alt)
-   {
-      boolean figure = printer.isAccessible() && alt != null;
-      Shape clip = printer.getClip();
-      printer.setClip(bounds);
-
-      if(figure) {
-         printer.startFigure(alt);
-      }
-      else {
-         printer.startArtifact();
-      }
-      // setClip restores the outer state, so the opaque state goes in a graphics of its own
-      Graphics2D g = (Graphics2D) printer.create();
-
-      try {
-         g.setComposite(AlphaComposite.SrcOver);
-         // a colour unlike the current one, so the opaque state is always written
-         g.setColor(Color.BLACK.equals(g.getColor()) ? Color.WHITE : Color.BLACK);
-         Common.drawImage(g, img, (float) bounds.getX(), (float) bounds.getY(),
-                          (float) bounds.getWidth(), (float) bounds.getHeight(), null);
-      }
-      finally {
-         g.dispose();
-      }
-
-      if(figure) {
-         printer.endFigure();
-      }
-      else {
-         printer.endArtifact();
-      }
-
-      printer.setClip(clip);
+      helper.drawImage(img, getTitleImageBounds(helper, box, insets));
    }
 
    /**

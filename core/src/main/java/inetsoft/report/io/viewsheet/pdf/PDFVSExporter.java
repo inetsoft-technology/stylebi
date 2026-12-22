@@ -21,6 +21,7 @@ import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.internal.GTool;
 import inetsoft.report.*;
+import inetsoft.report.Painter;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
@@ -37,6 +38,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.uql.viewsheet.vslayout.PrintLayout;
 import inetsoft.uql.viewsheet.vslayout.PrintLayoutResolver;
 import inetsoft.util.*;
@@ -951,6 +953,63 @@ public class PDFVSExporter extends AbstractVSExporter {
    @Override
    protected void writeShape(ShapeVSAssembly assembly) {
       writePicture(assembly);
+   }
+
+   @Override
+   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                ResolvedRichTitle rich, Insets insets, String alt)
+   {
+      drawTitle(new RichTitlePainter(rich, alt, new PDFTitlePen()), box, insets, alt);
+   }
+
+   @Override
+   protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                               ResolvedFootnote footnote, String alt)
+   {
+      drawTitle(new RichTitleFootnotePainter(footnote, alt, new PDFTitlePen()), box,
+                new Insets(0, 0, 0, 0), alt);
+   }
+
+   /**
+    * Draw a title over its box as text and shapes. A tagged PDF makes a title with alternative
+    * text a figure, any other title an artifact.
+    */
+   private void drawTitle(Painter painter, TextVSAssembly box, Insets insets, String alt) {
+      PDFPrinter printer = helper.getPrinter();
+      Rectangle2D bounds = getTitleImageBounds(getHelper(), box, insets);
+      boolean figure = printer.isAccessible() && alt != null;
+      Shape clip = printer.getClip();
+      printer.setClip(bounds);
+
+      if(figure) {
+         printer.startFigure(alt);
+      }
+      else {
+         printer.startArtifact();
+      }
+
+      Graphics2D g = (Graphics2D) printer.create();
+
+      try {
+         // an earlier translucent composite must not fade the title
+         g.setComposite(AlphaComposite.SrcOver);
+         // the bounds may be fractional
+         g.translate(bounds.getX(), bounds.getY());
+         painter.paint(g, 0, 0, (int) Math.round(bounds.getWidth()),
+                       (int) Math.round(bounds.getHeight()));
+      }
+      finally {
+         g.dispose();
+
+         if(figure) {
+            printer.endFigure();
+         }
+         else {
+            printer.endArtifact();
+         }
+
+         printer.setClip(clip);
+      }
    }
 
    private void writeHyperlink(Hyperlink.Ref link, Object linkBounds,

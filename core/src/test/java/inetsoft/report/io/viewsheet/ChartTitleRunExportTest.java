@@ -229,7 +229,7 @@ class ChartTitleRunExportTest {
    }
 
    /**
-    * Exports only the chart and keeps the images of its title. The plot isn't painted, as that
+    * Exports only the chart and keeps its title and footnote as images. The plot isn't painted, as that
     * needs batik, which core lacks.
     */
    private static final class Exporter extends PDFVSExporter {
@@ -270,13 +270,21 @@ class ChartTitleRunExportTest {
       }
 
       @Override
-      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                     BufferedImage img, Insets insets, String alt,
-                                     boolean footnote)
+      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                   ResolvedRichTitle rich, Insets insets, String alt)
       {
-         result.images.add(img);
+         int height = rich.getLaneHeight() - insets.top - insets.bottom;
+         result.images.add(RichTitlePainter.toImage(rich, rich.getWidth(), height, 2));
          result.alt.add(alt);
-         super.writeTitleImage(info, titleObj, img, insets, alt, footnote);
+      }
+
+      @Override
+      protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                  ResolvedFootnote footnote, String alt)
+      {
+         result.images.add(RichTitleFootnotePainter.toImage(
+            footnote, footnote.getWidth(), footnote.getHeight(), 2));
+         result.alt.add(alt);
       }
 
       private final Exported result = new Exported();

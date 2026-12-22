@@ -24,9 +24,12 @@ import inetsoft.graph.coord.RelationCoord;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.internal.DimensionD;
 import inetsoft.report.gui.viewsheet.VSChart;
+import inetsoft.report.Hyperlink;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.report.PDFPrinter;
 import inetsoft.report.PdfAltTexts;
+import inetsoft.report.PdfContent;
+import inetsoft.report.PdfTextExtension;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
@@ -66,7 +69,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -82,22 +84,18 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.List;
-import java.util.function.BiPredicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
 /**
  * Every export draws a modern-marked chart's rich title. The title text box
  * keeps drawing the lane chrome with empty text, and the rich title is drawn over the lane's
- * content box as an image. Runs the real {@code export(...)} with a PDF exporter that only
+ * content box. Runs the real {@code export(...)} with a PDF exporter that only
  * captures the title writes; the chart body is not painted (that needs batik, which core lacks).
  */
-@ExtendWith(SpringExtension.class)
+@ExtendWith({ SpringExtension.class, PdfTextExtension.class })
 @ContextConfiguration(
    classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
    initializers = ConfigurationContextInitializer.class
@@ -108,7 +106,7 @@ import static org.mockito.Mockito.*;
 @Tag("integration")
 class RichTitleExportTest {
    @Test
-   void aMarkedRichTitleDrawsItsChromeWithEmptyTextThenItsImage() throws Exception {
+   void aMarkedRichTitleDrawsItsChromeWithEmptyTextThenItsContent() throws Exception {
       ChartVSAssemblyInfo info = titledChart();
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.setRichTitle(RichTitleFixtures.pattern("A"));
@@ -117,15 +115,15 @@ class RichTitleExportTest {
 
       export(exporter);
 
-      assertEquals(2, exporter.events.size(), "the title text then its image: " + exporter.events);
+      assertEquals(2, exporter.events.size(), "the title text then its content: " + exporter.events);
       TitleText text = assertInstanceOf(TitleText.class, exporter.events.get(0));
       // an empty text value reads back as null
       assertTrue(text.text() == null || text.text().isEmpty(),
                  "the lane chrome is drawn with empty text: " + text.text());
 
-      TitleImage image = assertInstanceOf(TitleImage.class, exporter.events.get(1));
-      Insets in = bordered(orZero(image.info().getTitlePadding()));
-      assertEquals(in, image.insets(), "the title border and padding inset the image");
+      TitleDraw drawn = assertInstanceOf(TitleDraw.class, exporter.events.get(1));
+      Insets in = bordered(orZero(drawn.info().getTitlePadding()));
+      assertEquals(in, drawn.insets(), "the title border and padding inset the content");
       Rectangle2D box = exporter.titleBox;
       assertNotNull(box, "precondition: the title text box is written");
       assertEquals(1, exporter.getHelper().getScale(), "precondition: PDF draws in pixels");
@@ -133,14 +131,12 @@ class RichTitleExportTest {
          box.getX() + in.left, box.getY() + in.top,
          box.getWidth() - in.left - in.right, box.getHeight() - in.top - in.bottom);
 
-      assertEquals(content, exporter.drawn(image.image()),
-                   "the image covers the title box inset by the title border and padding");
-      assertEquals(2 * content.getWidth(), image.image().getWidth(), "the image is drawn at 2x");
-      assertEquals(2 * content.getHeight(), image.image().getHeight(),
-                   "the image is drawn at 2x");
-      assertNotNull(image.info().getSpokenTitle(), "precondition: the title says something");
-      assertEquals(image.info().getSpokenTitle(), image.alt(), "the image carries the sentence");
-      assertFalse(image.footnote(), "the title image is not a footnote");
+      assertEquals(content, drawn.bounds(),
+                   "the content covers the title box inset by the title border and padding");
+      assertEquals(content.getWidth(), exporter.rich.getWidth(), "the layout fills it");
+      assertNotNull(drawn.info().getSpokenTitle(), "precondition: the title says something");
+      assertEquals(drawn.info().getSpokenTitle(), drawn.alt(), "the title carries the sentence");
+      assertFalse(drawn.footnote(), "the title is not a footnote");
    }
 
    @Test
@@ -226,7 +222,7 @@ class RichTitleExportTest {
    }
 
    @Test
-   void anEmbeddedChartsImageSitsOnItsTitleBox() throws Exception {
+   void anEmbeddedChartsTitleSitsOnItsTitleBox() throws Exception {
       Viewsheet root = new Viewsheet();
       Viewsheet embedded = new Viewsheet();
       ChartVSAssembly chart = new ChartVSAssembly(embedded, CHART);
@@ -257,7 +253,6 @@ class RichTitleExportTest {
       titleInfo.setFormatInfo(info.getFormatInfo());
       titleObj.setViewsheet(embedded);
       CapturingPdfExporter exporter = new CapturingPdfExporter();
-      doNothing().when(exporter.getHelper()).drawImage(any(), any());
       // sets the helper's viewsheet, as the chart branch does
       ((AbstractVSExporter) exporter).prepareAssembly(titleObj);
 
@@ -267,14 +262,14 @@ class RichTitleExportTest {
       assertEquals(new Point2D.Double(300 + pad.left, 200 + pad.top),
                    new Point2D.Double(box.getX(), box.getY()),
                    "precondition: the title box sits at the embedded viewsheet's corner");
-      TitleImage image = assertInstanceOf(TitleImage.class, exporter.events.get(0));
+      TitleDraw drawn = assertInstanceOf(TitleDraw.class, exporter.events.get(0));
       assertEquals(400 - pad.left - pad.right - in.left - in.right, rich.getWidth(),
                    "precondition: the lane is the title box less the border and padding");
       assertEquals(new Rectangle2D.Double(
                       300 + pad.left + in.left, 200 + pad.top + in.top,
                       rich.getWidth(), rich.getLaneHeight() - in.top - in.bottom),
-                   exporter.drawn(image.image()),
-                   "the image sits on the title box, inset by the title border and padding");
+                   drawn.bounds(),
+                   "the title sits on the title box, inset by the title border and padding");
    }
 
    @Test
@@ -340,7 +335,7 @@ class RichTitleExportTest {
    }
 
    @Test
-   void aPdfDrawsTheTitleImageOpaqueAfterATranslucentTitleFill() throws Exception {
+   void aPdfDrawsTheTitleOpaqueAfterATranslucentTitleFill() throws Exception {
       ChartVSAssemblyInfo info = titledChart();
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.setRichTitle(RichTitleFixtures.pattern("A"));
@@ -351,38 +346,16 @@ class RichTitleExportTest {
       PaintingPdfExporter exporter = new PaintingPdfExporter();
 
       export(exporter);
-      String pdf = exporter.page();
+      PdfContent pdf = new PdfContent(exporter.page());
 
-      float lowest = lowestAlphaBeforeFirstImage(pdf);
-      assertTrue(lowest < 0.2f, "precondition: a translucent fill comes before the image: " + lowest);
-      assertEquals(List.of(1f), imageAlphas(pdf), "the title image is drawn opaque");
-   }
+      assertTrue(pdf.fills().stream().anyMatch(f -> f.alpha() < 0.2f),
+                 "precondition: a translucent fill comes before the title");
+      assertEquals(List.of(), pdf.imageAlphas(), "the title is no image");
+      assertTrue(pdf.text().contains("Revenue"), "the title is text: " + pdf.text());
 
-   @Test
-   void aPdfTitleImageIsOpaqueWhenAnOpaqueColourWasSetInsideAnEarlierClip() throws Exception {
-      PaintingPdfExporter exporter = new PaintingPdfExporter();
-      PDFCoordinateHelper helper = exporter.pdfHelper();
-      PDFPrinter printer = helper.getPrinter();
-      TextVSAssembly titleObj = new TextVSAssembly();
-      TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
-      titleInfo.setPixelOffset(new Point(20, 20));
-      titleInfo.setPixelSize(new Dimension(300, 40));
-      titleObj.setViewsheet(new Viewsheet());
-      // sets the helper's viewsheet, as the chart branch does
-      ((AbstractVSExporter) exporter).prepareAssembly(titleObj);
-      helper.createPage(new Dimension(400, 200));
-      // a translucent fill, an earlier image, then an opaque colour that its clip level holds
-      printer.setColor(new Color(31, 41, 51, 38));
-      printer.fillRect(20, 20, 300, 40);
-      helper.drawImage(solidImage(), new Rectangle2D.Double(20, 100, 20, 20));
-      printer.setColor(Color.BLACK);
-
-      exporter.writeTitleImage(getChartInfo(), titleObj, solidImage(), new Insets(0, 0, 0, 0),
-                               null, false);
-      List<Float> alphas = imageAlphas(exporter.page());
-
-      assertEquals(2, alphas.size(), "precondition: the earlier image and the title image");
-      assertEquals(1f, alphas.get(1), "the title image is drawn opaque");
+      for(PdfContent.Text text : pdf.texts()) {
+         assertEquals(1f, text.alpha(), "opaque: " + text);
+      }
    }
 
    @Test
@@ -464,13 +437,34 @@ class RichTitleExportTest {
          String pdf = exporter.document();
 
          assertEquals(SENTENCE, info.getSpokenTitle(), "precondition: the sentence");
-         assertTrue(pdf.contains("/Figure"), "the title image is a figure");
+         assertTrue(pdf.contains("/Figure"), "the title is a figure");
          assertTrue(PdfAltTexts.altTexts(pdf).contains(SENTENCE),
                     "the figure's alt text is the sentence: " + PdfAltTexts.altTexts(pdf));
       }
       finally {
          SreeEnv.setProperty("accessibility.enabled", accessible);
       }
+   }
+
+   @Test
+   void theTitleLinkStaysOverTheTitleBox() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setTitleLinkValue(new Hyperlink("http://example.com/title", Hyperlink.WEB_LINK));
+      info.setRichTitle(oneCell(new TextRun("r1", SENTENCE)));
+      PaintingPdfExporter exporter = new PaintingPdfExporter();
+
+      export(exporter);
+      Map<Object, Hyperlink.Ref> links = exporter.pdfHelper().getLinks(0);
+      exporter.write();
+      String pdf = exporter.out.toString(StandardCharsets.ISO_8859_1);
+
+      assertEquals(1, links.size(), "one link: " + links);
+      Rectangle2D area = assertInstanceOf(Rectangle2D.class, links.keySet().iterator().next());
+      PdfContent.Text title = new PdfContent(pdf).find("($4.82M)");
+      assertTrue(area.contains(title.x(), title.baseline()),
+                 "the link " + area + " covers the title " + title);
+      assertEquals(2, pdf.split("/URI \\(http://example.com/title").length, "one annotation");
    }
 
    @Test
@@ -484,7 +478,8 @@ class RichTitleExportTest {
       export(exporter);
       String pdf = exporter.document();
 
-      assertFalse(imageAlphas(pdf).isEmpty(), "precondition: the title image is drawn");
+      assertTrue(new PdfContent(pdf).text().startsWith("($4.82M)"),
+                 "precondition: the title is drawn");
       assertFalse(pdf.contains("/Figure"));
       assertEquals(List.of(), PdfAltTexts.altTexts(pdf));
    }
@@ -496,9 +491,9 @@ class RichTitleExportTest {
 
       export(exporter);
 
-      List<TitleImage> notes = footnoteImages(exporter);
-      assertEquals(1, notes.size(), "one footnote image: " + exporter.events);
-      TitleImage note = notes.get(0);
+      List<TitleDraw> notes = footnotes(exporter);
+      assertEquals(1, notes.size(), "one footnote: " + exporter.events);
+      TitleDraw note = notes.get(0);
       assertSame(note, exporter.events.get(exporter.events.size() - 1),
                  "the band is written last");
       ChartVSAssemblyInfo copy = note.info();
@@ -512,7 +507,7 @@ class RichTitleExportTest {
       double x = exporter.titleBox.getX() - pad.left;
       double y = exporter.titleBox.getY() - pad.top;
 
-      Rectangle2D drawn = exporter.drawn(note.image());
+      Rectangle2D drawn = note.bounds();
 
       assertEquals(y + size.height - in.bottom, drawn.getMaxY(), 0.001,
                    "the band ends at the content bottom");
@@ -551,8 +546,8 @@ class RichTitleExportTest {
 
       export(exporter);
 
-      assertEquals(List.of(), footnoteImages(exporter));
-      assertEquals(2, exporter.events.size(), "the title text then its image: " + exporter.events);
+      assertEquals(List.of(), footnotes(exporter));
+      assertEquals(2, exporter.events.size(), "the title text then its content: " + exporter.events);
       assertNotNull(exporter.pair, "precondition: the export builds its plot");
       assertEquals(screen.height + closedUp, exporter.pair.getContentSize().height,
                    "the plot keeps its size");
@@ -745,10 +740,10 @@ class RichTitleExportTest {
       return info;
    }
 
-   private static List<TitleImage> footnoteImages(CapturingPdfExporter exporter) {
+   private static List<TitleDraw> footnotes(CapturingPdfExporter exporter) {
       return exporter.events.stream()
-         .filter(e -> e instanceof TitleImage image && image.footnote())
-         .map(TitleImage.class::cast)
+         .filter(e -> e instanceof TitleDraw draw && draw.footnote())
+         .map(TitleDraw.class::cast)
          .toList();
    }
 
@@ -815,15 +810,6 @@ class RichTitleExportTest {
       throw new AssertionError("no run " + text);
    }
 
-   private static BufferedImage solidImage() {
-      BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
-      Graphics2D g = img.createGraphics();
-      g.setColor(Color.RED);
-      g.fillRect(0, 0, 4, 4);
-      g.dispose();
-      return img;
-   }
-
    private static VSCompositeFormat titleFormat(ChartVSAssemblyInfo info) {
       VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
 
@@ -833,93 +819,6 @@ class RichTitleExportTest {
       }
 
       return fmt;
-   }
-
-   // the fill alpha in force at each image the page draws, in order
-   private static List<Float> imageAlphas(String pdf) {
-      List<Float> alphas = new ArrayList<>();
-      walkContent(pdf, (op, alpha) -> {
-         if("Do".equals(op)) {
-            alphas.add(alpha);
-         }
-
-         return true;
-      });
-      return alphas;
-   }
-
-   private static float lowestAlphaBeforeFirstImage(String pdf) {
-      float[] lowest = { 1f };
-      walkContent(pdf, (op, alpha) -> {
-         lowest[0] = Math.min(lowest[0], alpha);
-         return !"Do".equals(op);
-      });
-      return lowest[0];
-   }
-
-   /**
-    * Walks the page's content stream, tracking the ExtGState through q and Q. The visitor gets
-    * each gs and Do operator with the fill alpha then in force, and returns false to stop.
-    */
-   private static void walkContent(String pdf, BiPredicate<String, Float> visitor) {
-      Map<String, Float> alphas = extGStateAlphas(pdf);
-      int start = pdf.indexOf("BX /GS1 gs EX");
-      assertTrue(start >= 0, "precondition: an uncompressed page");
-      String content = pdf.substring(start, pdf.indexOf("endstream", start));
-      Deque<String> saved = new ArrayDeque<>();
-      String gs = "GS1";
-      String prev = null;
-
-      for(String token : content.split("\\s+")) {
-         switch(token) {
-         case "q":
-            saved.push(gs);
-            break;
-         case "Q":
-            gs = saved.isEmpty() ? gs : saved.pop();
-            break;
-         case "gs":
-            gs = prev.substring(1);
-            break;
-         default:
-         }
-
-         if("gs".equals(token) || "Do".equals(token)) {
-            Float alpha = alphas.get(gs);
-            assertNotNull(alpha, "an ExtGState of the page: " + gs);
-
-            if(!visitor.test(token, alpha)) {
-               return;
-            }
-         }
-
-         prev = token;
-      }
-   }
-
-   // each ExtGState name of the page and its fill alpha; GS1 is the opaque default
-   private static Map<String, Float> extGStateAlphas(String pdf) {
-      Map<String, Float> byObject = new HashMap<>();
-      Matcher objects = Pattern.compile("(\\d+) 0 obj\\s*<<\\s*/Type /ExtGState\\s*/ca ([0-9.]+)")
-         .matcher(pdf);
-
-      while(objects.find()) {
-         byObject.put(objects.group(1), Float.parseFloat(objects.group(2)));
-      }
-
-      Map<String, Float> byName = new HashMap<>();
-      byName.put("GS1", 1f);
-      Matcher names = Pattern.compile("/(GS\\d+) (\\d+) 0 R").matcher(pdf);
-
-      while(names.find()) {
-         Float alpha = byObject.get(names.group(2));
-
-         if(alpha != null) {
-            byName.put(names.group(1), alpha);
-         }
-      }
-
-      return byName;
    }
 
    // the fixture chart, dark and seeded, titled by one run in the good tone
@@ -1006,29 +905,19 @@ class RichTitleExportTest {
    private record TitleText(String text) {
    }
 
-   private record TitleImage(ChartVSAssemblyInfo info, BufferedImage image, Insets insets,
-                             String alt, boolean footnote)
+   private record TitleDraw(ChartVSAssemblyInfo info, Rectangle2D bounds, Insets insets,
+                            String alt, boolean footnote)
    {
    }
 
    /**
-    * Exports only the chart and records its title writes in order. Its helper forwards to the
-    * real PDF helper, so the rectangle the image is drawn into can be verified.
+    * Exports only the chart and records its title writes in order.
     */
    private static class CapturingPdfExporter extends PDFVSExporter {
       CapturingPdfExporter() {
          super(LibManagerProvider.getInstance(), Cluster.getInstance(),
                FileSystemService.getInstance(), DataSpace.getDataSpace(),
                new ByteArrayOutputStream());
-      }
-
-      @Override
-      protected CoordinateHelper getHelper() {
-         if(forwarding == null) {
-            forwarding = mock(CoordinateHelper.class, delegatesTo(super.getHelper()));
-         }
-
-         return forwarding;
       }
 
       @Override
@@ -1057,13 +946,18 @@ class RichTitleExportTest {
          chart = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
       }
 
-      // drawing PDF text needs ArabicTextUtilImpl, which is not available in core
+      // visible to the tests
+      @Override
+      protected CoordinateHelper getHelper() {
+         return super.getHelper();
+      }
+
       @Override
       protected void writeText(VSAssembly assembly, String txt) {
          if(assembly instanceof TextVSAssembly) {
             events.add(new TitleText(txt));
             // the bounds PDFVSExporter.writeText draws the text box with
-            titleBox = super.getHelper().getBounds(assembly.getVSAssemblyInfo());
+            titleBox = getHelper().getBounds(assembly.getVSAssemblyInfo());
          }
       }
 
@@ -1077,19 +971,20 @@ class RichTitleExportTest {
       }
 
       @Override
-      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                     BufferedImage img, Insets insets, String alt,
-                                     boolean footnote)
+      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                   ResolvedRichTitle rich, Insets insets, String alt)
       {
-         events.add(new TitleImage(info, img, insets, alt, footnote));
-         super.writeTitleImage(info, titleObj, img, insets, alt, footnote);
+         events.add(new TitleDraw(info, getTitleImageBounds(getHelper(), box, insets), insets,
+                                  alt, false));
       }
 
-      // the rectangle the image was drawn into
-      private Rectangle2D drawn(BufferedImage img) {
-         ArgumentCaptor<Rectangle2D> bounds = ArgumentCaptor.forClass(Rectangle2D.class);
-         verify(forwarding).drawImage(same(img), bounds.capture());
-         return bounds.getValue();
+      @Override
+      protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                  ResolvedFootnote footnote, String alt)
+      {
+         Insets insets = new Insets(0, 0, 0, 0);
+         events.add(new TitleDraw(info, getTitleImageBounds(getHelper(), box, insets), insets,
+                                  alt, true));
       }
 
       private final List<Object> events = new ArrayList<>();
@@ -1099,7 +994,6 @@ class RichTitleExportTest {
       private ResolvedRichTitle rich;
       private ChartVSAssemblyInfo richChart;
       private Rectangle2D titleBox;
-      private CoordinateHelper forwarding;
       // the plot the export built
       private VGraphPair pair;
    }

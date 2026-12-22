@@ -2493,16 +2493,28 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
     * @param str The string to emit
     */
    private void emitString(String str) {
-      char[] chars = str.toCharArray();
-      int len = chars.length;
-
-      if(len == 0) {
+      if(str.isEmpty()) {
          return;
       }
 
       FontMetrics fm = Common.getFractionalFontMetrics(getFont());
-      double awtW = Common.stringWidth(str, getFont(), fm);
-      double psW = stringWidth(str);
+      double tc = getLetterSpacing(str, Common.stringWidth(str, getFont(), fm), stringWidth(str));
+
+      if(tc != 0) {
+         pg.println(toString(tc) + " Tc");
+      }
+
+      emitTj(str);
+   }
+
+   /**
+    * Get the letter spacing that brings a string to its layout width, within limits.
+    * @param awtW the string's layout width.
+    * @param psW  the string's width in the PDF font.
+    */
+   private double getLetterSpacing(String str, double awtW, double psW) {
+      char[] chars = str.toCharArray();
+      int len = chars.length;
       int combining = 0; // number of combining characters
       boolean hasArabic = false;
       boolean hasThai = false;
@@ -2564,11 +2576,54 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
          tc = 0;
       }
 
-      if(tc != 0) {
-         pg.println(toString(tc) + " Tc");
+      return tc;
+   }
+
+   /**
+    * Check if a PDF font used for text in the font has the character. A standard font lacks
+    * most characters outside Latin; its own metrics do not tell.
+    * @param cp the code point.
+    */
+   public boolean showsCharacter(Font font, int cp) {
+      return !isBase14Font(getFontName(font)) || cp < 256 || cp == 0x20AC ||
+         cp >= 0x100 && cp <= 0x17F || cp >= 0x2013 && cp <= 0x2026 || isMathSymbol(cp);
+   }
+
+   /**
+    * Check if text drawn in the current font ends within a pixel of its layout width, with the
+    * letter spacing it would get.
+    */
+   public boolean keepsWidth(String str) {
+      str = Normalizer.normalize(str, Normalizer.Form.NFC);
+      str = Common.processBidi(str).replaceAll("[\u200e\u200f]", "");
+
+      if(str.isEmpty()) {
+         return true;
       }
 
-      emitTj(str);
+      boolean base14 = isBase14Font(getFontName(getFont()));
+
+      // the metrics have no width for a math symbol, nor in a standard font past Latin-1
+      if(str.codePoints().anyMatch(
+         cp -> isMathSymbol(cp) || base14 && cp > 255 && cp != 0x20AC))
+      {
+         return false;
+      }
+
+      // the font's metrics are loaded when it is emitted
+      checkTextObj(true);
+      FontMetrics fm = Common.getFractionalFontMetrics(getFont());
+      double awtW = Common.stringWidth(str, getFont(), fm);
+      double psW = stringWidth(str);
+      double tc = getLetterSpacing(str, awtW, psW);
+      return Math.abs(awtW - psW - tc * (str.length() - 1)) <= 1;
+   }
+
+   /**
+    * Check if a character is written in the symbol font as a math symbol.
+    */
+   private boolean isMathSymbol(int cp) {
+      return mapSymbol && cp >= 0x2200 && cp <= 0x22EF && SymbolMapper.map((char) cp) != 0;
    }
 
    /**
