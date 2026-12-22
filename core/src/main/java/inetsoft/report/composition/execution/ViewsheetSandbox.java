@@ -7170,6 +7170,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       if(obj == null && initial) {
          boolean cache = true;
+         Exception failure = null;
          boolean inExec = JavaScriptEngine.getExecScriptable() != null;
          long skippedLocks = getSkippedLockCount();
 
@@ -7245,6 +7246,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                CoreTool.addUserMessage(ex.getMessage());
 
                // error should be shown to user
+               failure = ex;
                throw ex;
             }
          }
@@ -7268,6 +7270,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                cache = false;
             }
 
+            failure = ex;
             throw ex;
          }
          finally {
@@ -7287,7 +7290,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                   dKeyMap.removeAll(name);
                }
                else {
-                  dmap.put(name, obj == null ? NULL : obj, type);
+                  Object none = failure != null && assembly instanceof ChartVSAssembly ?
+                     new DataFailure(failure) : NULL;
+                  dmap.put(name, obj == null ? none : obj, type);
                   addDataKey(name, assembly, type);
                }
             }
@@ -7298,7 +7303,33 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
 
-      return NULL.equals(obj) ? null : obj;
+      return NULL.equals(obj) || obj instanceof DataFailure ? null : obj;
+   }
+
+   /**
+    * Get the failure of the query that left a chart without data. {@link #getData} throws it
+    * once, then returns <tt>null</tt> without running the query again until the data is reset.
+    * @param name the specified chart name.
+    * @param type the data type.
+    * @return the failure, or <tt>null</tt> if the query did not fail or was not run.
+    */
+   public Exception getDataFailure(String name, int type) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+         return box == null ? null : box.getDataFailure(name.substring(index + 1), type);
+      }
+
+      // an expired entry says nothing about the current chart
+      return !disposed && dmap.get(name, type) instanceof DataFailure failed &&
+         !isDataExpired(name, type) ? failed.failure() : null;
+   }
+
+   /**
+    * Cached in place of the data of a chart whose query failed, read as no data by getData().
+    */
+   private record DataFailure(Exception failure) {
    }
 
    /**

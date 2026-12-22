@@ -155,6 +155,13 @@ public class VSChartAreasService {
             }
          }
 
+         Exception dataFailure = pair == null ? null : pair.getDataFailure();
+
+         // a failed query is reported on every request, not only by the one that ran it
+         if(dataFailure != null) {
+            throw dataFailure;
+         }
+
          if(pair != null) {
             final VSChartInfo chartInfo = state.getChartInfo();
             VGraph vgraph = pair.getRealSizeVGraph();

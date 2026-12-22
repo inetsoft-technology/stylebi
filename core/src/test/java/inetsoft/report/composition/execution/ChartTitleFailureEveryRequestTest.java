@@ -312,7 +312,7 @@ class ChartTitleFailureEveryRequestTest {
          pair.isFailed() + " plotted=" + pair.isPlotted();
    }
 
-   private record Areas(Throwable failure, SetChartAreasCommand command) {
+   record Areas(Throwable failure, SetChartAreasCommand command) {
       @Override
       public String toString() {
          return "failure=" + failure + " invalid=" + command.invalid() + " noData=" +
@@ -320,8 +320,12 @@ class ChartTitleFailureEveryRequestTest {
       }
    }
 
-   // the real chart areas service, as a chart areas request runs it
    private Areas refreshChartAreas() throws Exception {
+      return refreshChartAreas(box, principal);
+   }
+
+   // the real chart areas service, as a chart areas request runs it
+   static Areas refreshChartAreas(ViewsheetSandbox box, Principal principal) throws Exception {
       String id = "rvs-title-failure";
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheet()).thenReturn(box.getViewsheet());

@@ -720,9 +720,15 @@ public class AssemblyImageService {
 
                try {
                   pair = box.get().getVGraphPair(name, false, maxSize, export, 1);
+                  Exception dataFailure = pair == null ? null : pair.getDataFailure();
+
+                  // a pending MV resolves the failure itself, see below
+                  if(dataFailure != null && !isMVPending(box.get(), principal)) {
+                     throw dataFailure;
+                  }
 
                   if(pair == null || !pair.isCompleted() || pair.isCancelled() ||
-                     !pair.isPlotted())
+                     !pair.isPlotted() || dataFailure != null)
                   {
                      // A completed, uncancelled, unfailed pair that never plotted will not plot
                      // on a later attempt (null data, or an empty graph). The browser keeps
