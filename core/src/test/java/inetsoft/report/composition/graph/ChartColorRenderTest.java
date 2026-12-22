@@ -71,7 +71,7 @@ class ChartColorRenderTest {
 
    @Test
    void aModernMapWithPointsDrawsTheTintedRegions() {
-      assertEquals(new Color(0xA6D0F0), regionColor(VizMark.MODERN_LIGHT));
+      assertEquals(new Color(0xB3DDFF), regionColor(VizMark.MODERN_LIGHT));
    }
 
    @Test

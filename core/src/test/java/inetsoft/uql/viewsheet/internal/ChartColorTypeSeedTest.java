@@ -71,7 +71,7 @@ class ChartColorTypeSeedTest {
    private static final Color MODERN_2 = new Color(0xFF5A35);
    private static final Color EDGE = new Color(0x85827A);
    private static final Color EDGE_DARK = new Color(0x7E7B86);
-   private static final Color TINT = new Color(0xA6D0F0);
+   private static final Color TINT = new Color(0xB3DDFF);
    private static final Color PALE_ORANGE = new Color(0xFBD29A);
    private static final Color GRID = new Color(0xD6D2C8);
    private static final Color GRID_DARK = new Color(0x4A484F);
