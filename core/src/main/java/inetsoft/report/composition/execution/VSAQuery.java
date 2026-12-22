@@ -100,6 +100,9 @@ public abstract class VSAQuery {
       else if(assembly instanceof CalcTableVSAssembly) {
          return new CalcTableVSAQuery(box, assembly.getName(), detail);
       }
+      else if(assembly instanceof ChartVSAssembly && type == DataMap.PERIOD) {
+         return new ChartPeriodVSAQuery(box, assembly.getName());
+      }
       else if(assembly instanceof ChartVSAssembly) {
          ChartVSAQuery qry = new ChartVSAQuery(box, assembly.getName(), detail);
          qry.setBrush((type & DataMap.BRUSH) != 0);
@@ -2569,11 +2572,18 @@ public abstract class VSAQuery {
             mirror.setPreRuntimeConditionList(conds);
          }
 
-         box.appendDateComparisonConditions(vname, mirror);
+         appendDateComparisonConditions(mirror);
          mirror.setProperty("vs.cond", "true");
       }
 
       return mirror;
+   }
+
+   /**
+    * Limit a table to the dates of the assembly's date comparison.
+    */
+   protected void appendDateComparisonConditions(TableAssembly table) {
+      box.appendDateComparisonConditions(vname, table);
    }
 
    protected void checkMaxRowLimit(XTable data) {

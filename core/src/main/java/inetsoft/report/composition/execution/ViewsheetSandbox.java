@@ -1218,12 +1218,27 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public TableAssembly getBoundTable(TableAssembly assembly, String vassembly, boolean detail)
          throws Exception
    {
+      return getBoundTable(assembly, vassembly, "", null);
+   }
+
+   /**
+    * Get the bound table assembly.
+    * @param assembly the specified base table assembly.
+    * @param vassembly the specified viewsheet assembly.
+    * @param suffix added to the name of the copy, so that it doesn't replace the assembly's own.
+    * @param comparison the date comparison to limit the table to, null for the assembly's own.
+    * @return the bound table assembly.
+    */
+   TableAssembly getBoundTable(TableAssembly assembly, String vassembly, String suffix,
+                               DateComparisonInfo comparison)
+      throws Exception
+   {
       if(assembly == null) {
          return null;
       }
 
       String tname = assembly.getName();
-      String nname = getBoundTableName(tname, vassembly);
+      String nname = getBoundTableName(tname, vassembly) + suffix;
       boolean vs_flag = tname.startsWith(Assembly.TABLE_VS);
       VSAssembly vobj = !vs.containsAssembly(vassembly) ? null : vs.getAssembly(vassembly);
       Worksheet ws = assembly.getWorksheet();
@@ -1270,7 +1285,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             ntable.setPreRuntimeConditionList(conds);
          }
 
-         appendDateComparisonConditions(vassembly, ntable);
+         appendDateComparisonConditions(vassembly, ntable, comparison);
       }
 
       ws.addAssembly(ntable);
@@ -1402,11 +1417,25 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param target the table to be appended conditions.
     */
    public void appendDateComparisonConditions(String vassembly, TableAssembly target) {
+      appendDateComparisonConditions(vassembly, target, null);
+   }
+
+   /**
+    * Append the date comparison condition to target table.
+    * @param vassembly viewsheet assembly name.
+    * @param target the table to be appended conditions.
+    * @param comparison the date comparison, null for the assembly's own.
+    */
+   void appendDateComparisonConditions(String vassembly, TableAssembly target,
+                                       DateComparisonInfo comparison)
+   {
       if(vs == null || Tool.isEmptyString(vassembly) || target == null) {
          return;
       }
 
-      ConditionList dateComparisonConds = getDateComparisonConditions(vassembly);
+      ConditionList dateComparisonConds = comparison == null ?
+         getDateComparisonConditions(vassembly) :
+         comparison.getDateComparisonConditions(getDateComparisonRef(vs.getAssembly(vassembly)));
 
       if(dateComparisonConds != null && !dateComparisonConds.isEmpty()) {
          List<ConditionList> list = new ArrayList<>();
@@ -1472,6 +1501,21 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
+      return dateComparisonInfo.getDateComparisonConditions(getDateComparisonRef(vsAssemblyInfo));
+   }
+
+   private static VSDataRef getDateComparisonRef(VSAssembly assembly) {
+      return assembly == null ? null : getDateComparisonRef(assembly.getVSAssemblyInfo());
+   }
+
+   /**
+    * Get the date field an assembly is compared by.
+    */
+   private static VSDataRef getDateComparisonRef(VSAssemblyInfo vsAssemblyInfo) {
+      if(!(vsAssemblyInfo instanceof DateCompareAbleAssemblyInfo info)) {
+         return null;
+      }
+
       VSDataRef dcRef = info.getDateComparisonRef();
 
       // dateComparisonRef is only set by ChartDcProcessor.process() during chart execution.
@@ -1490,7 +1534,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
 
-      return dateComparisonInfo.getDateComparisonConditions(dcRef);
+      return dcRef;
    }
 
    /**
@@ -6344,7 +6388,18 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          // view might depend on the dynamic values from data
          List<DynamicValue> dvalues = assembly.getDynamicValues();
-         executeDynamicValues(name, dvalues);
+
+         if(assembly instanceof ChartVSAssembly chart &&
+            DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle()))
+         {
+            List<DynamicValue> titleValues = chart.getChartInfo().getTitleDynamicValues();
+            executeDynamicValues(name, exclude(dvalues, titleValues));
+            applyDateComparison(chart);
+            executeDynamicValues(name, titleValues);
+         }
+         else {
+            executeDynamicValues(name, dvalues);
+         }
 
          executeViewDynamicValues(name, assembly);
 
@@ -7327,6 +7382,190 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Get the values of a chart's measures over the newest period of its date comparison and over
+    * the period it is compared with. They are taken from the chart's own data when its points can
+    * be added up, else from one more query for all measures, and kept until the data is reset.
+    * @param name the specified chart name.
+    * @return the values, or null if no date comparison is applied to the chart or they could
+    *         not be read. A lost lock, a cancel and a stopped script are rethrown.
+    */
+   public DateComparisonPeriodValues getDateComparisonPeriods(String name) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+
+         if(box == null) {
+            return null;
+         }
+
+         // as getData()
+         try {
+            unlockAll();
+            return box.getDateComparisonPeriods(name.substring(index + 1));
+         }
+         finally {
+            restoreLocks();
+         }
+      }
+
+      if(disposed || !(vs.getAssembly(name) instanceof ChartVSAssembly chart)) {
+         return null;
+      }
+
+      DateComparisonPeriodValues.Request request =
+         DateComparisonPeriodValues.Request.create(chart, vs, new Date());
+
+      if(request == null) {
+         return null;
+      }
+
+      if(dmap.get(name, DataMap.PERIOD) instanceof DateComparisonPeriodValues values &&
+         values.getSignature().equals(request.signature()))
+      {
+         return values;
+      }
+
+      if(getDataFailure(name, DataMap.NORMAL) != null) {
+         return null;
+      }
+
+      Boolean qcancel = VSAQuery.Q_CANCEL.get();
+
+      try {
+         // leave the chart's other queries running
+         VSAQuery.Q_CANCEL.set(Boolean.FALSE);
+         DateComparisonPeriodValues values = addPeriodPoints(name, chart, request);
+         return values != null ? values : queryPeriods(name, chart);
+      }
+      catch(LockRestoreException | CancelledException ex) {
+         throw ex;
+      }
+      catch(Exception ex) {
+         ScriptTimeoutGuard.rethrowStop(ex);
+         LOG.warn("Failed to read the compared periods of {}: {}", name, ex.getMessage());
+         LOG.debug("Failed to read the compared periods of {}", name, ex);
+         return null;
+      }
+      finally {
+         if(qcancel == null) {
+            VSAQuery.Q_CANCEL.remove();
+         }
+         else {
+            VSAQuery.Q_CANCEL.set(qcancel);
+         }
+      }
+   }
+
+   /**
+    * Add up the points of the chart by period.
+    * @return the values, or null if the points can't give them.
+    */
+   DateComparisonPeriodValues addPeriodPoints(String name, ChartVSAssembly chart,
+                                              DateComparisonPeriodValues.Request request)
+      throws Exception
+   {
+      if(!request.canAddPoints(chart) ||
+         new ChartVSAQuery(this, name, false).createPostConds() != null)
+      {
+         return null;
+      }
+
+      long start = System.currentTimeMillis();
+      long skippedLocks = getSkippedLockCount();
+      boolean[] cut = { false };
+      Object data = getData(name, true, DataMap.NORMAL, cut);
+
+      if(cut[0] || !(data instanceof VSDataSet set)) {
+         return null;
+      }
+
+      DateComparisonPeriodValues values = DateComparisonPeriodValues.addPoints(
+         request, chart.getVSChartInfo(), set.getTable());
+
+      if(values != null) {
+         keepPeriods(name, values, start, skippedLocks);
+      }
+
+      return values;
+   }
+
+   /**
+    * Query the measures of a chart by period.
+    */
+   DateComparisonPeriodValues queryPeriods(String name, ChartVSAssembly chart)
+      throws Exception
+   {
+      Set<String> reading = readingPeriods.get();
+      boolean outer = reading == null;
+      String key = chart.getAbsoluteName();
+
+      if(outer) {
+         reading = new HashSet<>();
+         readingPeriods.set(reading);
+      }
+
+      if(!reading.add(key)) {
+         return null;
+      }
+
+      // the user sees the failures of the chart's own query only
+      List<Exception> exceptions = WorksheetService.ASSET_EXCEPTIONS.get();
+      WorksheetService.ASSET_EXCEPTIONS.remove();
+      boolean inExec = JavaScriptEngine.getExecScriptable() != null;
+
+      if(!inExec) {
+         lockRead();
+      }
+
+      try {
+         long start = System.currentTimeMillis();
+         long skippedLocks = getSkippedLockCount();
+         boolean[] cancelled = { false, false };
+         Object data = executeDataAfterChangeCancel(name, DataMap.PERIOD, cancelled);
+
+         if(cancelled[0] && cancelled[1]) {
+            data = executeDataAfterChangeCancel(name, DataMap.PERIOD, cancelled);
+         }
+
+         if(cancelled[0] || !(data instanceof DateComparisonPeriodValues values)) {
+            return null;
+         }
+
+         keepPeriods(name, values, start, skippedLocks);
+         return values;
+      }
+      finally {
+         if(!inExec) {
+            unlockRead();
+         }
+
+         if(exceptions != null) {
+            WorksheetService.ASSET_EXCEPTIONS.set(exceptions);
+         }
+
+         reading.remove(key);
+
+         if(outer) {
+            readingPeriods.remove();
+         }
+      }
+   }
+
+   /**
+    * Cache the values unless the chart was reset or changed since the start.
+    */
+   private void keepPeriods(String name, DateComparisonPeriodValues values, long start,
+                            long skippedLocks)
+   {
+      Long reset = tmap.get(name);
+
+      if((reset == null || start >= reset) && !isLockSkippedSince(skippedLocks)) {
+         dmap.put(name, values, DataMap.PERIOD);
+      }
+   }
+
+   /**
     * Cached in place of the data of a chart whose query failed, read as no data by getData().
     */
    private record DataFailure(Exception failure) {
@@ -7803,18 +8042,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // updateAssembly()
       if(execDValues.get() != Boolean.TRUE) {
          List<DynamicValue> values = assembly.getDynamicValues();
+         // a title that reads the periods would ask for them again
+         boolean title = readingPeriods.get() == null;
          List<DynamicValue> titleValues = chart == null ? List.of() :
             ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getTitleDynamicValues();
 
          if(!titleValues.isEmpty()) {
             // a failing title is presentation only, evaluate it apart so that an export can
             // skip it without stopping the other values (#82616)
-            List<DynamicValue> others = new ArrayList<>(values);
-            others.removeIf(v -> titleValues.stream().anyMatch(t -> t == v));
-            executeDynamicValues(assembly.getName(), others);
+            executeDynamicValues(assembly.getName(), exclude(values, titleValues));
+
+            if(title && DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle())) {
+               applyDateComparison(chart);
+            }
+
             ScriptException titleFailure = null;
 
-            for(DynamicValue titleValue : titleValues) {
+            for(DynamicValue titleValue : title ? titleValues : List.<DynamicValue>of()) {
                try {
                   executeDynamicValues(assembly.getName(), List.of(titleValue));
                }
@@ -7843,7 +8087,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             executeDynamicValues(assembly.getName(), values);
          }
 
-         if(chart != null) {
+         if(chart != null && title) {
             RichTitle rt = chart.getChartInfo().getRichTitle();
             matchRichTitle(chart, rt);
 
@@ -7866,6 +8110,44 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       if(dynamicBinding) {
          GraphFormatUtil.fixDefaultNumberFormat(chart.getChartDescriptor(), chart.getVSChartInfo());
       }
+   }
+
+   private static List<DynamicValue> exclude(List<DynamicValue> values,
+                                             List<DynamicValue> excluded)
+   {
+      List<DynamicValue> others = new ArrayList<>(values);
+      others.removeIf(v -> excluded.stream().anyMatch(t -> t == v));
+      return others;
+   }
+
+   /**
+    * Apply a chart's own or shared date comparison to its fields, for a title that reads it.
+    */
+   private void applyDateComparison(ChartVSAssembly chart) throws Exception {
+      String source = chart.getChartInfo().getComparisonShareFrom();
+
+      // as far as getDesignDateComparison() follows a share
+      for(int i = 0; i < 2 && !Tool.isEmptyString(source) &&
+         vs.getAssembly(source) instanceof VSAssembly assembly &&
+         assembly.getVSAssemblyInfo() instanceof DateCompareAbleAssemblyInfo info; i++)
+      {
+         DateComparisonInfo comparison = info.getDateComparisonInfo();
+
+         if(comparison != null) {
+            try {
+               executeDynamicValues(source, comparison.getDynamicValues());
+            }
+            catch(ScriptException ex) {
+               ScriptTimeoutGuard.rethrowStop(ex);
+               // the source reports it
+               LOG.debug("Failed to update the date comparison of {}", source, ex);
+            }
+         }
+
+         source = info.getComparisonShareFrom();
+      }
+
+      refreshMetaData(chart);
    }
 
    /**
@@ -8138,7 +8420,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             markFetchingData(assembly);
 
          try {
-            updateAssembly(assembly);
+            // the periods are read from an updated chart, another update would expire its data
+            if(type != DataMap.PERIOD) {
+               updateAssembly(assembly);
+            }
          }
          catch(Exception ex) {
             // no query ran, see isUpdateFailure()
@@ -11020,6 +11305,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       ThreadLocal.withInitial(HashSet::new);
    // assemblies whose data fetch this thread is preparing
    private static final ThreadLocal<Set<String>> fetchingData = new ThreadLocal<>();
+   // the charts whose compared periods this thread is querying, null for none
+   private static final ThreadLocal<Set<String>> readingPeriods = new ThreadLocal<>();
    // failures of the update before an assembly's query, by identity, see isUpdateFailure()
    private static final Cache<Throwable, Boolean> updateFailures =
       Caffeine.newBuilder().weakKeys().build();

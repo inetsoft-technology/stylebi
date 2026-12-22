@@ -445,7 +445,7 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
          return;
       }
 
-      ChartVSAssembly cassembly = (ChartVSAssembly) getAssembly();
+      ChartVSAssembly cassembly = getZoomChart();
       super.setSharedCondition(chart, table, brush);
 
       // set zoom selection to chart if any
@@ -481,6 +481,13 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
             */
          }
       }
+   }
+
+   /**
+    * Get the chart whose zoom and exclude selections apply, with the fields they refer to.
+    */
+   protected ChartVSAssembly getZoomChart() {
+      return (ChartVSAssembly) getAssembly();
    }
 
    /**
