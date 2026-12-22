@@ -108,14 +108,31 @@ public class MarkdownPresenter implements ExpandablePresenter {
       }
 
       // If a line straddles the intended break, pull the break back to that line's top so no line
-      // is cut in half across a page boundary.
-      Layout layout = layout(obj, (int) bufw);
+      // is cut in half across a page boundary. Headings right before the first line that does not
+      // fit move with it, so a heading is never left alone at the bottom of a page.
+      List<Line> lines = layout(obj, (int) bufw).lines;
       float breakAt = starty + bufh;
 
-      for(Line line : layout.lines) {
-         if(line.top < breakAt && line.top + line.height > breakAt) {
-            return breakAt - line.top;
+      for(int i = 0; i < lines.size(); i++) {
+         Line line = lines.get(i);
+
+         if(line.top + line.height <= breakAt) {
+            continue;
          }
+
+         int j = i;
+
+         while(j > 0 && lines.get(j - 1).heading && lines.get(j - 1).top >= starty) {
+            j--;
+         }
+
+         // The bound keeps a page from printing nothing again and again: a group is only moved
+         // when it is far shorter than any page.
+         if(j < i && line.top + line.height - lines.get(j).top <= KEEP_WITH_NEXT_MAX) {
+            return breakAt - lines.get(j).top;
+         }
+
+         return line.top < breakAt ? breakAt - line.top : 0;
       }
 
       return 0;
@@ -250,7 +267,7 @@ public class MarkdownPresenter implements ExpandablePresenter {
             }
          }
 
-         y = wrapBlock(lines, words, marker, textX, width, y);
+         y = wrapBlock(lines, words, marker, heading, textX, width, y);
       }
 
       return new Layout(lines, y);
@@ -258,7 +275,9 @@ public class MarkdownPresenter implements ExpandablePresenter {
 
    /** Greedy word-wrap into lines. Positions are resolved at paint time from the device metrics;
     *  here we only decide line breaks (using approximate layout metrics) and per-run spacing. */
-   private int wrapBlock(List<Line> lines, List<Run> words, Run marker, int textX, int width, int y) {
+   private int wrapBlock(List<Line> lines, List<Run> words, Run marker, boolean heading, int textX,
+                         int width, int y)
+   {
       List<Run> cur = new ArrayList<>();
       float cx = textX;
       int ascent = 0;
@@ -278,7 +297,8 @@ public class MarkdownPresenter implements ExpandablePresenter {
          float spaceW = spaceBefore ? advance(word.font, " ") : 0;
 
          if(!cur.isEmpty() && cx + spaceW + wordW > width) {
-            lines.add(new Line(y, height, ascent, textX, markerOnThisLine ? marker : null, cur));
+            lines.add(new Line(y, height, ascent, textX, markerOnThisLine ? marker : null, heading,
+                               cur));
             y += height;
             cur = new ArrayList<>();
             cx = textX;
@@ -296,7 +316,8 @@ public class MarkdownPresenter implements ExpandablePresenter {
       }
 
       if(!cur.isEmpty()) {
-         lines.add(new Line(y, height, ascent, textX, markerOnThisLine ? marker : null, cur));
+         lines.add(new Line(y, height, ascent, textX, markerOnThisLine ? marker : null, heading,
+                            cur));
          y += height;
       }
 
@@ -371,7 +392,9 @@ public class MarkdownPresenter implements ExpandablePresenter {
    private record Run(String text, Font font, Color color, boolean spaceBefore) {
    }
 
-   private record Line(int top, int height, int ascent, int startX, Run marker, List<Run> runs) {
+   private record Line(int top, int height, int ascent, int startX, Run marker, boolean heading,
+                       List<Run> runs)
+   {
    }
 
    private record Layout(List<Line> lines, int height) {
@@ -380,6 +403,8 @@ public class MarkdownPresenter implements ExpandablePresenter {
    private static final int DEFAULT_WIDTH = 400;
    private static final int BLOCK_GAP = 6;
    private static final int BULLET_INDENT = 16;
+   /** Tallest heading run plus following line that is moved to the next page as a whole. */
+   private static final int KEEP_WITH_NEXT_MAX = 144;
 
    /** Canonical render context used for BOTH layout measurement and glyph-vector painting, so
     *  positions are identical and device-independent (antialias + fractional metrics on). */
