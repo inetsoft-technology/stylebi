@@ -76,12 +76,4 @@ export class WelcomePageComponent implements OnInit, OnDestroy {
    navigateToPinboard(): void {
       this.router.navigate(["/portal/tab/dashboard"]);
    }
-   
-   navigateToDataSources(): void {
-      this.router.navigate(["/portal/tab/data/datasources"]);
-   }
-
-   navigateToWorksheets(): void {
-      this.router.navigate(["/portal/tab/data/folder"]);
-   }
 }
