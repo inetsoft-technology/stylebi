@@ -166,6 +166,14 @@ export class AssetOperationsService {
          return false;
       }
 
+      if(entry.type === AssetType.SCRIPT) {
+         // scripts are one flat list: the folder in the id differs between the tree and the
+         // listing ("Script Function/x", "Scripts/x"), the name does not
+         const name = (path: string) => path.substring(path.lastIndexOf("/") + 1);
+         return open.scope === entry.scope && open.type === entry.type &&
+            name(open.path) === name(entry.path);
+      }
+
       if(!entry.folder && entry.type !== AssetType.FOLDER) {
          return open.scope === entry.scope && open.type === entry.type && open.path === entry.path;
       }
@@ -317,8 +325,11 @@ export class AssetOperationsService {
     */
    rewriteScriptTabIds(ctx: AssetOperationsContext): void {
       for(const tab of ctx.openTabs() || []) {
-         if(tab.type == "script" && !tab.asset.id.includes("Script Function")) {
-            const index = tab.asset.id.indexOf("^" + tab.asset.label + "^");
+         const index = tab.type == "script" ? tab.asset.id.indexOf("^" + tab.asset.label + "^") : -1;
+
+         // an id that names the script with no folder; one with the folder (Script Function/x,
+         // Scripts/x) is left alone
+         if(index >= 0) {
             tab.asset.id = tab.asset.id.slice(0, index + 1) + "Script Function/" +
                tab.asset.id.slice(index + 1);
          }

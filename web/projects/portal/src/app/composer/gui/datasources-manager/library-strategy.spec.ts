@@ -39,11 +39,11 @@ function entry(type: string, path: string, properties: any = {}, folder = false)
 }
 
 const node = (data: AssetEntry, label: string) => <any> { data, label, leaf: false };
-const STYLE = entry("TABLE_STYLE", "Table Style/Blue/s1",
+const STYLE = entry("TABLE_STYLE", "Table Styles/Blue/s1",
    { styleID: "sid-1", styleName: "s1", folder: "Blue" });
-const SCRIPT = entry("SCRIPT", "Script Function/f1");
-const BLUE = entry("TABLE_STYLE_FOLDER", "Table Style/Blue", { folder: "Blue" }, true);
-const SECTION = entry("TABLE_STYLE_FOLDER", "/Table Style", {}, true);
+const SCRIPT = entry("SCRIPT", "Scripts/f1");
+const BLUE = entry("TABLE_STYLE_FOLDER", "Table Styles/Blue", { folder: "Blue" }, true);
+const SECTION = entry("TABLE_STYLE_FOLDER", "/Table Styles", {}, true);
 
 describe("LibraryStrategy", () => {
    let strategy: LibraryStrategy;
@@ -85,17 +85,17 @@ describe("LibraryStrategy", () => {
    });
 
    it("B2 should strip the leading slash of a path and know the two sections", () => {
-      expect(libraryLocation("/Table Style")).toBe("Table Style");
-      expect(libraryLocation("Table Style/Blue")).toBe("Table Style/Blue");
+      expect(libraryLocation("/Table Styles")).toBe("Table Styles");
+      expect(libraryLocation("Table Styles/Blue")).toBe("Table Styles/Blue");
       expect(libraryLocation(null)).toBe("");
-      expect(isLibrarySection("Table Style")).toBe(true);
-      expect(isLibrarySection("Script Function")).toBe(true);
-      expect(isLibrarySection("Table Style/Blue")).toBe(false);
+      expect(isLibrarySection("Table Styles")).toBe(true);
+      expect(isLibrarySection("Scripts")).toBe(true);
+      expect(isLibrarySection("Table Styles/Blue")).toBe(false);
    });
 
    it("B2, B6 should name the section rows Table Styles and Scripts, not the tree's server path", () => {
-      const styles = toLibraryRow(node(SECTION, "Table Style"));
-      const scripts = toLibraryRow(node(entry("SCRIPT_FOLDER", "/Script Function", {}, true), "Script Function"));
+      const styles = toLibraryRow(node(SECTION, "Table Styles"));
+      const scripts = toLibraryRow(node(entry("SCRIPT_FOLDER", "/Scripts", {}, true), "Scripts"));
       expect(styles.name).toBe("_#(js:Table Styles)");
       expect(scripts.name).toBe("_#(js:Scripts)");
       expect(styles.kind).toBe("section");
@@ -135,26 +135,26 @@ describe("LibraryStrategy", () => {
 
    it("C1, C2, C3 should offer the toolbar actions the tree offers on each level", () => {
       expect(strategy.toolbar("")).toEqual({ newFolder: false, newLabel: null });
-      expect(strategy.toolbar("Table Style"))
+      expect(strategy.toolbar("Table Styles"))
          .toEqual({ newFolder: true, newLabel: "_#(js:New Table Style)" });
-      expect(strategy.toolbar("Script Function"))
+      expect(strategy.toolbar("Scripts"))
          .toEqual({ newFolder: false, newLabel: "_#(js:New Script Function)" });
-      expect(strategy.toolbar("Table Style/Blue")).toEqual({ newFolder: true, newLabel: null });
+      expect(strategy.toolbar("Table Styles/Blue")).toEqual({ newFolder: true, newLabel: null });
    });
 
    it("D1 should not search at the root, and search inside a folder", () => {
       expect(strategy.searchAt("")).toBe(false);
-      expect(strategy.searchAt("Table Style")).toBe(true);
-      expect(strategy.searchAt("Script Function")).toBe(true);
+      expect(strategy.searchAt("Table Styles")).toBe(true);
+      expect(strategy.searchAt("Scripts")).toBe(true);
    });
 
    it("E1, E2 should open a script and a table style in Composer's editors", () => {
       const open = vi.fn();
       service.openLibraryAssetRequests.subscribe(open);
 
-      strategy.openEditor(toLibraryRow(node(SCRIPT, "f1")), "Script Function");
-      strategy.openEditor(toLibraryRow(node(STYLE, "s1")), "Table Style/Blue");
-      strategy.openEditor(toLibraryRow(node(BLUE, "Blue")), "Table Style");
+      strategy.openEditor(toLibraryRow(node(SCRIPT, "f1")), "Scripts");
+      strategy.openEditor(toLibraryRow(node(STYLE, "s1")), "Table Styles/Blue");
+      strategy.openEditor(toLibraryRow(node(BLUE, "Blue")), "Table Styles");
 
       expect(open.mock.calls.map(c => c[0])).toEqual([
          { type: "script", assetId: SCRIPT.identifier },
@@ -168,13 +168,13 @@ describe("LibraryStrategy", () => {
       service.newTableStyleRequests.subscribe(style);
       service.newScriptRequests.subscribe(script);
 
-      strategy.newItem("Table Style/Blue");
+      strategy.newItem("Table Styles/Blue");
       strategy.newItem("");
       expect(style).not.toHaveBeenCalled();
       expect(script).not.toHaveBeenCalled();
 
-      strategy.newItem("Table Style");
-      strategy.newItem("Script Function");
+      strategy.newItem("Table Styles");
+      strategy.newItem("Scripts");
       expect(style).toHaveBeenCalledTimes(1);
       expect(script).toHaveBeenCalledTimes(1);
    });
@@ -182,7 +182,7 @@ describe("LibraryStrategy", () => {
    it("F3 should rename through the shared service with the listed entry, never a section", () => {
       const done = vi.fn();
       const row = toLibraryRow(node(STYLE, "s1"));
-      strategy.rename(toLibraryRow(node(SECTION, "Table Style")), done);
+      strategy.rename(toLibraryRow(node(SECTION, "Table Styles")), done);
       expect(operations.showRenameAssetDialog).not.toHaveBeenCalled();
 
       strategy.rename(row, done);
@@ -194,7 +194,7 @@ describe("LibraryStrategy", () => {
       expect(operations.renameAsset.mock.calls[0][0]).toBe(STYLE);
       expect(operations.renameAsset.mock.calls[0][1]).toBe("new");
       operations.renameAsset.mock.calls[0][3].done();
-      expect(done).toHaveBeenCalledWith("Table Style/Blue/new");
+      expect(done).toHaveBeenCalledWith("Table Styles/Blue/new");
    });
 
    it("F4 should rewrite the script tab ids before a script is renamed", () => {
@@ -219,7 +219,7 @@ describe("LibraryStrategy", () => {
    });
 
    it("E5 should send a new folder with the help key of table style folders", () => {
-      strategy.newFolder("Table Style", message, vi.fn());
+      strategy.newFolder("Table Styles", message, vi.fn());
       expect(operations.showNewFolderDialog.mock.calls[0][1]).toBe("CreateTableStyleFolder");
    });
 

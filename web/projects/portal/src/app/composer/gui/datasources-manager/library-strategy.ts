@@ -35,8 +35,10 @@ import {
 } from "./root-page-strategy";
 
 /** The path of the Table Styles section and of the Scripts section (the server's own names). */
-export const TABLE_STYLE_LOCATION = "Table Style";
-export const SCRIPT_LOCATION = "Script Function";
+// The paths the server lists the two Library root rows with ("/Table Styles", "/Scripts"); the
+// tree's own nodes use other labels ("Table Style", "Script Function"), the listing does not.
+export const TABLE_STYLE_LOCATION = "Table Styles";
+export const SCRIPT_LOCATION = "Scripts";
 
 export type LibraryRowKind = "section" | "styleFolder" | "style" | "script";
 

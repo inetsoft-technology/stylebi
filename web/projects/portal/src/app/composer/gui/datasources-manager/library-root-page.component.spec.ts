@@ -53,18 +53,18 @@ function node(label: string, data: any): any {
    return { label, data, leaf: !data.folder, expanded: false, children: [] };
 }
 
-const TABLE_STYLES = node("Table Style", entry(AssetType.TABLE_STYLE_FOLDER, "/Table Style"));
-const SCRIPTS = node("Script Function", entry(AssetType.SCRIPT_FOLDER, "/Script Function"));
-const styleFolder = (name: string, parent = "Table Style") => node(name,
+const TABLE_STYLES = node("Table Styles", entry(AssetType.TABLE_STYLE_FOLDER, "/Table Styles"));
+const SCRIPTS = node("Scripts", entry(AssetType.SCRIPT_FOLDER, "/Scripts"));
+const styleFolder = (name: string, parent = "Table Styles") => node(name,
    entry(AssetType.TABLE_STYLE_FOLDER, parent + "/" + name,
-      { folder: parent === "Table Style" ? name : parent.substring("Table Style/".length) + "~" + name,
+      { folder: parent === "Table Styles" ? name : parent.substring("Table Styles/".length) + "~" + name,
         source: name }));
-const style = (name: string, parent = "Table Style/Blue") => node(name,
+const style = (name: string, parent = "Table Styles/Blue") => node(name,
    entry(AssetType.TABLE_STYLE, parent + "/" + name,
-      { folder: parent.substring("Table Style/".length), source: name,
-        styleName: parent.substring("Table Style/".length) + "~" + name, styleID: "id-" + name }));
+      { folder: parent.substring("Table Styles/".length), source: name,
+        styleName: parent.substring("Table Styles/".length) + "~" + name, styleID: "id-" + name }));
 const script = (name: string) => node(name,
-   entry(AssetType.SCRIPT, "Script Function/" + name, { source: name }));
+   entry(AssetType.SCRIPT, "Scripts/" + name, { source: name }));
 
 const FOLDERS = ["Bands", "Blue", "Columns", "Grey", "Light", "Modern", "Simple", "User Defined"];
 
@@ -72,12 +72,12 @@ const FOLDERS = ["Bands", "Blue", "Columns", "Grey", "Light", "Modern", "Simple"
 function listing(overrides: { [path: string]: any[] } = {}): { [path: string]: any[] } {
    return {
       "/": [TABLE_STYLES, SCRIPTS],
-      "/Table Style": FOLDERS.map(name => styleFolder(name)),
-      "/Script Function": [script("alpha"), script("beta"), script("gamma"), script("delta"),
+      "/Table Styles": FOLDERS.map(name => styleFolder(name)),
+      "/Scripts": [script("alpha"), script("beta"), script("gamma"), script("delta"),
          script("epsilon")],
-      "Table Style/Blue": [styleFolder("Sub", "Table Style/Blue"), style("blue-1"), style("blue-2")],
-      "Table Style/Blue/Sub": [style("sub-style", "Table Style/Blue/Sub")],
-      "Table Style/Grey": [style("grey-only", "Table Style/Grey")],
+      "Table Styles/Blue": [styleFolder("Sub", "Table Styles/Blue"), style("blue-1"), style("blue-2")],
+      "Table Styles/Blue/Sub": [style("sub-style", "Table Styles/Blue/Sub")],
+      "Table Styles/Grey": [style("grey-only", "Table Styles/Grey")],
       ...overrides
    };
 }
@@ -219,7 +219,7 @@ describe("LibraryRootPageComponent", () => {
          const calls = http.match(isTree);
          const targets = calls.map(call => call.request.body.targetEntry.path);
          calls.forEach(call => call.flush(answer()));
-         expect(targets.sort()).toEqual(["/Script Function", "/Table Style"]);
+         expect(targets.sort()).toEqual(["/Scripts", "/Table Styles"]);
       });
 
       it("B1 should show the title, the subtitle, and the prompt", () => {
@@ -283,13 +283,13 @@ describe("LibraryRootPageComponent", () => {
       });
 
       it("B6 should use the singular for one, count only folders, and write 0 as plural", () => {
-         create(1189, { "/Table Style": [styleFolder("Blue"), style("loose", "Table Style")],
-            "/Script Function": [script("only")] });
+         create(1189, { "/Table Styles": [styleFolder("Blue"), style("loose", "Table Styles")],
+            "/Scripts": [script("only")] });
          expect(rowOf("_#(js:Table Styles)").querySelector(".dsm-count").textContent).toBe("_#(js:1 folder)");
          expect(rowOf("_#(js:Scripts)").querySelector(".dsm-count").textContent).toBe("_#(js:1 script)");
          fixture.destroy();
          el.remove();
-         create(1189, { "/Table Style": [], "/Script Function": [] });
+         create(1189, { "/Table Styles": [], "/Scripts": [] });
          expect(rowOf("_#(js:Table Styles)").querySelector(".dsm-count").textContent).toBe("_#(js:0 folders)");
          expect(rowOf("_#(js:Scripts)").querySelector(".dsm-count").textContent).toBe("_#(js:0 scripts)");
       });
@@ -389,14 +389,14 @@ describe("LibraryRootPageComponent", () => {
          open("Blue");
          expect(rowOf("Sub").querySelector(".dsm-name-icon").className).toContain("folder-icon");
          expect(rowOf("blue-1").querySelector(".dsm-name-icon").className).toContain("style-icon");
-         component.go({ path: "Script Function" });
+         component.go({ path: "Scripts" });
          serve();
          expect(rowOf("alpha").querySelector(".dsm-name-icon").className).toContain("javascript-icon");
       });
 
       it("B16 should show no date and no creator on any row, even when the entry carries them", () => {
-         create(1189, { "/": [node("Table Style", { ...entry(AssetType.TABLE_STYLE_FOLDER,
-            "/Table Style"), createdUsername: "admin", createdDate: 1705446452789,
+         create(1189, { "/": [node("Table Styles", { ...entry(AssetType.TABLE_STYLE_FOLDER,
+            "/Table Styles"), createdUsername: "admin", createdDate: 1705446452789,
             modifiedDate: 1705446452789 }), SCRIPTS] });
          click(rowOf("_#(js:Table Styles)"));
          expect(el.textContent).not.toContain("admin");
@@ -405,7 +405,7 @@ describe("LibraryRootPageComponent", () => {
    });
 
    describe("the folder pages (C1-C9, C14)", () => {
-      it("C1 should open the Table Styles row and offer Refresh, New Folder, New Table Style", () => {
+      it("C1 should open the Table Styles row and offer Refresh, New Folder, New Table Styles", () => {
          create();
          open("_#(js:Table Styles)");
          expect(buttons()).toEqual(["_#(Refresh)", "_#(New Folder)", "_#(js:New Table Style)"]);
@@ -430,16 +430,16 @@ describe("LibraryRootPageComponent", () => {
       it("C14 should list a nested folder with the entry the server listed, folder property included", () => {
          create();
          open("_#(js:Table Styles)");
-         component.go({ path: "Table Style/Blue" });
+         component.go({ path: "Table Styles/Blue" });
          const calls = http.match(isTree);
          expect(calls.length).toBe(1);
          expect(calls[0].request.body.targetEntry.properties.folder).toBe("Blue");
-         calls[0].flush(answer(...server["Table Style/Blue"]));
+         calls[0].flush(answer(...server["Table Styles/Blue"]));
          fixture.detectChanges();
-         component.go({ path: "Table Style/Blue/Sub" });
+         component.go({ path: "Table Styles/Blue/Sub" });
          const nested = http.expectOne(isTree);
          expect(nested.request.body.targetEntry.properties.folder).toBe("Blue~Sub");
-         nested.flush(answer(...server["Table Style/Blue/Sub"]));
+         nested.flush(answer(...server["Table Styles/Blue/Sub"]));
          fixture.detectChanges();
          expect(names()).toEqual(["sub-style"]);
       });
@@ -462,7 +462,7 @@ describe("LibraryRootPageComponent", () => {
          click(rowOf("Sub"));
          key(rowOf("Sub"), "Backspace");
          serve();
-         expect(component.path).toBe("Table Style");
+         expect(component.path).toBe("Table Styles");
          click(el.querySelector("a.dsm-crumb"));
          serve();
          click(rowOf("_#(js:Scripts)"));
@@ -475,7 +475,7 @@ describe("LibraryRootPageComponent", () => {
          click(rowOf("_#(js:Table Styles)"));
          key(rowOf("_#(js:Table Styles)"), "Enter");
          serve();
-         expect(component.path).toBe("Table Style");
+         expect(component.path).toBe("Table Styles");
       });
 
       it("C7 should show the note and filter by name in the shown folder, with no banner or Location", () => {
@@ -516,24 +516,24 @@ describe("LibraryRootPageComponent", () => {
       });
 
       it("C16 should draw every row of a style folder with 300 styles", () => {
-         create(1189, { "/Table Style": [...FOLDERS.map(name => styleFolder(name)), styleFolder("many")],
-            "Table Style/many": Array.from({ length: 300 }, (_, i) =>
-               style("s" + String(i).padStart(3, "0"), "Table Style/many")) });
+         create(1189, { "/Table Styles": [...FOLDERS.map(name => styleFolder(name)), styleFolder("many")],
+            "Table Styles/many": Array.from({ length: 300 }, (_, i) =>
+               style("s" + String(i).padStart(3, "0"), "Table Styles/many")) });
          open("_#(js:Table Styles)");
-         component.go({ path: "Table Style/many" });
+         component.go({ path: "Table Styles/many" });
          serve();
          expect(rows().length).toBe(300);
       });
 
       it("B14 should truncate a 120 character name and keep the full name as the tooltip", () => {
          const long = "x".repeat(120);
-         create(1189, { "/Script Function": [script(long)] });
+         create(1189, { "/Scripts": [script(long)] });
          open("_#(js:Scripts)");
          expect(rowOf(long).querySelector(".dsm-cell--name").getAttribute("title")).toBe(long);
       });
 
       it("B13 should say This folder is empty for an empty style folder, with no second line", () => {
-         create(1189, { "Table Style/Light": [] });
+         create(1189, { "Table Styles/Light": [] });
          open("_#(js:Table Styles)");
          open("Light");
          expect(el.querySelector(".dsm-state--empty .dsm-state-title").textContent)
@@ -556,7 +556,7 @@ describe("LibraryRootPageComponent", () => {
             expect(el.querySelector(".dsm-menu [aria-disabled=true]")).toBeNull();
          }
 
-         component.go({ path: "Script Function" });
+         component.go({ path: "Scripts" });
          serve();
          expect(menu("alpha").map(i => i.getAttribute("data-item")))
             .toEqual(["open", "rename", "delete"]);
@@ -608,7 +608,7 @@ describe("LibraryRootPageComponent", () => {
          expect(Array.from(el.querySelectorAll(".dsm-details dt")).map(d => d.textContent))
             .toEqual(["_#(Name)", "_#(Kind)"]);
          expect(el.querySelectorAll(".dsm-details dd")[1].textContent).toBe("_#(js:Table Style)");
-         component.go({ path: "Script Function" });
+         component.go({ path: "Scripts" });
          serve();
          click(rowOf("alpha"));
          expect(el.querySelectorAll(".dsm-details dd")[1].textContent).toBe("_#(js:Script)");
@@ -627,7 +627,7 @@ describe("LibraryRootPageComponent", () => {
          click(rowOf("_#(js:Table Styles)"));
          click(el.querySelector(".dsm-panel-open"));
          serve();
-         expect(component.path).toBe("Table Style");
+         expect(component.path).toBe("Table Styles");
          expect(request).not.toHaveBeenCalled();
       });
    });
@@ -639,7 +639,7 @@ describe("LibraryRootPageComponent", () => {
          const request = vi.spyOn(manager, "requestOpenLibraryAsset");
          item("alpha", "open").click();
          expect(request).toHaveBeenCalledWith({ type: "script",
-            assetId: "16^1048576^__NULL__^Script Function/alpha^host-org" });
+            assetId: "16^1048576^__NULL__^Scripts/alpha^host-org" });
       });
 
       it("D6 should request the table style editor with the style's id from the listing", () => {
@@ -649,7 +649,7 @@ describe("LibraryRootPageComponent", () => {
          const request = vi.spyOn(manager, "requestOpenLibraryAsset");
          item("blue-1", "open").click();
          expect(request).toHaveBeenCalledWith({ type: "tableStyle",
-            assetId: "16^524288^__NULL__^Table Style/Blue/blue-1^host-org", styleId: "id-blue-1" });
+            assetId: "16^524288^__NULL__^Table Styles/Blue/blue-1^host-org", styleId: "id-blue-1" });
       });
 
       it("D6 should open an item with Enter, from the panel and by double click", () => {
@@ -671,7 +671,7 @@ describe("LibraryRootPageComponent", () => {
          click(el.querySelector(".dsm-new-source"));
          expect(newStyle).toHaveBeenCalledTimes(1);
          expect(newScript).not.toHaveBeenCalled();
-         component.go({ path: "Script Function" });
+         component.go({ path: "Scripts" });
          serve();
          click(el.querySelector(".dsm-new-source"));
          expect(newScript).toHaveBeenCalledTimes(1);
@@ -689,11 +689,11 @@ describe("LibraryRootPageComponent", () => {
          const body: any = request.request.body;
          expect(body.name).toBe("Fresh");
          expect(body.parent.type).toBe(AssetType.TABLE_STYLE_FOLDER);
-         expect(body.parent.path).toBe("/Table Style");
+         expect(body.parent.path).toBe("/Table Styles");
          expect(body.parent.properties.folder).toBeUndefined();
          expect(dialogs[0].helpLinkKey).toBe("CreateTableStyleFolder");
          request.flush(null);
-         server["/Table Style"] = [...server["/Table Style"], styleFolder("Fresh")];
+         server["/Table Styles"] = [...server["/Table Styles"], styleFolder("Fresh")];
          serve();
          expect(rowOf("Fresh")).toBeDefined();
       });
@@ -706,7 +706,7 @@ describe("LibraryRootPageComponent", () => {
          click(el.querySelector(".dsm-new-folder"));
          const request = http.expectOne(ADD);
          expect((<any> request.request.body).parent.properties.folder).toBe("Blue");
-         expect((<any> request.request.body).parent.path).toBe("Table Style/Blue");
+         expect((<any> request.request.body).parent.path).toBe("Table Styles/Blue");
          request.flush(null);
          serve();
       });
@@ -741,7 +741,7 @@ describe("LibraryRootPageComponent", () => {
          expect(body.entry.properties.styleID).toBe("id-blue-1");
          expect(body.entry.properties.styleName).toBe("Blue~blue-1");
          request.flush(null);
-         server["Table Style/Blue"] = [style("renamed")];
+         server["Table Styles/Blue"] = [style("renamed")];
          serve();
          expect(rowOf("renamed").classList.contains("dsm-row--selected")).toBe(true);
       });
@@ -755,7 +755,7 @@ describe("LibraryRootPageComponent", () => {
          serve();
          expect(dialogs[0].validatorMessages.map((m: any) => m.validatorName))
             .toEqual(["required", "invalidJSFunctionName"]);
-         component.go({ path: "Table Style" });
+         component.go({ path: "Table Styles" });
          serve();
          item("Blue", "rename").click();
          http.expectOne(RENAME).flush(null);
@@ -767,7 +767,7 @@ describe("LibraryRootPageComponent", () => {
       it("E1 should refuse a script open in a tab with the script text and send nothing", () => {
          create();
          open("_#(js:Scripts)");
-         component.openTabs = [tabOf("16^1048576^__NULL__^Script Function/alpha^host-org")];
+         component.openTabs = [tabOf("16^1048576^__NULL__^Scripts/alpha^host-org")];
          pickName("renamed");
          item("alpha", "rename").click();
          fixture.detectChanges();
@@ -790,10 +790,38 @@ describe("LibraryRootPageComponent", () => {
          http.expectNone(RENAME);
       });
 
+      it("E1 should refuse a script open under the tree's form (Script Function/x) or the listing's (Scripts/x)", () => {
+         // the server lists the script as "Scripts/alpha"; the editor tab may carry either form
+         for(const folder of ["Script Function", "Scripts"]) {
+            create();
+            open("_#(js:Scripts)");
+            const tab = tabOf("16^1048576^__NULL__^" + folder + "/alpha^host-org", "script", "alpha");
+            component.openTabs = [tab];
+            pickName("renamed");
+            item("alpha", "rename").click();
+            fixture.detectChanges();
+            expect(el.querySelector(".dsm-message").textContent)
+               .toBe("_#(js:repository.tree.renameForbidden)");
+            expect(tab.asset.id).toBe("16^1048576^__NULL__^" + folder + "/alpha^host-org");
+            http.expectNone(RENAME);
+         }
+      });
+
+      it("E1 should not refuse the rename of another script, and a script with the same name is the only match", () => {
+         create();
+         open("_#(js:Scripts)");
+         component.openTabs = [tabOf("16^1048576^__NULL__^Script Function/zeta^host-org", "script", "zeta")];
+         pickName("renamed");
+         item("alpha", "rename").click();
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-message")?.textContent ?? "").not.toContain("renameForbidden");
+         http.expectOne(RENAME);
+      });
+
       it("E1 should refuse a style open in a tab, and a style folder with an open style, with the shared text", () => {
          create();
          open("_#(js:Table Styles)");
-         component.openTabs = [tabOf("16^524288^__NULL__^Table Style/Blue/blue-1^host-org", "tableStyle")];
+         component.openTabs = [tabOf("16^524288^__NULL__^Table Styles/Blue/blue-1^host-org", "tableStyle")];
          pickName("renamed");
          item("Blue", "rename").click();
          fixture.detectChanges();
@@ -806,9 +834,9 @@ describe("LibraryRootPageComponent", () => {
       });
 
       it("E2 should not refuse Blue for a style open in Blue2, but refuse Blue2", () => {
-         create(1189, { "/Table Style": [styleFolder("Blue"), styleFolder("Blue2")] });
+         create(1189, { "/Table Styles": [styleFolder("Blue"), styleFolder("Blue2")] });
          open("_#(js:Table Styles)");
-         component.openTabs = [tabOf("16^524288^__NULL__^Table Style/Blue2/s^host-org", "tableStyle")];
+         component.openTabs = [tabOf("16^524288^__NULL__^Table Styles/Blue2/s^host-org", "tableStyle")];
          pickName("renamed");
          item("Blue", "rename").click();
          http.expectOne(RENAME).flush(null);
@@ -834,9 +862,9 @@ describe("LibraryRootPageComponent", () => {
          pickName("zeta");
          item("alpha", "rename").click();
          http.expectOne(RENAME).flush(null);
-         server["/Script Function"] = [script("zeta"), script("beta")];
+         server["/Scripts"] = [script("zeta"), script("beta")];
          serve();
-         expect(component.focusKey).toBe("Script Function/zeta");
+         expect(component.focusKey).toBe("Scripts/zeta");
       });
 
       it("E8 should not rename a section row (F2)", () => {
@@ -853,7 +881,7 @@ describe("LibraryRootPageComponent", () => {
          open("_#(js:Table Styles)");
          open("Blue");
          const closed: ComposerTabModel[] = [];
-         component.openTabs = [tabOf("16^524288^__NULL__^Table Style/Blue/blue-1^host-org", "tableStyle")];
+         component.openTabs = [tabOf("16^524288^__NULL__^Table Styles/Blue/blue-1^host-org", "tableStyle")];
          component.tabClose.subscribe(t => closed.push(t));
          const dialog = confirm("ok");
          item("blue-1", "delete").click();
@@ -863,7 +891,7 @@ describe("LibraryRootPageComponent", () => {
          expect((<any> request.request.body).entry.properties.styleID).toBe("id-blue-1");
          http.expectNone(isTree);
          request.flush(null);
-         server["Table Style/Blue"] = [styleFolder("Sub", "Table Style/Blue"), style("blue-2")];
+         server["Table Styles/Blue"] = [styleFolder("Sub", "Table Styles/Blue"), style("blue-2")];
          serve();
          expect(rowOf("blue-1")).toBeUndefined();
       });
@@ -872,8 +900,8 @@ describe("LibraryRootPageComponent", () => {
          create();
          open("_#(js:Table Styles)");
          const closed: ComposerTabModel[] = [];
-         component.openTabs = [tabOf("16^524288^__NULL__^Table Style/Blue/blue-1^host-org", "tableStyle"),
-            tabOf("16^524288^__NULL__^Table Style/Blue2/s^host-org", "tableStyle")];
+         component.openTabs = [tabOf("16^524288^__NULL__^Table Styles/Blue/blue-1^host-org", "tableStyle"),
+            tabOf("16^524288^__NULL__^Table Styles/Blue2/s^host-org", "tableStyle")];
          component.tabClose.subscribe(t => closed.push(t));
          const dialog = confirm("ok");
          item("Blue", "delete").click();
@@ -939,16 +967,16 @@ describe("LibraryRootPageComponent", () => {
          confirm("ok", "ok");
          item("beta", "delete").click();
          (await sent(REMOVE)).flush(null);
-         server["/Script Function"] = [script("alpha"), script("gamma"), script("delta"), script("epsilon")];
+         server["/Scripts"] = [script("alpha"), script("gamma"), script("delta"), script("epsilon")];
          serve();
          // sorted by name: alpha, delta, epsilon, gamma; beta was between alpha and delta
-         expect(component.focusKey).toBe("Script Function/delta");
+         expect(component.focusKey).toBe("Scripts/delta");
          item("gamma", "delete").click();
          (await sent(REMOVE)).flush(null);
-         server["/Script Function"] = [script("alpha"), script("delta"), script("epsilon")];
+         server["/Scripts"] = [script("alpha"), script("delta"), script("epsilon")];
          serve();
          // gamma was the last row: the previous one takes the focus
-         expect(component.focusKey).toBe("Script Function/epsilon");
+         expect(component.focusKey).toBe("Scripts/epsilon");
       });
 
       it("E10 should not offer Move or a drag", () => {
@@ -973,11 +1001,11 @@ describe("LibraryRootPageComponent", () => {
          open("Blue");
          open("Sub");
          // Sub is deleted elsewhere: it lists empty and Blue no longer lists it
-         server["Table Style/Blue"] = [style("blue-1")];
-         server["Table Style/Blue/Sub"] = [];
+         server["Table Styles/Blue"] = [style("blue-1")];
+         server["Table Styles/Blue/Sub"] = [];
          component.reload();
          serve();
-         expect(component.path).toBe("Table Style/Blue");
+         expect(component.path).toBe("Table Styles/Blue");
          expect(component.message).toBe("_#(js:The folder is no longer available)");
          expect(names()).toEqual(["blue-1"]);
       });
@@ -987,12 +1015,12 @@ describe("LibraryRootPageComponent", () => {
          open("_#(js:Table Styles)");
          open("Blue");
          open("Sub");
-         server["/Table Style"] = FOLDERS.filter(f => f !== "Blue").map(f => styleFolder(f));
-         server["Table Style/Blue"] = [];
-         server["Table Style/Blue/Sub"] = [];
+         server["/Table Styles"] = FOLDERS.filter(f => f !== "Blue").map(f => styleFolder(f));
+         server["Table Styles/Blue"] = [];
+         server["Table Styles/Blue/Sub"] = [];
          component.reload();
          serve();
-         expect(component.path).toBe("Table Style");
+         expect(component.path).toBe("Table Styles");
          expect(component.message).toBe("_#(js:The folder is no longer available)");
       });
 
@@ -1003,7 +1031,7 @@ describe("LibraryRootPageComponent", () => {
          create();
          open("_#(js:Scripts)");
          click(rowOf("beta"));
-         server["/Script Function"] = [script("alpha"), script("beta"), script("omega")];
+         server["/Scripts"] = [script("alpha"), script("beta"), script("omega")];
          const handler = conn.subscribe.mock.calls.find(c => c[0] === "/user/asset-changed")[1];
          handler({ frame: { body: JSON.stringify({}) } });
          vi.advanceTimersByTime(600);
@@ -1022,7 +1050,7 @@ describe("LibraryRootPageComponent", () => {
 
       it("F3 should reload the root and its counts with Refresh", () => {
          create();
-         server["/Script Function"] = [script("only")];
+         server["/Scripts"] = [script("only")];
          click(el.querySelector(".dsm-refresh"));
          serve();
          expect(rowOf("_#(js:Scripts)").querySelector(".dsm-count").textContent).toBe("_#(js:1 script)");

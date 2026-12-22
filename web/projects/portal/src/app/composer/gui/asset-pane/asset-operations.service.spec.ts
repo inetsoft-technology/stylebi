@@ -358,6 +358,22 @@ describe("AssetOperationsService", () => {
          expect(other.asset.id).toBe("1^2^__NULL__^f1^host-org");
       });
 
+      it("E1 should leave a script id with the listing's folder (Scripts/x) alone and find the script open", () => {
+         const listed = scriptTab("Scripts/f1", "f1");
+         tabs = [listed];
+         service.rewriteScriptTabIds(ctx);
+         expect(listed.asset.id).toBe("16^1048576^__NULL__^Scripts/f1^host-org");
+
+         // the entry as the server lists it, the tab under either folder
+         const script: AssetEntry = { ...entry(<AssetType> "SCRIPT", "Scripts/f1"), scope: 16,
+            identifier: "16^1048576^__NULL__^Scripts/f1^host-org" };
+         expect(service.isAssetOpened(script, ctx)).toBe(true);
+         tabs = [scriptTab("Script Function/f1", "f1")];
+         expect(service.isAssetOpened(script, ctx)).toBe(true);
+         tabs = [scriptTab("Script Function/f2", "f2")];
+         expect(service.isAssetOpened(script, ctx)).toBe(false);
+      });
+
       it("F4 should not fail when the context lists no tabs", () => {
          expect(() => service.rewriteScriptTabIds({ ...ctx, openTabs: () => null })).not.toThrow();
       });
