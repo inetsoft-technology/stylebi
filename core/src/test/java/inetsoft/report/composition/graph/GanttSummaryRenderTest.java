@@ -50,6 +50,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.*;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -106,11 +107,9 @@ class GanttSummaryRenderTest {
 
       assertEquals(normal.bar("Group").box(), box, "premise: the same bar");
 
-      // sample just over and under the bar near each end and in the middle, a few pixels out,
-      // rather than one exact edge pixel, so the bar's fractional edges do not matter: a plain
-      // bar leaves the background there, the same as a normal bar of the same size
-      int top = (int) Math.floor(H - box.getMaxY());
-      int bottom = (int) Math.ceil(H - box.getMinY());
+      // background just over and under a normal bar, near each end and in the middle
+      int top = (int) Math.floor(H - 1 - box.getMaxY());
+      int bottom = (int) Math.ceil(H - 1 - box.getMinY());
       int left = (int) Math.floor(box.getMinX()) + 2;
       int right = (int) Math.ceil(box.getMaxX()) - 3;
       int mid = (int) Math.round(box.getCenterX());
@@ -119,11 +118,26 @@ class GanttSummaryRenderTest {
          for(int y : new int[] { top - 1, top - 2, bottom, bottom + 1 }) {
             assertEquals(0, normal.image().getRGB(x, y) >>> 24,
                          "premise: a normal bar has background at x=" + x + ", y=" + y);
-            assertEquals(hex(new Color(normal.image().getRGB(x, y), true)),
-                         hex(new Color(summary.image().getRGB(x, y), true)),
-                         "no cap: background at x=" + x + ", y=" + y);
          }
       }
+
+      int barPixels = 0;
+
+      // the same image but for the bar's color
+      for(int y = 0; y < H; y++) {
+         for(int x = 0; x < W; x++) {
+            int rgb = normal.image().getRGB(x, y);
+
+            if(rgb == BAR.getRGB()) {
+               rgb = SUMMARY.getRGB();
+               barPixels++;
+            }
+
+            assertEquals(rgb, summary.image().getRGB(x, y), "no cap at x=" + x + ", y=" + y);
+         }
+      }
+
+      assertTrue(barPixels > 0, "premise: the bar is painted");
    }
 
    @Test
@@ -144,7 +158,7 @@ class GanttSummaryRenderTest {
       Drawn bar = r.bar("Group");
       IntervalGeometry geom = (IntervalGeometry) bar.vo().getGeometry();
       Rectangle2D box = bar.box();
-      int top = (int) Math.floor(H - box.getMaxY());
+      int top = (int) Math.floor(H - 1 - box.getMaxY());
       int left = (int) Math.floor(box.getMinX()) + 2;
 
       assertFalse(geom.isSummary());
@@ -152,6 +166,11 @@ class GanttSummaryRenderTest {
       assertRgb(BAR, r.pixel(bar.at(0.25)));
       assertRgb(BarVO.progressTint(BAR), r.pixel(bar.at(0.75)));
       assertEquals(0, r.image().getRGB(left, top - 1) >>> 24, "nothing above a normal bar");
+
+      // a one pixel strip against the bar's edge, whichever way the edge rounds
+      long rows = IntStream.range(top - 4, top + (int) box.getHeight() + 4)
+         .filter(y -> r.image().getRGB(left, y) >>> 24 != 0).count();
+      assertEquals(Math.round(box.getHeight()), rows, "only the bar's own rows are painted");
    }
 
    // ---- harness -----------------------------------------------------------------------------
