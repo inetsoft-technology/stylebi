@@ -456,7 +456,8 @@ public class VSExportService {
                rvs, response.getOutputStream(), principal, format, previewPrintLayout, print, match,
                expandSelections, current, bookmarks, onlyDataComponents, csvConfig, null,
                response.getTableObserver(),
-               excelToCSV, exportAllTabbedCrosstab, response.isAuditExport());
+               excelToCSV, exportAllTabbedCrosstab, response.isAuditExport(),
+               response.isFitCharts());
          }
       }
       finally {
@@ -745,7 +746,7 @@ public class VSExportService {
          try(OutputStream out = new FileOutputStream(excelFile)) {
             writeViewsheetExport(rvs, out, principal, fmt, previewPrintLayout, print, match,
                expandSelections,  current, bookmarks, onlyDataComponents, csvConfig, null, null, true,
-               false, true);
+               false, true, false);
          }
 
          // export to csv. add the excel file to csv zip.
@@ -753,7 +754,7 @@ public class VSExportService {
             tempFile.write(out -> {
                writeViewsheetExport(rvs, out, principal, format,  previewPrintLayout, print,
                   false, expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                     excelFile, null, true, false, true);
+                     excelFile, null, true, false, true, false);
             });
 
             response.setContentLength(tempFile.getLength());
@@ -768,7 +769,7 @@ public class VSExportService {
             writeViewsheetExport(
                     rvs, out, principal, format,  previewPrintLayout, print, match,
                     expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                    null, null, false, exportAllTabbedCrosstab, true);
+                    null, null, false, exportAllTabbedCrosstab, true, response.isFitCharts());
          });
 
          response.setContentLength(tempFile.getLength());
@@ -801,7 +802,7 @@ public class VSExportService {
    {
       writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
          expandSelections, current, bookmarks, onlyDataComponents, csvConfig, excelFile,
-         tableObserver, excelToCSV, exportAllTabbedTables, true);
+         tableObserver, excelToCSV, exportAllTabbedTables, true, false);
    }
 
    private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
@@ -811,7 +812,8 @@ public class VSExportService {
                                      CSVConfig csvConfig, File excelFile,
                                      BiConsumer<String, TableLens> tableObserver,
                                      boolean excelToCSV,
-                                     boolean exportAllTabbedTables, boolean audit)
+                                     boolean exportAllTabbedTables, boolean audit,
+                                     boolean fitCharts)
       throws Exception
    {
       if(format == FileFormatInfo.EXPORT_TYPE_SNAPSHOT) {
@@ -840,6 +842,10 @@ public class VSExportService {
 
          if(tableObserver != null && exporter instanceof AbstractVSExporter) {
             ((AbstractVSExporter) exporter).setTableObserver(tableObserver);
+         }
+
+         if(fitCharts && exporter instanceof AbstractVSExporter) {
+            ((AbstractVSExporter) exporter).setFitCharts(true);
          }
 
          writeViewsheetExport(rvs, exporter, principal, match, expandSelections, current, bookmarks,

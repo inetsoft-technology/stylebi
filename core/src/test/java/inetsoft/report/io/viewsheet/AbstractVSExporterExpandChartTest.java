@@ -196,6 +196,76 @@ class AbstractVSExporterExpandChartTest {
       assertFits(written);
    }
 
+   // Bug #84880: with fitCharts a chart that scrolls on the page keeps its assembly size and is
+   // written with the real size graph, laid out at that size (all the columns inside the region)
+   @Test
+   void fitChartsKeepsAScrollableChartAtTheAssemblySize() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true);
+      Dimension original = new Dimension(info.getPixelSize());
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertTrue(exporter.slices.isEmpty(), "the chart should not be sliced");
+      assertEquals(1, exporter.written.size(), "the chart should be written once");
+      Written written = exporter.written.get(0);
+      assertEquals(original, written.assemblySize, "the chart is written at the assembly size");
+      assertFits(written);
+   }
+
+   // Bug #84880: a large scrollable chart (the assembly itself is more than EXPORT_SIZE^2) is
+   // still sliced, but from the real size graph at the assembly size, never from an expanded graph
+   @Test
+   void fitChartsSlicesALargeScrollableChartFromTheRealSizeGraph() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true);
+      info.setPixelSize(new Dimension(LARGE_WIDTH, LARGE_HEIGHT));
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.slices.size(), "precondition: the chart area needs slices");
+      Slice slice = exporter.slices.get(0);
+      assertTrue(slice.match, "the slices use the real size graph");
+      assertEquals(new Dimension(LARGE_WIDTH, LARGE_HEIGHT),
+                   written(slice.assembly, slice.pair.getRealSizeVGraph()).assemblySize,
+                   "the assembly is not expanded");
+      assertFits(written(slice.assembly, slice.pair.getRealSizeVGraph()));
+   }
+
+   // Bug #84880: a chart that scrolls vertically (dimension on y, plot resized in height) is
+   // fitted into its height too
+   @Test
+   void fitChartsKeepsAVerticallyScrollableChartAtTheAssemblyHeight() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(false);
+      swapAxes(info.getVSChartInfo());
+      info.setPixelSize(new Dimension(300, 500));
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      assertEquals(new Dimension(300, 500), exporter.written.get(0).assemblySize);
+      assertFits(exporter.written.get(0));
+   }
+
+   // Bug #84880: the switch is off by default, the same chart is expanded as before
+   @Test
+   void fitChartsIsOffByDefault() throws Exception {
+      assertFalse(new CapturingExporter().isFitCharts());
+      ChartVSAssemblyInfo info = plotResize(true);
+      int originalWidth = info.getPixelSize().width;
+      CapturingExporter exporter = new CapturingExporter();
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      assertTrue(exporter.written.get(0).assemblySize.width > originalWidth,
+         "without fitCharts the scrollable chart is expanded");
+   }
+
    // Bug #77978: the expanded height is capped (10000px), PDF writes the expanded graph at
    // its natural row pitch (clipped at the cap) instead of squeezing all rows into the cap
    @Test
