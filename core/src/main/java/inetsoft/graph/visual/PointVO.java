@@ -217,10 +217,14 @@ public class PointVO extends ElementVO {
 
       if(outline != null) {
          Shape shape = getShape(shp, pos, radius, elem.getSizeFrame() != null);
-         g.setStroke(new BasicStroke(2));
-         g.setColor(outline);
-         g.draw(shape);
-         g.setStroke(new BasicStroke(1));
+
+         // a cleared shape draws nothing, so it has no outline
+         if(shape != null) {
+            g.setStroke(new BasicStroke(2));
+            g.setColor(outline);
+            g.draw(shape);
+            g.setStroke(new BasicStroke(1));
+         }
       }
 
       if(shp.isFill()) {

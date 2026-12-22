@@ -25,6 +25,7 @@ import inetsoft.graph.geometry.PointGeometry;
 import inetsoft.graph.guide.legend.LegendGroup;
 import inetsoft.graph.internal.GTool;
 import inetsoft.graph.visual.*;
+import inetsoft.report.PDFPrinter;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.*;
@@ -34,18 +35,22 @@ import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
+import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.util.graphics.SVGSupport;
+import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * The shape of a Gantt milestone: a field bound to it gives each value its own shape and a
@@ -57,6 +62,18 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class GanttMilestoneShapeTest {
+   // Batik is not on the core test classpath: use a stub that never sees an SVG graphics
+   @BeforeEach
+   void stubSvgSupport() {
+      savedSvgSupport = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+   }
+
+   @AfterEach
+   void restoreSvgSupport() {
+      SVGSupport._CACHE[0] = savedSvgSupport;
+   }
+
    @Test
    void boundFieldGivesEachValueItsShapeAndALegend() {
       due.setShapeField(shapeField());
@@ -102,6 +119,81 @@ class GanttMilestoneShapeTest {
       for(double width : unselected) {
          assertEquals(selected[0], width, 0.5, "brushing does not change the size");
       }
+   }
+
+   @Test
+   void clearedShapeOnAModernChartDrawsTheBarsOnly() {
+      Plot plot = modernPlot(GShape.NIL);
+      BufferedImage bars = plot.paint(BarVO.class);
+      BufferedImage all = plot.paint(BarVO.class, PointVO.class);
+      List<Rectangle2D> bounds = plot.barBounds();
+
+      assertFalse(bounds.isEmpty(), "the chart has bars");
+
+      for(Rectangle2D bar : bounds) {
+         assertNotEquals(BACKGROUND.getRGB(),
+                         all.getRGB((int) bar.getCenterX(), (int) bar.getCenterY()), "bar " + bar);
+      }
+
+      assertEquals(0, count(all, Color.WHITE), "no outline");
+      assertArrayEquals(pixels(bars), pixels(all), "the milestones draw nothing");
+   }
+
+   @Test
+   void clearedShapeOnAModernChartPaintsTheWholeGraph() {
+      BufferedImage img = image(SIZE.width, SIZE.height);
+      Graphics2D g = img.createGraphics();
+
+      try {
+         modernPlot(GShape.NIL).vgraph().paintGraph(g, true);
+      }
+      finally {
+         g.dispose();
+      }
+
+      assertTrue(count(img, BACKGROUND) < SIZE.width * SIZE.height, "the chart is drawn");
+   }
+
+   @Test
+   void clearedShapeOnAModernChartPaintsOnPdf() {
+      PDFPrinter pdf = new PDFPrinter(new ByteArrayOutputStream());
+      modernPlot(GShape.NIL).paint(pdf, BarVO.class, PointVO.class);
+   }
+
+   @Test
+   void diamondOnAModernChartKeepsItsOutline() {
+      Plot plot = modernPlot(GShape.FILLED_DIAMOND);
+
+      assertEquals(0, count(plot.paint(BarVO.class), Color.WHITE), "premise: no white in the bars");
+      assertTrue(count(plot.paint(BarVO.class, PointVO.class), Color.WHITE) > 0, "outline");
+   }
+
+   private Plot modernPlot(GShape shape) {
+      mark = VizMark.MODERN_LIGHT;
+      due.setShapeFrame(new StaticShapeFrame(shape));
+      Plot plot = plot(null, rows());
+      PointElement point = plot.milestoneElement();
+
+      assertEquals(Color.WHITE, point.getOutlineColor(), "premise: the milestone has an outline");
+      assertEquals(shape, point.getShapeFrame().getShape(point.getVar(0)), "premise: the shape");
+      return plot;
+   }
+
+   private static BufferedImage image(int width, int height) {
+      BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = img.createGraphics();
+      g.setColor(BACKGROUND);
+      g.fillRect(0, 0, width, height);
+      g.dispose();
+      return img;
+   }
+
+   private static int[] pixels(BufferedImage img) {
+      return img.getRGB(0, 0, img.getWidth(), img.getHeight(), null, 0, img.getWidth());
+   }
+
+   private static long count(BufferedImage img, Color color) {
+      return Arrays.stream(pixels(img)).filter(rgb -> rgb == color.getRGB()).count();
    }
 
    private static void assertShapePerStatus(Plot plot) {
@@ -156,6 +248,7 @@ class GanttMilestoneShapeTest {
       ChartVSAssemblyInfo assembly = new ChartVSAssemblyInfo();
       assembly.setVSChartInfo(gantt);
       assembly.setChartDescriptor(new ChartDescriptor());
+      assembly.setVizMark(mark);
 
       GraphGenerator gen = GraphGenerator.getGenerator(
          assembly, all == null ? null : dataSet(all), dataSet(rows), new VariableTable(), null,
@@ -195,6 +288,32 @@ class GanttMilestoneShapeTest {
          }
 
          return fail("no milestone element");
+      }
+
+      // the visuals of the types, without the axes and labels
+      BufferedImage paint(Class<?>... types) {
+         BufferedImage img = image(SIZE.width, SIZE.height);
+         Graphics2D g = img.createGraphics();
+         paint(g, types);
+         g.dispose();
+         return img;
+      }
+
+      void paint(Graphics2D g, Class<?>... types) {
+         for(Class<?> type : types) {
+            for(VisualObject vo : GTool.getVOs(vgraph)) {
+               if(type.isInstance(vo)) {
+                  vo.paint(g);
+               }
+            }
+         }
+      }
+
+      List<Rectangle2D> barBounds() {
+         return GTool.getVOs(vgraph).stream()
+            .filter(BarVO.class::isInstance)
+            .map(VisualObject::getBounds)
+            .toList();
       }
 
       List<Milestone> milestones() {
@@ -267,6 +386,9 @@ class GanttMilestoneShapeTest {
    private final VSChartAggregateRef start = agg("Start", "Min");
    private final VSChartAggregateRef end = agg("End", "Max");
    private final VSChartAggregateRef due = agg("Due", "Max");
+   private VizMark mark;
+   private SVGSupport savedSvgSupport;
+   private static final Color BACKGROUND = Color.BLACK;
    private static final int IMAGE_SIZE = 40;
    private static final Dimension SIZE = new Dimension(600, 400);
 }

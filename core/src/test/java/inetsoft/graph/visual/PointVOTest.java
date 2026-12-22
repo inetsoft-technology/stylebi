@@ -24,9 +24,11 @@ import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.PointElement;
 import inetsoft.graph.scale.LinearScale;
+import inetsoft.report.PDFPrinter;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.util.graphics.SVGSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -37,12 +39,17 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Radius, bounds, shapes, dodging and layout of PointVO. Visual objects created without layout
@@ -202,6 +209,84 @@ class PointVOTest {
       {
          assertEquals(12, vo.getUnscaledSize(pos, null), EPS, "side " + pos);
       }
+   }
+
+   // ---- outline
+
+   /** Two outlined points: the first has a cleared shape, the second a filled circle. */
+   private static List<PointVO> clearedAndShaped() {
+      CategoricalShapeFrame shapes = new CategoricalShapeFrame("s");
+      shapes.init(new Object[] { 1.0, 2.0 }, new GShape[] { GShape.NIL, GShape.FILLED_CIRCLE });
+      PointElement elem = new PointElement("x", "y");
+      elem.setShapeFrame(shapes);
+      elem.setSizeFrame(new StaticSizeFrame(10));
+      elem.setColorFrame(new StaticColorFrame(Color.RED));
+      elem.setHint(GraphElement.HINT_ALPHA, 1.0);
+      elem.setOutlineColor(Color.WHITE);
+      List<PointVO> vos = visuals(elem, data(new double[] { 2, 50, 1.0 },
+                                             new double[] { 6, 50, 2.0 }));
+
+      assertEquals(0, vos.get(0).getShapes().length, "premise: the first shape is cleared");
+      assertEquals(1, vos.get(1).getShapes().length, "premise: the second has a shape");
+      return vos;
+   }
+
+   /** Paint on black and count the pixels of the color. */
+   private static int count(PointVO vo, Color color) {
+      BufferedImage img = new BufferedImage(1000, 1000, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g = img.createGraphics();
+
+      try {
+         vo.paint(g);
+      }
+      finally {
+         g.dispose();
+      }
+
+      int count = 0;
+
+      for(int rgb : img.getRGB(0, 0, 1000, 1000, null, 0, 1000)) {
+         count += rgb == color.getRGB() ? 1 : 0;
+      }
+
+      return count;
+   }
+
+   // Batik is not on the core test classpath: use a stub that never sees an SVG graphics
+   private static void withoutSvg(Runnable test) {
+      SVGSupport saved = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+
+      try {
+         test.run();
+      }
+      finally {
+         SVGSupport._CACHE[0] = saved;
+      }
+   }
+
+   @Test
+   @DisplayName("a cleared shape draws no outline, the other points of the element keep theirs")
+   void outlineFollowsEachPointsShape() {
+      withoutSvg(() -> {
+         List<PointVO> vos = clearedAndShaped();
+
+         assertEquals(1000 * 1000, count(vos.get(0), Color.BLACK), "nothing is drawn");
+         assertTrue(count(vos.get(1), Color.WHITE) > 0, "outline");
+         assertTrue(count(vos.get(1), Color.RED) > 0, "marker");
+      });
+   }
+
+   @Test
+   @DisplayName("an outlined point with a cleared shape paints on a PDF")
+   void clearedShapeWithOutlinePaintsOnPdf() {
+      withoutSvg(() -> {
+         PDFPrinter pdf = new PDFPrinter(new ByteArrayOutputStream());
+
+         for(PointVO vo : clearedAndShaped()) {
+            assertDoesNotThrow(() -> vo.paint(pdf));
+         }
+      });
    }
 
    // ---- position

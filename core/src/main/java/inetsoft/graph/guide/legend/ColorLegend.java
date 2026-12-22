@@ -99,7 +99,8 @@ public class ColorLegend extends Legend {
          if(shapes != null && shapes.getField() == null) {
             GShape shape = shapes.getShape(elem.getVarCount() > 0 ? elem.getVar(0) : null);
 
-            if(shape != null) {
+            // a cleared shape draws nothing, so the square is kept
+            if(shape != null && shape != GShape.NIL) {
                return shape;
             }
          }
