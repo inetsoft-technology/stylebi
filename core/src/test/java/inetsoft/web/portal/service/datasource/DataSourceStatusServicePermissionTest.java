@@ -96,6 +96,10 @@ class DataSourceStatusServicePermissionTest {
       when(securityEngine.checkPermission(
          any(), eq(ResourceType.DATA_SOURCE), eq(DENIED_ADDITIONAL), eq(ResourceAction.READ)))
          .thenReturn(true);
+      // WRITE on everything, so only the missing READ can stop a test
+      when(securityEngine.checkPermission(
+         any(), eq(ResourceType.DATA_SOURCE), anyString(), eq(ResourceAction.WRITE)))
+         .thenReturn(true);
 
       service = new DataSourceStatusService(repository, securityEngine, registry);
    }

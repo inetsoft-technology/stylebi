@@ -85,6 +85,27 @@ class DataSourceStatusPermissionTest {
    }
 
    @Test
+   void additionalConnectionNeedsWriteOnItsPermissionName() throws Exception {
+      DataSourceRegistry registry = mock(DataSourceRegistry.class);
+      when(registry.getDataSourceFullNames()).thenReturn(new String[] { "Orders" });
+      when(repository.getDataSource("Orders/add")).thenReturn(source);
+      service = new DataSourceStatusService(repository, security, registry);
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), eq("Orders::add"),
+                                    eq(ResourceAction.READ))).thenReturn(true);
+      // rights on the raw path must not count
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), eq("Orders/add"),
+                                    any())).thenReturn(true);
+
+      var result = service.getDataSourceConnectionStatuses(
+         ImmutableDataSourceConnectionStatusRequest.builder()
+            .addPaths("Orders/add").updateStatus(true).timeZone("UTC").build(), principal);
+
+      assertNotNull(result.get(0));
+      verify(repository, never()).testDataSource(any(), any(), any());
+      verify(repository, never()).updateDataSourceStatus(any());
+   }
+
+   @Test
    void writerTestsAndSaves() throws Exception {
       grant(ResourceAction.READ, true);
       grant(ResourceAction.WRITE, true);
