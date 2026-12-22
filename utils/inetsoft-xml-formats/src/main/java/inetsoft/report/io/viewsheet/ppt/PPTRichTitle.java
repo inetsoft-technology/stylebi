@@ -321,6 +321,11 @@ final class PPTRichTitle {
          double gap = i + 1 < pieces.size() ?
             pieces.get(i + 1).x() - piece.x() - piece.width() : 0;
 
+         if(piece.isBidi()) {
+            addBidiRuns(paragraph, piece);
+            continue;
+         }
+
          if(gap <= 0 || text.isEmpty()) {
             addRun(paragraph, piece, text);
             continue;
@@ -337,6 +342,26 @@ final class PPTRichTitle {
          }
 
          addRun(paragraph, piece, text.substring(last)).setCharacterSpacing(gap * SCALE);
+      }
+   }
+
+   // PowerPoint orders digits, spaces and brackets by their run's language, so each direction
+   // gets runs of its own
+   private static void addBidiRuns(XSLFTextParagraph paragraph, Piece piece) {
+      boolean[] rtl = piece.directions().rtl();
+
+      for(int start = 0, end = 1; end <= rtl.length; end++) {
+         if(end < rtl.length && rtl[end] == rtl[start]) {
+            continue;
+         }
+
+         XSLFTextRun run = addRun(paragraph, piece, clean(piece.text().substring(start, end)));
+
+         if(rtl[start]) {
+            run.getRPr(true).setLang(piece.directions().language());
+         }
+
+         start = end;
       }
    }
 
@@ -419,23 +444,86 @@ final class PPTRichTitle {
    }
 
    /**
+    * The directions of a text that is reordered to be shown, by character.
+    * @param base true when the text as a whole runs right to left.
+    * @param language the language of its right-to-left characters.
+    * @param levels the embedding levels.
+    * @param rtl the characters that belong to right-to-left text, its numbers included.
+    */
+   private record Directions(boolean base, String language, byte[] levels, boolean[] rtl) {
+      /**
+       * @return the directions, or null for a text that is shown as it is written.
+       */
+      static Directions of(String text) {
+         if(!Bidi.requiresBidi(text.toCharArray(), 0, text.length())) {
+            return null;
+         }
+
+         Bidi bidi = new Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+         byte[] levels = new byte[text.length()];
+         boolean[] rtl = new boolean[text.length()];
+
+         for(int i = 0; i < bidi.getRunCount(); i++) {
+            int start = bidi.getRunStart(i);
+            int end = bidi.getRunLimit(i);
+            int level = bidi.getRunLevel(i);
+            boolean number = level > 0 && text.substring(start, end).codePoints().noneMatch(
+               c -> Character.getDirectionality(c) == Character.DIRECTIONALITY_LEFT_TO_RIGHT ||
+                  // PowerPoint swaps a currency sign and its number in right-to-left text
+                  !bidi.baseIsLeftToRight() && Character.getType(c) == Character.CURRENCY_SYMBOL);
+            Arrays.fill(levels, start, end, (byte) level);
+            Arrays.fill(rtl, start, end, level % 2 == 1 || number);
+         }
+
+         boolean hebrew = text.codePoints().anyMatch(
+            c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HEBREW);
+         return new Directions(!bidi.baseIsLeftToRight(), hebrew ? "he-IL" : "ar-SA", levels, rtl);
+      }
+
+      /**
+       * @return the directions of the characters that are left, unchanged by the cut.
+       */
+      Directions keep(SortedMap<Integer, String> rest) {
+         int length = rest.values().stream().mapToInt(String::length).sum();
+         byte[] levels = new byte[length];
+         boolean[] rtl = new boolean[length];
+         int to = 0;
+
+         for(Map.Entry<Integer, String> part : rest.entrySet()) {
+            int n = part.getValue().length();
+            System.arraycopy(this.levels, part.getKey(), levels, to, n);
+            System.arraycopy(this.rtl, part.getKey(), rtl, to, n);
+            to += n;
+         }
+
+         return new Directions(base, language, levels, rtl);
+      }
+   }
+
+   /**
     * A piece of text in one font, in pixels from the title's top left.
+    * @param directions its directions, or null when it is shown as it is written.
     */
    private record Piece(String text, Font font, Color color, double x, double width,
-                        double baseline, double ascent, double height)
+                        double baseline, double ascent, double height, Directions directions)
    {
+      Piece(String text, Font font, Color color, double x, double width, double baseline,
+            double ascent, double height)
+      {
+         this(text, font, color, x, width, baseline, ascent, height, Directions.of(text));
+      }
+
       // text that needs reordering stays apart, else its neighbours would move with it
       boolean joins(Piece next) {
          return !isBidi() && !next.isBidi() && Math.abs(baseline - next.baseline) <= 1;
       }
 
       boolean isBidi() {
-         return Bidi.requiresBidi(text.toCharArray(), 0, text.length());
+         return directions != null;
       }
 
       boolean isRightToLeft() {
-         return isBidi() &&
-            !new Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight();
+         return isBidi() && directions.base();
       }
 
       /**
@@ -452,34 +540,55 @@ final class PPTRichTitle {
          Piece piece = this;
 
          if(x + width > clip.getMaxX()) {
-            piece = piece.shorten(clip.getMaxX() - x, isRightToLeft(), false);
+            piece = piece.shorten(clip.getMaxX() - x, false);
          }
 
          if(piece != null && x < clip.getMinX()) {
-            piece = piece.shorten(piece.x + piece.width - clip.getMinX(), !isRightToLeft(), true);
+            piece = piece.shorten(piece.x + piece.width - clip.getMinX(), true);
          }
 
          return piece;
       }
 
       /**
+       * Drops characters from one side as the text is shown.
        * @param room the width to fit.
-       * @param head true to drop characters from the start of the text, else from its end.
-       * @param keepRight true to keep the right edge, else the left one.
+       * @param keepRight true to drop from the left and keep the right edge, else the reverse.
        */
-      private Piece shorten(double room, boolean head, boolean keepRight) {
-         String rest = text;
-         double w = Common.stringWidth(rest, font);
+      private Piece shorten(double room, boolean keepRight) {
+         TreeMap<Integer, String> rest = new TreeMap<>();
+         BreakIterator chars = BreakIterator.getCharacterInstance();
+         chars.setText(text);
 
-         while(!rest.isEmpty() && w > room) {
-            rest = head ? rest.substring(rest.offsetByCodePoints(0, 1)) :
-               rest.substring(0, rest.offsetByCodePoints(rest.length(), -1));
-            w = Common.stringWidth(rest, font);
+         for(int i = 0, end = chars.next(); end != BreakIterator.DONE; end = chars.next()) {
+            rest.put(i, text.substring(i, end));
+            i = end;
          }
 
-         return rest.isEmpty() ? null :
-            new Piece(rest, font, color, keepRight ? x + width - w : x, w, baseline, ascent,
-                      height);
+         Integer[] shown = rest.keySet().toArray(new Integer[0]);
+
+         if(isBidi()) {
+            byte[] levels = new byte[shown.length];
+
+            for(int i = 0; i < levels.length; i++) {
+               levels[i] = directions.levels()[shown[i]];
+            }
+
+            Bidi.reorderVisually(levels, 0, shown, 0, shown.length);
+         }
+
+         String left = text;
+         double w = Common.stringWidth(left, font);
+
+         for(int i = 0; i < shown.length && w > room; i++) {
+            rest.remove(shown[keepRight ? i : shown.length - 1 - i]);
+            left = String.join("", rest.values());
+            w = Common.stringWidth(left, font);
+         }
+
+         return left.isEmpty() ? null :
+            new Piece(left, font, color, keepRight ? x + width - w : x, w, baseline, ascent,
+                      height, isBidi() ? directions.keep(rest) : null);
       }
    }
 

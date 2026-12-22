@@ -36,10 +36,12 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -152,6 +154,67 @@ class RichTitleSvgExportTest {
       // the clip and the box are both relative to the lane's corner
       assertEquals(new Rectangle2D.Double(0, 0, lanes.get(0).getWidth(), lanes.get(0).getHeight()),
                    clipBounds(svg, id.group(1)));
+   }
+
+   @Test
+   void aTitleThatFailsLeavesTheRestOfTheFileAsItWas() throws Exception {
+      markedChart().setRichTitle(colouredTitle());
+      String drawn = svgWithMark(false);
+
+      String failed = svgWithMark(true);
+
+      assertEquals(1, paths(drawn, MARK).size(), "precondition: the mark is one element");
+      assertEquals(paths(drawn, MARK), paths(failed, MARK), "neither clipped nor moved");
+   }
+
+   // a shape is drawn over the whole chart after the title
+   private String svgWithMark(boolean fail) throws Exception {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      List<String> thrown = new ArrayList<>();
+      SVGVSExporter exporter = new SVGVSExporter(out) {
+         @Override
+         protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                      ResolvedRichTitle rich, Insets insets, String alt)
+         {
+            if(fail) {
+               ResolvedCell bad = new ResolvedCell(0, 1, 1, 1, 0, 0, 100, 20);
+               // a missing run stops the painter after the first cell
+               bad.getLines().add(new ResolvedLine(0, 0, 40, 14, 11, Arrays.asList(
+                  (ResolvedRun) null)));
+               rich.getCells().add(bad);
+            }
+
+            Graphics2D g = ReflectionTestUtils.invokeMethod(getHelper(), "getGraphics");
+            Shape clip = g.getClip();
+            AffineTransform transform = g.getTransform();
+
+            try {
+               super.drawRichTitle(info, box, rich, insets, alt);
+            }
+            catch(RuntimeException ex) {
+               thrown.add(ex.getClass().getSimpleName());
+               throw ex;
+            }
+            finally {
+               assertEquals(clip == null ? null : clip.getBounds2D(),
+                            g.getClip() == null ? null : g.getClip().getBounds2D());
+               assertEquals(transform, g.getTransform());
+               Graphics2D mark = (Graphics2D) g.create();
+               mark.setColor(new Color(1, 2, 3));
+               mark.fill(new Rectangle(0, 0, 3000, 3000));
+               mark.dispose();
+            }
+         }
+      };
+
+      export(exporter);
+      exporter.write();
+
+      assertEquals(fail ? 1 : 0, thrown.size(), "precondition: " + thrown);
+      DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+      factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+      factory.newDocumentBuilder().parse(new ByteArrayInputStream(out.toByteArray()));
+      return out.toString(StandardCharsets.UTF_8);
    }
 
    @Test
@@ -273,4 +336,5 @@ class RichTitleSvgExportTest {
       new RuntimeViewsheetExtension(createOpenViewsheetEvent());
 
    private static final String INK = "rgb(25,118,109)";
+   private static final String MARK = "rgb(1,2,3)";
 }

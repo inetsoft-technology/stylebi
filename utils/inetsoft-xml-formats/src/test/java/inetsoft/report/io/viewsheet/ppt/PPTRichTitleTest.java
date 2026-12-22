@@ -33,7 +33,8 @@ import org.apache.poi.xslf.usermodel.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.*;
+import org.openxmlformats.schemas.drawingml.x2006.main.CTRegularTextRun;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTGroupShape;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -48,6 +49,7 @@ import java.io.*;
 import java.util.List;
 import java.util.*;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -178,6 +180,97 @@ class PPTRichTitleTest {
       assertTrue(isRtl(boxes.get(1)), "its mark goes at the left, as the title draws it");
       assertEquals(TextAlign.LEFT, boxes.get(1).getTextParagraphs().get(0).getTextAlign());
       assertFalse(isRtl(boxes.get(2)));
+   }
+
+   @ParameterizedTest
+   @MethodSource("mixedDirections")
+   void eachDirectionIsARunInItsLanguage(String text, boolean rtl, List<String> expected) {
+      XSLFTextBox box = boxes(title(300, 40, cell(0, 0, 300, 20, line(
+         0, 0, text(text, 0, 200))))).get(0);
+
+      assertEquals(expected, languages(box));
+      assertEquals(text, box.getText(), "in reading order, with nothing added");
+      assertEquals(rtl, isRtl(box));
+   }
+
+   static Stream<Arguments> mixedDirections() {
+      return Stream.of(
+         Arguments.of(HEBREW + " 12 Rev", true, List.of("he-IL:" + HEBREW + " 12 ", "en-US:Rev")),
+         Arguments.of("(" + HEBREW + ") 42%", true, List.of("he-IL:(" + HEBREW + ") 42%")),
+         Arguments.of("Rev " + HEBREW + " 12", false,
+                      List.of("en-US:Rev ", "he-IL:" + HEBREW + " 12")),
+         Arguments.of("Q3 (12%) " + HEBREW, false,
+                      List.of("en-US:Q3 (12%) ", "he-IL:" + HEBREW)),
+         Arguments.of("(Rev " + HEBREW + ")", false,
+                      List.of("en-US:(Rev ", "he-IL:" + HEBREW, "en-US:)")),
+         Arguments.of(HEBREW + " (Rev 12) " + HEBREW, true,
+                      List.of("he-IL:" + HEBREW + " (", "en-US:Rev 12", "he-IL:) " + HEBREW)),
+         Arguments.of(HEBREW + " $4.2M", true, List.of("he-IL:" + HEBREW + " ", "en-US:$4.2M")),
+         Arguments.of(HEBREW + " -$1,200 " + HEBREW, true,
+                      List.of("he-IL:" + HEBREW + " -", "en-US:$1,200", "he-IL: " + HEBREW)),
+         Arguments.of(HEBREW + " 12/22/2026", true, List.of("he-IL:" + HEBREW + " 12/22/2026")),
+         Arguments.of(ARABIC + " 12 Rev", true, List.of("ar-SA:" + ARABIC + " 12 ", "en-US:Rev")),
+         Arguments.of("Rev " + ARABIC + " 12", false,
+                      List.of("en-US:Rev ", "ar-SA:" + ARABIC + " 12")),
+         Arguments.of("42% (12)", false, List.of("en-US:42% (12)")),
+         Arguments.of("Revenue (12%)", false, List.of("en-US:Revenue (12%)")));
+   }
+
+   @Test
+   void badgesKeysAndFootnotesSplitDirectionsToo() {
+      String text = HEBREW + " 12 Rev";
+      List<String> expected = List.of("he-IL:" + HEBREW + " 12 ", "en-US:Rev");
+      ResolvedBadge badge = new ResolvedBadge(Color.ORANGE, 9, 6, 2, 14, null);
+      ResolvedKeyEntry entry = new ResolvedKeyEntry(text, 0, 0, 0, 0, 0, null);
+      XSLFGroupShape group = title(600, 40, cell(0, 0, 600, 30, line(
+         0, 0, ResolvedRun.badge(text, FONT, Color.BLACK, 0, 0, 100, 18, 11, badge))),
+         cell(200, 0, 300, 30, line(0, 0, key(List.of(entry), null, 0, 0))));
+
+      assertEquals(expected, languages(autoShapes(group).stream()
+         .filter(s -> !s.getText().isEmpty()).findFirst().orElseThrow()));
+      assertEquals(expected, languages(boxes(group).get(0)));
+
+      XSLFGroupShape note = PPTRichTitle.footnote(
+         slide, new ResolvedFootnote(List.of(new ResolvedFootnote.Line(List.of(
+            new ResolvedFootnote.Run(text, FONT, Color.GRAY, 0)))), 15, 11.25f, 400, text),
+         new Rectangle2D.Double(X, Y, 300, 33.75), text);
+      assertEquals(expected, languages(boxes(note).get(0)));
+   }
+
+   @Test
+   void mixedTextIsCutAsItIsShown() {
+      // shown as "Rev 12 " and then the Hebrew
+      String text = HEBREW + " 12 Rev";
+      int width = (int) Math.ceil(Common.stringWidth(text, FONT));
+      int rev = (int) Math.ceil(Common.stringWidth("Rev", FONT)) + 1;
+
+      XSLFTextBox left = boxes(title(300, 40, cell(0, 0, rev, 20, line(
+         0, 0, text(text, 0, width))))).get(0);
+      assertEquals("Rev", left.getText().strip());
+      assertTrue(isRtl(left), "it still belongs to a right-to-left text");
+
+      XSLFTextBox right = boxes(title(300, 40, cell(50, 0, 200, 20, line(
+         -rev, 0, text(text, 0, width))))).get(0);
+      assertEquals(HEBREW + " 12", right.getText().strip());
+   }
+
+   @ParameterizedTest
+   @MethodSource("cutDirections")
+   void aCutKeepsTheDirectionsOfTheWholeText(String text, String shown, List<String> expected) {
+      int width = (int) Math.ceil(Common.stringWidth(text, FONT));
+      int room = (int) Math.ceil(Common.stringWidth(shown, FONT)) + 1;
+
+      assertEquals(expected, languages(boxes(title(300, 40, cell(0, 0, room, 20, line(
+         0, 0, text(text, 0, width))))).get(0)));
+   }
+
+   static Stream<Arguments> cutDirections() {
+      return Stream.of(
+         // a bracket or a hyphen at the cut stays on the side it was
+         Arguments.of("2026 Rev: " + HEBREW + " (12)", "2026 Rev: (",
+                      List.of("en-US:2026 Rev: ", "he-IL:)")),
+         Arguments.of(HEBREW + " Q3-2026", "Q3-", List.of("en-US:Q3-")),
+         Arguments.of(HEBREW + " $4.2M", "$4", List.of("en-US:$4")));
    }
 
    @Test
@@ -727,6 +820,13 @@ class PPTRichTitleTest {
       return shape.getTextParagraphs().get(0).getTextRuns();
    }
 
+   // each run as language:text
+   private static List<String> languages(XSLFTextShape shape) {
+      return runs(shape).stream()
+         .map(r -> ((CTRegularTextRun) r.getXmlObject()).getRPr().getLang() + ":" + r.getRawText())
+         .toList();
+   }
+
    private static boolean isRtl(XSLFTextShape shape) {
       return shape.getXmlObject().toString().contains("rtl=\"true\"") ||
          shape.getXmlObject().toString().contains("rtl=\"1\"");
@@ -822,5 +922,6 @@ class PPTRichTitleTest {
    private static final double Y = 60;
    private static final Font FONT = new Font("Arial", Font.PLAIN, 12);
    private static final String HEBREW = "\u05e9\u05dc\u05d5\u05dd";
+   private static final String ARABIC = "\u0645\u0631\u062d\u0628\u0627";
    private static final String CJK = "\u6536\u5165";
 }

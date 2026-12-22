@@ -164,6 +164,40 @@ class RichTitleOfficeExportTest {
    }
 
    @Test
+   void aPptFootnoteThatFailsIsLeftOutAndTheTitleStays() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      RichTitle title = infoTitle();
+      title.setInfoFootnote(true);
+      info.setRichTitle(title);
+      PPTExporter show = new PPTExporter();
+      show.setUp();
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      int[] calls = new int[1];
+      PPTVSExporter exporter = new PPTVSExporter(show, out) {
+         @Override
+         protected void drawFootnote(ChartVSAssemblyInfo chart, TextVSAssembly box,
+                                     ResolvedFootnote footnote, String alt)
+         {
+            calls[0]++;
+            List<ResolvedFootnote.Line> lines = new ArrayList<>(footnote.getLines());
+            lines.add(new ResolvedFootnote.Line(List.of(
+               new ResolvedFootnote.Run("Bad", null, Color.BLACK, 0))));
+            super.drawFootnote(chart, box, new ResolvedFootnote(
+               lines, footnote.getLineHeight(), footnote.getAscent(), footnote.getWidth(),
+               footnote.getText()), alt);
+         }
+      };
+
+      export(exporter);
+      exporter.write();
+
+      assertEquals(1, calls[0], "precondition: the footnote was drawn");
+      List<XSLFGroupShape> groups = groups(out.toByteArray());
+      assertEquals(1, groups.size(), "the title, and nothing of the footnote");
+      assertEquals(List.of("Revenue"), texts(groups.get(0)));
+   }
+
+   @Test
    void theExcelPictureAndThePptGroupCarryTheSentenceAsDescription() throws Exception {
       ChartVSAssemblyInfo info = markedChart();
       info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
