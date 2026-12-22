@@ -30,7 +30,7 @@ import java.util.*;
 
 /**
  * The two periods a chart's date comparison compares, in a script. It reads the comparison the
- * chart applies when it is called, and can't be written. Every function returns null when there
+ * chart applies when it is called. Its functions can't be replaced, and return null when there
  * is nothing to compare.
  */
 public class ChartDateComparisonScriptable implements ScriptScope {

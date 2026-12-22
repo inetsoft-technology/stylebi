@@ -167,13 +167,6 @@ public class ChartVSAScriptable extends VSAScriptable
     */
    @Override
    public void putMember(String name, Object value) {
-      if(DateComparisonExpressions.NAME.equals(name)) {
-         // noted as a write that sets nothing, and dropped
-         super.putMember(name, value);
-         getVarMap().remove(name);
-         return;
-      }
-
       guardInfoWrite(() -> {
          putMember0(name, value);
          return null;

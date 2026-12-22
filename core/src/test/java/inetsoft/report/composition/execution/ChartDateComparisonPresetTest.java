@@ -26,6 +26,7 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
+import inetsoft.util.script.ScriptException;
 import inetsoft.web.binding.handler.RichTitleSeriesSync;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,7 +54,7 @@ import static org.junit.jupiter.api.Assertions.*;
                DcInMemoryViewsheetFixture.Config.class },
    initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class ChartDateComparisonPresetTest {
    @BeforeEach
    void setUp() {
@@ -135,6 +136,36 @@ class ChartDateComparisonPresetTest {
            SUM);
       addPresets(CHART, SUM);
       assertEquals("vs Oct 1, 2020 – Oct 31, 2020 | up +310", view(CHART));
+   }
+
+   // the call then fails as any other title expression with an error does
+   @ParameterizedTest
+   @ValueSource(strings = { "var dateComparison = 6;", "this.dateComparison = 6;" })
+   void aScriptsOwnValueOfThatNameFailsOnlyItsChart(String script) throws Exception {
+      DateComparisonInfo dc = dc(DateComparisonInfo.CHANGE);
+      open(dc, SUM);
+      fixture.addChart("Chart2", dc, XConstants.MONTH_DATE_GROUP, SUM);
+      addPresets(CHART, SUM);
+      addPresets("Chart2", SUM);
+      info(CHART).setScript(script);
+      info(CHART).setScriptEnabled(true);
+
+      ScriptException error = assertThrows(ScriptException.class, () -> view(CHART));
+      assertTrue(error.getMessage().contains("dateComparison.label is not a function"),
+                 error::getMessage);
+      assertEquals("vs Q2 | up +510 | up +102.0%", view("Chart2"));
+   }
+
+   @Test
+   void aTitlesWriteStaysInItsChart() throws Exception {
+      DateComparisonInfo dc = dc(DateComparisonInfo.CHANGE);
+      open(dc, SUM);
+      fixture.addChart("Chart2", dc, XConstants.MONTH_DATE_GROUP, SUM);
+      info(CHART).setRichTitle(title(new TextRun("r1", "=this.dateComparison = 6")));
+      addPresets("Chart2", SUM);
+      box.executeView(CHART, true);
+      assertEquals(6, ((Number) box.getScope().execute("dateComparison", CHART)).intValue());
+      assertEquals("vs Q2 | up +510 | up +102.0%", view("Chart2"));
    }
 
    @Test

@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
                DcInMemoryViewsheetFixture.Config.class },
    initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class ChartPeriodQueryTest {
    @BeforeEach
    void setUp() {

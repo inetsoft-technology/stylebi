@@ -21,6 +21,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.script.viewsheet.*;
 import inetsoft.test.*;
 import inetsoft.test.dc.DcInMemoryViewsheetFixture;
@@ -145,13 +146,43 @@ class ChartDateComparisonScriptTest {
    }
 
    @ParameterizedTest
-   @ValueSource(strings = { "dateComparison = 5", "this.dateComparison = 5",
-                            "Chart1.dateComparison = null", "dateComparison.label = 5",
-                            "delete dateComparison.label" })
-   void aWriteNeitherFailsNorSticks(String write) throws Exception {
+   @ValueSource(strings = { "var dateComparison = 6", "dateComparison = 6",
+                            "this.dateComparison = 6", "Chart1.dateComparison = 6",
+                            "let dateComparison = 6",
+                            "var dateComparison = 5; dateComparison = dateComparison + 1" })
+   void aScriptReadsItsOwnValueOfThatName(String write) throws Exception {
       Set<Object> members = members();
-      VSAScriptable chart = box.getScope().getVSAScriptable(CHART);
-      chart.resetUnrecognizedWrites();
+      Object data = box.getData(CHART);
+
+      assertEquals(6, number(write + "; dateComparison"));
+      assertEquals(6, number("dateComparison"), "a later script of the chart");
+      assertEquals(members, members());
+      assertSame(data, box.getData(CHART));
+
+      box.resetAll(new ChangedAssemblyList());
+      assertEquals(6, number("dateComparison"), "after a refresh");
+
+      box.resetRuntime();
+      assertEquals("vs Q2", eval("dateComparison.label()"));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "var dateComparison = 6", "dateComparison = 6",
+                            "this.dateComparison = 6" })
+   void aWrittenValueStaysInItsChart(String write) throws Exception {
+      DateComparisonInfo dc =
+         standard("Q-all-gM", "2021-08-17", false, true, DateComparisonInfo.CHANGE, 1);
+      fixture.addChart("Chart2", dc, XConstants.MONTH_DATE_GROUP, SUM);
+      box.getVGraphPair("Chart2");
+      eval(write);
+      assertEquals("vs Q2", box.getScope().execute("dateComparison.label()", "Chart2"));
+      assertEquals("vs Q2", box.getScope().execute("this.dateComparison.label()", "Chart2"));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "dateComparison.label = 5", "delete dateComparison.label" })
+   void theFunctionsCannotBeReplaced(String write) throws Exception {
+      Set<Object> members = members();
       Object data = box.getData(CHART);
 
       eval(write + "; 1");
@@ -159,17 +190,11 @@ class ChartDateComparisonScriptTest {
       assertEquals(510.0, number("this.dateComparison.change('Sum(Amount)')"));
       assertEquals(members, members());
       assertSame(data, box.getData(CHART));
-
-      if(!write.contains("label")) {
-         assertEquals(List.of("dateComparison"), chart.getUnrecognizedWrites());
-      }
    }
 
-   // the accepted exception holds for a variable at the top of the chart's script too
    @Test
-   void onlyAFunctionsVariableOfThatNameWins() throws Exception {
+   void aFunctionsVariableOfThatNameIsItsOwn() throws Exception {
       assertEquals(5, number("(function() { var dateComparison = 5; return dateComparison; })()"));
-      assertEquals("vs Q2", eval("var dateComparison = 6; dateComparison.label()"));
       assertEquals("vs Q2", eval("this.dateComparison.label()"));
    }
 
