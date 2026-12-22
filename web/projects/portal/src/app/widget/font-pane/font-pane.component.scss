@@ -22,10 +22,14 @@
    list-style: none;
 }
 
-// list rows hover with the neutral fill, like .selectable-list; the selected font keeps its fill
+// list rows hover with the neutral fill, like .selectable-list; the selected font keeps its fill. No
+// fill on a custom-themed page, where every colour is the theme's.
 .font-option:not(.selected):hover {
-  background-color: var(--inet-list-hover-bg-color);
   cursor: pointer;
+}
+
+.font-option:not(.selected):where(:not(:root.custom-theme *)):hover {
+  background-color: var(--inet-list-hover-bg-color);
 }
 
 input.font-size {

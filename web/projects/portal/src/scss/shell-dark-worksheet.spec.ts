@@ -169,13 +169,14 @@ describe("worksheet endpoint discs and concatenation icon (E1, E2, C2, G)", () =
       expect(dark.length).toBe(1);
    });
 
-   it("keeps a themed page's secondary", () => {
+   it("keeps a themed page's secondary, next to its collapse handle hover (Feature #85031)", () => {
       const themed = ruleNamed(":root:where(.custom-theme)");
       const plain = themed.filter(r => r.at.length === 0);
       const guarded = themed.filter(r => r.at.some(a => a.startsWith("@supports")));
 
       expect(plain.length).toBe(1);
-      expect(sameBody(plain[0].body, "--inet-graph-endpoint-color: var(--inet-secondary-color)"),
+      expect(sameBody(plain[0].body, "--inet-graph-endpoint-color: var(--inet-secondary-color); " +
+         "--inet-collapse-handle-hover-bg-color: var(--inet-overlay-hover-bg-color)"),
          plain[0].body).toBe(true);
       expect(guarded.length).toBeGreaterThan(0);
       expect(plain[0].index).toBeGreaterThan(guarded[0].index);

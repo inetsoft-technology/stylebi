@@ -146,7 +146,7 @@ describe("classic viewer toolbar band in the dark shell (PR19, D1)", () => {
 
    it("is read by the viewer's toolbar buttons too", () => {
       const viewer = read(join(src, "app", "vsobjects", "viewer-app.component.scss"), "viewer-app.component.scss");
-      expect(viewer).toMatch(/\.viewer-toolbar-btn\.icon-hover-bg:not\(\[disabled\]\):hover\s*\{\s*background-color:\s*var\(--inet-vs-toolbar-bg-color\);/);
+      expect(viewer).toMatch(/\.viewer-toolbar-btn\.icon-hover-bg:where\(:not\(:root\.custom-theme \*\)\):not\(\[disabled\]\):hover\s*\{\s*background-color:\s*var\(--inet-vs-toolbar-bg-color\);/);
    });
 });
 

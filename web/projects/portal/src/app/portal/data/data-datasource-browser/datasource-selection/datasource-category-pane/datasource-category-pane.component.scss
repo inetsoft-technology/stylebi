@@ -45,7 +45,12 @@
 }
 
 // a list row hovers with the neutral fill, no border box (shell-design-spec.md); a selected category
-// keeps its selected fill while hovered
-.datasource-category-option:not(.bg-selected):hover {
+// keeps its selected fill while hovered. On a custom-themed page the row hovers with the theme's own
+// hover fill.
+.datasource-category-option:not(.bg-selected):where(:not(:root.custom-theme *)):hover {
   background-color: var(--inet-ui-neutral-hover-bg-color);
+}
+
+.datasource-category-option:not(.bg-selected):where(:root.custom-theme *):hover {
+  background-color: var(--inet-hover-primary-bg-color);
 }

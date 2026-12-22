@@ -41,8 +41,9 @@
   transition: background-color 120ms ease, box-shadow 120ms ease;
 
   // an icon button: neutral fill and a stronger icon on hover, the 2px ring on keyboard focus. The
-  // glyph pins its own colour (.icon-color-default is !important), so it is strengthened directly.
-  &:hover {
+  // glyph pins its own colour (.icon-color-default is !important), so it is strengthened directly. No
+  // fill or stronger icon on a custom-themed page, where every colour is the theme's.
+  &:where(:not(:root.custom-theme *)):hover {
     background-color: var(--inet-ui-neutral-hover-bg-color);
     color: var(--inet-hover-text-color);
 
@@ -51,11 +52,15 @@
     }
   }
 
-  // keyboard focus: the hover chip plus the ring, as on every shell icon button
+  // keyboard focus: the hover chip plus the ring, as on every shell icon button (the ring alone on a
+  // custom-themed page)
   &:focus-visible {
     outline: none;
-    background-color: var(--inet-ui-neutral-hover-bg-color);
     box-shadow: var(--inet-focus-ring);
+  }
+
+  &:where(:not(:root.custom-theme *)):focus-visible {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
   }
 }
 

@@ -61,8 +61,9 @@
 }
 
 // the header's sort/text buttons sit on the coloured header strip: an opaque neutral hover chip
-// reads as a hole punched in it, so they hover with the translucent overlay instead
-.column-buttons .column-button.hover-bg-primary:not([disabled]):hover {
+// reads as a hole punched in it, so they hover with the translucent overlay instead. A custom-themed
+// page keeps the theme's own hover fill (.hover-bg-primary).
+.column-buttons .column-button.hover-bg-primary:where(:not(:root.custom-theme *)):not([disabled]):hover {
   background-color: var(--inet-overlay-hover-bg-color);
 }
 

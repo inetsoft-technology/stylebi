@@ -75,8 +75,10 @@ describe("dialog tabs underline, modern shell (#84399)", () => {
          "color: var(--inet-text-color); background-color: var(--inet-shell-surface-default); " +
          "border-color: var(--inet-default-border-color) var(--inet-default-border-color) " +
          "var(--inet-shell-surface-default); }");
-      expect(ruleFrom(css, ".nav-tabs .nav-link:not(.active):hover {").replace(/\s+/g, " "))
-         .toBe(".nav-tabs .nav-link:not(.active):hover { " +
+      // behind the custom-theme gate (Feature #85031), whose braces would end the rule early
+      const gated = css.replaceAll("#{$not-themed}", "<not-themed>");
+      expect(ruleFrom(gated, ".nav-tabs .nav-link:not(.active)<not-themed>:hover {").replace(/\s+/g, " "))
+         .toBe(".nav-tabs .nav-link:not(.active)<not-themed>:hover { " +
             "background-color: var(--inet-ui-neutral-hover-bg-color); border-color: transparent; }");
    });
 

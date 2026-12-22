@@ -662,8 +662,9 @@ input[type="radio"]:not(.form-check-input) {
 // --inet-icon-color, so the hover sets that property on the button to darken the X like the help icon
 // beside it. Not in dashboard content (a text input's error box draws a dialog header inside the
 // assembly). Like a bare-glyph .icon-btn-ghost--glyph, a box-shadow spread draws the fill a few
-// pixels past the X, so the chip matches the other icon chips without moving the rest layout.
-.modal-header .btn-close#{$outside-content}:not([disabled]):hover {
+// pixels past the X, so the chip matches the other icon chips without moving the rest layout. No chip
+// and no darker X on a custom-themed page, where every colour is the theme's.
+.modal-header .btn-close#{$outside-content}#{$not-themed}:not([disabled]):hover {
   --inet-icon-color: var(--inet-hover-text-color);
   background-color: var(--inet-ui-neutral-hover-bg-color);
   border-radius: var(--inet-radius-lg);
@@ -673,17 +674,21 @@ input[type="radio"]:not(.form-check-input) {
 // keyboard focus draws the same neutral chip as hover with the 2px ring outside it, as on
 // .icon-btn-ghost; the X keeps its rest colour unless hovered. The ring starts past the 3px chip
 // spread, so that area is chip, not ring colour (Bootstrap's own focus shadow is made transparent on
-// .btn-close above)
+// .btn-close above). A custom-themed page has no chip, so there the plain ring is drawn.
 .modal-header .btn-close#{$outside-content}:not([disabled]):focus-visible {
   outline: none;
-  background-color: var(--inet-ui-neutral-hover-bg-color);
   border-radius: var(--inet-radius-lg);
+  box-shadow: var(--inet-focus-ring);
+}
+
+.modal-header .btn-close#{$outside-content}#{$not-themed}:not([disabled]):focus-visible {
+  background-color: var(--inet-ui-neutral-hover-bg-color);
   box-shadow: 0 0 0 3px var(--inet-ui-neutral-hover-bg-color),
               0 0 0 calc(3px + var(--inet-focus-ring-width)) var(--inet-focus-ring-color);
 }
 
 // hovered while keyboard-focused: the same chip and ring (the hover rule above would drop the ring)
-.modal-header .btn-close#{$outside-content}:not([disabled]):focus-visible:hover {
+.modal-header .btn-close#{$outside-content}#{$not-themed}:not([disabled]):focus-visible:hover {
   box-shadow: 0 0 0 3px var(--inet-ui-neutral-hover-bg-color),
               0 0 0 calc(3px + var(--inet-focus-ring-width)) var(--inet-focus-ring-color);
 }
@@ -1302,13 +1307,13 @@ a:not([href]) {
   }
 
   // an item marked with the shell selected fill (the current bookmark) keeps it while hovered,
-  // focused or pressed
-  &.bg-selected:hover,
-  &.bg-selected:focus,
-  &.bg-selected:active,
-  &.bg-bold-selected:hover,
-  &.bg-bold-selected:focus,
-  &.bg-bold-selected:active {
+  // focused or pressed. On a custom-themed page it takes the theme's own hover fill, as every item does.
+  &.bg-selected#{$not-themed}:hover,
+  &.bg-selected#{$not-themed}:focus,
+  &.bg-selected#{$not-themed}:active,
+  &.bg-bold-selected#{$not-themed}:hover,
+  &.bg-bold-selected#{$not-themed}:focus,
+  &.bg-bold-selected#{$not-themed}:active {
     background-color: var(--inet-shell-selected-bg-color);
   }
 
@@ -1804,8 +1809,14 @@ $zoom-cue-gutter: 1.25rem;
   border-color: var(--inet-default-border-color) var(--inet-default-border-color) var(--inet-shell-surface-default);
 }
 
-// the active tab keeps its look (surface fill, open bottom edge) while hovered
-.nav-tabs .nav-link:not(.active):hover {
+// the active tab keeps its look (surface fill, open bottom edge) while hovered. On a custom-themed page a
+// tab hovers with the border box in the theme's border colour, not the neutral fill; :where() keeps that
+// rule at the weight it had before the neutral hover, so a theme's own tab hover still wins.
+.nav-tabs .nav-link:where(:not(.active))#{$themed}:hover {
+  border-color: var(--inet-default-border-color);
+}
+
+.nav-tabs .nav-link:not(.active)#{$not-themed}:hover {
   background-color: var(--inet-ui-neutral-hover-bg-color);
   // the neutral fill is the hover; a border box on hover reads as a second, nested tab
   border-color: transparent;
@@ -2149,8 +2160,9 @@ ngb-datepicker .btn-light.bg-primary.text-white {
 
 // A calendar day hovers with the neutral fill like other shell lists, instead of ng-bootstrap's
 // tertiary grey (#F8F9FA, a cool grey off the warm palette) and its outline box. Shell calendars
-// only: a dashboard control's calendar (.dropdown-datepicker) is content and keeps its look.
-.ngb-dp-day#{$outside-content} [ngbDatepickerDayView]:hover:not(.bg-primary) {
+// only: a dashboard control's calendar (.dropdown-datepicker) is content and keeps its look. Not on a
+// custom-themed page, which keeps ng-bootstrap's hover and the theme's button border.
+.ngb-dp-day#{$outside-content}#{$not-themed} [ngbDatepickerDayView]:hover:not(.bg-primary) {
   background-color: var(--inet-ui-neutral-hover-bg-color);
   // the day is a .btn-light, whose hover draws a 1px border
   border-color: transparent;

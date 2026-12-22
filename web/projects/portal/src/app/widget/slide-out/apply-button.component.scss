@@ -50,7 +50,7 @@
 // 3's): the shell's 2px ring outside that half plus the neutral chip; the half sits above the other
 // half, so the ring is not hidden under its edge. The default button draws that ring on :focus, so also on
 // every mouse press; here it is keyboard focus (:focus-visible) only. !important for the same reason
-// as above.
+// as above. On a custom-themed page the half keeps the button's own fill under the ring.
 .input-group > .btn.btn-default:is(.input-group-btn, .input-group-btn-addon):not(:disabled) {
   &:focus {
     box-shadow: none !important;
@@ -58,8 +58,11 @@
 
   // (Bootstrap's .input-group .btn:focus already raises the focused half: z-index 5 over 2)
   &:focus-visible {
-    background-color: var(--inet-ui-neutral-hover-bg-color);
     box-shadow: var(--inet-focus-ring) !important;
+  }
+
+  &:where(:not(:root.custom-theme *)):focus-visible {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
   }
 }
 

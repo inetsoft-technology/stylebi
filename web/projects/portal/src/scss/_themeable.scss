@@ -913,13 +913,18 @@ schema-column, edit-join-table-column {
 // The worksheet details rows are composer chrome, not a dashboard table: they hover with the shell's
 // neutral fill, as every other shell row does, and keep their own text color (the viz hover token
 // they used was cool blue in light, and stayed light under light text in a dark shell). A
-// highlighted row keeps its highlight while hovered.
+// highlighted row keeps its highlight while hovered. On a custom-themed page they hover with the theme's
+// own hover fill.
 .table-data__row:hover {
   color: inherit;
 }
 
-.table-data__row:not(.highlighted):hover {
+.table-data__row:not(.highlighted)#{$not-themed}:hover {
   background-color: var(--inet-ui-neutral-hover-bg-color);
+}
+
+.table-data__row:not(.highlighted)#{$themed}:hover {
+  background-color: var(--inet-hover-primary-bg-color);
 }
 
 .table-data__row.highlighted {
@@ -955,6 +960,13 @@ schema-column, edit-join-table-column {
   &:focus {
     outline: none !important;
   }
+}
+
+// On a custom-themed page a viewer toolbar button hovers with the theme's own hover fill. Every other page
+// draws its hover in viewer-app.component.scss. The weight is that of the hover above, so a theme's own rule
+// still wins.
+.icon-hover-bg:where(.viewer-toolbar-btn)#{$themed}:not([disabled]):hover {
+  background-color: var(--inet-hover-primary-bg-color);
 }
 
 .toolbar-btn {
@@ -999,41 +1011,47 @@ schema-column, edit-join-table-column {
 // hover as .toolbar-ghost-actions .btn: neutral fill and a stronger icon on hover, the same fill plus
 // the 2px ring on keyboard focus. A bare glyph (no padding of its own) adds .icon-btn-ghost--glyph,
 // which draws the fill a few pixels past the glyph with a box-shadow spread, so the rest layout
-// never moves. Shell chrome only: dashboard content keeps its own icon styles.
+// never moves. Shell chrome only: dashboard content keeps its own icon styles. On a custom-themed page
+// every colour is the theme's, so there is no chip and no stronger icon; keyboard focus draws the ring.
 .icon-btn-ghost {
   --icon-btn-ghost-spread: 0px;
   border-radius: var(--inet-radius-lg);
   transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 
-  &#{$outside-content}:not([disabled]):not(.disabled):hover {
+  // the ring alone, for a custom-themed page; the chip and ring below replace it on every other page
+  &#{$outside-content}:focus-visible {
+    outline: none;
+    box-shadow: var(--inet-focus-ring);
+  }
+
+  &#{$outside-content}#{$not-themed}:not([disabled]):not(.disabled):hover {
     background-color: var(--inet-ui-neutral-hover-bg-color);
     box-shadow: 0 0 0 var(--icon-btn-ghost-spread) var(--inet-ui-neutral-hover-bg-color);
   }
 
   // an active toggle (.focus-icon-color, e.g. the tree's Recent) keeps its primary colour on hover
-  &#{$outside-content}:not([disabled]):not(.disabled):not(.focus-icon-color):hover {
+  &#{$outside-content}#{$not-themed}:not([disabled]):not(.disabled):not(.focus-icon-color):hover {
     color: var(--inet-hover-text-color);
   }
 
   // the glyph inside the button colours itself (the icon font gives every glyph --inet-icon-color,
   // .icon-color-default with !important), so it follows the button's stronger hover colour too; an
   // active glyph (.focus-icon-color, e.g. Favorites when on) keeps its primary colour
-  &#{$outside-content}:not([disabled]):not(.disabled):hover > i:not(.focus-icon-color) {
+  &#{$outside-content}#{$not-themed}:not([disabled]):not(.disabled):hover > i:not(.focus-icon-color) {
     color: var(--inet-hover-text-color) !important;
   }
 
   // keyboard focus draws the same neutral chip as hover (fill plus spread) with the 2px ring outside
   // it; the glyph keeps its rest colour unless hovered. The ring starts past the chip, so a bare
   // glyph's spread is chip, not ring colour (a single spread of spread + ring width filled it solid).
-  &#{$outside-content}:focus-visible {
-    outline: none;
+  &#{$outside-content}#{$not-themed}:focus-visible {
     background-color: var(--inet-ui-neutral-hover-bg-color);
     box-shadow: 0 0 0 var(--icon-btn-ghost-spread) var(--inet-ui-neutral-hover-bg-color),
                 0 0 0 calc(var(--icon-btn-ghost-spread) + var(--inet-focus-ring-width)) var(--inet-focus-ring-color);
   }
 
   // hovered while keyboard-focused: the same chip and ring (the hover rule above would drop the ring)
-  &#{$outside-content}:not([disabled]):not(.disabled):focus-visible:hover {
+  &#{$outside-content}#{$not-themed}:not([disabled]):not(.disabled):focus-visible:hover {
     box-shadow: 0 0 0 var(--icon-btn-ghost-spread) var(--inet-ui-neutral-hover-bg-color),
                 0 0 0 calc(var(--icon-btn-ghost-spread) + var(--inet-focus-ring-width)) var(--inet-focus-ring-color);
   }
@@ -1044,8 +1062,9 @@ schema-column, edit-join-table-column {
 }
 
 // An icon inside a row that already shows the hover fill (tree "..." trigger, list kebab): a second
-// fill on the same neutral would not show, so the icon strengthens its colour instead.
-.icon-btn-in-row#{$outside-content}:not([disabled]):not(.disabled):hover {
+// fill on the same neutral would not show, so the icon strengthens its colour instead (not on a
+// custom-themed page: the stronger colour goes with the shell's fill).
+.icon-btn-in-row#{$outside-content}#{$not-themed}:not([disabled]):not(.disabled):hover {
   color: var(--inet-hover-text-color) !important;
 }
 
