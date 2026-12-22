@@ -32,13 +32,14 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.apache.poi.sl.usermodel.PictureData.PictureType;
 import org.apache.poi.xslf.usermodel.*;
 import org.openxmlformats.schemas.drawingml.x2006.main.*;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTBackgroundProperties;
-import org.openxmlformats.schemas.presentationml.x2006.main.CTPicture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1040,22 +1041,27 @@ public class PPTVSExporter extends AbstractVSExporter {
    }
 
    @Override
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
-                                  BufferedImage img, Insets insets, String alt,
-                                  boolean footnote)
+   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                ResolvedRichTitle rich, Insets insets, String alt)
    {
-      try {
-         XSLFPictureShape picture =
-            createPicture(img, getTitleImageBounds(coordinator, box, insets), null);
+      int height = rich.getLaneHeight() - insets.top - insets.bottom;
+      PPTRichTitle.title(slide, rich, getTitleBounds(box, insets, rich.getWidth(), height), alt);
+   }
 
-         if(alt != null) {
-            CTPicture xml = (CTPicture) picture.getXmlObject();
-            xml.getNvPicPr().getCNvPr().setDescr(alt);
-         }
-      }
-      catch(Exception ex) {
-         LOG.error("Failed to write rich title: " + info.getAbsoluteName(), ex);
-      }
+   @Override
+   protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                               ResolvedFootnote footnote, String alt)
+   {
+      Rectangle2D bounds = getTitleBounds(box, new Insets(0, 0, 0, 0), footnote.getWidth(),
+                                          footnote.getHeight());
+      PPTRichTitle.footnote(slide, footnote, bounds, alt);
+   }
+
+   // the size is the layout's, as the box's is cut to whole points
+   private Rectangle2D getTitleBounds(TextVSAssembly box, Insets insets, int width, int height) {
+      Rectangle2D bounds = getTitleImageBounds(coordinator, box, insets);
+      double scale = coordinator.getScale();
+      return new Rectangle2D.Double(bounds.getX(), bounds.getY(), width * scale, height * scale);
    }
 
    /**

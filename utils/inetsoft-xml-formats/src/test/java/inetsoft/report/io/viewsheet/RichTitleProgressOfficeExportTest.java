@@ -26,6 +26,8 @@ import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.apache.poi.sl.usermodel.ShapeType;
+import org.apache.poi.xslf.usermodel.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,6 +38,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import javax.imageio.ImageIO;
 import java.awt.*;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -47,8 +50,8 @@ import java.util.zip.ZipInputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The Excel and PowerPoint exports draw a progress run in the rich title's picture, at the
- * bar the export resolves.
+ * The Excel export draws a progress run in the rich title's picture and the PowerPoint export as
+ * two shapes, at the bar the export resolves.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -70,12 +73,19 @@ class RichTitleProgressOfficeExportTest {
    }
 
    @Test
-   void aPowerPointTitlePictureCarriesTheBar() throws Exception {
+   void aPowerPointTitleHasTheBarAsShapes() throws Exception {
       ChartVSAssemblyInfo info = boardChart();
 
-      byte[] ppt = export(FileFormatInfo.EXPORT_TYPE_POWERPOINT);
+      XSLFGroupShape title = titleGroup(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT));
 
-      assertBarAtItsBox(titlePicture(ppt, "ppt/media/", info), info.resolveRichTitle(false, true));
+      ResolvedRichTitle rich = info.resolveRichTitle(false, true);
+      Rectangle box = box(rich);
+      int fillWidth = onlyBar(rich).getFillWidth();
+      assertTrue(fillWidth > 0 && fillWidth < box.width, "premise: a part filled: " + fillWidth);
+      List<XSLFAutoShape> bars = bars(title);
+      assertEquals(2, bars.size(), "the track and the fill");
+      assertBar(bars.get(0), TRACK, box, title);
+      assertBar(bars.get(1), FILL, new Rectangle(box.x, box.y, fillWidth, box.height), title);
    }
 
    @Test
@@ -83,17 +93,47 @@ class RichTitleProgressOfficeExportTest {
       ChartVSAssemblyInfo info = markedChart();
       info.setRichTitle(RichTitleFixtures.pattern("A"));
 
-      for(BufferedImage img : new BufferedImage[] {
-         titlePicture(export(FileFormatInfo.EXPORT_TYPE_EXCEL), "xl/media/", info),
-         titlePicture(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/", info) })
-      {
-         for(int x = 0; x < img.getWidth(); x++) {
-            for(int y = 0; y < img.getHeight(); y++) {
-               int p = img.getRGB(x, y) | 0xff000000;
-               assertNotEquals(FILL.getRGB(), p, "a fill pixel at " + x + "," + y);
-               assertNotEquals(TRACK.getRGB(), p, "a track pixel at " + x + "," + y);
-            }
+      BufferedImage img =
+         titlePicture(export(FileFormatInfo.EXPORT_TYPE_EXCEL), "xl/media/", info);
+
+      for(int x = 0; x < img.getWidth(); x++) {
+         for(int y = 0; y < img.getHeight(); y++) {
+            int p = img.getRGB(x, y) | 0xff000000;
+            assertNotEquals(FILL.getRGB(), p, "a fill pixel at " + x + "," + y);
+            assertNotEquals(TRACK.getRGB(), p, "a track pixel at " + x + "," + y);
          }
+      }
+
+      assertEquals(0, bars(titleGroup(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT))).size());
+   }
+
+   private static void assertBar(XSLFAutoShape bar, Color color, Rectangle box,
+                                 XSLFGroupShape title)
+   {
+      Rectangle2D lane = title.getAnchor();
+      Rectangle2D anchor = bar.getAnchor();
+      assertEquals(color, bar.getFillColor());
+      assertEquals(lane.getX() + box.x * 0.75, anchor.getX(), 0.01);
+      assertEquals(lane.getY() + box.y * 0.75, anchor.getY(), 0.01);
+      assertEquals(box.width * 0.75, anchor.getWidth(), 0.01);
+      assertEquals(box.height * 0.75, anchor.getHeight(), 0.01);
+      assertEquals(ShapeType.ROUND_RECT, bar.getShapeType());
+   }
+
+   // the shapes in a bar's colours
+   private static List<XSLFAutoShape> bars(XSLFGroupShape title) {
+      return title.getShapes().stream()
+         .filter(s -> s.getClass() == XSLFAutoShape.class).map(s -> (XSLFAutoShape) s)
+         .filter(s -> FILL.equals(s.getFillColor()) || TRACK.equals(s.getFillColor())).toList();
+   }
+
+   // the only group on the slide
+   private static XSLFGroupShape titleGroup(byte[] ppt) throws Exception {
+      try(XMLSlideShow show = new XMLSlideShow(new ByteArrayInputStream(ppt))) {
+         List<XSLFShape> groups = show.getSlides().get(0).getShapes().stream()
+            .filter(s -> s instanceof XSLFGroupShape).toList();
+         assertEquals(1, groups.size());
+         return (XSLFGroupShape) groups.get(0);
       }
    }
 
