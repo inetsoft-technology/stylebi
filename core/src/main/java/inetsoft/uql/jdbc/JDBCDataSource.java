@@ -687,6 +687,22 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
    }
 
    /**
+    * Sets whether the connections of this data source are requested to be read-only, with
+    * auto-commit off. This is a request to the JDBC driver, not all drivers enforce it.
+    */
+   public void setReadOnly(boolean readOnly) {
+      this.readOnly = readOnly;
+   }
+
+   /**
+    * Checks whether the connections of this data source are requested to be read-only. A custom
+    * {@link ConnectionPoolFactory} is responsible for honoring this.
+    */
+   public boolean isReadOnly() {
+      return readOnly;
+   }
+
+   /**
     * Set the database type.
     * @param type a constant represents the database type.
     */
@@ -865,6 +881,9 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
          else if(isAnsiJoin() != jdbcObj.isAnsiJoin()) {
             result = false;
          }
+         else if(isReadOnly() != jdbcObj.isReadOnly()) {
+            result = false;
+         }
          else if(!Tool.equals(getDefaultDatabase(), jdbcObj.getDefaultDatabase())) {
             result = false;
          }
@@ -987,6 +1006,7 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
          ansiJoin = attr.equalsIgnoreCase("true");
       }
 
+      readOnly = "true".equalsIgnoreCase(Tool.getAttribute(root, "readOnly"));
       attr = Tool.getAttribute(root, "unasgn");
 
       if(attr != null) {
@@ -1011,6 +1031,7 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
          "\" transactionIsolation=\"" + isolation +
          "\" nameOption=\"" + option +
          "\" ansiJoin=\"" + ansiJoin +
+         "\" readOnly=\"" + readOnly +
          "\" unasgn=\"" + unasgn +
          "\" custom=\"" + custom + "\"");
 
@@ -1387,7 +1408,9 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
     * Identity of an datasource.
     */
    public String getIdentity() {
-      return url + "__USER__" + credential.getUser() + "__DEFDB__" + defaultdb;
+      String identity = url + "__USER__" + credential.getUser() + "__DEFDB__" + defaultdb;
+      // don't share cached results with a writable data source
+      return readOnly ? identity + "__READONLY__" : identity;
    }
 
    /*
@@ -1557,7 +1580,8 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
          return Objects.equals(driver, jdbc.driver) &&
             Objects.equals(url, jdbc.url) &&
             Objects.equals(credential, jdbc.credential) &&
-            Objects.equals(defaultdb, jdbc.defaultdb);
+            Objects.equals(defaultdb, jdbc.defaultdb) &&
+            readOnly == jdbc.readOnly;
       }
       catch(Exception ex) {
          // ignore
@@ -1603,6 +1627,7 @@ public class JDBCDataSource extends AdditionalConnectionDataSource<JDBCDataSourc
    private String defaultdb = null; // set the default database
    private int isolation = -1; // default
    private boolean ansiJoin = false; // use ansi syntax for join
+   private boolean readOnly = false;
    private int option = DEFAULT_OPTION;
    private TreeMap<String, String> poolProperties = new TreeMap<>();
    private boolean custom = false;

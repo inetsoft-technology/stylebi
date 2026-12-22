@@ -19,6 +19,8 @@ package inetsoft.uql.jdbc;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XPrincipal;
+import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -84,6 +86,11 @@ public class JNDIConnectionPoolFactory extends DefaultConnectionPoolFactory {
 
       if(dataSource == null) {
          dataSource = super.getConnectionPool(jdbcDataSource, user);
+      }
+      else if(jdbcDataSource.isReadOnly()) {
+         // changing a container connection would affect the other users of its pool
+         throw new MessageException(Catalog.getCatalog().getString(
+            "common.datasource.readOnlyExternalPool", jdbcDataSource.getFullName()));
       }
 
       return dataSource;

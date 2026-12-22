@@ -22,6 +22,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.pool.HikariProxyConnection;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.util.*;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import org.immutables.value.Value;
 import org.slf4j.Logger;
@@ -140,6 +141,10 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
          password = jdbcDataSource.getPassword();
       }
 
+      if(jdbcDataSource.isReadOnly()) {
+         JDBCHandler.checkReadOnlySupported(jdbcDataSource);
+      }
+
       try {
          config.setDataSource(new DefaultDataSource(
             JDBCHandler.getDriver(jdbcDataSource.getDriver()),
@@ -155,10 +160,18 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
             }
             catch(Throwable ignore) {
             }
+
+            // fail with a message that names the option if the driver rejects it
+            if(jdbcDataSource.isReadOnly()) {
+               JDBCHandler.setReadOnly(connection, jdbcDataSource);
+            }
          }
          finally {
             Tool.closeQuietly(connection);
          }
+      }
+      catch(MessageException e) {
+         throw e;
       }
       catch(Exception e) {
          LOG.warn(
@@ -224,6 +237,11 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
       // per source properties
       XUtil.applyProperties(config, jdbcDataSource.getPoolProperties(), "", fullName, jdbc4);
 
+      // applied last, so that no pool property can override the option
+      if(jdbcDataSource.isReadOnly()) {
+         applyReadOnly(config, jdbcDataSource);
+      }
+
       if(!jdbc4 && config.getConnectionTestQuery() == null) {
          SQLHelper helper = SQLHelper.getSQLHelper(
             SQLHelper.getProductName(jdbcDataSource, true));
@@ -241,6 +259,37 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
       }
 
       return config;
+   }
+
+   /**
+    * Makes the connections of a pool read-only, with auto-commit off.
+    */
+   private void applyReadOnly(HikariConfig config, JDBCDataSource jdbcDataSource) {
+      Properties env = SreeEnv.getProperties();
+      Map<String, String> properties = jdbcDataSource.getPoolProperties();
+
+      if("false".equalsIgnoreCase(properties.get("readOnly")) ||
+         "true".equalsIgnoreCase(properties.get("autoCommit")) ||
+         "false".equalsIgnoreCase(env.getProperty("hikari.readOnly")) ||
+         "true".equalsIgnoreCase(env.getProperty("hikari.autoCommit")))
+      {
+         LOG.warn(
+            "The read-only option of data source {} overrides its readOnly and autoCommit " +
+            "connection pool properties", jdbcDataSource.getFullName());
+      }
+
+      String driver = jdbcDataSource.getDriver();
+
+      if(driver != null && (driver.startsWith("oracle.jdbc.") ||
+         driver.startsWith("com.microsoft.sqlserver.") || driver.startsWith("net.snowflake.")))
+      {
+         LOG.warn(
+            "The driver of data source {} does not enforce read-only connections, use a " +
+            "read-only database account", jdbcDataSource.getFullName());
+      }
+
+      config.setReadOnly(true);
+      config.setAutoCommit(false);
    }
 
    /**
@@ -586,6 +635,7 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
       @Nullable
       String driver();
       int transactionIsolation();
+      boolean isReadOnly();
       @Nullable
       String defaultDatabase();
       String fullName();
@@ -605,6 +655,7 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
                .isRequireLogin(ds.isRequireLogin())
                .driver(ds.getDriver())
                .transactionIsolation(ds.getTransactionIsolation())
+               .isReadOnly(ds.isReadOnly())
                .defaultDatabase(ds.getDefaultDatabase())
                .fullName(ds.getFullName());
          }
