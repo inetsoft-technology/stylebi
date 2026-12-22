@@ -1298,7 +1298,7 @@ public class DateComparisonInfo implements Cloneable, XMLSerializable {
     * Date must use the same anchor, or the ANDed conditions select one week of an extra
     * period and drop a full one. (78454)
     */
-   private Date getPeriodAnchorDate(StandardPeriods periods) {
+   Date getPeriodAnchorDate(StandardPeriods periods) {
       Date endDay = periods.getRuntimeEndDay();
 
       if(dcInterval == null || !alignWeek()) {
