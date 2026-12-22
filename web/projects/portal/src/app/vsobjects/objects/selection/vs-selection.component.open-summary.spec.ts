@@ -280,7 +280,7 @@ describe("VSSelection open list summary (#84705)", () => {
 
       it("uses the dark text colour of the dropdown summary on a dark dashboard", () => {
          expect(css).toMatch(
-            /:host-context\(\.viz-dark\) \{[^]*?\.open-summary-on \.open-summary \{\s*color: #ADA8B4;/);
+            /:host-context\(\.viz-dark\) \{[^]*?\.open-summary-on \.open-summary \{\s*color: var\(--inet-viz-text-muted-dark\);/);
       });
    });
 });

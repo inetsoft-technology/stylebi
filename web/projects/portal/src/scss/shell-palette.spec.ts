@@ -1771,7 +1771,8 @@ describe("Portal header band (Bug #84664)", () => {
       expect(valueOf(marker.body, "width")).toBe("24px");
       expect(valueOf(marker.body, "height")).toBe("2px");
       expect(valueOf(marker.body, "bottom")).toBe("0");
-      expect(valueOf(marker.body, "background-color")).toBe("#B4610F");
+      // Bug #84906: the band ring token (#B4610F light, the dark shell's ring orange dark), not a literal
+      expect(valueOf(marker.body, "background-color")).toBe("var(--inet-band-focus-ring-color)");
       expect(valueOf(one(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar .nav-item:is(.history-open, .active)::after`).body, "top")).toBe("0");
       beats(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar .nav-item:is(.history-open, .active)::after`,
          `${GATE} ${STRIP} .nav-item:is(.history-open, .active)::after`);
@@ -2443,11 +2444,13 @@ describe("Welcome tiles (Bug #84646)", () => {
    // into an invalid selector (`...:not(.custom-theme)html.shell-dark[_nghost]`) and the browser drops the rule
    const DARK_GATE = ":host-context(body.viz-shell):host-context(html.shell-dark:not(.custom-theme))";
    const CARDS = ".welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card";
-   // [icon class, light tile, light icon, dark tile, dark icon] (criterion 21)
+   // [icon class, hue, light tile, light icon, dark icon] (criterion 21). Bug #84906: the colours are the
+   // --inet-welcome-tile-<hue>-bg / -fg tokens, declared on .welcome-page-container in each gate; the dark
+   // tile is 16% of the dark icon colour (rgba(143, 184, 238, 0.16) for the blue, as before the tokens).
    const TILES: [string, string, string, string, string][] = [
-      ["repository-icon", "#e6effa", "#2f6fb5", "rgba(143, 184, 238, 0.16)", "#8fb8ee"],
-      ["datetime-field-icon", "#e3f3ea", "#2e8b57", "rgba(127, 209, 160, 0.16)", "#7fd1a0"],
-      ["pinboard-icon", "#efe8f9", "#8a5cc2", "rgba(195, 163, 238, 0.16)", "#c3a3ee"],
+      ["repository-icon", "blue", "#e6effa", "#2f6fb5", "#8fb8ee"],
+      ["datetime-field-icon", "green", "#e3f3ea", "#2e8b57", "#7fd1a0"],
+      ["pinboard-icon", "violet", "#efe8f9", "#8a5cc2", "#c3a3ee"],
    ];
    let rules: { selectors: string[], body: string }[];
 
@@ -2462,24 +2465,34 @@ describe("Welcome tiles (Bug #84646)", () => {
       return found[0];
    };
 
-   for(const [icon, lightTile, lightIcon, darkTile, darkIcon] of TILES) {
+   for(const [icon, hue, lightTile, lightIcon, darkIcon] of TILES) {
       it(`C21a-c: the .${icon} tile is 44px, radius 10, tinted; the icon takes its colour, in light and dark`, () => {
          const tile = `${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`;
          const light = find(tile);
+         const bg = `--inet-welcome-tile-${hue}-bg`;
+         const fg = `--inet-welcome-tile-${hue}-fg`;
 
          expect(valueOf(light.body, "width")).toBe("44px");
          expect(valueOf(light.body, "height")).toBe("44px");
          expect(valueOf(light.body, "border-radius")).toBe("10px");
-         expect(lc(valueOf(light.body, "background-color"))).toBe(lightTile);
-         expect(lc(valueOf(find(`${tile} .${icon}`).body, "color"))).toBe(lightIcon);
+         // the tile rule reads the tokens (no hex), in one rule for both shells
+         expect(valueOf(light.body, "background-color")).toBe(`var(${bg})`);
+         expect(valueOf(light.body, "color")).toBe(`var(${fg})`);
+         expect(valueOf(find(`${tile} .${icon}`).body, "color")).toBe(`var(${fg})`);
 
-         const dark = find(`${DARK_GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`);
+         // light token values
+         const lightTokens = find(`${GATE} .welcome-page-container`);
 
-         expect(lc(valueOf(dark.body, "background-color"))).toBe(darkTile);
-         expect(lc(valueOf(find(`${DARK_GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon}) .${icon}`).body, "color")))
-            .toBe(darkIcon);
-         // the dark rule has one more :host-context, so it wins over the light one; both beat the one-class base
-         wins(`${DARK_GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`, `${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon})`);
+         expect(lc(valueOf(lightTokens.body, bg))).toBe(lightTile);
+         expect(lc(valueOf(lightTokens.body, fg))).toBe(lightIcon);
+
+         // dark token values: the icon colour, and the tile as 16% of it over the card surface
+         const darkTokens = find(`${DARK_GATE} .welcome-page-container`);
+
+         expect(lc(valueOf(darkTokens.body, fg))).toBe(darkIcon);
+         expect(valueOf(darkTokens.body, bg)).toBe(`color-mix(in srgb, var(${fg}) 16%, transparent)`);
+         // the dark token rule has one more :host-context, so it wins over the light one; the tile rule beats the one-class base
+         wins(`${DARK_GATE} .welcome-page-container`, `${GATE} .welcome-page-container`);
          wins(`${GATE} ${CARDS} .landing-card__icon-wrap:has(.${icon}) .${icon}`, ".landing-card__icon-wrap");
       });
    }
@@ -2491,17 +2504,24 @@ describe("Welcome tiles (Bug #84646)", () => {
          expect((r.selectors[0].match(/:host-context\(/g) ?? []).length, r.selectors[0]).toBe(2);
       }
 
-      // dark values of criterion 21: tile rgba(..., 0.16) of the icon colour, icon in that colour
+      // dark values of criterion 21: one token rule (the icon colours and the 16% tiles); no dark tile rules
       const dark = tileRules.filter(r => r.selectors[0].includes("html.shell-dark:not(.custom-theme)"));
 
-      expect(dark.length).toBe(TILES.length * 2);
+      expect(dark.length).toBe(1);
       expect(dark.every(r => r.selectors[0].startsWith(DARK_GATE))).toBe(true);
    });
 
    it("C21e: tiles are chosen by icon class inside .welcome-page-container, never the Design row or the Pinboard empty state", () => {
-      const tileRules = rules.filter(r => r.selectors.some(s => s.includes("host-context(body.viz-shell)")));
+      const gated = rules.filter(r => r.selectors.some(s => s.includes("host-context(body.viz-shell)")));
+      // the two token rules, one per shell; every other gated rule is a tile rule
+      const tokenRules = gated.filter(r => !r.selectors[0].includes(":has("));
+      const tileRules = gated.filter(r => r.selectors[0].includes(":has("));
 
-      expect(tileRules.length).toBe(TILES.length * 4);
+      expect(tokenRules.map(r => r.selectors[0])).toEqual([
+         `${GATE} .welcome-page-container`,
+         `${DARK_GATE} .welcome-page-container`,
+      ]);
+      expect(tileRules.length).toBe(TILES.length * 2);
 
       for(const r of tileRules) {
          const s = r.selectors[0];

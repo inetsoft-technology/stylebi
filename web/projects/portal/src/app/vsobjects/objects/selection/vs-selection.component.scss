@@ -876,7 +876,7 @@
   // the open list's summary: the same text colour as the dropdown field's summary (6.64:1 on the
   // dark surface); the light muted token is about 2.4:1 there
   .selection-list-header.open-summary-on .open-summary {
-    color: #ADA8B4;
+    color: var(--inet-viz-text-muted-dark);
   }
 
   .selection-list-header.dd-field {
@@ -897,9 +897,9 @@
     }
 
     // The subtle token is 4.19:1 on the hover fill; the summary is text and needs 4.5:1 on both
-    // fills (#ADA8B4: 6.64:1 on the surface, 5.71:1 on hover).
+    // fills (the muted token, #ADA8B4: 6.64:1 on the surface, 5.71:1 on hover).
     .dd-trailing {
-      color: #ADA8B4;
+      color: var(--inet-viz-text-muted-dark);
     }
   }
 

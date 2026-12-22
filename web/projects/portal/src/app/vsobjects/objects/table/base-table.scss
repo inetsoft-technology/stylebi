@@ -161,10 +161,10 @@
 }
 
 :host-context(.viz-dark) .table-limit-note {
-  // the dark shell's --inet-warning-color-dark value ($dark-warning-text) on a dark warning
-  // surface; a dark dashboard can sit in the light shell, where those tokens are the light-surface ones
-  color: #EAC27D;
-  background: #3b3322;
+  // the dark shell's warning text on its dark warning fill; a dark dashboard can sit in the light
+  // shell, where --inet-warning-color-* are the light-surface ones, so the dark viz tokens are read
+  color: var(--inet-viz-warning-text-dark);
+  background: var(--inet-viz-warning-soft-dark);
 }
 
 .annotation-hidden-container {

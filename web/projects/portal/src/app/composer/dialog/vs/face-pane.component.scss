@@ -37,17 +37,18 @@
 // faces with fixed colours and no background, the same for every mark
 // (GetImageController.processGetFaceImage; the dashboard's gauge is identical on light and
 // dark-marked dashboards). Papers = VSObjectChromeDefaults PAGE_BG / PAGE_BG_DARK and the classic
-// #f5f5f5 (ViewsheetVSAssemblyInfo). The image is content and is never altered.
+// #f5f5f5 (ViewsheetVSAssemblyInfo). The image is content and is never altered. The paper colours
+// are the --inet-viz-paper-* tokens (_viz-tokens.scss), which mirror those server constants.
 :host-context(.shell-dark) .gauge-face-container > td {
-  background-color: #F8F7F4;
+  background-color: var(--inet-viz-paper-modern);
 }
 
 :host-context(.shell-dark) .face-pane--classic .gauge-face-container > td {
-  background-color: #F5F5F5;
+  background-color: var(--inet-viz-paper-classic);
 }
 
 :host-context(.shell-dark) .face-pane--dark .gauge-face-container > td {
-  background-color: #1C1B1F;
+  background-color: var(--inet-viz-paper-dark);
 }
 
 // Dark shell: the selected face gets a 2px orange outline, with its own 2px border transparent so a

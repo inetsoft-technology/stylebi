@@ -145,15 +145,29 @@
 // Design row (.landing-cards--designer) is left out. The rules have more classes than
 // .landing-card__icon-wrap { color } above, so they win over it; the dark ones use the same two :host-context() calls (a third one on html makes Angular emit an invalid selector).
 // Light: tile / icon. Dark: 16% of the icon colour over the card surface.
+//
+// The colours are a documented palette token set (Bug #84906), not shell accent tokens: the three
+// hues are decorative, one per card, while the shell's info and success families are semantic-only
+// and its support families (violet, rose, teal) are for recurring categorical meaning. So the set
+// is named here, once per hue (--inet-welcome-tile-<hue>-bg / -fg), and the rules below read it.
 $welcome-tiles: (
-  repository-icon: (#E6EFFA, #2F6FB5, rgba(143, 184, 238, 0.16), #8FB8EE),
-  datetime-field-icon: (#E3F3EA, #2E8B57, rgba(127, 209, 160, 0.16), #7FD1A0),
-  pinboard-icon: (#EFE8F9, #8A5CC2, rgba(195, 163, 238, 0.16), #C3A3EE)
+  repository-icon: blue,
+  datetime-field-icon: green,
+  pinboard-icon: violet
 );
 
 :host-context(body.viz-shell):host-context(html:not(.custom-theme)) {
+  .welcome-page-container {
+    --inet-welcome-tile-blue-bg: #E6EFFA;
+    --inet-welcome-tile-blue-fg: #2F6FB5;
+    --inet-welcome-tile-green-bg: #E3F3EA;
+    --inet-welcome-tile-green-fg: #2E8B57;
+    --inet-welcome-tile-violet-bg: #EFE8F9;
+    --inet-welcome-tile-violet-fg: #8A5CC2;
+  }
+
   .welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card {
-    @each $icon, $c in $welcome-tiles {
+    @each $icon, $hue in $welcome-tiles {
       .landing-card__icon-wrap:has(.#{$icon}) {
         display: flex;
         align-items: center;
@@ -161,11 +175,11 @@ $welcome-tiles: (
         width: 44px;
         height: 44px;
         border-radius: 10px;
-        background-color: nth($c, 1);
-        color: nth($c, 2);
+        background-color: var(--inet-welcome-tile-#{$hue}-bg);
+        color: var(--inet-welcome-tile-#{$hue}-fg);
 
         .#{$icon} {
-          color: nth($c, 2);
+          color: var(--inet-welcome-tile-#{$hue}-fg);
         }
       }
     }
@@ -173,17 +187,14 @@ $welcome-tiles: (
 }
 
 :host-context(body.viz-shell):host-context(html.shell-dark:not(.custom-theme)) {
-  .welcome-page-container .landing-cards:not(.landing-cards--designer) > .landing-card {
-    @each $icon, $c in $welcome-tiles {
-      .landing-card__icon-wrap:has(.#{$icon}) {
-        background-color: nth($c, 3);
-        color: nth($c, 4);
-
-        .#{$icon} {
-          color: nth($c, 4);
-        }
-      }
-    }
+  // dark: the tile is 16% of the icon colour (rgba of the same colour, as before)
+  .welcome-page-container {
+    --inet-welcome-tile-blue-fg: #8FB8EE;
+    --inet-welcome-tile-green-fg: #7FD1A0;
+    --inet-welcome-tile-violet-fg: #C3A3EE;
+    --inet-welcome-tile-blue-bg: color-mix(in srgb, var(--inet-welcome-tile-blue-fg) 16%, transparent);
+    --inet-welcome-tile-green-bg: color-mix(in srgb, var(--inet-welcome-tile-green-fg) 16%, transparent);
+    --inet-welcome-tile-violet-bg: color-mix(in srgb, var(--inet-welcome-tile-violet-fg) 16%, transparent);
   }
 }
 
