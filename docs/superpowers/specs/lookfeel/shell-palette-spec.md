@@ -36,16 +36,16 @@ These colors should do most of the shell work.
 
 | New token | Value | Intended use |
 |---|---|---|
-| `surface-canvas` | `#F8F7F4` | page/canvas background |
+| `surface-canvas` | `#F3F5F8` | page/canvas background |
 | `surface-default` | `#FFFFFF` | cards, dialogs, raised panels, inputs |
-| `surface-subtle` | `#F1EFEA` | tabs, toolbars, side areas, subtle containers |
-| `surface-hover` | `#ECE9E2` | hover fills and neutral active surfaces |
-| `border-default` | `#D9D5CC` | normal borders and dividers |
-| `border-strong` | `#C8C2B7` | stronger separators and emphasis borders |
-| `text-strong` | `#1F1F1B` | strong headings and emphasis |
-| `text-default` | `#35342F` | primary body and control text |
-| `text-muted` | `#6A685F` | secondary labels and subdued text |
-| `text-subtle` | `#99958C` | placeholders, low-priority meta text |
+| `surface-subtle` | `#EDEFF3` | tabs, toolbars, side areas, subtle containers |
+| `surface-hover` | `#E3E6EB` | hover fills and neutral active surfaces (`#E1E5E9` in subtle containers) |
+| `border-default` | `#E2E5EA` | normal borders and dividers (the hairline) |
+| `border-strong` | `#D2D6DB` | stronger separators and emphasis borders |
+| `text-strong` | `#1D1F23` | strong headings and emphasis |
+| `text-default` | `#313439` | primary body and control text |
+| `text-muted` | `#5A5E63` | secondary labels and subdued text |
+| `text-subtle` | `#92969C` | placeholders, low-priority meta text |
 
 ## Primary Family
 
@@ -144,10 +144,10 @@ This preserves a single-accent shell model similar to Figma-style product chrome
 
 | New token | Suggested value | Intended use |
 |---|---|---|
-| `--inet-ui-neutral-color` | `#6A685F` | neutral control text/icon color |
-| `--inet-ui-neutral-border-color` | `#D9D5CC` | neutral control borders |
-| `--inet-ui-neutral-hover-bg-color` | `#ECE9E2` | hover background for neutral controls |
-| `--inet-ui-neutral-hover-color` | `#1F1F1B` | hover text/icon color |
+| `--inet-ui-neutral-color` | `#5A5E63` | neutral control text/icon color |
+| `--inet-ui-neutral-border-color` | `#E2E5EA` | neutral control borders |
+| `--inet-ui-neutral-hover-bg-color` | `#E3E6EB` | hover background for neutral controls |
+| `--inet-ui-neutral-hover-color` | `#1D1F23` | hover text/icon color |
 
 ## Migration Strategy
 
@@ -164,19 +164,19 @@ To preserve compatibility:
 
 | New shell token | Current token | Status | Recommendation | Notes |
 |---|---|---|---|---|
-| `surface-canvas` | `--inet-main-panel-bg-color` | redefine | map to `#F8F7F4` | global shell canvas |
+| `surface-canvas` | `--inet-main-panel-bg-color` | redefine | map to `#F3F5F8` | global shell canvas |
 | `surface-canvas` | `--inet-portal-main-panel-bg-color` | redefine | map to `surface-canvas` | portal surface |
 | `surface-canvas` | `--inet-composer-main-panel-bg-color` | redefine | map to `surface-canvas` | composer surface |
 | `surface-default` | `--inet-card-bg-color` | redefine | map to `#FFFFFF` | raised shell surface |
 | `surface-default` | `--inet-dialog-bg-color` | redefine | map to `#FFFFFF` | dialog fill |
 | `surface-default` | `--inet-dropdown-bg-color` | redefine | map to `#FFFFFF` | dropdown fill |
 | `surface-default` | `--inet-input-bg-color` | redefine | map to `#FFFFFF` | form fill |
-| `surface-subtle` | `--inet-toolbar-bg-color` | redefine | map to `#F1EFEA` | toolbar/background strip |
-| `surface-subtle` | `--inet-nav-tabs-bg-color` | redefine | map to `#F1EFEA` | tabs and segmented areas |
-| `surface-subtle` | `--inet-portal-side-panel-bg-color` | redefine | map to `#F1EFEA` | portal side surfaces |
-| `surface-subtle` | `--inet-composer-side-panel-bg-color` | redefine | map to `#F1EFEA` | composer side surfaces |
+| `surface-subtle` | `--inet-toolbar-bg-color` | redefine | map to `#EDEFF3` | toolbar/background strip |
+| `surface-subtle` | `--inet-nav-tabs-bg-color` | redefine | map to `#EDEFF3` | tabs and segmented areas |
+| `surface-subtle` | `--inet-portal-side-panel-bg-color` | redefine | map to `#EDEFF3` | portal side surfaces |
+| `surface-subtle` | `--inet-composer-side-panel-bg-color` | redefine | map to `#EDEFF3` | composer side surfaces |
 | `surface-hover` | `--inet-hover-secondary-bg-color` | redefine | keep token, change semantics to neutral hover surface | current name is misleading |
-| `border-default` | `--inet-default-border-color` | redefine | map to `#D9D5CC` | default border |
+| `border-default` | `--inet-default-border-color` | redefine | map to `#E2E5EA` | default border |
 | `border-default` | `--inet-input-border-color` | redefine | map to `border-default` | form border |
 | `border-default` | `--inet-table-border-color` | redefine | map to `border-default` | table border |
 | `border-strong` | none | add | add new alias token | missing today |
@@ -301,7 +301,7 @@ The following shell aliases do not map cleanly today and should be added.
 
 The shell should look modern by relying on:
 
-- warm, disciplined neutrals
+- cool, disciplined neutrals (the light shell; dashboards keep their warm neutrals, Bug #84908)
 - one primary amber accent
 - reduced use of secondary and support hues
 - semantic colors only when they convey meaning

@@ -44,7 +44,7 @@
   height: 100%;
   width: 100%;
   background: var(--inet-toolbar-bg-color, #f7f4ee);
-  border: 1px solid var(--inet-border-color, #d9d4c8);
+  border: 1px solid var(--inet-shell-border-default);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -55,7 +55,7 @@
   gap: 2px;
   margin: 0;
   padding: 8px 14px 0;
-  border-bottom: 1px solid var(--inet-border-color, #d9d4c8);
+  border-bottom: 1px solid var(--inet-shell-border-default);
   background: var(--inet-toolbar-bg-color, #f7f4ee);
 
   .nav-link {
@@ -94,7 +94,7 @@
   min-height: 0;
   min-width: 0;
   width: 100%;
-  background: var(--inet-cell-bg-color, #fffdfa);
+  background: var(--inet-shell-surface-default);
 }
 
 .query-nav-outlet.tab-content {

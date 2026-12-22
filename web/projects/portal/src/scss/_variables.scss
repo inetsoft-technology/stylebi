@@ -84,6 +84,39 @@ $shell-selected-bg: #E7E2D8;
 // $shell-selected-bg, which the build-time aliases ($inet-blue, $table-active-bg) read.
 $shell-selected-bg-strong: #DFD9CC;
 
+// The modern look's cool neutrals (Bug #84908). Declared on :root by the gate block below, never through
+// the $shell-* values or the runtime-token and bootstrap-bridge mixins (the dark shell re-includes
+// those inside dashboard content, which keeps today's warm values). Three hexes are approved
+// (#F3F5F8, #E2E5EA, #F9FAFC); every other value keeps the OKLCH lightness of the warm token it
+// replaces, hue 260, chroma 0.005-0.0085 (surfaces, lines) or 0.008-0.010 (text).
+$cool-surface-canvas: #F3F5F8;
+$cool-surface-subtle: #EDEFF3;
+$cool-surface-toolbar: #F9FAFC;
+// the dark shell's toolbar surface
+$cool-surface-toolbar-dark: #252428;
+// the hover on white and the canvas, and on the beige-subtle containers
+$cool-hover-default: #E3E6EB;
+$cool-hover-subtle: #E1E5E9;
+$cool-border-default: #E2E5EA;
+$cool-border-strong: #D2D6DB;
+$cool-border-control: #808489;
+$cool-text-strong: #1D1F23;
+$cool-text-default: #313439;
+$cool-text-muted: #5A5E63;
+$cool-text-subtle: #92969C;
+$cool-selected-bg: #D6DAE0;
+// the icon colour and the ruler border
+$cool-icon: #65686E;
+$cool-ws-row-even-bg: #F4F6F9;
+// the worksheet schema highlight, the worksheet row hover and the viz context background
+$cool-ws-highlight-bg: #F1F3F7;
+// the shell's own hover, one fixed grey per surface (the cool counterpart of $shell-surface-hovers)
+$cool-surface-hovers: (
+  canvas: $cool-hover-default,
+  default: $cool-hover-default,
+  subtle: $cool-hover-subtle,
+);
+
 // Primary family
 $shell-primary: #D97A1A;
 $shell-primary-hover: #C96F12;
@@ -316,6 +349,17 @@ $content-popup: ".vs-combo-box__list, .dropdown-datepicker";
 // (a new annotation's text is written inline black). So they compute exactly as in a light shell,
 // with the light tokens, in either shell and for any assembly mark.
 $annotation-tooltip: ".hidden__annotation-tooltip, .vs-annotation__tooltip";
+// The Table Style editor's sample table: content drawn in the style being edited, laid on the light
+// paper a dashboard gets (dark shell only, PR16). Only the dark restore (_shell-dark.scss), the
+// dark-default card after it and the cool content pin below name it, never $outside-content, so the
+// shell rules that skip content still reach it as before.
+$content-preview-light: "table-style-preview-pane .table-container";
+// The wizard grid's objects (PR19a, D9): each object's content, inside its frame. The grid, the frame
+// (.object-border), the handles and the mini-toolbar are the wizard's chrome and stay dark. A dark-marked
+// object follows its mark: .viz-dark sits on .wizard-object-container, so it is excluded inside a :where(),
+// which keeps the entry at (0,2,0) and every list that takes it at its weight (a bare :not() would add one).
+// Only the lists that name it, never $outside-content, like the table style preview above.
+$wizard-content-light: ".vs-wizard-pane :where(.wizard-object-container:not(.viz-dark)) > .object-border > *";
 // The viz scopes, each declaring its own legacy viz state tokens (_viz-tokens.scss): .viz-shell /
 // .viz-shell-dark on body for the org, .viz-modern / .viz-dark on a marked assembly.
 $viz-scopes: ".viz-modern, .viz-dark, .viz-shell, .viz-shell-dark, [data-viz-theme=\"v2\"]";
@@ -762,6 +806,57 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
   @include inet-shell-state-tokens;
 }
 
+// The toolbar surface of the viewer: a cool tint a step off the white strip above it, and the strip's own
+// surface in the dark shell. A plain :root default, so it is never unresolved, with or without :has()
+// support, on a themed page or in Classic (only the modern viewer toolbar reads it, _themeable.scss).
+:root {
+  --inet-shell-surface-toolbar: #{$cool-surface-toolbar};
+}
+
+:root.shell-dark {
+  --inet-shell-surface-toolbar: #{$cool-surface-toolbar-dark};
+}
+
+// The modern look's cool neutrals (Bug #84908). The bases are declared on <html>, selected by the class
+// the server writes on <body> (index.html, HomePageController), so the 79 tokens built on them resolve
+// cool too: a var() resolves where it is declared, and a body-scoped override would leave the <html>
+// tokens (and the <html> scroll bar) warm. Specificity (0,1,0): it ties the shell-state block above and
+// wins by coming after it. Classic (no viz-shell), custom themes, the dark shell and the EM never match.
+// Without :has() support nothing here applies: the chrome stays warm and no token is unresolved.
+// Dashboard content keeps today's warm neutrals through the pin below; the $shell-* values and the
+// runtime-token and bootstrap-bridge mixins are not touched, so the dark shell's light islands
+// (_shell-dark.scss) still restore the warm set. Derived tokens are never declared here.
+@supports selector(:has(*)) {
+  :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) {
+    // surfaces
+    --inet-shell-surface-canvas: #{$cool-surface-canvas};
+    --inet-shell-surface-subtle: #{$cool-surface-subtle};
+    --inet-shell-surface-hover: #{$cool-hover-default};
+    // lines
+    --inet-shell-border-default: #{$cool-border-default};
+    --inet-shell-border-strong: #{$cool-border-strong};
+    --inet-shell-border-control: #{$cool-border-control};
+    // text
+    --inet-text-color: #{$cool-text-default};
+    --inet-text-strong-color: #{$cool-text-strong};
+    --inet-text-muted-color: #{$cool-text-muted};
+    --inet-text-subtle-color: #{$cool-text-subtle};
+    // selected
+    --inet-shell-selected-bg-color: #{$cool-selected-bg};
+    // tokens that take a base's value from a Sass alias instead of a var()
+    --inet-icon-color: #{$cool-icon};
+    --inet-ruler-border-color: #{$cool-icon};
+    --inet-ruler-text-color: var(--inet-text-strong-color);
+    --inet-selected-item-text-color: var(--inet-text-strong-color);
+    --inet-dropdown-toggle-color: var(--inet-text-strong-color);
+    --inet-dark-color: var(--inet-text-strong-color);
+    --inet-ws-table-even-row-bg-color: #{$cool-ws-row-even-bg};
+    --inet-ws-schema-highlight-bg: #{$cool-ws-highlight-bg};
+    --inet-ws-row-hover-bg: #{$cool-ws-highlight-bg};
+    // --inet-viz-context-bg and --inet-viz-pinned-divider follow in _viz-tokens.scss, after its own :root
+  }
+}
+
 // A themed page's fallbacks for the tokens its theme leaves unset (Bug #81984): a solid ring and a danger
 // hover fill derived from the theme's own primary and danger colours. Same specificity as the theme's
 // :root and earlier in the cascade (theme-variables.css loads after global.css), so a value the theme sets
@@ -779,6 +874,163 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
 // cascade, so a theme that sets the endpoint role itself still wins.
 :root:where(.custom-theme) {
   --inet-graph-endpoint-color: var(--inet-secondary-color);
+}
+
+// The content pin of the cool flip (Bug #84908). Dashboard content keeps today's warm neutrals: the gate
+// above flips every neutral on <html>, so each content scope declares the bases again with their warm
+// values and every token built on them again with the :root expression, which then resolves on the
+// content element (a var() resolves where it is declared). One entry per token the gate's bases reach:
+// the 11 bases, the tokens that take a base's value from a Sass alias, the tokens derived from them on
+// :root, and the navbar tokens <body> derives from them (shell-palette-closure.spec.ts fails when this
+// map and the compiled :root disagree).
+//   chain:   the value for dashboard content: a literal for a base (the content value, not the shell's),
+//            today's :root expression for a derived token, `initial` for the shell's control-edge tokens
+//            (off in content, PR19b)
+//   literal: the value the token computed to before the flip, for the scopes that never took the content
+//            values: the dark-marked calendar and combo list (their own dark tokens would be what a chain
+//            resolves from), and the Table Style preview and the wizard's objects, which show the shell's
+//            values in the light shell today
+//   (the navbar tokens <body> derives from the shell neutrals carry today's value in both forms: nothing in
+//   content reads them, they are pinned so the content scopes compute what they computed before)
+//   null:    a viz state token that <body> (.viz-shell, _viz-tokens.scss) declares itself, so nothing
+//            inherited from <html> reaches content; pinned by neither form
+// Chrome nested inside content (the viewer format pane, the mini toolbar, the Composer intro text) keeps
+// today's neutrals too: the same boundary the dark shell draws.
+$content-pin-tokens: (
+  "--inet-shell-surface-canvas": (chain: "#F8F7F4", literal: "#F8F7F4"),
+  "--inet-shell-surface-subtle": (chain: "#F1EFEA", literal: "#F1EFEA"),
+  "--inet-shell-surface-hover": (chain: "#ECE9E2", literal: "#E9E5DD"),
+  "--inet-shell-border-default": (chain: "#D9D5CC", literal: "#D9D5CC"),
+  "--inet-shell-border-strong": (chain: "#C8C2B7", literal: "#C8C2B7"),
+  "--inet-shell-border-control": (chain: "#888379", literal: "#888379"),
+  "--inet-text-color": (chain: "#35342F", literal: "#35342F"),
+  "--inet-text-strong-color": (chain: "#1F1F1B", literal: "#1F1F1B"),
+  "--inet-text-muted-color": (chain: "#6A685F", literal: "#5F5E56"),
+  "--inet-text-subtle-color": (chain: "#99958C", literal: "#99958C"),
+  "--inet-shell-selected-bg-color": (chain: "#E7E2D8", literal: "#DFD9CC"),
+  "--inet-icon-color": (chain: "#6A685F", literal: "#6A685F"),
+  "--inet-ruler-border-color": (chain: "#6A685F", literal: "#6A685F"),
+  "--inet-ruler-text-color": (chain: "#1F1F1B", literal: "#1F1F1B"),
+  "--inet-selected-item-text-color": (chain: "#1F1F1B", literal: "#1F1F1B"),
+  "--inet-dropdown-toggle-color": (chain: "#1F1F1B", literal: "#1F1F1B"),
+  "--inet-dark-color": (chain: "#1F1F1B", literal: "#1F1F1B"),
+  "--inet-ws-table-even-row-bg-color": (chain: "#F7F6F2", literal: "#F7F6F2"),
+  "--inet-ws-schema-highlight-bg": (chain: "#F7F3EA", literal: "#F7F3EA"),
+  "--inet-ws-row-hover-bg": (chain: "#F7F3EA", literal: "#F7F3EA"),
+  "--inet-viz-context-bg": (chain: "#F7F3EA", literal: "#F7F3EA"),
+  "--inet-viz-pinned-divider": (chain: "#C8C2B7", literal: "#C8C2B7"),
+  "--inet-shell-text-strong": (chain: "var(--inet-text-strong-color)", literal: "#1F1F1B"),
+  "--inet-shell-text-default": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-shell-text-muted": (chain: "var(--inet-text-muted-color)", literal: "#5F5E56"),
+  "--inet-shell-text-subtle": (chain: "var(--inet-text-subtle-color)", literal: "#99958C"),
+  "--inet-main-panel-bg-color": (chain: "var(--inet-shell-surface-canvas)", literal: "#F8F7F4"),
+  "--inet-portal-main-panel-bg-color": (chain: "var(--inet-main-panel-bg-color)", literal: "#F8F7F4"),
+  "--inet-portal-side-panel-bg-color": (chain: "var(--inet-side-panel-bg-color, var(--inet-shell-surface-subtle))", literal: "#F1EFEA"),
+  "--inet-composer-main-panel-bg-color": (chain: "var(--inet-main-panel-bg-color)", literal: "#F8F7F4"),
+  "--inet-hover-text-color": (chain: "var(--inet-text-strong-color)", literal: "#1F1F1B"),
+  "--inet-selected-item-bg-color": (chain: "var(--inet-shell-selected-bg-color)", literal: "#DFD9CC"),
+  "--inet-nav-tabs-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-nav-tabs-bg-color": (chain: "var(--inet-shell-surface-subtle)", literal: "#F1EFEA"),
+  "--inet-toolbar-bg-color": (chain: "var(--inet-shell-surface-subtle)", literal: "#F1EFEA"),
+  "--inet-vs-toolbar-bg-color": (chain: "var(--inet-toolbar-bg-color)", literal: "#F1EFEA"),
+  "--inet-repository-tree-toolbar-bg-color": (chain: "var(--inet-portal-side-panel-bg-color)", literal: "#F1EFEA"),
+  "--inet-graph-assembly-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-graph-assembly-header-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-ws-schema-title-bg": (chain: "var(--inet-shell-surface-subtle)", literal: "#F1EFEA"),
+  "--inet-default-border-color": (chain: "var(--inet-shell-border-default)", literal: "#D9D5CC"),
+  "--inet-border-strong-color": (chain: "var(--inet-shell-border-strong)", literal: "#C8C2B7"),
+  "--inet-input-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-input-border-color": (chain: "var(--inet-default-border-color)", literal: "#888379"),
+  "--inet-input-focus-text-color": (chain: "var(--inet-input-text-color)", literal: "#35342F"),
+  "--inet-input-disabled-bg-color": (chain: "var(--inet-shell-surface-subtle)", literal: "#F1EFEA"),
+  "--inet-table-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-table-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--inet-table-heading-text-color": (chain: "var(--inet-text-muted-color)", literal: "#5F5E56"),
+  "--inet-table-heading-bg-color": (chain: "var(--inet-shell-surface-subtle)", literal: "#F1EFEA"),
+  "--inet-table-selected-bg-color": (chain: "var(--inet-shell-selected-bg-color)", literal: "#DFD9CC"),
+  "--inet-list-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--inet-list-selected-bg-color": (chain: "var(--inet-shell-selected-bg-color)", literal: "#DFD9CC"),
+  "--inet-button-secondary-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-button-secondary-hover-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-button-light-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-button-light-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--inet-button-light-hover-bg-color": (chain: "var(--inet-shell-surface-hover)", literal: "#E9E5DD"),
+  "--inet-button-light-hover-text-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-button-light-hover-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--inet-ui-neutral-color": (chain: "var(--inet-text-muted-color)", literal: "#5F5E56"),
+  "--inet-ui-neutral-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--inet-ui-neutral-hover-bg-color": (chain: "var(--inet-shell-surface-hover)", literal: "#E9E5DD"),
+  "--inet-ui-neutral-hover-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--inet-float-label-bg-color": (chain: "var(--inet-main-panel-bg-color)", literal: "#F8F7F4"),
+  "--inet-control-edge-color": (chain: "initial", literal: "#888379"),
+  "--inet-control-edge-inner": (chain: "initial", literal: "#D9D5CC"),
+  "--inet-control-edge-on-fill": (chain: "initial", literal: "#5F5E56"),
+  "--inet-viz-hover-bg": null,
+  "--inet-viz-selected-bg": null,
+  "--inet-viz-selected-text": null,
+  "--inet-viz-filtered-bg": null,
+  "--inet-viz-sorted-color": null,
+  "--bs-body-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--bs-body-bg": (chain: "var(--inet-main-panel-bg-color)", literal: "#F8F7F4"),
+  "--bs-secondary-color": (chain: "var(--inet-text-muted-color)", literal: "#5F5E56"),
+  "--bs-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--bs-dropdown-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--bs-card-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--bs-modal-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--bs-list-group-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--bs-list-group-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--bs-list-group-action-hover-bg": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--bs-list-group-active-bg": (chain: "var(--inet-shell-selected-bg-color)", literal: "#DFD9CC"),
+  "--bs-list-group-active-color": (chain: "var(--inet-text-color)", literal: "#35342F"),
+  "--bs-list-group-active-border-color": (chain: "var(--inet-default-border-color)", literal: "#D9D5CC"),
+  "--inet-panel-border-default": (chain: "1px solid var(--inet-default-border-color)", literal: "1px solid #D9D5CC"),
+  "--inet-composer-side-panel-bg-color": (chain: "var(--inet-side-panel-bg-color, var(--inet-toolbar-bg-color))", literal: "#F1EFEA"),
+  "--inet-hover-primary-bg-color": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--inet-hover-secondary-bg-color": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--inet-table-hover-bg-color": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--inet-list-hover-bg-color": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--inet-button-secondary-border-color": (chain: "var(--inet-ui-neutral-border-color)", literal: "#D9D5CC"),
+  "--inet-button-secondary-hover-bg-color": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--inet-button-secondary-hover-border-color": (chain: "var(--inet-ui-neutral-border-color)", literal: "#D9D5CC"),
+  "--inet-button-default-text-color": (chain: "var(--inet-ui-neutral-color)", literal: "#5F5E56"),
+  "--inet-button-default-hover-bg-color": (chain: "var(--inet-ui-neutral-hover-bg-color)", literal: "#E9E5DD"),
+  "--inet-button-default-hover-text-color": (chain: "var(--inet-ui-neutral-hover-color)", literal: "#35342F"),
+  "--bs-dropdown-link-hover-bg": (chain: "var(--inet-hover-primary-bg-color)", literal: "#E9E5DD"),
+  "--inet-portal-navbar-text-color": (chain: "#35342F", literal: "#35342F"),
+  "--inet-portal-navbar-hover-text-color": (chain: "#35342F", literal: "#35342F"),
+  "--inet-portal-navbar-hover-bg-color": (chain: "#E9E5DD", literal: "#E9E5DD"),
+  "--inet-composer-navbar-text-color": (chain: "#35342F", literal: "#35342F"),
+  "--inet-composer-navbar-hover-text-color": (chain: "#35342F", literal: "#35342F"),
+  "--inet-composer-navbar-hover-bg-color": (chain: "#E9E5DD", literal: "#E9E5DD"),
+);
+
+$content-pin-scopes: "#{$dashboard-content}, #{$content-popup}, #{$annotation-tooltip}";
+$content-pin-literal-scopes: "#{$content-preview-light}, #{$wizard-content-light}, .dropdown-datepicker.viz-dark, .vs-combo-box__list.viz-dark";
+$cool-gate: ":where(:root:where(:has(> body.viz-shell)):not(.custom-theme):not(.shell-dark))";
+
+@supports selector(:has(*)) {
+  // Placed before the content restore below, which wins where it declares the same token at the same
+  // weight. The dark-marked popups declare their own dark tokens at (0,2,0) and keep them. The text colour
+  // is inherited from <body>, so it is pinned too.
+  #{$cool-gate} :where(#{$content-pin-scopes}):where(:not(.dropdown-datepicker.viz-dark):not(.vs-combo-box__list.viz-dark)) {
+    color: var(--inet-text-color);
+
+    @each $token, $pin in $content-pin-tokens {
+      @if $pin != null {
+        #{$token}: #{map.get($pin, chain)};
+      }
+    }
+  }
+
+  #{$cool-gate} :where(#{$content-pin-literal-scopes}) {
+    color: var(--inet-text-color);
+
+    @each $token, $pin in $content-pin-tokens {
+      @if $pin != null {
+        #{$token}: #{map.get($pin, literal)};
+      }
+    }
+  }
 }
 
 // Dashboard content keeps today's values in the light shell: the shell state tokens and every
@@ -986,25 +1238,37 @@ $default-hover-panel-containers: (
   ".portal-task-list-items .data-tree-pane"
 );
 
-@each $container, $container-surfaces in $surface-hover-containers {
-  $container-light: map.get($container-surfaces, light);
+// The loop runs twice: for every non-custom page (the warm hovers), and again under the cool gate of the
+// modern light shell (Bug #84908), after the warm one, with the cool counterparts. The map is shared.
+@mixin inet-surface-hover-containers($root-gate, $hovers, $with-ring) {
+  @each $container, $container-surfaces in $surface-hover-containers {
+    $container-light: map.get($container-surfaces, light);
 
-  // the hover, off custom-themed pages (O3)
-  :where(:root:not(.custom-theme)) {
-    #{$container} {
-      &#{$outside-content} {
-        @include inet-surface-hover-tokens(map.get($shell-surface-hovers, list.nth($container-light, 2)));
+    // the hover, off custom-themed pages (O3)
+    #{$root-gate} {
+      #{$container} {
+        &#{$outside-content} {
+          @include inet-surface-hover-tokens(map.get($hovers, list.nth($container-light, 2)));
+        }
+      }
+    }
+
+    // a filled button's ring is set off from the surface behind it, on every page (D2); a theme's own
+    // surface color reaches it through the token
+    @if $with-ring {
+      #{$container} {
+        &#{$outside-content} {
+          --inet-focus-ring-gap-color: var(#{list.nth($container-light, 1)});
+        }
       }
     }
   }
+}
 
-  // a filled button's ring is set off from the surface behind it, on every page (D2); a theme's own
-  // surface color reaches it through the token
-  #{$container} {
-    &#{$outside-content} {
-      --inet-focus-ring-gap-color: var(#{list.nth($container-light, 1)});
-    }
-  }
+@include inet-surface-hover-containers(":where(:root:not(.custom-theme))", $shell-surface-hovers, true);
+
+@supports selector(:has(*)) {
+  @include inet-surface-hover-containers($cool-gate, $cool-surface-hovers, false);
 }
 
 // Adaptive label colour: only where relative color syntax is supported (Chrome 119+, Safari 16.4+,

@@ -71,7 +71,7 @@
   border-radius: 50%;
   border: 1px solid var(--inet-default-border-color);
   background: #fff;
-  color: #6a685f;
+  color: var(--inet-shell-text-muted);
 
   .database-icon {
     color: inherit;

@@ -243,7 +243,7 @@ body:has(ai-assistant) {
 }
 
 .bg-white4 {
-  background-color: $inet-offwhite4;
+  background-color: var(--inet-shell-surface-hover);
 }
 
 .bg-gray1 {
@@ -842,7 +842,7 @@ schema-column, edit-join-table-column {
 
   &.schema-column-incompatible {
     background-color: var(--inet-schema-column-incompatible-bg-color);
-    color: $inet-gray3;
+    color: var(--inet-shell-text-muted);
   }
 
   &.schema-column-highlight {
@@ -2104,16 +2104,6 @@ wizard-binding-tree .bg-node-selected {
   // the account icon's tinted circle; the glyph takes the ring orange (3.72:1 light, 5.04:1 dark)
   --inet-account-tint-bg: #FBE6CF;
   --inet-account-tint-fg: var(--inet-band-focus-ring-color);
-  // Bug #84646: the cool canvas and hairline of the modern look. Declared on body only and read only by
-  // the explicit rules below, so the :root tokens (--inet-main-panel-bg-color, --inet-default-border-color)
-  // and everything built on them stay as they were. Dark resolves to today's values.
-  --inet-chrome-canvas: var(--inet-shell-surface-canvas);
-  --inet-chrome-hairline: var(--inet-shell-border-default);
-}
-
-:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell {
-  --inet-chrome-canvas: #F3F5F8;
-  --inet-chrome-hairline: #E2E5EA;
 }
 
 // Cool hover on the main Composer band: the Portal navbar's cool chip (Bug #84664, black .06) for hover and
@@ -2157,14 +2147,12 @@ wizard-binding-tree .bg-node-selected {
 :where(:root:not(.custom-theme)) body.viz-shell :is(.composer-body, .binding-editor, .object-wizard-pane, .editor-pane-container, .viewer-container, .viewer-pane, .dashboard-container) :is(.modal, .slide-out-wrapper) {
   --inet-composer-side-panel-bg-color: var(--inet-side-panel-bg-color, var(--inet-toolbar-bg-color));
   --inet-repository-tree-toolbar-bg-color: var(--inet-portal-side-panel-bg-color);
-  --inet-portal-main-panel-bg-color: var(--inet-main-panel-bg-color);
-  --inet-composer-main-panel-bg-color: var(--inet-main-panel-bg-color);
 }
 
 // the Repository splitter is a sibling of the pane, so a token on the pane does not reach it
 :where(:root:not(.custom-theme)) body.viz-shell p-repository-desktop-view .gutter.gutter-horizontal {
   background-color: var(--inet-shell-surface-default);
-  border-right-color: var(--inet-chrome-hairline);
+  border-right-color: var(--inet-shell-border-default);
 }
 
 // not hovered: opaque, so the 2% overlay does not tint the white; the hover rule (.collapse-pane-button:hover) still wins
@@ -2172,20 +2160,38 @@ wizard-binding-tree .bg-node-selected {
   background-color: var(--inet-shell-surface-default);
 }
 
-// the default hover on the white panels, light shell (the dark shell's rule is in _shell-dark.scss)
-@each $container in $default-hover-panel-containers {
-  :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell #{$container} {
-    @include inet-surface-hover-tokens($shell-hover-default);
-    --inet-focus-ring-gap-color: var(--inet-shell-surface-default);
+// the default hover on the white panels, light shell (the dark shell's rule is in _shell-dark.scss). The
+// same list is emitted a second time under the cool gate (Bug #84908), after the warm one, so a browser
+// without :has() support keeps the warm hover.
+@mixin inet-default-hover-panels($root-gate, $hover) {
+  @each $container in $default-hover-panel-containers {
+    #{$root-gate} body.viz-shell #{$container} {
+      @include inet-surface-hover-tokens($hover);
+      --inet-focus-ring-gap-color: var(--inet-shell-surface-default);
+    }
   }
 }
 
+@include inet-default-hover-panels(":where(:root:not(.custom-theme):not(.shell-dark))", $shell-hover-default);
+
+@supports selector(:has(*)) {
+  @include inet-default-hover-panels($cool-gate, $cool-hover-default);
+}
+
 // Canvas: body, the Portal tab body and the Schedule page. .tab-body also wraps the Data tab, so only
-// its background is set here, not a token.
-:where(:root:not(.custom-theme)) body.viz-shell .tab-body,
-:where(:root:not(.custom-theme)) body.viz-shell .schedule-content.schedule-content,
-:where(:root:not(.custom-theme)) body.viz-shell {
-  background-color: var(--inet-chrome-canvas);
+// its background is set here, not a token. The light shell paints the cool canvas value itself, so a
+// browser without :has() support (where the canvas token stays warm) still shows it; the dark shell
+// reads its canvas token.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .tab-body,
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .schedule-content.schedule-content,
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell {
+  background-color: #{$cool-surface-canvas};
+}
+
+:where(:root:not(.custom-theme)).shell-dark body.viz-shell .tab-body,
+:where(:root:not(.custom-theme)).shell-dark body.viz-shell .schedule-content.schedule-content,
+:where(:root:not(.custom-theme)).shell-dark body.viz-shell {
+  background-color: var(--inet-shell-surface-canvas);
 }
 
 // The pages that read the main-panel token, re-declared per element (no :root change, no Data tab pane).
@@ -2194,25 +2200,24 @@ wizard-binding-tree .bg-node-selected {
 // inside these containers (dialogs, dropdowns, cards, slide-outs) set the token on their own surface
 // (_bootstrap-override.scss 858, 1252, 1371; .slide-out-content-container .content-div).
 :where(:root:not(.custom-theme)) body.viz-shell :is(.welcome-page-container, .portal-schedule-task-list, .portal-task-list-container, .viewer-container, .viewer-pane, .dashboard-container) {
-  --inet-portal-main-panel-bg-color: var(--inet-chrome-canvas);
-  --inet-float-label-bg-color: var(--inet-chrome-canvas);
+  --inet-portal-main-panel-bg-color: var(--inet-shell-surface-canvas);
+  --inet-float-label-bg-color: var(--inet-shell-surface-canvas);
 }
 
 :where(:root:not(.custom-theme)) body.viz-shell :is(.editor-pane-container, .binding-editor) {
-  --inet-composer-main-panel-bg-color: var(--inet-chrome-canvas);
-  --inet-float-label-bg-color: var(--inet-chrome-canvas);
+  --inet-composer-main-panel-bg-color: var(--inet-shell-surface-canvas);
+  --inet-float-label-bg-color: var(--inet-shell-surface-canvas);
 }
 
 // Lines on the Welcome page and the Schedule list. The tokens built on the default line resolve on :root,
 // so the whole chain is re-declared. Never on .tab-body, a viewer container or a Composer container: the
 // Composer and viewer dialogs are DOM descendants of those containers (see the left-panel note above).
 :where(:root:not(.custom-theme)) body.viz-shell :is(.welcome-page-container, .portal-schedule-task-list) {
-  --inet-default-border-color: var(--inet-chrome-hairline);
-  --inet-shell-border-default: var(--inet-chrome-hairline);
-  --inet-table-border-color: var(--inet-chrome-hairline);
-  --inet-list-border-color: var(--inet-chrome-hairline);
-  --inet-ui-neutral-border-color: var(--inet-chrome-hairline);
-  --inet-panel-border-default: 1px solid var(--inet-chrome-hairline);
+  --inet-default-border-color: var(--inet-shell-border-default);
+  --inet-table-border-color: var(--inet-shell-border-default);
+  --inet-list-border-color: var(--inet-shell-border-default);
+  --inet-ui-neutral-border-color: var(--inet-shell-border-default);
+  --inet-panel-border-default: 1px solid var(--inet-shell-border-default);
 }
 
 // Schedule list route: the rail and its gutter are white. The component declares its rail and gutter
@@ -2229,8 +2234,8 @@ wizard-binding-tree .bg-node-selected {
 
 // the gutter's side lines: the hairline in light, the subtle surface (as today) in dark
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
-  border-left-color: var(--inet-chrome-hairline);
-  border-right-color: var(--inet-chrome-hairline);
+  border-left-color: var(--inet-shell-border-default);
+  border-right-color: var(--inet-shell-border-default);
 }
 
 :where(:root:not(.custom-theme)).shell-dark body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
@@ -2245,10 +2250,11 @@ wizard-binding-tree .bg-node-selected {
 // covers other browsers. Exports, thumbnails and the stored value keep #f8f7f4: server exports do not use
 // this stylesheet. The rule is not wrapped in @media screen, so a browser print also shows the cool
 // backdrop. [style*=...] matches the text in any inline property of these two elements; the only writer
-// today is the sheet background.
+// today is the sheet background. The value is the canvas ($cool-surface-canvas), not the canvas token: both
+// elements are dashboard content, where the cool pin (_variables.scss) puts today's warm canvas back.
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell :is(.viewer-root, .vs-pane-container)[style*="rgb(248, 247, 244)"],
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell :is(.viewer-root, .vs-pane-container)[style*="#f8f7f4" i] {
-  background-color: #F3F5F8 !important;
+  background-color: #{$cool-surface-canvas} !important;
 }
 
 // Excluded: the VS wizard toolbar and the classic binding-editor title bar keep today's look, so the
@@ -2264,7 +2270,7 @@ wizard-binding-tree .bg-node-selected {
 // the rule below both bands: the shell's default border, as an inset shadow so heights stay 44/56px
 :where(:root:not(.custom-theme)) body.viz-shell .portal-navbar,
 :where(:root:not(.custom-theme)) body.viz-shell .composer-btn-toolbar:not(.wizard-tool-bar):not(.title-bar) {
-  box-shadow: inset 0 -1px 0 0 var(--inet-chrome-hairline);
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
 }
 
 // Portal: icons in the shell icon colour; hovered and selected tiles in the text colour
@@ -2668,25 +2674,16 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 // leave it undefined and keep the 33px fallback.
 #{$hb-gate} #{$hb-decl-host} {
   --inet-viewer-toolbar-height: 40px;
-  // The Portal viewer toolbar's surface (new token): a cool tint a step off the white strip above it,
-  // and the strip's own surface in the dark shell. Declared here, under the two hosts, and not on
-  // :root: Classic content and custom themes never see it. Mapped to --inet-vs-toolbar-bg-color on
-  // the non-mobile viewer toolbar of those hosts only (below).
-  --inet-chrome-toolbar: #F9FAFC;
-}
-
-#{$hb-gate-dark} #{$hb-decl-host} {
-  --inet-chrome-toolbar: #252428;
 }
 
 // Strips: 34px, the shell surface, the hairline on the side facing the dashboard as an inset shadow
 #{$hb-gate} #{$hb-strip} {
-  // literal: the cool chip beats the warm global .hover-bg-secondary fill (--inet-hover-secondary-bg-color); no token holds it
-  --inet-strip-hover-chip-bg: #F3F5F8;
+  // the canvas: the chip beats the global .hover-bg-secondary fill (--inet-hover-secondary-bg-color)
+  --inet-strip-hover-chip-bg: var(--inet-shell-surface-canvas);
   height: 34px;
   background-color: var(--inet-shell-surface-default);
   border-bottom-width: 0;
-  box-shadow: inset 0 -1px 0 0 var(--inet-chrome-hairline);
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
 }
 
 #{$hb-gate-dark} #{$hb-strip} {
@@ -2695,7 +2692,7 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 
 // a Pinboard strip at the bottom of the page: the hairline is on its top edge
 #{$hb-gate} .dashboard-tab-container:not(.top) > .portal-sub-navbar {
-  box-shadow: inset 0 1px 0 0 var(--inet-chrome-hairline);
+  box-shadow: inset 0 1px 0 0 var(--inet-shell-border-default);
 }
 
 // The Repository strip's tab list scrolls sideways when narrow (overflow-x: auto, report-tab.component.scss),
@@ -2856,9 +2853,9 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 // Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, cool tint, hairline instead of the 1px border
 // Toolbar (Portal viewers; /viewer and the Composer follow in the Bug #84834 block below): 40px, the cool tint, a hairline instead of the 1px border
 #{$hb-gate} #{$hb-host} .viewer-toolbar {
-  --inet-vs-toolbar-bg-color: var(--inet-chrome-toolbar);
+  --inet-vs-toolbar-bg-color: var(--inet-shell-surface-toolbar);
   border-bottom-width: 0;
-  box-shadow: inset 0 -1px 0 0 var(--inet-chrome-hairline);
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
 }
 
 // over the component's .viewer-toolbar.viewer-toolbar-visible (padding-right 4px)
@@ -2916,9 +2913,9 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 // Toolbar of standalone /viewer and the Composer preview and link view (Bug #84834): the Portal rules
 // above, repeated for the non-mobile toolbar. The mobile toolbar keeps today's look.
 #{$hb-gate} #{$hb-tb} {
-  --inet-vs-toolbar-bg-color: var(--inet-chrome-toolbar);
+  --inet-vs-toolbar-bg-color: var(--inet-shell-surface-toolbar);
   border-bottom-width: 0;
-  box-shadow: inset 0 -1px 0 0 var(--inet-chrome-hairline);
+  box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
 }
 
 // over the component's .viewer-toolbar.viewer-toolbar-visible (padding-right 4px)
@@ -3275,7 +3272,7 @@ p-data-sources-tree-view .tree-container {
 // and its search toolbar sit on the cool canvas: the toolbar takes the canvas, not the warm side-panel
 // surface it kept (Bug #84646 follow-up). Light only: dark keeps today's toolbar surface.
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell p-repository-mobile-view p-repository-tree-view {
-  --inet-repository-tree-toolbar-bg-color: var(--inet-chrome-canvas);
+  --inet-repository-tree-toolbar-bg-color: var(--inet-shell-surface-canvas);
 }
 
 // the Data tab has no star: the field runs to the same right edge as the row fills

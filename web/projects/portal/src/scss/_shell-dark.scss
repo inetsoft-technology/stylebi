@@ -28,16 +28,8 @@
 // blocks at the end of this file). The list carries viz-dark only on its dark surface (Bug #82946).
 // Same specificity as the others.
 $content-popup-light: ".vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark)";
-// The Table Style editor's sample table: content drawn in the style being edited, laid on the light
-// paper a dashboard gets (dark shell only, PR16). Only the restore below and the dark-default card
-// after it name it, never $outside-content, so the shell rules that skip content still reach it as before.
-$content-preview-light: "table-style-preview-pane .table-container";
-// The wizard grid's objects (PR19a, D9): each object's content, inside its frame. The grid, the frame
-// (.object-border), the handles and the mini-toolbar are the wizard's chrome and stay dark. A dark-marked
-// object follows its mark: .viz-dark sits on .wizard-object-container, so it is excluded inside a :where(),
-// which keeps the entry at (0,2,0) and every list that takes it at its weight (a bare :not() would add one).
-// Only the lists below name it, never $outside-content, like the table style preview above.
-$wizard-content-light: ".vs-wizard-pane :where(.wizard-object-container:not(.viz-dark)) > .object-border > *";
+// $content-preview-light and $wizard-content-light (content the dark shell restores to the light set)
+// are defined next to the other content scopes in _variables.scss.
 
 /***
  * Shell dark
@@ -697,6 +689,8 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   // content inherits the body's text color, computed from the dark token before this point
   color: var(--inet-text-color);
   @include inet-runtime-tokens;
+  // the viewer toolbar surface is a plain :root token, dark in this shell: content takes the light value (#84908)
+  --inet-shell-surface-toolbar: #{$cool-surface-toolbar};
   // the shell's control edge is off in content (PR19b): every moved reader keeps its old value
   --inet-control-edge-color: initial;
   --inet-control-edge-inner: initial;
