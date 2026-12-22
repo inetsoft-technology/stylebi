@@ -31,6 +31,8 @@ import inetsoft.web.viewsheet.service.VSCompositionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -266,12 +268,13 @@ class GroupingServiceTest {
       assertEquals(140, droppedHeight(null, false));
    }
 
-   @Test
-   void aMarkedListDroppedIntoAContainerLosesItsTint() throws Exception {
+   @ParameterizedTest
+   @EnumSource(VizMark.class)
+   void aMarkedListDroppedIntoAContainerLosesItsCard(VizMark mark) throws Exception {
       when(rvs.getViewsheet()).thenReturn(parentVS);
 
       CurrentSelectionVSAssembly container = new CurrentSelectionVSAssembly(parentVS, "CurrentSelection1");
-      container.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      container.getVSAssemblyInfo().setVizMark(mark);
       container.getVSAssemblyInfo().setPixelOffset(new Point(0, 0));
       container.getVSAssemblyInfo().setPixelSize(new Dimension(300, 360));
       container.setAssemblies(new String[0]);
@@ -279,10 +282,11 @@ class GroupingServiceTest {
 
       SelectionListVSAssembly list = new SelectionListVSAssembly(parentVS, "SelectionList1");
       parentVS.addAssembly(list);
-      list.getSelectionListInfo().setVizMark(VizMark.MODERN_LIGHT);
+      list.getSelectionListInfo().setVizMark(mark);
       list.getSelectionListInfo().initDefaultFormat();
-      assertTrue(list.getVSAssemblyInfo().getFormat().isDefaultCardTint(),
-                 "precondition: a free-standing list is a card");
+      VSFormat card = list.getVSAssemblyInfo().getFormat().getDefaultFormat();
+      assertNotNull(card.getBackgroundValue(), "precondition: a free-standing list is a card");
+      assertEquals(mark == VizMark.MODERN_DARK ? 15 : 100, card.getAlphaValue(), "precondition");
 
       service.groupComponents(rvs, container, list, true, "", dispatcher);
 
