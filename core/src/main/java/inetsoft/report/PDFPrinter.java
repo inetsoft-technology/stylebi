@@ -2550,9 +2550,11 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
                if(i > last) {
                   if(symbol) {
                      if(symbolFont == null) {
-                        symbolFont = new Font("Symbol", font.getStyle(), font.getSize());
+                        // Symbol has no bold or italic variant in the base 14 fonts
+                        symbolFont = new Font("Symbol", Font.PLAIN, font.getSize());
                      }
 
+                     insetx = -1; // symbol codes don't use a range encoding
                      setFont(symbolFont);
                      pg.println("<" + toHex(map, last, i - last) + "> Tj");
                   }
@@ -2567,6 +2569,8 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
                symbol = map[i] != 0;
             }
          }
+
+         setFont(ofont); // the text may end with a symbol
       }
       else {
          emitTj0(txt);
