@@ -39,6 +39,12 @@ declare const window: any;
 
 export class GuiTool {
    /**
+    * A 1x1 transparent image used to hide the browser's own drag ghost. It is created when the
+    * class loads so it is already decoded when a drag starts.
+    */
+   private static blankDragImage: HTMLImageElement = GuiTool.createBlankDragImage();
+
+   /**
     * Fraction width, 1/16 point.
     */
    static readonly FRACTION_WIDTH_MASK: number = 0xF0000;
@@ -879,6 +885,26 @@ export class GuiTool {
       return elem;
    }
 
+   // An Image with no source gives the browser no pixels, and Chrome then falls back to a ghost of
+   // the dragged element instead of hiding it, so the image needs real (if invisible) pixel data.
+   private static createBlankDragImage(): HTMLImageElement {
+      if(typeof Image === "undefined") {
+         return null;
+      }
+
+      const img = new Image();
+      img.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+      return img;
+   }
+
+   private static getBlankDragImage(): HTMLImageElement {
+      if(!GuiTool.blankDragImage) {
+         GuiTool.blankDragImage = GuiTool.createBlankDragImage();
+      }
+
+      return GuiTool.blankDragImage;
+   }
+
    /**
     * Implement our own drag image because:
     * 1. IE/Edge doesn't support Dom setDragimage
@@ -899,7 +925,7 @@ export class GuiTool {
             event.dataTransfer.setDragImage(image, 0, 0);
          }
          else {
-            event.dataTransfer.setDragImage(new Image(), 0, 0);
+            event.dataTransfer.setDragImage(GuiTool.getBlankDragImage(), 0, 0);
          }
       }
 
