@@ -66,21 +66,33 @@ class ExcelCardFillTest {
       assertEquals("252428", cellFill(VizMark.MODERN_DARK, new VSCompositeFormat()));
    }
 
-   // Excel drops a fill's alpha, so a translucent stripe is written as the colour it shows
+   // Excel drops a fill's alpha, so a translucent fill is written as the colour it shows
 
    @Test
-   void aLightModernZebraRowIsFlattenedOverTheCard() {
-      assertEquals("F2F2F2", cellFill(VizMark.MODERN_LIGHT, zebraCell(VizMark.MODERN_LIGHT)));
+   void aLightModernGrandTotalIsFlattenedOverTheCard() {
+      Color total = VSTableStructureDefaults.tableTotalBackground(
+         VizContext.of(VizMark.MODERN_LIGHT));
+      assertEquals("F7F6F4", cellFill(VizMark.MODERN_LIGHT, filledCell(total)));
+   }
+
+   // the light stripe is a fully transparent black
+   @Test
+   void aLightModernStripeIsTheCard() {
+      Color stripe = VSTableStructureDefaults.tableZebraBackground(
+         VizContext.of(VizMark.MODERN_LIGHT));
+      assertEquals("FFFFFF", cellFill(VizMark.MODERN_LIGHT, filledCell(stripe)));
    }
 
    @Test
    void aDarkModernZebraRowIsFlattenedOverTheDarkCard() {
-      assertEquals("2C2B2F", cellFill(VizMark.MODERN_DARK, zebraCell(VizMark.MODERN_DARK)));
+      Color stripe = VSTableStructureDefaults.tableZebraBackground(
+         VizContext.of(VizMark.MODERN_DARK));
+      assertEquals("2C2B2F", cellFill(VizMark.MODERN_DARK, filledCell(stripe)));
    }
 
    @Test
    void aLegacyTranslucentCellFillIsWrittenAsBefore() {
-      assertEquals("AAAAAA", cellFill(null, zebraCell(VizMark.MODERN_LIGHT)));
+      assertEquals("AAAAAA", cellFill(null, filledCell(new Color(0xAA, 0xAA, 0xAA, 38))));
    }
 
    // a title with no fill of its own is written on the card fill, so it keeps the card's ink
@@ -132,13 +144,12 @@ class ExcelCardFillTest {
       return hex.toString();
    }
 
-   /** A body row carrying the zebra stripe as the table lens resolves it. */
-   private static VSCompositeFormat zebraCell(VizMark mark) {
-      Color zebra = VSTableStructureDefaults.zebraBackground(VizContext.of(mark));
+   /** A cell carrying a fill as the table lens resolves it. */
+   private static VSCompositeFormat filledCell(Color fill) {
       VSCompositeFormat cell = new VSCompositeFormat();
-      cell.getUserDefinedFormat().setBackground(zebra);
-      cell.getUserDefinedFormat().setAlpha(Math.round(zebra.getAlpha() * 100 / 255f));
-      assertEquals(zebra.getAlpha(), cell.getBackground().getAlpha(), "precondition: the stripe");
+      cell.getUserDefinedFormat().setBackground(fill);
+      cell.getUserDefinedFormat().setAlpha(Math.round(fill.getAlpha() * 100 / 255f));
+      assertEquals(fill.getAlpha(), cell.getBackground().getAlpha(), "precondition: the fill");
       return cell;
    }
 
@@ -150,7 +161,8 @@ class ExcelCardFillTest {
       table.initDefaultFormat();
       vs.addAssembly(table);
       VSCompositeFormat format = table.getVSAssemblyInfo().getFormat();
-      assertEquals(mark != null, format.isDefaultCardTint(), "seeded tint on a modern table");
+      assertEquals(mark == VizMark.MODERN_DARK, format.isDefaultCardTint(),
+                   "seeded tint on a dark table");
 
       XSSFWorkbook book = new XSSFWorkbook();
       ExcelTableHelper helper = new ExcelTableHelper(book, book.createSheet(), table);

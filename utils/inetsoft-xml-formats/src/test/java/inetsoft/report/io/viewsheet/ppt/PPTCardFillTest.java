@@ -45,7 +45,6 @@ import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A text box's fill blends against white, so the card tint is flattened over the sheet's page
@@ -57,6 +56,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SreeHome
 @Tag("core")
 class PPTCardFillTest {
+   private static final Color AUTHOR_CARD = new Color(0xDDEEFF);
    private PPTVSExporter exporter;
 
    @BeforeEach
@@ -70,19 +70,19 @@ class PPTCardFillTest {
    }
 
    @Test
-   void aModernTableOnALightSheetTakesTheTintOverThePage() {
-      Viewsheet vs = modernSheet();
-      assertEquals("F8F7F4", hex(
+   void aDarkModernTableTakesTheTintOverThePage() {
+      Viewsheet vs = modernSheet(VizMark.MODERN_DARK);
+      assertEquals("1C1B1F", hex(
          vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH).getBackground()), "modern page");
       Color bg = preparedBackground(vs);
 
-      assertEquals("ECEBE9", hex(bg));
+      assertEquals("313034", hex(bg));
       assertEquals(255, bg.getAlpha());
    }
 
    @Test
    void aBlackSheetIsTheBackdrop() {
-      Viewsheet vs = modernSheet();
+      Viewsheet vs = modernSheet(VizMark.MODERN_DARK);
       vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH)
          .getUserDefinedFormat().setBackgroundValue("#000000");
       Color bg = preparedBackground(vs);
@@ -91,39 +91,57 @@ class PPTCardFillTest {
       assertEquals(255, bg.getAlpha());
    }
 
-   // a text box's fill blends against white, so a translucent stripe is flattened over the card
+   @Test
+   void aLightModernTableStaysWhiteOnABlackSheet() {
+      Viewsheet vs = modernSheet(VizMark.MODERN_LIGHT);
+      vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH)
+         .getUserDefinedFormat().setBackgroundValue("#000000");
+      Color bg = preparedBackground(vs);
+
+      assertEquals("FFFFFF", hex(bg));
+      assertEquals(255, bg.getAlpha());
+   }
+
+   // a text box's fill blends against white, so a translucent fill is flattened over the card
 
    @Test
-   void aLightModernZebraRowIsFlattenedOverTheCard() {
-      assertEquals("E2E1E0", zebraFill(VizMark.MODERN_LIGHT), "the stripe over ECEBE9");
+   void aLightModernGrandTotalIsFlattenedOverAnAuthorsCard() {
+      Color total = VSTableStructureDefaults.tableTotalBackground(
+         VizContext.of(VizMark.MODERN_LIGHT));
+      assertEquals("D7E6F4", writtenFill(VizMark.MODERN_LIGHT, AUTHOR_CARD, total));
    }
 
    @Test
    void aDarkModernZebraRowIsFlattenedOverTheDarkCard() {
-      assertEquals("37363A", zebraFill(VizMark.MODERN_DARK), "the stripe over 313034");
+      Color stripe = VSTableStructureDefaults.tableZebraBackground(
+         VizContext.of(VizMark.MODERN_DARK));
+      assertEquals("37363A", writtenFill(VizMark.MODERN_DARK, null, stripe), "the stripe over 313034");
    }
 
    @Test
    void aLegacyTranslucentCellFillBlendsAgainstWhiteAsBefore() {
-      assertEquals("F2F2F2", zebraFill(null));
+      assertEquals("F2F2F2", writtenFill(null, AUTHOR_CARD, new Color(0xAA, 0xAA, 0xAA, 38)));
    }
 
-   /** One body row carrying the zebra stripe as the table lens resolves it. */
-   private String zebraFill(VizMark mark) {
+   /** The fill written for one cell, on the seeded card or on one the author coloured. */
+   private String writtenFill(VizMark mark, Color card, Color fill) {
       Viewsheet vs = new Viewsheet();
       vs.getVSAssemblyInfo().setVizMark(mark);
       vs.getVSAssemblyInfo().initDefaultFormat();
       TableVSAssembly table = new TableVSAssembly(vs, "Table1");
       table.initDefaultFormat();
       vs.addAssembly(table);
+
+      if(card != null) {
+         table.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setBackground(card);
+      }
+
       exporter.prepareAssembly(table);
 
-      Color zebra = VSTableStructureDefaults.zebraBackground(
-         VizContext.of(mark == null ? VizMark.MODERN_LIGHT : mark));
       VSCompositeFormat cell = new VSCompositeFormat();
-      cell.getUserDefinedFormat().setBackground(zebra);
-      cell.getUserDefinedFormat().setAlpha(Math.round(zebra.getAlpha() * 100 / 255f));
-      assertEquals(zebra.getAlpha(), cell.getBackground().getAlpha(), "precondition: the stripe");
+      cell.getUserDefinedFormat().setBackground(fill);
+      cell.getUserDefinedFormat().setAlpha(Math.round(fill.getAlpha() * 100 / 255f));
+      assertEquals(fill.getAlpha(), cell.getBackground().getAlpha(), "precondition: the fill");
 
       XSLFSlide slide = new XMLSlideShow().createSlide();
       PPTTableHelper helper = new PPTTableHelper(slide, new PPTCoordinateHelper(), vs, table);
@@ -135,9 +153,9 @@ class PPTCardFillTest {
       return hex(box.getFillColor());
    }
 
-   private static Viewsheet modernSheet() {
+   private static Viewsheet modernSheet(VizMark mark) {
       Viewsheet vs = new Viewsheet();
-      vs.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      vs.getVSAssemblyInfo().setVizMark(mark);
       vs.getVSAssemblyInfo().initDefaultFormat();
       return vs;
    }
@@ -147,8 +165,6 @@ class PPTCardFillTest {
       table.initDefaultFormat();
       vs.addAssembly(table);
       VSCompositeFormat format = table.getVSAssemblyInfo().getFormat();
-      assertTrue(format.isDefaultCardTint(), "seeded tint");
-
       exporter.prepareAssembly(table);
       return format.getBackground();
    }

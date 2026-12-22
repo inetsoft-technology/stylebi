@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -318,15 +319,18 @@ class ComposerAdhocFilterServiceTest {
       assertEquals(6, objFormat.getDefaultFormat().getRoundCornerValue());
    }
 
-   @Test
-   void anAdhocListIsOpaqueWhiteUntilItReturns() throws Exception {
+   @ParameterizedTest
+   @EnumSource(VizMark.class)
+   void anAdhocListIsOpaqueWhiteUntilItReturns(VizMark mark) throws Exception {
       Viewsheet vs = new Viewsheet();
       SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "List1");
       vs.addAssembly(list);
       VSAssemblyInfo info = list.getVSAssemblyInfo();
-      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setVizMark(mark);
       info.initDefaultFormat();
-      assertTrue(info.getFormat().isDefaultCardTint(), "precondition: created as a card");
+      assertEquals(mark == VizMark.MODERN_DARK, info.getFormat().isDefaultCardTint(),
+                   "precondition: only the dark card is translucent");
+      Object card = info.getFormat().getDefaultFormat().clone();
 
       ComposerAdhocFilterService service = new ComposerAdhocFilterService(
          mock(ViewsheetService.class), mock(CoreLifecycleService.class),
@@ -339,7 +343,7 @@ class ComposerAdhocFilterServiceTest {
       assertEquals(100, objFormat.getAlpha(), "the white filter is opaque");
 
       invoke(service, "restoreFormats", list);
-      assertTrue(info.getFormat().isDefaultCardTint(), "the card comes back");
+      assertEquals(card, info.getFormat().getDefaultFormat(), "the card comes back");
    }
 
    private static void invoke(ComposerAdhocFilterService service, String name, VSAssembly arg)
