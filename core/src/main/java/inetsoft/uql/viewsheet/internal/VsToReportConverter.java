@@ -2347,15 +2347,17 @@ public class VsToReportConverter {
       inetsoft.report.painter.MarkdownPresenter presenter =
          new inetsoft.report.painter.MarkdownPresenter();
       VSCompositeFormat fmt = assembly.getVSAssemblyInfo().getFormat();
-
-      if(fmt != null && fmt.getFont() != null) {
-         presenter.setFont(fmt.getFont());
-      }
-
       inetsoft.report.painter.PresenterPainter painter =
          new inetsoft.report.painter.PresenterPainter(markdown, presenter);
       inetsoft.report.internal.PainterElementDef elem =
          new inetsoft.report.internal.PainterElementDef(report, painter);
+
+      if(fmt != null && fmt.getFont() != null) {
+         presenter.setFont(fmt.getFont());
+         // a box split over pages hands the element's font to the presenter
+         elem.setFont(fmt.getFont());
+      }
+
       elem.setZIndex(assembly.getZIndex());
       addElement0(bounds, elem, sectionName);
    }
