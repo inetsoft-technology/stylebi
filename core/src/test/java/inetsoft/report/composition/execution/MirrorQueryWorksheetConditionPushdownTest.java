@@ -31,6 +31,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
@@ -324,6 +325,32 @@ class MirrorQueryWorksheetConditionPushdownTest {
       assertEquals(List.of(1, 2), fx.pids("TableV"));
    }
 
+   /**
+    * The mirror has a designer condition on an expression column of its own, which cannot be
+    * moved to the base. The condition of the table bound to the mirror (from above) must
+    * still be applied by the database, as without the designer condition.
+    */
+   @Test
+   void unmovableDesignerGroupDoesNotBlockTheConditionOfTheTable() throws Exception {
+      Fixture fx = new Fixture().expressionGroup().tableCondition("abc").build("vs", "pid");
+      fx.select(WIDE);
+      assertEquals(List.of(1, 2), fx.pids("TableV"));
+   }
+
+   @Test
+   void unmovableDesignerGroupNoRange() throws Exception {
+      Fixture fx = new Fixture().expressionGroup().tableCondition("abc").build("vs", "pid");
+      assertEquals(List.of(1, 2), fx.pids("TableV"));
+   }
+
+   /** A designer condition that the base does not accept (a per row script value). */
+   @Test
+   void designerGroupTheBaseDoesNotAcceptDoesNotBlockTheConditionOfTheTable() throws Exception {
+      Fixture fx = new Fixture().scriptGroup().tableCondition("abc").build("vs", "pid");
+      fx.select(WIDE);
+      assertEquals(List.of(1, 2), fx.pids("TableV"));
+   }
+
    private static List<Object[]> ticks(String... refs) {
       Set<List<Object>> seen = new LinkedHashSet<>();
 
@@ -448,6 +475,24 @@ class MirrorQueryWorksheetConditionPushdownTest {
          return this;
       }
 
+      /** A designer condition e > 0 on an expression column e of M. */
+      Fixture expressionGroup() {
+         expression = true;
+         return this;
+      }
+
+      /** A designer condition pid > field['pid'] - 1 on M, which only the memory path evaluates. */
+      Fixture scriptGroup() {
+         script = true;
+         return this;
+      }
+
+      /** The condition vs = value of the table TableV, on the mirror it is bound to. */
+      Fixture tableCondition(String value) {
+         tableValue = value;
+         return this;
+      }
+
       Fixture stacked() {
          stacked = true;
          return this;
@@ -513,11 +558,55 @@ class MirrorQueryWorksheetConditionPushdownTest {
             ((MirrorTableAssembly) ws.getAssembly(e.getKey())).setPreConditionList(list);
          }
 
+         if(expression || script) {
+            ConditionList list = new ConditionList();
+
+            if(expression) {
+               ExpressionRef exp = new ExpressionRef(null, null, "e");
+               exp.setExpression("field['pid'] + 0");
+               exp.setDataType(XSchema.INTEGER);
+               ColumnRef ecol = new ColumnRef(exp);
+               ecol.setDataType(XSchema.INTEGER);
+               m.getColumnSelection(true).addAttribute(ecol);
+               m.getColumnSelection(false).addAttribute((ColumnRef) ecol.clone());
+               Condition cond = new AssetCondition(XSchema.INTEGER);
+               cond.setOperation(XCondition.GREATER_THAN);
+               cond.addValue(0);
+               list.append(new ConditionItem(ecol, cond, 0));
+            }
+            else {
+               ColumnRef pref = new ColumnRef(new AttributeRef("T1", "pid"));
+               pref.setDataType(XSchema.INTEGER);
+               ExpressionValue value = new ExpressionValue();
+               value.setExpression("field['pid'] - 1");
+               value.setType(ExpressionValue.JAVASCRIPT);
+               Condition cond = new AssetCondition(XSchema.INTEGER);
+               cond.setOperation(XCondition.GREATER_THAN);
+               cond.addValue(value);
+               list.append(new ConditionItem(pref, cond, 0));
+            }
+
+            m.setPreConditionList(list);
+         }
+
          Viewsheet vs = new Viewsheet();
          Field wsField = Viewsheet.class.getDeclaredField("ws");
          wsField.setAccessible(true);
          wsField.set(vs, ws);
-         vs.addAssembly(tableAssembly(vs, "TableV", top));
+         TableVSAssembly tv = tableAssembly(vs, "TableV", top);
+
+         if(tableValue != null) {
+            ColumnRef vcol = new ColumnRef(new AttributeRef(null, "vs"));
+            vcol.setDataType(XSchema.STRING);
+            Condition c = new AssetCondition(XSchema.STRING);
+            c.setOperation(XCondition.EQUAL_TO);
+            c.addValue(tableValue);
+            ConditionList list = new ConditionList();
+            list.append(new ConditionItem(vcol, c, 0));
+            tv.setPreConditionList(list);
+         }
+
+         vs.addAssembly(tv);
 
          if(mb != null) {
             vs.addAssembly(tableAssembly(vs, "TableVb", mb));
@@ -627,6 +716,9 @@ class MirrorQueryWorksheetConditionPushdownTest {
       private final Map<String, ConditionList> conditions = new LinkedHashMap<>();
       private final Map<String, String> variables = new LinkedHashMap<>();
       private boolean stacked;
+      private boolean expression;
+      private boolean script;
+      private String tableValue;
       private String second;
       private String[] refs;
       private ViewsheetSandbox vbox;
