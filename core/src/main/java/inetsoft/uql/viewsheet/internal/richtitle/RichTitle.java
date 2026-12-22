@@ -296,6 +296,8 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       if(altText != null) {
          altText.setRValue(null);
       }
+
+      clearOverrides();
    }
 
    /**
@@ -712,6 +714,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          copy.rows = new ArrayList<>();
          copy.cells = new ArrayList<>();
          copy.altText = altText == null ? null : (DynamicValue2) altText.clone();
+         copy.overrides = overrides == null ? null : overrides.copy();
 
          for(TitleColumn column : columns) {
             copy.columns.add(column.clone());
@@ -751,6 +754,323 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
                           getAltTextValue());
    }
 
+   /**
+    * @return the name of every run, by identity: its stored name, or a default one numbered in
+    *         reading order. The first run with a stored name keeps it. The same stored title
+    *         always gives the same names.
+    */
+   public Map<TitleRun, String> runNames() {
+      List<TitleRun> runs = getRuns();
+      Set<String> used = new HashSet<>();
+      Map<TitleRun, String> names = new IdentityHashMap<>();
+
+      for(TitleRun run : runs) {
+         if(run.getName() != null && used.add(run.getName())) {
+            names.put(run, run.getName());
+         }
+      }
+
+      for(TitleRun run : runs) {
+         if(RichTitleLocalization.TITLE_RUN_ID.equals(run.getId()) && !names.containsKey(run) &&
+            used.add(RichTitleLocalization.TITLE_RUN_ID))
+         {
+            names.put(run, RichTitleLocalization.TITLE_RUN_ID);
+         }
+      }
+
+      for(TitleRun run : runs) {
+         for(int i = 1; !names.containsKey(run); i++) {
+            String name = run.getNamePrefix() + i;
+
+            if(used.add(name)) {
+               names.put(run, name);
+            }
+         }
+      }
+
+      return names;
+   }
+
+   /**
+    * @return the run with the name, matched exactly, or null.
+    */
+   public TitleRun getRunByName(String name) {
+      if(name != null) {
+         for(Map.Entry<TitleRun, String> entry : runNames().entrySet()) {
+            if(name.equals(entry.getValue())) {
+               return entry.getKey();
+            }
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * @return the cell that starts at the position, or null when none does.
+    */
+   public TitleCell getCell(int row, int col) {
+      for(TitleCell cell : cells) {
+         if(cell.getRow() == row && cell.getCol() == col && isInGrid(cell)) {
+            return cell;
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * Starts a run of the host's own script on this thread: its writes replace those of the last
+    * run when it ends. Always pair with {@link #endScript}. A host whose script can write to
+    * other titles uses {@link TitleScript}.
+    */
+   public void beginScript() {
+      TitleScript.begin(null, this);
+   }
+
+   public void endScript() {
+      TitleOverrides current = overrides;
+      TitleScript script = current == null ? null : TitleScript.currentOf(current);
+
+      if(script != null) {
+         script.end(List::of);
+      }
+   }
+
+   /**
+    * Drops what the host's own script wrote, when it has no script any more.
+    */
+   public void clearScript() {
+      TitleOverrides current = overrides;
+
+      if(current != null) {
+         current.clearOwn();
+      }
+   }
+
+   /**
+    * Sets a run's property at runtime, over the design. A null means no value, or goes back to
+    * the design where that has no meaning; INHERIT always goes back.
+    * @return false when the value is not of the property's type; it is ignored then.
+    */
+   public boolean overrideRun(String runId, TitleProperty prop, Object value) {
+      return override(TitleOverrides.Key.run(runId, prop), value);
+   }
+
+   /**
+    * Sets a cell's property at runtime, as for a run.
+    */
+   public boolean overrideCell(int row, int col, TitleProperty prop, Object value) {
+      return override(TitleOverrides.Key.cell(row, col, prop), value);
+   }
+
+   /**
+    * Sets the spoken sentence at runtime; null goes back to the design, blank to the automatic
+    * one.
+    */
+   public boolean overrideAltText(Object value) {
+      return override(TitleOverrides.Key.title(TitleProperty.ALT_TEXT), value);
+   }
+
+   private boolean override(TitleOverrides.Key key, Object value) {
+      if(!key.prop().accepts(value)) {
+         return false;
+      }
+
+      writableOverrides().put(key, value == null && !key.prop().isNullMissing() ? INHERIT : value);
+      return true;
+   }
+
+   /**
+    * @return true if a script's value stands in for the run's design one, as the running script
+    *         reads it.
+    */
+   public boolean isRunOverridden(String runId, TitleProperty prop) {
+      TitleOverrides current = overrides;
+      return current != null &&
+         current.readable().containsKey(TitleOverrides.Key.run(runId, prop));
+   }
+
+   /**
+    * @return true if a script may have written to the title since its last reset.
+    */
+   public boolean isScriptable() {
+      return overrides != null;
+   }
+
+   /**
+    * @return true if any script value differs from going by the design.
+    */
+   public boolean hasOverrides() {
+      TitleOverrides current = overrides;
+      return current != null && !current.visible().isEmpty();
+   }
+
+   /**
+    * @return true if scripts wrote or dropped a value since the last call.
+    */
+   public boolean takeWritten() {
+      TitleOverrides current = overrides;
+      return current != null && current.takeWritten();
+   }
+
+   /**
+    * @return the title to draw and read: this title when no script changed it, else a copy
+    *         with the scripts' values in place. Never store or save the copy.
+    */
+   public RichTitle runtimeTitle() {
+      TitleOverrides current = overrides;
+      return withValues(current == null ? Map.of() : current.visible());
+   }
+
+   /**
+    * @return the title the script running on this thread reads: the runtime title, without what
+    *         stronger scripts made of the values the script changes itself.
+    */
+   public RichTitle scriptTitle() {
+      TitleOverrides current = overrides;
+      return withValues(current == null ? Map.of() : current.readable());
+   }
+
+   private RichTitle withValues(Map<TitleOverrides.Key, Object> values) {
+      if(values.isEmpty()) {
+         return this;
+      }
+
+      RichTitle copy = clone();
+      copy.overrides = null;
+      List<TitleOverrides.Key> keys = new ArrayList<>(values.keySet());
+      keys.sort(Comparator.comparing(TitleOverrides.Key::prop));
+
+      for(TitleOverrides.Key key : keys) {
+         copy.applyScript(key, values.get(key));
+      }
+
+      return copy;
+   }
+
+   private void applyScript(TitleOverrides.Key key, Object value) {
+      if(key.runId() != null) {
+         TitleRun run = getRun(key.runId());
+
+         if(run != null) {
+            run.applyScript(key.prop(), value);
+         }
+      }
+      else if(key.row() >= 0) {
+         TitleCell cell = getCell(key.row(), key.col());
+
+         if(cell != null) {
+            cell.applyScript(key.prop(), value);
+         }
+      }
+      else if(key.prop() == TitleProperty.ALT_TEXT) {
+         altText = TitleRun.scriptedValue(value);
+      }
+   }
+
+   /**
+    * Copies back what was matched and looked up on the runtime title.
+    */
+   public void takeRuntimeState(RichTitle runtime) {
+      if(runtime == this) {
+         return;
+      }
+
+      List<TitleRun> runs = getRuns();
+      List<TitleRun> others = runtime.getRuns();
+
+      for(int i = 0; i < runs.size() && i < others.size(); i++) {
+         runs.get(i).setMatchName(others.get(i).getMatchName());
+         runs.get(i).setSeriesPresent(others.get(i).getSeriesPresent());
+      }
+
+      for(int i = 0; i < cells.size() && i < runtime.cells.size(); i++) {
+         CellBox box = cells.get(i).getBox();
+         CellBox other = runtime.cells.get(i).getBox();
+
+         if(box != null) {
+            box.setMatchName(other == null ? null : other.getMatchName());
+         }
+      }
+   }
+
+   /**
+    * Clears what the rules of the runs and boxes matched.
+    */
+   public void clearMatches() {
+      getRuns().forEach(run -> run.setMatchName(null));
+      cells.stream().map(TitleCell::getBox).filter(Objects::nonNull)
+         .forEach(box -> box.setMatchName(null));
+   }
+
+   /**
+    * Takes over what scripts gave an earlier version of this title, the host's own script aside,
+    * which has to run again. A value or target that was edited since shows its design.
+    */
+   public void takeOverrides(RichTitle previous) {
+      if(previous.overrides != null) {
+         writableOverrides().copyOthers(previous.overrides, key -> {
+            if(key.prop() != TitleProperty.VALUE && key.prop() != TitleProperty.TARGET) {
+               return true;
+            }
+
+            DynamicValue2 value = scriptableValue(getRun(key.runId()), key.prop());
+            DynamicValue2 old = scriptableValue(previous.getRun(key.runId()), key.prop());
+            return value != null && old != null &&
+               Objects.equals(value.getDValue(), old.getDValue());
+         });
+      }
+   }
+
+   // the run's value or target, or null when its kind has none
+   private static DynamicValue2 scriptableValue(TitleRun run, TitleProperty prop) {
+      if(run instanceof ProgressRun bar) {
+         return prop == TitleProperty.TARGET ? bar.getTarget() : bar.getValue();
+      }
+
+      return prop == TitleProperty.VALUE && run instanceof TextRun text ? text.getValue() : null;
+   }
+
+   /**
+    * Moves what an assembly's script wrote to its new name.
+    */
+   public void renameWriter(String oname, String nname) {
+      if(overrides != null) {
+         overrides.rename(oname, nname);
+      }
+   }
+
+   TitleOverrides getOverrides() {
+      return overrides;
+   }
+
+   private void clearOverrides() {
+      TitleOverrides current = overrides;
+
+      if(current != null) {
+         current.clear();
+      }
+   }
+
+   synchronized TitleOverrides writableOverrides() {
+      if(overrides == null) {
+         overrides = new TitleOverrides();
+      }
+
+      return overrides;
+   }
+
+   /**
+    * The script value that goes back to the design.
+    */
+   public static final Object INHERIT = new Object();
+
+   /**
+    * The script value of a badge's polarity that sets none.
+    */
+   public static final Object NO_POLARITY = new Object();
+
    private static final Pattern RUN_ID = Pattern.compile("r(\\d+)");
    private static final Pattern VALID_RUN_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
    private static final Insets DEFAULT_PADDING = new Insets(3, 8, 3, 8);
@@ -761,4 +1081,6 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    private int runIdMark;
    private boolean infoFootnote;
    private DynamicValue2 altText;
+   // runtime only, never saved or compared
+   private transient volatile TitleOverrides overrides;
 }

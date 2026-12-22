@@ -64,6 +64,22 @@
 </ng-template>
 <div class="rich-title-run-pane">
   <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:This run)</span></div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <input type="text" class="form-control" id="rich-title-name"
+        title="_#(js:richTitle.name.hint)"
+        [class.is-invalid]="!!nameError" [attr.aria-invalid]="!!nameError"
+        aria-describedby="rich-title-name-error"
+        [value]="run.name == null ? '' : run.name"
+        (input)="setName($any($event.target).value)" (blur)="trimName()">
+      <label for="rich-title-name" title="_#(js:richTitle.name.hint)">_#(js:Name)</label>
+    </div>
+    <div id="rich-title-name-error" role="alert">
+      @if (nameError) {
+        <span class="invalid-feedback d-block">{{nameError}}</span>
+      }
+    </div>
+  </div>
   @if (!isKey && !isProgress) {
     <div class="shell-form-row--field">
       <div class="form-floating">

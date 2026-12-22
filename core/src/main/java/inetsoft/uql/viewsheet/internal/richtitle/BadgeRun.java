@@ -239,6 +239,46 @@ public class BadgeRun extends TextRun {
                           leadingDriverValue());
    }
 
+   @Override
+   String getNamePrefix() {
+      return "badge";
+   }
+
+   @Override
+   void applyScript(TitleProperty prop, Object value) {
+      super.applyScript(prop, value);
+
+      switch(prop) {
+      case COLOR:
+         // a tone is an ink and fill pair, a fixed colour only the ink
+         if(((RunColor) value).getTone() != null) {
+            setBackground((RunColor) value);
+         }
+
+         break;
+      case POLARITY:
+         applyPolarity(value == RichTitle.NO_POLARITY ? null : (Polarity) value);
+         break;
+      case SHOW_STATE_WORD:
+         setShowStateWord((Boolean) value);
+         break;
+      default:
+         break;
+      }
+   }
+
+   // swaps the seeded rules, or adds them when there are none; edited rules stay
+   private void applyPolarity(Polarity next) {
+      RunHighlightGroup group = getHighlightGroup();
+      boolean seeded = polarity != null && polarity.isSeeded(group);
+
+      if(seeded || group == null || !group.hasRules()) {
+         setHighlightGroup(next == null ? null : next.seededRules());
+      }
+
+      polarity = next;
+   }
+
    private SymbolShape leading;
    private RunColor background;
    private Polarity polarity;

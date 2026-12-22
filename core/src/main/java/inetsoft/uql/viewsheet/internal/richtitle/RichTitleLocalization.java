@@ -130,17 +130,25 @@ public final class RichTitleLocalization {
    }
 
    /**
-    * @return the translated no-data text, else the run's own.
+    * @return the text a script set, else the translated no-data text, else the run's own.
     */
    public static String nullText(TextRun run, RunTranslator tr) {
+      if(run.isScripted(TitleProperty.NULL_TEXT)) {
+         return run.getNullText();
+      }
+
       String text = tr.translate(nullTextChild(run));
       return text != null ? text : run.getNullText();
    }
 
    /**
-    * @return the bar's translated missing text, else its own.
+    * @return the text a script set, else the bar's translated missing text, else its own.
     */
    public static String nullText(ProgressRun run, RunTranslator tr) {
+      if(run.isScripted(TitleProperty.NULL_TEXT)) {
+         return run.getNullText();
+      }
+
       String text = tr.translate(nullTextChild(run));
       return text != null ? text : run.getNullText();
    }

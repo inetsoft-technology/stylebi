@@ -32,12 +32,14 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.log.LogManager;
 import inetsoft.util.script.*;
 import inetsoft.util.script.graal.ScriptCallGuard;
 import inetsoft.util.script.graal.ScriptFunction;
+import inetsoft.util.script.graal.ScriptScope;
 import inetsoft.util.swap.DataUnavailable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -100,6 +102,9 @@ public class ChartVSAScriptable extends VSAScriptable
    private void addFunctions() {
       try {
          addFunctionProperty(getClass(), "setHyperlink", int.class, Object.class);
+         addFunctionProperty(getClass(), "titleRun", Object.class);
+         // objects, so a missing or bad position isn't turned into 0
+         addFunctionProperty(getClass(), "titleCell", Object.class, Object.class);
       }
       catch(Exception ex) {
          LOG.warn("Failed to register chart assembly functions", ex);
@@ -181,7 +186,9 @@ public class ChartVSAScriptable extends VSAScriptable
 
    private static boolean isGetter(String function) {
       return function != null &&
-         (function.startsWith("get") || function.startsWith("is") || function.startsWith("has"));
+         (function.startsWith("get") || function.startsWith("is") || function.startsWith("has") ||
+            // these only look up a part of the title
+            function.equals("titleRun") || function.equals("titleCell"));
    }
 
    /**
@@ -508,8 +515,85 @@ public class ChartVSAScriptable extends VSAScriptable
 
       addProperty("chartStyle", new ChartArrayImpl("ChartType", int.class));
       addProperty("title", "getScriptTitle", "setTitle", String.class, cinfo.getClass(), cinfo);
+      addProperty("titleAltText", "getTitleAltText", "setTitleAltText", Object.class,
+         ChartVSAScriptable.class, this);
       addProperty("dateComparisonEnabled", "isDateComparisonEnabled", "setDateComparisonEnabled",
          boolean.class, ChartVSAssemblyInfo.class, cinfo);
+   }
+
+   /**
+    * Get the script object of a run of the rich title.
+    * @param name the name of the run.
+    * @return the run, or null when no run has the name or the title is plain text.
+    */
+   public ScriptScope titleRun(Object name) {
+      return titleHost.titleRun(name);
+   }
+
+   /**
+    * Get the script object of a cell of the rich title.
+    * @param row the row the cell starts in, from 0.
+    * @param col the column the cell starts in, from 0.
+    * @return the cell, or null when none starts there or the title is plain text.
+    */
+   public ScriptScope titleCell(Object row, Object col) {
+      return titleHost.titleCell(row, col);
+   }
+
+   /**
+    * Get what a screen reader says for the title.
+    */
+   public Object getTitleAltText() {
+      return getInfo().getScriptSpokenTitle();
+   }
+
+   /**
+    * Set what a screen reader says for a rich title at runtime; null goes back to the design.
+    */
+   public void setTitleAltText(Object value) {
+      ChartVSAssemblyInfo info = getInfo();
+
+      if(!info.isRichTitleActive()) {
+         titleHost.report("ignores titleAltText, its title is not a rich title");
+         return;
+      }
+
+      Object text = RichTitleValues.toModel(TitleProperty.ALT_TEXT, value, false, titleHost);
+
+      if(text == RichTitleValues.INVALID || !info.getRichTitle().overrideAltText(text)) {
+         titleHost.report("ignores the value " + RichTitleValues.describe(value) +
+                             " of titleAltText");
+      }
+   }
+
+   // the key of a series by its name, from the binding, which every run of the script sees
+   private SeriesKey getSeriesKey(String name) {
+      VSChartInfo info = getChartInfo();
+
+      if(info == null || name.isBlank()) {
+         return null;
+      }
+
+      for(VSAggregateRef ref : SeriesNames.designAggregates(info)) {
+         if(name.equals(SeriesNames.keyName(ref)) || name.equals(ref.getFullName())) {
+            return SeriesKey.measure(SeriesNames.keyName(ref));
+         }
+      }
+
+      AestheticRef color = null;
+
+      // as authored, not as date comparison draws it
+      if(info.isMultiStyles(true)) {
+         color = SeriesNames.designAggregates(info).stream()
+            .filter(ref -> ref instanceof ChartAggregateRef)
+            .map(ref -> ((ChartAggregateRef) ref).getColorField())
+            .filter(ref -> ref != null)
+            .findFirst().orElse(null);
+      }
+
+      color = color == null ? info.getColorField() : color;
+      return color == null || color.isRuntime() || color.isMeasure() ? null :
+         SeriesKey.value(color.getFullName(), name);
    }
 
    /**
@@ -1133,5 +1217,28 @@ public class ChartVSAScriptable extends VSAScriptable
    private GraphCreator creator;
    private boolean creatorReady = false;
    private transient ChartBindable bindable;
+   private final RichTitleHost titleHost = new RichTitleHost() {
+      @Override
+      protected RichTitle getRichTitle() {
+         return getVSAssemblyInfo() instanceof ChartVSAssemblyInfo info ? info.getRichTitle() : null;
+      }
+
+      @Override
+      protected String getName() {
+         return getAssembly();
+      }
+
+      @Override
+      protected RunColor seriesColor(String name) {
+         SeriesKey key = SeriesKey.parse(name);
+         return RunColor.series(key == null ? getSeriesKey(name) : key);
+      }
+
+      @Override
+      protected String seriesName(SeriesKey series) {
+         String name = series.isMeasure() ? series.getAggregate() : series.getValue();
+         return SeriesKey.parse(name) == null && series.equals(getSeriesKey(name)) ? name : null;
+      }
+   };
    private static final Logger LOG = LoggerFactory.getLogger(ChartVSAScriptable.class);
 }

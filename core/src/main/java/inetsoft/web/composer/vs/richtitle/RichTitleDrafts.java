@@ -34,8 +34,11 @@ import org.slf4j.LoggerFactory;
 import java.awt.Font;
 import java.awt.Insets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Converts between the stored rich title and its editable draft.
@@ -64,14 +67,16 @@ public final class RichTitleDrafts {
          draft.getRows().add(r);
       }
 
+      Map<TitleRun, String> names = title.runNames();
+
       for(TitleCell cell : title.getCells()) {
-         draft.getCells().add(fromCell(cell));
+         draft.getCells().add(fromCell(cell, names));
       }
 
       return draft;
    }
 
-   private static RichTitleDraft.Cell fromCell(TitleCell cell) {
+   private static RichTitleDraft.Cell fromCell(TitleCell cell, Map<TitleRun, String> names) {
       RichTitleDraft.Cell c = new RichTitleDraft.Cell();
       c.setRow(cell.getRow());
       c.setCol(cell.getCol());
@@ -104,17 +109,14 @@ public final class RichTitleDrafts {
       }
 
       for(TitleRun run : cell.getRuns()) {
-         if(run instanceof TextRun) {
-            c.getRuns().add(fromRun((TextRun) run));
-         }
-         else if(run instanceof SymbolRun) {
-            c.getRuns().add(fromSymbol((SymbolRun) run));
-         }
-         else if(run instanceof KeyRun) {
-            c.getRuns().add(fromKey((KeyRun) run));
-         }
-         else if(run instanceof ProgressRun) {
-            c.getRuns().add(fromProgress((ProgressRun) run));
+         RichTitleDraft.Run r = run instanceof TextRun ? fromRun((TextRun) run) :
+            run instanceof SymbolRun ? fromSymbol((SymbolRun) run) :
+            run instanceof KeyRun ? fromKey((KeyRun) run) :
+            run instanceof ProgressRun ? fromProgress((ProgressRun) run) : null;
+
+         if(r != null) {
+            r.setName(names.get(run));
+            c.getRuns().add(r);
          }
       }
 
@@ -213,6 +215,7 @@ public final class RichTitleDrafts {
     * afterwards.
     */
    private static void applyCommon(RichTitleDraft.Run r, TitleRun run) {
+      run.setName(r.getName());
       RunHighlightGroup group = toRules(r.getHighlights());
       run.setHighlightGroup(group);
       run.setHideWhenEmpty(r.isHideWhenEmpty());
@@ -377,7 +380,40 @@ public final class RichTitleDrafts {
       title.setAltTextValue(draft.getAltText());
       title.setInfoFootnote(draft.isInfoFootnote());
       title.repairRunIds();
+      settleNames(title);
       return title;
+   }
+
+   /**
+    * Leaves a repeated name to its first run, and clears every name when the runs would have the
+    * same names without them.
+    */
+   private static void settleNames(RichTitle title) {
+      List<TitleRun> runs = title.getRuns();
+      List<String> stored = new ArrayList<>();
+      Set<String> used = new HashSet<>();
+
+      for(TitleRun run : runs) {
+         if(run.getName() != null && !used.add(run.getName())) {
+            run.setName(null);
+         }
+
+         stored.add(run.getName());
+      }
+
+      List<String> names = effectiveNames(title);
+      runs.forEach(run -> run.setName(null));
+
+      if(!names.equals(effectiveNames(title))) {
+         for(int i = 0; i < runs.size(); i++) {
+            runs.get(i).setName(stored.get(i));
+         }
+      }
+   }
+
+   private static List<String> effectiveNames(RichTitle title) {
+      Map<TitleRun, String> names = title.runNames();
+      return title.getRuns().stream().map(names::get).toList();
    }
 
    private static TitleCell toCell(RichTitleDraft.Cell c, int maxRuns) {
@@ -508,6 +544,7 @@ public final class RichTitleDrafts {
       RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
       RichTitleDraft.Run run = new RichTitleDraft.Run();
       run.setId("title");
+      run.setName("title");
       run.setValue(titleValue == null ? "" : titleValue);
       cell.getRuns().add(run);
       draft.getCells().add(cell);

@@ -62,4 +62,17 @@ public class KeyRun extends TitleRun {
    public KeyRun clone() {
       return (KeyRun) super.clone();
    }
+
+   @Override
+   String getNamePrefix() {
+      return "legend";
+   }
+
+   // a key has no driver
+   @Override
+   void applyScript(TitleProperty prop, Object value) {
+      if(prop != TitleProperty.DRIVER) {
+         super.applyScript(prop, value);
+      }
+   }
 }

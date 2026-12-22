@@ -66,6 +66,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.KeyEntries;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleProperty;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.slf4j.Logger;
@@ -3569,8 +3570,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the title of assembly.
     */
    public String getTitle() {
-      RichTitle rich = titleInfo.getRichTitle();
+      return getTitle(getRuntimeRichTitle());
+   }
 
+   private String getTitle(RichTitle rich) {
       if(rich != null) {
          return RichTitleText.flatten(rich, getFormatInfo().getFormat(TITLEPATH, false),
                                       getRunTranslator());
@@ -3593,12 +3596,29 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the spoken title, or null when the rich title is not active or says nothing.
     */
    public String getSpokenTitle() {
-      if(!isRichTitleActive()) {
-         return null;
-      }
+      return isRichTitleActive() ? getSpokenTitle(getRuntimeRichTitle()) : null;
+   }
 
-      return RichTitleSpeech.sentence(getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false),
-                                      getRunTranslator(), getKeyEntries());
+   /**
+    * Get what a screen reader says for the title as the running script reads it: the sentence
+    * of an active rich title, else the one-line title.
+    * @return the spoken title, or null when it says nothing.
+    */
+   public String getScriptSpokenTitle() {
+      RichTitle rich = getScriptRichTitle();
+      return isRichTitleActive() ? getSpokenTitle(rich) : getTitle(rich);
+   }
+
+   // the rich title without what stronger scripts made of the values the script changes
+   private RichTitle getScriptRichTitle() {
+      RichTitle rich = getRichTitle();
+      return rich == null ? null : rich.scriptTitle();
+   }
+
+   private String getSpokenTitle(RichTitle rich) {
+      return RichTitleSpeech.sentence(
+         rich, getFormatInfo().getFormat(TITLEPATH, false), getRunTranslator(),
+         getKeyEntries());
    }
 
    /**
@@ -3607,6 +3627,15 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public RichTitle getRichTitle() {
       return titleInfo.getRichTitle();
+   }
+
+   /**
+    * Get the rich title with the values scripts gave it, to draw and read; never store it.
+    * @return the runtime title, or null when the title is plain text.
+    */
+   public RichTitle getRuntimeRichTitle() {
+      RichTitle rich = getRichTitle();
+      return rich == null ? null : rich.runtimeTitle();
    }
 
    /**
@@ -3737,7 +3766,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       int author = isUserTitleHeight() ? getTitleHeightValue() : 0;
       VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
-      RichTitle rt = getRichTitle();
+      RichTitle rt = getRuntimeRichTitle();
       Insets insets = getRichTitleInsets(titleFormat);
       int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
       Map<String, RunContent> content = RichTitleResolver.content(
@@ -3820,7 +3849,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     *         info symbol with text, and leaves the plot room under the export title.
     */
    public ResolvedFootnote getFootnote(int objectWidth, int objectHeight, boolean dark) {
-      RichTitle rt = getRichTitle();
+      RichTitle rt = getRuntimeRichTitle();
 
       if(rt == null || !rt.isInfoFootnote() || !isTitleVisible() || !isRichTitleActive()) {
          return null;
@@ -3963,6 +3992,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       // a script write goes to the title run, and a symbol or no such run ignores it
       if(rich.getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
+         // the later write wins
+         if(rich.isRunOverridden(run.getId(), TitleProperty.VALUE)) {
+            rich.overrideRun(run.getId(), TitleProperty.VALUE, RichTitle.INHERIT);
+         }
+
          run.getValue().setRValue(value);
          titleWritten = true;
       }
@@ -3974,7 +4008,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the title text, or null when the title run has no value.
     */
    public String getScriptTitle() {
-      RichTitle rich = titleInfo.getRichTitle();
+      RichTitle rich = getScriptRichTitle();
 
       if(rich != null && rich.getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
          if(run.getValue().getRuntimeValue(true) == null) {
@@ -3985,17 +4019,19 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                                       getRunTranslator());
       }
 
-      return getTitle();
+      return getTitle(rich);
    }
 
    /**
-    * Take the mark of a script write to the rich title's title run.
-    * @return true if a script wrote the title run since the mark was last taken.
+    * Take the mark of a script write to the rich title.
+    * @return true if a script changed the title since the mark was last taken.
     */
    public boolean takeTitleWritten() {
+      RichTitle rich = getRichTitle();
+      boolean overridden = rich != null && rich.takeWritten();
       boolean written = titleWritten;
       titleWritten = false;
-      return written;
+      return written || overridden;
    }
 
    /**

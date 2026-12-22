@@ -52,6 +52,8 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleMatch;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleScript;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleWriter;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.log.LogContext;
@@ -3064,7 +3066,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          try {
-            executeVSScript(lastOnInit = onInit, null);
+            executeVSScript(lastOnInit = onInit, null, TitleWriter.Kind.ON_INIT, null);
 
             boolean scriptSelected = Arrays.stream(vs.getAssemblies())
                .filter(a -> a instanceof AbstractSelectionVSAssembly)
@@ -3094,6 +3096,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                ThreadContext.setContextPrincipal(oPrincipal);
             }
          }
+      }
+      else if(!vs.getViewsheetInfo().isScriptEnabled() || Tool.isEmptyString(onInit)) {
+         dropTitleWrites(() -> beginTitleScript(TitleWriter.Kind.ON_INIT));
       }
    }
 
@@ -3524,6 +3529,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       onLoadExeced = true;
 
       if(!hasOnLoadScript()) {
+         dropTitleWrites(() -> beginTitleScript(TitleWriter.Kind.ON_LOAD));
          return;
       }
 
@@ -3563,7 +3569,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       VariableTable vars = getVariableTable();
       VariableTable ovars = vars.clone();
 
-      executeVSScript(onload, ViewsheetScope.VIEWSHEET_SCRIPTABLE, onLoadScriptError);
+      executeVSScript(onload, ViewsheetScope.VIEWSHEET_SCRIPTABLE, TitleWriter.Kind.ON_LOAD,
+                      onLoadScriptError);
 
       // variable changed, clear cached data
       if(!vars.equals(ovars)) {
@@ -3594,21 +3601,20 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
    /**
     * Execute viewsheet scope script.
-    */
-   private void executeVSScript(String cmd, String scriptable) {
-      executeVSScript(cmd, scriptable, null);
-   }
-
-   /**
-    * Execute viewsheet scope script.
+    * @param kind which script it is.
     * @param scriptError if non-null, invoked with the script's own exception when it
     * is caught here and would otherwise only be logged/swallowed. See
     * {@link #processOnLoad(ChangedAssemblyList, boolean, Consumer)}.
     */
-   private void executeVSScript(String cmd, String scriptable, Consumer<Exception> scriptError) {
+   private void executeVSScript(String cmd, String scriptable, TitleWriter.Kind kind,
+                                Consumer<Exception> scriptError)
+   {
       if(cmd == null || cmd.trim().length() == 0) {
+         dropTitleWrites(() -> beginTitleScript(kind));
          return;
       }
+
+      TitleScript titleScript = beginTitleScript(kind);
 
       try {
          ProfileUtils.addExecutionBreakDownRecord(getTopBoxID(),
@@ -3631,6 +3637,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          CoreTool.addUserMessage(ex.getMessage());
+      }
+      finally {
+         endTitleScript(titleScript);
       }
    }
 
@@ -6326,6 +6335,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                .filter(v -> VSUtil.isDynamic(v))
                .forEach(v -> v.setRValue(null));
          }
+         // nothing left to replace what the last script wrote to the title
+         else if(assembly instanceof ChartVSAssembly chart &&
+            chart.getChartInfo().getRichTitle() != null)
+         {
+            chart.getChartInfo().getRichTitle().clearScript();
+         }
 
          // view might depend on the dynamic values from data
          List<DynamicValue> dvalues = assembly.getDynamicValues();
@@ -6457,10 +6472,13 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
          }
 
+         boolean titleScripted = isTitleScripted(assembly);
          executeScript(assembly);
 
-         if(assembly instanceof ChartVSAssembly chart && chart.getChartInfo().takeTitleWritten()) {
-            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
+         // a script may have changed which runs read their series' presence
+         if(titleScripted || isTitleScripted(assembly)) {
+            updateRichTitlePresence(
+               assembly, ((ChartVSAssembly) assembly).getChartInfo().getRichTitle());
          }
 
          // reposition input child in bottom-tab container after script may
@@ -6873,13 +6891,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       VSAssemblyInfo vinfo = assembly.getVSAssemblyInfo();
 
-      if(vinfo == null || !vinfo.isScriptEnabled()) {
+      if(vinfo == null) {
          return VSAssembly.NONE_CHANGED;
       }
 
       String script = vinfo.getScript();
 
-      if(script == null || script.length() == 0) {
+      if(!vinfo.isScriptEnabled() || script == null || script.length() == 0) {
+         dropTitleWrites(() -> beginTitleScript(assembly));
          return VSAssembly.NONE_CHANGED;
       }
 
@@ -6911,6 +6930,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       execAssemblies.add(assembly.getAbsoluteName());
+      TitleScript titleScript = beginTitleScript(assembly);
 
       try {
          // for Feature #26586, add javascript execution time record for current vs.
@@ -6930,9 +6950,94 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
       finally {
          execAssemblies.remove(assembly.getAbsoluteName());
+         endTitleScript(titleScript);
       }
 
       return ovinfo.copyInfo(vinfo);
+   }
+
+   // whether scripts changed the assembly's rich title
+   private static boolean isTitleScripted(VSAssembly assembly) {
+      RichTitle title = assembly instanceof ChartVSAssembly chart ?
+         chart.getChartInfo().getRichTitle() : null;
+      return title != null && title.hasOverrides();
+   }
+
+   /**
+    * Starts a run of an assembly's script: its writes to rich titles replace those of its last
+    * run. Always pair with {@link #endTitleScript}.
+    */
+   public TitleScript beginTitleScript(VSAssembly assembly) {
+      return TitleScript.begin(
+         new TitleWriter(TitleWriter.Kind.ASSEMBLY, assembly.getAbsoluteName()),
+         assembly instanceof ChartVSAssembly chart ? chart.getChartInfo().getRichTitle() : null);
+   }
+
+   /**
+    * Starts a run of the onInit or the onLoad script, as for an assembly's.
+    */
+   public TitleScript beginTitleScript(TitleWriter.Kind kind) {
+      return TitleScript.begin(
+         new TitleWriter(kind, vs.isEmbedded() ? vs.getAbsoluteName() : null), null);
+   }
+
+   /**
+    * Ends a run of a script and tests the rules of the rich titles it changed.
+    */
+   public void endTitleScript(TitleScript script) {
+      script.end(this::getScriptedTitles);
+      updateWrittenTitles();
+   }
+
+   /**
+    * Drops what a script that is gone or off wrote to rich titles.
+    */
+   private void dropTitleWrites(Supplier<TitleScript> script) {
+      if(!getScriptedTitles().isEmpty()) {
+         endTitleScript(script.get());
+      }
+   }
+
+   private String getAbsoluteName(String name) {
+      return vs.isEmbedded() ? vs.getAbsoluteName() + "." + name : name;
+   }
+
+   // the rich titles of this viewsheet and the embedded ones that scripts may have written to
+   private List<RichTitle> getScriptedTitles() {
+      return disposed || vs == null ? List.of() : Arrays.stream(vs.getAssemblies(true))
+         .filter(ChartVSAssembly.class::isInstance)
+         .map(assembly -> ((ChartVSAssembly) assembly).getChartInfo().getRichTitle())
+         .filter(title -> title != null && title.isScriptable())
+         .toList();
+   }
+
+   /**
+    * Tests the rules of every rich title a script changed since the last call again, in this
+    * viewsheet and the ones embedded in it. Call it after running a script.
+    */
+   public void updateWrittenTitles() {
+      if(disposed || vs == null) {
+         return;
+      }
+
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         if(!(assembly instanceof ChartVSAssembly chart) ||
+            !chart.getChartInfo().takeTitleWritten())
+         {
+            continue;
+         }
+
+         Viewsheet cvs = chart.getViewsheet();
+         ViewsheetSandbox box = cvs == vs || !cvs.isEmbedded() ? this :
+            getSandbox(cvs.getAbsoluteName());
+
+         if(box != null) {
+            RichTitle rt = chart.getChartInfo().getRichTitle();
+            box.matchRichTitle(chart, rt);
+            // only cached data, a script may run inside a data fetch
+            box.updateRichTitlePresence(chart, rt, true);
+         }
+      }
    }
 
    /**
@@ -7344,11 +7449,18 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          if(qmgr != null) {
             qmgr.cancel();
          }
+
+         // matched again when the charts are next updated
+         TitleScript.begin(
+            new TitleWriter(TitleWriter.Kind.ASSEMBLY, getAbsoluteName(cmd)), null)
+            .end(this::getScriptedTitles);
       }
       else if(id == Viewsheet.RENAME_ASSEMBLY) {
          int index = cmd.indexOf('^');
          String oname = cmd.substring(0, index);
          String nname = cmd.substring(index + 1);
+         getScriptedTitles().forEach(
+            title -> title.renameWriter(getAbsoluteName(oname), getAbsoluteName(nname)));
 
          dmap.rename(oname, nname);
          dKeyMap.rename(oname, nname);
@@ -7706,7 +7818,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
             // only cached data: an update may run before the data is current (reset), and
             // inside the chart's own fetch there is none yet
-            if(RichTitlePresence.needsPresence(rt) && !isFetchingData(chart)) {
+            if(needsPresence(rt) && !isFetchingData(chart)) {
                updateRichTitlePresence(chart, rt, true);
             }
          }
@@ -7991,7 +8103,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          // a chart's update reads no rich title presence from the data fetched here; only a
          // title that reads presence checks the mark
          boolean marked = assembly instanceof ChartVSAssembly chart &&
-            RichTitlePresence.needsPresence(chart.getChartInfo().getRichTitle()) &&
+            needsPresence(chart.getChartInfo().getRichTitle()) &&
             markFetchingData(assembly);
 
          try {
@@ -8109,7 +8221,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param rt the rich title, or null for none.
     */
    public void matchRichTitle(VSAssembly assembly, RichTitle rt) {
-      if(rt == null || !rt.hasRules()) {
+      RichTitle runtime = rt == null ? null : rt.runtimeTitle();
+
+      if(runtime == null) {
+         return;
+      }
+
+      if(!runtime.hasRules()) {
+         // a script's rules may have matched before
+         rt.clearMatches();
          return;
       }
 
@@ -8125,7 +8245,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       try {
          qbox = getConditionAssetQuerySandbox(assembly.getViewsheet());
-         RichTitleMatch.match(rt, getAllVariables(), qbox);
+         RichTitleMatch.match(runtime, getAllVariables(), qbox);
+         rt.takeRuntimeState(runtime);
       }
       finally {
          matching.remove(key);
@@ -8159,7 +8280,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     *               keeps its previous presence.
     */
    private void updateRichTitlePresence(VSAssembly assembly, RichTitle rt, boolean cached) {
-      if(!RichTitlePresence.needsPresence(rt) || !(assembly instanceof ChartVSAssembly chart)) {
+      RichTitle runtime = rt == null ? null : rt.runtimeTitle();
+
+      if(!RichTitlePresence.needsPresence(runtime) ||
+         !(assembly instanceof ChartVSAssembly chart))
+      {
          return;
       }
 
@@ -8175,7 +8300,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          DataSet data = null;
          boolean read = false;
 
-         for(TitleRun run : rt.getRuns()) {
+         List<TitleRun> stored = rt.getRuns();
+         List<TitleRun> runs = runtime.getRuns();
+
+         for(int i = 0; i < runs.size() && i < stored.size(); i++) {
+            TitleRun run = runs.get(i);
+
             if(!RichTitlePresence.needsPresence(run)) {
                continue;
             }
@@ -8192,7 +8322,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                continue;
             }
 
-            run.setSeriesPresent(RichTitlePresence.present(series, cinfo, data));
+            // the stored run keeps it; its match may be newer than the runtime copy's
+            stored.get(i).setSeriesPresent(RichTitlePresence.present(series, cinfo, data));
          }
       }
       finally {
@@ -8202,6 +8333,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             presenceTitles.remove();
          }
       }
+   }
+
+   // true if a run, as scripts left it, reads its series' presence
+   private static boolean needsPresence(RichTitle rt) {
+      return rt != null && RichTitlePresence.needsPresence(rt.runtimeTitle());
    }
 
    /**

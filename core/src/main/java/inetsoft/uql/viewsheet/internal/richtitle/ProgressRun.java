@@ -220,11 +220,12 @@ public class ProgressRun extends TitleRun {
    }
 
    /**
-    * @return true if hidden when empty and the ratio is missing, whatever the driver.
+    * @return true if a script hid the run, or if hidden when empty and the ratio is missing,
+    *         whatever the driver.
     */
    @Override
    public boolean isHidden() {
-      return isHideWhenEmpty() && ratio() == null;
+      return isScriptHidden() || isHideWhenEmpty() && ratio() == null;
    }
 
    @Override
@@ -329,6 +330,33 @@ public class ProgressRun extends TitleRun {
    public int hashCode() {
       return Objects.hash(super.hashCode(), value.getDValue(), target.getDValue(), barWidth,
                           barHeight, track, nullText);
+   }
+
+   @Override
+   String getNamePrefix() {
+      return "progress";
+   }
+
+   @Override
+   void applyScript(TitleProperty prop, Object value) {
+      super.applyScript(prop, value);
+
+      switch(prop) {
+      case VALUE:
+         this.value = scriptedValue(value);
+         break;
+      case TARGET:
+         target = scriptedValue(value);
+         break;
+      case TRACK:
+         setTrack((RunColor) value);
+         break;
+      case NULL_TEXT:
+         setNullText((String) value);
+         break;
+      default:
+         break;
+      }
    }
 
    private DynamicValue2 value;

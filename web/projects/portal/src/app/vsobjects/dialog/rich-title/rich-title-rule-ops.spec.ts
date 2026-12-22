@@ -584,3 +584,50 @@ describe("driver helpers", () => {
          "_#(js:Hide when its series isn't in the chart or the Driver is missing)");
    });
 });
+
+describe("names of inserted runs", () => {
+   function named(value: string): RichTitleRunDraft {
+      const r = run("text");
+      r.value = value;
+      r.name = "delta";
+      return r;
+   }
+
+   it("splitting at a triangle keeps the name on the head and names the copies", () => {
+      const r = named("Revenue \u25B2 12%");
+      const cell = cellOf(r);
+      useDirectionSymbol(draftOf(cell), cell, r);
+      expect(r.value).toBe("Revenue");
+      expect(cell.runs[0]).toBe(r);
+      expect(cell.runs.map(x => x.name)).toEqual(["delta", "symbol1", "text1"]);
+   });
+
+   it("the split leaves the names in other cells alone", () => {
+      const r = named("Revenue \u25B2 12%");
+      const cell = cellOf(r);
+      const other = cellOf({ ...run("text"), id: "r2", name: "text1" });
+      other.col = 1;
+      const draft = draftOf(cell);
+      draft.cells.push(other);
+      useDirectionSymbol(draft, cell, r);
+      expect(cell.runs.map(x => x.name)).toEqual(["delta", "symbol1", "text2"]);
+      expect(other.runs[0].name).toBe("text1");
+   });
+
+   it("a triangle turned into a symbol keeps its name", () => {
+      const r = named("\u25B2");
+      const cell = cellOf(r);
+      useDirectionSymbol(draftOf(cell), cell, r);
+      expect(r.type).toBe("symbol");
+      expect(r.name).toBe("delta");
+   });
+
+   it("a direction symbol and a state badge get their own names", () => {
+      const r = named("5");
+      const cell = cellOf(r);
+      const draft = draftOf(cell);
+      expect(insertDirectionSymbol(draft, cell, r).name).toBe("symbol1");
+      expect(insertStateBadge(draft, cell, r).name).toBe("badge1");
+      expect(r.name).toBe("delta");
+   });
+});

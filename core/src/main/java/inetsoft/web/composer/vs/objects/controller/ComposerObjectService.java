@@ -32,6 +32,8 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.util.Catalog;
+import inetsoft.util.script.ScriptException;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.web.composer.vs.richtitle.RichTitleEvaluation;
@@ -44,6 +46,7 @@ import inetsoft.web.composer.vs.event.CopyVSObjectsEvent;
 import inetsoft.web.composer.vs.objects.command.ChangeVSSelectionTitleCommand;
 import inetsoft.web.composer.vs.objects.command.ForceEditModeCommand;
 import inetsoft.web.composer.vs.objects.event.*;
+import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.command.RefreshVSObjectCommand;
 import inetsoft.web.viewsheet.controller.chart.VSChartLegendsVisibilityService;
 import inetsoft.web.viewsheet.controller.table.BaseTableService;
@@ -761,6 +764,9 @@ public class ComposerObjectService {
             info.setUserTitleHeight(false);
             info.setTitleHeightValue(info.getLegacyTitleHeight());
          }
+         else {
+            info.getRichTitle().takeOverrides(stored);
+         }
 
          if(event.isHideColorLegend()) {
             VSChartLegendsVisibilityService.hideColorLegends(info);
@@ -781,16 +787,44 @@ public class ComposerObjectService {
       RichTitleEvaluation.evaluate(box, assembly, info.getTitleDynamicValues(),
                                    info.getRichTitle(), failures);
 
+      if(box != null && info.getRichTitle() != null) {
+         runTitleScript(box, assembly, info.getRichTitle(), dispatcher);
+      }
+
       // fetch again when a value fails (it fails the plot only in a fetch) or a failed fetch
       // left no data; a working chart keeps its cached data
       if(box != null && (!failures.isEmpty() ||
          box.getData(assembly.getAbsoluteName(), false, DataMap.NORMAL) == null))
       {
+         // a script that reads the graph had a plot drawn from the cached data
+         box.clearGraph(assembly.getAbsoluteName());
          box.resetDataMap(assembly.getAbsoluteName());
       }
 
       coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
       return null;
+   }
+
+   // the chart's script writes to the new title before it is sent
+   private void runTitleScript(ViewsheetSandbox box, VSAssembly assembly, RichTitle title,
+                               CommandDispatcher dispatcher)
+      throws Exception
+   {
+      try {
+         box.executeScript(assembly);
+      }
+      catch(ScriptException ex) {
+         // what it wrote before the error is kept
+         VSEventUtil.tolerateScriptError(ex);
+         // reported as when a property of the chart is edited
+         coreLifecycleService.sendMessage(
+            Catalog.getCatalog().getString("Script failed") + ex.getMessage(),
+            MessageCommand.Type.ERROR, dispatcher);
+      }
+
+      if(title.hasOverrides()) {
+         box.updateRichTitlePresence(assembly, title);
+      }
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)

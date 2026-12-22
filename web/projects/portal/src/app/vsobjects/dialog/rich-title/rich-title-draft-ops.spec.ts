@@ -21,9 +21,10 @@ import {
 import {
    addColumn, addKey, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
    deleteColumn, deleteRow,
-   deleteRun, draftFromPlain, hasKey, insertSeriesDot, maxColSpan, maxRowSpan, moveRun,
-   moveRunToColumn, newRunId, PROGRESS_BAR, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS, rowEntries,
-   rowTargetColumn, runLabel, showsSeriesDot, spansFillColumn
+   deleteRun, draftFromPlain, ensureRunNames, hasKey, insertSeriesDot, maxColSpan, maxRowSpan,
+   moveRun, moveRunToColumn, newRunId, PROGRESS_BAR, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS,
+   rowEntries, rowTargetColumn, runLabel, runNameError, showsSeriesDot, spansFillColumn,
+   trimRunNames, unknownRunNames
 } from "./rich-title-draft-ops";
 
 function run(id: string, value: string): RichTitleRunDraft {
@@ -411,7 +412,7 @@ describe("rich title draft ops", () => {
          const draft = fixture();
          const added = addRun(draft, { row: 0 }, "progress");
          expect(added).toEqual({
-            type: "progress", id: "r7", value: "", target: "", nullText: null, format: null,
+            type: "progress", id: "r7", name: "progress1", value: "", target: "", nullText: null, format: null,
             font: null, foreground: null, breakBefore: false, barWidth: 0, barHeight: 8,
             track: null, driver: null, highlights: null, hideWhenEmpty: false
          });
@@ -745,7 +746,7 @@ describe("rich title draft ops", () => {
       expect(target.rowSpan).toBe(1);
       expect(target.runs).toEqual([key]);
       expect(key).toEqual({
-         type: "key", id: "r7", value: "", nullText: null, format: null, font: null,
+         type: "key", id: "r7", name: "legend1", value: "", nullText: null, format: null, font: null,
          foreground: null, breakBefore: false
       });
       expect(draft.cells.filter(c => c.row === 2).length).toBe(1);
@@ -820,5 +821,138 @@ describe("rich title draft ops", () => {
       const k = run("k", "");
       k.type = "key";
       expect(runLabel(k, 0)).toBe("_#(js:Col) 1 · _#(js:Legend)");
+   });
+
+   describe("run names", () => {
+      const names = (draft: RichTitleDraft) =>
+         draft.cells.flatMap(c => c.runs.map(r => r.name));
+
+      function named(...list: (string | null | undefined)[]): RichTitleDraft {
+         const draft = fixture();
+         const runs = draft.cells.flatMap(c => c.runs);
+         list.forEach((name, i) => runs[i].name = name);
+         return draft;
+      }
+
+      it("names the run of a plain title 'title'", () => {
+         expect(draftFromPlain("Sales").cells[0].runs[0].name).toBe("title");
+      });
+
+      it("fills missing names in reading order", () => {
+         const draft = fixture();
+         draft.cells.reverse();
+         draft.cells[0].runs[0].type = "badge";
+         ensureRunNames(draft);
+         const byId = new Map(draft.cells.flatMap(c => c.runs).map(r => [r.id, r.name]));
+         expect(["r1", "r2", "r3", "r4", "r5", "r6"].map(id => byId.get(id)))
+            .toEqual(["text1", "text2", "text3", "text4", "text5", "badge1"]);
+      });
+
+      it("uses each kind's prefix", () => {
+         const draft = fixture();
+         const runs = draft.cells.flatMap(c => c.runs);
+         runs[1].type = "symbol";
+         runs[2].type = "badge";
+         runs[3].type = "key";
+         runs[4].type = "progress";
+         runs[5].type = "progress";
+         ensureRunNames(draft);
+         expect(names(draft)).toEqual(
+            ["text1", "symbol1", "badge1", "legend1", "progress1", "progress2"]);
+      });
+
+      it("keeps given names and takes the first free number", () => {
+         const draft = named(null, "text1", "text3", undefined, "Text2", null);
+         ensureRunNames(draft);
+         expect(names(draft)).toEqual(["text2", "text1", "text3", "text4", "Text2", "text5"]);
+      });
+
+      it("treats a name another kind holds as used", () => {
+         const draft = named(null, "text1", "a", "b", "c", "d");
+         draft.cells[1].runs[0].type = "badge";
+         ensureRunNames(draft);
+         expect(draft.cells[0].runs[0].name).toBe("text2");
+      });
+
+      it("leaves a name the author blanked", () => {
+         const draft = named("", "  ");
+         ensureRunNames(draft);
+         expect(names(draft).slice(0, 2)).toEqual(["", "  "]);
+      });
+
+      it("names the run with id title, unless the name is taken", () => {
+         const draft = fixture();
+         draft.cells[2].runs[1].id = "title";
+         ensureRunNames(draft);
+         expect(draft.cells[2].runs[1].name).toBe("title");
+
+         const taken = named("title");
+         taken.cells[2].runs[1].id = "title";
+         ensureRunNames(taken);
+         expect(taken.cells[2].runs[1].name).toBe("text3");
+      });
+
+      it("an added run gets the first free name of its kind", () => {
+         const draft = named("a", "text1", "b", "c", "d", "e");
+         const after = { cell: draft.cells[0], run: draft.cells[0].runs[0] };
+         expect(addRun(draft, after, "text").name).toBe("text2");
+         expect(addRun(draft, { row: 1 }, "badge").name).toBe("badge1");
+         expect(addRun(draft, { row: 1 }, "symbol").name).toBe("symbol1");
+         expect(addRun(draft, { row: 1 }, "symbol").name).toBe("symbol2");
+         expect(addRun(draft, after, "progress").name).toBe("progress1");
+         expect(addRun(draft, { row: 0 }, "progress").name).toBe("progress2");
+      });
+
+      it("an added legend is named, on a new row or beside a run", () => {
+         expect(addKey(fixture(), null).name).toBe("legend1");
+         expect(addKey(fixture(), { row: 0 }).name).toBe("legend1");
+      });
+
+      it("a series dot gets its own name", () => {
+         const draft = named("delta", "b", "c", "d", "e", "f");
+         const target = draft.cells[0].runs[0];
+         target.foreground = "series:m=Sales";
+         expect(insertSeriesDot(draft, draft.cells[0], target)).toBe(true);
+         expect(draft.cells[0].runs.map(r => r.name)).toEqual(["symbol1", "delta"]);
+      });
+
+      it("changing the type or the place keeps the name", () => {
+         const draft = named("delta", "b", "c", "d", "e", "f");
+         const target = draft.cells[0].runs[0];
+         convertRun(target, "badge");
+         expect(target.name).toBe("delta");
+         expect(moveRun(draft, draft.cells[0], target, 1)).toBe(true);
+         expect(target.name).toBe("delta");
+         expect(moveRunToColumn(draft, at(draft, 0, 1), target, 0)).toBe(true);
+         expect(target.name).toBe("delta");
+      });
+
+      it("reports a blank name and both holders of a duplicate", () => {
+         const draft = named("delta", " delta", "", "  ", "Delta", "ok");
+         const errors = draft.cells.flatMap(c => c.runs).map(r => runNameError(draft, r));
+         const blank = "_#(js:richTitle.name.blank)";
+         const duplicate = "_#(js:richTitle.name.duplicate)";
+         expect(errors).toEqual([duplicate, duplicate, blank, blank, null, null]);
+      });
+
+      it("a name the server left out is no error", () => {
+         const draft = named(null, undefined);
+         expect(runNameError(draft, draft.cells[0].runs[0])).toBeNull();
+         expect(runNameError(draft, draft.cells[1].runs[0])).toBeNull();
+      });
+
+      it("trims every name and leaves a missing one", () => {
+         const draft = named(" a ", null, "b c ");
+         trimRunNames(draft);
+         expect(names(draft).slice(0, 3)).toEqual(["a", null, "b c"]);
+      });
+
+      it("lists the script's names that no run has, compared exactly", () => {
+         const draft = named("delta", "goal ", "c", "d", "e", "f");
+         expect(unknownRunNames(draft, ["delta", "Delta", "goal", " delta", "x"]))
+            .toEqual(["Delta", " delta", "x"]);
+         expect(unknownRunNames(draft, null)).toEqual([]);
+         expect(unknownRunNames(draft, undefined)).toEqual([]);
+      });
    });
 });

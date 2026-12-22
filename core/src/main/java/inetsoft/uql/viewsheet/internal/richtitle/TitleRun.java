@@ -28,8 +28,10 @@ import org.w3c.dom.Element;
 import java.awt.Font;
 import java.io.PrintWriter;
 import java.io.Serializable;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * A run of content inside a cell of a rich title.
@@ -142,6 +144,10 @@ public abstract class TitleRun implements Cloneable, Serializable {
     *         driver value is empty.
     */
    public boolean isHidden() {
+      if(isScriptHidden()) {
+         return true;
+      }
+
       if(!hideWhenEmpty) {
          return false;
       }
@@ -155,9 +161,14 @@ public abstract class TitleRun implements Cloneable, Serializable {
    }
 
    /**
-    * @return the series the foreground follows, or null.
+    * @return the series the design foreground follows, or null; a scripted colour doesn't change
+    *         when the run hides.
     */
    public SeriesKey getSeries() {
+      if(isScripted(TitleProperty.COLOR)) {
+         return designSeries;
+      }
+
       return foreground == null ? null : foreground.getSeries();
    }
 
@@ -251,6 +262,11 @@ public abstract class TitleRun implements Cloneable, Serializable {
     */
    protected void writeCommonAttributes(PrintWriter writer) {
       writer.print(" id=\"" + Tool.escape(id) + "\"");
+
+      if(name != null) {
+         writer.print(" name=\"" + Tool.escape(Tool.replaceXMLIllegalChars(name)) + "\"");
+      }
+
       writeKindAttributes(writer);
 
       if(font != null) {
@@ -278,6 +294,7 @@ public abstract class TitleRun implements Cloneable, Serializable {
 
    protected void parseCommonAttributes(Element elem) throws Exception {
       id = Tool.getAttribute(elem, "id");
+      setName(Tool.getAttribute(elem, "name"));
       font = StyleFont.decode(Tool.getAttribute(elem, "font"));
       foreground = RunColor.parse(Tool.getAttribute(elem, "fg"));
       breakBefore = "true".equals(Tool.getAttribute(elem, "breakBefore"));
@@ -342,6 +359,7 @@ public abstract class TitleRun implements Cloneable, Serializable {
          copy.driver = driver == null ? null : (DynamicValue2) driver.clone();
          copy.highlightGroup =
             highlightGroup == null ? null : (RunHighlightGroup) highlightGroup.clone();
+         copy.scripted = scripted == null ? null : EnumSet.copyOf(scripted);
          return copy;
       }
       catch(CloneNotSupportedException ex) {
@@ -358,7 +376,8 @@ public abstract class TitleRun implements Cloneable, Serializable {
       TitleRun run = (TitleRun) obj;
 
       // StyleFont.toString may rewrite a default family, so compare the encoded form
-      return Objects.equals(id, run.id) && breakBefore == run.breakBefore &&
+      return Objects.equals(id, run.id) && Objects.equals(name, run.name) &&
+         breakBefore == run.breakBefore &&
          hideWhenEmpty == run.hideWhenEmpty &&
          Objects.equals(ruleGroup(), run.ruleGroup()) &&
          Objects.equals(foreground, run.foreground) &&
@@ -370,9 +389,84 @@ public abstract class TitleRun implements Cloneable, Serializable {
    @Override
    public int hashCode() {
       RunHighlightGroup group = ruleGroup();
-      return Objects.hash(id, breakBefore, hideWhenEmpty, foreground,
+      return Objects.hash(id, name, breakBefore, hideWhenEmpty, foreground,
                           font == null ? null : StyleFont.toString(font), driverValue(),
                           group == null ? null : group.getRules());
+   }
+
+   /**
+    * @return the stored name, or null when the run goes by its default name.
+    */
+   public String getName() {
+      return name;
+   }
+
+   /**
+    * Sets the name, trimmed; blank clears it.
+    */
+   public void setName(String name) {
+      this.name = name == null || name.isBlank() ? null : name.strip();
+   }
+
+   /**
+    * @return what the default names of the run's kind start with.
+    */
+   abstract String getNamePrefix();
+
+   /**
+    * Puts a script's value in place of the design one; only used on a runtime copy.
+    */
+   void applyScript(TitleProperty prop, Object value) {
+      switch(prop) {
+      case DRIVER:
+         driver = scriptedValue(value);
+         break;
+      case VISIBLE:
+         if(!Boolean.FALSE.equals(value)) {
+            return;
+         }
+
+         break;
+      case COLOR:
+         designSeries = getSeries();
+         setForeground((RunColor) value);
+         break;
+      case FONT:
+         setFont((Font) value);
+         break;
+      default:
+         break;
+      }
+
+      if(scripted == null) {
+         scripted = EnumSet.noneOf(TitleProperty.class);
+      }
+
+      scripted.add(prop);
+   }
+
+   /**
+    * @return a value that is neither literal nor evaluated, so a null is missing and no
+    *         translation replaces it.
+    */
+   static DynamicValue2 scriptedValue(Object value) {
+      DynamicValue2 result = new DynamicValue2("=", XSchema.STRING);
+      result.setRValue(value);
+      return result;
+   }
+
+   /**
+    * @return true if a script set the property on this runtime copy.
+    */
+   public boolean isScripted(TitleProperty prop) {
+      return scripted != null && scripted.contains(prop);
+   }
+
+   /**
+    * @return true if a script hid the run or its cell on this runtime copy.
+    */
+   public boolean isScriptHidden() {
+      return isScripted(TitleProperty.VISIBLE);
    }
 
    private String id;
@@ -385,4 +479,8 @@ public abstract class TitleRun implements Cloneable, Serializable {
    private String matchName;
    // runtime only, set by the sandbox
    private Boolean seriesPresent;
+   private String name;
+   // only on a runtime copy
+   private transient Set<TitleProperty> scripted;
+   private transient SeriesKey designSeries;
 }

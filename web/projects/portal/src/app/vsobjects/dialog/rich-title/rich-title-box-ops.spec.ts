@@ -263,6 +263,18 @@ describe("insertBoxStateBadge", () => {
       expect(cell.box.highlights[1].background).toBe("tone:good");
    });
 
+   it("theBadgeGetsTheFirstFreeNameAndTheOthersKeepTheirs", () => {
+      const cell = ticketsCell();
+      const other = slaCell();
+      other.runs[0].name = "badge1";
+      const draft = draftOf(cell, other);
+      cell.runs.forEach((r, i) => r.name = "n" + i);
+      followRun(cell.box, cell);
+      expect(insertBoxStateBadge(draft, cell).name).toBe("badge2");
+      expect(cell.runs.map(r => r.name)).toEqual(["n0", "n1", "n2", "badge2"]);
+      expect(other.runs[0].name).toBe("badge1");
+   });
+
    it("returnsNullAtTheRunCap", () => {
       const cell = ticketsCell();
       const draft = draftOf(cell);

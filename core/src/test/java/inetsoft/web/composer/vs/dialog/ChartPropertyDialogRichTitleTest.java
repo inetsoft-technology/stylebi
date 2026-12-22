@@ -30,6 +30,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleCell;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.BadgeRun;
@@ -38,6 +39,11 @@ import inetsoft.uql.viewsheet.internal.richtitle.Polarity;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleRuleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleProperty;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleScript;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleWriter;
+import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.web.composer.model.vs.TitlePropPaneModel;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
@@ -48,6 +54,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.List;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -155,6 +164,38 @@ class ChartPropertyDialogRichTitleTest {
 
       assertEquals(before, info.getTitleValue());
       assertEquals(RichTitleDrafts.toRichTitle(draft), info.getRichTitle());
+   }
+
+   @Test
+   void theWritesOfOtherScriptsStayAndTheChartsOwnGo() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      RichTitle rt = RichTitleFixtures.pattern("B");
+      info.setRichTitle(rt);
+      String first = rt.getRuns().get(0).getId();
+      String second = rt.getRuns().get(1).getId();
+      TitleScript script = TitleScript.begin(
+         new TitleWriter(TitleWriter.Kind.ASSEMBLY, "Text1"), null);
+      rt.overrideRun(first, TitleProperty.COLOR, RunColor.tone(Tone.BAD));
+      rt.overrideRun(first, TitleProperty.VALUE, "of the old text");
+      rt.overrideRun(second, TitleProperty.VALUE, "Scripted");
+      script.end(() -> List.of(rt));
+      rt.beginScript();
+      rt.overrideRun(first, TitleProperty.FONT, new java.awt.Font("Dialog", 0, 40));
+      rt.endScript();
+      RichTitleDraft draft = RichTitleDrafts.fromRichTitle(rt);
+      draft.getCells().get(0).getRuns().get(0).setValue("Edited");
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      m.setRichTitle(draft);
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      assertNotSame(rt, info.getRichTitle(), "premise");
+      RichTitle shown = info.getRuntimeRichTitle();
+      assertEquals(RunColor.tone(Tone.BAD), shown.getRun(first).getForeground());
+      assertEquals("Edited", shown.getRun(first).getDriverValue());
+      assertEquals("Scripted", shown.getRun(second).getDriverValue());
+      assertFalse(shown.getRun(first).isScripted(TitleProperty.FONT), "it runs again itself");
+      assertNull(info.getRichTitle().getRun(first).getForeground(), "the design is as sent");
    }
 
    @Test
@@ -380,5 +421,58 @@ class ChartPropertyDialogRichTitleTest {
       assertEquals(first, info.getRichTitle());
       assertEquals(first.getRuns().stream().map(r -> r.getId()).toList(),
                    info.getRichTitle().getRuns().stream().map(r -> r.getId()).toList());
+   }
+
+   @Test
+   void theRunNamesOfTheScriptAreSentAndAccepted() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+      ChartVSAssemblyInfo info = chart(true);
+      info.setRichTitle(RichTitleFixtures.pattern("B"));
+      info.setScript("titleRun('delta').value = titleRun(\"goal\").value");
+      info.setScriptEnabled(true);
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      ChartPropertyDialogService.fillRichTitle(info, m);
+
+      JsonNode json = mapper.valueToTree(m);
+      assertEquals("[\"delta\",\"goal\"]", json.path("scriptRunNames").toString());
+      TitlePropPaneModel posted = mapper.treeToValue(json, TitlePropPaneModel.class);
+      ChartPropertyDialogService.applyRichTitle(info, posted);
+      assertEquals(RichTitleFixtures.pattern("B"), info.getRichTitle());
+
+      TitlePropPaneModel none = mapper.readValue(
+         "{\"scriptRunNames\":null}", TitlePropPaneModel.class);
+      assertFalse(mapper.valueToTree(none).has("scriptRunNames"));
+   }
+
+   @Test
+   void aChartWhoseScriptNamesNoRunSendsNoList() {
+      for(boolean marked : new boolean[] { true, false }) {
+         ChartVSAssemblyInfo info = chart(marked);
+         // an unmarked chart has no rich title dialog
+         info.setScript(marked ? "title = 'x'" : "titleRun('delta').value = 1");
+         info.setScriptEnabled(true);
+         TitlePropPaneModel m = new TitlePropPaneModel();
+         ChartPropertyDialogService.fillRichTitle(info, m);
+         assertFalse(new ObjectMapper().valueToTree(m).has("scriptRunNames"));
+      }
+   }
+
+   @Test
+   void theApplyNeverStoresABlankOrDuplicateName() throws Exception {
+      ChartVSAssemblyInfo info = chart(true);
+      info.setRichTitle(RichTitleFixtures.pattern("B"));
+      TitlePropPaneModel m = new TitlePropPaneModel();
+      ChartPropertyDialogService.fillRichTitle(info, m);
+      int runs = info.getRichTitle().getRuns().size();
+      m.getRichTitle().getCells().forEach(
+         cell -> cell.getRuns().forEach(run -> run.setName("same")));
+      m.getRichTitle().getCells().get(0).getRuns().get(0).setName("  ");
+
+      ChartPropertyDialogService.applyRichTitle(info, m);
+
+      List<String> names = info.getRichTitle().getRuns().stream()
+         .map(TitleRun::getName).filter(Objects::nonNull).toList();
+      assertEquals(List.of("same"), names);
+      assertEquals(runs, info.getRichTitle().runNames().size());
    }
 }

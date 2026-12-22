@@ -55,7 +55,7 @@ import {
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
    legendSymbolSizeOutOfRange, moveRunToColumn, PROGRESS_BAR, PROGRESS_DEFAULT_FILL,
-   RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
+   RICH_TITLE_CAPS, runNameError, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
@@ -607,6 +607,19 @@ export class RichTitleRunPane {
          apply();
          setTimeout(apply);
       }
+   }
+
+   get nameError(): string | null {
+      return runNameError(this.draft, this.run);
+   }
+
+   setName(name: string): void {
+      this.run.name = name;
+      this.changed.emit();
+   }
+
+   trimName(): void {
+      this.run.name = this.run.name?.trim() ?? this.run.name;
    }
 
    setType(type: RichTitleRunType): void {

@@ -26,4 +26,5 @@ export interface TitlePropPaneModel {
    hideColorLegend?: boolean;
    legendSymbols?: RichTitleLegendSymbolEdits;
    scriptSetsTitle?: boolean;
+   scriptRunNames?: string[] | null;
 }
