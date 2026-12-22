@@ -121,7 +121,7 @@ describe("Color pane shelf marks (Bug #84598)", () => {
 
    it("draws the keyboard focus as a 2 px focus-ring outline, offset 1 px (A3, R4)", () => {
       const rule = shelf.match(
-         /\.color-picker-swatch:not\(\.current-color-swatch\):focus-visible \{([\s\S]*?)\n  \}/);
+         /\.color-picker-swatch:not\(\.current-color-swatch\):focus-visible \{([\s\S]*?)\n {2}\}/);
       expect(rule).not.toBeNull();
       expect(rule[1]).toMatch(/outline: 2px solid var\(--inet-focus-ring-color\) !important;/);
       expect(rule[1]).toMatch(/outline-offset: 1px;/);
