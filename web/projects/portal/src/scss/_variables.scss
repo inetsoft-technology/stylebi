@@ -104,7 +104,7 @@ $cool-text-strong: #1D1F23;
 $cool-text-default: #313439;
 $cool-text-muted: #5A5E63;
 $cool-text-subtle: #92969C;
-$cool-selected-bg: #D6DAE0;
+$cool-selected-bg: #E3E6EB;
 // the icon colour and the ruler border
 $cool-icon: #65686E;
 $cool-ws-row-even-bg: #F4F6F9;
@@ -841,7 +841,7 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
   --inet-text-strong-color: #{$cool-text-strong};
   --inet-text-muted-color: #{$cool-text-muted};
   --inet-text-subtle-color: #{$cool-text-subtle};
-  // selected
+  // selected: one step lighter than the first cool pass; the accent bar carries the selection
   --inet-shell-selected-bg-color: #{$cool-selected-bg};
   // tokens that take a base's value from a Sass alias instead of a var()
   --inet-icon-color: #{$cool-icon};
@@ -859,6 +859,15 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
 @supports selector(:has(*)) {
   :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) {
     @include cool-neutral-bases;
+  }
+}
+
+// The list and tree row hover, one step lighter than the cool selected fill so a selected row stays the
+// darker of the two. Its own rule, not part of the bases above (that gate declares only the issue's values
+// and no derived token). The global hover (--inet-shell-surface-hover) is unchanged.
+@supports selector(:has(*)) {
+  :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) {
+    --inet-list-hover-bg-color: #{$cool-surface-subtle};
   }
 }
 

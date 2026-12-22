@@ -32,7 +32,7 @@ const ratio = (a: string, b: string): number => {
    return (hi + 0.05) / (lo + 0.05);
 };
 
-const WHITE = "#FFFFFF", CANVAS = "#F3F5F8", HOVER = "#E3E6EB", SELECTED = "#D6DAE0";
+const WHITE = "#FFFFFF", CANVAS = "#F3F5F8", HOVER = "#E3E6EB", SELECTED = "#E3E6EB";
 const STRONG = "#1D1F23", TEXT = "#313439", MUTED = "#5A5E63", SUBTLE = "#92969C", ICON = "#65686E";
 const EDGE = "#808489", HAIRLINE = "#E2E5EA", STRONG_LINE = "#D2D6DB";
 
@@ -45,11 +45,11 @@ const CASES: [string, string, string, number, number][] = [
    ["text muted on white", MUTED, WHITE, 6.53, 4.5],
    ["text muted on canvas", MUTED, CANVAS, 5.98, 4.5],
    ["text muted on hover", MUTED, HOVER, 5.22, 4.5],
-   ["text muted on selected", MUTED, SELECTED, 4.65, 4.5],
-   ["text on selected", TEXT, SELECTED, 8.90, 7],
+   ["text muted on selected", MUTED, SELECTED, 5.22, 4.5],
+   ["text on selected", TEXT, SELECTED, 9.99, 7],
    ["icon on white", ICON, WHITE, 5.59, 3],
    ["icon on hover", ICON, HOVER, 4.47, 3],
-   ["icon on selected", ICON, SELECTED, 3.98, 3],
+   ["icon on selected", ICON, SELECTED, 4.47, 3],
    ["control edge on white", EDGE, WHITE, 3.76, 3],
    ["control edge on canvas", EDGE, CANVAS, 3.45, 3],
    ["control edge on hover", EDGE, HOVER, 3.01, 3.00],

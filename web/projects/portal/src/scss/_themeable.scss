@@ -1485,7 +1485,7 @@ binding-editor {
 
   // a selected row keeps its selected fill while hovered
   &:not([disabled]):not(.bg-node-selected):not(.bg-portal-node-selected):hover {
-    background-color: var(--inet-ui-neutral-hover-bg-color);
+    background-color: var(--inet-list-hover-bg-color);
   }
 
   // the hover fill reaches the row's left edge by making the 4px filler border transparent (the fill
