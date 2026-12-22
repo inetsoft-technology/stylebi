@@ -105,6 +105,20 @@
   --inet-viz-text-dark: #CAC4D0;
   --inet-viz-text-subtle-dark: #938F99;
   --inet-viz-hairline-dark: #3A383D;
+  // Bug #84906: dark-dashboard text and notice colours that equal the dark shell's own values
+  // ($dark-text-muted, $dark-warning-text, $dark-warning-soft in _shell-dark.scss). A dark dashboard
+  // can sit in the light shell, where the shell tokens are the light-surface ones, so a dark rule
+  // reads these instead. Muted: 6.64:1 on the dark surface, 5.71:1 on the hover fill.
+  --inet-viz-text-muted-dark: #ADA8B4;
+  --inet-viz-warning-text-dark: #EAC27D;
+  --inet-viz-warning-soft-dark: #3A2E1A;
+  // Bug #84906: the page paper a gauge face is shown on. They mirror the server's colours, not the
+  // shell's: VSObjectChromeDefaults PAGE_BG (0xF8F7F4) and PAGE_BG_DARK, and the classic #f5f5f5
+  // (ViewsheetVSAssemblyInfo). The dark shell keeps the warm paper (the cool backdrop rule is light
+  // shell only), so these stay put when the shell neutrals change; edit them with the Java constants.
+  --inet-viz-paper-modern: #F8F7F4;
+  --inet-viz-paper-classic: #F5F5F5;
+  --inet-viz-paper-dark: #1C1B1F;
 
   // compatibility — CSS gate switches DOM only; server-rendered surfaces follow the server-side
   // per-org property.

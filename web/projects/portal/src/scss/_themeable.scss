@@ -2791,8 +2791,9 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 }
 
 // the selected tab: a 24x2px marker centred under the label, drawn over the hairline, at the bottom
-// edge or at the top edge for a Pinboard strip at the bottom. A literal #B4610F (4.51:1 on white,
-// 3.42:1 on the dark strip): the dark band ring token is not used.
+// edge or at the top edge for a Pinboard strip at the bottom. It takes the band ring token: #B4610F
+// in the light shell (4.51:1 on white), the dark shell's ring orange in the dark one (Bug #84906;
+// it was #B4610F there, 3.42:1 on the dark strip).
 #{$hb-gate} #{$hb-strip} .nav-item:is(.history-open, .active)::after {
   content: "";
   position: absolute;
@@ -2800,8 +2801,7 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
   left: calc(50% - 12px);
   width: 24px;
   height: 2px;
-  // literal #B4610F: no token has this value in both shells (the dark band ring token is #F0A75A, not used)
-  background-color: #B4610F;
+  background-color: var(--inet-band-focus-ring-color);
   pointer-events: none;
 }
 

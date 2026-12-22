@@ -59,9 +59,10 @@ const TD = ".gauge-face-container > td";
 
 // the three papers: selector -> the planned value
 const PAPERS = {
-   light: { selector: `${DARK} ${TD}`, value: "#F8F7F4" },
-   classic: { selector: `${DARK} .face-pane--classic ${TD}`, value: "#F5F5F5" },
-   dark: { selector: `${DARK} .face-pane--dark ${TD}`, value: "#1C1B1F" },
+   // Bug #84906: each paper is a --inet-viz-paper-* token (_viz-tokens.scss) that mirrors the server value
+   light: { selector: `${DARK} ${TD}`, value: "#F8F7F4", token: "--inet-viz-paper-modern" },
+   classic: { selector: `${DARK} .face-pane--classic ${TD}`, value: "#F5F5F5", token: "--inet-viz-paper-classic" },
+   dark: { selector: `${DARK} .face-pane--dark ${TD}`, value: "#1C1B1F", token: "--inet-viz-paper-dark" },
 };
 
 // the base face-pane rules, as at the base 369343362b (the light shell compiles them unchanged)
@@ -84,17 +85,29 @@ describe("gauge face tiles (PR14)", () => {
       }));
    });
 
-   // the background-color of the one rule with this selector
-   const paperOf = (selector: string): string => {
+   // the value of a --inet-viz-paper-* token as _viz-tokens.scss declares it
+   const tokenValue = (token: string): string => {
+      const decl = read(join(src, "scss", "_viz-tokens.scss"), "_viz-tokens.scss")
+         .match(new RegExp(`${token}:\\s*(#[0-9A-Fa-f]{6})\\s*;`));
+      expect(decl, `${token} in _viz-tokens.scss`).not.toBeNull();
+      return decl[1];
+   };
+
+   // the background-color of the one rule with this selector: the var() it reads
+   const paperVarOf = (selector: string): string => {
       const rules = compiled.filter(r => r.selector === selector);
       expect(rules.length, `rules for ${selector}`).toBe(1);
-      const m = rules[0].body.match(/^background-color: (#[0-9A-Fa-f]{6});$/);
-      expect(m, `${selector} sets only a background-color, got "${rules[0].body}"`).not.toBeNull();
+      const m = rules[0].body.match(/^background-color: var\((--[\w-]+)\);$/);
+      expect(m, `${selector} sets only a background-color token, got "${rules[0].body}"`).not.toBeNull();
       return m[1];
    };
 
+   // the paper colour: that token's value
+   const paperOf = (selector: string): string => tokenValue(paperVarOf(selector));
+
    it("lays each face on its dashboard's paper in the dark shell only", () => {
       for(const paper of Object.values(PAPERS)) {
+         expect(paperVarOf(paper.selector), paper.selector).toBe(paper.token);
          expect(paperOf(paper.selector).toUpperCase(), paper.selector).toBe(paper.value);
       }
    });

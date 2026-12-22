@@ -67,7 +67,10 @@ function blockBody(css: string, selector: string): string | null {
    return null;
 }
 
-/** Literal colour set directly by the rule at `path` (nested selectors, outermost first). */
+/**
+ * Colour set directly by the rule at `path` (nested selectors, outermost first): a hex, or a
+ * var(--token) resolved against _viz-tokens.scss (Bug #84906 moved the literal into a token).
+ */
 function literalColor(css: string, path: string[]): string | null {
    let body = stripComments(css);
 
@@ -88,8 +91,19 @@ function literalColor(css: string, path: string[]): string | null {
       own += depth === 0 && ch !== "}" ? ch : "";
    }
 
-   const m = own.match(/(?:^|[;\s])color:\s*(#[0-9A-Fa-f]{6})\s*;?/);
-   return m ? m[1] : null;
+   const m = own.match(/(?:^|[;\s])color:\s*(#[0-9A-Fa-f]{6}|var\(--[\w-]+\))\s*;?/);
+
+   if(!m) {
+      return null;
+   }
+
+   if(!m[1].startsWith("var(")) {
+      return m[1];
+   }
+
+   const name = m[1].slice(4, -1);
+   const decl = read("scss/_viz-tokens.scss").match(new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{6})\\s*;`));
+   return decl ? decl[1] : null;
 }
 
 describe("selection dropdown dark summary contrast (#84689)", () => {
