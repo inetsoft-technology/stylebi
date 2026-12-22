@@ -385,8 +385,8 @@ class ModernAxisLabelLinkCueTest {
    // [5.7, 12.1] the colour the axis lies on: the object background over the default page
    @Test
    void theAxisCarriesTheFlatColourItLiesOn() {
-      assertEquals(Optional.of("#ecebe9"), background(VizMark.MODERN_LIGHT, null),
-                   "[5.1] the light card, rgb(236,235,233)");
+      assertEquals(Optional.of("#ffffff"), background(VizMark.MODERN_LIGHT, null),
+                   "[5.1] the light card, white");
       assertEquals(Optional.of("#313034"), background(VizMark.MODERN_DARK, (vs, chart) ->
          vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH).getUserDefinedFormat()
             .setBackgroundValue("#1c1b1f")),
@@ -409,13 +409,15 @@ class ModernAxisLabelLinkCueTest {
       }), "an opaque background is sent as it is");
    }
 
-   // [5.7] review finding 2: the default card colour with an alpha the author set is the real
-   // fill, not the 15 percent composite
+   // [5.7] review finding 2: the default card tint with an alpha the author set is the real
+   // fill, not the 15 percent composite; only the dark card is a tint, the light one is opaque
    @Test
    void aUserAlphaOnTheDefaultCardTintIsFlattened() {
-      assertEquals(Optional.of("#aaaaaa"), background(VizMark.MODERN_LIGHT, (vs, chart) ->
-         chart.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setAlphaValue(100)),
-                   "review finding 2: an opaque #AAAAAA card is sent as it is");
+      assertEquals(Optional.of("#aaaaaa"), background(VizMark.MODERN_DARK, (vs, chart) -> {
+         vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH).getUserDefinedFormat()
+            .setBackgroundValue("#1c1b1f");
+         chart.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setAlphaValue(100);
+      }), "review finding 2: an opaque #AAAAAA card is sent as it is");
    }
 
    // [12.1, 5.6] a dashboard with its own page colour sends none: the client uses the fallback
