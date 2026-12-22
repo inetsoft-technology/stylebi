@@ -1134,8 +1134,25 @@ public final class VSEventUtil {
          int colCnt = lens != null ? lens.getColCount() : tableInfo.getColumnCount();
          double tableWidth = Math.floor(pixelSize.width * scaleRatio.x);
          double totalWidth = 0;
+         int lastColumn = colCnt - hiddenColumns - 1;
+
+         // a hidden crosstab column has no width to scale. storing the 0 from getColumnWidth2 as
+         // the runtime width would keep the column at 0 after it is shown again.
+         if(info instanceof CrosstabVSAssemblyInfo && lens != null) {
+            CrosstabVSAssemblyInfo crosstabInfo = (CrosstabVSAssemblyInfo) info;
+
+            while(lastColumn >= 0 && crosstabInfo.isColumnHidden(lastColumn, lens)) {
+               lastColumn--;
+            }
+         }
 
          for(int i = 0; i < colCnt - hiddenColumns; i++) {
+            if(lens != null && info instanceof CrosstabVSAssemblyInfo &&
+               ((CrosstabVSAssemblyInfo) info).isColumnHidden(i, lens))
+            {
+               continue;
+            }
+
             double colWidth = tableInfo.getColumnWidth2(i, lens);
 
             if(Double.isNaN(colWidth)) {
@@ -1146,7 +1163,7 @@ public final class VSEventUtil {
             double targetWidth = Math.floor(Math.max(colWidth, scaleSize.width / ratio));
 
             // last column, fill the table.
-            if(i == colCnt - hiddenColumns - 1 && totalWidth + targetWidth < tableWidth) {
+            if(i == lastColumn && totalWidth + targetWidth < tableWidth) {
                targetWidth = tableWidth - totalWidth;
             }
 

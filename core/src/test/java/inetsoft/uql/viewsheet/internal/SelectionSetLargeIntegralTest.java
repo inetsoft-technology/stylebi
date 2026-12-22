@@ -66,8 +66,42 @@ class SelectionSetLargeIntegralTest {
       assertEquals(1d, SelectionSet.normalize(1));
       assertEquals(SelectionSet.normalize(1), SelectionSet.normalize(new BigDecimal("1.00")));
       assertEquals(0.1d, SelectionSet.normalize(new BigDecimal("0.1")));
-      assertEquals(12345678901234567.5d,
+      assertEquals(123456789.123456789d,
+                   SelectionSet.normalize(new BigDecimal("123456789.123456789")));
+      // a fraction a double holds exactly keeps the double form
+      assertEquals(1234567890123456.5d,
+                   SelectionSet.normalize(new BigDecimal("1234567890123456.5")));
+   }
+
+   // bug #84769: a fraction a double cannot hold is a key of its own
+   @Test
+   void fractionADoubleCannotHoldIsAnExactKey() {
+      assertEquals(new BigDecimal("12345678901234567.5"),
                    SelectionSet.normalize(new BigDecimal("12345678901234567.5")));
+      assertEquals(new BigDecimal("9007199254740991.5"),
+                   SelectionSet.normalize(new BigDecimal("9007199254740991.50")));
+      assertTrue(SelectionSet.isExactLargeIntegral(new BigDecimal("9007199254740992.5")));
+      assertFalse(SelectionSet.isExactLargeIntegral(new BigDecimal("1234567890123456.5")));
+      assertFalse(SelectionSet.isExactLargeIntegral(new BigDecimal("5.5")));
+
+      SelectionSet set = new SelectionSet();
+      set.add(new BigDecimal("9007199254740991.5"));
+      set.add(new BigDecimal("9007199254740992"));
+      set.add(new BigDecimal("9007199254740992.5"));
+      set.add(new BigDecimal("9007199254740994.5"));
+      set.add(5.5d);
+      assertEquals(5, set.size());
+      assertTrue(set.contains(new BigDecimal("9007199254740992.5")));
+      assertTrue(set.contains(new BigDecimal("9007199254740994.50")));
+
+      SelectionSet doubles = new SelectionSet();
+      doubles.add(9007199254740992d);
+      assertFalse(doubles.contains(new BigDecimal("9007199254740992.5")));
+      assertTrue(SelectionSet.equalsKey(
+         SelectionSet.normalize(new BigDecimal("9007199254740992.5")),
+         new BigDecimal("9007199254740992.5")));
+      assertFalse(SelectionSet.equalsKey(new BigDecimal("9007199254740992.5"),
+                                         new BigDecimal("9007199254740991.5")));
    }
 
    @Test

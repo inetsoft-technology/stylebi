@@ -22,6 +22,7 @@ import com.microsoft.graph.requests.GraphServiceClient;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import inetsoft.test.*;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.tabular.oauth.AuthorizationClient;
 import inetsoft.util.ConfigurationContext;
 import inetsoft.util.Tool;
@@ -84,6 +85,19 @@ class OneDriveLoadFileErrorTest {
             ex.close();
          }
       });
+      // the same empty file sent with a chunked body, the client returns an empty stream
+      server.createContext("/v1.0/me/drive/root:/chunked.csv:/content", ex -> {
+         if(authorized(ex)) {
+            ex.sendResponseHeaders(200, 0);
+            ex.close();
+         }
+      });
+      server.createContext("/v1.0/me/drive/root:/denied.csv:/content", ex -> {
+         if(authorized(ex)) {
+            send(ex, 403,
+                 "{\"error\":{\"code\":\"accessDenied\",\"message\":\"Access\\ndenied\"}}");
+         }
+      });
       server.start();
    }
 
@@ -115,6 +129,39 @@ class OneDriveLoadFileErrorTest {
 
       assertNull(query.getTempFile());
       assertMessage("The file \"empty.csv\" in OneDrive is empty, so there are no columns to load.");
+   }
+
+   @Test
+   void emptyChunkedBodyIsReportedAsEmpty() {
+      OneDriveQuery query = load("chunked.csv", VALID, false);
+
+      assertNull(query.getTempFile());
+      assertMessage("The file \"chunked.csv\" in OneDrive is empty, so there are no columns to load.");
+   }
+
+   @Test
+   void otherGraphErrorShowsOnlyTheServiceMessage() {
+      OneDriveQuery query = load("denied.csv", VALID, false);
+
+      assertNull(query.getTempFile());
+      assertMessage("Failed to load the file \"denied.csv\" from OneDrive: Access denied");
+   }
+
+   @Test
+   void outputColumnsOfAFailedLoadKeepTheReason() {
+      OneDriveQuery query = load("missing.csv", VALID, false);
+      Tool.getUserMessage();
+
+      // getColumns() loads the file again, which adds the reason again
+      IOException error;
+
+      try(MockedStatic<OneDriveRuntime> runtime = mockStatic(OneDriveRuntime.class)) {
+         error = assertThrows(IOException.class,
+                              () -> query.loadOutputColumns(new VariableTable()));
+      }
+
+      assertEquals("No columns could be read from the file.", error.getMessage());
+      assertNotNull(Tool.getUserMessage());
    }
 
    @Test

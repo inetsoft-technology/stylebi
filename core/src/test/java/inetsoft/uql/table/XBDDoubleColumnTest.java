@@ -85,13 +85,15 @@ class XBDDoubleColumnTest {
    void normalValuesStayInTheDoubleColumn() {
       XBDDoubleColumn column = new XBDDoubleColumn((char) 10, (char) 20);
 
-      // integral, within 2^53, fractional, negative, fractional with many digits, and the
+      // integral, within 2^53, fractional, negative, fractional with many fraction digits, and
       // the largest long below 2^53 (2^53 itself is an exact object, bug #83522)
       assertNull(column.addObject(new BigDecimal("12345")));
       assertNull(column.addObject(new BigDecimal("-7")));
       assertNull(column.addObject(new BigDecimal("1.25")));
       assertNull(column.addObject(new BigDecimal("0.1")));
-      assertNull(column.addObject(new BigDecimal("123456789012345678.5")));
+      assertNull(column.addObject(new BigDecimal("123456789.123456789")));
+      // a 16 digit fraction a double holds exactly stays a double (84769)
+      assertNull(column.addObject(new BigDecimal("1234567890123456.5")));
       assertNull(column.addObject(new BigDecimal(TWO_53 - 1)));
       assertNull(column.addObject(Long.valueOf(42L)));
       assertNull(column.addObject(Double.valueOf(2.5)));
@@ -99,10 +101,11 @@ class XBDDoubleColumnTest {
 
       assertEquals(12345.0, column.getDouble(0));
       assertEquals(-7.0, column.getDouble(1));
-      assertEquals(TWO_53 - 1, column.getLong(5));
-      assertEquals(42L, column.getLong(6));
-      assertEquals(2.5, column.getDouble(7));
-      assertNull(column.getObject(8));
+      assertEquals(1234567890123456.5, column.getDouble(5));
+      assertEquals(TWO_53 - 1, column.getLong(6));
+      assertEquals(42L, column.getLong(7));
+      assertEquals(2.5, column.getDouble(8));
+      assertNull(column.getObject(9));
    }
 
    /**
@@ -338,11 +341,57 @@ class XBDDoubleColumnTest {
       return replacement.getObject(0);
    }
 
+   /**
+    * Bug #84769: a fraction with 16 or more integer digits that a double does not hold exactly
+    * (9007199254740991.5 is below 2^53 but still needs a fraction of .5) is an exact object,
+    * so the neighbouring values stay different.
+    */
    @Test
-   void fractionalValueAbove2Pow53KeepsItsMagnitude() {
-      BigDecimal bd = new BigDecimal("9007199254740992.8333");
-      assertEquals(bd.doubleValue(), stored(bd));
-      assertEquals(bd.negate().doubleValue(), stored(bd.negate()));
+   void fractionalValueThatADoubleCannotHoldIsExact() {
+      for(String text : new String[] {
+         "9007199254740991.5", "9007199254740992.5", "9007199254740994.5",
+         "9007199254740992.8333", "123456789012345678.5", "-9007199254740994.5" })
+      {
+         BigDecimal bd = new BigDecimal(text);
+         assertEquals(bd, exact(bd));
+      }
+   }
+
+   @Test
+   void fractionalValueADoubleHoldsExactlyStaysADouble() {
+      assertEquals(1234567890123456.5, stored(new BigDecimal("1234567890123456.5")));
+      assertEquals(2251799813685248.5, stored(new BigDecimal("2251799813685248.5")));
+      assertEquals(-2251799813685248.5, stored(new BigDecimal("-2251799813685248.50")));
+   }
+
+   /** The earlier values of a column are kept when an exact fraction arrives. */
+   @Test
+   void exactFractionAfterSmallValuesKeepsEarlierValues() {
+      XBDDoubleColumn column = new XBDDoubleColumn((char) 4, (char) 4);
+      assertNull(column.addObject(new BigDecimal("5.5")));
+      assertNull(column.addObject(new BigDecimal("0.1")));
+      XTableColumn replacement = column.addObject(new BigDecimal("9007199254740991.5"));
+      assertNotNull(replacement);
+      assertEquals(5.5, replacement.getObject(0));
+      assertEquals(0.1, replacement.getObject(1));
+      assertEquals(new BigDecimal("9007199254740991.5"), replacement.getObject(2));
+      replacement.addObject(new BigDecimal("9007199254740992.5"));
+      assertEquals(new BigDecimal("9007199254740992.5"), replacement.getObject(3));
+   }
+
+   /** Ordinary decimals keep the double conversion, whatever their number of fraction digits. */
+   @Test
+   void ordinaryDecimalsAreUnchanged() {
+      assertEquals(5.5, stored(new BigDecimal("5.5")));
+      assertEquals(0.1, stored(new BigDecimal("0.1")));
+      assertEquals(123.45, stored(new BigDecimal("123.45")));
+      assertEquals(0.30000000000000004, stored(new BigDecimal("0.30000000000000004")));
+      assertEquals(123456789.123456789, stored(new BigDecimal("123456789.123456789")));
+      // 15 integer digits keep the previous long arithmetic result (rounded to 1.0E15)
+      assertEquals(1.0E15, stored(new BigDecimal("999999999999999.9")));
+      // more than 15 significant digits but a short integer part keeps the long arithmetic
+      // result, which is not always the nearest double (DECIMAL(16,8))
+      assertEquals(1.0E8, stored(new BigDecimal("99999999.99999999")));
    }
 
    @Test
@@ -374,7 +423,8 @@ class XBDDoubleColumnTest {
       assertEquals(1.0 / 10.0, stored(new BigDecimal("0.1")));
       assertEquals(123456 / 1000.0, stored(new BigDecimal("123.456")));
       assertEquals(5 * 1000.0, stored(new BigDecimal("5E+3")));
-      assertEquals(90071992547409935L / 10.0, stored(new BigDecimal("9007199254740993.5")));
+      // a fraction of 16 or more integer digits is converted once, not through a long (84769)
+      assertEquals(1234567890123456.5, stored(new BigDecimal("1234567890123456.5")));
    }
 
    @Test

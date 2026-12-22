@@ -18,6 +18,8 @@
 package inetsoft.uql.jdbc;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 
 import javax.sql.DataSource;
@@ -52,6 +54,12 @@ public class LegacyConnectionPoolFactory implements ConnectionPoolFactory {
    public DataSource getConnectionPool(JDBCDataSource jdbcDataSource,
                                        Principal user)
    {
+      if(jdbcDataSource.isReadOnly()) {
+         // changing a pooled connection would affect the other users of the pool
+         throw new MessageException(Catalog.getCatalog().getString(
+            "common.datasource.readOnlyExternalPool", jdbcDataSource.getFullName()));
+      }
+
       return new LegacyDataSource(jdbcDataSource, user);
    }
 

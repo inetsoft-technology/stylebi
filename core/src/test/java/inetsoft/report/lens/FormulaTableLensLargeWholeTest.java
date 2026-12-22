@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,5 +62,24 @@ class FormulaTableLensLargeWholeTest {
       assertFalse(FormulaTableLens.isLargeWhole(42));
       assertFalse(FormulaTableLens.isLargeWhole("9007199254740993"));
       assertFalse(FormulaTableLens.isLargeWhole(null));
+   }
+
+   @Test
+   void wholeDoublesFrom2p53BecomeLongs() {
+      assertEquals(P, FormulaTableLens.toLargeWholeLong((double) P));
+      assertEquals(-P, FormulaTableLens.toLargeWholeLong((double) -P));
+      assertEquals(P + 2, FormulaTableLens.toLargeWholeLong((double) (P + 2)));
+      assertEquals(Long.MIN_VALUE, FormulaTableLens.toLargeWholeLong(-0x1p63));
+      assertEquals(1L << 62, FormulaTableLens.toLargeWholeLong(0x1p62));
+   }
+
+   @Test
+   void otherDoublesStayDoubles() {
+      for(double d : new double[] { P - 1, -(P - 1), 0.5, -0.0, 0x1p63, 1e20,
+                                    Double.NaN, Double.POSITIVE_INFINITY,
+                                    Double.NEGATIVE_INFINITY })
+      {
+         assertEquals(Double.valueOf(d), FormulaTableLens.toLargeWholeLong(d), "" + d);
+      }
    }
 }

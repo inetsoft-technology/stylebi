@@ -110,6 +110,23 @@ public class DrillFilterInfo implements Cloneable {
    }
 
    /**
+    * Check if the latest condition of a field is a joint condition with copies under other
+    * fields. A crosstab path condition also constrains several fields, but has no copies.
+    */
+   public boolean hasJointCopies(String field) {
+      ConditionList conds = getDrillFilterConditionList(field);
+
+      if(!isJointCondition(conds)) {
+         return false;
+      }
+
+      synchronized(drillConds) {
+         return drillConds.stream()
+            .anyMatch(d -> !field.equals(d.field) && conds.equals(d.conditions));
+      }
+   }
+
+   /**
     * Remove the copies of a removed joint condition that are stored under the other fields.
     */
    private void removeJointSiblings(DrillCondition removed) {

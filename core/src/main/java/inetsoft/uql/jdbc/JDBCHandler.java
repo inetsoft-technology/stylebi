@@ -4275,6 +4275,10 @@ public class JDBCHandler extends XHandler {
    public static Connection connect0(JDBCDataSource xds, VariableTable params)
       throws Exception
    {
+      if(xds.isReadOnly()) {
+         checkReadOnlySupported(xds);
+      }
+
       if(!isDriverAvailable(Tool.convertUserClassName(xds.getDriver()))) {
          throw new ClassNotFoundException(Catalog.getCatalog().getString(
             "common.datasource.classNotFound" ,xds.getDriver()));
@@ -4371,6 +4375,18 @@ public class JDBCHandler extends XHandler {
          throw sqle;
       }
 
+      if(xds.isReadOnly()) {
+         try {
+            setReadOnly(conn, xds);
+         }
+         catch(MessageException ex) {
+            Tool.closeQuietly(conn);
+            throw ex;
+         }
+
+         return conn;
+      }
+
       try {
          if(!(url != null && url.startsWith("jdbc:databricks:"))) {
             conn.setAutoCommit(false);
@@ -4381,6 +4397,40 @@ public class JDBCHandler extends XHandler {
       }
 
       return conn;
+   }
+
+   /**
+    * Refuses the read-only option for a driver that can't apply it. The Apache Hive driver's
+    * connection wrapper ignores the failure of setReadOnly, so the option would silently do nothing.
+    */
+   public static void checkReadOnlySupported(JDBCDataSource xds) {
+      String driver = xds.getDriver();
+
+      if("org.apache.hadoop.hive.jdbc.HiveDriver".equals(driver) ||
+         "org.apache.hive.jdbc.HiveDriver".equals(driver) ||
+         "inetsoft.uql.jdbc.util.HiveWrapperDriver".equals(driver))
+      {
+         throw new MessageException(Catalog.getCatalog().getString(
+            "common.datasource.readOnlyHive", xds.getFullName()));
+      }
+   }
+
+   /**
+    * Applies the read-only option of a data source to a connection.
+    *
+    * @throws MessageException if the driver rejects it.
+    */
+   public static void setReadOnly(Connection conn, JDBCDataSource xds) {
+      try {
+         conn.setReadOnly(true);
+         conn.setAutoCommit(false);
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to make a connection of data source {} read-only",
+                  xds.getFullName(), ex);
+         throw new MessageException(Catalog.getCatalog().getString(
+            "common.datasource.readOnlyRejected", xds.getFullName(), ex.getMessage()));
+      }
    }
 
    /**

@@ -23,6 +23,7 @@ import inetsoft.uql.tabular.*;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.util.Config;
 import inetsoft.util.FileSystemService;
+import inetsoft.web.notifications.NotificationService;
 import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.composer.model.ws.TabularFileModel;
 import org.junit.jupiter.api.*;
@@ -70,7 +71,7 @@ class TabularQueryDialogBrowsePathTest {
          .thenReturn(true);
       controller = new TabularQueryDialogController(
          mock(TabularQueryDialogServiceProxy.class), new FileSystemService(null, null),
-         securityEngine);
+         securityEngine, mock(NotificationService.class));
 
       query = new PathQuery();
       query.rootFolder = root.toFile().getAbsolutePath();

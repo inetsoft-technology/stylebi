@@ -75,6 +75,10 @@ public class LoadKeyValueTask<T extends Serializable>
 
             validate(temp);
 
+            if(!external && !map.isEmpty() && refuseForeignReload(map, temp)) {
+               return;
+            }
+
             boolean blob = temp.values().stream().anyMatch(v -> v instanceof Blob);
 
             if(blob) {
@@ -104,6 +108,37 @@ public class LoadKeyValueTask<T extends Serializable>
          LoggerFactory.getLogger(LoadKeyValueTask.class)
             .error("Failed to load key-value storage '{}'", getId(), e);
       }
+   }
+
+   /**
+    * Checks if a reload would remove keys from a non-empty distributed map because the loaded
+    * content does not contain them. The map holds what the cluster stored, so keys that this
+    * node's key-value engine does not have mean the engine is not the one that backs the map
+    * (for example a node with an empty or different local repository hosting the singleton
+    * task), and its content must not replace the map. A map that only lacks keys, as after an
+    * incomplete migration (Bug #74743), is still reloaded.
+    *
+    * @return {@code true} if the map must be left untouched.
+    */
+   private boolean refuseForeignReload(DistributedMap<String, T> map, Map<String, T> temp) {
+      int missing = 0;
+
+      for(String key : map.keySet()) {
+         if(!temp.containsKey(key)) {
+            missing++;
+         }
+      }
+
+      if(missing == 0) {
+         return false;
+      }
+
+      LoggerFactory.getLogger(LoadKeyValueTask.class).warn(
+         "Not reloading key-value storage '{}': the distributed map has {} entries, {} of which " +
+         "are not in the key-value engine of this node ({} entries). The engine may not be " +
+         "this cluster's repository, so the distributed map was left unchanged.",
+         getId(), map.size(), missing, temp.size());
+      return true;
    }
 
    /**

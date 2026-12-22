@@ -129,7 +129,26 @@ class ConditionBigNumberTest {
                    Condition.parseDoubleValue("9007199254740993.00"));
       assertEquals(new BigDecimal("-9007199254740993"),
                    Condition.parseDoubleValue("-9007199254740993.0"));
-      assertEquals(9007199254740992.5, Condition.parseDoubleValue("9007199254740992.5"));
       assertEquals(1.0, Condition.parseDoubleValue("1.00"));
+   }
+
+   // bug #84769: a fraction a double does not hold is exact, any other decimal text is a double
+   @Test
+   void fractionTextADoubleCannotHoldIsExact() {
+      assertEquals(new BigDecimal("9007199254740992.5"),
+                   Condition.parseDoubleValue("9007199254740992.5"));
+      assertEquals(new BigDecimal("9007199254740991.5"),
+                   Condition.parseDoubleValue("9007199254740991.5"));
+      assertEquals(new BigDecimal("-9007199254740994.5"),
+                   Condition.parseDoubleValue("-9007199254740994.5"));
+      assertEquals(new BigDecimal("12345678901234567.5"),
+                   Condition.parseDoubleValue("12345678901234567.5"));
+
+      // a double holds it exactly, or fewer than 16 integer digits, or a double rendering
+      assertEquals(1234567890123456.5, Condition.parseDoubleValue("1234567890123456.5"));
+      assertEquals(5.5, Condition.parseDoubleValue("5.5"));
+      assertEquals(123456789.123456789, Condition.parseDoubleValue("123456789.123456789"));
+      assertEquals(999999999999999.9, Condition.parseDoubleValue("999999999999999.9"));
+      assertEquals(9.007199254740992E15, Condition.parseDoubleValue("9.007199254740992E15"));
    }
 }

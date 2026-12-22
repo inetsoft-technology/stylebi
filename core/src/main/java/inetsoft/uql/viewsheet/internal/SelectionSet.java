@@ -108,7 +108,8 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
-    * Check if the value is a whole number above 2^53 that a double cannot hold, which is kept
+    * Check if the value is a whole number above 2^53, or a fraction with 16 or more integer
+    * digits (84769), that a double cannot hold, which is kept
     * as an exact key and must not be converted to the type of the other values (83027).
     */
    public static boolean isExactLargeIntegral(Object obj) {
@@ -116,7 +117,8 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
-    * Check if two normalized values are the same key. A whole number above 2^53 that a double
+    * Check if two normalized values are the same key. A large number (see
+    * {@link #isExactLargeIntegral}) that a double
     * cannot hold is compared exactly, so it is not the same as its neighbour Double (83027);
     * other values are compared as Tool.equals does.
     */
@@ -131,7 +133,8 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
-    * Get the exact key of a Long/BigInteger/BigDecimal whole number that a double cannot hold.
+    * Get the exact key of a Long/BigInteger/BigDecimal whole number or fraction that a
+    * double cannot hold.
     * @return a stripped BigDecimal for such a value, or null if the value normalizes as before.
     */
    private static Object normalizeLargeIntegral(Object obj) {
@@ -155,11 +158,9 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
          return null;
       }
 
+      // a fraction (9007199254740991.5) is a key of its own when a double does not hold it
+      // exactly (84769)
       BigDecimal stripped = big.stripTrailingZeros();
-
-      if(stripped.scale() > 0) {
-         return null;
-      }
 
       double dval = big.doubleValue();
 
