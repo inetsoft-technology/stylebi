@@ -516,6 +516,16 @@ const ALLOWLIST: Record<string, { reason: string, usages: [string, string][] }> 
          ["binding/editor/table/group-option.component.html", "summarize"],
       ]
    },
+   RICH_TITLE: {
+      reason: "Not supported yet: the rich title dialog edits a draft of runs and boxes, and the server vocabulary has no name for a run's or a box's value, target or driver",
+      usages: [
+         ["vsobjects/dialog/rich-title/rich-title-box-highlight-pane.component.html", "box.driver ?? ''"],
+         ["vsobjects/dialog/rich-title/rich-title-run-pane.component.html", "run.value"],
+         ["vsobjects/dialog/rich-title/rich-title-run-pane.component.html", "run.target == null ? '' : run.target"],
+         ["vsobjects/dialog/rich-title/rich-title-run-pane.component.html", "run.leadingDriver == null ? '' : run.leadingDriver"],
+         ["vsobjects/dialog/rich-title/rich-title-run-pane.component.html", "run.driver == null ? '' : run.driver"],
+      ]
+   },
    NONE: {
       reason: "Never pairs: format panes edit a region of N selected assemblies (no single assembly and name), and the portal scheduler add-parameter dialog has no sheet at all",
       usages: [
