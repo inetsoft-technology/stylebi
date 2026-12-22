@@ -99,6 +99,31 @@ class DropdownControlHeightTest {
       assertEquals(lane, model.getTitleFormat().getHeight(), 0.01);
    }
 
+   @ParameterizedTest
+   @CsvSource({ "dense, 24, 28", "compact, 28, 32", "comfortable, 30, 36" })
+   void aDropdownSavedAtTheOldControlHeightDrawsItsBoxAtTheLane(String density, int old, int lane) {
+      SreeEnv.setProperty("viewsheet.density", density);
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = dropdown(vs, "Sel1", VizMark.MODERN_LIGHT);
+      list.getSelectionListInfo().setPixelSize(new Dimension(120, old));
+
+      VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
+
+      assertEquals(lane, model.getObjectFormat().getHeight(), 0.01, "box follows the lane");
+      assertEquals(lane, model.getTitleFormat().getHeight(), 0.01);
+   }
+
+   @Test
+   void anUnmarkedDropdownKeepsItsStoredBox() {
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = dropdown(vs, "Sel1", null);
+      list.getSelectionListInfo().setPixelSize(new Dimension(120, 26));
+
+      VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
+
+      assertEquals(26, model.getObjectFormat().getHeight(), 0.01);
+   }
+
    @Test
    void anOpenListKeepsTheLaneInTheModel() {
       SreeEnv.setProperty("viewsheet.density", "compact");
