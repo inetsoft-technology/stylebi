@@ -98,7 +98,8 @@ public class CalcTablePropertyDialogServiceTest {
       ArgumentCaptor<VSAssemblyInfo> captor = ArgumentCaptor.forClass(VSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), eq("Calc1"), any(), any(),
-         nullable(Principal.class), any(CommandDispatcher.class));
+         nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
       CalcTableVSAssemblyInfo applied = (CalcTableVSAssemblyInfo) captor.getValue();
 
       assertFalse(applied.isUserCellPadding());

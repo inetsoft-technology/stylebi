@@ -148,6 +148,8 @@ public class ViewsheetPropertyDialogServiceTest {
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(viewsheetSandbox));
       ViewsheetInfo viewsheetInfo = new ViewsheetInfo();
       when(viewsheet.getViewsheetInfo()).thenReturn(viewsheetInfo);
+      when(viewsheet.getVSAssemblyInfo()).thenReturn(new ViewsheetVSAssemblyInfo());
+      when(viewsheet.getAssemblies(anyBoolean())).thenReturn(new Assembly[0]);
 
       PrintInfo persistedInfo =
          new PrintInfo("Letter", new DimensionD(8.5, 11), 1f, 1f, 1f, 1f, null);
@@ -196,6 +198,8 @@ public class ViewsheetPropertyDialogServiceTest {
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(viewsheetSandbox));
       ViewsheetInfo viewsheetInfo = new ViewsheetInfo();
       when(viewsheet.getViewsheetInfo()).thenReturn(viewsheetInfo);
+      when(viewsheet.getVSAssemblyInfo()).thenReturn(new ViewsheetVSAssemblyInfo());
+      when(viewsheet.getAssemblies(anyBoolean())).thenReturn(new Assembly[0]);
 
       LayoutInfo layoutInfo = new LayoutInfo();
       ViewsheetLayout poisoned = new ViewsheetLayout(); // id left null -- the pre-existing state
@@ -266,6 +270,7 @@ public class ViewsheetPropertyDialogServiceTest {
       when(rvs.getViewsheet()).thenReturn(viewsheet);
       when(rvs.getWriteRevision()).thenReturn(7);
       when(viewsheet.getViewsheetInfo()).thenReturn(new ViewsheetInfo());
+      when(viewsheet.getVSAssemblyInfo()).thenReturn(new ViewsheetVSAssemblyInfo());
       when(viewsheet.getAssemblies()).thenReturn(new inetsoft.uql.asset.Assembly[0]);
       when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
       when(viewsheetService.getAssetRepository()).thenReturn(assetRepository);
@@ -293,6 +298,7 @@ public class ViewsheetPropertyDialogServiceTest {
       when(viewsheetService.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
       when(rvs.getViewsheet()).thenReturn(viewsheet);
       when(viewsheet.getViewsheetInfo()).thenReturn(new ViewsheetInfo());
+      when(viewsheet.getVSAssemblyInfo()).thenReturn(new ViewsheetVSAssemblyInfo());
       when(viewsheet.getAssemblies()).thenReturn(new inetsoft.uql.asset.Assembly[0]);
 
       PrintInfo persistedInfo = new PrintInfo("Letter", null, 1f, 1f, 1f, 1f, "inches");
@@ -474,6 +480,8 @@ public class ViewsheetPropertyDialogServiceTest {
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(viewsheetSandbox));
       ViewsheetInfo info = new ViewsheetInfo();
       when(viewsheet.getViewsheetInfo()).thenReturn(info);
+      when(viewsheet.getVSAssemblyInfo()).thenReturn(new ViewsheetVSAssemblyInfo());
+      when(viewsheet.getAssemblies(anyBoolean())).thenReturn(new Assembly[0]);
       when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
       return info;
    }

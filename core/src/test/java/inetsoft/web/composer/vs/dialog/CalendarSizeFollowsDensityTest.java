@@ -308,7 +308,8 @@ class CalendarSizeFollowsDensityTest {
          ArgumentCaptor.forClass(CalendarVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), any(String.class), any(String.class),
-         any(String.class), nullable(Principal.class), any(CommandDispatcher.class));
+         any(String.class), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
       return captor.getValue();
    }
 
