@@ -24,7 +24,7 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
 // Bug #84634: the selection list and tree cell (one component, selection-list-cell.component.scss) takes a
-// modern hover fill, a viewer selected overlay, a keyboard focus ring and a token baseline, each with a dark value
+// modern hover fill, a keyboard focus ring and a token baseline, each with a dark value
 // and all gated on .viz-modern. Classic output must not change.
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -72,27 +72,19 @@ const bodyOf = (selector: string): string => {
 
 const MODERN = ":host-context(.viz-modern) .selection-list-cell";
 const DARK = ":host-context(.viz-dark) .selection-list-cell";
-const HOVER = ".cell-live:not(.cell-selected):hover::before";
-const SELECTED = ".cell-live.cell-selected:not(.has-format-bg)::before";
+const HOVER = ".cell-live:hover::before";
 
 describe("selection list and tree cell states (#84634)", () => {
-   it("should draw the hover fill from the modern hover token, on a non-selected live cell", () => {
+   it("should draw the hover fill from the modern hover token, on any live cell", () => {
       expect(bodyOf(`${MODERN}${HOVER}`)).toBe("background-color: var(--inet-viz-hover-bg-modern);");
    });
 
-   it("should draw the selected overlay from the modern selected token, with no left bar (#84696)", () => {
-      const b = bodyOf(`${MODERN}${SELECTED}`);
+   it("should draw no row tint on a selected cell: the checked icon is the cue", () => {
+      const sel = rules().flatMap(r => r.selectors).filter(s => /cell-selected/.test(s));
 
-      expect(b).toBe("background-color: var(--inet-viz-selected-bg-modern);");
-      expect(b).not.toContain("box-shadow");
-   });
-
-   it("should let a format background win: the selected overlay excludes .has-format-bg", () => {
-      // the hover rule names ".cell-selected" only inside :not(), so keep the selected overlay rules
-      const overlays = rules().flatMap(r => r.selectors).filter(s => /\.cell-live\.cell-selected/.test(s));
-
-      expect(overlays.length).toBe(2);
-      overlays.forEach(s => expect(s).toContain(":not(.has-format-bg)"));
+      expect(sel).toEqual([]);
+      expect(css).not.toContain("--inet-viz-selected-bg-modern");
+      expect(css).not.toContain("--inet-viz-cell-selected-bg-dark");
    });
 
    it("should keep the overlay under the content: its own stacking context and a negative z-index", () => {
@@ -107,17 +99,9 @@ describe("selection list and tree cell states (#84634)", () => {
       expect(b).toContain("var(--inet-focus-ring-width) var(--inet-focus-ring-color)");
    });
 
-   it("should have dark values for hover, selected and focus from the -dark tokens", () => {
+   it("should have dark values for hover and focus from the -dark tokens", () => {
       // #84652: the cell's own dark hover step, not the shared --inet-viz-hover-bg-dark
       expect(bodyOf(`${DARK}${HOVER}`)).toBe("background-color: var(--inet-viz-cell-hover-bg-dark);");
-      const sel = bodyOf(`${DARK}${SELECTED}`);
-
-      // #84680: the cell's own dark selected step, not the shared --inet-viz-selected-bg-dark
-      expect(sel).toContain("background-color: var(--inet-viz-cell-selected-bg-dark)");
-      expect(sel).not.toContain("var(--inet-viz-selected-bg-dark)");
-      // #84696: no left bar in dark either; the checkmark and the fill are the cues
-      expect(sel).toBe("background-color: var(--inet-viz-cell-selected-bg-dark);");
-      expect(sel).not.toContain("box-shadow");
       expect(bodyOf(`${DARK}:focus-visible`)).toContain("outline-color: var(--inet-viz-assembly-outline-dark)");
    });
 
