@@ -815,6 +815,29 @@ describe("RichTitleHighlightPane", () => {
       expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
    });
 
+   it("aBarKeepsTheHintUntilASymbolOrBadgeShowsTheState", () => {
+      const kinds: ["+ _#(js:Up/down symbol)" | "+ _#(js:State badge)", string][] =
+         [["+ _#(js:Up/down symbol)", "symbol"], ["+ _#(js:State badge)", "badge"]];
+
+      for(const [name, type] of kinds) {
+         create();
+         const cell = draft.cells[0];
+         cell.runs.push({ ...textRun("p1", null, null), type: "progress", target: "100",
+                          driver: cell.runs[0].driver });
+         comp.detectChanges();
+         expect(text(".rich-title-hint")).toContain("_#(js:Only colour shows what this rule means.)");
+         button(name).click();
+         comp.detectChanges();
+         expect(changed).toBe(1);
+         expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+
+         // the hint returns with the cue gone
+         cell.runs.splice(cell.runs.findIndex(r => r.type === type), 1);
+         comp.detectChanges();
+         expect(comp.nativeElement.querySelector(".rich-title-hint")).not.toBeNull();
+      }
+   });
+
    it("hintShowsTheCapMessageWhenFull", () => {
       create(twoRules(), Array.from({ length: 11 }, (_, i) => textRun("o" + i, null, null)));
       expect(text(".rich-title-hint")).not.toContain(capMessage("runs"));

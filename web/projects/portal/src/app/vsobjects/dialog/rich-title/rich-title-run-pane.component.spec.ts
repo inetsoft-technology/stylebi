@@ -1888,6 +1888,15 @@ describe("RichTitleRunPane", () => {
          expect(notesUnder("rich-title-progress-null-text")).toEqual([findingText(failed)]);
       });
 
+      it("theMissingTextSaysThatABlankIsReadAsADash", () => {
+         progressRun();
+         const input: HTMLInputElement =
+            comp.nativeElement.querySelector("#rich-title-progress-null-text");
+         const tip = "_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only. Leave blank to say a dash.)";
+         expect(input.title).toBe(tip);
+         expect(input.labels[0].title).toBe(tip);
+      });
+
       it("fillIsTheDefaultWidthAndFixedRevealsThePixelBox", () => {
          progressRun();
          const options = Array.from(select("rich-title-bar-width-mode").options);

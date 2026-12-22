@@ -190,6 +190,51 @@ describe("rich title rule ops", () => {
       expect(colourAloneHint(cellOf(badge), badge)).toBeNull();
    });
 
+   describe("colourAloneHint with another run on the same Driver", () => {
+      function hintWith(...others: Partial<RichTitleRunDraft>[]): "text" | "badge" | null {
+         const text = run("text");
+         text.driver = "=delta";
+         text.highlights = [{ name: "x", conditions: [], foreground: "tone:bad", background: null,
+                              font: null }];
+         const runs = others.map(o => ({ ...run(), driver: "=delta", ...o } as RichTitleRunDraft));
+         const shown = colourAloneHint(cellOf(text, ...runs), text);
+         expect(colourAloneHint(cellOf(...runs, text), text)).toBe(shown);
+         return shown;
+      }
+
+      const BAR: Partial<RichTitleRunDraft> = { type: "progress", target: "100" };
+      const SYMBOL: Partial<RichTitleRunDraft> = { type: "symbol", shape: "AUTO" };
+      const BADGE: Partial<RichTitleRunDraft> = { type: "badge", shape: null };
+
+      it("a run that shows no state keeps the hint", () => {
+         expect(hintWith(BAR)).toBe("text");
+         expect(hintWith({ ...BAR, highlights: [{ name: "x", conditions: [],
+            foreground: "tone:bad", background: null, font: null }] })).toBe("text");
+         expect(hintWith({ type: "text" })).toBe("text");
+         expect(hintWith({ type: "key" })).toBe("text");
+         expect(hintWith({ ...SYMBOL, shape: "UP" })).toBe("text");
+         expect(hintWith(BADGE)).toBe("text");
+         expect(hintWith({ ...BADGE, shape: "DOT" })).toBe("text");
+         expect(hintWith({ ...BADGE, shape: "AUTO", leadingDriver: "=other" })).toBe("text");
+      });
+
+      it("an Auto symbol or a badge that shows the state removes the hint", () => {
+         expect(hintWith(SYMBOL)).toBeNull();
+         expect(hintWith({ ...BADGE, showStateWord: true })).toBeNull();
+         expect(hintWith({ ...BADGE, shape: "AUTO" })).toBeNull();
+         expect(hintWith({ ...BADGE, shape: "AUTO", leadingDriver: " " })).toBeNull();
+         expect(hintWith({ ...BADGE, shape: "AUTO", leadingDriver: "=delta" })).toBeNull();
+         expect(hintWith(BAR, SYMBOL)).toBeNull();
+         expect(hintWith(BAR, { ...BADGE, showStateWord: true })).toBeNull();
+      });
+
+      it("a run with another Driver keeps the hint", () => {
+         for(const other of [BAR, SYMBOL, { ...BADGE, showStateWord: true }]) {
+            expect(hintWith({ ...other, driver: "=other" })).toBe("text");
+         }
+      });
+   });
+
    it("insertDirectionSymbolKeepsTheLine", () => {
       const r = run("text");
       r.id = "r5";

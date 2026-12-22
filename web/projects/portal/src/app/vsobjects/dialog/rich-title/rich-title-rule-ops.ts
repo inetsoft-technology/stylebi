@@ -242,6 +242,17 @@ export function showsLeadingDriver(run: RichTitleRunDraft): boolean {
    return run.type === "badge" && run.shape === "AUTO";
 }
 
+// a run that shows the driver's state without colour
+function showsState(run: RichTitleRunDraft, driver: string): boolean {
+   if(run.driver !== driver) {
+      return false;
+   }
+
+   return run.type === "symbol" && run.shape === "AUTO" ||
+      run.type === "badge" && !!run.showStateWord ||
+      showsLeadingDriver(run) && (!run.leadingDriver?.trim() || run.leadingDriver === driver);
+}
+
 export function colourAloneHint(cell: RichTitleCellDraft, run: RichTitleRunDraft)
    : "text" | "badge" | null
 {
@@ -253,7 +264,7 @@ export function colourAloneHint(cell: RichTitleCellDraft, run: RichTitleRunDraft
    }
 
    if(run.type === "text" && rules.some(r => !!r.foreground) && !!run.driver &&
-      !cell.runs.some(r => r !== run && r.type !== "text" && r.driver === run.driver))
+      !cell.runs.some(r => r !== run && showsState(r, run.driver)))
    {
       return "text";
    }

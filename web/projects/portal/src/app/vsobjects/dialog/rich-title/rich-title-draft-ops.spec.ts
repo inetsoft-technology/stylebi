@@ -505,11 +505,11 @@ describe("rich title draft ops", () => {
       it("runLabelNamesAProgressBarAndItsValue", () => {
          const bar = run("p", "=Text1.value");
          bar.type = "progress";
-         expect(runLabel(bar, 0)).toBe("_#(js:Col) 1 · _#(js:Progress) \"=Text1.value\"");
+         expect(runLabel(bar, 0)).toBe("_#(js:Col) 1 · _#(js:richTitle.run.progress) \"=Text1.value\"");
          bar.value = "y".repeat(40);
-         expect(runLabel(bar, 2)).toBe(`_#(js:Col) 3 · _#(js:Progress) "${"y".repeat(30)}…"`);
+         expect(runLabel(bar, 2)).toBe(`_#(js:Col) 3 · _#(js:richTitle.run.progress) "${"y".repeat(30)}…"`);
          bar.value = null;
-         expect(runLabel(bar, 0)).toBe("_#(js:Col) 1 · _#(js:Progress) \"\"");
+         expect(runLabel(bar, 0)).toBe("_#(js:Col) 1 · _#(js:richTitle.run.progress) \"\"");
       });
 
       it("theDefaultFillIsTheModernBluePair", () => {
