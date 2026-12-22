@@ -1081,8 +1081,10 @@ describe("navbar ring: inset and tile-sized; the light shell's in the navbar tex
    it("colours the ring with the navbar text in the light shell only, gated off on themed pages", () => {
       expect(valueOf(compiledRule(`${LIGHT_GATE} ${TILE_RULE}`).body, "--inet-focus-ring-color"))
          .toBe("var(--inet-portal-navbar-text-color)");
-      // the third is the modern band's ring (Bug #84645, the next test)
-      expect(rulesOf(compiledGlobal()).filter(r => r.selectors.some(s => s.endsWith(TILE_RULE)))
+      // the third is the modern band's ring (Bug #84645, the next test); the forced-colors outline of the
+      // same tile (Bug #84830) is another rule and is left out
+      expect(rulesOf(compiledGlobal()).filter(r => valueOf(r.body, "outline") == null &&
+                                              r.selectors.some(s => s.endsWith(TILE_RULE)))
          .map(r => r.selectors.join(", ")).sort())
          .toEqual([TILE_RULE, `${LIGHT_GATE} ${TILE_RULE}`, `${MODERN_GATE} ${TILE_RULE}`].sort());
    }, 60000);
@@ -1092,7 +1094,7 @@ describe("navbar ring: inset and tile-sized; the light shell's in the navbar tex
 
       expect(valueOf(band.body, "--inet-focus-ring-color")).toBe("var(--inet-band-focus-ring-color)");
       expect(valueOf(band.body, "box-shadow"))
-         .toBe("inset 0 0 0 var(--inet-focus-ring-width) var(--inet-band-focus-ring-color)");
+         .toBe("inset 0 0 0 2px var(--inet-band-focus-ring-color)");
       expect(compareSpecificity(specificity(`${MODERN_GATE} ${TILE_RULE}`), specificity(`${LIGHT_GATE} ${TILE_RULE}`)))
          .toBeGreaterThan(0);
       // the token the ring reads, on body: #b4610f light, #f0a75a dark
@@ -2042,6 +2044,19 @@ describe("Portal header band (Bug #84664)", () => {
       expect(media).toContain(`${GATE} ${TB} { border-bottom: 1px solid CanvasText; box-shadow: none; }`);
       expect(media).toContain(`${GATE} .dashboard-tab-container:not(.top) > .portal-sub-navbar { border-bottom-width: 0; border-top: 1px solid CanvasText; }`);
       expect(media).toContain("background-color: Highlight; forced-color-adjust: none;");
+   }, 60000);
+
+   it("[#84830] the strip controls draw the 2px inset band ring, and forced colors draw it as an outline", () => {
+      const text = css().replace(/\s+/g, " ");
+
+      for(const sel of ["li.nav-item[role=tab]:focus-visible", ".nav-link[role=link]:focus-visible",
+                        ".nav-link[role=button]:focus-visible"])
+      {
+         expect(text, sel).toContain(`${GATE} ${STRIP} ${sel}`);
+      }
+
+      expect(text).toContain("outline: 2px solid var(--inet-band-focus-ring-color) !important; outline-offset: -2px !important; box-shadow: none !important;");
+      expect(text).toContain("outline: 2px solid Highlight !important; outline-offset: -2px !important;");
    }, 60000);
 
    it("every new header rule is modern-only and off on themed pages", () => {

@@ -23,6 +23,9 @@ import { Directive, ElementRef, HostListener, Input } from "@angular/core";
 })
 export class EnterClickDirective {
    @Input() hasKeys: boolean = false;
+   // opt-in (default false): Space also clicks, as on a button (modern look, #84830). Space does not
+   // scroll the page then.
+   @Input() clickOnSpace: boolean = false;
 
    constructor(private elementRef: ElementRef) {
    }
@@ -32,6 +35,12 @@ export class EnterClickDirective {
     */
    @HostListener("keydown", ["$event"])
    onEnter(event: KeyboardEvent): void {
+      if(this.clickOnSpace && event.key === " " && event.target === this.elementRef.nativeElement) {
+         event.preventDefault();
+         this.elementRef.nativeElement.click();
+         return;
+      }
+
       if(event.keyCode == 13) {
          if(this.hasKeys) {
             const init: MouseEventInit = {

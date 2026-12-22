@@ -29,7 +29,9 @@
         <ul class="nav">
           @for (entry of recentlyViewed.slice(0, STRIP_RECENTLY_VIEWED); track entry.path) {
             <li class="nav-item hover-bg-secondary" [class.history-open]="isOpenEntry(entry)">
-              <a class="nav-link" (click)="showEntry(entry)" tabindex="-1" enterClick>{{ entry.alias || entry.label }}</a>
+              <a class="nav-link" (click)="showEntry(entry)" enterClick
+                [attr.tabindex]="modern ? 0 : -1" [attr.role]="modern ? 'link' : null"
+                [attr.aria-current]="modern && isOpenEntry(entry) ? 'page' : null">{{ entry.alias || entry.label }}</a>
             </li>
           }
         </ul>

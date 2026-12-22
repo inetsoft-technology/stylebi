@@ -684,6 +684,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return null;
    }
 
+   // Bug #84830: the hidden Excel file input is not a Tab stop in the modern look
+   get modernKeyboard(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    ngOnInit(): void {
       this.actionFactory.securityEnabled = this.securityEnabled;
       this.actionFactory.hideEditActions = this.hideEditActions;

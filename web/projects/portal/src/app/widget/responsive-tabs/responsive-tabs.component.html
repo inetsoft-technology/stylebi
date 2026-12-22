@@ -15,7 +15,8 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<ul class="nav nav-inline me-auto tabs" #tabSet>
+<ul class="nav nav-inline me-auto tabs" #tabSet [attr.role]="modern ? 'tablist' : null"
+  (keydown)="onTabsKeydown($event)">
   @for (tab of tabs; track $index; let i = $index) {
     @if (firstTabDropdownIndex === -1 || i < firstTabDropdownIndex) {
       <li class="nav-item tab"
@@ -23,7 +24,11 @@
         [class.hover-bg-secondary]="!mobile"
         [class.active]="i === selectedIndex"
         [class.bb-highlight-filler]="i !== selectedIndex"
-        [class.bb-highlight-primary]="i === selectedIndex">
+        [class.bb-highlight-primary]="i === selectedIndex"
+        [attr.role]="modern ? 'tab' : null"
+        [attr.aria-selected]="modern ? i === selectedIndex : null"
+        [attr.tabindex]="modern ? (i === tabStop ? 0 : -1) : null"
+        (focus)="onTabFocus(i)" (blur)="onTabBlur($event)">
         <a class="nav-link">
           {{getTabLabel(tab)}}
         </a>
@@ -31,25 +36,34 @@
     }
   }
   @if (firstTabDropdownIndex >= 0) {
-    <li class="nav-item tab hover-bg-neutral" [fixedDropdown]="dropdown"
-      dropdownPlacement="bottom" [class.active]="selectedIndex >= firstTabDropdownIndex">
-      <a class="nav-link menu-horizontal-icon icon-size-small"></a>
+    <li class="nav-item tab hover-bg-neutral" [fixedDropdown]="dropdown" #moreDd="fixedDropdown"
+      dropdownPlacement="bottom" [class.active]="selectedIndex >= firstTabDropdownIndex"
+      [attr.role]="modern ? 'presentation' : null"
+      [returnFocusOnEsc]="modern" [returnFocusElement]="moreTrigger">
+      <a #moreTrigger class="nav-link menu-horizontal-icon icon-size-small" enterClick
+        [clickOnSpace]="modern" [attr.role]="modern ? 'button' : null"
+        [attr.tabindex]="modern ? 0 : null" [attr.aria-label]="modern ? '_#(More)' : null"
+        [attr.aria-haspopup]="modern ? 'menu' : null"
+        [attr.aria-expanded]="modern ? !moreDd.closed : null"></a>
     </li>
+    <ng-template #dropdown>
+      <ul role="menu" class="dropdown-pane responsive-tabs-dropdown"
+        [menuKeyboard]="modern ? moreTrigger : null" (closeMenu)="moreDd.close()">
+        @for (tab of tabs; track $index; let i = $index) {
+          @if (i >= firstTabDropdownIndex) {
+            <li class="nav-item dropdown-item"
+              (click)="selectTab(i)" [class.selected]="i === selectedIndex"
+              [class.bb-highlight-filler]="i !== selectedIndex"
+              [class.bb-highlight-primary]="i === selectedIndex"
+              [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
+              [attr.aria-current]="modern && i === selectedIndex ? 'true' : null">
+              <a class="nav-link">
+                {{getTabLabel(tab)}}
+              </a>
+            </li>
+          }
+        }
+      </ul>
+    </ng-template>
   }
 </ul>
-<ng-template #dropdown>
-  <ul role="menu" class="dropdown-pane responsive-tabs-dropdown">
-    @for (tab of tabs; track $index; let i = $index) {
-      @if (i >= firstTabDropdownIndex) {
-        <li class="nav-item dropdown-item"
-          (click)="selectTab(i)" [class.selected]="i === selectedIndex"
-          [class.bb-highlight-filler]="i !== selectedIndex"
-          [class.bb-highlight-primary]="i === selectedIndex">
-          <a class="nav-link">
-            {{getTabLabel(tab)}}
-          </a>
-        </li>
-      }
-    }
-  </ul>
-</ng-template>

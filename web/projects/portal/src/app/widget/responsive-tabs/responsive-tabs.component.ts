@@ -28,6 +28,8 @@ import {
 import { DebounceService } from "../services/debounce.service";
 import { GuiTool } from "../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
+import { EnterClickDirective } from "../directive/enter-click.directive";
+import { MenuKeyboardDirective } from "../directive/menu-keyboard.directive";
 
 
 const DROPDOWN_TAB_WIDTH = 50;
@@ -36,7 +38,7 @@ const DROPDOWN_TAB_WIDTH = 50;
     selector: "responsive-tabs",
     templateUrl: "responsive-tabs.component.html",
     styleUrls: ["responsive-tabs.component.scss"],
-    imports: [FixedDropdownDirective]
+    imports: [FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective]
 })
 export class ResponsiveTabsComponent implements OnInit {
    @ViewChild("tabSet") tabSet: ElementRef;
@@ -46,6 +48,8 @@ export class ResponsiveTabsComponent implements OnInit {
    _tabs: any[];
    firstTabDropdownIndex: number = -1;
    mobile: boolean;
+   // the tab that holds the one Tab stop while focus is inside the tab row (modern look, #84830)
+   private rovingIndex: number = -1;
 
    constructor(private debounceService: DebounceService, private elementRef: ElementRef) {
    }
@@ -58,7 +62,85 @@ export class ResponsiveTabsComponent implements OnInit {
       });
    }
 
+   // Bug #84830: tab pattern with a roving tabindex in the modern look; Classic keeps its markup
+   get modern(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /** The tab that is the Tab stop: the focused one, else the selected one, else the first. */
+   get tabStop(): number {
+      const visible = this.firstTabDropdownIndex === -1 ? (this._tabs || []).length :
+         this.firstTabDropdownIndex;
+
+      if(this.rovingIndex >= 0 && this.rovingIndex < visible) {
+         return this.rovingIndex;
+      }
+
+      if(this.selectedIndex >= 0 && this.selectedIndex < visible) {
+         return this.selectedIndex;
+      }
+
+      return visible > 0 ? 0 : -1;
+   }
+
+   onTabFocus(index: number): void {
+      this.rovingIndex = index;
+   }
+
+   onTabBlur(event: FocusEvent): void {
+      const next = <Element> event.relatedTarget;
+
+      if(!next?.closest || !next.closest("li[role=tab]")) {
+         this.rovingIndex = -1;
+      }
+   }
+
+   /**
+    * Left, Right, Home and End move focus between the tabs with no wrap; Enter and Space select the
+    * focused tab (manual activation: selecting loads a dashboard).
+    */
+   onTabsKeydown(event: KeyboardEvent): void {
+      const tab = <HTMLElement> event.target;
+
+      if(!this.modern || event.altKey || event.ctrlKey || event.metaKey ||
+         !tab?.matches?.("li[role=tab]"))
+      {
+         return;
+      }
+
+      const tabs = Array.from(
+         this.tabSet.nativeElement.querySelectorAll("li[role=tab]")) as HTMLElement[];
+      const index = tabs.indexOf(tab);
+      let next = -1;
+
+      switch(event.key) {
+      case "ArrowRight":
+         next = Math.min(tabs.length - 1, index + 1);
+         break;
+      case "ArrowLeft":
+         next = Math.max(0, index - 1);
+         break;
+      case "Home":
+         next = 0;
+         break;
+      case "End":
+         next = tabs.length - 1;
+         break;
+      case "Enter":
+      case " ":
+         event.preventDefault();
+         this.selectTab(index);
+         return;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      tabs[next]?.focus();
+   }
+
    selectTab(index: number) {
+      this.rovingIndex = -1;
       this.selectedIndex = index;
       this.selectedIndexChange.emit(index);
    }

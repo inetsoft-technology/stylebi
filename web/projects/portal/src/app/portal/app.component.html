@@ -98,36 +98,51 @@
           || model.newViewsheetEnabled || model.reportEnabled)) {
           <li
             class="nav-item portal-nav-item bb-highlight-filler">
-            <a class="nav-link nav-icon nav-icon-size" [fixedDropdown]="addDropdown"
+            <a #createTrigger class="nav-link nav-icon nav-icon-size" [fixedDropdown]="addDropdown"
+              #createDd="fixedDropdown"
               (click)="refreshCreationPermissions()"
               dropdownPlacement="bottom"
-              title="_#(Create)">
+              title="_#(Create)" enterClick [clickOnSpace]="modern"
+              [attr.role]="modern ? 'button' : null" [attr.tabindex]="modern ? 0 : null"
+              [attr.aria-label]="modern ? '_#(Create)' : null"
+              [attr.aria-haspopup]="modern ? 'menu' : null"
+              [attr.aria-expanded]="modern ? !createDd.closed : null"
+              [returnFocusOnEsc]="modern">
               <i class="creation-icon nav-icon-size portal-toolbar-icon"
               aria-hidden="true"></i>
               <span class="visually-hidden">_#(Create)</span>
             </a>
             <ng-template #addDropdown>
-              <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary">
-                <li class="dropdown-item no-hover">_#(Create New):</li>
+              <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary"
+                [menuKeyboard]="modern ? createTrigger : null" (closeMenu)="createDd.close()">
+                <li class="dropdown-item no-hover" [attr.role]="modern ? 'presentation' : null">_#(Create New):</li>
                 <li class="dropdown-item" [class.disabled]="!model.newDatasourceEnabled"
+                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
+                  [attr.aria-disabled]="modern ? !model.newDatasourceEnabled : null"
                   (click)="showListings()">
                   <i class="database-plus-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Data Source)</a>
                 </li>
                 <li class="dropdown-item"
                   [class.disabled]="!openComposerEnabled || !model.newWorksheetEnabled"
+                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
+                  [attr.aria-disabled]="modern ? (!openComposerEnabled || !model.newWorksheetEnabled) : null"
                   (click)="openComposer(false)">
                   <i class="worksheet-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Worksheet)</a>
                 </li>
                 <li class="dropdown-item"
                   [class.disabled]="!openComposerEnabled || !model.dashboardEnabled || !model.newViewsheetEnabled"
+                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
+                  [attr.aria-disabled]="modern ? (!openComposerEnabled || !model.dashboardEnabled || !model.newViewsheetEnabled) : null"
                   (click)="openComposer(true)">
                   <i class="viewsheet-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Dashboard)</a>
                 </li>
                 <li class="dropdown-item bt-gray"
                   [class.disabled]="!openComposerEnabled"
+                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
+                  [attr.aria-disabled]="modern ? !openComposerEnabled : null"
                   (click)="launchComposer()">
                   <i class="composer-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Launch Composer)</a>
@@ -155,7 +170,8 @@
             <a class="nav-link nav-icon nav-icon-size"
               (click)="aiAssistantDialogService.openAiAssistantDialog()"
               (keyup.enter)="aiAssistantDialogService.openAiAssistantDialog()"
-              title="_#(Assistant)" aria-label="_#(Assistant)" tabindex="0" enterClick>
+              title="_#(Assistant)" aria-label="_#(Assistant)" tabindex="0" enterClick
+              [clickOnSpace]="modern" [attr.role]="modern ? 'button' : null">
               <i class="ai-assistant-icon nav-icon-size portal-toolbar-icon"></i>
               <span class="visually-hidden">_#(Assistant)</span>
             </a>
@@ -164,21 +180,26 @@
         @if (!mobile) {
           <li class="nav-item portal-nav-item bb-highlight-filler" [class.disabled]="!model.helpVisible">
             <a class="nav-link nav-icon nav-icon-size" (click)="showDocument()" (keyup.enter)="showDocument()"
-              title="_#(Help)" aria-label="_#(Help)" tabindex="0" enterClick>
+              title="_#(Help)" aria-label="_#(Help)" tabindex="0" enterClick
+              [clickOnSpace]="modern" [attr.role]="modern ? 'button' : null">
               <i class="help-question-mark-icon nav-icon-size portal-toolbar-icon"></i>
               <span class="visually-hidden">_#(Help)</span>
             </a>
           </li>
         }
         <li class="nav-item portal-nav-item bb-highlight-filler">
-          <a class="nav-link nav-icon nav-icon-size" [fixedDropdown]="accountDropdown" dropdownPlacement="bottom"
-            title="_#(Settings)" aria-haspopup="true" aria-label="_#(Settings)" tabindex="0" enterClick>
+          <a #accountTrigger class="nav-link nav-icon nav-icon-size" [fixedDropdown]="accountDropdown"
+            #accountDd="fixedDropdown" dropdownPlacement="bottom"
+            title="_#(Settings)" aria-haspopup="true" aria-label="_#(Settings)" tabindex="0" enterClick
+            [clickOnSpace]="modern" [attr.role]="modern ? 'button' : null"
+            [attr.aria-expanded]="modern ? !accountDd.closed : null" [returnFocusOnEsc]="modern">
             <i class="account-icon portal-toolbar-icon nav-account-icon-size"></i>
             <span class="visually-hidden">_#(Setting)</span>
           </a>
           <ng-template #accountDropdown>
-            <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary">
-              <div class="account-user-name bg-darken1">
+            <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary"
+              [menuKeyboard]="modern ? accountTrigger : null" (closeMenu)="accountDd.close()">
+              <div class="account-user-name bg-darken1" [attr.role]="modern ? 'presentation' : null">
                 @if (!model.currentUser || model.currentUser.anonymous) {
                   <span>
                     _#(Guest)
@@ -192,7 +213,8 @@
               </div>
               @if (model.preferencesVisible) {
                 <li class="dropdown-item" (click)="showPreferences()"
-                  aria-label="_#(Preferences)" enterClick tabindex="0" role="button"
+                  aria-label="_#(Preferences)" enterClick [attr.tabindex]="modern ? -1 : 0"
+                  [attr.role]="modern ? 'menuitem' : 'button'"
                   defaultFocus [autoSelect]="false">
                   <i class="setting-icon icon-size-medium"></i>
                   <a class="p-2">
@@ -202,7 +224,8 @@
               }
               @if (model.profile) {
                 <li class="dropdown-item"
-                  (click)="profiling()" enterClick tabindex="0" role="link"
+                  (click)="profiling()" enterClick [attr.tabindex]="modern ? -1 : 0"
+                  [attr.role]="modern ? 'menuitem' : 'link'"
                   [attr.aria-label]="model.profile ? '_#(Log In)' : '_#(Log In)'">
                   <i class="profile-icon icon-size-medium"></i>
                   <a class="p-2">
@@ -217,7 +240,8 @@
               }
               @if (model.logoutVisible && model.currentUser) {
                 <li class="dropdown-item"
-                  (click)="logOut()" enterClick tabindex="0" role="link"
+                  (click)="logOut()" enterClick [attr.tabindex]="modern ? -1 : 0"
+                  [attr.role]="modern ? 'menuitem' : 'link'"
                   [attr.aria-label]="model.currentUser.anonymous ? '_#(Log In)' : '_#(Log Out)'">
                   <!-- TODO probably want to change this to a log in icon for guests -->
                   <i class="logout-icon icon-size-medium"></i>

@@ -337,3 +337,41 @@ describe("ReportTabComponent openHistory() (Bug #84664)", () => {
       expect(t.dropdownService.open).not.toHaveBeenCalled();
    });
 });
+
+
+describe("ReportTabComponent strip entries keyboard (Bug #84830)", () => {
+   const links = (t: Awaited<ReturnType<typeof renderTab>>) =>
+      Array.from(t.root.querySelectorAll<HTMLElement>(
+         ".report-tab-body > .portal-sub-navbar ul.nav a.nav-link"));
+
+   it("makes each entry a Tab stop link in the modern look, the open one aria-current", async () => {
+      vi.spyOn(GuiTool, "isVizShell").mockReturnValue(true);
+      const t = await renderTab({ recent: entries(3) });
+      vi.spyOn(t.comp, "isOpenEntry").mockImplementation(e => e.path === "Examples/Dash1");
+      t.fixture.detectChanges();
+      expect(links(t).length).toBe(3);
+      links(t).forEach(a => {
+         expect(a.getAttribute("tabindex")).toBe("0");
+         expect(a.getAttribute("role")).toBe("link");
+      });
+      expect(links(t).map(a => a.getAttribute("aria-current"))).toEqual([null, "page", null]);
+   });
+
+   it("keeps the entries out of the Tab order in Classic", async () => {
+      vi.spyOn(GuiTool, "isVizShell").mockReturnValue(false);
+      const t = await renderTab({ recent: entries(3) });
+      links(t).forEach(a => {
+         expect(a.getAttribute("tabindex")).toBe("-1");
+         expect(a.hasAttribute("role")).toBe(false);
+         expect(a.hasAttribute("aria-current")).toBe(false);
+      });
+   });
+
+   it("opens an entry with Enter", async () => {
+      vi.spyOn(GuiTool, "isVizShell").mockReturnValue(true);
+      const t = await renderTab({ recent: entries(2) });
+      const show = vi.spyOn(t.comp, "showEntry").mockImplementation(() => {});
+      links(t)[1].dispatchEvent(new KeyboardEvent("keydown", { keyCode: 13, key: "Enter", bubbles: true }));
+      expect(show).toHaveBeenCalledWith(expect.objectContaining({ path: "Examples/Dash1" }));
+   });
+});
