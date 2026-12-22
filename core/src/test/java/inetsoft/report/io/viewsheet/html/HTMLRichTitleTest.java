@@ -28,6 +28,7 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.StyleFont;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.internal.Common;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
 import inetsoft.test.*;
 import inetsoft.uql.CompositeValue;
@@ -39,7 +40,6 @@ import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
-import org.jsoup.nodes.TextNode;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -150,24 +150,54 @@ class HTMLRichTitleTest {
       ResolvedRun run = new ResolvedRun("Net  revenue ", new Font("Roboto", Font.BOLD, 15),
                                         new Color(0x0a0b0c), 7, 2, 80, 18, 14);
 
-      Element span = onlyLine(render(titleOf(run))).child(0);
+      Element svg = onlyLine(render(titleOf(run))).child(0);
 
-      Map<String, String> style = style(span);
-      assertEquals("7px", style.get("left"));
-      assertEquals("2px", style.get("top"));
-      assertEquals("18px", style.get("height"));
-      assertNull(style.get("width"), "the text is not held in a box it could wrap in");
-      assertEquals("pre", style.get("white-space"));
+      assertTextAt(svg, "Net  revenue ", run.getAwtFont(), 7, 2, 18);
+      assertEquals("visible", style(svg).get("overflow"), "a taller font is not cut");
+      Element text = svg.child(0);
+      Map<String, String> style = style(text);
       assertEquals("bold 15px Roboto, roboto, arial, helvetica, sans-serif", style.get("font"));
-      assertEquals("0", style.get("line-height"));
-      assertTrue(span.attr("style").indexOf("line-height") > span.attr("style").indexOf("font:"),
-                 "the font would reset the line height");
-      assertEquals("#0a0b0c", style.get("color"));
+      assertEquals("#0a0b0c", style.get("fill"));
       assertNull(style.get("text-decoration"));
-      assertEquals("Net  revenue ", span.wholeText());
-      assertEquals("inline-block", style(span.child(0)).get("display"));
-      assertEquals("14px", style(span.child(0)).get("height"), "the strut is the ascent");
-      assertInstanceOf(TextNode.class, span.childNode(1), "the strut comes before the text");
+      assertEquals("14", text.attr("y"), "the baseline is the ascent");
+   }
+
+   // a reader without the font gets a wider one, which must not run past the cell or a pill
+   @Test
+   void everyTextIsFittedToItsWidthInTheLayout() {
+      String text = "West 20,307";
+      ResolvedRun badge = ResolvedRun.badge(
+         text, FONT, Color.RED, 0, 0, 90, 18, 11,
+         new ResolvedBadge(Color.PINK, 9, 4, 1, 13, null));
+      ResolvedRun key = ResolvedRun.key(
+         FONT, Color.BLACK, 0, 0, 200, 18, 12,
+         List.of(new ResolvedKeyEntry(text, 14, 0, 3, 10, 9, (KeySwatch) null)), text, 120);
+      ResolvedFootnote note = new ResolvedFootnote(
+         List.of(new ResolvedFootnote.Line(List.of(
+            new ResolvedFootnote.Run(text, FONT, Color.BLACK, 0)))), 16, 12f, 280, text);
+      double width = Common.stringWidth(text, FONT);
+
+      Element line = onlyLine(render(titleOf(text(text, 0, 0), badge, key)));
+      List<Element> texts = new ArrayList<>(line.getElementsContainingOwnText(text));
+      texts.addAll(parse(HTMLRichTitle.footnote(note, "note", BOUNDS, 5, null))
+                      .getElementsContainingOwnText(text));
+
+      assertEquals(5, texts.size(), "the run, the badge, a label, the rest and the note");
+
+      for(Element element : texts) {
+         assertFalse(element.attr("textLength").isEmpty(), element.outerHtml());
+         assertEquals(width, Double.parseDouble(element.attr("textLength")), 0.001);
+         assertEquals("spacingAndGlyphs", element.attr("lengthAdjust"));
+      }
+   }
+
+   @Test
+   void aTextWithoutWidthIsNotFitted() {
+      Element svg = onlyLine(render(titleOf(text("\u200B", 0, 0)))).child(0);
+
+      // zero would hide the text in some browsers
+      assertNotEquals("0", svg.child(0).attr("textLength"));
+      assertEquals("\u200B", svg.wholeText());
    }
 
    @Test
@@ -208,8 +238,8 @@ class HTMLRichTitleTest {
 
       Element line = onlyLine(render(titleOf(both, under)));
 
-      assertEquals("underline line-through", style(line.child(0)).get("text-decoration"));
-      assertEquals("underline", style(line.child(1)).get("text-decoration"));
+      assertEquals("underline line-through", style(line.child(0).child(0)).get("text-decoration"));
+      assertEquals("underline", style(line.child(1).child(0)).get("text-decoration"));
    }
 
    @Test
@@ -242,8 +272,8 @@ class HTMLRichTitleTest {
       Map<String, String> text = style(pill.child(1));
       assertEquals(List.of("17px", "3px", "13px", "#991b1b"),
                    List.of(text.get("left"), text.get("top"), text.get("height"),
-                           text.get("color")));
-      assertEquals("11px", style(pill.child(1).child(0)).get("height"));
+                           style(pill.child(1).child(0)).get("fill")));
+      assertEquals("11", pill.child(1).child(0).attr("y"));
       assertEquals("12%", pill.wholeText());
    }
 
@@ -270,7 +300,7 @@ class HTMLRichTitleTest {
 
       Element line = onlyLine(render(titleOf(run)));
 
-      assertEquals(List.of("img", "span", "img", "span", "span"),
+      assertEquals(List.of("img", "svg", "img", "svg", "svg"),
                    line.children().stream().map(Element::tagName).toList());
       assertBox(line.child(0), 6, 5, 10, 9);
       assertBox(line.child(2), 5, 21, 10, 9);
@@ -279,10 +309,10 @@ class HTMLRichTitleTest {
       assertTrue(src.startsWith("data:image/svg+xml;base64,"), src);
       assertEquals(svg, new String(Base64.getDecoder().decode(src.substring(src.indexOf(',') + 1)),
                                    StandardCharsets.UTF_8));
-      assertTextAt(line.child(1), "East", 19, 2, 32);
-      assertTextAt(line.child(3), "West", 20, 18, 16);
-      assertTextAt(line.child(4), "+2 more", 65, 18, 16);
-      assertEquals("#333333", style(line.child(4)).get("color"));
+      assertTextAt(line.child(1), "East", FONT, 19, 2, 32);
+      assertTextAt(line.child(3), "West", FONT, 20, 18, 16);
+      assertTextAt(line.child(4), "+2 more", FONT, 65, 18, 16);
+      assertEquals("#333333", style(line.child(4).child(0)).get("fill"));
    }
 
    @Test
@@ -368,10 +398,10 @@ class HTMLRichTitleTest {
    }
 
    @Test
-   void aLineBreakInAValueDoesNotStartALine() {
-      Element line = onlyLine(render(titleOf(text("a\nb\r\nc\rd\u2028e", 0, 0))));
+   void aLineBreakOrTabInAValueIsASpace() {
+      Element line = onlyLine(render(titleOf(text("a\nb\r\nc\rd\u2028e\tf", 0, 0))));
 
-      assertEquals("a b c d e", line.wholeText());
+      assertEquals("a b c d e f", line.wholeText());
    }
 
    @ParameterizedTest
@@ -385,14 +415,13 @@ class HTMLRichTitleTest {
 
       Element root = render(titleOf(run));
 
-      Element span = onlyLine(root).child(0);
+      Element text = onlyLine(root).child(0).child(0);
       assertEquals(0, root.select("script").size());
-      String style = span.attr("style");
+      String style = text.attr("style");
       assertTrue(style.matches(
-         "position:absolute;left:1px;top:2px;height:16px;white-space:pre;" +
-         "unicode-bidi:plaintext;font:14px " +
+         "white-space:pre;unicode-bidi:plaintext;font:14px " +
          "(\"[^\"\\\\;{}<>\\p{Cntrl}]+\"|a|abc), roboto, arial, helvetica, sans-serif;" +
-         "line-height:0;color:#000000"), style);
+         "fill:#000000"), style);
    }
 
    @Test
@@ -489,12 +518,12 @@ class HTMLRichTitleTest {
       assertEquals("img", root.attr("role"));
       assertEquals(note.getText(), root.attr("aria-label"));
       assertEquals(3, root.children().size());
-      assertTextAt(root.child(0), "Net: ", 0, 0, 14);
-      assertTextAt(root.child(1), "a<b & c", 26.5, 0, 14);
-      assertTextAt(root.child(2), "line two", 0, 14, 14);
-      assertTrue(style(root.child(0)).get("font").startsWith("bold 11px Roboto"));
-      assertEquals("rgba(107,114,128,1.0)", style(root.child(1)).get("color"));
-      assertEquals("10.25px", style(root.child(1).child(0)).get("height"));
+      assertTextAt(root.child(0), "Net: ", bold, 0, 0, 14);
+      assertTextAt(root.child(1), "a<b & c", plain, 26.5, 0, 14);
+      assertTextAt(root.child(2), "line two", plain, 0, 14, 14);
+      assertTrue(style(root.child(0).child(0)).get("font").startsWith("bold 11px Roboto"));
+      assertEquals("rgba(107,114,128,1.0)", style(root.child(1).child(0)).get("fill"));
+      assertEquals("10.25", root.child(1).child(0).attr("y"));
    }
 
    // ---- a title outside a chart ----
@@ -626,6 +655,37 @@ class HTMLRichTitleTest {
    }
 
    @Test
+   void aFootnoteThatFailsHalfWayWritesNothingAndTheTitleStays() throws Exception {
+      ChartVSAssemblyInfo info = titledChart(VizMark.MODERN_LIGHT);
+      RichTitle title = boardTitle();
+      SymbolRun symbol = new SymbolRun("i1", SymbolShape.INFO);
+      symbol.setTooltipValue("About it.");
+      title.getCells().get(0).getRuns().add(symbol);
+      title.setInfoFootnote(true);
+      info.setRichTitle(title);
+      ChartExporter exporter = new ChartExporter();
+      // the first line is fine, the second has no font
+      exporter.noteReplacement = new ResolvedFootnote(
+         List.of(new ResolvedFootnote.Line(List.of(
+                    new ResolvedFootnote.Run("drawn first", FONT, Color.BLACK, 0))),
+                 new ResolvedFootnote.Line(List.of(
+                    new ResolvedFootnote.Run("poison", null, Color.BLACK, 0)))),
+         14, 10f, 280, "drawn first poison");
+
+      Document page = export(exporter);
+
+      assertNotNull(exporter.footnote, "precondition: a footnote is drawn");
+      assertNull(page.getElementById("richTitleFootnote_" + CHART));
+      assertFalse(exporter.source.contains("drawn first"), exporter.source);
+      assertRunsMatch(exporter.rich, page.getElementById("richTitle_" + CHART));
+      assertEquals(1, log.list.stream().filter(e -> e.getLevel() == Level.ERROR).count(),
+                   "one log entry: " + log.list);
+      assertTrue(exporter.source.endsWith("</body>"), "the page is complete");
+      assertEquals(exporter.source.split("<div", -1).length,
+                   exporter.source.split("</div>", -1).length, "every box is closed");
+   }
+
+   @Test
    void aChartWithoutARichTitleWritesNoneOfIt() throws Exception {
       ChartVSAssemblyInfo info = titledChart(VizMark.MODERN_LIGHT);
       ChartExporter modern = new ChartExporter();
@@ -684,8 +744,9 @@ class HTMLRichTitleTest {
                Element element = lineDiv.child(k);
 
                if(run.getKind() == null) {
-                  assertTextAt(element, run.getText(), run.getX(), run.getTop(), run.getHeight());
-                  assertEquals(run.getColor(), style(element).get("color"));
+                  assertTextAt(element, run.getText(), run.getAwtFont(), run.getX(), run.getTop(),
+                               run.getHeight());
+                  assertEquals(run.getColor(), style(element.child(0)).get("fill"));
                }
                else {
                   assertBox(element, run.getX(), run.getTop(), run.getWidth(), run.getHeight());
@@ -695,15 +756,18 @@ class HTMLRichTitleTest {
       }
    }
 
-   private static void assertTextAt(Element span, String text, double x, double top,
+   private static void assertTextAt(Element svg, String text, Font font, double x, double top,
                                     double height)
    {
-      Map<String, String> style = style(span);
-      assertEquals(text, span.wholeText());
+      Map<String, String> style = style(svg);
+      assertEquals("svg", svg.tagName());
+      assertEquals(text, svg.wholeText());
+      assertEquals(Common.stringWidth(text, font), px(style.get("width")), 0.001,
+                   "width of " + text);
       assertEquals(x, px(style.get("left")), "left of " + text);
       assertEquals(top, px(style.get("top")), "top of " + text);
       assertEquals(height, px(style.get("height")), "height of " + text);
-      assertEquals("pre", style.get("white-space"));
+      assertEquals("pre", style(svg.child(0)).get("white-space"));
    }
 
    private static void assertBox(Element element, double x, double y, double width,
@@ -893,7 +957,7 @@ class HTMLRichTitleTest {
       {
          this.footnote = footnote;
          noteBox = getTitleImageBounds(coordinates(box), box, new Insets(0, 0, 0, 0));
-         super.drawFootnote(info, box, footnote, alt);
+         super.drawFootnote(info, box, noteReplacement == null ? footnote : noteReplacement, alt);
       }
 
       private static HTMLCoordinateHelper coordinates(TextVSAssembly box) {
@@ -910,6 +974,7 @@ class HTMLRichTitleTest {
       private Insets insets;
       private Rectangle2D box;
       private ResolvedFootnote footnote;
+      private ResolvedFootnote noteReplacement;
       private Rectangle2D noteBox;
    }
 

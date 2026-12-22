@@ -19,6 +19,7 @@ package inetsoft.report.io.viewsheet.html;
 
 import inetsoft.analytic.composition.VSCSSUtil;
 import inetsoft.report.Hyperlink;
+import inetsoft.report.internal.Common;
 import inetsoft.report.io.viewsheet.excel.ExcelVSUtil;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 
@@ -247,23 +248,24 @@ final class HTMLRichTitle {
          return;
       }
 
-      buf.append("<span style='position:absolute;left:").append(px(x))
-         .append(";top:").append(px(top))
-         .append(";height:").append(px(height))
-         // ordered from its first letter's side, as the layout does
-         .append(";white-space:pre;unicode-bidi:plaintext;font:").append(getCssFont(font))
-         // after the font, which resets it
-         .append(";line-height:0;color:").append(color);
+      text = SPACING.matcher(text).replaceAll(" ");
+      // ordered from its first letter's side, as the layout does
+      String style = "white-space:pre;unicode-bidi:plaintext;font:" + getCssFont(font) +
+         ";fill:" + color + (decoration == null ? "" : ";text-decoration:" + decoration);
+      double width = Common.stringWidth(text, font);
 
-      if(decoration != null) {
-         buf.append(";text-decoration:").append(decoration);
+      buf.append("<svg style='position:absolute;overflow:visible;");
+      appendBox(buf, x, top, width, height);
+      buf.append("'><text y='").append(number(ascent)).append("'");
+
+      // a reader without the font gets another, which must keep to the text's place
+      if(width > 0) {
+         buf.append(" textLength='").append(number(width))
+            .append("' lengthAdjust='spacingAndGlyphs'");
       }
 
-      // the strut's bottom edge is the baseline
-      buf.append("'><span style='display:inline-block;height:").append(px(ascent))
-         .append("'></span>")
-         .append(HTMLEscape.text(LINE_BREAKS.matcher(text).replaceAll(" ")))
-         .append("</span>");
+      buf.append(" style='").append(style).append("'>").append(HTMLEscape.text(text))
+         .append("</text></svg>");
    }
 
    private static void appendBox(StringBuilder buf, double x, double y, double width,
@@ -282,8 +284,11 @@ final class HTMLRichTitle {
    }
 
    private static String px(double value) {
-      return (value == Math.rint(value) ? Long.toString((long) value) : Double.toString(value)) +
-         "px";
+      return number(value) + "px";
+   }
+
+   private static String number(double value) {
+      return value == Math.rint(value) ? Long.toString((long) value) : Double.toString(value);
    }
 
    /**
@@ -349,6 +354,8 @@ final class HTMLRichTitle {
 
    private static final int SWATCH_SCALE = 2;
    private static final Pattern LINE_BREAKS = Pattern.compile("\\R");
+   // a tab has no width in the layout, and a wide one here
+   private static final Pattern SPACING = Pattern.compile("\\R|\t");
    private static final Pattern UNSAFE_NAME = Pattern.compile("[\\p{Cntrl};{}<>\"'\\\\]");
    private static final Pattern PLAIN_NAME = Pattern.compile(
       "-?[A-Za-z_\\x{80}-\\x{10FFFF}][\\w\\x{80}-\\x{10FFFF}-]*" +
