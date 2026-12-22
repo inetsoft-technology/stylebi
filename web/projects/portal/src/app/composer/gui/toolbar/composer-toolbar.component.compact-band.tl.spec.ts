@@ -171,6 +171,59 @@ describe("compact band: leading icons and text [C8, C9, C13]", () => {
       expect(root.querySelector(".assets-icon")).toBeNull();
    });
 
+   it("LOGO: the compact band leads with a static product mark, before Home", async () => {
+      const { root } = await render(viewsheet(), { homeVisible: true });
+      const logo = root.querySelector<HTMLElement>(".composer-toolbar-container > .band-logo");
+
+      expect(logo).not.toBeNull();
+      expect(logo.querySelector("i.inetsoft-logo")).not.toBeNull();
+      expect(logo.querySelector(".visually-hidden").textContent).toContain("InetSoft");
+      // static: nothing to click or tab to
+      expect(logo.closest("a, button")).toBeNull();
+      expect(logo.querySelector("a, button, [tabindex]")).toBeNull();
+      // first child of the band, then Home
+      expect(band(root).firstElementChild).toBe(logo);
+      expect(logo.nextElementSibling.querySelector("button.composer-home-button")).not.toBeNull();
+   });
+
+   it("LOGO: without Home the mark is still first and no divider is added after it", async () => {
+      const { root } = await render(viewsheet(), { homeVisible: false });
+      const logo = band(root).firstElementChild as HTMLElement;
+
+      expect(logo.classList.contains("band-logo")).toBe(true);
+      expect(logo.nextElementSibling.classList.contains("tb-divider")).toBe(false);
+   });
+
+   it("LOGO: a custom logo is the image from the Portal logo endpoint", async () => {
+      const { root } = await render(viewsheet(), { customLogo: true });
+      const img = root.querySelector<HTMLImageElement>(".band-logo img");
+
+      expect(img).not.toBeNull();
+      expect(img.getAttribute("src")).toBe("../portal/logo");
+      expect(root.querySelector(".band-logo i.inetsoft-logo")).toBeNull();
+   });
+
+   it("LOGO: Classic keeps no mark", async () => {
+      document.body.classList.remove("viz-shell");
+      document.body.classList.add("viz-classic");
+      const { root } = await render(viewsheet());
+
+      expect(root.querySelector(".band-logo")).toBeNull();
+   });
+
+   it("LOGO: a custom theme keeps no mark", async () => {
+      document.documentElement.classList.add("custom-theme");
+      const { root } = await render(viewsheet());
+
+      expect(root.querySelector(".band-logo")).toBeNull();
+   });
+
+   it("LOGO: a deployed window keeps no mark", async () => {
+      const { root } = await render(viewsheet(), { deployed: true });
+
+      expect(root.querySelector(".band-logo")).toBeNull();
+   });
+
    it("C8/C9: Refresh, Undo, Redo, Cut, Copy, Paste and Copy Format are icon-only with their name in the DOM", async () => {
       const { root } = await render(viewsheet());
 
@@ -573,10 +626,11 @@ describe("compact band: Home link [Bug #84912]", () => {
       return root.querySelector("button.composer-home-button");
    }
 
-   it("C1/C2: the modern band starts with an icon-only Home button, then a divider", async () => {
+   it("C1/C2: the modern band starts with the logo, then an icon-only Home button, then a divider", async () => {
       const { root } = await render(viewsheet(), { homeVisible: true });
       const link = home(root);
-      const first = band(root).firstElementChild as HTMLElement;
+      // the static product mark leads the band; Home is the next item
+      const first = band(root).querySelector(".band-logo").nextElementSibling as HTMLElement;
 
       expect(link).not.toBeNull();
       expect(link.classList.contains("tb-icon-only")).toBe(true);

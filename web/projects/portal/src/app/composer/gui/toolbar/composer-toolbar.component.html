@@ -24,6 +24,17 @@
     }
     <i class="assets-icon composer-breadcrumb-1 icon-size-medium me-2"></i>
   }
+  @if (logoOnBar) {
+    <!-- static brand mark, same as the Portal bar: no link, no hover, no focus stop -->
+    <span class="band-logo">
+      @if (customLogo) {
+        <img [src]="logoSrc" alt=""/>
+      } @else {
+        <i class="inetsoft-logo inetsoft-icon" aria-hidden="true"></i>
+      }
+      <span class="visually-hidden">_#(InetSoft)</span>
+    </span>
+  }
   @if (homeOnBar) {
     <!-- Bug #84912: composer-main asks about unsaved sheets, then leaves for the landing page -->
     <span class="tb-tip" [ngbTooltip]="homeTooltip" placement="bottom" container="body">
