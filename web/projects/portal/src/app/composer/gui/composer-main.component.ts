@@ -996,6 +996,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    // The left panel tabs in markup order; the visible ones are the enabled ones.
    private get leftTabs(): { tab: SidebarTab, visible: boolean }[] {
+      if(this.wizComposer) {
+         // the Wiz composer shows Assets and Visualizations only
+         return [
+            { tab: SidebarTab.ASSET_TREE, visible: true },
+            { tab: SidebarTab.VISUALIZATIONS, visible: true }
+         ];
+      }
+
       return [
          { tab: SidebarTab.ASSET_TREE, visible: true },
          { tab: SidebarTab.TOOLBOX, visible: !this.toolboxDisabled },

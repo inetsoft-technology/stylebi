@@ -70,6 +70,7 @@
  */
 
 import "@angular/compiler";
+import { NgIf } from "@angular/common";
 import { Subject } from "rxjs";
 import { ComponentTool } from "../../common/util/component-tool";
 import { Point } from "../../common/data/point";
@@ -844,6 +845,11 @@ describe("ComposerMainComponent -- editAsset and agent state (Bug #82242)", () =
 // Bug #84837: left panel tabs (modern look on top, Insert; Classic and custom theme unchanged)
 // ---------------------------------------------------------------------------
 
+/** The tab bar wraps its non-Wiz tabs in *ngIf, which renderComponent strips (componentImports: []). */
+function renderTabs() {
+   return renderComponent({}, makeMocks(), [NgIf]);
+}
+
 function leftBar(container: HTMLElement): HTMLElement {
    return container.querySelector(".component-pane-container > .composer-tab-content > ul") as HTMLElement;
 }
@@ -883,7 +889,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("B1a/B2a: should put the bar first in the DOM and label the middle tab Insert", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const container = fixture.nativeElement as HTMLElement;
       const content = leftBar(container).parentElement;
@@ -895,7 +901,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K2a-K2d: should expose tablist, tab, aria-selected and a roving tabindex", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const container = fixture.nativeElement as HTMLElement;
       const bar = leftBar(container);
@@ -917,7 +923,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K2d: should give no tab tabindex 0 when no visible tab is selected", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       comp.selectedTab = SidebarTab.WORKSHEET_COMPOSITE_TABLE_SIDEBAR;
       fixture.detectChanges();
@@ -926,7 +932,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K2d: should give no tab tabindex 0 while the bar is hidden", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       comp.selectedTab = SidebarTab.ASSET_TREE;
       comp.navTabHidden = true;
@@ -937,7 +943,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K3a: ArrowRight and ArrowLeft should select the next and previous tab and wrap", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const links = visibleLinks(fixture.nativeElement);
 
@@ -959,7 +965,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K3a: arrow keys should skip hidden tabs", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       comp.formatPaneDisabled = true;
       comp.scriptDisabled = true;
@@ -973,7 +979,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K3b: Home and End should select the first and the last visible tab", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const links = visibleLinks(fixture.nativeElement);
 
@@ -985,7 +991,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K3c: Enter and Space should select the focused tab, Space without scrolling", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const links = visibleLinks(fixture.nativeElement);
 
@@ -999,7 +1005,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("K3: other keys should do nothing and keep the default", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const links = visibleLinks(fixture.nativeElement);
 
@@ -1010,7 +1016,7 @@ describe("ComposerMain - left panel tabs, modern", () => {
    });
 
    it("D1: should follow html.custom-theme and body.viz-shell on every change detection", async () => {
-      const { comp, fixture } = await renderComponent();
+      const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
       const container = fixture.nativeElement as HTMLElement;
       expect(leftBar(container).getAttribute("role")).toBe("tablist");
@@ -1049,7 +1055,7 @@ describe("ComposerMain - left panel tabs, Classic and custom theme", () => {
    for(const [name, setup] of looks) {
       it(`P1/P3/K5: ${name} should keep the label Toolbox, no role, aria-selected or tabindex`, async () => {
          setup();
-         const { comp, fixture } = await renderComponent();
+         const { comp, fixture } = await renderTabs();
          showDashboardTabs(comp, fixture);
          const container = fixture.nativeElement as HTMLElement;
          const bar = leftBar(container);
@@ -1072,7 +1078,7 @@ describe("ComposerMain - left panel tabs, Classic and custom theme", () => {
 
       it(`K5: ${name} should ignore the keys`, async () => {
          setup();
-         const { comp, fixture } = await renderComponent();
+         const { comp, fixture } = await renderTabs();
          showDashboardTabs(comp, fixture);
          const links = visibleLinks(fixture.nativeElement);
 
@@ -1084,7 +1090,7 @@ describe("ComposerMain - left panel tabs, Classic and custom theme", () => {
 
       it(`B1a: ${name} should also have the bar first in the DOM`, async () => {
          setup();
-         const { fixture } = await renderComponent();
+         const { fixture } = await renderTabs();
 
          const bar = leftBar(fixture.nativeElement);
          expect(bar.parentElement.firstElementChild).toBe(bar);

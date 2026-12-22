@@ -127,7 +127,7 @@
                    <a class="nav-link" (click)="onTabClick(SidebarTab.VISUALIZATIONS)"
                       [attr.role]="modernTabs ? 'tab' : null"
                       [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.VISUALIZATIONS : null"
-                      [attr.tabindex]="modernTabs ? (selectedTab === SidebarTab.VISUALIZATIONS ? 0 : -1) : null">_#(js:Visualizations)</a>
+                      [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.VISUALIZATIONS) : null">_#(js:Visualizations)</a>
                  </li>
                </ng-container>
              </ul>
