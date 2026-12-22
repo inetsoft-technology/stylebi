@@ -75,12 +75,11 @@
   --inet-viz-cell-hover-bg-dark: #2E3A43;
   --inet-viz-hover-text-dark: #E6E0E9;
   --inet-viz-selected-bg-dark: #0E3B44;
-  // The selection list/tree selected row (cells only) and the selected cell of the freehand table
-  // layout editor. Its own step, not a change of the shared selected
-  // token above, which also colours the combo-box list, the dark calendar day and --inet-viz-selected-bg.
-  // The shared fill (#0E3B44) is darker than the cell hover (#2E3A43) by luminance, 1.27:1 against the
-  // dark card to the hover's 1.32:1; this one is 1.97:1 against the card and 1.49:1 against the hover.
-  // Labels keep 4.5:1 or more on it (#E6E0E9 6.04, #CAC4D0 4.59), the 2px bar 4.2:1.
+  // The selected cell of the freehand table layout editor (vs-calc-table-layout), its only user: the
+  // selection list/tree no longer tints a selected row. Its own step, not a change of the shared
+  // selected token above, which other dark surfaces use. The fill is the only cue on an empty cell,
+  // and the shared one (#0E3B44) is 1.08:1 against the dark table (#313034); this one is 1.67:1.
+  // The selected text (#A8EEF5) is 6.05:1 on it.
   --inet-viz-cell-selected-bg-dark: #135A66;
   --inet-viz-selected-text-dark: #A8EEF5;
   --inet-viz-excluded-label-opacity-dark: 0.75;
