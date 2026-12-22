@@ -130,6 +130,7 @@ public class SVGSelectionListHelper extends VSSelectionListHelper {
       }
 
       Rectangle2D.Double border = new Rectangle2D.Double(-1, -1, -1, -1);
+      Insets cardInset = getCardInset(info);
 
       for(Object boundsObject : boundsList) {
          Rectangle2D bounds = (Rectangle2D) boundsObject;
@@ -175,11 +176,13 @@ public class SVGSelectionListHelper extends VSSelectionListHelper {
             pBorders.top = 0;
             pBorders.bottom = 0;
 
-            if(bounds.getX() != border.x) {
+            // a row inside the card inset doesn't reach that side of the card, so the
+            // card's border there is not the row's to draw
+            if(cardInset.left > 0 || bounds.getX() != border.x) {
                pBorders.left = 0;
             }
 
-            if(bounds.getX() != border.width) {
+            if(cardInset.right > 0 || bounds.getX() != border.width) {
                pBorders.right = 0;
             }
 
