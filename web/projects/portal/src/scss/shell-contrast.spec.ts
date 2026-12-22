@@ -138,8 +138,17 @@ describe("modern shell contrast (#85041)", () => {
       [`${LIGHT} wizard-new-object .wizard-add.wizard-add--accent`, "color: var(--inet-accent-text-color);"],
       [`${LIGHT} .object-sub-type-pane .object-sub-type.bd-primary`, "border-color: var(--inet-accent-edge-color);"],
       [`${LIGHT} .tooltip.fade.show`, "opacity: var(--bs-tooltip-opacity, 0.9);"],
-      [`${LIGHT} .search-result.txt-primary`, "color: inherit; border-color: var(--inet-accent-edge-color); " +
+      [`${LIGHT} .search-result.txt-primary`, "color: inherit; border-color: var(--inet-accent-edge-color);"],
+      [`${LIGHT} .search-result.txt-primary:not(.bd-highlight-med)`,
          "outline-color: var(--inet-accent-edge-color) !important;"],
+      [`${LIGHT} .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed .ws-assembly-connector-arrow`,
+         "fill: var(--inet-ws-connection-muted); stroke: var(--inet-ws-connection-muted);"],
+      [`${LIGHT} .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed ` +
+         ".ws-assembly-connector-arrow--composition-warning",
+         "fill: var(--inet-ws-connection-muted); stroke: var(--inet-ws-connection-muted);"],
+      [`${LIGHT} .ws-assembly-graph-pane .ws-graph-thumbnail.ws-assembly-graph-element--dimmed` +
+         ".ws-assembly-graph-element--primary .ws-assembly-thumbnail-image",
+         "background-color: transparent; color: var(--inet-accent-edge-color);"],
       [`${LIGHT} .ws-assembly-graph-pane`, "--inet-ws-connection-muted: var(--inet-shell-border-control);"],
       [`${LIGHT} .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed`, "opacity: 1;"],
       [`${LIGHT} .ws-assembly-graph-pane .ws-graph-thumbnail.ws-assembly-graph-element--dimmed ` +
@@ -185,22 +194,45 @@ describe("modern shell contrast (#85041)", () => {
       expect(content[0].body).toContain("--bs-link-hover-color-rgb: 201, 111, 18;");
    });
 
-   it("meets the ratios on the surfaces the colours sit on", () => {
-      // accent text and link (#D97A1A at 72% with black is #9C5813): white, canvas, subtle
-      for(const surface of ["#FFFFFF", "#F3F5F8", "#EDEFF3"]) {
-         expect(contrast("#9C5813", surface)).toBeGreaterThanOrEqual(4.5);
+   // the last declared value of a token among the rules listing the selector
+   const token = (selector: string, name: string): string => {
+      const found = [...bodyOf(selector).matchAll(new RegExp(`(?:^|[;\\s])${name}:\\s*([^;]+);`, "g"))];
+      expect(found.length, `${name} under ${selector}`).toBeGreaterThan(0);
+      return found[found.length - 1][1].trim();
+   };
+
+   it("meets the ratios between the compiled tokens", () => {
+      // the light modern surfaces and lines (#84908), and the base tokens
+      const cool = ":root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark))";
+      const root = ":root";
+      const canvas = token(cool, "--inet-shell-surface-canvas");
+      const subtle = token(cool, "--inet-shell-surface-subtle");
+      const surfaces = ["#FFFFFF", canvas, subtle];
+
+      // accent text: the primary mixed with black, as declared
+      const share = Number(token(LIGHT, "--inet-accent-text-color").match(/ (\d+)%, black\)$/)[1]) / 100;
+      const primary = token(root, "--inet-primary-color");
+      const accentText = "#" + [1, 3, 5].map(i => Math.round(parseInt(primary.substring(i, i + 2), 16) * share)
+         .toString(16).padStart(2, "0")).join("");
+
+      for(const surface of surfaces) {
+         expect(contrast(accentText, surface), `accent text on ${surface}`).toBeGreaterThanOrEqual(4.5);
+         expect(contrast(token(LIGHT, "--inet-link-color"), surface), `link on ${surface}`)
+            .toBeGreaterThanOrEqual(4.5);
       }
 
-      // accent edge: white, canvas, the wizard paper, a dark-marked object
-      for(const surface of ["#FFFFFF", "#F3F5F8", "#F8F7F4", "#1C1B1F"]) {
-         expect(contrast("#B4610F", surface)).toBeGreaterThanOrEqual(3);
+      // accent edge: also the wizard paper and a dark-marked object
+      for(const surface of [...surfaces, "#F8F7F4", "#1C1B1F"]) {
+         expect(contrast(token(LIGHT, "--inet-accent-edge-color"), surface), `edge on ${surface}`)
+            .toBeGreaterThanOrEqual(3);
       }
 
       // muted text on the dimmed worksheet node; the control border line on the canvas
-      expect(contrast("#5A5E63", "#FBFAF7")).toBeGreaterThanOrEqual(4.5);
-      expect(contrast("#808489", "#F3F5F8")).toBeGreaterThanOrEqual(3);
-      expect(contrast("#65686E", "#FFFFFF")).toBeGreaterThanOrEqual(3);
-      expect(contrast("#B7791F", "#FFFFFF")).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(cool, "--inet-text-muted-color"), token(root, "--inet-composer-dimmed-bg")))
+         .toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token(cool, "--inet-shell-border-control"), canvas)).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(LIGHT, "--inet-drag-ghost-edge"), "#FFFFFF")).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(LIGHT, "--inet-console-warning-color"), "#FFFFFF")).toBeGreaterThanOrEqual(3);
    });
 
    it.each([
@@ -217,6 +249,8 @@ describe("modern shell contrast (#85041)", () => {
          "outline: 2px solid var(--inet-focus-ring-color) !important; outline-offset: -2px;"],
       ["widget/dialog/sql-query-dialog/sql-query-dialog.component.scss", ".sqd-datasource",
          "flex: 0 1 240px; min-width: 0;"],
+      ["widget/dialog/sql-query-dialog/sql-query-dialog.component.scss", ".sqd-name-field",
+         "flex: 1; max-width: 360px; min-width: 180px;"],
    ])("%s %s", (file, selector, declarations) => {
       const found = parse(compile(join(app, file)))
          .filter(r => r.selectors.some(s => s === selector || s.endsWith(selector)))

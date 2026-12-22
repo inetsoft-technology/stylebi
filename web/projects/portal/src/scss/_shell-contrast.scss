@@ -129,7 +129,11 @@ $shell-link-text: #9C5813;
 #{$light-shell} .search-result.txt-primary {
   color: inherit;
   border-color: var(--inet-accent-edge-color);
-  outline-color: var(--inet-accent-edge-color) !important;
+
+  // a match that is also a drop zone keeps the drop stroke
+  &:not(.bd-highlight-med) {
+    outline-color: var(--inet-accent-edge-color) !important;
+  }
 }
 
 // A worksheet node unrelated to the selection stays usable, so it isn't dimmed below contrast: as in

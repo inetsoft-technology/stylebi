@@ -62,26 +62,39 @@ table {
 }
 
 // The modern shell rings them instead (Bug #85041): a fill hid a white foreground and was itself
-// about 1.1:1 on the paper. The style's colours stay, under the composer's two-tone overlay pair.
-// .selected comes after .hover so that a hovered selection keeps the thicker ring. Themed pages
-// leave the overlay tokens undeclared, so their box-shadow computes to none.
-:host-context(body.viz-shell) {
+// about 1.1:1 on the paper. The style's colours stay, under the composer's two-tone overlay pair,
+// so the global .selected fill and text colour (_themeable.scss) are taken off again. The side
+// padding keeps the ring off text that runs to the cell's edge; it is constant, so nothing moves on
+// hover or selection. .selected comes after .hover so that a hovered selection keeps the thicker ring.
+:host-context(html:not(.custom-theme) body.viz-shell) {
+   th,
+   .style-cell {
+      padding-inline: 4px;
+   }
+
    .hover {
       box-shadow: inset 0 0 0 1px var(--inet-composer-overlay-stroke),
                   inset 0 0 0 2px var(--inet-composer-overlay-halo);
    }
 
    .selected {
+      background-color: transparent;
+      color: inherit;
       box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke),
                   inset 0 0 0 4px var(--inet-composer-overlay-halo);
    }
 }
 
-// the dark-default card (_shell-dark.scss) has fills of its own, under light text: no rings there
+// The dark-default card (_shell-dark.scss) has fills of its own, under light text: no rings there,
+// and the selected cells keep their selected text colour.
 :host-context(html.shell-dark body.viz-shell-dark) {
    .hover,
    .selected {
       box-shadow: none;
+   }
+
+   .selected {
+      color: var(--inet-selected-item-text-color);
    }
 }
 

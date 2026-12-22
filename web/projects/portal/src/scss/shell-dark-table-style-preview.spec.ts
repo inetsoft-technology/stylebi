@@ -211,7 +211,7 @@ const CARD_ROOM = ":host-context(.shell-dark) .table-wrapper";
 // them, and the dark-default card, which has fills of its own, takes no ring
 const CLASSIC = ":host-context(body:not(.viz-shell))";
 const THEMED = ":host-context(html.custom-theme)";
-const MODERN = ":host-context(body.viz-shell)";
+const MODERN = ":host-context(html:not(.custom-theme) body.viz-shell)";
 const MODERN_DARK_CARD = ":host-context(html.shell-dark body.viz-shell-dark)";
 
 // the base preview-pane rules, as at the base 4227fb6fd2 except the highlights (#85041)
@@ -225,13 +225,16 @@ const PREVIEW_BASE = [
    { selector: ".table-container", body: "display: flex; justify-content: center; align-items: center;" },
    { selector: `${CLASSIC} .selected, ${THEMED} .selected`, body: "background-color: #8bccf8 !important;" },
    { selector: `${CLASSIC} .hover, ${THEMED} .hover`, body: "background-color: #dcf396 !important;" },
+   { selector: `${MODERN} th, ${MODERN} .style-cell`, body: "padding-inline: 4px;" },
    { selector: `${MODERN} .hover`,
      body: "box-shadow: inset 0 0 0 1px var(--inet-composer-overlay-stroke), " +
         "inset 0 0 0 2px var(--inet-composer-overlay-halo);" },
    { selector: `${MODERN} .selected`,
-     body: "box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke), " +
+     body: "background-color: transparent; color: inherit; " +
+        "box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke), " +
         "inset 0 0 0 4px var(--inet-composer-overlay-halo);" },
    { selector: `${MODERN_DARK_CARD} .hover, ${MODERN_DARK_CARD} .selected`, body: "box-shadow: none;" },
+   { selector: `${MODERN_DARK_CARD} .selected`, body: "color: var(--inet-selected-item-text-color);" },
    { selector: ".border-row", body: "width: 750px; display: flex; justify-content: center;" },
    { selector: ".border-col",
      body: "display: flex; height: 205px; flex-direction: column; justify-content: center;" },
