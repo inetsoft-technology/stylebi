@@ -108,6 +108,8 @@ class VSTimeSliderDensityTest {
    void anAdhocSliderImageGrowsByNoMoreThanItsLabelsNeed() throws Exception {
       TimeSliderVSAssemblyInfo info = marked("comfortable");
       info.setAdhocFilter(true);
+      // a new ad hoc filter has no card frame
+      info.getFormat().getDefaultFormat().setBordersValue(null);
       info.setPixelSize(new Dimension(200, 30));
       assertEquals(legacyImageSize(info, 200, 30), painter(info).getImageSize());
    }

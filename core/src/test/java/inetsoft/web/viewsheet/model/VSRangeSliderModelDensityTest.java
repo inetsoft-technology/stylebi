@@ -23,6 +23,7 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.CurrentSelectionVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.*;
@@ -85,6 +86,7 @@ class VSRangeSliderModelDensityTest {
          container.getVSAssemblyInfo().setName("CurrentSelection1");
          vs.addAssembly(container);
          container.setAssemblies(new String[] { assembly.getName() });
+         CurrentSelectionVSAssemblyInfo.setChildBorder(assembly.getVSAssemblyInfo());
       }
 
       return new VSRangeSliderModel(assembly, rvs);
@@ -94,7 +96,7 @@ class VSRangeSliderModelDensityTest {
    void aMarkedSliderSendsItsPaddingAndAnInsetTrack() {
       VSRangeSliderModel model = model(slider(true, 300, 82), false);
       assertEquals(new Insets(16, 16, 16, 16), model.getPadding());
-      assertEquals(300 - 32, model.getMaxRangeBarWidth(), 0.01);
+      assertEquals(300 - 32 - 2, model.getMaxRangeBarWidth(), 0.01, "padding and hairline");
    }
 
    @Test

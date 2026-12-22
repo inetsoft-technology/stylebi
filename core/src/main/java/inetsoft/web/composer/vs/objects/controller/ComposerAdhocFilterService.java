@@ -599,6 +599,11 @@ public class ComposerAdhocFilterService {
       // opaque, not at a seeded card alpha
       objFormat.getDefaultFormat().setAlphaValue(100);
 
+      // no card frame; a container child keeps its separators
+      if(!info.isInSelectionContainer()) {
+         objFormat.getDefaultFormat().setBordersValue(null);
+      }
+
       if(moved instanceof TimeSliderVSAssembly) {
          objFormat.getDefaultFormat().setRoundCornerValue(0);
       }
