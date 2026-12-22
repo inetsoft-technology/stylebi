@@ -293,7 +293,7 @@ public final class DateComparisonPeriodValues {
     * @param measures      the measures by their order on the axes.
     * @param newestLabel   the chart's name of the newest custom range, null for other periods.
     * @param comparedLabel the chart's name of the compared custom range.
-    * @param signature     a text that differs when the dates or the measures do.
+    * @param signature     a text that differs when the dates, their column or the measures do.
     */
    record Request(DateComparisonPair pair, DateComparisonInfo dc, List<Measure> measures,
                   String newestLabel, String comparedLabel, String signature)
@@ -319,7 +319,9 @@ public final class DateComparisonPeriodValues {
          }
 
          String[] labels = pair.isCustom() ? findLabels(dc, pair) : new String[2];
-         StringBuilder signature = new StringBuilder(pair.getSignature());
+         VSDataRef date = info.getVSChartInfo().getDateComparisonRef();
+         StringBuilder signature = new StringBuilder(pair.getSignature())
+            .append('|').append(date == null ? null : date.getName());
 
          for(Measure measure : measures) {
             VSChartAggregateRef ref = measure.ref();
@@ -356,6 +358,12 @@ public final class DateComparisonPeriodValues {
                copy.setSizeField(null);
                copy.setTextField(null);
                measures.put(column, new Measure(column, new TreeSet<>(Set.of(column)), copy));
+            }
+
+            String dynamic = SeriesNames.dynamicName(aggregate);
+
+            if(dynamic != null) {
+               measures.get(column).names().add(dynamic);
             }
          }
 

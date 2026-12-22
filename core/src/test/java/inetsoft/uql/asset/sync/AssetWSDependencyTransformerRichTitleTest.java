@@ -25,6 +25,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
@@ -155,6 +156,18 @@ class AssetWSDependencyTransformerRichTitleTest {
 
       assertEquals("=" + call + " + data['Revenue'] + '' + Revenue.length",
                    text(richTitles(doc).get(0), "./altText"));
+   }
+
+   // the binding's expression isn't changed by the rename either
+   @Test
+   void aColumnRenameLeavesTheExpressionOfAMeasure() throws Exception {
+      String call = DateComparisonExpressions.changeValue(
+         "Sum(=Sales > data['Sales'] ? 'a' : \"b\")");
+      Viewsheet vs = new Viewsheet();
+      addChart(vs, "Chart1", "T", series(call + " + Sales.length"));
+      Document doc = transform(vs, columnRename("Sales", "Revenue"));
+
+      assertEquals(call + " + Revenue.length", text(richTitles(doc).get(0), "./altText"));
    }
 
    @Test

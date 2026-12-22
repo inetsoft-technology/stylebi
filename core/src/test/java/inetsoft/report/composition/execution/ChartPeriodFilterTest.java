@@ -19,6 +19,7 @@ package inetsoft.report.composition.execution;
 
 import inetsoft.mv.MVManager;
 import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.graph.SeriesNames;
 import inetsoft.report.composition.graph.calc.RunningTotalCalc;
 import inetsoft.test.*;
@@ -31,6 +32,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.util.LockRestoreException;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -288,6 +290,27 @@ class ChartPeriodFilterTest {
          .forEach(call -> lookups.add(call.getArgument(2) + "/" + call.getArgument(3) + "/" +
                                          call.getArgument(4)));
       return lookups;
+   }
+
+   @Test
+   void aLockThatCannotBeTakenLeavesNothingOnTheThread() throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+      ChartVSAssembly chart = fixture.chart();
+      List<Exception> failures = List.of(new RuntimeException("earlier"));
+      ViewsheetSandbox failing = spy(box);
+      doThrow(new LockRestoreException("lost")).when(failing).lockRead();
+
+      try {
+         WorksheetService.ASSET_EXCEPTIONS.set(failures);
+         assertThrows(LockRestoreException.class, () -> failing.queryPeriods(CHART, chart));
+         assertSame(failures, WorksheetService.ASSET_EXCEPTIONS.get());
+      }
+      finally {
+         WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+
+      assertNotNull(box.queryPeriods(CHART, chart));
    }
 
    @Test

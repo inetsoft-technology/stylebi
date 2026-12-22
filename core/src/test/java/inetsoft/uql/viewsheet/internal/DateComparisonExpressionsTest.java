@@ -256,6 +256,32 @@ class DateComparisonExpressionsTest {
       assertNull(DateComparisonExpressions.renameColumn((String) null, null, "a", "b"));
    }
 
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '^', value = {
+      "$(Agg)(Sales)            | $(Agg)(Total)",
+      "$(Agg)($(Sales))         | $(Agg)($(Sales))",
+      "$(Sales)(Cost, Sales)    | $(Sales)(Cost, Total)",
+      "Sum($(Sales))            | Sum($(Sales))",
+      "First($(Pick), Sales)    | First($(Pick), Total)",
+      "=a ? b : c(Sales)        | =a ? b : c(Total)",
+      "$(Sales)                 | $(Sales)"
+   })
+   void aColumnIsRenamedNextToAnInput(String name, String renamed) {
+      assertEquals(DateComparisonExpressions.changeValue(renamed),
+                   DateComparisonExpressions.renameColumn(
+                      DateComparisonExpressions.changeValue(name), null, "Sales", "Total"));
+   }
+
+   @Test
+   void oneExpressionKeepsItsCalls() {
+      assertEquals("New.a + New.dateComparison.change('x Old', New)",
+                   DateComparisonExpressions.keepCalls(
+                      "Old.a + Old.dateComparison.change('x Old', Old)",
+                      text -> text.replace("Old", "New")));
+      assertEquals("New", DateComparisonExpressions.keepCalls("Old", text -> "New"));
+      assertNull(DateComparisonExpressions.keepCalls((String) null, text -> text));
+   }
+
    @Test
    void measuresSwapNames() {
       assertEquals("=this.dateComparison.change('B') - this.dateComparison.change('A')",

@@ -191,6 +191,42 @@ class RichTitleComparisonsTest {
    }
 
    @Test
+   void aMeasureBoundToAnInputKeepsItsName() throws Exception {
+      input("Pick", "Sales");
+      input("Agg", "Average");
+      VSChartAggregateRef picked = sum("$(Pick)");
+      userFormat(picked.getTextFormat(), XConstants.CURRENCY_FORMAT, null);
+      VSChartAggregateRef aggregate = sum("Cost");
+      aggregate.setFormulaValue("$(Agg)");
+      VSChartAggregateRef expression = sum(
+         "=if(Pick.selectedObject == 'Sales') {\r\n   'Cost'\r\n}\r\nelse {\r\n   'Sales'\r\n}");
+      ChartVSAssembly chart = chart("Chart1", true, sum("Sales"), picked, aggregate, expression);
+      info(chart).setDateComparisonInfo(years());
+
+      List<RichTitleComparisonMeasure> measures = model(chart).getMeasures();
+
+      assertEquals(List.of("Sum(Sales)", "Sum($(Pick))", "$(Agg)(Cost)",
+                           "Sum(=if(Pick.selectedObject == 'Sales') { '\u2026)"),
+                   measures.stream().map(RichTitleComparisonMeasure::getLabel).toList());
+      assertEquals("=this.dateComparison.change('Sum($(Pick))')",
+                   measures.get(1).getChangeValue());
+      assertEquals("=this.dateComparison.percentChange('$(Agg)(Cost)')",
+                   measures.get(2).getPercentValue());
+      assertEquals("CurrencyFormat", measures.get(1).getChangeFormat().getFormat());
+      assertEquals(
+         "Sum(=if(Pick.selectedObject == 'Sales') {\n   'Cost'\n}\nelse {\n   'Sales'\n})",
+         measures.get(3).getName());
+      assertEquals(4, measures.stream().map(RichTitleComparisonMeasure::getName).distinct()
+         .count());
+   }
+
+   private void input(String name, String value) {
+      RadioButtonVSAssembly radio = new RadioButtonVSAssembly(sheet.vs(), name);
+      sheet.vs().addAssembly(radio);
+      radio.setSelectedObject(value);
+   }
+
+   @Test
    void aChartWithoutAMeasureStillOffersTheLabel() throws Exception {
       ChartVSAssembly chart = chart("Chart1", true);
       info(chart).setDateComparisonInfo(years());

@@ -7502,20 +7502,25 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       if(outer) {
          reading = new HashSet<>();
-         readingPeriods.set(reading);
+      }
+      else if(reading.contains(key)) {
+         return null;
       }
 
-      if(!reading.add(key)) {
-         return null;
+      boolean inExec = JavaScriptEngine.getExecScriptable() != null;
+
+      // can throw, so before anything is set on the thread
+      if(!inExec) {
+         lockRead();
       }
 
       // the user sees the failures of the chart's own query only
       List<Exception> exceptions = WorksheetService.ASSET_EXCEPTIONS.get();
       WorksheetService.ASSET_EXCEPTIONS.remove();
-      boolean inExec = JavaScriptEngine.getExecScriptable() != null;
+      reading.add(key);
 
-      if(!inExec) {
-         lockRead();
+      if(outer) {
+         readingPeriods.set(reading);
       }
 
       try {

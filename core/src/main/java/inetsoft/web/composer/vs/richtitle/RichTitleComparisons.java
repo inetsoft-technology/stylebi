@@ -27,6 +27,7 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.adhoc.model.FormatInfoModel;
 
@@ -87,8 +88,9 @@ final class RichTitleComparisons {
       for(ChartRef[] fields : new ChartRef[][] { cinfo.getXFields(), cinfo.getYFields() }) {
          for(ChartRef field : fields) {
             if(field instanceof VSChartAggregateRef ref && isUsable(ref)) {
+               String dynamic = SeriesNames.dynamicName(ref);
                // the badge ignores a measure's own calculation, so the plain one stands for both
-               refs.merge(ref.getFullName(false), ref,
+               refs.merge(dynamic == null ? ref.getFullName(false) : dynamic, ref,
                           (first, next) -> isCalculated(first) && !isCalculated(next) ?
                              next : first);
             }
@@ -103,10 +105,10 @@ final class RichTitleComparisons {
    private static RichTitleComparisonMeasure measure(VSChartInfo cinfo,
                                                      VSChartAggregateRef ref)
    {
-      String name = SeriesNames.keyName(ref);
+      String name = SeriesNames.comparedName(ref);
       RichTitleComparisonMeasure measure = new RichTitleComparisonMeasure();
       measure.setName(name);
-      measure.setLabel(ref.toView(false));
+      measure.setLabel(label(ref));
       measure.setChangeValue(DateComparisonExpressions.changeValue(name));
       measure.setPercentValue(DateComparisonExpressions.percentChangeValue(name));
       measure.setChangeFormat(draftFormat(numberFormat(cinfo, ref)));
@@ -114,6 +116,24 @@ final class RichTitleComparisons {
       measure.setPercentFormat(
          draftFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "#,##0.0%")));
       return measure;
+   }
+
+   private static String label(VSChartAggregateRef ref) {
+      String name = SeriesNames.dynamicName(ref, RichTitleComparisons::shorten);
+
+      if(name == null) {
+         return ref.toView(false);
+      }
+
+      String formula = ref.getFormulaValue();
+      return name.startsWith(formula + "(") ?
+         Catalog.getCatalog().getString(formula) + name.substring(formula.length()) : name;
+   }
+
+   // an expression can be a whole script
+   private static String shorten(String text) {
+      String line = text.strip().replaceAll("\\s+", " ");
+      return line.length() > MAX_PART ? line.substring(0, MAX_PART - 1) + "\u2026" : line;
    }
 
    // an aggregated number, as a period has one value of it
@@ -180,6 +200,7 @@ final class RichTitleComparisons {
       return model;
    }
 
+   private static final int MAX_PART = 40;
    private static final Set<String> DATE_FORMATS = Set.of(
       XConstants.DATE_FORMAT, XConstants.TIME_FORMAT, XConstants.TIMEINSTANT_FORMAT);
 }

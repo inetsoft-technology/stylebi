@@ -51,7 +51,7 @@ public final class DateComparisonExpressions {
    }
 
    /**
-    * @param measure the measure's full name as authored, see SeriesNames.keyName.
+    * @param measure the name of the measure, see SeriesNames.comparedName.
     *
     * @return the run value that shows the change of a measure.
     */
@@ -60,7 +60,7 @@ public final class DateComparisonExpressions {
    }
 
    /**
-    * @param measure the measure's full name as authored, see SeriesNames.keyName.
+    * @param measure the name of the measure, see SeriesNames.comparedName.
     *
     * @return the run value that shows the change of a measure as a fraction.
     */
@@ -170,6 +170,21 @@ public final class DateComparisonExpressions {
       }
    }
 
+   /**
+    * Keeps the calls as {@link #keepCalls(RichTitle, Runnable)} in one expression, with or
+    * without its leading equals sign.
+    */
+   public static String keepCalls(String expression, UnaryOperator<String> rename) {
+      Kept texts = mentions(expression) ? Kept.of(expression) : null;
+
+      if(texts == null) {
+         return rename.apply(expression);
+      }
+
+      String renamed = rename.apply(texts.masked);
+      return renamed == null ? null : texts.restore(renamed);
+   }
+
    private static boolean rewrite(RichTitle title, UnaryOperator<String> change) {
       boolean changed = false;
 
@@ -213,6 +228,19 @@ public final class DateComparisonExpressions {
    }
 
    private static String columnRenamed(String measure, String oname, String nname) {
+      // an aggregate that is an input or an expression has brackets of its own
+      int open = measure.startsWith("$(") ? measure.indexOf(")(") + 1 :
+         measure.startsWith("=") ? measure.lastIndexOf('(') : 0;
+
+      if(open == 0 && measure.startsWith("$(")) {
+         return measure;
+      }
+
+      if(open > 0) {
+         return measure.substring(0, open) +
+            columnRenamed("f" + measure.substring(open), oname, nname).substring(1);
+      }
+
       SeriesKey key = SeriesKey.measure(measure);
       return key == null ? measure : key.renameColumn(oname, nname).getAggregate();
    }

@@ -32,8 +32,6 @@ import inetsoft.util.Tool;
 import inetsoft.util.XMLTool;
 import org.w3c.dom.*;
 
-import java.util.regex.Pattern;
-
 /**
  * AssetWSDependencyTransformer is a class to rename dependenies for ws/vs binding worksheet
  *
@@ -165,9 +163,10 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
             }
 
             String script = text.substring(1);
-            String nscript = Util.renameScriptRefDepended(
-               info.getOldName(), info.getNewName(), script,
-               before -> !COMPARISON_MEMBER.matcher(before).find());
+            // a function of the object may have the name of a column
+            String nscript = DateComparisonExpressions.keepCalls(
+               script, text0 -> Util.renameScriptRefDepended(
+                  info.getOldName(), info.getNewName(), text0));
             nscript = renameRunQueryFunctionScript(nscript == null ? script : nscript, info);
 
             if(series && nscript != null) {
@@ -480,7 +479,4 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
    private static final String[] RICH_TITLE_SCRIPTS = {
       "./cell/*/value", "./cell/*/driver", "./cell/*/leadingDriver", "./cell/*/tooltip",
       "./cell/*/target", "./altText" };
-   // a function of the object may have the name of a column
-   private static final Pattern COMPARISON_MEMBER =
-      Pattern.compile("\\b" + DateComparisonExpressions.NAME + "\\s*\\.\\s*$");
 }

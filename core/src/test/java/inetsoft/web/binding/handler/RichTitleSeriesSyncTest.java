@@ -187,6 +187,38 @@ class RichTitleSeriesSyncTest {
    }
 
    @Test
+   void aFormulaChangeMovesAMeasureBoundToAnInput() {
+      VSChartAggregateRef average = agg("$(Pick)", "Average", null);
+      average.setDataRef(new BaseField("Sales"));
+      VSChartAggregateRef sum = agg("$(Pick)", "Sum", null);
+      sum.setDataRef(new BaseField("Sales"));
+      ChartVSAssemblyInfo newInfo = info(calls("Average($(Pick))", "Average(Sales)"), sum);
+
+      RichTitleSeriesSync.sync(info(null, average), newInfo);
+
+      assertEquals(DateComparisonExpressions.changeValue("Sum($(Pick))"), value(newInfo, 0));
+      assertEquals(DateComparisonExpressions.changeValue("Sum(Sales)"), value(newInfo, 2));
+   }
+
+   @Test
+   void renameBindingColKeepsAnInputAsTheAggregate() {
+      ChartVSAssembly assembly = new ChartVSAssembly();
+      ChartVSAssemblyInfo info = assembly.getChartInfo();
+      info.setVSChartInfo(new DefaultVSChartInfo());
+      VSChartAggregateRef ref = agg("Calc1", "Sum", null);
+      ref.setFormulaValue("$(Agg)");
+      info.getVSChartInfo().addYField(ref);
+      info.setRichTitle(calls("$(Agg)(Calc1)"));
+
+      assembly.renameBindingCol("Calc1", "Calc2");
+
+      String name = inetsoft.report.composition.graph.SeriesNames.dynamicName(
+         (VSChartAggregateRef) info.getVSChartInfo().getYField(0));
+      assertEquals("$(Agg)(Calc2)", name);
+      assertEquals(DateComparisonExpressions.changeValue(name), value(info, 0));
+   }
+
+   @Test
    void aRemovedMeasureKeepsItsName() {
       ChartVSAssemblyInfo oldInfo = info(null, agg("Sales", "Sum", null));
       ChartVSAssemblyInfo newInfo = info(calls("Sum(Sales)"), agg("Cost", "Sum", null));
