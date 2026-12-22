@@ -65,6 +65,72 @@
                    [snapOffset]="0" [gutterSize]="22" (onDragEnd)="onSplitDragEnd($event)">
          <div #toolPane class="column-pane component-pane-container split">
            <div class="composer-tab-content" [class.composer-nav-tab-hidden]="navTabHidden">
+             <ul [hidden]="navTabHidden" class="nav nav-inline nav-tabs tabs-bottom composer-bottom-tabs tabs-bottom-split"
+                 [attr.role]="modernTabs ? 'tablist' : null"
+                 [attr.aria-label]="modernTabs ? '_#(Tabs)' : null"
+                 (keydown)="onTabKeydown($event)">
+               <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.ASSET_TREE"
+                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.ASSET_TREE"
+                   [class.bt-highlight-primary]="selectedTab === SidebarTab.ASSET_TREE">
+                 <a class="nav-link" (click)="onTabClick(SidebarTab.ASSET_TREE)"
+                    [attr.role]="modernTabs ? 'tab' : null"
+                    [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.ASSET_TREE : null"
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.ASSET_TREE) : null">_#(Assets)</a>
+               </li>
+               <ng-container *ngIf="!wizComposer">
+               <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.TOOLBOX" [class.nav-disabled]="toolboxDisabled"
+                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.TOOLBOX"
+                   [class.bt-highlight-primary]="selectedTab === SidebarTab.TOOLBOX">
+                 <a class="nav-link" (click)="onTabClick(SidebarTab.TOOLBOX)"
+                    [attr.role]="modernTabs ? 'tab' : null"
+                    [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.TOOLBOX : null"
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.TOOLBOX) : null">{{modernTabs ? '_#(Insert)' : '_#(Toolbox)'}}</a>
+               </li>
+               <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.SCRIPT" [class.nav-disabled]="scriptDisabled"
+                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.SCRIPT"
+                   [class.bt-highlight-primary]="selectedTab === SidebarTab.SCRIPT">
+                 <a class="nav-link" (click)="onTabClick(SidebarTab.SCRIPT)"
+                    [attr.role]="modernTabs ? 'tab' : null"
+                    [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.SCRIPT : null"
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.SCRIPT) : null">_#(Script)</a>
+               </li>
+               <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.REGIONS" [class.nav-disabled]="regionsDisabled"
+                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.REGIONS"
+                   [class.bt-highlight-primary]="selectedTab === SidebarTab.REGIONS">
+                 <a class="nav-link" (click)="onTabClick(SidebarTab.REGIONS)"
+                    [attr.role]="modernTabs ? 'tab' : null"
+                    [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.REGIONS : null"
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.REGIONS) : null">_#(Regions)</a>
+               </li>
+               <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.COMPONENTS" [class.nav-disabled]="componentsPaneDisabled"
+                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.COMPONENTS"
+                   [class.bt-highlight-primary]="selectedTab === SidebarTab.COMPONENTS">
+                 <a class="nav-link" (click)="onTabClick(SidebarTab.COMPONENTS)"
+                    [attr.role]="modernTabs ? 'tab' : null"
+                    [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.COMPONENTS : null"
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.COMPONENTS) : null">_#(Components)</a>
+               </li>
+               <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null" [class.active]="selectedTab === SidebarTab.FORMAT" [class.nav-disabled]="formatPaneDisabled"
+                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.FORMAT"
+                   [class.bt-highlight-primary]="selectedTab === SidebarTab.FORMAT">
+                 <a class="nav-link" (click)="onTabClick(SidebarTab.FORMAT)"
+                    [attr.role]="modernTabs ? 'tab' : null"
+                    [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.FORMAT : null"
+                    [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.FORMAT) : null">_#(Format)</a>
+               </li>
+               </ng-container>
+               <ng-container *ngIf="wizComposer">
+                 <li class="nav-item hover-bg-secondary" [attr.role]="modernTabs ? 'none' : null"
+                     [class.active]="selectedTab === SidebarTab.VISUALIZATIONS"
+                     [class.bt-highlight-filler]="selectedTab !== SidebarTab.VISUALIZATIONS"
+                     [class.bt-highlight-primary]="selectedTab === SidebarTab.VISUALIZATIONS">
+                   <a class="nav-link" (click)="onTabClick(SidebarTab.VISUALIZATIONS)"
+                      [attr.role]="modernTabs ? 'tab' : null"
+                      [attr.aria-selected]="modernTabs ? selectedTab === SidebarTab.VISUALIZATIONS : null"
+                      [attr.tabindex]="modernTabs ? tabIndexFor(SidebarTab.VISUALIZATIONS) : null">_#(js:Visualizations)</a>
+                 </li>
+               </ng-container>
+             </ul>
              <div #tabContent class="composer-tab-content-body bg-white-inet" >
                <asset-tree-pane
                  [openedSheets]="sheets"
@@ -131,48 +197,6 @@
                                     [runtimeId]="focusedSheet?.runtimeId">
                </wiz-components-pane>
              </div>
-             <ul [hidden]="navTabHidden" class="nav nav-inline nav-tabs tabs-bottom composer-bottom-tabs tabs-bottom-split">
-               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.ASSET_TREE"
-                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.ASSET_TREE"
-                   [class.bt-highlight-primary]="selectedTab === SidebarTab.ASSET_TREE">
-                 <a class="nav-link" (click)="onTabClick(SidebarTab.ASSET_TREE)">_#(Assets)</a>
-               </li>
-               <ng-container *ngIf="!wizComposer">
-               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.TOOLBOX" [class.nav-disabled]="toolboxDisabled"
-                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.TOOLBOX"
-                   [class.bt-highlight-primary]="selectedTab === SidebarTab.TOOLBOX">
-                 <a class="nav-link" (click)="onTabClick(SidebarTab.TOOLBOX)">_#(Toolbox)</a>
-               </li>
-               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.SCRIPT" [class.nav-disabled]="scriptDisabled"
-                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.SCRIPT"
-                   [class.bt-highlight-primary]="selectedTab === SidebarTab.SCRIPT">
-                 <a class="nav-link" (click)="onTabClick(SidebarTab.SCRIPT)">_#(Script)</a>
-               </li>
-               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.REGIONS" [class.nav-disabled]="regionsDisabled"
-                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.REGIONS"
-                   [class.bt-highlight-primary]="selectedTab === SidebarTab.REGIONS">
-                 <a class="nav-link" (click)="onTabClick(SidebarTab.REGIONS)">_#(Regions)</a>
-               </li>
-               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.COMPONENTS" [class.nav-disabled]="componentsPaneDisabled"
-                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.COMPONENTS"
-                   [class.bt-highlight-primary]="selectedTab === SidebarTab.COMPONENTS">
-                 <a class="nav-link" (click)="onTabClick(SidebarTab.COMPONENTS)">_#(Components)</a>
-               </li>
-               <li class="nav-item hover-bg-secondary" [class.active]="selectedTab === SidebarTab.FORMAT" [class.nav-disabled]="formatPaneDisabled"
-                   [class.bt-highlight-filler]="selectedTab !== SidebarTab.FORMAT"
-                   [class.bt-highlight-primary]="selectedTab === SidebarTab.FORMAT">
-                 <a class="nav-link" (click)="onTabClick(SidebarTab.FORMAT)">_#(Format)</a>
-               </li>
-               </ng-container>
-               <ng-container *ngIf="wizComposer">
-                 <li class="nav-item hover-bg-secondary"
-                     [class.active]="selectedTab === SidebarTab.VISUALIZATIONS"
-                     [class.bt-highlight-filler]="selectedTab !== SidebarTab.VISUALIZATIONS"
-                     [class.bt-highlight-primary]="selectedTab === SidebarTab.VISUALIZATIONS">
-                   <a class="nav-link" (click)="onTabClick(SidebarTab.VISUALIZATIONS)">_#(js:Visualizations)</a>
-                 </li>
-               </ng-container>
-             </ul>
            </div>
            <span class="collapse-pane-button icon-size-small" aria-hidden="true" (click)="toggleSplitPane()">
              <i aria-hidden="true" [class.chevron-circle-arrow-left-icon]="!splitPaneCollapsed"

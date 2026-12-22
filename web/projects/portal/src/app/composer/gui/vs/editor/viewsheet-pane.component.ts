@@ -69,6 +69,7 @@ import { UIContextService } from "../../../../common/services/ui-context.service
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { DataPathConstants } from "../../../../common/util/data-path-constants";
 import { GuiTool } from "../../../../common/util/gui-tool";
+import { isModernLeftPanel } from "../../modern-left-panel";
 import {
    isDarkGuideLine,
    SnapGridColorCache,
@@ -2743,6 +2744,14 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          this.rulerTop = this.vsPane ? this.vsPane.nativeElement.scrollTop : 0;
          this.rulerLeft = this.vsPane ? this.vsPane.nativeElement.scrollLeft : 0;
       });
+   }
+
+   /**
+    * Bug #84837: the empty-dashboard hint names the Insert tab under the modern look of the left
+    * panel (same condition as the tab label); otherwise it names the Toolbox folder.
+    */
+   get modernLeftPanel(): boolean {
+      return isModernLeftPanel();
    }
 
    getDataSourceCSSIcon(): string {

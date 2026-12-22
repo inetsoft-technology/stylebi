@@ -2522,3 +2522,20 @@ describe("Welcome tiles (Bug #84646)", () => {
          && valueOf(r.body, "color") === "var(--inet-icon-color)")).toBe(true);
    });
 });
+
+describe("Composer left panel tab bar (Bug #84837)", () => {
+   const COMPOSER = `${GATE84646} :is(.composer-body, .binding-editor, .object-wizard-pane):not(.modal *)`;
+
+   it("B4a: the bar's background is the panel colour in both shells (the list at .composer-bottom-tabs is unchanged)", () => {
+      // the modern bar reads the Composer side-panel token ...
+      const bar = read("app/composer/gui/composer-main.component.scss");
+      const rule = bar.slice(bar.indexOf(".component-pane-container > .composer-tab-content > ul {"));
+
+      expect(rule.slice(0, rule.indexOf("}")))
+         .toContain("background-color: var(--inet-composer-side-panel-bg-color, var(--inet-shell-surface-default));");
+      // ... which .composer-body (the bar's ancestor) sets to the default surface: white light, #252428 dark
+      expect(lc(valueOf(oneRule(COMPOSER).body, "--inet-composer-side-panel-bg-color")))
+         .toBe("var(--inet-shell-surface-default)");
+      expect(read("scss/_shell-dark.scss")).toMatch(/--inet-shell-surface-default:\s*#\{\$dark-surface-default\}/i);
+   }, 60000);
+});

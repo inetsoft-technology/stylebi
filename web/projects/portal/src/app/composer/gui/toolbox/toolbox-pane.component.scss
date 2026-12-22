@@ -24,10 +24,16 @@
 // The components stay at the top while the data fields scroll under them. The virtual scroll of the
 // field tree is unchanged: the section is above the tree, and what it covers when stuck is the part
 // of the tree the scroll offset already renders (it starts a row above the first visible row).
-.toolbox-components {
+// Bug #84837: the sticky wrapper holds the Components block and, in the modern look, the Data heading
+// (calculateBounds in toolbox-pane.component.ts needs no change: the tree is still below the pinned block).
+.toolbox-pinned {
   position: sticky;
   top: 0;
   z-index: 2;
+  background-color: var(--inet-composer-side-panel-bg-color, var(--inet-shell-surface-default));
+}
+
+.toolbox-components {
   padding-bottom: var(--inet-space-2, 4px);
   background-color: var(--inet-composer-side-panel-bg-color, var(--inet-shell-surface-default));
   border-bottom: 1px solid var(--inet-default-border-color);
@@ -49,6 +55,29 @@
   font-size: 0.85em;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+// Bug #84837: headings of the modern look (body.viz-shell without html.custom-theme). One left edge at
+// 8px: the COMPONENTS chevron box and the DATA text; the COMPONENTS text starts at 8 + 20 + 4 = 32px.
+// Literal 4px 8px: --inet-space-3 is 6px. The chevron keeps the icon token.
+:host-context(body.viz-shell):host-context(html:not(.custom-theme)) {
+  .toolbox-components__head {
+    padding: 4px 8px;
+    color: var(--inet-text-color);
+  }
+
+  .toolbox-data-head {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 28px;
+    padding: 4px 8px;
+    font-size: 0.85em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--inet-text-color);
+  }
 }
 
 .toolbox-components__group {

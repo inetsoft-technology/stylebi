@@ -66,7 +66,11 @@
           <div class="intro-content intro-content--muted">
             _#(composer.vs.addDashboard)
             <ul>
-              <li>_#(composer.vs.dragVisual) <i class="folder-toolbox-icon"></i></li>
+              @if (modernLeftPanel) {
+                <li>_#(composer.vs.dragVisual.insert)</li>
+              } @else {
+                <li>_#(composer.vs.dragVisual) <i class="folder-toolbox-icon"></i></li>
+              }
               <li>_#(composer.vs.dragData) <i class="{{dataSourceCSSIcon}}"></i></li>
             </ul>
           </div>

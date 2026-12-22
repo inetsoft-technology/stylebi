@@ -139,13 +139,14 @@ export type ComposerMainMocks = ReturnType<typeof makeMocks>;
 
 export async function renderComponent(
    componentProperties: Record<string, any> = {},
-   mocks = makeMocks()
+   mocks = makeMocks(),
+   componentImports: any[] = []
 ) {
    vi.spyOn(GuiTool, "isTouchDevice").mockResolvedValue(false);
 
    const result = await render(ComposerMainComponent, {
       componentProperties: { deployed: true, ...componentProperties },
-      componentImports: [],
+      componentImports,
       // ShowHyperlinkService et al. are component-level providers on ComposerMainComponent
       // (@Component({ providers: [...] })), so componentProviders (which uses
       // TestBed.overrideProvider under the hood) can't replace them — that API only overrides

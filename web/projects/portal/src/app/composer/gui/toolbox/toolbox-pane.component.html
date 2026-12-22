@@ -18,12 +18,14 @@
 <!-- Modern shell only: the components are pinned above the data tree and stay in view while the
      fields scroll. Classic (modern switch off) keeps the main branch's component tree below. -->
 @if (vizShell) {
+<!-- Components and Data share one sticky wrapper (modern look: Data heading under the tiles) -->
+<div class="toolbox-pinned">
 <div class="toolbox-components">
   <button type="button" class="toolbox-components__head" (click)="toggleComponents()"
     [attr.aria-expanded]="!componentsCollapsed">
     <i class="icon-size-medium" aria-hidden="true"
       [class.chevron-down-icon]="!componentsCollapsed" [class.chevron-right-icon]="componentsCollapsed"></i>
-    <span class="toolbox-components__title">_#(Toolbox)</span>
+    <span class="toolbox-components__title">{{modernPanel ? '_#(Components)' : '_#(Toolbox)'}}</span>
   </button>
   @if (!componentsCollapsed) {
     @for (group of componentGroups; track $index) {
@@ -48,6 +50,12 @@
       </div>
     }
   }
+</div>
+@if (modernPanel) {
+  <div class="toolbox-data-head">
+    <span class="toolbox-data-head__title">_#(Data)</span>
+  </div>
+}
 </div>
 }
 <div [style.height.px]="virtualTop"></div>

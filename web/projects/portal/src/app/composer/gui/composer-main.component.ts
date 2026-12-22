@@ -143,6 +143,7 @@ import { ComponentsPane } from "./components-pane/components-pane.component";
 import { ComposerAgentState, ComposerClientService } from "./composer-client.service";
 import { ComposerRecentService } from "./composer-recent.service";
 import { ComposerTabModel } from "./composer-tab-model";
+import { isModernLeftPanel } from "./modern-left-panel";
 import { ResizeHandlerService } from "./resize-handler.service";
 import { ScriptEditPaneComponent } from "./script/editor/script-edit-pane.component";
 import { ScriptService } from "./script/script.service";
@@ -974,6 +975,97 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
    onTabClick(tab: SidebarTab): void {
       this.selectedTab = tab;
+   }
+
+   /**
+    * Bug #84837: modern look of the left panel (tab semantics, keyboard, Insert label). Read on
+    * every change detection: viz-shell arrives with the portal model, after the first check.
+    */
+   get modernTabs(): boolean {
+      return isModernLeftPanel();
+   }
+
+   /**
+    * Roving tabindex of the modern bar: 0 only for the selected tab of a visible bar, -1 otherwise
+    * (a hidden bar, as for a worksheet, preview or link view, has no tab stop).
+    */
+   tabIndexFor(tab: SidebarTab): number {
+      const entry = this.leftTabs.find(t => t.tab === tab);
+      return !this.navTabHidden && this.selectedTab === tab && !!entry && entry.visible ? 0 : -1;
+   }
+
+   // The left panel tabs in markup order; the visible ones are the enabled ones.
+   private get leftTabs(): { tab: SidebarTab, visible: boolean }[] {
+      if(this.wizComposer) {
+         // the Wiz composer shows Assets and Visualizations only
+         return [
+            { tab: SidebarTab.ASSET_TREE, visible: true },
+            { tab: SidebarTab.VISUALIZATIONS, visible: true }
+         ];
+      }
+
+      return [
+         { tab: SidebarTab.ASSET_TREE, visible: true },
+         { tab: SidebarTab.TOOLBOX, visible: !this.toolboxDisabled },
+         { tab: SidebarTab.SCRIPT, visible: !this.scriptDisabled },
+         { tab: SidebarTab.REGIONS, visible: !this.regionsDisabled },
+         { tab: SidebarTab.COMPONENTS, visible: !this.componentsPaneDisabled },
+         { tab: SidebarTab.FORMAT, visible: !this.formatPaneDisabled }
+      ];
+   }
+
+   /**
+    * Modern look only: ArrowLeft/ArrowRight (wrapping), Home and End move to a visible tab and
+    * select it; Enter and Space select the focused tab. Classic and custom themes: no effect.
+    */
+   onTabKeydown(event: KeyboardEvent): void {
+      if(!this.modernTabs || event.altKey || event.ctrlKey || event.metaKey) {
+         return;
+      }
+
+      const links = Array.from(
+         (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("li.nav-item > a.nav-link"));
+      const tabs = this.leftTabs;
+      const visible = tabs.map((t, i) => i).filter(i => tabs[i].visible);
+      const focused = links.findIndex(link => link === event.target ||
+         link.contains(event.target as Node));
+
+      if(visible.length == 0 || focused < 0) {
+         return;
+      }
+
+      const pos = visible.indexOf(focused);
+      let target = -1;
+
+      switch(event.key) {
+      case "ArrowRight":
+         target = visible[(pos + 1) % visible.length];
+         break;
+      case "ArrowLeft":
+         target = visible[(pos < 0 ? 0 : pos - 1 + visible.length) % visible.length];
+         break;
+      case "Home":
+         target = visible[0];
+         break;
+      case "End":
+         target = visible[visible.length - 1];
+         break;
+      case "Enter":
+      case " ":
+      case "Spacebar":
+         target = focused;
+         break;
+      default:
+         return;
+      }
+
+      // Space would scroll the panel
+      event.preventDefault();
+
+      if(tabs[target].visible) {
+         this.onTabClick(tabs[target].tab);
+         links[target].focus();
+      }
    }
 
    isActive(tab: ComposerTabModel): boolean {

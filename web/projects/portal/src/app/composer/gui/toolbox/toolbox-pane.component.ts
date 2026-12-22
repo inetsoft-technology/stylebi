@@ -47,6 +47,7 @@ import { VirtualScrollTreeDatasource } from "../../../widget/tree/virtual-scroll
 import { TreeComponent } from "../../../widget/tree/tree.component";
 import { ComposerBindingTree } from "./composer-binding-tree.component";
 import { BindingTreeService } from "../../../binding/widget/binding-tree/binding-tree.service";
+import { isModernLeftPanel } from "../modern-left-panel";
 
 @Component({
     selector: "composer-toolbox-pane",
@@ -118,6 +119,14 @@ export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
     */
    get vizShell(): boolean {
       return GuiTool.isVizShell();
+   }
+
+   /**
+    * Bug #84837: the Components and Data headings of the modern look (no custom theme). A custom-theme
+    * page keeps the pinned tiles under the "Toolbox" heading. Read on every change detection.
+    */
+   get modernPanel(): boolean {
+      return isModernLeftPanel();
    }
 
    ngDoCheck(): void {
