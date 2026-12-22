@@ -26,6 +26,7 @@ import inetsoft.util.*;
 import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.composer.model.ws.*;
 import inetsoft.web.composer.ws.WorksheetController;
+import inetsoft.web.notifications.NotificationService;
 import inetsoft.web.viewsheet.*;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,11 +46,13 @@ public class TabularQueryDialogController extends WorksheetController {
    @Autowired
    public TabularQueryDialogController(TabularQueryDialogServiceProxy dialogServiceProxy,
                                        FileSystemService fileSystemService,
-                                       SecurityEngine securityEngine)
+                                       SecurityEngine securityEngine,
+                                       NotificationService notificationService)
    {
       this.dialogServiceProxy = dialogServiceProxy;
       this.fileSystemService = fileSystemService;
       this.securityEngine = securityEngine;
+      this.notificationService = notificationService;
    }
 
    @GetMapping("/api/composer/ws/tabular-query-dialog-model")
@@ -80,6 +83,9 @@ public class TabularQueryDialogController extends WorksheetController {
       TabularQuery query = TabularUtil.createQuery(dataSource);
 
       if(query != null) {
+         // drop any message left on this pooled thread so only this refresh's messages are sent
+         CoreTool.clearUserMessage();
+
          if(runtimeId != null) {
             VariableTable vars = dialogServiceProxy.updateVariableTable(runtimeId, principal);
 
@@ -95,9 +101,23 @@ public class TabularQueryDialogController extends WorksheetController {
 
          List<String> records = getThreadRecords(runtimeId, tableName, principal);
          TabularUtil.refreshView(tabularView, query, records, principal);
+         sendUserMessage(principal);
       }
 
       return tabularView;
+   }
+
+   /**
+    * Sends the message that a button or property of the query added while the view was refreshed,
+    * such as why a file could not be loaded. The view has no field for it and nothing else reads
+    * it for this request.
+    */
+   private void sendUserMessage(Principal principal) {
+      UserMessage message = CoreTool.getUserMessage();
+
+      if(message != null && message.getMessage() != null) {
+         notificationService.sendNotificationToUser(message.getMessage(), principal);
+      }
    }
 
    @PostMapping("/api/composer/ws/tabular-query-dialog/oauth-params")
@@ -389,4 +409,5 @@ public class TabularQueryDialogController extends WorksheetController {
    private TabularQueryDialogServiceProxy dialogServiceProxy;
    private final FileSystemService fileSystemService;
    private final SecurityEngine securityEngine;
+   private final NotificationService notificationService;
 }
