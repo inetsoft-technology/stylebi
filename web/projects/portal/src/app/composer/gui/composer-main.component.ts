@@ -3989,10 +3989,20 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
 
       // new vs by wizard and finish to open the vs.
+      const folder = this.wizardFolder;
       this.wizardFolder = null;
 
       if(evt.save && evt.model.editMode == VsWizardEditModes.WIZARD_DASHBOARD) {
          this.openViewsheet(evt.model.assetId, false, evt.model.runtimeId, true, evt?.model?.gettingStarted);
+
+         // the sheet is created here when the wizard ends with Done: it keeps the folder of the
+         // new-dashboard dialog for its first Save As
+         const created = this.sheets.find(sheet => sheet.id == evt.model.assetId &&
+            sheet.runtimeId == evt.model.runtimeId);
+
+         if(created && created.newSheet && !created.saveFolder) {
+            created.saveFolder = folder;
+         }
 
          // should close the viewsheet on server when close this viewsheet.
          this.sheets.forEach(sheet => {

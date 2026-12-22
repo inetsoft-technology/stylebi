@@ -276,6 +276,29 @@ describe("the wizard route carries the folder (step 3 review I3, N1)", () => {
       expect(self.wizardFolder).toBeNull();
    });
 
+   it("F2 should give the sheet the wizard's Done opens the folder of the new-dashboard dialog, through the real open path", () => {
+      const self = wizardHost();
+      self.sheets = [];
+      self.openedTabs = [];
+      self.navigateToExisting = vi.fn();
+      self.openSheet = proto.openSheet;
+      self.openViewsheet = proto.openViewsheet;
+      self.openEditPane = vi.fn();
+      self.wizardFolder = folder("v3-f1");
+      proto.closeWizardPane.call(self, { save: true, model: { editMode: VsWizardEditModes.WIZARD_DASHBOARD,
+         assetId: "1^128^__NULL__^Untitled-1^host-org", runtimeId: "r9", objectModel: {}, oinfo: {} } });
+      expect(self.sheets.length).toBe(1);
+      expect(self.sheets[0].newSheet).toBe(true);
+      expect(self.sheets[0].saveFolder.path).toBe("v3-f1");
+      expect(self.wizardFolder).toBeNull();
+
+      // and the Save As of that sheet proposes it
+      const saveHost: any = { newSheetFolder: null, assetFolderService: { exists: () => of(true) } };
+      let proposed: string = null;
+      proto.withSaveFolder.call(saveHost, self.sheets[0], () => proposed = saveHost.newSheetFolder.path);
+      expect(proposed).toBe("v3-f1");
+   });
+
    it("should give a sheet that is not a new dashboard no folder", () => {
       const self = wizardHost();
       self.wizardFolder = folder("Examples");
