@@ -4194,12 +4194,15 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       //not become independently readable across orgs through this grant. Only shared viewsheets
       //are exposed: a host-org user's private (USER_SCOPE, My Dashboards) viewsheets and snapshots
       //are never shared, because this bypass runs before the owner checks below and would give a
-      //foreign-org user what a host-org non-owner is refused (#78120).
+      //foreign-org user what a host-org non-owner is refused (#78120). Assets the managed folder
+      //policy reports as private to a session are not shared either, and fall through to the
+      //same-org check below (#84879).
       if(Tool.equals(permission, ResourceAction.READ) && entry.isViewsheet() &&
                            entry.getScope() != AssetRepository.USER_SCOPE &&
                            SUtil.isDefaultVSGloballyVisible(user) &&
                            Organization.getDefaultOrganizationID().equalsIgnoreCase(entry.getOrgID()) &&
-                           user != null && !((XPrincipal)user).getOrgId().equalsIgnoreCase(Organization.getDefaultOrganizationID())) {
+                           user != null && !((XPrincipal)user).getOrgId().equalsIgnoreCase(Organization.getDefaultOrganizationID()) &&
+                           !ManagedFolderPolicy.get().isSessionPrivateAsset(entry)) {
          return true;
       }
 
