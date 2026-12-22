@@ -25,5 +25,13 @@
       "foreground": { "!type": "string" },
       "maxLines": { "!type": "number" }
     }
+  },
+  "ChartDateComparison": {
+    "!type": "fn()",
+    "prototype": {
+      "label": { "!type": "fn() -> string" },
+      "change": { "!type": "fn(measure?: string) -> number" },
+      "percentChange": { "!type": "fn(measure?: string) -> number" }
+    }
   }
 }

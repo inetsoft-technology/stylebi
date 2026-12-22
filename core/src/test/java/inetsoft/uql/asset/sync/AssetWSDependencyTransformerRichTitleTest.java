@@ -31,6 +31,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
@@ -119,6 +121,40 @@ class AssetWSDependencyTransformerRichTitleTest {
 
       assertEquals("series:m=Sum%28Revenue%29", fgOf(titles.get(0), 0));
       assertEquals("series:m=Sum%28Sales%29", fgOf(titles.get(1), 0));
+   }
+
+   @Test
+   void aColumnRenameMovesTheComparedMeasureOfItsOwnSource() throws Exception {
+      String call = "=this.dateComparison.change('Sum(Sales)')";
+      Viewsheet vs = new Viewsheet();
+      addChart(vs, "Chart1", "T", title(
+         call, "=Chart1.dateComparison.percentChange(\"Sum(Sales)\")",
+         "=Chart2.dateComparison.change('Sum(Sales)')", "='Sum(Sales)'", call));
+      addChart(vs, "Chart2", "U", title(call, call, call, call, call));
+      List<Element> titles = richTitles(transform(vs, columnRename("Sales", "Revenue")));
+      Element own = titles.get(0);
+
+      assertEquals("=this.dateComparison.change('Sum(Revenue)')", text(own, "./cell/text/value"));
+      assertEquals("=Chart1.dateComparison.percentChange(\"Sum(Revenue)\")",
+                   text(own, "./cell/text/driver"));
+      assertEquals("=Chart2.dateComparison.change('Sum(Sales)')",
+                   text(own, "./cell/badge/leadingDriver"));
+      assertEquals("='Sum(Sales)'", text(own, "./cell/symbol/tooltip"));
+      assertEquals("=this.dateComparison.change('Sum(Revenue)')", text(own, "./altText"));
+      assertEquals(call, text(titles.get(1), "./cell/text/value"));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "label", "change", "percentChange" })
+   void aColumnNamedAsAFunctionLeavesTheCallsAlone(String column) throws Exception {
+      String call = "this.dateComparison." + column + "()";
+      Viewsheet vs = new Viewsheet();
+      addChart(vs, "Chart1", "T", series(
+         "=" + call + " + data['" + column + "'] + '' + " + column + ".length"));
+      Document doc = transform(vs, columnRename(column, "Revenue"));
+
+      assertEquals("=" + call + " + data['Revenue'] + '' + Revenue.length",
+                   text(richTitles(doc).get(0), "./altText"));
    }
 
    @Test

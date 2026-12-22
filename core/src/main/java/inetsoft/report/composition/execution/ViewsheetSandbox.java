@@ -8042,8 +8042,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // updateAssembly()
       if(execDValues.get() != Boolean.TRUE) {
          List<DynamicValue> values = assembly.getDynamicValues();
+         boolean readsPeriods = chart != null &&
+            DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle());
          // a title that reads the periods would ask for them again
-         boolean title = readingPeriods.get() == null;
+         boolean title = !readsPeriods || readingPeriods.get() == null;
          List<DynamicValue> titleValues = chart == null ? List.of() :
             ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getTitleDynamicValues();
 
@@ -8052,7 +8054,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             // skip it without stopping the other values (#82616)
             executeDynamicValues(assembly.getName(), exclude(values, titleValues));
 
-            if(title && DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle())) {
+            if(title && readsPeriods) {
                applyDateComparison(chart);
             }
 

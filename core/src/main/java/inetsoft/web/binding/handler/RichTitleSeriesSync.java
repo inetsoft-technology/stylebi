@@ -20,28 +20,32 @@ package inetsoft.web.binding.handler;
 import inetsoft.report.composition.graph.SeriesNames;
 import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 
 import java.util.*;
 
 /**
- * Keeps the colour-bound words of a chart's rich title on their series when the author changes
- * a measure's formula or calculation. A measure's series is named by its full name, which such a
- * change renames.
+ * Keeps the colour-bound words and the date comparison calls of a chart's rich title on their
+ * series when the author changes a measure's formula or calculation. A measure's series is named
+ * by its full name, which such a change renames.
  */
 public final class RichTitleSeriesSync {
    private RichTitleSeriesSync() {
    }
 
    /**
-    * Move the series keys of the new info's title from the measures the change removed to the
-    * measures it added. Only a column with exactly one removed and one added measure is paired.
+    * Move the series keys and the compared measures of the new info's title from the measures the
+    * change removed to the measures it added. Only a column with exactly one removed and one
+    * added measure is paired.
     * It is called with the info the chart has now and the info it is about to get.
     */
    public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
       RichTitle title = newInfo == null ? null : newInfo.getRichTitle();
 
-      if(oldInfo == null || title == null || !title.hasSeries()) {
+      if(oldInfo == null || title == null ||
+         !title.hasSeries() && !DateComparisonExpressions.uses(title))
+      {
          return;
       }
 
@@ -71,6 +75,8 @@ public final class RichTitleSeriesSync {
             run.setForeground(RunColor.series(withAggregate(key, name)));
          }
       }
+
+      DateComparisonExpressions.renameMeasures(title, newInfo.getName(), renames);
    }
 
    /**

@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.script.viewsheet.VSAScriptable;
 import inetsoft.test.*;
 import inetsoft.test.dc.DcInMemoryViewsheetFixture;
 import inetsoft.uql.XConstants;
@@ -42,8 +43,7 @@ import static inetsoft.report.script.viewsheet.TitleRunScriptFixture.title;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * When the sandbox evaluates a rich title that reads the date comparison of its chart. The
- * title reads it through a stand-in for the script object.
+ * When the sandbox evaluates a rich title that reads the date comparison of its chart.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -77,13 +77,7 @@ class ChartDateComparisonTitleSandboxTest {
       fixture.chart().getChartInfo().clearRuntimeDateComparisonRefs();
       assertFalse(DateComparisonUtil.appliedDateComparison(fixture.chart().getChartInfo()));
 
-      switch(entry) {
-      case VIEW -> box.executeView(CHART, true);
-      case DATA -> box.getData(CHART);
-      case PLOT -> box.getVGraphPair(CHART);
-      case EXPORT -> box.getVGraphPair(CHART, true, null, true, 1);
-      case SCHEDULE -> box.resetAll(new ChangedAssemblyList());
-      }
+      draw(entry, CHART);
 
       assertEquals("-82.5", value(run));
       box.prepareForExport();
@@ -140,7 +134,7 @@ class ChartDateComparisonTitleSandboxTest {
    void allRunsShareOneQuery() throws Exception {
       open(SUM, AVERAGE);
       List<Object> read = new ArrayList<>();
-      standIn(CHART, CHART, read);
+      countReads(CHART, CHART, read);
       TextRun first = new TextRun("r1", "=this.dateComparison.change('" + SUM + "')");
       TextRun second = new TextRun("r2", "=this.dateComparison.change('" + AVERAGE + "')");
       fixture.chart().getChartInfo().setRichTitle(title(first, second));
@@ -186,8 +180,8 @@ class ChartDateComparisonTitleSandboxTest {
    void titlesThatReadEachOtherEnd() throws Exception {
       open(AVERAGE);
       brushing();
-      TextRun first = run(CHART, "=this.dateComparison.change('" + AVERAGE + "')", "Chart2");
-      TextRun second = run("Chart2", "=this.dateComparison.change('" + AVERAGE + "')", CHART);
+      TextRun first = run(CHART, "=Chart2.dateComparison.change('" + AVERAGE + "')");
+      TextRun second = run("Chart2", "=Chart1.dateComparison.change('" + AVERAGE + "')");
 
       for(int i = 0; i < 2; i++) {
          box.executeView(CHART, true);
@@ -207,7 +201,7 @@ class ChartDateComparisonTitleSandboxTest {
       open(AVERAGE);
       ChartVSAssembly other = brushing();
       List<Object> read = new ArrayList<>();
-      standIn("Chart2", CHART, read);
+      countReads("Chart2", CHART, read);
       TextRun run = new TextRun("r1", "=this.dateComparison.change('" + AVERAGE + "')");
       other.getChartInfo().setRichTitle(title(run));
       box.executeView("Chart2", true);
@@ -219,6 +213,82 @@ class ChartDateComparisonTitleSandboxTest {
       assertEquals("87.1429 / 190", text(box.getDateComparisonPeriods(CHART), AVERAGE));
       assertEquals(List.of(), read);
       assertEquals("-102.8571", value(run));
+   }
+
+   // the query updates the chart that brushes it, whose own title asks for no periods
+   @Test
+   void anotherChartsTitleStillRunsDuringTheQuery() throws Exception {
+      open(AVERAGE);
+      ChartVSAssembly other = brushing();
+      List<Object> read = new ArrayList<>();
+      box.getScope().getVSAScriptable("Chart2").addProperty("probe", (ProxyExecutable) args -> {
+         read.add("title");
+         return 7;
+      });
+      TextRun run = new TextRun("r1", "=this.probe()");
+      other.getChartInfo().setRichTitle(title(run));
+      box.getDateComparisonPeriods(CHART);
+
+      assertFalse(read.isEmpty());
+      assertEquals("7", value(run));
+   }
+
+   // left out during the query, so whatever draws the chart next must run it
+   @ParameterizedTest
+   @EnumSource(Entry.class)
+   void aTitleLeftOutOfTheQueryRunsWhenItsChartIsDrawn(Entry entry) throws Exception {
+      open(AVERAGE);
+      ChartVSAssembly other = brushing();
+      List<Object> read = new ArrayList<>();
+      countReads("Chart2", CHART, read);
+      TextRun run = new TextRun("r1", "=this.dateComparison.change('" + AVERAGE + "')");
+      other.getChartInfo().setRichTitle(title(run));
+      box.getDateComparisonPeriods(CHART);
+      assertEquals(List.of(), read, "premise");
+
+      draw(entry, "Chart2");
+
+      assertEquals("-102.8571", value(run));
+   }
+
+   // as when an expression of the worksheet reads the data of a chart during the query
+   @ParameterizedTest
+   @EnumSource(value = Entry.class, mode = EnumSource.Mode.EXCLUDE, names = "DATA")
+   void aTitleLeftOutWithItsDataCachedRunsWhenItsChartIsDrawn(Entry entry) throws Exception {
+      open(SUM);
+      ChartVSAssembly other = brushing();
+      other.setBrushSelection(null);
+      List<Object> read = new ArrayList<>();
+      countReads("Chart2", CHART, read);
+      TextRun run = new TextRun("r1", "=this.dateComparison.change('" + AVERAGE + "')");
+      other.getChartInfo().setRichTitle(title(run));
+      Field field = ViewsheetSandbox.class.getDeclaredField("readingPeriods");
+      field.setAccessible(true);
+      @SuppressWarnings("unchecked")
+      ThreadLocal<Set<String>> reading = (ThreadLocal<Set<String>>) field.get(null);
+      reading.set(new HashSet<>(Set.of(CHART)));
+
+      try {
+         box.getData("Chart2");
+      }
+      finally {
+         reading.remove();
+      }
+
+      assertEquals(List.of(), read, "premise");
+      assertNotNull(dmap().get("Chart2", DataMap.NORMAL), "premise");
+      draw(entry, "Chart2");
+      assertFalse(read.isEmpty());
+   }
+
+   private void draw(Entry entry, String chart) throws Exception {
+      switch(entry) {
+      case VIEW -> box.executeView(chart, true);
+      case DATA -> box.getData(chart);
+      case PLOT -> box.getVGraphPair(chart);
+      case EXPORT -> box.getVGraphPair(chart, true, null, true, 1);
+      case SCHEDULE -> box.resetAll(new ChangedAssemblyList());
+      }
    }
 
    private ChartVSAssembly brushing() {
@@ -241,24 +311,22 @@ class ChartDateComparisonTitleSandboxTest {
    }
 
    private TextRun run(String chart, String value) {
-      return run(chart, value, chart);
-   }
-
-   private TextRun run(String chart, String value, String target) {
-      standIn(chart, target, new ArrayList<>());
       TextRun run = new TextRun("r1", value);
       ((ChartVSAssembly) fixture.sheet().vs().getAssembly(chart)).getChartInfo()
          .setRichTitle(title(run));
       return run;
    }
 
-   private void standIn(String chart, String target, List<Object> read) {
+   // the script object, noting what it reads
+   private void countReads(String chart, String target, List<Object> read) {
       ProxyExecutable change = args -> {
          DateComparisonPeriodValues values = box.getDateComparisonPeriods(target);
          read.add(values);
          return values == null ? null : values.getChange(args[0].asString());
       };
-      box.getScope().getVSAScriptable(chart).addProperty(
+      VSAScriptable scriptable = box.getScope().getVSAScriptable(chart);
+      assertTrue(scriptable.hasMember("dateComparison"), "its own members are there first");
+      scriptable.addProperty(
          "dateComparison", ProxyObject.fromMap(Map.of("change", change)));
    }
 

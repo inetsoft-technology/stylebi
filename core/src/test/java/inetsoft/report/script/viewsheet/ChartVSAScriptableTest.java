@@ -381,7 +381,7 @@ public class ChartVSAScriptableTest {
       chartVSAScriptable.setTipView("this is a tip view");
       assertEquals("this is a tip view", chartVSAScriptable.getTipView());
 
-      assertEquals(156, chartVSAScriptable.getMemberKeys().length);
+      assertEquals(157, chartVSAScriptable.getMemberKeys().length);
    }
 
    @Test

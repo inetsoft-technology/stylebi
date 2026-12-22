@@ -77,6 +77,13 @@ public final class DateComparisonPeriodValues {
       return change == null || base == 0 ? null : finite(change / base);
    }
 
+   /**
+    * Check if the chart has the measure on an axis.
+    */
+   public boolean hasMeasure(String measure) {
+      return request.find(measure) != null;
+   }
+
    private Double get(Map<String, Double> values, String measure) {
       Measure found = request.find(measure);
       return found == null ? null : values.get(found.column());

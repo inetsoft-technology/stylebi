@@ -936,7 +936,7 @@ public class ChartVSAssembly extends DataVSAssembly
       }
    }
 
-   // a colour-bound word follows a renamed column
+   // a colour-bound word and a compared measure follow a renamed column
    private void renameTitleSeries(String oname, String nname) {
       RichTitle title = getChartInfo().getRichTitle();
 
@@ -952,6 +952,8 @@ public class ChartVSAssembly extends DataVSAssembly
             run.setForeground(RunColor.series(renamed));
          }
       }
+
+      DateComparisonExpressions.renameColumn(title, getName(), oname, nname);
    }
 
    /**
