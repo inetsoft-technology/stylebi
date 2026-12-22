@@ -798,7 +798,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   .condition-field-combo-toggle.disabled:disabled,
   .form-select:disabled,
   .form-floating > textarea:disabled ~ label::after {
-    background-color: $input-disabled-bg;
+    background-color: var(--inet-shell-border-default);
   }
 
   .form-floating > .form-control:disabled ~ label,
@@ -824,7 +824,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
 
   .bg-gray4 {
-    background-color: $inet-gray4;
+    background-color: var(--inet-shell-text-strong);
   }
 
   .hover-bg-white-border {
@@ -833,7 +833,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
 
   .selection-box {
-    background-color: rgba($inet-offwhite2, 0.4);
+    background-color: color-mix(in srgb, var(--inet-shell-surface-canvas) 40%, transparent);
   }
 }
 
