@@ -40,8 +40,6 @@
  *   onResize() — calls VSChart.openMaxMode() on a ViewChild; integration-level.
  *   processRefreshVSObjectCommand / processAddVSObjectCommand — STOMP command handlers that
  *     just re-emit; Risk 1 one-liners.
- *   ngOnInit LocalStorage max-mode branch — calls onChartMaxModeChange and accesses model;
- *     covered transitively via onChartMaxModeChange tests.
  */
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
@@ -144,6 +142,12 @@ describe("VSObjectView — model setter", () => {
 // ---------------------------------------------------------------------------
 
 describe("VSObjectView — onChartMaxModeChange", () => {
+   it("opens at the dashboard size even when an earlier session left the enlarged flag", async () => {
+      vi.spyOn(LocalStorage, "getItem").mockReturnValue("true");
+      const { comp } = await renderComponent();
+      expect(comp.chartMaxMode).toBe(false);
+   });
+
    it("should set chartMaxMode=true and emit chartMaxModeChange", async () => {
       vi.spyOn(LocalStorage, "setItem").mockImplementation(() => {});
       const { comp } = await renderComponent();

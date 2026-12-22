@@ -99,15 +99,9 @@ export class VSObjectView extends CommandProcessor implements OnDestroy, OnInit,
    }
 
    ngOnInit() {
+      // The editor opens the chart at its dashboard width and height. The enlarged state of an
+      // earlier session is not restored: it filled the whole workspace.
       this.vsInfo = new ViewsheetInfo([], this.linkUri, null);
-
-      if(!!LocalStorage.getItem("chart-edit-max-mode")) {
-         this.onChartMaxModeChange({assembly: this._model.absoluteName, maxMode: true});
-
-         if(this._model.objectType == "VSChart") {
-            (this._model as VSChartModel).maxMode = true;
-         }
-      }
    }
 
    ngOnDestroy(): void {
