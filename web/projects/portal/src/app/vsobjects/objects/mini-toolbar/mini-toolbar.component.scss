@@ -442,6 +442,22 @@
     min-height: var(--inet-control-height-touch);
   }
 
+  // Modern only (#84835). The modern container rule above gives every button in the strip
+  // min-width: --inet-control-height-md (30px) at a higher specificity than the floor just above,
+  // so the touch kebab stayed 38px wide. Repeat the floor at the same specificity as that rule.
+  :host-context(.viz-modern) .mini-toolbar--anchored:not(.hidden-mini-toolbar) .mini-toolbar-container .mini-toolbar-kebab {
+    min-width: var(--inet-control-height-touch);
+  }
+
+  // Modern only (#84835). The strip's top is computed (getToolbarTop) to centre the 26px strip on
+  // the title lane, but under a coarse pointer the strip is as tall as the touch floor (44px), so
+  // it hung from that top and its kebab sat below the lane centre (9px at every density). Lift it by
+  // half the difference so the kebab centre equals the lane centre again. A margin, not a transform:
+  // a transform would make the strip the containing block of anything fixed inside it.
+  :host-context(.viz-modern) .mini-toolbar--anchored:not(.hidden-mini-toolbar) .mini-toolbar-container {
+    margin-top: calc((var(--mini-toolbar-ctl, 26px) - var(--inet-control-height-touch)) / 2);
+  }
+
   // No hover lifts the alpha under a coarse pointer, so the kebab draws at the revealed one.
   // Referencing the derived property avoids the self-reference this file avoids further down. Gated
   // on a tone being present: with none, --viz-strip-glyph-a-hover is undefined too.
