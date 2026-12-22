@@ -39,7 +39,7 @@ import { hasClientNotes, missingFontText } from "./rich-title-checks";
 import {
    addColumn, addKey, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
    deleteRun, hasKey, isInfoSymbol, legendSymbolSizeOutOfRange, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
-   rowTargetColumn
+   rowTargetColumn, ensureRunNames, runNameError, trimRunNames, unknownRunNames
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
@@ -83,6 +83,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() draft: RichTitleDraft;
    @Input() rich: boolean = false;
    @Input() scriptSetsTitle: boolean = false;
+   // the run names the chart's own script uses
+   @Input() scriptRunNames: string[] = [];
    @Input() runtimeId: string;
    @Input() objectId: string;
    @Input() overrides: RichTitlePreviewOverrides | null = null;
@@ -120,6 +122,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    ngOnInit(): void {
       this.draft = JSON.parse(JSON.stringify(this.draft));
+      ensureRunNames(this.draft);
       this.subscription = this.queue.pipe(
          switchMap(now => (now ? of(0) : timer(PREVIEW_DELAY)).pipe(
             switchMap(() => {
@@ -145,7 +148,18 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    hasWarnings(run: RichTitleRunDraft): boolean {
-      return !!this.previewOf(run)?.findings?.length || hasClientNotes(run);
+      return !!this.previewOf(run)?.findings?.length || hasClientNotes(run) ||
+         !!runNameError(this.draft, run);
+   }
+
+   // what a screen reader says for the mark; a blocked name is no mere warning
+   markText(run: RichTitleRunDraft): string {
+      return runNameError(this.draft, run) ?? "_#(js:has warnings)";
+   }
+
+   entryTitle(run: RichTitleRunDraft): string | null {
+      return runNameError(this.draft, run) ??
+         (this.hasWarnings(run) ? this.structureMarkTitle : null);
    }
 
    selectFromPane(event: { run: RichTitleRunDraft, focus: boolean }): void {
@@ -248,6 +262,13 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    get scriptNote(): boolean {
       return this.scriptSetsTitle && !this.draft.cells.some(
          c => c.runs.some(r => r.id === "title" && r.type !== "symbol"));
+   }
+
+   get scriptRunNamesNote(): string | null {
+      const names = unknownRunNames(this.draft, this.scriptRunNames);
+      return names.length === 0 ? null :
+         Tool.formatCatalogString("_#(js:richTitle.scriptRunNames)",
+                                  [names.map(name => '"' + name + '"').join(", ")]);
    }
 
    get titleFontNote(): string | null {
@@ -551,8 +572,16 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       this.edited();
    }
 
-   // a shown legend size outside the range blocks OK until the author edits it
    get okBlocked(): boolean {
+      return this.namesBlocked || this.symbolSizeBlocked;
+   }
+
+   get namesBlocked(): boolean {
+      return this.draft.cells.some(c => c.runs.some(r => !!runNameError(this.draft, r)));
+   }
+
+   // a shown legend size outside the range blocks OK until the author edits it
+   get symbolSizeBlocked(): boolean {
       const stored = this.preview?.legendSymbols;
 
       if(!stored || !hasKey(this.draft) || this.preview.keyEmpty || !(stored.legends?.length > 0)) {
@@ -573,6 +602,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
             return;
          }
 
+         trimRunNames(this.draft);
          const result: RichTitleDialogResult = {
             draft: this.draft, toPlain: false, plainValue: null,
             flatText: this.preview?.flatText ?? null

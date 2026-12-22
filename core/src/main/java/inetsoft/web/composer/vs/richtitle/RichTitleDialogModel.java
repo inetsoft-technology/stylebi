@@ -17,7 +17,10 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * What the rich title dialog opens on.
@@ -31,9 +34,12 @@ public class RichTitleDialogModel implements Serializable {
       this.rich = rich;
    }
 
-   public RichTitleDialogModel(RichTitleDraft draft, boolean rich, boolean scriptSetsTitle) {
+   public RichTitleDialogModel(RichTitleDraft draft, boolean rich, boolean scriptSetsTitle,
+                               List<String> scriptRunNames)
+   {
       this(draft, rich);
       this.scriptSetsTitle = scriptSetsTitle;
+      this.scriptRunNames = scriptRunNames;
    }
 
    public RichTitleDraft getDraft() {
@@ -67,7 +73,20 @@ public class RichTitleDialogModel implements Serializable {
       this.scriptSetsTitle = scriptSetsTitle;
    }
 
+   /**
+    * @return the run names the chart's script uses.
+    */
+   @JsonInclude(JsonInclude.Include.NON_EMPTY)
+   public List<String> getScriptRunNames() {
+      return scriptRunNames;
+   }
+
+   public void setScriptRunNames(List<String> scriptRunNames) {
+      this.scriptRunNames = scriptRunNames;
+   }
+
    private RichTitleDraft draft;
    private boolean rich;
    private boolean scriptSetsTitle;
+   private List<String> scriptRunNames;
 }

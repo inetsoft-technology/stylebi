@@ -54,6 +54,7 @@ import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.BrushingColor;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleScript;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.graphics.SVGSupport;
@@ -552,7 +553,7 @@ public class VGraphPair {
                ainfo.setRTChartDescriptor((ChartDescriptor) ainfo.getChartDescriptor().clone());
             }
 
-            Throwable scriptError = executeScript(scope, script, cname, true);
+            Throwable scriptError = executeOwnScript(box, chart, scope, script, cname, true);
             creator.setScriptExecuted(true);
 
             // an export builds the graph once, and this run ignores the failure; without this the
@@ -657,11 +658,7 @@ public class VGraphPair {
 
             // execute on egraph2
             cscriptable.setGraphCreator(this.creator = creator2);
-            executeScript(scope, script, ainfo.getName(), false);
-
-            if(ainfo.takeTitleWritten()) {
-               box.matchRichTitle(chart, ainfo.getRichTitle());
-            }
+            executeOwnScript(box, chart, scope, script, ainfo.getName(), false);
 
             // descriptor change, create graph
             try {
@@ -1156,6 +1153,26 @@ public class VGraphPair {
             catch(InterruptedException e) {
             }
          }
+      }
+   }
+
+   // the chart's own script, whose title writes replace those of its last run
+   private Throwable executeOwnScript(ViewsheetSandbox box, ChartVSAssembly chart,
+                                      ViewsheetScope scope, String script, String cname,
+                                      boolean ignoreError)
+   {
+      // an emptied second run keeps what the first one wrote to the title
+      if(Tool.isEmptyString(script)) {
+         return null;
+      }
+
+      TitleScript titleScript = box.beginTitleScript(chart);
+
+      try {
+         return executeScript(scope, script, cname, ignoreError);
+      }
+      finally {
+         box.endTitleScript(titleScript);
       }
    }
 

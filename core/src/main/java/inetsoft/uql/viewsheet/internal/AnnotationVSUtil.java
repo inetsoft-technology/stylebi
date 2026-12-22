@@ -48,6 +48,7 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssemblyInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleScript;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptUtil;
 import inetsoft.web.binding.dnd.BindingDropTarget;
@@ -391,7 +392,15 @@ public final class AnnotationVSUtil {
                   }
                });
 
-               box.getScope().execute(script, scriptable);
+               TitleScript titleScript = box.beginTitleScript(base);
+
+               try {
+                  box.getScope().execute(script, scriptable);
+               }
+               finally {
+                  box.endTitleScript(titleScript);
+               }
+
                data = (DataSet) scriptable.getMember("dataset");
                box.getScope().resetChartScriptable(ass);
             }

@@ -480,7 +480,7 @@ describe("RichTitleRunPane", () => {
    it("a symbol shows its fields in order", () => {
       symbolRun();
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Shape)", "_#(js:Size)", "_#(js:richTitle.driver)",
+         "_#(js:Name)", "_#(js:Type)", "_#(js:Shape)", "_#(js:Size)", "_#(js:richTitle.driver)",
          "_#(js:Hide when the Driver is missing)", "_#(js:Column)", "_#(js:Start a new line)"
       ]);
       const shape = select("rich-title-shape");
@@ -714,7 +714,7 @@ describe("RichTitleRunPane", () => {
    it("a badge shows its fields in order", () => {
       badgeRun();
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
+         "_#(js:Name)", "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
          "_#(js:Font)", "_#(js:Shape)", "_#(js:richTitle.driver)",
          "_#(js:Hide when the value is missing)", "_#(js:Polarity)", "_#(js:Column)",
          "_#(js:Start a new line)"
@@ -1157,7 +1157,7 @@ describe("RichTitleRunPane", () => {
       choose("rich-title-shape", "INFO");
       expect(pane.run.shape).toBe("INFO");
       expect(labels()).toEqual([
-         "_#(js:Type)", "_#(js:Shape)", "_#(js:Tooltip)", "_#(js:Export info text as footnote)",
+         "_#(js:Name)", "_#(js:Type)", "_#(js:Shape)", "_#(js:Tooltip)", "_#(js:Export info text as footnote)",
          "_#(js:Size)", "_#(js:Column)", "_#(js:Start a new line)"
       ]);
       expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
@@ -1277,7 +1277,7 @@ describe("RichTitleRunPane", () => {
    it("keyShowsFontColourAndPlacementOnly", () => {
       keyRun();
       expect(headings()).toEqual(["_#(js:Content)", "_#(js:Colour)", "_#(js:Place in title)"]);
-      expect(labels()).toEqual(["_#(js:Font)", "_#(js:Column)", "_#(js:Start a new line)"]);
+      expect(labels()).toEqual(["_#(js:Name)", "_#(js:Font)", "_#(js:Column)", "_#(js:Start a new line)"]);
 
       for(const id of [
          "rich-title-type", "rich-title-value", "rich-title-null-text", "rich-title-format-mode",
@@ -1757,7 +1757,7 @@ describe("RichTitleRunPane", () => {
             "_#(js:Content)", "_#(js:Data checks)", "_#(js:Colour)", "_#(js:Place in title)"
          ]);
          expect(labels()).toEqual([
-            "_#(js:Value)", "_#(js:Target)",
+            "_#(js:Name)", "_#(js:Value)", "_#(js:Target)",
             "_#(js:If the value or target is missing, screen readers say)", "_#(js:Width)",
             "_#(js:Height)", "_#(js:Hide when the value or target is missing)", "_#(js:Bar)",
             "_#(js:Track)", "_#(js:Column)", "_#(js:Start a new line)"
@@ -2561,6 +2561,88 @@ describe("RichTitleRunPane", () => {
                card => press(card.querySelector(".fp-footer .btn-primary")));
             flush();
          }));
+      });
+   });
+
+   describe("the Name field", () => {
+      const field = (): HTMLInputElement =>
+         comp.nativeElement.querySelector("#rich-title-name");
+      const error = (): HTMLElement =>
+         comp.nativeElement.querySelector("#rich-title-name-error .invalid-feedback");
+
+      function type(value: string): void {
+         field().value = value;
+         field().dispatchEvent(new Event("input"));
+         comp.detectChanges();
+      }
+
+      function names(d: RichTitleDraft): void {
+         d.cells[0].runs[0].name = "delta";
+         d.cells[1].runs[0].name = "goal";
+      }
+
+      it("comes first for every kind and has a label", () => {
+         for(const kind of ["text", "symbol", "badge", "key", "progress"] as const) {
+            comp?.nativeElement.remove();
+            create(d => {
+               names(d);
+               d.cells[0].runs[0].type = kind;
+               d.cells[0].runs[0].shape = kind === "symbol" ? "INFO" : null;
+            });
+            expect(field().value).toBe("delta");
+            expect(comp.nativeElement.querySelector("input, select, textarea")).toBe(field());
+            expect(comp.nativeElement.querySelector("label[for=rich-title-name]").textContent.trim())
+               .toBe("_#(js:Name)");
+            expect(field().title).toBe("_#(js:richTitle.name.hint)");
+         }
+      });
+
+      it("writes the name as typed and trims it on blur", () => {
+         create(names);
+         type("change ");
+         expect(pane.run.name).toBe("change ");
+         expect(changed).toBe(1);
+         field().dispatchEvent(new Event("blur"));
+         comp.detectChanges();
+         expect(pane.run.name).toBe("change");
+         expect(field().value).toBe("change");
+      });
+
+      it("changes no other field of the run", () => {
+         create(names);
+         const before = { ...pane.run };
+         type("change");
+         expect(pane.run).toEqual({ ...before, name: "change" });
+      });
+
+      it("ties a blank or duplicate name's message to the field", () => {
+         create(names);
+         expect(error()).toBeNull();
+         expect(field().getAttribute("aria-invalid")).toBe("false");
+         expect(field().getAttribute("aria-describedby")).toBe("rich-title-name-error");
+
+         for(const [value, message] of [
+            ["", "_#(js:richTitle.name.blank)"], ["  ", "_#(js:richTitle.name.blank)"],
+            [" goal", "_#(js:richTitle.name.duplicate)"]])
+         {
+            type(value);
+            expect(error().textContent.trim()).toBe(message);
+            expect(field().getAttribute("aria-invalid")).toBe("true");
+            expect(error().parentElement.getAttribute("role")).toBe("alert");
+            expect(field().classList).toContain("is-invalid");
+         }
+
+         type("Goal");
+         expect(error()).toBeNull();
+         expect(field().classList).not.toContain("is-invalid");
+      });
+
+      it("shows a run without a name as empty, with no error", () => {
+         create(d => d.cells[0].runs[0].name = null);
+         expect(field().value).toBe("");
+         expect(error()).toBeNull();
+         field().dispatchEvent(new Event("blur"));
+         expect(pane.run.name).toBeNull();
       });
    });
 });

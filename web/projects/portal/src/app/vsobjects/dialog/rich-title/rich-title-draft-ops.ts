@@ -28,6 +28,11 @@ export const PROGRESS_BAR = {
    fixedWidth: 96, minWidth: 16, maxWidth: 1000, height: 8, minHeight: 2, maxHeight: 16
 };
 
+// the default run names, each followed by a number
+const NAME_PREFIX: Record<RichTitleRunType, string> = {
+   text: "text", symbol: "symbol", badge: "badge", key: "legend", progress: "progress"
+};
+
 export interface RowEntry {
    row: number;
    runs: { cell: RichTitleCellDraft, run: RichTitleRunDraft, label: string }[];
@@ -40,8 +45,8 @@ export function draftFromPlain(value: string): RichTitleDraft {
       cells: [{
          row: 0, col: 0, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null,
          runs: [{
-            type: "text", id: "title", value: value == null ? "" : value, nullText: null,
-            format: null, font: null, foreground: null, breakBefore: false
+            type: "text", id: "title", name: "title", value: value == null ? "" : value,
+            nullText: null, format: null, font: null, foreground: null, breakBefore: false
          }]
       }],
       runIdMark: 0
@@ -54,6 +59,63 @@ export function newRunId(draft: RichTitleDraft): string {
 
 function readingOrder(draft: RichTitleDraft): RichTitleCellDraft[] {
    return [...draft.cells].sort((a, b) => a.row - b.row || a.col - b.col);
+}
+
+/** Gives every run without a name the first free default of its kind; a blank name stays. */
+export function ensureRunNames(draft: RichTitleDraft): void {
+   const runs = readingOrder(draft).flatMap(c => c.runs);
+   const used = usedNames(runs);
+
+   for(const run of runs.filter(r => r.name == null)) {
+      let name = "title";
+
+      if(run.id !== "title" || used.has(name)) {
+         let n = 1;
+
+         while(used.has(NAME_PREFIX[run.type] + n)) {
+            n++;
+         }
+
+         name = NAME_PREFIX[run.type] + n;
+      }
+
+      run.name = name;
+      used.add(name);
+   }
+}
+
+function usedNames(runs: RichTitleRunDraft[]): Set<string> {
+   return new Set(runs.filter(r => r.name != null).map(r => r.name.trim()));
+}
+
+export function trimRunNames(draft: RichTitleDraft): void {
+   for(const run of draft.cells.flatMap(c => c.runs)) {
+      run.name = run.name?.trim() ?? run.name;
+   }
+}
+
+/** Why the run's name can't be saved, or null. */
+export function runNameError(draft: RichTitleDraft, run: RichTitleRunDraft): string | null {
+   if(run.name == null) {
+      return null;
+   }
+
+   const name = run.name.trim();
+
+   if(name === "") {
+      return "_#(js:richTitle.name.blank)";
+   }
+
+   return draft.cells.some(c => c.runs.some(r => r !== run && r.name?.trim() === name)) ?
+      "_#(js:richTitle.name.duplicate)" : null;
+}
+
+/** The script's run names that match no run, compared exactly. */
+export function unknownRunNames(draft: RichTitleDraft,
+                                scriptNames: string[] | null | undefined): string[]
+{
+   const used = usedNames(draft.cells.flatMap(c => c.runs));
+   return (scriptNames || []).filter(name => !used.has(name));
 }
 
 function shapeLabel(shape: RichTitleShape | null | undefined): string {
@@ -246,6 +308,7 @@ export function insertSeriesDot(draft: RichTitleDraft, cell: RichTitleCellDraft,
    // the dot starts the run's line
    run.breakBefore = false;
    cell.runs.splice(index, 0, dot);
+   ensureRunNames(draft);
    return true;
 }
 
@@ -305,6 +368,7 @@ export function addRun(draft: RichTitleDraft,
       const run = createRun(draft, type);
       cell = cell || createCell(draft, after.row, col);
       cell.runs.push(run);
+      ensureRunNames(draft);
       markSpaceBefore(cell, run);
       return run;
    }
@@ -317,6 +381,7 @@ export function addRun(draft: RichTitleDraft,
 
    const run = createRun(draft, type);
    cell.runs.splice(cell.runs.indexOf(after.run) + 1, 0, run);
+   ensureRunNames(draft);
    markSpaceBefore(cell, run);
    return run;
 }
@@ -350,6 +415,7 @@ export function addKey(draft: RichTitleDraft,
    cell.colSpan = Math.max(1, draft.columns.length);
    const run = createRun(draft, "key");
    cell.runs.push(run);
+   ensureRunNames(draft);
    return run;
 }
 

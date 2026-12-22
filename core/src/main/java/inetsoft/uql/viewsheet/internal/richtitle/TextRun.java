@@ -202,6 +202,30 @@ public class TextRun extends TitleRun {
                           isValueRun(), isSpaceBefore());
    }
 
+   @Override
+   String getNamePrefix() {
+      return "text";
+   }
+
+   @Override
+   void applyScript(TitleProperty prop, Object value) {
+      super.applyScript(prop, value);
+
+      switch(prop) {
+      case VALUE:
+         this.value = scriptedValue(value);
+         break;
+      case FORMAT:
+         setFormat((XFormatInfo) value);
+         break;
+      case NULL_TEXT:
+         setNullText((String) value);
+         break;
+      default:
+         break;
+      }
+   }
+
    private boolean valueRun;
    private boolean spaceBefore;
    private DynamicValue2 value;

@@ -239,6 +239,51 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void modelCarriesTheRunNamesOfTheScript() throws Exception {
+      ChartVSAssemblyInfo chart = info();
+      String script = chart.getScript();
+      boolean enabled = chart.isScriptEnabled();
+
+      try {
+         chart.setScript("titleRun('delta').value = 1; " + CHART + ".titleRun('goal').value = 2;");
+         chart.setScriptEnabled(true);
+
+         for(RichTitle title : new RichTitle[] {
+            null, RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Sales")) })
+         {
+            chart.setRichTitle(title);
+            RichTitleDialogModel model = service.getModel(id(), CHART, null);
+            assertEquals(title != null, model.isRich());
+            assertEquals(List.of("delta", "goal"), model.getScriptRunNames());
+            assertEquals("title", model.getDraft().getCells().get(0).getRuns().get(0).getName());
+         }
+
+         chart.setScriptEnabled(false);
+         assertFalse(MAPPER.valueToTree(service.getModel(id(), CHART, null))
+                        .has("scriptRunNames"));
+      }
+      finally {
+         chart.setRichTitle(null);
+         chart.setScript(script);
+         chart.setScriptEnabled(enabled);
+      }
+   }
+
+   @Test
+   void aPreviewWithABlankOrDuplicateNameIsAnswered() throws Exception {
+      RichTitleDraft draft = draftWith(List.of(runNode("text", "r1", "One"),
+                                               runNode("text", "r2", "Two"),
+                                               runNode("text", "r3", "Three")));
+      String good = MAPPER.writeValueAsString(preview(draft));
+      List<RichTitleDraft.Run> runs = draft.getCells().get(0).getRuns();
+      runs.get(0).setName(" ");
+      runs.get(1).setName("same");
+      runs.get(2).setName("same");
+
+      assertEquals(good, MAPPER.writeValueAsString(preview(draft)));
+   }
+
+   @Test
    void aSetHeightBelowTheContentIsTooTall() throws Exception {
       // a plain chart's set height is cleared on OK, so only a rich one keeps it
       info().setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("Old")));

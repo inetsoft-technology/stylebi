@@ -90,7 +90,7 @@ public class SymbolRun extends TitleRun {
     */
    @Override
    public boolean isHidden() {
-      if(shape == SymbolShape.INFO) {
+      if(shape == SymbolShape.INFO && !isScriptHidden()) {
          String text = getTooltipText();
          return text == null || text.isBlank();
       }
@@ -178,6 +178,23 @@ public class SymbolRun extends TitleRun {
    @Override
    public int hashCode() {
       return Objects.hash(super.hashCode(), shape, getTooltipValue());
+   }
+
+   @Override
+   String getNamePrefix() {
+      return "symbol";
+   }
+
+   @Override
+   void applyScript(TitleProperty prop, Object value) {
+      super.applyScript(prop, value);
+
+      if(prop == TitleProperty.SHAPE) {
+         setShape((SymbolShape) value);
+      }
+      else if(prop == TitleProperty.TOOLTIP) {
+         tooltip = scriptedValue(value);
+      }
    }
 
    private SymbolShape shape;

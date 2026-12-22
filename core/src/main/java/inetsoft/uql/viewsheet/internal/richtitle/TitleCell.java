@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import java.awt.Insets;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -155,6 +156,53 @@ public class TitleCell implements Cloneable, Serializable {
    }
 
    /**
+    * Puts a script's value in place of the design one; only used on a runtime copy.
+    */
+   void applyScript(TitleProperty prop, Object value) {
+      switch(prop) {
+      case VISIBLE:
+         if(Boolean.FALSE.equals(value)) {
+            scriptHidden = true;
+
+            // a cell with no visible run draws nothing
+            for(TitleRun run : runs) {
+               run.applyScript(prop, value);
+            }
+         }
+
+         break;
+      case BACKGROUND:
+         if(box == null) {
+            box = new CellBox();
+         }
+
+         box.setBackground((RunColor) value);
+         break;
+      case FOREGROUND:
+         if(box == null) {
+            box = new CellBox();
+            // colours the runs without moving them
+            box.setPadding(new Insets(0, 0, 0, 0));
+         }
+
+         box.setForeground((RunColor) value);
+         break;
+      case MAX_LINES:
+         setMaxLines((Integer) value);
+         break;
+      default:
+         break;
+      }
+   }
+
+   /**
+    * @return true if a script hid the cell on this runtime copy.
+    */
+   public boolean isScriptHidden() {
+      return scriptHidden;
+   }
+
+   /**
     * The vertical position of a cell's content within its rows.
     */
    public enum VAlign {
@@ -171,4 +219,5 @@ public class TitleCell implements Cloneable, Serializable {
    private VAlign vAlign;
    private CellBox box;
    private List<TitleRun> runs = new ArrayList<>();
+   private transient boolean scriptHidden;
 }

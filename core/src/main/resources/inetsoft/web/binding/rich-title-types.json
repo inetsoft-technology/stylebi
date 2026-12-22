@@ -1,0 +1,29 @@
+{
+  "RichTitleRun": {
+    "!type": "fn()",
+    "prototype": {
+      "value": { "!type": "?" },
+      "target": { "!type": "?" },
+      "driver": { "!type": "?" },
+      "visible": { "!type": "bool" },
+      "color": { "!type": "string" },
+      "track": { "!type": "string" },
+      "font": { "!type": "?" },
+      "format": { "!type": "[string]" },
+      "nullText": { "!type": "string" },
+      "shape": { "!type": "string" },
+      "tooltip": { "!type": "string" },
+      "polarity": { "!type": "string" },
+      "showStateWord": { "!type": "bool" }
+    }
+  },
+  "RichTitleCell": {
+    "!type": "fn()",
+    "prototype": {
+      "visible": { "!type": "bool" },
+      "background": { "!type": "string" },
+      "foreground": { "!type": "string" },
+      "maxLines": { "!type": "number" }
+    }
+  }
+}

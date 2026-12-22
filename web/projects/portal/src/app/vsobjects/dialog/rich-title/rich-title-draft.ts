@@ -71,6 +71,8 @@ export interface RichTitleRuleDraft {
 export interface RichTitleRunDraft {
    type: RichTitleRunType;
    id: string;
+   // null or absent gets a default, blank is the author's
+   name?: string | null;
    value: string;
    nullText: string | null;
    format: FormatInfoModel | null;
@@ -121,6 +123,7 @@ export interface RichTitleDialogModel {
    draft: RichTitleDraft;
    rich: boolean;
    scriptSetsTitle?: boolean;
+   scriptRunNames?: string[] | null;
 }
 
 export interface RichTitleLegendRef {

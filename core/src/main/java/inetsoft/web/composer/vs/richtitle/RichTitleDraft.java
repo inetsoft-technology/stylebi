@@ -385,6 +385,17 @@ public class RichTitleDraft implements Serializable {
          this.id = id;
       }
 
+      /**
+       * @return the name scripts use for the run; null for its default name.
+       */
+      public String getName() {
+         return name;
+      }
+
+      public void setName(String name) {
+         this.name = name;
+      }
+
       public String getValue() {
          return value;
       }
@@ -605,6 +616,7 @@ public class RichTitleDraft implements Serializable {
       private boolean valueRun;
       private boolean spaceBefore;
       private String id;
+      private String name;
       private String value = "";
       private String nullText;
       private FormatInfoModel format;

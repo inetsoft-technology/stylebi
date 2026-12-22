@@ -82,7 +82,8 @@ export class ChartGeneralPane {
             variableValues: this.variableValues,
             seed: {
                draft: tp.richTitle ?? draftFromPlain(tp.title ?? ""), rich: !!tp.richTitle,
-               ...(tp.scriptSetsTitle ? {scriptSetsTitle: true} : {})
+               ...(tp.scriptSetsTitle ? {scriptSetsTitle: true} : {}),
+               ...(tp.scriptRunNames ? {scriptRunNames: tp.scriptRunNames} : {})
             },
             overrides: {
                width: size.width,

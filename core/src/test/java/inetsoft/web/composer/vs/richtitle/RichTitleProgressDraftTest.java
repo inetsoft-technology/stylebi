@@ -511,7 +511,7 @@ class RichTitleProgressDraftTest {
    private static final String SERIES = "series:f=Region;v=West";
    // the keys every run that is not a bar sends, as before bars
    private static final Set<String> RUN_KEYS = new TreeSet<>(List.of(
-      "type", "valueRun", "spaceBefore", "id", "value", "nullText", "format", "font",
+      "type", "valueRun", "spaceBefore", "id", "name", "value", "nullText", "format", "font",
       "foreground", "breakBefore", "shape", "driver", "background", "highlights",
       "hideWhenEmpty", "polarity", "showStateWord", "leadingDriver", "tooltip"));
 }

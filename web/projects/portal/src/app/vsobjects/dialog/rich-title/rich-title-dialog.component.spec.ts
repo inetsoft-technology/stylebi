@@ -1462,7 +1462,7 @@ describe("RichTitleDialog", () => {
          document.body.appendChild(comp.nativeElement);
          const sel = addProgress();
          expect(sel.run).toEqual({
-            type: "progress", id: "r7", value: "", target: "", nullText: null, format: null,
+            type: "progress", id: "r7", name: "progress1", value: "", target: "", nullText: null, format: null,
             font: null, foreground: null, breakBefore: false, barWidth: 0, barHeight: 8,
             track: null, driver: null, highlights: null, hideWhenEmpty: false
          });
@@ -1795,5 +1795,203 @@ describe("RichTitleDialog", () => {
       expect(dialog.draft.columns.length).toBe(1);
       expect(dialog.draft.cells.every(c => c.col === 0)).toBe(true);
       settle();
+   });
+
+   describe("run names", () => {
+      const BLOCKED = "_#(js:richTitle.name.blocked)";
+      const BLANK = "_#(js:richTitle.name.blank)";
+      const DUPLICATE = "_#(js:richTitle.name.duplicate)";
+      const notesText = (): string[] =>
+         Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(".rich-title-preview-note"))
+            .map(n => n.textContent.trim());
+      const entries = (): HTMLButtonElement[] =>
+         Array.from(comp.nativeElement.querySelectorAll(".rich-title-run-entry"));
+      const marked = (): number[] => entries().map((e, i) =>
+         e.querySelector(".rich-title-run-mark") ? i : -1).filter(i => i >= 0);
+      const okButton = (): HTMLButtonElement => button("_#(js:OK)");
+
+      function named(...list: string[]): RichTitleDraft {
+         const draft = fixture();
+         draft.cells.flatMap(c => c.runs).forEach((r, i) => r.name = list[i]);
+         return draft;
+      }
+
+      function rename(index: number, name: string): void {
+         entries()[index].click();
+         comp.detectChanges();
+         const field: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-name");
+         field.value = name;
+         field.dispatchEvent(new Event("input"));
+         comp.detectChanges();
+      }
+
+      function showArgs(): void {
+         vi.spyOn(Tool, "formatCatalogString")
+            .mockImplementation((key: string, args: any[]) => key + "[" + args.join("|") + "]");
+      }
+
+      it("opens a draft without names, gives defaults and leaves the host's draft alone", () => {
+         const draft = named(null, undefined);
+         create(true, draft);
+         settle();
+         expect(dialog.draft.cells.flatMap(c => c.runs).map(r => r.name))
+            .toEqual(["text1", "text2", "text3", "text4", "text5", "text6"]);
+         expect(draft.cells[0].runs[0].name).toBeNull();
+         expect(marked()).toEqual([]);
+         expect(okButton().disabled).toBe(false);
+      });
+
+      it("an added bar is named, so a script that names it finds it", () => {
+         showArgs();
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         dialog.scriptRunNames = ["progress1"];
+         settle();
+         const note = (): boolean => notesText().some(n => n.includes("progress1"));
+         expect(note()).toBe(true);
+         dialog.selected = { row: 0 };
+         dialog.addProgress();
+         settle();
+         expect(note()).toBe(false);
+         const field: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-name");
+         expect(field.value).toBe("progress1");
+         expect(okButton().disabled).toBe(false);
+         let result: RichTitleDialogResult = null;
+         dialog.onCommit.subscribe(r => result = r);
+         okButton().click();
+         expect(result.draft.cells.flatMap(c => c.runs).filter(r => r.type === "progress")
+            .map(r => r.name)).toEqual(["progress1"]);
+      });
+
+      it("a blank name marks its run, says why and blocks OK", () => {
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         settle();
+         expect(notesText()).not.toContain(BLOCKED);
+         rename(1, "  ");
+         expect(marked()).toEqual([1]);
+         expect(entries()[1].title).toBe(BLANK);
+         expect(notesText().filter(n => n === BLOCKED).length).toBe(1);
+         expect(okButton().disabled).toBe(true);
+         let commits = 0;
+         dialog.onCommit.subscribe(() => commits++);
+         dialog.ok();
+         settle();
+         expect(commits).toBe(0);
+
+         rename(1, "b2");
+         settle();
+         expect(marked()).toEqual([]);
+         expect(notesText()).not.toContain(BLOCKED);
+         okButton().click();
+         expect(commits).toBe(1);
+      });
+
+      it("a duplicate name marks both runs, also after another run is selected", () => {
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         settle();
+         rename(1, "a");
+         entries()[4].click();
+         comp.detectChanges();
+         expect(marked()).toEqual([0, 1]);
+         expect(entries()[0].title).toBe(DUPLICATE);
+         expect(okButton().disabled).toBe(true);
+         rename(1, "A");
+         expect(marked()).toEqual([]);
+         expect(okButton().disabled).toBe(false);
+      });
+
+      it("a run with a blocked name is announced with the name error", () => {
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         settle();
+         const said = (i: number) => entries()[i].querySelector(".visually-hidden")?.textContent;
+         expect(said(0)).toBeUndefined();
+         rename(1, "a");
+         expect(said(0)).toBe(" " + DUPLICATE);
+         expect(said(1)).toBe(" " + DUPLICATE);
+         rename(1, " ");
+         expect(said(0)).toBeUndefined();
+         expect(said(1)).toBe(" _#(js:richTitle.name.blank)");
+      });
+
+      it("bad names don't show the legend size note", () => {
+         create(true, named("a", "a", "c", "d", "e", "f"));
+         settle();
+         expect(dialog.okBlocked).toBe(true);
+         expect(notesText()).toEqual([BLOCKED]);
+      });
+
+      it("OK sends trimmed names", () => {
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         settle();
+         rename(0, " delta ");
+         settle();
+         let result: RichTitleDialogResult = null;
+         dialog.onCommit.subscribe(r => result = r);
+         dialog.ok();
+         expect(result.draft.cells[0].runs[0].name).toBe("delta");
+      });
+
+      it("an invalid name keeps the preview and Convert to plain working", async () => {
+         vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         settle();
+         rename(0, "");
+         vi.advanceTimersByTime(400);
+         const reqs = pending();
+         expect(reqs.length).toBe(1);
+         reqs[0].flush(previewModel(3));
+         comp.detectChanges();
+         expect(drawn().width).toBe(3);
+         let result: RichTitleDialogResult = null;
+         dialog.onCommit.subscribe(r => result = r);
+         button("_#(js:Convert to plain title...)").click();
+         await vi.advanceTimersByTimeAsync(0);
+         expect(result.toPlain).toBe(true);
+      });
+
+      it("lists the script's names that no run has and follows a rename", () => {
+         showArgs();
+         const note = (list: string) => "_#(js:richTitle.scriptRunNames)[" + list + "]";
+         create(true, named("delta", "goal", "c", "d", "e", "f"));
+         dialog.scriptRunNames = ["delta", "goal"];
+         settle();
+         expect(text()).not.toContain("richTitle.scriptRunNames");
+         rename(0, "change");
+         expect(notesText()).toContain(note("\"delta\""));
+         expect(okButton().disabled).toBe(false);
+         rename(1, "Goal");
+         expect(notesText()).toContain(note("\"delta\", \"goal\""));
+         rename(0, "delta");
+         expect(notesText()).toContain(note("\"goal\""));
+         rename(1, "goal");
+         expect(text()).not.toContain("richTitle.scriptRunNames");
+      });
+
+      it("deleting a run the script names brings the note", () => {
+         create(true, named("delta", "b", "c", "d", "e", "f"));
+         dialog.scriptRunNames = ["delta"];
+         settle();
+         entries()[0].click();
+         comp.detectChanges();
+         button("_#(js:Delete)").click();
+         comp.detectChanges();
+         expect(text()).toContain("_#(js:richTitle.scriptRunNames)");
+      });
+
+      it("shows script names as plain text", () => {
+         showArgs();
+         const markup = "<img src=x>{{1+1}}";
+         create(true, named("a", "b", "c", "d", "e", "f"));
+         dialog.scriptRunNames = [markup];
+         settle();
+         expect(notesText()).toContain("_#(js:richTitle.scriptRunNames)[\"" + markup + "\"]");
+         expect(comp.nativeElement.querySelector("img")).toBeNull();
+      });
+
+      it("works when the server sends no script names", () => {
+         create();
+         dialog.scriptRunNames = null;
+         settle();
+         expect(text()).not.toContain("richTitle.scriptRunNames");
+      });
    });
 });

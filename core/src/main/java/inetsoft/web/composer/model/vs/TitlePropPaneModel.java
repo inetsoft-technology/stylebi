@@ -23,6 +23,7 @@ import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbolEdits;
 
 import java.io.Serializable;
+import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class TitlePropPaneModel implements Serializable {
@@ -87,6 +88,15 @@ public class TitlePropPaneModel implements Serializable {
       this.scriptSetsTitle = scriptSetsTitle;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_EMPTY)
+   public List<String> getScriptRunNames() {
+      return scriptRunNames;
+   }
+
+   public void setScriptRunNames(List<String> scriptRunNames) {
+      this.scriptRunNames = scriptRunNames;
+   }
+
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public RichTitleLegendSymbolEdits getLegendSymbols() {
       return legendSymbols;
@@ -99,6 +109,7 @@ public class TitlePropPaneModel implements Serializable {
    private RichTitleLegendSymbolEdits legendSymbols;
    private boolean visible;
    private Boolean scriptSetsTitle;
+   private List<String> scriptRunNames;
    private String title;
    private RichTitleDraft richTitle;
    private Boolean richTitleMarked;

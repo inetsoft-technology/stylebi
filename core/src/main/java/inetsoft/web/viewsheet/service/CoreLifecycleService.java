@@ -43,6 +43,8 @@ import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleScript;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleWriter;
 import inetsoft.uql.viewsheet.vslayout.ViewsheetLayout;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptException;
@@ -3098,6 +3100,8 @@ public class CoreLifecycleService {
       if(vs.getViewsheetInfo().isScriptEnabled() &&
          onload != null && !onload.trim().isEmpty())
       {
+         TitleScript titleScript = box.get().beginTitleScript(TitleWriter.Kind.ON_LOAD);
+
          try {
             vsscope.execute(onload, ViewsheetScope.VIEWSHEET_SCRIPTABLE);
          }
@@ -3110,6 +3114,9 @@ public class CoreLifecycleService {
             }
 
             CoreTool.addUserMessage(ex.getMessage());
+         }
+         finally {
+            box.get().endTitleScript(titleScript);
          }
 
          Set<AssemblyRef> refs = new HashSet<>();

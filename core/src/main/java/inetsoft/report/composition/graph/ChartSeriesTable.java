@@ -126,7 +126,9 @@ public final class ChartSeriesTable implements SeriesColors {
          return;
       }
 
-      boolean series = title.hasSeries();
+      // a script may give a run a series' colour
+      boolean series = title.hasSeries() ||
+         title.hasOverrides() && title.runtimeTitle().hasSeries();
       boolean key = title.hasKey();
 
       if(!series && !key) {

@@ -21,7 +21,7 @@ import {
 } from "./rich-title-draft";
 import { pointerNote, splitAtTriangles, TrianglePiece } from "./rich-title-checks";
 import {
-   convertRun, isInfoSymbol, isSeriesColor, newRunId, RICH_TITLE_CAPS
+   convertRun, ensureRunNames, isInfoSymbol, isSeriesColor, newRunId, RICH_TITLE_CAPS
 } from "./rich-title-draft-ops";
 
 export interface RichTitleRuleOwner {
@@ -297,6 +297,7 @@ export function insertDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCell
    run.breakBefore = false;
    symbol.highlights = directionRules(run);
    cell.runs.splice(cell.runs.indexOf(run), 0, symbol);
+   ensureRunNames(draft);
    return symbol;
 }
 
@@ -321,6 +322,7 @@ export function insertStateBadge(draft: RichTitleDraft, cell: RichTitleCellDraft
    badge.showStateWord = true;
    badge.highlights = stateRules(run.highlights);
    cell.runs.splice(cell.runs.indexOf(run) + 1, 0, badge);
+   ensureRunNames(draft);
    return badge;
 }
 
@@ -390,6 +392,7 @@ export function useDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDra
       else {
          item = JSON.parse(JSON.stringify(template));
          item.id = newRunId(draft);
+         item.name = null;
          item.value = piece.text;
       }
 
@@ -400,5 +403,6 @@ export function useDirectionSymbol(draft: RichTitleDraft, cell: RichTitleCellDra
    });
 
    cell.runs.splice(cell.runs.indexOf(run), 1, ...out);
+   ensureRunNames(draft);
    return first;
 }

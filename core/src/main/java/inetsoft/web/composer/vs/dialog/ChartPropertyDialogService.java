@@ -88,6 +88,10 @@ public class ChartPropertyDialogService {
          m.setScriptSetsTitle(Boolean.TRUE);
       }
 
+      if(m.getRichTitleMarked()) {
+         m.setScriptRunNames(RichTitleScriptScan.runNames(info));
+      }
+
       RichTitle rt = info.getRichTitle();
 
       if(rt == null) {
@@ -109,10 +113,16 @@ public class ChartPropertyDialogService {
    static void applyRichTitle(ChartVSAssemblyInfo info, TitlePropPaneModel m) {
       RichTitleDraft draft = m.getRichTitle();
       boolean marked = VizContext.of(info).modern;
-      boolean stored = info.getRichTitle() != null;
+      RichTitle old = info.getRichTitle();
+      boolean stored = old != null;
 
       if(marked && draft != null) {
          info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
+
+         if(stored) {
+            info.getRichTitle().takeOverrides(old);
+         }
+
          RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
          if(Boolean.TRUE.equals(m.getHideColorLegend())) {

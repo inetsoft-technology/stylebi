@@ -240,4 +240,17 @@ describe("ChartGeneralPane rich title", () => {
 
       expect(comp.model.titlePropPaneModel).toEqual(before);
    });
+
+   it("carries the script's run names into the seed", () => {
+      const comp = pane({
+         titlePropPaneModel: {visible: true, title: "Plain", richTitleMarked: true,
+                              scriptRunNames: ["delta"]}
+      });
+
+      comp.editRichTitle();
+
+      const seed = launcher.open.mock.calls[0][1].seed;
+      expect(seed.scriptRunNames).toEqual(["delta"]);
+      expect(seed.draft.cells[0].runs[0].name).toBe("title");
+   });
 });

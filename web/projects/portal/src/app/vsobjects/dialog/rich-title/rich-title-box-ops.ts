@@ -20,7 +20,7 @@ import {
    RichTitleBoxDraft, RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
 import { isLiteralValue } from "./rich-title-checks";
-import { isInfoSymbol, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
+import { ensureRunNames, isInfoSymbol, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import { newRun, stateRules } from "./rich-title-rule-ops";
 
 function nonBlank(value: string | null | undefined): boolean {
@@ -119,5 +119,6 @@ export function insertBoxStateBadge(draft: RichTitleDraft, cell: RichTitleCellDr
    badge.showStateWord = true;
    badge.highlights = stateRules(cell.box.highlights);
    cell.runs.push(badge);
+   ensureRunNames(draft);
    return badge;
 }

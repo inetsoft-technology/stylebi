@@ -264,4 +264,29 @@ describe("rich title launcher", () => {
 
       expect(client.sendEvent.mock.calls[0][1].hideColorLegend).toBe(true);
    });
+
+   it("opens the dialog with the script's run names from the seed or the fetched model", () => {
+      const seed: RichTitleDialogModel = {
+         draft: draft(), rich: true, scriptRunNames: ["delta"]
+      };
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [], seed },
+                          vi.fn());
+      expect(instance.scriptRunNames).toEqual(["delta"]);
+
+      instance = { onCommit: new EventEmitter<any>(), onCancel: new EventEmitter<void>() };
+      modal.componentInstance = instance;
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [] }, vi.fn());
+      expect(instance.scriptRunNames).toEqual([]);
+
+      instance = { onCommit: new EventEmitter<any>(), onCancel: new EventEmitter<void>() };
+      modal.componentInstance = instance;
+      modelService.getModel = vi.fn((uri: string) =>
+         of(uri.indexOf("scriptTree") >= 0 ? scriptTree :
+            { draft: draft(), rich: true, scriptRunNames: ["goal"] }));
+      openRichTitleDialog({ modelService, dialogService },
+                          { runtimeId: "rt1", objectId: "Chart1", variableValues: [] }, vi.fn());
+      expect(instance.scriptRunNames).toEqual(["goal"]);
+   });
 });
