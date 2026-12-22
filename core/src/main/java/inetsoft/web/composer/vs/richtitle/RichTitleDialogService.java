@@ -40,6 +40,7 @@ import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.util.Catalog;
 import inetsoft.util.MessageException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -125,6 +126,22 @@ public class RichTitleDialogService {
 
          // the chart's own sheet, which is an embedded one for a chart inside it
          return textValues(info.getViewsheet(), rvs);
+      });
+   }
+
+   /**
+    * @return what the chart's date comparison offers, or null unless the assembly is a marked
+    *         chart.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public RichTitleComparisonModel getComparison(@ClusterProxyKey String runtimeId,
+                                                 String objectId, Principal principal)
+      throws Exception
+   {
+      return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
+         ChartVSAssemblyInfo info =
+            getMarkedChart(viewsheetService.getViewsheet(runtimeId, principal), objectId);
+         return info == null ? null : RichTitleComparisons.model(info);
       });
    }
 
@@ -273,7 +290,7 @@ public class RichTitleDialogService {
       model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
       model.setRuns(runPreviews(rich, titleFormat, tr));
       model.setBoxes(boxPreviews(rich));
-      addFindings(model, rich, titleFormat, tr, failures);
+      addFindings(model, rich, titleFormat, tr, failures, comparisonOff(info, rich, principal));
 
       List<ChartSeriesTable.Entry> entries = legendEntries(table);
       boolean legendShown = isColorLegendShown(info);
@@ -294,12 +311,41 @@ public class RichTitleDialogService {
    }
 
    /**
-    * Adds the font, character and script findings to the preview; a failing font check leaves
-    * out only the font and character findings, and any other failure leaves out all of them.
+    * @return the note for each expression that reads the chart's date comparison while there is
+    *         none; empty when date comparison is applied.
+    */
+   private static Map<DynamicValue, String> comparisonOff(ChartVSAssemblyInfo info, RichTitle rich,
+                                                          Principal principal)
+   {
+      Map<DynamicValue, String> notes = new IdentityHashMap<>();
+
+      for(DynamicValue value : rich.getDynamicValues()) {
+         if(DateComparisonExpressions.uses(value, info.getName())) {
+            notes.put(value, "");
+         }
+      }
+
+      if(!notes.isEmpty()) {
+         if(RichTitleComparisons.unavailable(info) == null) {
+            return Map.of();
+         }
+
+         String note = Catalog.getCatalog(principal).getString("richTitle.comparison.off");
+         notes.replaceAll((value, old) -> note);
+      }
+
+      return notes;
+   }
+
+   /**
+    * Adds the font, character, script and date comparison findings to the preview; a failing font
+    * check leaves out only the font and character findings, and any other failure leaves out all
+    * of them.
     */
    private void addFindings(RichTitlePreviewModel model, RichTitle rich,
                             VSCompositeFormat titleFormat, RunTranslator tr,
-                            Map<DynamicValue, String> failures)
+                            Map<DynamicValue, String> failures,
+                            Map<DynamicValue, String> comparisonOff)
    {
       RichTitleChecks.Result result = null;
 
@@ -322,24 +368,24 @@ public class RichTitleDialogService {
          for(TitleRun run : rich.getRuns()) {
             addFailure(found, run, run instanceof TextRun ? ((TextRun) run).getValue() :
                           run instanceof ProgressRun ? ((ProgressRun) run).getValue() : null,
-                       RichTitleFinding.Field.VALUE, failures);
+                       RichTitleFinding.Field.VALUE, failures, comparisonOff);
 
             if(run instanceof ProgressRun) {
                addFailure(found, run, ((ProgressRun) run).getTarget(),
-                          RichTitleFinding.Field.TARGET, failures);
+                          RichTitleFinding.Field.TARGET, failures, comparisonOff);
             }
 
             addFailure(found, run, run.getDriver(), RichTitleFinding.Field.DRIVER,
-                       failures);
+                       failures, comparisonOff);
 
             if(run instanceof BadgeRun) {
                addFailure(found, run, ((BadgeRun) run).getLeadingDriver(),
-                          RichTitleFinding.Field.LEADING_DRIVER, failures);
+                          RichTitleFinding.Field.LEADING_DRIVER, failures, comparisonOff);
             }
 
             if(run instanceof SymbolRun) {
                addFailure(found, run, ((SymbolRun) run).getTooltip(),
-                          RichTitleFinding.Field.TOOLTIP, failures);
+                          RichTitleFinding.Field.TOOLTIP, failures, comparisonOff);
             }
          }
 
@@ -356,12 +402,13 @@ public class RichTitleDialogService {
                CellBox cellBox = cell.getBox();
                DynamicValue own = cellBox == null ? null : cellBox.getDriver();
 
-               if(cell.getRow() == preview.getRow() && cell.getCol() == preview.getCol() &&
-                  own != null && failures.containsKey(own))
-               {
-                  String message = failures.get(own);
-                  preview.setFindings(List.of(RichTitleFinding.script(
-                     RichTitleFinding.Field.DRIVER, message.isEmpty() ? null : message)));
+               if(cell.getRow() == preview.getRow() && cell.getCol() == preview.getCol()) {
+                  List<RichTitleFinding> findings = expressionFindings(
+                     own, RichTitleFinding.Field.DRIVER, failures, comparisonOff);
+
+                  if(!findings.isEmpty()) {
+                     preview.setFindings(findings);
+                  }
                }
             }
          }
@@ -376,15 +423,33 @@ public class RichTitleDialogService {
 
    private static void addFailure(Map<String, List<RichTitleFinding>> found, TitleRun run,
                                   DynamicValue value, RichTitleFinding.Field field,
-                                  Map<DynamicValue, String> failures)
+                                  Map<DynamicValue, String> failures,
+                                  Map<DynamicValue, String> comparisonOff)
    {
-      if(value == null || !failures.containsKey(value)) {
-         return;
+      List<RichTitleFinding> findings = expressionFindings(value, field, failures, comparisonOff);
+
+      if(!findings.isEmpty()) {
+         found.computeIfAbsent(run.getId(), k -> new ArrayList<>()).addAll(findings);
+      }
+   }
+
+   private static List<RichTitleFinding> expressionFindings(DynamicValue value,
+                                                            RichTitleFinding.Field field,
+                                                            Map<DynamicValue, String> failures,
+                                                            Map<DynamicValue, String> comparisonOff)
+   {
+      List<RichTitleFinding> findings = new ArrayList<>();
+
+      if(value != null && failures.containsKey(value)) {
+         String message = failures.get(value);
+         findings.add(RichTitleFinding.script(field, message.isEmpty() ? null : message));
       }
 
-      String message = failures.get(value);
-      found.computeIfAbsent(run.getId(), k -> new ArrayList<>())
-         .add(RichTitleFinding.script(field, message.isEmpty() ? null : message));
+      if(value != null && comparisonOff.containsKey(value)) {
+         findings.add(RichTitleFinding.comparison(field, comparisonOff.get(value)));
+      }
+
+      return findings;
    }
 
    void setFontProbe(FontProbe probe) {

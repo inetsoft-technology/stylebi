@@ -120,8 +120,10 @@ public final class RichTitleSpeech {
          (badge.isShowStateWord() || badge.getPolarity() != null);
       StringBuilder spoken = new StringBuilder();
 
+      // "up" says what the plus sign would
       for(String part : new String[] { leading == null ? null : leading.word(),
-                                       spokenText(badge, titleFormat, translator),
+                                       spokenText(badge, titleFormat, translator,
+                                                  leading != SymbolShape.UP),
                                        say ? RichTitleLocalization.ruleWord(badge, match, translator) : null })
       {
          if(part != null && !part.isEmpty()) {
@@ -133,7 +135,13 @@ public final class RichTitleSpeech {
    }
 
    static String spokenText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr) {
-      String text = RichTitleText.runText(run, titleFormat, tr);
+      return spokenText(run, titleFormat, tr, true);
+   }
+
+   private static String spokenText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr,
+                                    boolean plus)
+   {
+      String text = RichTitleText.runText(run, titleFormat, tr, plus);
 
       // a translation is said as it is
       if(RichTitleLocalization.translatedText(run, tr == null ? RunTranslator.NONE : tr) != null) {

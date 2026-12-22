@@ -27,7 +27,7 @@ import java.util.Objects;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class RichTitleFinding implements Serializable {
-   public enum Kind { FONT, GLYPH, SCRIPT }
+   public enum Kind { FONT, GLYPH, SCRIPT, COMPARISON }
 
    public enum Field {
       FONT, VALUE, NULL_TEXT, STATE_WORD, TOOLTIP, DRIVER, LEADING_DRIVER, RULE, TARGET
@@ -63,6 +63,13 @@ public final class RichTitleFinding implements Serializable {
     */
    public static RichTitleFinding script(Field field, String message) {
       return new RichTitleFinding(Kind.SCRIPT, field, null, null, null, message);
+   }
+
+   /**
+    * @return a finding for an expression that reads a date comparison the chart doesn't have.
+    */
+   public static RichTitleFinding comparison(Field field, String message) {
+      return new RichTitleFinding(Kind.COMPARISON, field, null, null, null, message);
    }
 
    public Kind getKind() {

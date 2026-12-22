@@ -59,6 +59,17 @@ class RichTitleOverridesTest {
    }
 
    @Test
+   void aRuntimeCopyKeepsThePlusSign() {
+      RichTitle title = title();
+      ((TextRun) title.getRun("r1")).setSigned(true);
+      title.overrideRun("r1", VALUE, 5);
+      TextRun shown = (TextRun) title.runtimeTitle().getRun("r1");
+      assertTrue(shown.isSigned());
+      assertEquals("+5", RichTitleText.runText(shown, null));
+      assertTrue(((TextRun) title.scriptTitle().getRun("r1")).isSigned());
+   }
+
+   @Test
    void eachOwnRunReplacesTheLastOneAsAWhole() {
       RichTitle title = title();
       runScript(title, () -> {

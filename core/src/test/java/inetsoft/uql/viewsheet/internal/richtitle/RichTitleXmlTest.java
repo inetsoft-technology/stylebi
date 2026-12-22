@@ -303,6 +303,50 @@ class RichTitleXmlTest {
    }
 
    @Test
+   void signedIsWrittenOnlyWhenSet() throws Exception {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun text = new TextRun("r1", "1");
+      BadgeRun badge = new BadgeRun("r2", "2");
+      badge.setLeading(SymbolShape.AUTO);
+      cell.getRuns().add(text);
+      cell.getRuns().add(badge);
+      title.getCells().add(cell);
+      RichTitle plain = title.clone();
+      assertEquals("""
+         <richTitle>
+         <cell row="0" col="0">
+         <text id="r1">
+         <value><![CDATA[1]]></value></text>
+         <badge id="r2" leading="auto">
+         <value><![CDATA[2]]></value></badge>
+         </cell>
+         </richTitle>
+         """, unix(write(title)));
+
+      for(TextRun run : java.util.List.of(text, badge)) {
+         assertFalse(run.isSigned());
+         run.setSigned(true);
+         assertTrue(run.clone().isSigned());
+         assertEquals(run, run.clone());
+      }
+
+      String xml = write(title);
+      assertTrue(xml.contains("<text id=\"r1\" signed=\"true\">"), xml);
+      assertTrue(xml.contains("<badge id=\"r2\" leading=\"auto\" signed=\"true\">"), xml);
+      RichTitle back = parse(xml);
+      assertTrue(((TextRun) back.getRun("r1")).isSigned());
+      assertTrue(((TextRun) back.getRun("r2")).isSigned());
+      assertEquals(title, back);
+      assertEquals(xml, write(back));
+
+      for(int i = 0; i < 2; i++) {
+         assertNotEquals(plain.getRuns().get(i), title.getRuns().get(i));
+         assertNotEquals(plain.getRuns().get(i).hashCode(), title.getRuns().get(i).hashCode());
+      }
+   }
+
+   @Test
    void aBadgeNeverCarriesSpaceBefore() throws Exception {
       RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
          "<badge id=\"b1\" spaceBefore=\"true\"><value><![CDATA[OK]]></value></badge>" +

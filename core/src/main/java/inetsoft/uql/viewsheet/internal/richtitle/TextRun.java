@@ -95,6 +95,26 @@ public class TextRun extends TitleRun {
       this.spaceBefore = spaceBefore;
    }
 
+   /**
+    * @return true if a number above zero shows a plus sign, and one that rounds to zero no sign.
+    */
+   public boolean isSigned() {
+      return signed;
+   }
+
+   public void setSigned(boolean signed) {
+      this.signed = signed;
+   }
+
+   /**
+    * Writes the attribute of the plus sign, only when set.
+    */
+   protected void writeSigned(PrintWriter writer) {
+      if(signed) {
+         writer.print(" signed=\"true\"");
+      }
+   }
+
    @Override
    protected void writeKindAttributes(PrintWriter writer) {
       if(valueRun) {
@@ -104,6 +124,8 @@ public class TextRun extends TitleRun {
       if(spaceBefore) {
          writer.print(" spaceBefore=\"true\"");
       }
+
+      writeSigned(writer);
    }
 
    @Override
@@ -164,6 +186,7 @@ public class TextRun extends TitleRun {
       nullText = Tool.getAttribute(elem, "nullText");
       setValueRun("true".equals(Tool.getAttribute(elem, "valueRun")));
       setSpaceBefore("true".equals(Tool.getAttribute(elem, "spaceBefore")));
+      setSigned("true".equals(Tool.getAttribute(elem, "signed")));
       String text = Tool.getChildValueByTagName(elem, "value");
       value.setDValue(text == null ? "" : text);
       Element fnode = Tool.getChildNodeByTagName(elem, "XFormatInfo");
@@ -193,13 +216,14 @@ public class TextRun extends TitleRun {
       TextRun run = (TextRun) obj;
       return Objects.equals(value.getDValue(), run.value.getDValue()) &&
          Objects.equals(format, run.format) && Objects.equals(nullText, run.nullText) &&
-         isValueRun() == run.isValueRun() && isSpaceBefore() == run.isSpaceBefore();
+         isValueRun() == run.isValueRun() && isSpaceBefore() == run.isSpaceBefore() &&
+         signed == run.signed;
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(super.hashCode(), value.getDValue(), format, nullText,
-                          isValueRun(), isSpaceBefore());
+                          isValueRun(), isSpaceBefore(), signed);
    }
 
    @Override
@@ -228,6 +252,7 @@ public class TextRun extends TitleRun {
 
    private boolean valueRun;
    private boolean spaceBefore;
+   private boolean signed;
    private DynamicValue2 value;
    private XFormatInfo format;
    private String nullText;

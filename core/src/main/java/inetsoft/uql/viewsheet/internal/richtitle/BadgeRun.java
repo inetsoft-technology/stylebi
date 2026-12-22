@@ -187,6 +187,8 @@ public class BadgeRun extends TextRun {
       if(showStateWord) {
          writer.print(" stateWord=\"true\"");
       }
+
+      writeSigned(writer);
    }
 
    @Override

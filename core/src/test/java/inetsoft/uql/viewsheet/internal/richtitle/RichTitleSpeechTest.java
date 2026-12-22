@@ -138,6 +138,32 @@ class RichTitleSpeechTest {
    }
 
    @Test
+   void theArrowWordReplacesThePlusSign() {
+      BadgeRun badge = new BadgeRun("g", "=script");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setSigned(true);
+      badge.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "#,##0.0%"));
+      badge.getValue().setRValue(0.124);
+      assertEquals("up 12.4%", one(badge));
+
+      badge.getValue().setRValue(0.0004);
+      assertEquals("up 0.0%", one(badge));
+      badge.getValue().setRValue(-0.0004);
+      assertEquals("down 0.0%", one(badge));
+
+      badge.getValue().setRValue(0.124);
+      badge.setLeading(SymbolShape.DOT);
+      assertEquals("+12.4%", one(badge));
+      badge.setLeading(null);
+      assertEquals("+12.4%", one(badge));
+
+      TextRun text = new TextRun("t", "=script");
+      text.setSigned(true);
+      text.getValue().setRValue(5);
+      assertEquals("+5", one(text));
+   }
+
+   @Test
    void typedLettersStayAsWritten() {
       assertEquals("4.82M", one(new TextRun("a", "4.82M")));
    }
