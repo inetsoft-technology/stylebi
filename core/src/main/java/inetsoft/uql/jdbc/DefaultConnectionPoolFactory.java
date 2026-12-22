@@ -162,7 +162,7 @@ public class DefaultConnectionPoolFactory implements ConnectionPoolFactory {
             }
 
             // fail with a message that names the option if the driver rejects it
-            if(jdbcDataSource.isReadOnly()) {
+            if(connection != null && jdbcDataSource.isReadOnly()) {
                JDBCHandler.setReadOnly(connection, jdbcDataSource);
             }
          }

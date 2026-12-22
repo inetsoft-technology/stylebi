@@ -4400,8 +4400,8 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
-    * Refuses the read-only option for a driver that can't apply it. The Hive connection wrapper
-    * ignores the failure of setReadOnly, so the option would silently do nothing.
+    * Refuses the read-only option for a driver that can't apply it. The Apache Hive driver's
+    * connection wrapper ignores the failure of setReadOnly, so the option would silently do nothing.
     */
    public static void checkReadOnlySupported(JDBCDataSource xds) {
       String driver = xds.getDriver();

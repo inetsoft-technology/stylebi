@@ -139,6 +139,15 @@ class DefaultConnectionPoolFactoryReadOnlyTest {
    }
 
    @Test
+   void aDriverThatReturnsNoConnectionDoesNotBlameTheOption() {
+      JDBCDataSource ds = dataSource();
+      ds.setDriver(NoConnectionDriver.class.getName());
+      ds.setReadOnly(true);
+
+      assertDoesNotThrow(() -> factory.createDataSourceConfig(ds, false));
+   }
+
+   @Test
    void hiveIsRefused() {
       JDBCDataSource ds = dataSource();
       ds.setDriver("org.apache.hive.jdbc.HiveDriver");
@@ -234,6 +243,14 @@ class DefaultConnectionPoolFactoryReadOnlyTest {
 
       @Override
       public java.util.logging.Logger getParentLogger() {
+         return null;
+      }
+   }
+
+   // the driver does not accept the URL
+   public static class NoConnectionDriver extends RejectingDriver {
+      @Override
+      public Connection connect(String url, Properties info) {
          return null;
       }
    }
