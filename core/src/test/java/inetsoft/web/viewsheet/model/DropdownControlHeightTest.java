@@ -114,6 +114,19 @@ class DropdownControlHeightTest {
    }
 
    @Test
+   void aMarkedDropdownWithATypedHeightKeepsItsBox() {
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = dropdown(vs, "Sel1", VizMark.MODERN_LIGHT);
+      list.getSelectionListInfo().setPixelSize(new Dimension(120, 26));
+
+      VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
+
+      assertEquals(26, model.getObjectFormat().getHeight(), 0.01, "a typed height stays");
+      assertEquals(32, model.getTitleFormat().getHeight(), 0.01);
+   }
+
+   @Test
    void anUnmarkedDropdownKeepsItsStoredBox() {
       Viewsheet vs = new Viewsheet();
       SelectionListVSAssembly list = dropdown(vs, "Sel1", null);

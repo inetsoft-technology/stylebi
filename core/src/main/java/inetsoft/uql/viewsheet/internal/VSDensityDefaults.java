@@ -201,6 +201,16 @@ public final class VSDensityDefaults {
    }
 
    /**
+    * Whether a closed selection dropdown's stored height is one a rule wrote, at any tier: the
+    * legacy default, a control height (24 / 28 / 30) or a title lane (28 / 32 / 36). Any other
+    * height was typed by the author.
+    */
+   public static boolean isSeededDropdownHeight(int height) {
+      return isSeededControlHeight(height) || height == titleHeightForMode(DENSE) ||
+         height == titleHeightForMode(COMPACT) || height == titleHeightForMode(COMFORTABLE);
+   }
+
+   /**
     * Whether a single control's height is one the control-height rule writes or replaces: the
     * legacy default or a tier height.
     */

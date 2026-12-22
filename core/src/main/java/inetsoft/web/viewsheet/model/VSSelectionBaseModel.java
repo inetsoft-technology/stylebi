@@ -47,8 +47,13 @@ public abstract class VSSelectionBaseModel<T extends AbstractSelectionVSAssembly
          getTitleFormat().setHeight(fieldHeight);
 
          // the closed dropdown's box is its field: a marked one saved at an earlier lane or
-         // control height still draws, in the composer too, at the lane it follows now
-         if(assemblyInfo.getVizMark() != null) {
+         // control height still draws, in the composer too, at the lane it follows now. A height
+         // no rule writes was typed by the author and stays.
+         Dimension stored = assemblyInfo.getPixelSize();
+
+         if(assemblyInfo.getVizMark() != null &&
+            (stored == null || VSDensityDefaults.isSeededDropdownHeight(stored.height)))
+         {
             getObjectFormat().setHeight(fieldHeight);
          }
       }
