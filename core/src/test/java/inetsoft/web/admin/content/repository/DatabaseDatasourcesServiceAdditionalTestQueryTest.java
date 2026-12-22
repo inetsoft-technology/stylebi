@@ -88,6 +88,7 @@ class DatabaseDatasourcesServiceAdditionalTestQueryTest {
    @Autowired
    private SecurityEngineOverrides securityEngineOverrides;
    private Map<String, Object> store;
+   private final DatabaseSettingsService settingsService = mock(DatabaseSettingsService.class);
    private DatabaseDatasourcesService service;
    private Principal principal;
    private Principal oldContext;
@@ -138,7 +139,7 @@ class DatabaseDatasourcesServiceAdditionalTestQueryTest {
       when(security.checkPermission(any(), any(), anyString(), any())).thenReturn(true);
       service = new DatabaseDatasourcesService(
          new DatabaseTypeService(List.of(new CustomDatabaseType(), new AccessDatabaseType())),
-         security, mock(DatabaseSettingsService.class), REPOSITORY,
+         security, settingsService, REPOSITORY,
          mock(ResourcePermissionService.class), mock(DataSourceStatusService.class),
          mock(IgniteSessionRepository.class), REGISTRY, mock(RenameTransformHandler.class));
 
@@ -253,6 +254,83 @@ class DatabaseDatasourcesServiceAdditionalTestQueryTest {
       assertNull(JDBCUtil.getConnectionTestQuery("addOld"),
                  "the renamed additional connection's test query was left behind");
       assertEquals("SELECT OLD", testQuery(stored(PARENT).getDataSource("addNew")));
+   }
+
+   // Bug #84903, the read-only option through the same saves
+
+   @Test
+   void aSaveStoresTheReadOnlyOptionAndAnOmittedOneKeepsIt() throws Exception {
+      JDBCDataSource parent = stored(PARENT);
+      DatabaseDefinition base = edit(parent);
+      base.setReadOnly(true);
+      DatabaseDefinition child = edit(parent.getDataSource("addKeep"));
+      child.setOldName("addKeep");
+      child.setReadOnly(true);
+      save(base, child);
+
+      assertTrue(stored(PARENT).isReadOnly());
+      assertTrue(stored(PARENT).getDataSource("addKeep").isReadOnly());
+
+      // a client that doesn't know the option, and renames the additional connection
+      parent = stored(PARENT);
+      base = edit(parent);
+      base.setReadOnly(null);
+      child = edit(parent.getDataSource("addKeep"));
+      child.setOldName("addKeep");
+      child.setName("addNew");
+      child.setReadOnly(null);
+      save(base, child);
+
+      assertTrue(stored(PARENT).isReadOnly(), "the option of the data source was cleared");
+      assertTrue(stored(PARENT).getDataSource("addNew").isReadOnly(),
+                 "the option of the additional connection was cleared");
+
+      parent = stored(PARENT);
+      base = edit(parent);
+      base.setReadOnly(false);
+      child = edit(parent.getDataSource("addNew"));
+      child.setOldName("addNew");
+      child.setReadOnly(false);
+      save(base, child);
+
+      assertFalse(stored(PARENT).isReadOnly());
+      assertFalse(stored(PARENT).getDataSource("addNew").isReadOnly());
+   }
+
+   @Test
+   void aSaveOfAnAdditionalConnectionNodeKeepsAnOmittedReadOnlyOption() throws Exception {
+      stored(PARENT).getDataSource("addKeep").setReadOnly(true);
+      DatabaseDefinition definition = edit(stored(PARENT).getDataSource("addKeep"));
+      definition.setReadOnly(null);
+      service.saveDatabase(PARENT + "/addKeep", DataSourceSettingsModel.builder()
+         .uploadEnabled(false).dataSource(definition).build(),
+                           ActionRecord.ACTION_NAME_EDIT, principal);
+
+      assertTrue(stored(PARENT).getDataSource("addKeep").isReadOnly());
+   }
+
+   @Test
+   void aConnectionTestUsesTheStoredReadOnlyOptionWhenItIsOmitted() {
+      stored(PARENT).setReadOnly(true);
+      DatabaseDefinition definition = edit(stored(PARENT));
+      definition.setReadOnly(null);
+      service.testDataSourceConnection(PARENT, definition, principal, false);
+
+      verify(settingsService).testConnection(any(), argThat(JDBCDataSource::isReadOnly),
+                                             eq(principal));
+
+      definition.setReadOnly(false);
+      service.testDataSourceConnection(PARENT, definition, principal, false);
+
+      verify(settingsService).testConnection(any(), eq(principal));
+   }
+
+   private void save(DatabaseDefinition base, DatabaseDefinition... additionals)
+      throws Exception
+   {
+      service.saveDatabase(PARENT, DataSourceSettingsModel.builder()
+         .uploadEnabled(false).dataSource(base).additionalDataSources(additionals).build(),
+                           ActionRecord.ACTION_NAME_EDIT, principal);
    }
 
    private void saveParent(JDBCDataSource parent, DatabaseDefinition... additionals)

@@ -224,7 +224,7 @@ class SelectionAggregateDoubleItemTest {
    @Test
    void bigAverageWithAFractionSelectsItsRow() throws Exception {
       List<String> items = listItems(Source.BIG_AVG);
-      assertEquals(List.of("9.007199254740992E15"), items);
+      assertEquals(List.of("9007199254740992.8333"), items);
 
       List<Object> rows = select(Source.BIG_AVG, items.get(0));
       assertEquals(1, rows.size(), rows + " " + SENT);

@@ -38,7 +38,7 @@ package inetsoft.web.admin.content.repository;
  * AssetUtil.getAssetRepository() and AutoSaveUtils / RecycleUtils static methods are intercepted
  * with MockedStatic (always closed in try-with-resources).
  *
- * getRecycleBinFolderSettings() and getRepositoryRecycleBinEntryModel() call
+ * getRecycleBinFolderSettings() and getRepositoryRecycleBinEntryModel() (found entry) call
  * AssetUtil.getAssetRepository() deeply and are covered by E2E tests.
  *
  * Coverage scope:
@@ -47,6 +47,7 @@ package inetsoft.web.admin.content.repository;
  *   [non-My-Dashboard path]       isMyDashboard false → getEntry(path) with original path
  *   [My Portal Dashboards path]   isMyDashboard true → getEntry(Tool.MY_DASHBOARD + "/" + path)
  *   [entry not found]             getEntry returns null → restoreNode returns null
+ *   [entry model not found]       getEntry returns null → getRepositoryRecycleBinEntryModel returns null
  *   [sheet entry]                 isSheet() true → RecycleUtils.restoreSheet() called
  *   [WS folder entry]             isWSFolder() true → RecycleUtils.restoreWSFolder() called
  */
@@ -319,6 +320,14 @@ class RepositoryRecycleBinControllerTest {
       when(recycleBin.getEntry("missing")).thenReturn(null);
 
       assertNull(controller.restoreNode("missing", false, principal));
+   }
+
+   // Bug #84873: an unknown recycle bin path (e.g. an ordinary folder "Recycle Binders") must not NPE
+   @Test
+   void getRepositoryRecycleBinEntryModel_entryNotFound_returnsNull() {
+      when(recycleBin.getEntry("Recycle Binders")).thenReturn(null);
+
+      assertNull(controller.getRepositoryRecycleBinEntryModel("Recycle Binders", ""));
    }
 
    // [sheet entry] isSheet() true → RecycleUtils.restoreSheet called

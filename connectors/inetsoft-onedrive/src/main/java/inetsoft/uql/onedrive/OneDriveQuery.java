@@ -358,7 +358,14 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    @Override
    public void loadOutputColumns(VariableTable vtable) throws Exception {
       ColumnDefinition[] columnDef = getColumns();
-      XTypeNode[] cols = new XTypeNode[getColumns().length];
+
+      // the file could not be loaded, loadFile() has added a user message that says why. This
+      // text must not contain that message or be contained in it, a caller shows both
+      if(columnDef == null) {
+         throw new IOException("No columns could be read from the file.");
+      }
+
+      XTypeNode[] cols = new XTypeNode[columnDef.length];
       int j = 0;
 
       for(int i = 0; i < cols.length; i++) {
@@ -633,6 +640,11 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             IOUtils.copy(inputStream, outputStream);
          }
 
+         // a body of unknown length gives an empty stream instead of no stream
+         if(temp.length() == 0) {
+            throw new EmptyFileException();
+         }
+
          temp.deleteOnExit();
       }
       catch(Exception e) {
@@ -674,11 +686,22 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             {
                return MessageFormat.format(bundle.getString("error.loadFile.notFound"), path);
             }
+
+            // the exception message is a dump of the request and response, don't show it
+            return MessageFormat.format(bundle.getString("error.loadFile.failed"), path,
+                                        getServiceErrorText(gse));
          }
       }
 
       return MessageFormat.format(bundle.getString("error.loadFile.failed"), path,
                                   error.getMessage());
+   }
+
+   private static String getServiceErrorText(GraphServiceException error) {
+      GraphError serviceError = error.getServiceError();
+      String message = serviceError == null || serviceError.message == null ?
+         "" : serviceError.message.replaceAll("\\s+", " ").trim();
+      return message.isEmpty() ? "HTTP " + error.getResponseCode() : message;
    }
 
    private static final class EmptyFileException extends IOException {

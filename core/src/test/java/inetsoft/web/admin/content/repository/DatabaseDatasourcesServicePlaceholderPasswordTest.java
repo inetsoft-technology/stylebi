@@ -218,6 +218,8 @@ class DatabaseDatasourcesServicePlaceholderPasswordTest {
       storeSource("hr/payroll", "stored-secret");
       DatabaseDefinition definition = placeholderDefinition("payroll");
       definition.getAuthentication().setPassword("typed-password");
+      // sent by the editor, an omitted option is read from the stored data source
+      definition.setReadOnly(false);
 
       service.testDataSourceConnection("hr/payroll", definition, principal, false);
 

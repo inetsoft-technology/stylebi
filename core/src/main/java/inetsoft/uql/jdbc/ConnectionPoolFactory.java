@@ -35,7 +35,9 @@ public interface ConnectionPoolFactory extends AutoCloseable {
    }
 
    /**
-    * Gets the connection pool for a JDBC data source.
+    * Gets the connection pool for a JDBC data source. An implementation must honor
+    * {@link JDBCDataSource#isReadOnly()}, by making the connections read-only with auto-commit
+    * off or by refusing the data source.
     *
     * @param jdbcDataSource the JDBC data source.
     * @param user           the principal that identifies the user for whom the

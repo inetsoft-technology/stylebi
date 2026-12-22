@@ -111,4 +111,94 @@ class MarkdownPresenterTest {
 
       assertEquals(0, nonWhiteBottom, "bottom of the block must be clipped out of the top slice");
    }
+
+   @Test
+   void aPageBreakNeverLeavesAHeadingWithoutTheTextThatFollowsIt() {
+      assertHeadingKept(SPACER + "## Insights", "text");
+      assertHeadingKept(SPACER + "## Insights", "- first\n- second");
+      assertHeadingKept("A paragraph of prose.\n\n## Assumptions", "text");
+   }
+
+   @Test
+   void aPageBreakKeepsConsecutiveHeadingsWithTheFollowingText() {
+      assertHeadingKept(SPACER + "## Insights\n\n## Assumptions", "text");
+      // spacer, three headings and a line of text are about 90pt
+      assertHeadingKept(SPACER + "## Insights\n\n## First\n\n## Second", "text");
+   }
+
+   @Test
+   void aHeadingRunTooTallToMoveKeepsThePlainLineBreak() {
+      String headings = "## Heading\n\n".repeat(12);
+      String md = headings + "text";
+      float runBottom = height(headings);
+      assertTrue(runBottom > 144, "the run is taller than the bound: " + runBottom);
+
+      for(float bufh = runBottom; bufh < height(md); bufh++) {
+         float kept = bufh - adjustment(md, 0, bufh);
+         assertTrue(kept >= runBottom, "bufh=" + bufh + " kept only " + kept);
+      }
+   }
+
+   @Test
+   void aContinuationPageStartingAtAHeadingPrintsItWithItsText() {
+      String intro = "First paragraph.";
+      String md = intro + "\n\n## Assumptions\n\ntext\n\nmore text";
+      float headingTop = height(intro) + 6;
+      float textBottom = height(intro + "\n\n## Assumptions\n\ntext");
+
+      for(float bufh = textBottom - headingTop; bufh <= height(md) - headingTop; bufh++) {
+         float kept = bufh - adjustment(md, headingTop, bufh);
+         assertTrue(headingTop + kept >= textBottom, "bufh=" + bufh + " kept only " + kept);
+      }
+
+      // paginate with short pages: every page prints something
+      for(float page = 45; page < height(md); page++) {
+         for(float starty = 0; starty < height(md); ) {
+            float kept = page - adjustment(md, starty, page);
+            assertTrue(kept > 0, "page=" + page + " stalls at " + starty);
+            starty += kept;
+         }
+      }
+   }
+
+   @Test
+   void headingOnlyAndHeadingLessTextBreakAtTheLineOnly() {
+      float headingHeight = height("## Alone");
+
+      for(float bufh = 1; bufh < headingHeight; bufh++) {
+         assertEquals(bufh, adjustment("## Alone", 0, bufh), "bufh=" + bufh);
+      }
+
+      String prose = "one\n\ntwo";
+      float first = height("one");
+
+      for(float bufh = first; bufh <= first + 6; bufh++) {
+         assertEquals(0, adjustment(prose, 0, bufh), "bufh=" + bufh);
+      }
+   }
+
+   /** Sweeps every page break: no page piece may end between a heading and its first line. */
+   private void assertHeadingKept(String upToHeading, String following) {
+      String md = upToHeading + "\n\n" + following;
+      float headingBottom = height(upToHeading);
+      // a one-word paragraph is as tall as the first line of the following text
+      float firstLineBottom = height(upToHeading + "\n\nx");
+
+      for(float bufh = 1; bufh < height(md); bufh++) {
+         float kept = bufh - adjustment(md, 0, bufh);
+         assertFalse(kept >= headingBottom && kept < firstLineBottom,
+                     md + " bufh=" + bufh + " leaves a heading at the page bottom, kept=" + kept);
+      }
+   }
+
+   private float height(String md) {
+      return presenter.getPreferredSize(md, 500).height;
+   }
+
+   private float adjustment(String md, float starty, float bufh) {
+      return presenter.getHeightAdjustment(md, null, presenter.getPreferredSize(md, 500),
+                                           starty, 500, bufh);
+   }
+
+   private static final String SPACER = "\u00a0\n\n";
 }

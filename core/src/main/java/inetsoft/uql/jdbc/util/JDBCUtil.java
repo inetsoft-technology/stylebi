@@ -1382,6 +1382,7 @@ public class JDBCUtil {
       result.getInfo().setCustomEditMode(jdbcDataSource.isCustomEditMode() || type instanceof CustomDatabaseType);
       result.getInfo().setCustomUrl(jdbcDataSource.getCustomUrl() == null ? url : jdbcDataSource.getCustomUrl());
       result.setAnsiJoin(jdbcDataSource.isAnsiJoin());
+      result.setReadOnly(jdbcDataSource.isReadOnly());
       result.setDefaultDatabase(jdbcDataSource.getDefaultDatabase());
       result.setTableNameOption(jdbcDataSource.getTableNameOption());
       result.setTransactionIsolation(jdbcDataSource.getTransactionIsolation());

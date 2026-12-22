@@ -124,9 +124,10 @@ export class TabularFileBrowser implements AfterViewInit {
          {
             return "Folder needs to match the following pattern: " + this.pattern[i];
          }
-         // pattern for files
+         // pattern for files, matched ignoring case like the server matches file
+         // extensions (e.g. SUMMARY.XLSX is an .xlsx file)
          else if(i == 1 && !this.selectedFile.folder &&
-            !this.selectedFile.absolutePath.match(this.pattern[i]))
+            !new RegExp(this.pattern[i], "i").test(this.selectedFile.absolutePath))
          {
             return "File needs to match the following pattern: " + this.pattern[i];
          }

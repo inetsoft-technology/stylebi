@@ -31,6 +31,7 @@ export interface DatabaseDefinitionModel {
    description?: string;
    unasgn?: boolean;
    ansiJoin: boolean;
+   readOnly?: boolean;
    transactionIsolation: number;
    tableNameOption: number;
    defaultDatabase: string;

@@ -71,6 +71,26 @@ export namespace Tool {
    export const uniq: <T>(arr: T[]) => T[] = require("lodash/uniq");
    export const startCase: (string) => string = require("lodash/startCase");
 
+   /**
+    * True for the recycle bin root and any path below it (including the legacy
+    * "My Dashboards/Recycle Bin" scope). The name must end at a "/" boundary, so an ordinary
+    * folder such as "Recycle Binders" is not a recycle bin path.
+    */
+   export function isRecycleBinPath(path: string): boolean {
+      return !!path && (isUnder(path, RECYCLE_BIN) || isUnder(path, MY_REPORTS_RECYCLE_BIN));
+   }
+
+   /**
+    * True for a path strictly below the recycle bin root (the bin root itself is excluded).
+    */
+   export function isInRecycleBin(path: string): boolean {
+      return !!path && isRecycleBinPath(path) && path !== RECYCLE_BIN;
+   }
+
+   function isUnder(path: string, root: string): boolean {
+      return path === root || path.startsWith(root + "/");
+   }
+
    export function getServletRepositoryPath(): string {
       return "../reports";
    }

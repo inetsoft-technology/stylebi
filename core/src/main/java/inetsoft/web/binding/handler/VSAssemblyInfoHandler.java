@@ -369,7 +369,8 @@ public class VSAssemblyInfoHandler {
       for(String field : fields) {
          ConditionList list = drillInfo.getDrillFilterConditionList(field);
 
-         if(findConditionDim(list, dim)) {
+         // null if removed together with a joint copy under an earlier field (bug #84131)
+         if(list != null && findConditionDim(list, dim)) {
             drillInfo.setDrillFilterConditionList(field, null);
          }
       }
