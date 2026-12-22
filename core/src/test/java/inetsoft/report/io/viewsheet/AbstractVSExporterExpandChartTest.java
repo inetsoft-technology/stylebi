@@ -251,6 +251,41 @@ class AbstractVSExporterExpandChartTest {
       assertFits(exporter.written.get(0));
    }
 
+   // Bug #84880: the export is forced to match layout when the user lacks "Export - Expand
+   // Components". A chart whose expanded plot is more than 2x the real plot is expanded there
+   // (needExpandChart), unless fitCharts asks to keep the assembly size
+   @Test
+   void matchLayoutExpandsAChartWhoseExpandedPlotIsMoreThanTwiceTheRealPlot() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true, NEED_EXPAND_PERCENT);
+      int originalWidth = info.getPixelSize().width;
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setMatchLayout(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      assertTrue(exporter.written.get(0).assemblySize.width > originalWidth,
+         "without fitCharts match layout expands the chart: " + originalWidth + " -> " +
+         exporter.written.get(0).assemblySize.width);
+   }
+
+   @Test
+   void fitChartsKeepsTheAssemblySizeInMatchLayoutWhenTheChartNeedsExpanding() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true, NEED_EXPAND_PERCENT);
+      int originalWidth = info.getPixelSize().width;
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setMatchLayout(true);
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      Written written = exporter.written.get(0);
+      assertEquals(originalWidth, written.assemblySize.width,
+         "fitCharts keeps the chart at the assembly size in match layout");
+      assertFits(written);
+   }
+
    // Bug #84880: the switch is off by default, the same chart is expanded as before
    @Test
    void fitChartsIsOffByDefault() throws Exception {
@@ -377,17 +412,21 @@ class AbstractVSExporterExpandChartTest {
     * Set a plot resize percent on the chart, same as VSChartPlotResizeService.
     */
    private ChartVSAssemblyInfo plotResize(boolean width) {
+      return plotResize(width, PERCENT);
+   }
+
+   private ChartVSAssemblyInfo plotResize(boolean width, double percent) {
       ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       VSChartInfo cinfo = info.getVSChartInfo();
 
       if(width) {
          cinfo.setWidthResized(true);
-         cinfo.setUnitWidthRatioPercent(PERCENT);
+         cinfo.setUnitWidthRatioPercent(percent);
       }
       else {
          cinfo.setHeightResized(true);
-         cinfo.setUnitHeightRatioPercent(PERCENT);
+         cinfo.setUnitHeightRatioPercent(percent);
       }
 
       return info;
@@ -531,6 +570,8 @@ class AbstractVSExporterExpandChartTest {
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
    private static final double PERCENT = 2.0;
+   // the expanded plot is more than 2x the real plot, ExportUtil.needExpandChart is true
+   private static final double NEED_EXPAND_PERCENT = 5.0;
    // large enough for the expanded graph to exceed the 10000px expand cap
    private static final double CAPPED_RATIO = 200;
    // the chart area is larger than EXPORT_SIZE^2 so the export slices it

@@ -360,7 +360,9 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             VGraphPair pair = getPreparedGraphPair(box, assembly);
 
-            if(ExportUtil.needExpandChart(pair)) {
+            // fitCharts: a chart is never expanded, even when it needs expanding to be readable
+            // (Bug #84880)
+            if(!fitCharts && ExportUtil.needExpandChart(pair)) {
                expandChart((ChartVSAssembly) assembly, box, true);
                expandChart((ChartVSAssembly) assembly, box, false);
             }
@@ -583,7 +585,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      boolean vscrollable =
                         GraphUtil.isVScrollable(pair.getRealSizeVGraph(), info.getVSChartInfo());
 
-                     if(isMatchLayout() && !ExportUtil.needExpandChart(pair) &&
+                     if(isMatchLayout() && (fitCharts || !ExportUtil.needExpandChart(pair)) &&
                         (hscrollable || vscrollable))
                      {
                         AnnotationVSUtil.adjustAnnotationPosition(box.getViewsheet(), ainfo, pair);
@@ -941,8 +943,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    /**
     * Set whether a chart is fitted into its assembly region (all the rows/columns of a chart that
     * scrolls on the page are squeezed into the region, like the print layout export) instead of
-    * being expanded to its full content size. Off by default. It only changes charts that are not
-    * written with match layout.
+    * being expanded to its full content size. Off by default. It applies with and without match
+    * layout, so a chart is not expanded when the export is forced to match layout either.
     * @param fitCharts <tt>true</tt> to fit the charts into their assemblies.
     */
    public void setFitCharts(boolean fitCharts) {

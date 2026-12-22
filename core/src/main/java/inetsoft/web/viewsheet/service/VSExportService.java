@@ -746,7 +746,7 @@ public class VSExportService {
          try(OutputStream out = new FileOutputStream(excelFile)) {
             writeViewsheetExport(rvs, out, principal, fmt, previewPrintLayout, print, match,
                expandSelections,  current, bookmarks, onlyDataComponents, csvConfig, null, null, true,
-               false, true, false);
+               false, true, response.isFitCharts());
          }
 
          // export to csv. add the excel file to csv zip.
@@ -754,7 +754,7 @@ public class VSExportService {
             tempFile.write(out -> {
                writeViewsheetExport(rvs, out, principal, format,  previewPrintLayout, print,
                   false, expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                     excelFile, null, true, false, true, false);
+                     excelFile, null, true, false, true, response.isFitCharts());
             });
 
             response.setContentLength(tempFile.getLength());
