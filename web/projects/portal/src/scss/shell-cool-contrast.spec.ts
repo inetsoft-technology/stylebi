@@ -65,7 +65,7 @@ describe("cool light-shell contrast (#84908)", () => {
    it.each(CASES)("%s", (_name, fg, bg, issue, min) => {
       const r = ratio(fg, bg);
       expect(Math.abs(r - issue), `${fg} on ${bg} = ${r}`).toBeLessThan(0.01);
-      expect(r).toBeGreaterThanOrEqual(min - 0.005);
+      expect(r).toBeGreaterThanOrEqual(min);
    });
 
    it("every control edge stays 3:1 or better on every shell surface it meets", () => {

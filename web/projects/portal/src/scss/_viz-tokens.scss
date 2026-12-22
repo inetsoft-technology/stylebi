@@ -150,6 +150,8 @@
     --inet-viz-pinned-divider: var(--inet-shell-border-strong);
   }
 
+  // body[class~="viz-shell"], not body.viz-shell: assembly-outline-token.spec.ts finds the original viz-shell rule
+  // rule with a selector regex that a rule written body-dot-viz-shell here would break. Same specificity (0,1,1).
   :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) body[class~="viz-shell"] {
     --inet-viz-context-bg: #{$cool-ws-highlight-bg};
     --inet-viz-pinned-divider: var(--inet-shell-border-strong);
