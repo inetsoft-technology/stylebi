@@ -770,6 +770,12 @@ const documentFor = (scope: Scope): string => {
    return dom.serialize();
 };
 
+// the custom elements of the elements bundle: elements.scss's host rule, gulp/elements.js's ELEMENT_TAGS
+const ELEMENT_TAGS = [
+   "inetsoft-chart", "inetsoft-crosstab", "inetsoft-table",
+   "inetsoft-gauge", "inetsoft-text", "inetsoft-image"
+];
+
 // expected values per scope; a missing key is not checked
 type Cells = Partial<Record<ScopeKey, string | null>>;
 const NONE = null; // the guaranteed-invalid value: unset or initial
@@ -817,9 +823,9 @@ describe("the control-border token in both shells (PR19b)", () => {
    const componentCss: Record<string, string> = {};
    const pages = new Map<string, Page>();
    let viewerCss: string;
-   let chartCss: string;
+   let elementsCss: string;
    let viewerNano: string;
-   let chartNano: string;
+   let elementsNano: string;
 
    // index.html's order: global.css, the theme, then Angular's styles bundle (CKEditor's sheet,
    // styles.scss) and the component styles
@@ -885,9 +891,9 @@ describe("the control-border token in both shells (PR19b)", () => {
             .replaceAll("inetsoft-viewer body", "inetsoft-viewer")
             .replaceAll("#inetsoft-viewer-overlay :root", "#inetsoft-viewer-overlay")
             .replaceAll("#inetsoft-viewer-overlay body", "#inetsoft-viewer-overlay");
-         chartCss = build("elements", "elements.scss")
-            .replaceAll("inetsoft-chart :root", "inetsoft-chart")
-            .replaceAll("inetsoft-chart body", "inetsoft-chart");
+         elementsCss = ELEMENT_TAGS.reduce(
+            (css, tag) => css.replaceAll(`${tag} :root`, tag).replaceAll(`${tag} body`, tag),
+            build("elements", "elements.scss"));
       }
       finally {
          rmSync(tmp, { recursive: true, force: true });
@@ -895,9 +901,9 @@ describe("the control-border token in both shells (PR19b)", () => {
 
       // and the artefact gulp ships: the same CSS through cssnano (its postcss step)
       viewerNano = minify(viewerCss);
-      chartNano = minify(chartCss);
+      elementsNano = minify(elementsCss);
       expect(viewerNano.length, "the minified viewer sheet").toBeGreaterThan(0);
-      expect(chartNano.length, "the minified chart sheet").toBeGreaterThan(0);
+      expect(elementsNano.length, "the minified elements sheet").toBeGreaterThan(0);
    }, 300000);
 
    it("control border token: one palette token per shell, read by the shell state rule only", () => {
@@ -1370,12 +1376,14 @@ describe("the control-border token in both shells (PR19b)", () => {
 
    it.each([["as gulp transforms it", false], ["after gulp's cssnano step", true]])("the embed builds keep today's value, %s (A2)", (_, minified) => {
       const viewerCss_ = minified ? viewerNano : viewerCss;
-      const chartCss_ = minified ? chartNano : chartCss;
+      const elementsCss_ = minified ? elementsNano : elementsCss;
       const embedPage = (css: string, markup: string) =>
          new Page(new Cascade([css, "", "", ...Object.values(componentCss)]), pageHtml(markup));
       const viewer = embedPage(viewerCss_, `<inetsoft-viewer>${MARKUP}</inetsoft-viewer>` +
          `<div id="inetsoft-viewer-overlay">${MARKUP.replace(/id="/g, 'id="o-')}</div>`);
-      const chart = embedPage(chartCss_, `<inetsoft-chart><div class="viewer-root">${kit("")}</div></inetsoft-chart>`);
+      const elementsCascade = new Cascade([elementsCss_, "", "", ...Object.values(componentCss)]);
+      const elements = ELEMENT_TAGS.map((tag): [Page, string, string] =>
+         [new Page(elementsCascade, pageHtml(`<${tag}><div class="viewer-root">${kit("")}</div></${tag}>`)), tag, ""]);
       const fails: string[] = [];
       const want = (p: Page, where: string, id: string, read: (p: Page, el: Element) => Value, value: string | null) => {
          const got = read(p, p.el(id));
@@ -1388,8 +1396,9 @@ describe("the control-border token in both shells (PR19b)", () => {
       const tok = (name: string) => (p: Page, el: Element) => p.custom(el, name);
       const bord = (p: Page, el: Element) => p.border(el);
 
-      for(const [p, where, prefix] of [[viewer, "viewer", ""], [viewer, "overlay", "o-"], [chart, "chart", ""]] as [Page, string, string][]) {
-         const ids = where === "chart" ? [""] : ["chrome", "content", "content-marked", "tooltip", "combo", "combo-dark", "dp",
+      for(const [p, where, prefix] of [[viewer, "viewer", ""], [viewer, "overlay", "o-"], ...elements] as [Page, string, string][]) {
+         const isElement = ELEMENT_TAGS.includes(where);
+         const ids = isElement ? [""] : ["chrome", "content", "content-marked", "tooltip", "combo", "combo-dark", "dp",
             "dp-dark", "dp-in-content", "preview", "popup", "layout"];
 
          for(const id of ids.filter(Boolean)) {
@@ -1428,7 +1437,7 @@ describe("the control-border token in both shells (PR19b)", () => {
          want(p, where, prefix + "ck-area", bord, CK);
          want(p, where, prefix + "ck-frame", bord, CK);
 
-         if(where !== "chart") {
+         if(!isElement) {
             want(p, where, prefix + "dp-my", bord, MY);
             want(p, where, prefix + "dp-dark-my", bord, DIV_D);
             want(p, where, prefix + "layout-input", bord, DIV_L);
@@ -1443,7 +1452,7 @@ describe("the control-border token in both shells (PR19b)", () => {
       }
 
       // the reset is a rule of its own on the host, after the imported global.css
-      for(const [css, hostSel] of [[viewerCss, "inetsoft-viewer, #inetsoft-viewer-overlay"], [chartCss, "inetsoft-chart"]]) {
+      for(const [css, hostSel] of [[viewerCss, "inetsoft-viewer, #inetsoft-viewer-overlay"], [elementsCss, ELEMENT_TAGS.join(", ")]]) {
          const rules = rulesOf(css);
          const reset = rules.map((r, i) => ({ ...r, i })).filter(r => r.selector === hostSel &&
             r.body.includes("--inet-control-edge-color: initial;"));
