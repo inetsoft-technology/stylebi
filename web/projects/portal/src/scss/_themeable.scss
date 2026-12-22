@@ -3337,6 +3337,13 @@ wizard-main {
   --inet-float-label-bg-color: var(--inet-portal-side-panel-bg-color);
 }
 
+// Modern look: the viewer Format panel is a left panel like the Repository pane, so it is white too. It sets
+// its background directly: the side-panel token itself stays on the Repository pane (see "Left panels" above).
+:where(:root:not(.custom-theme)) body.viz-shell .viewer-format-pane {
+  background-color: var(--inet-shell-surface-default);
+  --inet-float-label-bg-color: var(--inet-shell-surface-default);
+}
+
 .binding-editor, .object-wizard-pane {
   .left-container, .tree-container {
     background-color: var(--inet-composer-side-panel-bg-color);
