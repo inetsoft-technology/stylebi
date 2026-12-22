@@ -34,6 +34,7 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalShapeFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.Tag;
@@ -43,6 +44,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Set;
@@ -114,6 +116,22 @@ class GanttBarPerSegmentTest {
 
       assertEquals(3, marks.bars("Gamma"), "no milestone bound: unchanged, one bar per row");
       assertEquals(0, marks.points("Gamma"));
+   }
+
+   @Test
+   void testMilestonesThatDifferOnlyInTheirShapeFieldShareOneBar() {
+      Object[][] rows = {
+         { "Gamma", jan(5), jan(25), jan(8), "Done" },
+         { "Gamma", jan(5), jan(25), jan(20), "Late" },
+      };
+
+      Marks modern = plot(rows, true, true, "Status");
+      assertEquals(1, modern.bars("Gamma"), "the shape field belongs to the milestones");
+      assertEquals(2, modern.points("Gamma"));
+
+      Marks classic = plot(rows, true, false, "Status");
+      assertEquals(2, classic.bars("Gamma"), "classic: one bar per row");
+      assertEquals(2, classic.points("Gamma"));
    }
 
    @Test
@@ -219,6 +237,13 @@ class GanttBarPerSegmentTest {
    }
 
    private static Marks plot(Object[][] body, boolean milestone, boolean modern) {
+      return plot(body, milestone, modern, null);
+   }
+
+   // shapeField is bound to the milestone's shape, its values in the last column
+   private static Marks plot(Object[][] body, boolean milestone, boolean modern,
+                             String shapeField)
+   {
       VSChartDimensionRef task = dim("Task");
       VSChartAggregateRef start = agg("Start", "Min");
       VSChartAggregateRef end = agg("End", "Max");
@@ -238,11 +263,26 @@ class GanttBarPerSegmentTest {
          gantt.setRTMilestoneField(due);
       }
 
+      if(shapeField != null) {
+         VSChartDimensionRef dim = dim(shapeField);
+         VSAestheticRef shape = new VSAestheticRef();
+         shape.setDataRef(dim);
+         shape.setRTDataRef(dim);
+         shape.setVisualFrameWrapper(new CategoricalShapeFrameWrapper());
+         due.setShapeField(shape);
+      }
+
       Object[][] rows = new Object[body.length + 1][];
       rows[0] = due != null
          ? new Object[] { "Task", GraphUtil.getName(start), GraphUtil.getName(end),
                           GraphUtil.getName(due) }
          : new Object[] { "Task", GraphUtil.getName(start), GraphUtil.getName(end) };
+
+      if(shapeField != null) {
+         rows[0] = Arrays.copyOf(rows[0], rows[0].length + 1);
+         rows[0][rows[0].length - 1] = shapeField;
+      }
+
       System.arraycopy(body, 0, rows, 1, body.length);
 
       ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
