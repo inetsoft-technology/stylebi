@@ -169,6 +169,9 @@
             [disabled]="!canAddKey"
             (click)="addKey()">_#(js:+ Legend)</button>
         </span>
+        <rich-title-comparison-menu [comparison]="comparison" [loaded]="comparisonLoaded"
+          [canAdd]="canAddText" [capMessage]="textCapMessage" (choose)="addComparison($event)">
+        </rich-title-comparison-menu>
         <span class="rich-title-cap" [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null">
           <button type="button" class="btn btn-default btn-sm"
             [disabled]="!canMove(-1)"

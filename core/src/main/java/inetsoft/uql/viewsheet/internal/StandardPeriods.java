@@ -114,6 +114,13 @@ public class StandardPeriods implements DateComparisonPeriods {
       endDay.setDValue(end);
    }
 
+   /**
+    * Set the runtime end day.
+    */
+   void setEndDate(Date end) {
+      endDay.setRValue(end);
+   }
+
    public boolean isToDayAsEndDay() {
       return toDayAsEndDay;
    }

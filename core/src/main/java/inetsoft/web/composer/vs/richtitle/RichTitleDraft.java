@@ -553,6 +553,18 @@ public class RichTitleDraft implements Serializable {
       }
 
       /**
+       * @return true if a number above zero shows a plus sign; sent only when true.
+       */
+      @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+      public boolean isSigned() {
+         return signed;
+      }
+
+      public void setSigned(boolean signed) {
+         this.signed = signed;
+      }
+
+      /**
        * @return an info symbol's tooltip design value, or null for none.
        */
       public String getTooltip() {
@@ -615,6 +627,7 @@ public class RichTitleDraft implements Serializable {
       private String type = "text";
       private boolean valueRun;
       private boolean spaceBefore;
+      private boolean signed;
       private String id;
       private String name;
       private String value = "";

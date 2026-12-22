@@ -30,6 +30,7 @@ import inetsoft.uql.viewsheet.graph.DefaultVSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -162,6 +163,112 @@ class RichTitleSeriesSyncTest {
       runtime.setCalculator(calc);
       info.getVSChartInfo().setRTYFields(new ChartRef[] { runtime });
       return runtime.getFullName();
+   }
+
+   @Test
+   void aFormulaChangeMovesTheComparedMeasure() {
+      ChartVSAssemblyInfo oldInfo = info(null, agg("Sales", "Sum", null), agg("Cost", "Sum", null));
+      ChartVSAssemblyInfo newInfo = info(calls("Sum(Sales)", "Sum(Cost)"),
+                                         agg("Sales", "Average", null), agg("Cost", "Sum", null));
+      newInfo.setName("Chart1");
+      TextRun named = new TextRun("n", "=Chart1.dateComparison.change('Sum(Sales)')");
+      TextRun other = new TextRun("o", "=Chart2.dateComparison.change('Sum(Sales)')");
+      newInfo.getRichTitle().getCells().get(0).getRuns().addAll(java.util.List.of(named, other));
+      assertFalse(newInfo.getRichTitle().hasSeries(), "premise");
+
+      RichTitleSeriesSync.sync(oldInfo, newInfo);
+
+      assertEquals(DateComparisonExpressions.changeValue("Average(Sales)"), value(newInfo, 0));
+      assertEquals(DateComparisonExpressions.percentChangeValue("Average(Sales)"),
+                   value(newInfo, 1));
+      assertEquals(DateComparisonExpressions.changeValue("Sum(Cost)"), value(newInfo, 2));
+      assertEquals("=Chart1.dateComparison.change('Average(Sales)')", value(newInfo, 4));
+      assertEquals("=Chart2.dateComparison.change('Sum(Sales)')", value(newInfo, 5));
+   }
+
+   @Test
+   void aFormulaChangeMovesAMeasureBoundToAnInput() {
+      VSChartAggregateRef average = agg("$(Pick)", "Average", null);
+      average.setDataRef(new BaseField("Sales"));
+      VSChartAggregateRef sum = agg("$(Pick)", "Sum", null);
+      sum.setDataRef(new BaseField("Sales"));
+      ChartVSAssemblyInfo newInfo = info(calls("Average($(Pick))", "Average(Sales)"), sum);
+
+      RichTitleSeriesSync.sync(info(null, average), newInfo);
+
+      assertEquals(DateComparisonExpressions.changeValue("Sum($(Pick))"), value(newInfo, 0));
+      assertEquals(DateComparisonExpressions.changeValue("Sum(Sales)"), value(newInfo, 2));
+   }
+
+   // the chart was opened from its file, and the author ended the expression with a line
+   @Test
+   void aFormulaChangePairsTheSavedAndTheEditedText() {
+      ChartVSAssemblyInfo newInfo = info(calls("Average(=a\nb)"),
+                                         agg("=a\r\nb\r\n", "Sum", null));
+
+      RichTitleSeriesSync.sync(info(null, agg("=a\nb", "Average", null)), newInfo);
+
+      assertEquals(DateComparisonExpressions.changeValue("Sum(=a\nb)"), value(newInfo, 0));
+   }
+
+   @Test
+   void renameBindingColKeepsAnInputAsTheAggregate() {
+      ChartVSAssembly assembly = new ChartVSAssembly();
+      ChartVSAssemblyInfo info = assembly.getChartInfo();
+      info.setVSChartInfo(new DefaultVSChartInfo());
+      VSChartAggregateRef ref = agg("Calc1", "Sum", null);
+      ref.setFormulaValue("$(Agg)");
+      info.getVSChartInfo().addYField(ref);
+      info.setRichTitle(calls("$(Agg)(Calc1)"));
+
+      assembly.renameBindingCol("Calc1", "Calc2");
+
+      String name = inetsoft.report.composition.graph.SeriesNames.dynamicName(
+         (VSChartAggregateRef) info.getVSChartInfo().getYField(0));
+      assertEquals("$(Agg)(Calc2)", name);
+      assertEquals(DateComparisonExpressions.changeValue(name), value(info, 0));
+   }
+
+   @Test
+   void aRemovedMeasureKeepsItsName() {
+      ChartVSAssemblyInfo oldInfo = info(null, agg("Sales", "Sum", null));
+      ChartVSAssemblyInfo newInfo = info(calls("Sum(Sales)"), agg("Cost", "Sum", null));
+
+      RichTitleSeriesSync.sync(oldInfo, newInfo);
+
+      assertEquals(DateComparisonExpressions.changeValue("Sum(Sales)"), value(newInfo, 0));
+   }
+
+   @Test
+   void renameBindingColRenamesTheComparedMeasure() {
+      ChartVSAssembly assembly = new ChartVSAssembly();
+      ChartVSAssemblyInfo info = assembly.getChartInfo();
+      info.setVSChartInfo(new DefaultVSChartInfo());
+      info.getVSChartInfo().addYField(agg("Calc1", "Sum", null));
+      info.setRichTitle(calls("Sum(Calc1)", "Sum(Calc10)"));
+
+      assembly.renameBindingCol("Calc1", "It's 2");
+
+      assertEquals(DateComparisonExpressions.changeValue("Sum(It's 2)"), value(info, 0));
+      assertEquals(DateComparisonExpressions.percentChangeValue("Sum(It's 2)"), value(info, 1));
+      assertEquals(DateComparisonExpressions.changeValue("Sum(Calc10)"), value(info, 2));
+   }
+
+   // a change and a percent change of each measure
+   private static RichTitle calls(String... measures) {
+      RichTitle title = title();
+
+      for(String measure : measures) {
+         title.getCells().get(0).getRuns().addAll(java.util.List.of(
+            new TextRun("c" + measure, DateComparisonExpressions.changeValue(measure)),
+            new BadgeRun("p" + measure, DateComparisonExpressions.percentChangeValue(measure))));
+      }
+
+      return title;
+   }
+
+   private static String value(ChartVSAssemblyInfo info, int index) {
+      return ((TextRun) info.getRichTitle().getRuns().get(index)).getValue().getDValue();
    }
 
    @Test

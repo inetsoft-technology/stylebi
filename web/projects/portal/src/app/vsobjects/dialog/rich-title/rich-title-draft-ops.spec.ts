@@ -57,6 +57,16 @@ function at(draft: RichTitleDraft, row: number, col: number): RichTitleCellDraft
 }
 
 describe("rich title draft ops", () => {
+   it("a symbol drops the plus sign flag, a badge or text keeps it", () => {
+      const run: any = { type: "badge", id: "r1", value: "1", signed: true };
+      convertRun(run, "text");
+      expect(run.signed).toBe(true);
+      convertRun(run, "badge");
+      expect(run.signed).toBe(true);
+      convertRun(run, "symbol");
+      expect("signed" in run).toBe(false);
+   });
+
    it("lists runs by row in reading order with column labels", () => {
       const entries = rowEntries(fixture());
       expect(entries.length).toBe(2);

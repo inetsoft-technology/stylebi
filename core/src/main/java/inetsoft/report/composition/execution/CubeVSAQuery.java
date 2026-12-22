@@ -121,7 +121,7 @@ public abstract class CubeVSAQuery extends DataVSAQuery {
             return null;
          }
 
-         table = box.getBoundTable(table, vname, isDetail());
+         table = getBoundTable(table);
          AssetQuerySandbox wbox = box.getAssetQuerySandbox();
 
          if(wbox != null) {
@@ -210,6 +210,14 @@ public abstract class CubeVSAQuery extends DataVSAQuery {
    protected record BaseTableSources(SourceInfo sourceInfo, AssemblyTableData vsSource,
                                      ChartVSAssembly brushChart)
    {
+   }
+
+   /**
+    * Get the private copy of a viewsheet table that this query runs on, with the conditions
+    * and the date comparison of the assembly.
+    */
+   protected TableAssembly getBoundTable(TableAssembly table) throws Exception {
+      return box.getBoundTable(table, vname, isDetail());
    }
 
    protected boolean isPostSort() {

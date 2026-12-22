@@ -61,6 +61,11 @@ public class DataMap {
     * data tip and drill filters of the view.
     */
    public static final int BINDING = 128;
+   /**
+    * The measures of a date comparison chart over each of the two periods compared, with the
+    * same filters as the normal result.
+    */
+   public static final int PERIOD = 256 | BRUSH | ZOOM;
 
    /**
     * Put a result into the map.
@@ -173,5 +178,7 @@ public class DataMap {
 
    private final Map<String, Object> map = new Hashtable<>();
 
-   private static final int[] types = {DETAIL, BRUSH, ZOOM, NORMAL, VSTABLE, NO_FILTER, BINDING};
+   private static final int[] types = {
+      DETAIL, BRUSH, ZOOM, NORMAL, VSTABLE, NO_FILTER, BINDING, PERIOD
+   };
 }

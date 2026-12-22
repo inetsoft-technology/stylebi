@@ -39,6 +39,7 @@ import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.test.*;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.XTable;
 import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.asset.EmbeddedTableAssembly;
@@ -56,13 +57,18 @@ import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.LegendDescriptor;
 import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
 import inetsoft.uql.viewsheet.graph.VSAestheticRef;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonInterval;
 import inetsoft.uql.viewsheet.internal.OutputVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.StandardPeriods;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
@@ -447,6 +453,83 @@ class RichTitleDialogServiceTest {
 
       assertEquals("n/a", model.getTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
                       .getText());
+   }
+
+   @Test
+   void theComparisonIsOnlyForAMarkedChart() throws Exception {
+      RichTitleComparisonModel model = service.getComparison(id(), CHART, null);
+      assertFalse(model.isAvailable());
+      assertEquals("none", model.getReason());
+      assertFalse(model.getMeasures().isEmpty());
+
+      assertNull(service.getComparison(id(), "NoSuchChart", null));
+      info().setVizMark(null);
+      assertNull(service.getComparison(id(), CHART, null));
+   }
+
+   @Test
+   void aRunThatReadsAMissingComparisonSaysSo() throws Exception {
+      ObjectNode badge = runNode("badge", "r3", "=this.dateComparison.change('Sum(Sales)')");
+      badge.put("leadingDriver", "=dateComparison.change('Sum(Sales)')");
+      badge.put("shape", "AUTO");
+      RichTitleDraft draft = draftWith(List.of(
+         runNode("text", "r2", "dateComparison"), badge,
+         runNode("text", "r4", "=Other.dateComparison.label()"), runNode("text", "r5", "=1 + 1")));
+      RichTitleDraft.Box box = new RichTitleDraft.Box();
+      box.setDriver("=this.dateComparison.label()");
+      draft.getCells().get(0).setBox(box);
+
+      RichTitlePreviewModel model = preview(draft);
+
+      assertEquals(List.of(), comparisonFields(model.getRuns().get(1).getFindings()),
+                   "plain text");
+      assertEquals(List.of(RichTitleFinding.Field.VALUE, RichTitleFinding.Field.LEADING_DRIVER),
+                   comparisonFields(model.getRuns().get(2).getFindings()));
+      assertEquals(List.of(), comparisonFields(model.getRuns().get(3).getFindings()),
+                   "another chart's");
+      assertEquals(List.of(), comparisonFields(model.getRuns().get(4).getFindings()));
+      assertEquals(List.of(RichTitleFinding.Field.DRIVER),
+                   comparisonFields(model.getBoxes().get(0).getFindings()));
+   }
+
+   @Test
+   void aRunThatReadsAnAppliedComparisonHasNoNote() throws Exception {
+      StandardPeriods periods = new StandardPeriods();
+      periods.setDateLevelValue(XConstants.YEAR_DATE_GROUP + "");
+      periods.setPreCountValue("1");
+      DateComparisonInfo dc = new DateComparisonInfo();
+      dc.setDateComparisonPeriods(periods);
+      dc.setDateComparisonInterval(new DateComparisonInterval());
+      dc.setComparisonOption(DateComparisonInfo.VALUE);
+      info().setDateComparisonEnabled(true);
+      info().setDateComparisonInfo(dc);
+      RichTitleDraft draft = draftWith(runNode("text", "r2", "=this.dateComparison.label()"));
+
+      assertEquals("notApplied", service.getComparison(id(), CHART, null).getReason());
+      assertEquals(List.of(RichTitleFinding.Field.VALUE),
+                   comparisonFields(preview(draft).getRuns().get(1).getFindings()));
+
+      info().getVSChartInfo().setRuntimeDateComparisonRefs(
+         new ChartRef[] { new VSChartDimensionRef(new AttributeRef(null, "Date")) });
+
+      assertTrue(service.getComparison(id(), CHART, null).isAvailable());
+      assertEquals(List.of(),
+                   comparisonFields(preview(draft).getRuns().get(1).getFindings()));
+   }
+
+   // the fields with a date comparison note
+   private static List<RichTitleFinding.Field> comparisonFields(List<RichTitleFinding> findings) {
+      String note = Catalog.getCatalog().getString("richTitle.comparison.off");
+      List<RichTitleFinding.Field> fields = new ArrayList<>();
+
+      for(RichTitleFinding finding : findings == null ? List.<RichTitleFinding>of() : findings) {
+         if(finding.getKind() == RichTitleFinding.Kind.COMPARISON) {
+            assertEquals(note, finding.getMessage());
+            fields.add(finding.getField());
+         }
+      }
+
+      return fields;
    }
 
    @Test

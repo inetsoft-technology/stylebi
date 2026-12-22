@@ -32,6 +32,7 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
@@ -519,6 +520,7 @@ public class ChartVSAScriptable extends VSAScriptable
          ChartVSAScriptable.class, this);
       addProperty("dateComparisonEnabled", "isDateComparisonEnabled", "setDateComparisonEnabled",
          boolean.class, ChartVSAssemblyInfo.class, cinfo);
+      addProperty(DateComparisonExpressions.NAME, dateComparison);
    }
 
    /**
@@ -1217,6 +1219,8 @@ public class ChartVSAScriptable extends VSAScriptable
    private GraphCreator creator;
    private boolean creatorReady = false;
    private transient ChartBindable bindable;
+   private final ChartDateComparisonScriptable dateComparison =
+      new ChartDateComparisonScriptable(this);
    private final RichTitleHost titleHost = new RichTitleHost() {
       @Override
       protected RichTitle getRichTitle() {

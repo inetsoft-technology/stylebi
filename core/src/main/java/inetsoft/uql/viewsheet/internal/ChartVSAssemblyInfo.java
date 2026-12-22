@@ -3499,7 +3499,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          setFlyoverViewsValue(arr);
       }
 
-      titleInfo.renameDepended(oname, nname, vs);
+      DateComparisonExpressions.keepCalls(
+         getRichTitle(), () -> titleInfo.renameDepended(oname, nname, vs));
    }
 
    /**

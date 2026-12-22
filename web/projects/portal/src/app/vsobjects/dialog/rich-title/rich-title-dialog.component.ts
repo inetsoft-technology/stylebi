@@ -30,18 +30,21 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
-   RichTitleBoxPreview, RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft,
+   RichTitleBoxPreview, RichTitleCellDraft, RichTitleColumnDraft, RichTitleComparison,
+   RichTitleDraft,
    RichTitleLegendSymbolEdits, RichTitlePreviewModel,
    RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
    RichTitleRunType, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
-import { hasClientNotes, missingFontText } from "./rich-title-checks";
+import { hasClientNotes, missingFontText, shownFindings } from "./rich-title-checks";
 import {
    addColumn, addKey, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
    deleteRun, hasKey, isInfoSymbol, legendSymbolSizeOutOfRange, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
    rowTargetColumn, ensureRunNames, runNameError, trimRunNames, unknownRunNames
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { RichTitleComparisonMenu } from "./rich-title-comparison-menu.component";
+import { addComparisonRun, RichTitleComparisonChoice } from "./rich-title-comparison-ops";
 import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
 import { RichTitleRowPane } from "./rich-title-row-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
@@ -51,6 +54,7 @@ import { GuiTool } from "../../../common/util/gui-tool";
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
 const TONES_URI = "../api/composer/vs/rich-title/tones";
 const TEXT_VALUES_URI = "../api/composer/vs/rich-title/text-values/";
+const COMPARISON_URI = "../api/composer/vs/rich-title/comparison/";
 const PREVIEW_DELAY = 400;
 
 export interface RichTitleDialogResult {
@@ -71,7 +75,7 @@ export type RichTitleSelection =
    styleUrls: ["rich-title-warning-line.scss", "rich-title-dialog.component.scss"],
    imports: [
       FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleHighlightPane,
-      RichTitleCellPane, RichTitleRowPane, RichTitleTitlePane
+      RichTitleCellPane, RichTitleRowPane, RichTitleTitlePane, RichTitleComparisonMenu
    ]
 })
 export class RichTitleDialog implements OnInit, OnDestroy {
@@ -99,6 +103,9 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    tones: RichTitleTone[] = [];
    textValues: RichTitleTextValue[] = [];
+   // null until loaded, and after a failure
+   comparison: RichTitleComparison | null = null;
+   comparisonLoaded: boolean = false;
    readonly structureMarkTitle =
       "_#(js:Font, character or expression warnings: select the run.)";
    selected: RichTitleSelection = null;
@@ -135,20 +142,27 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
       }).pipe(catchError(() => of([] as RichTitleTone[])))
          .subscribe(tones => this.tones = tones || []));
-      this.subscription.add(this.http.get<RichTitleTextValue[]>(this.textValuesUri(), {
+      this.subscription.add(this.http.get<RichTitleTextValue[]>(this.chartUri(TEXT_VALUES_URI), {
          headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
       }).pipe(catchError(() => of([] as RichTitleTextValue[])))
          .subscribe(values => this.textValues = values || []));
+      this.subscription.add(this.http.get<RichTitleComparison>(this.chartUri(COMPARISON_URI), {
+         headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+      }).pipe(catchError(() => of(null as RichTitleComparison)))
+         .subscribe(comparison => {
+            this.comparison = comparison;
+            this.comparisonLoaded = true;
+         }));
       this.edited();
    }
 
-   private textValuesUri(): string {
-      return TEXT_VALUES_URI + Tool.encodeURIPath(this.objectId) + "/" +
+   private chartUri(uri: string): string {
+      return uri + Tool.encodeURIPath(this.objectId) + "/" +
          Tool.byteEncode(this.runtimeId);
    }
 
    hasWarnings(run: RichTitleRunDraft): boolean {
-      return !!this.previewOf(run)?.findings?.length || hasClientNotes(run) ||
+      return shownFindings(this.previewOf(run)?.findings).length > 0 || hasClientNotes(run) ||
          !!runNameError(this.draft, run);
    }
 
@@ -246,8 +260,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    private previewUri(): string {
-      return PREVIEW_URI + Tool.encodeURIPath(this.objectId) + "/" +
-         Tool.byteEncode(this.runtimeId);
+      return this.chartUri(PREVIEW_URI);
    }
 
    edited(): void {
@@ -423,6 +436,12 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    addProgress(): void {
       this.addAndSelect("progress");
+   }
+
+   addComparison(choice: RichTitleComparisonChoice): void {
+      if(this.canAddText && this.comparison) {
+         this.selectAdded(addComparisonRun(this.draft, this.selected, this.comparison, choice));
+      }
    }
 
    // with nothing selected the key takes a new row

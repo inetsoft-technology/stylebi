@@ -1,0 +1,56 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="rich-title-comparison" ngbDropdown autoClose="outside"
+  placement="bottom-start top-start bottom-end top-end" [popperOptions]="fixedMenu"
+  [attr.title]="reason" (openChange)="openChanged($event)" (keydown.escape)="escape($event)"
+  (click)="wrapperClicked($event)">
+  <button #toggle type="button" class="btn btn-default btn-sm" id="rich-title-comparison-add"
+    ngbDropdownAnchor aria-haspopup="menu" [class.disabled]="!!reason"
+    [disabled]="!reason && !canAdd" [attr.aria-disabled]="reason ? 'true' : null"
+    [attr.aria-describedby]="reason ? 'rich-title-comparison-reason' : null"
+    (click)="toggleMenu($event)" (keydown.arrowdown)="arrow($event, 'first')"
+    (keydown.arrowup)="arrow($event, 'last')" (keydown.shift.tab)="dropdown.close()"
+    (focus)="reasonShown = true" (blur)="reasonShown = false">_#(js:richTitle.comparison.add)</button>
+  <div #menu ngbDropdownMenu class="rich-title-comparison-menu" role="menu"
+    aria-labelledby="rich-title-comparison-add">
+    <button type="button" ngbDropdownItem role="menuitem" id="rich-title-comparison-label"
+      (click)="chooseLabel()">_#(js:richTitle.comparison.label)</button>
+    @for (badge of badges; track badge.kind) {
+      <button type="button" ngbDropdownItem role="menuitem" [id]="'rich-title-comparison-' + badge.kind"
+        [class.disabled]="measures.length === 0"
+        [attr.aria-disabled]="measures.length === 0 ? 'true' : null"
+        [attr.aria-describedby]="measures.length === 0 ? 'rich-title-comparison-no-measure' : null"
+        [attr.aria-expanded]="measures.length > 1 ? expanded === badge.kind : null"
+        (click)="chooseBadge(badge.kind)">{{badge.label}}@if (measures.length > 1) {<span aria-hidden="true"> {{expanded === badge.kind ? '▾' : '▸'}}</span>}</button>
+      @if (expanded === badge.kind) {
+        @for (measure of measures; track measure.name) {
+          <button type="button" ngbDropdownItem role="menuitem" class="rich-title-comparison-measure"
+            [attr.aria-label]="badge.label + ': ' + measure.label"
+            (click)="add(badge.kind, measure)">{{measure.label}}</button>
+        }
+      }
+    }
+    @if (measures.length === 0) {
+      <div class="rich-title-comparison-why small" id="rich-title-comparison-no-measure">_#(js:richTitle.comparison.noMeasure)</div>
+    }
+  </div>
+</div>
+@if (reason) {
+  <div class="rich-title-comparison-reason small" id="rich-title-comparison-reason"
+    [class.visually-hidden]="!reasonShown">{{reason}}</div>
+}

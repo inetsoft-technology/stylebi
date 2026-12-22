@@ -352,7 +352,7 @@ public class VSScriptableService {
 
       library.setAll(functions);
       GeneratedScriptDefinitions.mergeDefine(library, generatedDefine);
-      // the types that a chart's titleRun() and titleCell() return
+      // the types of a chart's titleRun(), titleCell() and dateComparison
       GeneratedScriptDefinitions.mergeDefine(library, (ObjectNode)
          mapper.readTree(getClass().getResource("rich-title-types.json")));
       InetsoftUserDocumentation.rewriteScriptApiDocUrls(library);

@@ -95,6 +95,8 @@ export interface RichTitleRunDraft {
    barWidth?: number;
    barHeight?: number;
    track?: string | null;
+   // a plus sign on a rise; left out when off
+   signed?: boolean;
 }
 
 export interface RichTitleCellDraft {
@@ -161,7 +163,7 @@ export interface RichTitlePreviewRequest {
 }
 
 export interface RichTitleFinding {
-   kind: "FONT" | "GLYPH" | "SCRIPT";
+   kind: "FONT" | "GLYPH" | "SCRIPT" | "COMPARISON";
    field: "FONT" | "VALUE" | "NULL_TEXT" | "STATE_WORD" | "TOOLTIP" | "DRIVER" |
       "LEADING_DRIVER" | "RULE" | "TARGET";
    rule?: string;
@@ -174,6 +176,23 @@ export interface RichTitleTextValue {
    name: string;
    label: string;
    hidden: boolean;
+}
+
+export interface RichTitleComparisonMeasure {
+   name: string;
+   label: string;
+   changeValue: string;
+   percentValue: string;
+   // the measure's own number format, or the server's default
+   changeFormat: FormatInfoModel | null;
+   percentFormat: FormatInfoModel | null;
+}
+
+export interface RichTitleComparison {
+   available: boolean;
+   reason: "none" | "invalid" | "notApplied" | null;
+   labelValue: string;
+   measures: RichTitleComparisonMeasure[];
 }
 
 export interface RichTitleRunPreview {

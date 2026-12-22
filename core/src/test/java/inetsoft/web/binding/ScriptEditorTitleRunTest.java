@@ -80,8 +80,25 @@ class ScriptEditorTitleRunTest {
    }
 
    @Test
+   void aChartOffersItsDateComparison() {
+      for(JsonNode owner : List.of(root, root.path(CHART), root.path("viewsheet").path(CHART))) {
+         assertEquals("+ChartDateComparison", type(owner.path("dateComparison")));
+         assertTrue(owner.path("dateComparison").path("!url").asText().endsWith("DateComparison"));
+      }
+
+      ScriptScope object = (ScriptScope) chart.box().getScope().getVSAScriptable(CHART)
+         .getMember("dateComparison");
+      assertEquals(keys(object), members(COMPARISON));
+      JsonNode functions = define(COMPARISON).path("prototype");
+      assertEquals("fn() -> string", type(functions.path("label")));
+      assertEquals("fn(measure?: string) -> number", type(functions.path("change")));
+      assertEquals("fn(measure?: string) -> number", type(functions.path("percentChange")));
+      assertFalse(root.path("Text1").has("dateComparison"));
+   }
+
+   @Test
    void theReturnedTypesAreDefinedAndAreNoGlobals() {
-      for(String name : new String[] { RUN, CELL }) {
+      for(String name : new String[] { RUN, CELL, COMPARISON }) {
          assertEquals("fn()", type(define(name)), "a type the editor makes an instance of");
          assertFalse(members(name).isEmpty());
          assertFalse(root.has(name), name + " is not a global");
@@ -192,6 +209,7 @@ class ScriptEditorTitleRunTest {
    private static final String CHART = TitleRunScriptFixture.CHART;
    private static final String RUN = "RichTitleRun";
    private static final String CELL = "RichTitleCell";
+   private static final String COMPARISON = "ChartDateComparison";
    private static final List<String> MEMBERS = List.of("titleRun", "titleCell", "titleAltText");
 
    @RegisterExtension

@@ -25,6 +25,7 @@ import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.internal.FunctionIterator;
 import inetsoft.uql.asset.internal.ScriptIterator;
 import inetsoft.uql.util.XNamedGroupInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import inetsoft.util.Tool;
@@ -144,8 +145,12 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       }
    }
 
-   // rewrites the = expressions of a rich title, and its series keys when asked
+   // rewrites the = expressions of a rich title, and its series keys and compared measures when
+   // asked
    private void renameRichTitle(Element richTitle, RenameInfo info, boolean series) {
+      Element chart = (Element) richTitle.getParentNode().getParentNode();
+      String name = Tool.getChildValueByTagName(chart, "name");
+
       for(String path : RICH_TITLE_SCRIPTS) {
          NodeList nodes = getChildNodes(richTitle, path);
 
@@ -158,9 +163,16 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
             }
 
             String script = text.substring(1);
-            String nscript = Util.renameScriptRefDepended(info.getOldName(), info.getNewName(),
-                                                          script);
+            // a function of the object may have the name of a column
+            String nscript = DateComparisonExpressions.keepCalls(
+               script, text0 -> Util.renameScriptRefDepended(
+                  info.getOldName(), info.getNewName(), text0));
             nscript = renameRunQueryFunctionScript(nscript == null ? script : nscript, info);
+
+            if(series && nscript != null) {
+               nscript = DateComparisonExpressions.renameColumn(
+                  nscript, name, info.getOldName(), info.getNewName());
+            }
 
             if(nscript != null && !nscript.equals(script)) {
                replaceCDATANode(node, "=" + nscript);

@@ -317,6 +317,7 @@ public final class RichTitleDrafts {
 
       r.setValueRun(run.isValueRun());
       r.setSpaceBefore(run.isSpaceBefore());
+      r.setSigned(run.isSigned());
       r.setValue(run.getValue().getDValue() == null ? "" : run.getValue().getDValue());
       String nullText = run.getNullText();
       r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
@@ -516,6 +517,7 @@ public final class RichTitleDrafts {
       run.setNullText(r.getNullText());
       run.setValueRun(r.isValueRun());
       run.setSpaceBefore(r.isSpaceBefore());
+      run.setSigned(r.isSigned());
       FormatInfoModel m = r.getFormat();
 
       if(m != null && m.getFormat() != null && !m.getFormat().isEmpty()) {

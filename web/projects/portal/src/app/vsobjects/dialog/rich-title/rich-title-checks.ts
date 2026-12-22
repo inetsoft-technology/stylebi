@@ -291,6 +291,13 @@ export function missingFontText(family: string, title: boolean): string {
 
 const SCRIPT_FAILURE_EFFECT = "_#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)";
 
+/** The findings with something to say; a kind this page doesn't know shows its message. */
+export function shownFindings(findings: RichTitleFinding[] | null | undefined)
+   : RichTitleFinding[]
+{
+   return (findings || []).filter(f => findingText(f) !== "");
+}
+
 export function findingText(finding: RichTitleFinding): string {
    const family = finding.family || "";
 
@@ -306,11 +313,13 @@ export function findingText(finding: RichTitleFinding): string {
          join(chars, "_#(js:draws as an empty box in exports: the server's font)", family,
               "_#(js:can't draw it. The screen may still show it.)");
    }
-   default:
+   case "SCRIPT":
       return join(finding.message ?
                      join("_#(js:This expression failed:)", finding.message) :
                      "_#(js:The expression failed.)",
                   SCRIPT_FAILURE_EFFECT);
+   default:
+      return finding.message || "";
    }
 }
 

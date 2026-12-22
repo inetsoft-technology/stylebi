@@ -74,6 +74,19 @@ public class RichTitleDialogController {
    }
 
    /**
+    * @param runtimeId the encoded runtime id of the viewsheet.
+    * @return what the chart's date comparison offers, or null unless the assembly is a marked chart.
+    */
+   @GetMapping("/api/composer/vs/rich-title/comparison/{objectId}/**")
+   public RichTitleComparisonModel getComparison(@PathVariable("objectId") String objectId,
+                                                 @RemainingPath String runtimeId,
+                                                 Principal principal)
+      throws Exception
+   {
+      return serviceProxy.getComparison(Tool.byteDecode(runtimeId), objectId, principal);
+   }
+
+   /**
     * @return the tone colours for the dialog's swatches.
     */
    @GetMapping("/api/composer/vs/rich-title/tones")

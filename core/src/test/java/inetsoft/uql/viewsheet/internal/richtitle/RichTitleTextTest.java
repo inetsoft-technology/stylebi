@@ -26,6 +26,8 @@ import inetsoft.uql.viewsheet.VSCompositeFormat;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -101,6 +103,75 @@ class RichTitleTextTest {
 
       run.setValueRun(true);
       assertEquals("$4.82M", RichTitleText.compactText(run, format));
+   }
+
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', nullValues = "null", value = {
+      "0.124    | DecimalFormat | #,##0.0% | +12.4%",
+      "-0.124   | DecimalFormat | #,##0.0% | -12.4%",
+      "0        | DecimalFormat | #,##0.0% | 0.0%",
+      "-0.0     | DecimalFormat | #,##0.0% | 0.0%",
+      "0.0004   | DecimalFormat | #,##0.0% | 0.0%",
+      "-0.0004  | DecimalFormat | #,##0.0% | 0.0%",
+      "0.0004   | DecimalFormat | #,##0%   | 0%",
+      "-0.0004  | DecimalFormat | #,##0%   | 0%",
+      "1234.5   | DecimalFormat | $#,##0.00 | +$1,234.50",
+      "-1234.5  | DecimalFormat | $#,##0.00;($#,##0.00) | ($1,234.50)",
+      "-0.001   | DecimalFormat | $#,##0.00;($#,##0.00) | $0.00",
+      "0.124    | PercentFormat | null     | +12%",
+      "-0.0004  | PercentFormat | null     | 0%",
+      "12.5     | CurrencyFormat | null    | +$12.50",
+      "4823117  | DecimalFormat | #,##0.0M | +4.8M",
+      "5        | DecimalFormat | +#,##0;-#,##0 | +5",
+      "12       | null          | null     | +12",
+      "-12      | null          | null     | -12",
+      "0        | null          | null     | 0",
+      "0.5      | null          | null     | +0.5" })
+   void aSignedNumberShowsItsSign(double value, String format, String spec, String expected) {
+      for(TextRun run : new TextRun[] { new TextRun("r1", "=script"),
+                                        new BadgeRun("r2", "=script") })
+      {
+         run.getValue().setRValue(value);
+         run.setFormat(format == null ? null : new XFormatInfo(format, spec));
+         String unsigned = RichTitleText.runText(run, new VSCompositeFormat());
+         run.setSigned(true);
+         assertEquals(expected, RichTitleText.runText(run, new VSCompositeFormat()));
+         run.setSigned(false);
+         assertEquals(unsigned, RichTitleText.runText(run, new VSCompositeFormat()));
+      }
+   }
+
+   @Test
+   void onlyNumbersGetASign() {
+      TextRun run = new TextRun("r1", "=script");
+      run.setSigned(true);
+      assertEquals("\u2014", RichTitleText.runText(run, new VSCompositeFormat()));
+
+      run.getValue().setRValue("5 items");
+      assertEquals("5 items", RichTitleText.runText(run, new VSCompositeFormat()));
+
+      run.getValue().setRValue(Integer.valueOf(0));
+      assertEquals("0", RichTitleText.runText(run, new VSCompositeFormat()));
+
+      run.getValue().setRValue(5);
+      run.setFormat(new XFormatInfo(XConstants.MESSAGE_FORMAT, "{0} more"));
+      assertEquals("5 more", RichTitleText.runText(run, new VSCompositeFormat()));
+      assertEquals("5", RichTitleText.runText(new TextRun("r2", "5") {{ setSigned(true); }},
+                                              new VSCompositeFormat()));
+   }
+
+   @Test
+   void theCompactTextHasTheSignToo() {
+      TextRun run = new TextRun("r1", "=script");
+      run.setValueRun(true);
+      run.setSigned(true);
+      run.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "$#,##0"));
+      run.getValue().setRValue(4823117);
+      assertEquals("+$4.82M", RichTitleText.compactText(run, new VSCompositeFormat()));
+      run.getValue().setRValue(-4823117);
+      assertEquals("-$4.82M", RichTitleText.compactText(run, new VSCompositeFormat()));
+      run.getValue().setRValue(12);
+      assertNull(RichTitleText.compactText(run, new VSCompositeFormat()));
    }
 
    @Test

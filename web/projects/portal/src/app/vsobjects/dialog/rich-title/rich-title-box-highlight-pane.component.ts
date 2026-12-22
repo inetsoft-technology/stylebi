@@ -27,7 +27,7 @@ import {
    boxColourAloneHint, followableRuns, followedRun, followNote, followRun, insertBoxStateBadge,
    startBoxRules, useOwnDriver
 } from "./rich-title-box-ops";
-import { findingText, TrapKind, trapNotes, trapText } from "./rich-title-checks";
+import { findingText, shownFindings, TrapKind, trapNotes, trapText } from "./rich-title-checks";
 import {
    RichTitleBoxDraft, RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitleFinding,
    RichTitleRuleDraft, RichTitleRunDraft, RichTitleRunPreview, RichTitleTone
@@ -117,7 +117,7 @@ export class RichTitleBoxHighlightPane {
    readonly findingText = findingText;
 
    get driverFindings(): RichTitleFinding[] {
-      return (this.preview?.findings || []).filter(f => f.field === "DRIVER");
+      return shownFindings(this.preview?.findings).filter(f => f.field === "DRIVER");
    }
 
    get driverLine(): string {

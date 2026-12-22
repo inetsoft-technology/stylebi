@@ -715,7 +715,7 @@ describe("RichTitleRunPane", () => {
       badgeRun();
       expect(labels()).toEqual([
          "_#(js:Name)", "_#(js:Type)", "_#(js:Value)", "_#(js:If the value is missing, show)", "_#(js:Format)",
-         "_#(js:Font)", "_#(js:Shape)", "_#(js:richTitle.driver)",
+         "_#(js:richTitle.signed)", "_#(js:Font)", "_#(js:Shape)", "_#(js:richTitle.driver)",
          "_#(js:Hide when the value is missing)", "_#(js:Polarity)", "_#(js:Column)",
          "_#(js:Start a new line)"
       ]);
@@ -910,6 +910,17 @@ describe("RichTitleRunPane", () => {
       comp.nativeElement.remove();
    });
 
+   it("focusValue focuses an expression's value without selecting it", () => {
+      create(d => d.cells[0].runs[0].value = "=Text1.value");
+      document.body.appendChild(comp.nativeElement);
+      const input: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-value input");
+      const selected = vi.spyOn(input, "select");
+      pane.focusValue(true);
+      expect(document.activeElement).toBe(input);
+      expect(selected).not.toHaveBeenCalled();
+      comp.nativeElement.remove();
+   });
+
    it("focusValue(true) selects the text of the value input", () => {
       create();
       document.body.appendChild(comp.nativeElement);
@@ -968,6 +979,39 @@ describe("RichTitleRunPane", () => {
          name: "Mine", conditions: [], foreground: "tone:good", background: null, font: null
       }];
    }
+
+   it("the plus sign box shows for text and badges and is left out when off", () => {
+      create();
+      const box = (): HTMLInputElement => comp.nativeElement.querySelector("#rich-title-signed");
+      expect(box().labels[0].textContent.trim()).toBe("_#(js:richTitle.signed)");
+      expect(box().checked).toBe(false);
+      box().click();
+      comp.detectChanges();
+      expect(pane.run.signed).toBe(true);
+      expect(changed).toBe(1);
+      badgeRun();
+      pane.run.signed = true;
+      comp.detectChanges();
+      expect(box().checked).toBe(true);
+      box().click();
+      comp.detectChanges();
+      expect("signed" in pane.run).toBe(false);
+      symbolRun();
+      expect(box()).toBeNull();
+   });
+
+   it("an unknown finding shows its message, and one without text adds no line", () => {
+      create();
+      const later: any[] = [
+         { kind: "COMPARISON", field: "VALUE", message: "Date comparison is off." },
+         { kind: "LATER", field: "VALUE" }, { kind: "LATER" }
+      ];
+      comp.componentRef.setInput("findings", later);
+      comp.detectChanges();
+      const notes = Array.from<HTMLElement>(
+         comp.nativeElement.querySelectorAll(".rich-title-field-note")).map(n => n.textContent.trim());
+      expect(notes).toEqual(["Date comparison is off."]);
+   });
 
    it("the Value run box shows only for a text run", () => {
       create();

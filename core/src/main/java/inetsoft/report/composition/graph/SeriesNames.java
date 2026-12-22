@@ -18,11 +18,15 @@
 package inetsoft.report.composition.graph;
 
 import inetsoft.report.composition.graph.calc.ValueOfCalc;
+import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.Tool;
 
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * The names a series key holds for a chart's measures. Date comparison renames a measure at
@@ -59,6 +63,85 @@ public final class SeriesNames {
    public static String designName(VSDataRef ref) {
       return ref instanceof VSAggregateRef && isDateComparison(((VSAggregateRef) ref).getCalculator()) ?
          keyName((VSAggregateRef) ref) : null;
+   }
+
+   /**
+    * @return the name that stays with a measure whose column or aggregate is an input or an
+    *         expression, such as <tt>Sum($(Input1))</tt>: its binding as authored, without a
+    *         calculator. Null for any other measure.
+    */
+   public static String dynamicName(VSAggregateRef ref) {
+      return dynamicName(ref, UnaryOperator.identity());
+   }
+
+   /**
+    * @param text changes the text of each part of the binding.
+    */
+   public static String dynamicName(VSAggregateRef ref, UnaryOperator<String> text) {
+      String formula = savedText(ref.getFormulaValue());
+      String column = savedText(ref.getColumnValue());
+      boolean dynamic = isDynamic(formula);
+      AggregateFormula aggregate = dynamic ? null : AggregateFormula.getFormula(formula);
+      String second = dynamic || aggregate != null && aggregate.isTwoColumns() ?
+         savedText(ref.getSecondaryColumnValue()) : null;
+      String n = savedText(ref.getNValue());
+      n = dynamic && !"1".equals(n) || aggregate != null && aggregate.hasN() ? n : null;
+
+      if(column == null ||
+         !dynamic && !isDynamic(column) && !isDynamic(second) && !isDynamic(n))
+      {
+         return null;
+      }
+
+      String name = text.apply(column);
+
+      if(!dynamic && (aggregate == null || AggregateFormula.NONE.equals(aggregate))) {
+         return name;
+      }
+
+      for(String part : new String[] { second, n }) {
+         name += part == null || part.isEmpty() ? "" : ", " + text.apply(part);
+      }
+
+      return (dynamic ? text.apply(formula) : aggregate.getFormulaName()) + "(" + name + ")";
+   }
+
+   /**
+    * @return the text of a binding in the form that saving and opening it doesn't change.
+    */
+   public static String savedText(String value) {
+      if(value == null) {
+         return null;
+      }
+
+      // the writer makes a space of what XML can't hold, the parser reads each line break as one
+      // \n, and the reader drops those around the text
+      String text = Tool.replaceXMLIllegalChars(value).replace("\r\n", "\n").replace('\r', '\n');
+      int start = 0;
+      int end = text.length();
+
+      while(start < end && text.charAt(start) == '\n') {
+         start++;
+      }
+
+      while(end > start && text.charAt(end - 1) == '\n') {
+         end--;
+      }
+
+      return text.substring(start, end);
+   }
+
+   private static boolean isDynamic(String value) {
+      return VSUtil.isScriptValue(value) || VSUtil.containsVariableFormula(value);
+   }
+
+   /**
+    * @return the name a date comparison call gives a measure: the one that stays with it, else
+    *         its key name.
+    */
+   public static String comparedName(VSAggregateRef ref) {
+      String name = dynamicName(ref);
+      return name == null ? keyName(ref) : name;
    }
 
    /**

@@ -23,6 +23,7 @@ import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 
 import java.text.Format;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -48,6 +49,15 @@ public final class RichTitleText {
     * @return the formatted text of a run: its translation while it is literal and unwritten.
     */
    public static String runText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr) {
+      return runText(run, titleFormat, tr, true);
+   }
+
+   /**
+    * @param plus false to leave out the plus sign a signed run adds.
+    */
+   static String runText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr,
+                         boolean plus)
+   {
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       Object value = run.getValue().getRuntimeValue(true);
 
@@ -61,8 +71,42 @@ public final class RichTitleText {
          return translated;
       }
 
-      String text = XUtil.format(runFormat(run, titleFormat), value);
+      Format format = runFormat(run, titleFormat);
+      String text = XUtil.format(format, value);
+
+      if(run.isSigned() && value instanceof Number number && isNumeric(format)) {
+         text = signedText(number.doubleValue(), text, format, plus);
+      }
+
       return text == null ? "" : text;
+   }
+
+   // the text of a number with a plus sign on a rise; one that rounds to zero reads as zero
+   private static String signedText(double value, String text, Format format, boolean plus) {
+      if(text == null || Double.isNaN(value) || Double.isInfinite(value)) {
+         return text;
+      }
+
+      if(value == 0 || isZero(text)) {
+         // true for a negative zero too
+         return 1 / value < 0 ? XUtil.format(format, 0.0) : text;
+      }
+
+      return plus && value > 0 ? plusSign(text) : text;
+   }
+
+   // true if the text has digits and all are zero
+   private static boolean isZero(String text) {
+      return text.chars().anyMatch(Character::isDigit) &&
+         text.chars().noneMatch(c -> Character.digit(c, 10) > 0);
+   }
+
+   private static String plusSign(String text) {
+      return text.indexOf('+') >= 0 ? text : "+" + text;
+   }
+
+   private static boolean isNumeric(Format format) {
+      return format == null || format instanceof NumberFormat;
    }
 
    /**
@@ -90,8 +134,10 @@ public final class RichTitleText {
          return null;
       }
 
-      return CompactNumber.format(run.getValue().getRuntimeValue(true),
-                                  runFormat(run, titleFormat));
+      Object value = run.getValue().getRuntimeValue(true);
+      String text = CompactNumber.format(value, runFormat(run, titleFormat));
+      return text != null && run.isSigned() && value instanceof Number number &&
+         number.doubleValue() > 0 ? plusSign(text) : text;
    }
 
    /**

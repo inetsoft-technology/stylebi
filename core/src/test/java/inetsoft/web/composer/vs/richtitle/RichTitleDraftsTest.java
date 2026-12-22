@@ -918,6 +918,34 @@ class RichTitleDraftsTest {
    }
 
    @Test
+   void signedRoundTripsAndIsSentOnlyWhenSet() throws Exception {
+      RichTitleDraft source = RichTitleDrafts.fromPlain("x");
+      RichTitleDraft.Run text = run("r2", "=1");
+      RichTitleDraft.Run badge = run("r3", "=2");
+      badge.setType("badge");
+      source.getCells().get(0).getRuns().add(text);
+      source.getCells().get(0).getRuns().add(badge);
+      RichTitle plain = RichTitleDrafts.toRichTitle(source);
+      assertFalse(MAPPER.writeValueAsString(RichTitleDrafts.fromRichTitle(plain))
+                     .contains("signed"));
+
+      text.setSigned(true);
+      badge.setSigned(true);
+      RichTitle original = RichTitleDrafts.toRichTitle(source);
+      assertFalse(((TextRun) original.getRuns().get(0)).isSigned());
+      assertTrue(((TextRun) original.getRuns().get(1)).isSigned());
+      assertTrue(((TextRun) original.getRuns().get(2)).isSigned());
+
+      JsonNode json = MAPPER.valueToTree(RichTitleDrafts.fromRichTitle(original));
+      JsonNode runs = json.path("cells").path(0).path("runs");
+      assertFalse(runs.path(0).has("signed"));
+      assertTrue(runs.path(1).path("signed").asBoolean());
+      assertTrue(runs.path(2).path("signed").asBoolean());
+      assertEquals(original, RichTitleDrafts.toRichTitle(
+         MAPPER.treeToValue(json, RichTitleDraft.class)));
+   }
+
+   @Test
    void aBadgeDraftWithValueRunStoresNone() {
       RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
       RichTitleDraft.Run badge = run("r2", "ok");

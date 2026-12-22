@@ -20,34 +20,59 @@ package inetsoft.web.binding.handler;
 import inetsoft.report.composition.graph.SeriesNames;
 import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 
 import java.util.*;
+import java.util.function.Function;
 
 /**
- * Keeps the colour-bound words of a chart's rich title on their series when the author changes
- * a measure's formula or calculation. A measure's series is named by its full name, which such a
- * change renames.
+ * Keeps the colour-bound words and the date comparison calls of a chart's rich title on their
+ * series when the author changes a measure's formula or calculation. A measure's series is named
+ * by its full name, which such a change renames.
  */
 public final class RichTitleSeriesSync {
    private RichTitleSeriesSync() {
    }
 
    /**
-    * Move the series keys of the new info's title from the measures the change removed to the
-    * measures it added. Only a column with exactly one removed and one added measure is paired.
+    * Move the series keys and the compared measures of the new info's title from the measures the
+    * change removed to the measures it added. Only a column with exactly one removed and one
+    * added measure is paired.
     * It is called with the info the chart has now and the info it is about to get.
     */
    public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
       RichTitle title = newInfo == null ? null : newInfo.getRichTitle();
 
-      if(oldInfo == null || title == null || !title.hasSeries()) {
+      if(oldInfo == null || title == null ||
+         !title.hasSeries() && !DateComparisonExpressions.uses(title))
+      {
          return;
       }
 
+      Map<String, String> renames = renames(oldInfo, newInfo, SeriesNames::keyName);
+
+      for(TitleRun run : title.getRuns()) {
+         SeriesKey key = run.getSeries();
+         String name = key == null ? null : renames.get(key.getAggregate());
+
+         if(name != null) {
+            run.setForeground(RunColor.series(withAggregate(key, name)));
+         }
+      }
+
+      renames.putAll(renames(oldInfo, newInfo, SeriesNames::comparedName));
+      DateComparisonExpressions.renameMeasures(title, newInfo.getName(), renames);
+   }
+
+   // the names of the measures the change removed to those of the ones that took their place
+   private static Map<String, String> renames(ChartVSAssemblyInfo oldInfo,
+                                              ChartVSAssemblyInfo newInfo,
+                                              Function<VSAggregateRef, String> naming)
+   {
       Map<String, String> columns = new LinkedHashMap<>();
-      Map<String, String> oldNames = names(oldInfo, columns);
-      Map<String, String> newNames = names(newInfo, columns);
+      Map<String, String> oldNames = names(oldInfo, columns, naming);
+      Map<String, String> newNames = names(newInfo, columns, naming);
       Map<String, String> renames = new HashMap<>();
 
       for(String column : new LinkedHashSet<>(columns.values())) {
@@ -59,18 +84,7 @@ public final class RichTitleSeriesSync {
          }
       }
 
-      if(renames.isEmpty()) {
-         return;
-      }
-
-      for(TitleRun run : title.getRuns()) {
-         SeriesKey key = run.getSeries();
-         String name = key == null ? null : renames.get(key.getAggregate());
-
-         if(name != null) {
-            run.setForeground(RunColor.series(withAggregate(key, name)));
-         }
-      }
+      return renames;
    }
 
    /**
@@ -81,9 +95,9 @@ public final class RichTitleSeriesSync {
          SeriesKey.value(aggregate, key.getField(), key.getValue());
    }
 
-   // the full names of the aggregates of an info to their columns, also noted in all
-   private static Map<String, String> names(ChartVSAssemblyInfo info,
-                                            Map<String, String> all)
+   // the names of the aggregates of an info to their columns, also noted in all
+   private static Map<String, String> names(ChartVSAssemblyInfo info, Map<String, String> all,
+                                            Function<VSAggregateRef, String> naming)
    {
       Map<String, String> names = new LinkedHashMap<>();
       // as authored: the runtime refs carry what date comparison made of them
@@ -92,9 +106,9 @@ public final class RichTitleSeriesSync {
             continue;
          }
 
-         String column = ref.getColumnValue();
-         names.put(SeriesNames.keyName(ref), column);
-         all.put(SeriesNames.keyName(ref), column);
+         String column = SeriesNames.savedText(ref.getColumnValue());
+         names.put(naming.apply(ref), column);
+         all.put(naming.apply(ref), column);
       }
 
       return names;

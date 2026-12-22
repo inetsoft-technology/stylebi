@@ -20,6 +20,7 @@ package inetsoft.uql.viewsheet;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.graph.GraphTarget;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.SeriesNames;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.uql.*;
@@ -366,6 +367,7 @@ public class ChartVSAssembly extends DataVSAssembly
     */
    @Override
    public void renameDepended(String oname, String nname) {
+      List<String> names = getDynamicMeasures();
       super.renameDepended(oname, nname);
       VSChartInfo cinfo = getVSChartInfo();
 
@@ -374,6 +376,29 @@ public class ChartVSAssembly extends DataVSAssembly
       }
 
       renameHighlightDependeds(oname, nname);
+      renameComparedMeasures(names);
+   }
+
+   // the names of the measures bound to inputs or expressions, null for the others
+   private List<String> getDynamicMeasures() {
+      return !DateComparisonExpressions.uses(getChartInfo().getRichTitle()) ? List.of() :
+         SeriesNames.designAggregates(getVSChartInfo()).stream()
+            .map(SeriesNames::dynamicName).toList();
+   }
+
+   // a compared measure follows a renamed input of its binding
+   private void renameComparedMeasures(List<String> onames) {
+      List<String> nnames = getDynamicMeasures();
+      Map<String, String> renames = new HashMap<>();
+
+      for(int i = 0; i < onames.size() && i < nnames.size(); i++) {
+         if(onames.get(i) != null && nnames.get(i) != null) {
+            renames.put(onames.get(i), nnames.get(i));
+         }
+      }
+
+      DateComparisonExpressions.renameMeasures(
+         getChartInfo().getRichTitle(), getName(), renames);
    }
 
    private void renameHighlightDependeds(String oname, String nname) {
@@ -936,7 +961,7 @@ public class ChartVSAssembly extends DataVSAssembly
       }
    }
 
-   // a colour-bound word follows a renamed column
+   // a colour-bound word and a compared measure follow a renamed column
    private void renameTitleSeries(String oname, String nname) {
       RichTitle title = getChartInfo().getRichTitle();
 
@@ -952,6 +977,8 @@ public class ChartVSAssembly extends DataVSAssembly
             run.setForeground(RunColor.series(renamed));
          }
       }
+
+      DateComparisonExpressions.renameColumn(title, getName(), oname, nname);
    }
 
    /**
