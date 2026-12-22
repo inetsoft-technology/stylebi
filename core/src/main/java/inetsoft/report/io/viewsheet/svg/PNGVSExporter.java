@@ -40,4 +40,9 @@ public class PNGVSExporter extends SVGVSExporter {
    public int getFileFormatType() {
       return FileFormatInfo.EXPORT_TYPE_PNG;
    }
+
+   @Override
+   protected boolean drawsTitleAsImage() {
+      return true;
+   }
 }

@@ -31,8 +31,17 @@ public class RichTitleFootnotePainter implements Painter {
     * @param altText the notes a tagged output gives the footnote as alternative text, or null.
     */
    public RichTitleFootnotePainter(ResolvedFootnote fn, String altText) {
+      this(fn, altText, null);
+   }
+
+   /**
+    * @param altText the notes a tagged output gives the footnote as alternative text, or null.
+    * @param pen     draws the footnote's text, or null to draw it as is.
+    */
+   public RichTitleFootnotePainter(ResolvedFootnote fn, String altText, TextPen pen) {
       this.fn = fn;
       this.altText = altText;
+      this.pen = pen;
    }
 
    @Override
@@ -70,7 +79,13 @@ public class RichTitleFootnotePainter implements Painter {
    protected void drawRun(Graphics g, ResolvedFootnote.Run run, float x, float baseline) {
       g.setFont(run.font());
       g.setColor(run.color());
-      Common.drawString(g, run.text(), x, baseline);
+
+      if(pen == null) {
+         Common.drawString(g, run.text(), x, baseline);
+      }
+      else {
+         pen.draw(g, run.text(), x, baseline);
+      }
    }
 
    @Override
@@ -107,4 +122,6 @@ public class RichTitleFootnotePainter implements Painter {
 
    private final ResolvedFootnote fn;
    private final String altText;
+   // painters are serialized with a report, a pen belongs to one output
+   private final transient TextPen pen;
 }

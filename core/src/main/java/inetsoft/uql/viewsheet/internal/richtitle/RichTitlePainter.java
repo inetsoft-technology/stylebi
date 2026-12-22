@@ -38,8 +38,17 @@ public class RichTitlePainter implements Painter {
     * @param altText the sentence a tagged output gives the title as alternative text, or null.
     */
    public RichTitlePainter(ResolvedRichTitle rt, String altText) {
+      this(rt, altText, null);
+   }
+
+   /**
+    * @param altText the sentence a tagged output gives the title as alternative text, or null.
+    * @param pen     draws the title's text, or null to draw it as is.
+    */
+   public RichTitlePainter(ResolvedRichTitle rt, String altText, TextPen pen) {
       this.rt = rt;
       this.altText = altText;
+      this.pen = pen;
    }
 
    @Override
@@ -109,6 +118,11 @@ public class RichTitlePainter implements Painter {
    }
 
    private void fillAntialiased(Graphics2D g2, Shape shape, Color color) {
+      // a badge may have no fill
+      if(color == null) {
+         return;
+      }
+
       Object hint = g2.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
       Paint paint = g2.getPaint();
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -193,7 +207,12 @@ public class RichTitlePainter implements Painter {
    private void drawString(Graphics g, ResolvedRun run, String text, float x, float baseline) {
       g.setFont(run.getAwtFont());
       g.setColor(run.getAwtColor());
-      Common.drawString(g, text, x, baseline);
+      if(pen == null) {
+         Common.drawString(g, text, x, baseline);
+      }
+      else {
+         pen.draw(g, text, x, baseline);
+      }
    }
 
    public ResolvedRichTitle getTitle() {
@@ -245,4 +264,6 @@ public class RichTitlePainter implements Painter {
 
    private final ResolvedRichTitle rt;
    private final String altText;
+   // painters are serialized with a report, a pen belongs to one output
+   private final transient TextPen pen;
 }

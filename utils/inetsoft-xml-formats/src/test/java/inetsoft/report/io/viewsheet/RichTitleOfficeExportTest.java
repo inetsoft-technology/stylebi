@@ -18,17 +18,22 @@
 package inetsoft.report.io.viewsheet;
 
 import inetsoft.graph.VGraph;
-import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.gui.viewsheet.VSChart;
+import inetsoft.report.io.viewsheet.ppt.PPTExporter;
+import inetsoft.report.io.viewsheet.ppt.PPTVSExporter;
 import inetsoft.report.io.viewsheet.svg.SVGVSExporter;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedLine;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.SymbolRun;
@@ -39,24 +44,29 @@ import inetsoft.uql.viewsheet.internal.richtitle.TitleColumn;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRow;
 import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFGroupShape;
+import org.apache.poi.xslf.usermodel.XSLFTextBox;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.openxmlformats.schemas.presentationml.x2006.main.CTGroupShape;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.geom.Dimension2D;
 import java.awt.geom.Rectangle2D;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -68,9 +78,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * The HTML, Excel and PowerPoint exports draw a modern-marked chart's rich
- * title as one picture over the title lane. Runs the real exporters, which need this module's
- * classes (Excel, PowerPoint) or batik to paint the chart (HTML).
+ * The Excel export draws a modern-marked chart's rich title as one picture over the title lane,
+ * and the PowerPoint export writes it as one group of shapes and text. Runs the real exporters,
+ * which need this module's classes.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -94,63 +104,101 @@ class RichTitleOfficeExportTest {
    }
 
    @Test
-   void pptAddsOnePictureForTheRichTitle() throws Exception {
+   void pptWritesTheRichTitleAsOneGroupWithoutAPicture() throws Exception {
       ChartVSAssemblyInfo info = markedChart();
-      int without = countEntries(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/");
+      byte[] without = export(FileFormatInfo.EXPORT_TYPE_POWERPOINT);
 
-      info.setRichTitle(RichTitleFixtures.pattern("A"));
-      int with = countEntries(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/");
+      info.setRichTitle(infoTitle());
+      byte[] with = export(FileFormatInfo.EXPORT_TYPE_POWERPOINT);
 
-      assertEquals(without + 1, with, "the rich title adds one picture");
+      assertEquals(0, groups(without).size(), "no rich title, no group");
+      assertEquals(countEntries(without, "ppt/media/"), countEntries(with, "ppt/media/"),
+                   "the rich title adds no picture");
+      List<XSLFGroupShape> groups = groups(with);
+      assertEquals(1, groups.size());
+      assertEquals(List.of("Revenue"), texts(groups.get(0)));
+      ResolvedRichTitle rich = info.resolveRichTitle(false, true);
+      ResolvedCell cell = rich.getCells().get(0);
+      ResolvedLine line = cell.getLines().get(0);
+      ResolvedRun run = line.getRuns().get(0);
+      Rectangle2D lane = groups.get(0).getAnchor();
+      Rectangle2D box = groups.get(0).getShapes().get(0).getAnchor();
+      assertEquals(rich.getWidth() * 0.75, lane.getWidth(), 0.01);
+      assertEquals((cell.getX() + line.getX() + run.getX()) * 0.75, box.getX() - lane.getX(),
+                   0.01);
+      assertEquals(run.getWidth() * 0.75, box.getWidth(), 0.01);
    }
 
    @Test
-   void htmlWritesTheTitleImageWithItsId() throws Exception {
+   void aPptTitleThatFailsIsLeftOutAndTheExportFinishes() throws Exception {
       ChartVSAssemblyInfo info = markedChart();
-      String without = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+      RichTitle title = infoTitle();
+      title.setInfoFootnote(true);
+      info.setRichTitle(title);
+      PPTExporter show = new PPTExporter();
+      show.setUp();
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      int[] calls = new int[1];
+      PPTVSExporter exporter = new PPTVSExporter(show, out) {
+         @Override
+         protected void drawRichTitle(ChartVSAssemblyInfo chart, TextVSAssembly box,
+                                      ResolvedRichTitle rich, Insets insets, String alt)
+         {
+            calls[0]++;
+            ResolvedCell bad = new ResolvedCell(0, 1, 1, 1, 0, 0, 100, 20);
+            bad.getLines().add(new ResolvedLine(0, 0, 40, 14, 11, List.of(
+               new ResolvedRun("Bad", null, Color.BLACK, 0, 0, 40, 14, 11))));
+            rich.getCells().add(bad);
+            super.drawRichTitle(chart, box, rich, insets, alt);
+         }
+      };
 
-      info.setRichTitle(RichTitleFixtures.pattern("A"));
-      String with = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+      export(exporter);
+      exporter.write();
 
-      assertFalse(without.contains(TITLE_ID), "no rich title, no title image");
-      assertTrue(with.contains("<img id='" + TITLE_ID + "'"), "the rich title image is written");
+      assertEquals(1, calls[0], "precondition: the title was drawn");
+      List<XSLFGroupShape> groups = groups(out.toByteArray());
+      assertEquals(1, groups.size(), "the footnote after it, and nothing of the title");
+      assertTrue(texts(groups.get(0)).get(0).contains("active customers"),
+                 "the footnote: " + texts(groups.get(0)));
    }
 
    @Test
-   void htmlCarriesTheTitleLinkOnTheTitleImage() throws Exception {
+   void aPptFootnoteThatFailsIsLeftOutAndTheTitleStays() throws Exception {
       ChartVSAssemblyInfo info = markedChart();
-      info.setTitleLinkValue(new Hyperlink(LINK, Hyperlink.WEB_LINK));
-      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      RichTitle title = infoTitle();
+      title.setInfoFootnote(true);
+      info.setRichTitle(title);
+      PPTExporter show = new PPTExporter();
+      show.setUp();
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      int[] calls = new int[1];
+      PPTVSExporter exporter = new PPTVSExporter(show, out) {
+         @Override
+         protected void drawFootnote(ChartVSAssemblyInfo chart, TextVSAssembly box,
+                                     ResolvedFootnote footnote, String alt)
+         {
+            calls[0]++;
+            List<ResolvedFootnote.Line> lines = new ArrayList<>(footnote.getLines());
+            lines.add(new ResolvedFootnote.Line(List.of(
+               new ResolvedFootnote.Run("Bad", null, Color.BLACK, 0))));
+            super.drawFootnote(chart, box, new ResolvedFootnote(
+               lines, footnote.getLineHeight(), footnote.getAscent(), footnote.getWidth(),
+               footnote.getText()), alt);
+         }
+      };
 
-      String html = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+      export(exporter);
+      exporter.write();
 
-      int start = html.indexOf("<img id='" + TITLE_ID + "'");
-      assertTrue(start >= 0, "the rich title image is written");
-      String img = html.substring(start, html.indexOf("/>", start));
-      assertTrue(img.contains("window.open(\"" + LINK), "the image opens the title link: " +
-         img.substring(0, Math.min(img.length(), 300)));
+      assertEquals(1, calls[0], "precondition: the footnote was drawn");
+      List<XSLFGroupShape> groups = groups(out.toByteArray());
+      assertEquals(1, groups.size(), "the title, and nothing of the footnote");
+      assertEquals(List.of("Revenue"), texts(groups.get(0)));
    }
 
    @Test
-   void htmlTitleImageCarriesTheSentenceAsAlt() throws Exception {
-      ChartVSAssemblyInfo info = markedChart();
-      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
-      info.getRichTitle().setAltTextValue(SENTENCE);
-
-      String html = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
-
-      assertEquals(SENTENCE, info.getSpokenTitle(), "precondition: the sentence");
-      int start = html.indexOf("<img id='" + TITLE_ID + "'");
-      assertTrue(start >= 0, "the rich title image is written");
-      String img = html.substring(start, html.indexOf("/>", start));
-      Matcher alt = Pattern.compile(" alt='([^']*)'").matcher(img);
-      assertTrue(alt.find(), "the image has an alt: " +
-         img.substring(0, Math.min(img.length(), 300)));
-      assertEquals(SENTENCE, unescape(alt.group(1)));
-   }
-
-   @Test
-   void excelAndPptPicturesCarryTheSentenceAsDescription() throws Exception {
+   void theExcelPictureAndThePptGroupCarryTheSentenceAsDescription() throws Exception {
       ChartVSAssemblyInfo info = markedChart();
       info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
       info.getRichTitle().setAltTextValue(SENTENCE);
@@ -161,36 +209,34 @@ class RichTitleOfficeExportTest {
       assertEquals(SENTENCE, info.getSpokenTitle(), "precondition: the sentence");
       assertTrue(descriptions(excel, "xl/drawings/").contains(SENTENCE),
                  "the Excel picture's description: " + descriptions(excel, "xl/drawings/"));
-      assertTrue(descriptions(ppt, "ppt/slides/").contains(SENTENCE),
-                 "the PowerPoint picture's description: " + descriptions(ppt, "ppt/slides/"));
+      assertEquals(1, Collections.frequency(descriptions(ppt, "ppt/slides/"), SENTENCE),
+                   "the PowerPoint description: " + descriptions(ppt, "ppt/slides/"));
+      assertEquals(SENTENCE, ((CTGroupShape) groups(ppt).get(0).getXmlObject()).getNvGrpSpPr()
+         .getCNvPr().getDescr(), "it is on the group");
    }
 
    @Test
-   void everyFormatWritesTheFootnoteImage() throws Exception {
+   void excelWritesTheFootnoteImageAndPptItsText() throws Exception {
       ChartVSAssemblyInfo info = markedChart();
-      RichTitle title = new RichTitle();
-      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
-      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
-      TitleCell cell = new TitleCell(0, 0);
-      cell.getRuns().add(new TextRun("r1", "Revenue"));
-      SymbolRun symbol = new SymbolRun("r2", SymbolShape.INFO);
-      symbol.setTooltipValue("Revenue this month from active customers.");
-      cell.getRuns().add(symbol);
-      title.getCells().add(cell);
+      RichTitle title = infoTitle();
       info.setRichTitle(title);
-      String htmlOff = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
       int excelOff = countEntries(export(FileFormatInfo.EXPORT_TYPE_EXCEL), "xl/media/");
-      int pptOff = countEntries(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/");
+      byte[] pptOff = export(FileFormatInfo.EXPORT_TYPE_POWERPOINT);
 
       title.setInfoFootnote(true);
-      String html = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
       int excel = countEntries(export(FileFormatInfo.EXPORT_TYPE_EXCEL), "xl/media/");
-      int ppt = countEntries(export(FileFormatInfo.EXPORT_TYPE_POWERPOINT), "ppt/media/");
+      byte[] ppt = export(FileFormatInfo.EXPORT_TYPE_POWERPOINT);
 
-      assertFalse(htmlOff.contains(FOOTNOTE_ID), "no footnote with the option off");
-      assertTrue(html.contains("<img id='" + FOOTNOTE_ID + "'"), "the footnote image is written");
       assertEquals(excelOff + 1, excel, "the footnote adds one Excel picture");
-      assertEquals(pptOff + 1, ppt, "the footnote adds one PowerPoint picture");
+      assertEquals(countEntries(pptOff, "ppt/media/"), countEntries(ppt, "ppt/media/"),
+                   "the footnote adds no PowerPoint picture");
+      assertEquals(1, groups(pptOff).size(), "no footnote with the option off");
+      List<XSLFGroupShape> groups = groups(ppt);
+      assertEquals(2, groups.size());
+      assertTrue(String.join(" ", texts(groups.get(1))).contains(
+         "Revenue this month from active customers."), "the note: " + texts(groups.get(1)));
+      assertTrue(groups.get(1).getAnchor().getY() > groups.get(0).getAnchor().getMaxY(),
+                 "the footnote is under the title");
    }
 
    @Test
@@ -279,15 +325,11 @@ class RichTitleOfficeExportTest {
       }
 
       @Override
-      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleBox,
-                                     BufferedImage img, Insets insets, String alt,
-                                     boolean footnote)
+      protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly titleBox,
+                                  ResolvedFootnote footnote, String alt)
       {
-         if(footnote) {
-            note = getTitleImageBounds(getHelper(), titleBox, insets);
-         }
-
-         super.writeTitleImage(info, titleBox, img, insets, alt, footnote);
+         note = getTitleImageBounds(getHelper(), titleBox, new Insets(0, 0, 0, 0));
+         super.drawFootnote(info, titleBox, footnote, alt);
       }
 
       Dimension2D cardSize(ChartVSAssemblyInfo info, VGraph graph) {
@@ -297,6 +339,20 @@ class RichTitleOfficeExportTest {
       private Rectangle2D box;
       private Rectangle2D card;
       private Rectangle2D note;
+   }
+
+   // the groups on the only slide
+   private static List<XSLFGroupShape> groups(byte[] ppt) throws Exception {
+      try(XMLSlideShow show = new XMLSlideShow(new ByteArrayInputStream(ppt))) {
+         assertEquals(1, show.getSlides().size());
+         return show.getSlides().get(0).getShapes().stream()
+            .filter(s -> s instanceof XSLFGroupShape).map(s -> (XSLFGroupShape) s).toList();
+      }
+   }
+
+   private static List<String> texts(XSLFGroupShape group) {
+      return group.getShapes().stream().filter(s -> s instanceof XSLFTextBox)
+         .map(s -> ((XSLFTextBox) s).getText()).toList();
    }
 
    // the descr attribute values of the XML parts in a package folder
@@ -411,9 +467,6 @@ class RichTitleOfficeExportTest {
       new RuntimeViewsheetExtension(createOpenViewsheetEvent());
 
    private static final String CHART = "Chart1";
-   private static final String TITLE_ID = "richTitle_" + CHART;
-   private static final String FOOTNOTE_ID = "richTitleFootnote_" + CHART;
-   private static final String LINK = "https://example.com/rich";
    // markup, quotes and non-ASCII a writer must escape
    private static final String SENTENCE = "Revenue <up> & 'steady' \"Q3\" " + (char) 0xFC;
 }

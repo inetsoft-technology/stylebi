@@ -29,6 +29,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.*;
 import java.util.*;
 import java.util.List;
 
@@ -221,6 +222,98 @@ class RichTitlePainterTest {
       assertEquals(200, img.getWidth());
       assertEquals(60, img.getHeight());
       assertEquals(0, img.getRGB(0, 0) >>> 24);
+   }
+
+   @Test
+   void aBadgeWithoutAFillDrawsNoPill() {
+      ResolvedBadge badge = new ResolvedBadge(null, 10, 20, 8, 12, null);
+      ResolvedRun run = ResolvedRun.badge("", F10, Color.BLACK, 0, 0, 40, 20, 14, badge);
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 40, 20);
+      cell.getLines().add(new ResolvedLine(0, 0, 40, 20, 14, List.of(run)));
+      BufferedImage img = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      g.setColor(Color.RED);
+
+      new Recorder(new ResolvedRichTitle(40, new int[] { 40 }, new int[] { 20 }, List.of(cell)))
+         .paint(g, 0, 0, 40, 20);
+      g.dispose();
+
+      assertEquals(0, img.getRGB(20, 10) >>> 24, "nothing, not the colour set before");
+   }
+
+   @Test
+   void aPenDrawsEveryTextInItsFontAndColour() {
+      ResolvedRun name = new ResolvedRun("Revenue", F20, Color.RED, 5, 0, 70, 24, 20);
+      ResolvedRun pill = ResolvedRun.badge("OK", F10, Color.BLUE, 90, 4, 26, 16, 12,
+                                           new ResolvedBadge(Color.PINK, 8, 16, 8, 10, null));
+      ResolvedRun key = ResolvedRun.key(F10, Color.GRAY, 130, 4, 90, 16, 12, List.of(
+         new ResolvedKeyEntry("East", 14, 0, 3, 10, 10, null)), "+2 more", 40);
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 300, 24);
+      cell.getLines().add(new ResolvedLine(0, 0, 300, 24, 20, List.of(name, pill, key)));
+      ResolvedRichTitle rt =
+         new ResolvedRichTitle(300, new int[] { 300 }, new int[] { 24 }, List.of(cell));
+      List<String> log = new ArrayList<>();
+      BufferedImage img = new BufferedImage(320, 40, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+
+      new RichTitlePainter(rt, null, (pg, text, x, baseline) -> log.add(
+         text + " " + x + " " + pg.getFont().getSize() + " " +
+         Integer.toHexString(pg.getColor().getRGB()))).paint(g, 10, 0, 300, 40);
+      g.dispose();
+
+      assertEquals(List.of("Revenue 15.0 20 ffff0000", "OK 116.0 10 ff0000ff",
+                           "East 154.0 10 ff808080", "+2 more 180.0 10 ff808080"), log);
+   }
+
+   @Test
+   void aPenDrawsEveryFootnoteRun() {
+      ResolvedFootnote note = new ResolvedFootnote(
+         List.of(new ResolvedFootnote.Line(List.of(
+                    new ResolvedFootnote.Run("Net:", F10, Color.BLUE, 0),
+                    new ResolvedFootnote.Run("sales", F10, Color.GRAY, 30.5f))),
+                 new ResolvedFootnote.Line(List.of(
+                    new ResolvedFootnote.Run("only", F10, Color.GRAY, 0)))),
+         16, 11, 100, "Net: sales only");
+      List<String> log = new ArrayList<>();
+      Graphics2D g = new BufferedImage(120, 60, BufferedImage.TYPE_INT_ARGB).createGraphics();
+
+      new RichTitleFootnotePainter(note, null, (pg, text, x, baseline) -> log.add(
+         text + " " + x + " " + baseline)).paint(g, 10, 5, 100, 32);
+      g.dispose();
+
+      assertEquals(List.of("Net: 10.0 16.0", "sales 40.5 16.0", "only 10.0 32.0"), log);
+   }
+
+   // a print layout's report keeps its painters in serialized elements
+   @Test
+   void aSerializedPainterPaintsTheSame() throws Exception {
+      ResolvedRichTitle rt = twoRows();
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+      try(ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+         out.writeObject(new RichTitlePainter(rt, "Revenue"));
+      }
+
+      RichTitlePainter copy;
+
+      try(ObjectInputStream in =
+             new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())))
+      {
+         copy = (RichTitlePainter) in.readObject();
+      }
+
+      assertEquals("Revenue", copy.getAltText());
+      int[] expected = pixels(new RichTitlePainter(rt, "Revenue"));
+      assertTrue(Arrays.stream(expected).anyMatch(p -> p >>> 24 != 0), "precondition: text");
+      assertArrayEquals(expected, pixels(copy));
+   }
+
+   private static int[] pixels(RichTitlePainter painter) {
+      BufferedImage img = new BufferedImage(400, 60, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      painter.paint(g, 0, 0, 400, 60);
+      g.dispose();
+      return img.getRGB(0, 0, 400, 60, null, 0, 400);
    }
 
    private static final String MORE = "+{0} more";

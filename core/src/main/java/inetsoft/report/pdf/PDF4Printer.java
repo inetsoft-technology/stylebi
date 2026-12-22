@@ -121,6 +121,13 @@ public class PDF4Printer extends PDF3Printer {
       return pdf4font;
    }
 
+   @Override
+   public boolean showsCharacter(Font font, int cp) {
+      // a CID font's character collection need not have the rest
+      return fontMgr.getCJKInfo(getFontName(font)) != null ? cp < 0x7F :
+         super.showsCharacter(font, cp);
+   }
+
    /**
     * Return the string width.
     */

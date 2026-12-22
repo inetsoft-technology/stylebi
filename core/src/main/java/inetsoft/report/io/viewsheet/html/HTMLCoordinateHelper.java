@@ -136,18 +136,6 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
                           String alpha, int zindex)
       throws Exception
    {
-      writeImage(img, writer, id, bounds, ref, format, writeBg, alpha, zindex, null);
-   }
-
-   /**
-    * write the image.
-    * @param alt the image's alternative text, or null for none.
-    */
-   public void writeImage(BufferedImage img, Writer writer, String id, Rectangle2D bounds,
-                          Hyperlink.Ref ref, VSCompositeFormat format, boolean writeBg,
-                          String alpha, int zindex, String alt)
-      throws Exception
-   {
       ByteArrayOutputStream bos = new ByteArrayOutputStream();
       ImageIO.write(img, "png", bos);
       byte[] data = bos.toByteArray();
@@ -196,13 +184,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          buf.append("text-decoration:underline' onclick='window.open(\"" + link + "\");");
       }
 
-      buf.append("'");
-
-      if(alt != null) {
-         buf.append(" alt='").append(Tool.escape(alt)).append("'");
-      }
-
-      buf.append(" src='data:image/png;base64," + str + "'/>");
+      buf.append("' src='data:image/png;base64," + str + "'/>");
       writer.write(buf.toString());
    }
 
