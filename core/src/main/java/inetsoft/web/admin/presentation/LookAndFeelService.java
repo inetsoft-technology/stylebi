@@ -405,7 +405,7 @@ public class LookAndFeelService {
       // an org-scoped reset removes the org value so the org falls back to the global one
       SreeEnv.resetProperty("repository.tree.sort", !globalSettings);
       // the same for the portal appearance and its lock: an org reset removes the org's own
-      // values, a global reset returns the site values to their defaults
+      // values, a global reset removes the site's own values so the defaults apply again
       if(globalSettings) {
          SreeEnv.resetProperty(ShellDarkMode.PROPERTY, false);
          SreeEnv.resetProperty(ShellDarkMode.LOCK_PROPERTY, false);

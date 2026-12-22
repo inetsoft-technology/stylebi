@@ -47,8 +47,11 @@
         margin: 2px 0 8px;
 
         // a checkbox's label text starts after its state layer and the label's 4px padding
+        // the hint belongs to the checkbox above it, so it keeps more space below than above and
+        // doesn't read as the caption of the Appearance field that follows
         &.checkbox-hint {
           margin-left: calc(var(--mat-checkbox-state-layer-size, 40px) + 4px);
+          margin-bottom: 20px;
         }
 
         // an outlined field's label text starts after its 16px padding

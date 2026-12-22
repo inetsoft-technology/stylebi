@@ -35,8 +35,8 @@ package inetsoft.web.admin.presentation;
  *
  * [S1] orgResetRemovesKeys: an org reset removes the org's portal.shellDark and
  *      portal.shellDark.locked, so the org follows the site again; the site keys are untouched.
- * [S2] globalResetRestoresDefaults: a global reset returns the site keys to their
- *      defaults.properties values (light, users may choose); org keys are untouched.
+ * [S2] globalResetRemovesSiteValues: a global reset removes the site's own keys, so the
+ *      defaults.properties values apply again (light, users may choose); org keys are untouched.
  * [S3] orgResetWithoutPrincipalKeepsSiteKeys: with no principal on the thread, an org reset still
  *      removes the current org's keys and leaves the site keys alone. The store mirrors
  *      PropertiesEngine's scoped writes, which fall back to the bare site key with no principal.
@@ -179,7 +179,7 @@ class LookAndFeelServiceResetTest {
 
    // [S2]
    @Test
-   void globalResetRestoresDefaults() throws Exception {
+   void globalResetRemovesSiteValues() throws Exception {
       assertEquals("false", defaults.getProperty(SITE_APPEARANCE));
       assertEquals("false", defaults.getProperty(SITE_LOCK));
       store.put(SITE_APPEARANCE, "true");
@@ -189,6 +189,9 @@ class LookAndFeelServiceResetTest {
 
       service.resetSettings(mock(Principal.class), true);
 
+      // the site's own values are gone, not rewritten
+      assertFalse(store.containsKey(SITE_APPEARANCE));
+      assertFalse(store.containsKey(SITE_LOCK));
       assertFalse(ShellDarkMode.isDefaultDark(null));
       assertFalse(ShellDarkMode.isLocked(null));
       assertEquals(new LookAndFeelService.ShellSiteSettings("light", "yes"),

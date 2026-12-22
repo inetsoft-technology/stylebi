@@ -165,6 +165,15 @@ describe("LookAndFeelSettingsViewComponent, the portal appearance and its lock",
       }
    });
 
+   // r6 C7: assistive technology reads the section title as a heading
+   it("sectionTitleIsAHeading", () => {
+      create(lafModel({}), null);
+      const heading = el().querySelector(".shell-heading");
+      expect(heading.getAttribute("role")).toBe("heading");
+      expect(heading.getAttribute("aria-level")).toBe("3");
+      expect(heading.textContent.trim()).toContain(HEADING);
+   });
+
    it("allowAboveAppearance", () => {
       for(const site of [null, { defaultAppearance: "light", allowUsersChoose: "yes" }]) {
          create(lafModel({ shellDefaultAppearance: site ? "site" : "light",
