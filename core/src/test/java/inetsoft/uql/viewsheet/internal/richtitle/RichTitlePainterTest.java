@@ -29,6 +29,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.*;
 import java.util.*;
 import java.util.List;
 
@@ -221,6 +222,38 @@ class RichTitlePainterTest {
       assertEquals(200, img.getWidth());
       assertEquals(60, img.getHeight());
       assertEquals(0, img.getRGB(0, 0) >>> 24);
+   }
+
+   // a print layout's report keeps its painters in serialized elements
+   @Test
+   void aSerializedPainterPaintsTheSame() throws Exception {
+      ResolvedRichTitle rt = twoRows();
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+      try(ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+         out.writeObject(new RichTitlePainter(rt, "Revenue"));
+      }
+
+      RichTitlePainter copy;
+
+      try(ObjectInputStream in =
+             new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray())))
+      {
+         copy = (RichTitlePainter) in.readObject();
+      }
+
+      assertEquals("Revenue", copy.getAltText());
+      int[] expected = pixels(new RichTitlePainter(rt, "Revenue"));
+      assertTrue(Arrays.stream(expected).anyMatch(p -> p >>> 24 != 0), "precondition: text");
+      assertArrayEquals(expected, pixels(copy));
+   }
+
+   private static int[] pixels(RichTitlePainter painter) {
+      BufferedImage img = new BufferedImage(400, 60, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      painter.paint(g, 0, 0, 400, 60);
+      g.dispose();
+      return img.getRGB(0, 0, 400, 60, null, 0, 400);
    }
 
    private static final String MORE = "+{0} more";

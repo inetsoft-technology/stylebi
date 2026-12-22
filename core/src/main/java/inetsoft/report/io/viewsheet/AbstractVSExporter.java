@@ -4539,7 +4539,7 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Draw a chart's rich title as an image over the content box of its title lane.
+    * Draw a chart's rich title over the content box of its title lane.
     * @param titleObj the title text box, already written with empty text.
     */
    protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
@@ -4554,12 +4554,20 @@ public abstract class AbstractVSExporter implements VSExporter {
          return;
       }
 
-      BufferedImage img = RichTitlePainter.toImage(rich, width, height, RICH_TITLE_IMAGE_SCALE);
-      writeTitleImage(info, titleObj, img, insets, info.getSpokenTitle(), false);
+      try {
+         drawRichTitle(info, titleObj, rich, insets, info.getSpokenTitle());
+      }
+      catch(CancellationException | SheetMaxRowsException ex) {
+         throw ex;
+      }
+      // one title must not stop the export
+      catch(Exception ex) {
+         LOG.error("Failed to write the rich title of {}", info.getAbsoluteName(), ex);
+      }
    }
 
    /**
-    * Draw a chart's info footnote as an image at the bottom of the chart's content box.
+    * Draw a chart's info footnote at the bottom of the chart's content box.
     * @param pos the chart's position, as its title text box is placed from.
     * @param size the chart's size.
     */
@@ -4584,9 +4592,46 @@ public abstract class AbstractVSExporter implements VSExporter {
       box.setViewsheet(chart.getViewsheet());
       prepareAssembly(box);
 
-      BufferedImage img = RichTitleFootnotePainter.toImage(footnote, width, height,
+      try {
+         drawFootnote(info, box, footnote, footnote.getText());
+      }
+      catch(CancellationException | SheetMaxRowsException ex) {
+         throw ex;
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to write the footnote of {}", info.getAbsoluteName(), ex);
+      }
+   }
+
+   /**
+    * Draw a rich title over its title text box. The default draws it as an image. A failure is
+    * logged by the caller, so an override must leave its output clean when it throws.
+    * @param box the title text box.
+    * @param insets the title border and padding, in pixels.
+    * @param alt the title's alternative text, or null for none.
+    */
+   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                ResolvedRichTitle rich, Insets insets, String alt)
+   {
+      int height = rich.getLaneHeight() - insets.top - insets.bottom;
+      BufferedImage img = RichTitlePainter.toImage(rich, rich.getWidth(), height,
+                                                   RICH_TITLE_IMAGE_SCALE);
+      writeTitleImage(info, box, img, insets, alt, false);
+   }
+
+   /**
+    * Draw an info footnote over its band. The default draws it as an image. A failure is
+    * handled as for the title.
+    * @param box a text box at the band's bounds.
+    * @param alt the footnote's alternative text, or null for none.
+    */
+   protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                               ResolvedFootnote footnote, String alt)
+   {
+      BufferedImage img = RichTitleFootnotePainter.toImage(footnote, footnote.getWidth(),
+                                                           footnote.getHeight(),
                                                            RICH_TITLE_IMAGE_SCALE);
-      writeTitleImage(info, box, img, new Insets(0, 0, 0, 0), footnote.getText(), true);
+      writeTitleImage(info, box, img, new Insets(0, 0, 0, 0), alt, true);
    }
 
    /**
