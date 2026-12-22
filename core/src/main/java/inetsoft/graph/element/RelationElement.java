@@ -285,7 +285,7 @@ public class RelationElement extends GraphElement {
          // if a forest, create a fake root and add the root of individual trees to the fake root.
          // this is needed since the tree layouts don't work with forest.
          if(roots.size() > 1) {
-            mxCell root0 = (mxCell) mxgraph.insertVertex(mxroot, "__graph_forest_root__", "root",
+            mxCell root0 = (mxCell) mxgraph.insertVertex(mxroot, FOREST_ROOT_ID, "root",
                                                          0, 0, nodeWidth, nodeHeight);
 
             for(RelationGeometry fromNode : roots) {
@@ -296,6 +296,68 @@ public class RelationElement extends GraphElement {
 
          mxLayout(nodes, edges, mxgraph, mxroot, graph);
       }
+   }
+
+   // a circle layout that places each node followed by the nodes it points to, so that the
+   // trees of a forest are spread around the circle and the edges cross less. the nodes are
+   // otherwise in insertion order, which puts all of the roots next to each other. (84973)
+   private static mxCircleLayout createCircleLayout(mxGraph mxgraph,
+                                                    List<RelationEdgeGeometry> edges)
+   {
+      return new mxCircleLayout(mxgraph) {
+         // the fake root of a forest is not drawn, so it must not take a place on the circle
+         @Override
+         public boolean isVertexIgnored(Object vertex) {
+            return super.isVertexIgnored(vertex) ||
+               FOREST_ROOT_ID.equals(((mxCell) vertex).getId());
+         }
+
+         @Override
+         public void circle(Object[] vertices, double r, double left, double top) {
+            super.circle(orderDepthFirst(vertices, edges), r, left, top);
+         }
+      };
+   }
+
+   // depth first order of the vertices, starting from the roots. vertices not reachable from
+   // a root (cycles) are placed after them.
+   private static Object[] orderDepthFirst(Object[] vertices, List<RelationEdgeGeometry> edges) {
+      Map<Object, List<Object>> children = new HashMap<>();
+      Set<Object> targets = new HashSet<>();
+
+      for(RelationEdgeGeometry edgeGeometry : edges) {
+         mxCell edge = (mxCell) edgeGeometry.getEdge();
+         children.computeIfAbsent(edge.getSource(), k -> new ArrayList<>()).add(edge.getTarget());
+
+         if(edge.getSource() != edge.getTarget()) {
+            targets.add(edge.getTarget());
+         }
+      }
+
+      // roots first, keeping the insertion order otherwise
+      List<Object> starts = new ArrayList<>(Arrays.asList(vertices));
+      starts.sort(Comparator.comparing(targets::contains));
+      Set<Object> order = new LinkedHashSet<>();
+      Deque<Object> stack = new ArrayDeque<>();
+
+      for(Object start : starts) {
+         stack.push(start);
+
+         while(!stack.isEmpty()) {
+            Object vertex = stack.pop();
+
+            if(order.add(vertex)) {
+               List<Object> next = children.getOrDefault(vertex, List.of());
+
+               // reversed so the first child is visited first
+               for(int i = next.size() - 1; i >= 0; i--) {
+                  stack.push(next.get(i));
+               }
+            }
+         }
+      }
+
+      return order.toArray();
    }
 
    private void showMaxWarning(int maxNodes) {
@@ -319,7 +381,7 @@ public class RelationElement extends GraphElement {
 
       switch(algorithm) {
       case CIRCLE: {
-         mxCircleLayout layout = new mxCircleLayout(mxgraph);
+         mxCircleLayout layout = createCircleLayout(mxgraph, edges);
          double maxNodeSize = nodes.values().stream()
             .mapToDouble(n -> Math.max(n.getMxCell().getGeometry().getWidth(),
                                        n.getMxCell().getGeometry().getHeight()))
@@ -931,5 +993,6 @@ public class RelationElement extends GraphElement {
    private Color fillColor;
    private boolean applyAestheticsToSource = false;
 
+   private static final String FOREST_ROOT_ID = "__graph_forest_root__";
    private static final long serialVersionUID = 1L;
 }
