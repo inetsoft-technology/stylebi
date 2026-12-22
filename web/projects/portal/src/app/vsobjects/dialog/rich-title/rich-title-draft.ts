@@ -183,7 +183,7 @@ export interface RichTitleComparisonMeasure {
    label: string;
    changeValue: string;
    percentValue: string;
-   // null for the default number format
+   // the measure's own number format, or the server's default
    changeFormat: FormatInfoModel | null;
    percentFormat: FormatInfoModel | null;
 }

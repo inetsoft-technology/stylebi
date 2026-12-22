@@ -126,7 +126,6 @@ public final class DateComparisonPair {
       comparedStart = periods.get(0).getStart();
       comparedEnd = periods.get(0).getEnd();
       newestStart = periods.get(1).getStart();
-      newestEnd = periods.get(1).getEnd();
 
       List<String> labels = DCNamedGroupInfo.getCustomPeriodLabels(periods);
       comparedKey = labels.get(0);
@@ -159,13 +158,6 @@ public final class DateComparisonPair {
     */
    public Date getComparedStart() {
       return comparedStart;
-   }
-
-   /**
-    * Get the last day of the newest range, null for standard periods.
-    */
-   public Date getNewestEnd() {
-      return newestEnd;
    }
 
    /**
@@ -256,7 +248,6 @@ public final class DateComparisonPair {
 
    private final DateComparisonInfo comparison;
    private Date newestStart;
-   private Date newestEnd;
    private Date comparedStart;
    private Date comparedEnd;
    private int groupLevel;

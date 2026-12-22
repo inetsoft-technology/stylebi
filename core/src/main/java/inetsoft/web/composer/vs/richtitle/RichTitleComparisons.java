@@ -111,7 +111,9 @@ final class RichTitleComparisons {
       measure.setLabel(label(ref));
       measure.setChangeValue(DateComparisonExpressions.changeValue(name));
       measure.setPercentValue(DateComparisonExpressions.percentChangeValue(name));
-      measure.setChangeFormat(draftFormat(numberFormat(cinfo, ref)));
+      XFormatInfo own = numberFormat(cinfo, ref);
+      measure.setChangeFormat(draftFormat(
+         own == null ? new XFormatInfo(XConstants.DECIMAL_FORMAT, "#,##0.##") : own));
       // PercentFormat takes no pattern
       measure.setPercentFormat(
          draftFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "#,##0.0%")));
@@ -190,10 +192,6 @@ final class RichTitleComparisons {
    }
 
    private static FormatInfoModel draftFormat(XFormatInfo format) {
-      if(format == null) {
-         return null;
-      }
-
       FormatInfoModel model = new FormatInfoModel();
       model.setFormat(format.getFormat());
       model.setFormatSpec(format.getFormatSpec());

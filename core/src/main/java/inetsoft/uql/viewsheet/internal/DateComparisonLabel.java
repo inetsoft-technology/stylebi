@@ -19,10 +19,11 @@ package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.uql.XConstants;
 import inetsoft.util.Catalog;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.*;
 
 /**
@@ -34,7 +35,7 @@ public final class DateComparisonLabel {
    private DateComparisonLabel(DateComparisonPair pair, Catalog catalog, Locale locale, Date now) {
       this.pair = pair;
       this.catalog = catalog;
-      this.locale = locale;
+      this.locale = locale == null ? Locale.getDefault() : locale;
       this.now = now;
       this.newest = toLocalDate(pair.getNewestStart());
       this.compared = toLocalDate(pair.getComparedStart());
@@ -61,12 +62,11 @@ public final class DateComparisonLabel {
    }
 
    private String getRangeLabel() {
-      DateTimeFormatter format =
-         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale);
       LocalDate end = toLocalDate(pair.getComparedEnd());
+      String first = format(compared, "dayYear", DAY_YEAR);
 
-      return compared.equals(end) ? getString("period", format.format(compared)) :
-         getString("range", format.format(compared), format.format(end));
+      return compared.equals(end) ? getString("period", first) :
+         getString("range", first, format(end, "dayYear", DAY_YEAR));
    }
 
    private String getPeriodLabel() {
@@ -164,20 +164,41 @@ public final class DateComparisonLabel {
 
       switch(period) {
       case XConstants.YEAR_DATE_GROUP:
-         return format("y");
+         return format(compared, "year", "y");
       case XConstants.QUARTER_DATE_GROUP:
          String quarter = String.valueOf((compared.getMonthValue() + 2) / 3);
          return year ? getString("quarterYear", quarter, String.valueOf(compared.getYear())) :
             getString("quarter", quarter);
       case XConstants.MONTH_DATE_GROUP:
-         return format(year ? "yMMM" : "MMM");
+         return year ? format(compared, "monthYear", "MMM y") : format(compared, "month", "MMM");
       default:
-         return format(year ? "yMMMd" : "MMMd");
+         return year ? format(compared, "dayYear", DAY_YEAR) : format(compared, "day", "MMM d");
       }
    }
 
-   private String format(String template) {
-      return DateTimeFormatter.ofLocalizedPattern(template).withLocale(locale).format(compared);
+   /**
+    * Format a date with a pattern of the catalog.
+    * @param standard the pattern to use when the catalog has none, or one that doesn't work.
+    */
+   private String format(LocalDate date, String name, String standard) {
+      // not the JDK's localized patterns, its COMPAT locale provider has none
+      String key = PREFIX + "pattern." + name;
+      String pattern = catalog.getString(key);
+
+      if(pattern != null) {
+         try {
+            String text = DateTimeFormatter.ofPattern(pattern, locale).format(date);
+
+            if(!text.isBlank()) {
+               return text;
+            }
+         }
+         catch(IllegalArgumentException | DateTimeException ex) {
+            LOG.debug("Invalid date pattern {}={}", key, pattern, ex);
+         }
+      }
+
+      return DateTimeFormatter.ofPattern(standard, locale).format(date);
    }
 
    private String getString(String key, Object... params) {
@@ -211,4 +232,6 @@ public final class DateComparisonLabel {
    private final LocalDate compared;
 
    private static final String PREFIX = "date.comparison.versus.";
+   private static final String DAY_YEAR = "MMM d, y";
+   private static final Logger LOG = LoggerFactory.getLogger(DateComparisonLabel.class);
 }

@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.*;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -231,6 +231,12 @@ class DateComparisonLabelTest {
       assertEquals("vs d\u00e9c. 2020", label("M-all-gD", fr, Locale.FRANCE, today));
       assertEquals("vs m\u00eame mois l'an dernier",
                    label("Y-sameM-gD-cY", fr, Locale.FRANCE, today));
+      assertEquals("vs semaine du 27 d\u00e9c. 2020", DateComparisonLabel.getLabel(
+         info("W-all-gD", "2021-01-04"), fr, Locale.FRANCE, LATER));
+      assertEquals("\u5bf9\u6bd4 2020\u5e748\u67081\u65e5 \u2013 2020\u5e748\u670817\u65e5",
+                   DateComparisonLabel.getLabel(custom(new String[][] {
+                      { "2020-08-01", "2020-08-17" }, { "2021-08-01", "2021-08-17" } }),
+                      zh, Locale.CHINA, LATER));
       assertEquals("vs hier", label("D-all-gD", fr, Locale.FRANCE, today));
       assertEquals("2020\u5e74\u7b2c4\u56db\u534a\u671f\u3068\u306e\u6bd4\u8f03",
                    label("Q-all-gM", ja, Locale.JAPAN, today));
@@ -269,6 +275,33 @@ class DateComparisonLabelTest {
       }
    }
 
+   /** A customer's own catalog can hold anything, and an older one lacks the patterns. */
+   @ParameterizedTest
+   @NullSource
+   @ValueSource(strings = { "", " ", "foo", "'", "]y", "{0}", "HH:mm", "zzz", "MMM d, y z", "y#",
+                            "date.comparison.versus.pattern.month", "MMMMMMMMM" })
+   void aPatternThatDoesNotWorkFallsBack(String pattern) throws Exception {
+      Catalog shipped = catalog("en_US");
+      Catalog catalog = mock(Catalog.class);
+      when(catalog.getString(anyString(), any(Object[].class))).thenAnswer(call -> {
+         String key = call.getArgument(0);
+         return !key.contains(".pattern.") ? shipped.getString(
+            key, Arrays.copyOfRange(call.getArguments(), 1, call.getArguments().length)) :
+            pattern != null && pattern.startsWith("date.") ? key : pattern;
+      });
+      Date now = date("2021-01-20");
+
+      assertEquals("vs 2020", label("Y-all-gM", catalog, Locale.US, now));
+      assertEquals("vs Dec 2020", label("M-all-gD", catalog, Locale.US, now));
+      assertEquals("vs Dec 2020", label("M-all-gD", catalog, null, now));
+      assertEquals("vs Jul", DateComparisonLabel.getLabel(info("M-all-gD", "2021-08-17"), catalog,
+                                                          Locale.US, LATER));
+      assertEquals("vs week of Aug 8", DateComparisonLabel.getLabel(
+         info("W-all-gD", "2021-08-17"), catalog, Locale.US, LATER));
+      assertEquals("vs week of Dec 27, 2020", DateComparisonLabel.getLabel(
+         info("W-all-gD", "2021-01-04"), catalog, Locale.US, LATER));
+   }
+
    private static DateComparisonInfo info(String shape) {
       return info(shape, "2021-01-20");
    }
@@ -286,7 +319,7 @@ class DateComparisonLabelTest {
    }
 
    /** A catalog that reads one of the shipped translations, which aren't on the class path. */
-   private static Catalog catalog(String locale) throws Exception {
+   static Catalog catalog(String locale) throws Exception {
       Path path = Path.of(System.getProperty("basedir")).resolve(
          "../community-examples/localize/srinter_" + locale + ".properties");
       PropertyResourceBundle bundle;

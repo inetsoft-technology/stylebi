@@ -20,13 +20,15 @@ package inetsoft.report.script.viewsheet;
 import inetsoft.report.composition.execution.DateComparisonPeriodValues;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.viewsheet.internal.*;
-import inetsoft.util.Catalog;
+import inetsoft.util.*;
 import inetsoft.util.script.graal.ScriptFunction;
 import inetsoft.util.script.graal.ScriptScope;
+import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * The two periods a chart's date comparison compares, in a script. It reads the comparison the
@@ -46,6 +48,10 @@ public class ChartDateComparisonScriptable implements ScriptScope {
     * Get what the newest period is compared with, such as "vs Q2", in the language of the user.
     */
    public String label() {
+      return read(this::readLabel);
+   }
+
+   private String readLabel() {
       ViewsheetSandbox box = chart.box;
 
       if(!(chart.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo info) ||
@@ -65,8 +71,10 @@ public class ChartDateComparisonScriptable implements ScriptScope {
     * @param measure the full name of the measure, or null for the first one on an axis.
     */
    public Double change(String measure) {
-      DateComparisonPeriodValues values = getValues(measure);
-      return values == null ? null : values.getChange(measure);
+      return read(() -> {
+         DateComparisonPeriodValues values = getValues(measure);
+         return values == null ? null : values.getChange(measure);
+      });
    }
 
    /**
@@ -74,8 +82,29 @@ public class ChartDateComparisonScriptable implements ScriptScope {
     * @param measure the full name of the measure, or null for the first one on an axis.
     */
    public Double percentChange(String measure) {
-      DateComparisonPeriodValues values = getValues(measure);
-      return values == null ? null : values.getPercentChange(measure);
+      return read(() -> {
+         DateComparisonPeriodValues values = getValues(measure);
+         return values == null ? null : values.getPercentChange(measure);
+      });
+   }
+
+   // a title expression that fails costs the reader the whole plot
+   private <T> T read(Supplier<T> reader) {
+      try {
+         return reader.get();
+      }
+      catch(LockRestoreException | CancelledException ex) {
+         throw ex;
+      }
+      catch(RuntimeException ex) {
+         ScriptTimeoutGuard.rethrowStop(ex);
+
+         if(reported.size() < MAX_REPORTS && reported.add(ex.toString())) {
+            LOG.warn("Failed to compare the periods of {}", chart.getAssembly(), ex);
+         }
+
+         return null;
+      }
    }
 
    private DateComparisonPeriodValues getValues(String measure) {

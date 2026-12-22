@@ -140,9 +140,9 @@ class ChartDateComparisonScriptTest {
       box.executeView(CHART, true);
       assertEquals("vs Aug 1, 2020 – Aug 17, 2020", eval("dateComparison.label()"));
 
-      ThreadContext.setLocale(Locale.GERMANY);
-      assertTrue(String.valueOf(eval("dateComparison.label()")).contains("01.08.2020"),
-                 () -> "the dates of the viewer, not of the server");
+      ThreadContext.setLocale(Locale.FRANCE);
+      assertEquals("vs ao\u00fbt 1, 2020 \u2013 ao\u00fbt 17, 2020", eval("dateComparison.label()"),
+                   "the month names of the viewer, not of the server");
    }
 
    @ParameterizedTest

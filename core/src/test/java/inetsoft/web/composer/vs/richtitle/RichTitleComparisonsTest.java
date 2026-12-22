@@ -98,7 +98,8 @@ class RichTitleComparisonsTest {
       assertEquals("Sum(Sales)", measure.getLabel());
       assertEquals("=this.dateComparison.change('Sum(Sales)')", measure.getChangeValue());
       assertEquals("=this.dateComparison.percentChange('Sum(Sales)')", measure.getPercentValue());
-      assertNull(measure.getChangeFormat(), "the default, also where the axis shows percents");
+      assertEquals("+20.62", formatted(measure.getChangeFormat(), 20.622009569377994));
+      assertEquals("+1,210", formatted(measure.getChangeFormat(), 1210));
       assertEquals("+102.0%", formatted(measure.getPercentFormat(), 1.02));
    }
 
@@ -114,7 +115,8 @@ class RichTitleComparisonsTest {
       JsonNode measure = json.get("measures").get(0);
       assertEquals(List.of("name", "label", "changeValue", "percentValue", "changeFormat",
                            "percentFormat"), names(measure));
-      assertTrue(measure.get("changeFormat").isNull());
+      assertEquals("DecimalFormat", measure.get("changeFormat").get("format").asText());
+      assertEquals("#,##0.##", measure.get("changeFormat").get("formatSpec").asText());
       assertEquals("DecimalFormat", measure.get("percentFormat").get("format").asText());
       assertEquals("#,##0.0%", measure.get("percentFormat").get("formatSpec").asText());
    }
@@ -283,7 +285,9 @@ class RichTitleComparisonsTest {
       assertEquals("Sum(Sales)", measures.get(0).getName(), "the plain one stands for both");
       assertEquals("Sum(Cost)", measures.get(1).getLabel());
       assertEquals(percent.getFullName(), measures.get(1).getName());
-      assertNull(measures.get(1).getChangeFormat(), "its format is not the aggregate's");
+      assertEquals("DecimalFormat", measures.get(1).getChangeFormat().getFormat(),
+                   "its format is not the aggregate's");
+      assertEquals("#,##0.##", measures.get(1).getChangeFormat().getFormatSpec());
    }
 
    @Test

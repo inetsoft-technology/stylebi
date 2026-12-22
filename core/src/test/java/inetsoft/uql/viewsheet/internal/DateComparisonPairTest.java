@@ -196,7 +196,6 @@ class DateComparisonPairTest {
 
       assertTrue(pair.isCustom());
       assertEquals(date("2021-06-01"), pair.getNewestStart());
-      assertEquals(date("2021-07-31"), pair.getNewestEnd());
       assertEquals(date("2020-12-27"), pair.getComparedStart());
       assertEquals(date("2021-01-04"), pair.getComparedEnd());
       assertEquals(ranges("2020-12-27..2021-01-04 + 2021-06-01..2021-07-31"),

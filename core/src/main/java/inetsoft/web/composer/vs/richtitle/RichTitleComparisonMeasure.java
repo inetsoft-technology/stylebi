@@ -73,7 +73,7 @@ public class RichTitleComparisonMeasure implements Serializable {
    }
 
    /**
-    * @return the measure's own number format, or null for the default.
+    * @return the measure's own number format, or the default one, never null.
     */
    public FormatInfoModel getChangeFormat() {
       return changeFormat;

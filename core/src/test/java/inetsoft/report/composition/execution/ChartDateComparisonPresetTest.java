@@ -291,8 +291,8 @@ class ChartDateComparisonPresetTest {
       String stored = xml(fixture.chart());
       assertTrue(view(CHART).startsWith("vs Aug 1, 2020 – Aug 17, 2020 | "));
 
-      ThreadContext.setLocale(Locale.GERMANY);
-      assertTrue(view(CHART).contains("01.08.2020"));
+      ThreadContext.setLocale(Locale.FRANCE);
+      assertTrue(view(CHART).startsWith("vs ao\u00fbt 1, 2020 "));
       assertEquals(titleOf(stored), titleOf(xml(fixture.chart())));
    }
 
