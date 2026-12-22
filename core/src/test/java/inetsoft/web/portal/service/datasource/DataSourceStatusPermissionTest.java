@@ -85,6 +85,57 @@ class DataSourceStatusPermissionTest {
    }
 
    @Test
+   void additionalConnectionNeedsWriteOnItsPermissionName() throws Exception {
+      DataSourceRegistry registry = mock(DataSourceRegistry.class);
+      when(registry.getDataSourceFullNames()).thenReturn(new String[] { "Orders" });
+      when(repository.getDataSource("Orders/add")).thenReturn(source);
+      service = new DataSourceStatusService(repository, security, registry);
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), eq("Orders::add"),
+                                    eq(ResourceAction.READ))).thenReturn(true);
+      // rights on the raw path must not count
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), eq("Orders/add"),
+                                    any())).thenReturn(true);
+
+      var request = ImmutableDataSourceConnectionStatusRequest.builder()
+         .addPaths("Orders/add").updateStatus(true).timeZone("UTC").build();
+      var result = service.getDataSourceConnectionStatuses(request, principal);
+
+      assertNotNull(result.get(0));
+      verify(repository, never()).testDataSource(any(), any(), any());
+      verify(repository, never()).updateDataSourceStatus(any());
+
+      // WRITE on the permission name is enough, the parent needs none
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), eq("Orders::add"),
+                                    eq(ResourceAction.WRITE))).thenReturn(true);
+      service.getDataSourceConnectionStatuses(request, principal);
+
+      verify(repository).testDataSource(any(), same(source), any());
+      verify(repository).updateDataSourceStatus(same(source));
+   }
+
+   @Test
+   void writeIsCheckedForEachSourceOfARequest() throws Exception {
+      XDataSource readOnly = mock(XDataSource.class);
+      when(readOnly.getStatus()).thenReturn(new XDataSource.Status("", true, 1L));
+      when(repository.getDataSource("Returns")).thenReturn(readOnly);
+      when(security.checkPermission(any(), eq(ResourceType.DATA_SOURCE), eq("Returns"),
+                                    eq(ResourceAction.READ))).thenReturn(true);
+      grant(ResourceAction.READ, true);
+      grant(ResourceAction.WRITE, true);
+
+      var result = service.getDataSourceConnectionStatuses(
+         ImmutableDataSourceConnectionStatusRequest.builder()
+            .addPaths("Orders", "Returns").updateStatus(true).timeZone("UTC").build(), principal);
+
+      assertNotNull(result.get(0));
+      assertNotNull(result.get(1));
+      verify(repository).testDataSource(any(), same(source), any());
+      verify(repository).updateDataSourceStatus(same(source));
+      verify(repository, never()).testDataSource(any(), same(readOnly), any());
+      verify(repository, never()).updateDataSourceStatus(same(readOnly));
+   }
+
+   @Test
    void writerTestsAndSaves() throws Exception {
       grant(ResourceAction.READ, true);
       grant(ResourceAction.WRITE, true);
