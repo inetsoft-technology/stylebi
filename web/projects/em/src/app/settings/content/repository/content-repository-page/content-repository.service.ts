@@ -736,7 +736,7 @@ export class ContentRepositoryService implements OnDestroy {
             componentNode = true;
          }
 
-         if(!!node.data.path && node.data.path.indexOf(Tool.RECYCLE_BIN) != -1) {
+         if(!!node.data.path && Tool.isRecycleBinPath(node.data.path)) {
             recycleNode = true;
          }
 
@@ -826,7 +826,7 @@ export class ContentRepositoryService implements OnDestroy {
             (toFolder.type & RepositoryEntryType.WORKSHEET_FOLDER) === RepositoryEntryType.WORKSHEET_FOLDER) {
             warning = "_#(js:em.reports.drag.unworksheetfolder.note)";
          }
-         else if(curPath.startsWith(Tool.RECYCLE_BIN)) {
+         else if(Tool.isRecycleBinPath(curPath)) {
             warning = "_#(js:em.reports.drag.recycle.note)";
          }
          // just additional source type is RepositoryEntryType.DATA_SOURCE, it belongs to its
@@ -919,8 +919,7 @@ export class ContentRepositoryService implements OnDestroy {
    }
 
    public isInRecyleBin(path: String): boolean {
-      return path && path !== Tool.RECYCLE_BIN && (path.indexOf(Tool.RECYCLE_BIN) === 0 ||
-         path.indexOf(Tool.MY_REPORTS_RECYCLE_BIN) === 0);
+      return Tool.isInRecycleBin(<string> path);
    }
 
    public isFolder(type: RepositoryEntryType): boolean {

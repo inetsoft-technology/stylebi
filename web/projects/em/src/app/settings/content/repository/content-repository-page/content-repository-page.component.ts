@@ -448,7 +448,7 @@ export class ContentRepositoryPageComponent implements OnInit, OnDestroy {
          return;
       }
 
-      if(target.data.path.startsWith(Tool.RECYCLE_BIN) ||
+      if(Tool.isRecycleBinPath(target.data.path) ||
          target.data.label.startsWith("_#(js:Trashcan Repository)") ||
          target.data.type == RepositoryEntryType.SCHEDULE_TASK_FOLDER) {
          return;
