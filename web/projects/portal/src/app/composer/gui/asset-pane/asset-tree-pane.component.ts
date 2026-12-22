@@ -38,7 +38,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { AssetEntry } from "../../../../../../shared/data/asset-entry";
+import { AssetEntry, createAssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
 import { DatasourceModelsService } from "../../services/datasource-models.service";
 import { FormValidators } from "../../../../../../shared/util/form-validators";
@@ -77,7 +77,7 @@ import { map } from "rxjs/operators";
 import { OpenLibraryAssetEvent } from "../../data/open-libraryAsset-event";
 import { ComposerTabModel } from "../composer-tab-model";
 import { WizService } from "../wiz/services/wiz.service";
-import { RootPageKind } from "../../data/root-page-asset";
+import { ROOT_PAGE_ID_PREFIX, RootPageKind, rootPageId } from "../../data/root-page-asset";
 
 const REMOVE_ASSET_URI = "../api/composer/asset-tree/remove-asset";
 const REMOVE_ASSET_CHECK_OPEN_SHEETS_URI = "../api/composer/asset-tree/remove-asset/check-open-sheets";
@@ -108,11 +108,16 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    @Input() opendTabs: ComposerTabModel[];
    @Input() viewsheetPermission = true;
    /**
-    * The id of the focused page tab ("datasources" or "root-page:worksheet"), or null: the root of
-    * that page shows its open state.
+    * The id of the focused page tab ("datasources", "root-page:worksheet" or
+    * "root-page:dashboard"), or null: the root of that page shows its open state.
     */
    @Input() focusedPage: string = null;
    @Output() onOpenRootPage = new EventEmitter<RootPageKind>();
+   /**
+    * A root's page was opened from the keyboard (Enter or Space): the id of the page whose title
+    * takes the keyboard focus ("datasources", "root-page:worksheet" or "root-page:dashboard").
+    */
+   @Output() onFocusPageHeading = new EventEmitter<string>();
    @Output() onOpenLibraryAsset = new EventEmitter<OpenLibraryAssetEvent>();
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
    @Output() onNewViewsheet: EventEmitter<AssetEntry> = new EventEmitter<AssetEntry>();
@@ -127,6 +132,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private readonly hostElement = inject(ElementRef);
    private enterPending = false;
    private enterHandled = false;
+   /** Enter on a root row opened its page by key: the click the tree makes of it adds nothing. */
+   private rootKeyHandled = false;
    private syncingSelection = false;
    private wasWorksheet = false;
    private readonly datasourceEditorService = inject(DatasourceEditorService);
@@ -196,11 +203,13 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
    ngOnDestroy(): void {
       this.hostElement.nativeElement.removeEventListener("keydown", this.onTreeKeydown, true);
+      this.hostElement.nativeElement.removeEventListener("keyup", this.onTreeKeyup, true);
       this.hostElement.nativeElement.removeEventListener("dragstart", this.onTreeDragStart, true);
    }
 
    ngOnInit(): void {
       this.hostElement.nativeElement.addEventListener("keydown", this.onTreeKeydown, true);
+      this.hostElement.nativeElement.addEventListener("keyup", this.onTreeKeyup, true);
       this.hostElement.nativeElement.addEventListener("dragstart", this.onTreeDragStart, true);
 
       // the Data Sources manager created, renamed, moved or deleted something
@@ -244,6 +253,28 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          entry.type === AssetType.FOLDER && entry.path === "/";
    }
 
+   /** The "Dashboard" root: the global repository folder "/" (the Private root is the user scope). */
+   isDashboardRoot(entry: AssetEntry): boolean {
+      return !!entry && entry.scope === AssetConstants.GLOBAL_SCOPE &&
+         entry.type === AssetType.REPOSITORY_FOLDER && entry.path === "/";
+   }
+
+   /**
+    * The page a root row opens: "datasources", "root-page:worksheet" or "root-page:dashboard";
+    * null for every other entry (the Library root stays as it is until its own page exists).
+    */
+   private rootPageIdOf(entry: AssetEntry): string {
+      if(this.isDataSourceRoot(entry)) {
+         return "datasources";
+      }
+
+      if(this.isWorksheetRoot(entry)) {
+         return rootPageId("worksheet");
+      }
+
+      return this.isDashboardRoot(entry) ? rootPageId("dashboard") : null;
+   }
+
    /** A data worksheet leaf. */
    private isWorksheetEntry(entry: AssetEntry): boolean {
       return !!entry && entry.type === AssetType.WORKSHEET && !!entry.path;
@@ -268,8 +299,14 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       const entry: AssetEntry = nodes[0].data;
 
       if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) &&
-         !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry))
+         !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry) &&
+         !this.isDashboardRoot(entry))
       {
+         return;
+      }
+
+      // Enter on a root row opened its page by key; the click the tree makes of it adds nothing
+      if(this.rootKeyHandled && this.rootPageIdOf(entry)) {
          return;
       }
 
@@ -296,6 +333,9 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       else if(this.isWorksheetRoot(entry)) {
          // a click opens (or focuses) the page and does not expand; the chevron never selects
          this.onOpenRootPage.emit("worksheet");
+      }
+      else if(this.isDashboardRoot(entry)) {
+         this.onOpenRootPage.emit("dashboard");
       }
       else if(this.isDataSourceRoot(entry)) {
          this.datasourcesManager.show({ path: "" });
@@ -379,7 +419,51 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          parentPath: this.parentFolder(entry.path) });
    }
 
+   /**
+    * The tree row that is the target of a key event, when it is a root row that opens a page.
+    * The pane reads the node of the row, not its CSS.
+    */
+   private rootRowOf(event: KeyboardEvent): { row: HTMLElement, page: string } {
+      const row = event.target as HTMLElement;
+      const label = row?.classList?.contains("tree-node") ?
+         row.getAttribute("data-tree-node-data") : null;
+      const page = label ? this.rootPageIdOf(createAssetEntry(label)) : null;
+      return page ? { row, page } : null;
+   }
+
+   /** Open the page of a root row by key, or focus its tab; its title takes the focus. */
+   private openRootPageByKey(page: string): void {
+      if(page === "datasources") {
+         this.datasourcesManager.show({ path: "" });
+      }
+      else {
+         this.onOpenRootPage.emit(<RootPageKind> page.substring(ROOT_PAGE_ID_PREFIX.length));
+      }
+
+      this.onFocusPageHeading.emit(page);
+   }
+
    private readonly onTreeKeydown = (event: KeyboardEvent): void => {
+      // Enter and Space on a root row that has the keyboard focus open its page (or focus its tab)
+      // and move the focus to the page title; Space is not a selection and does not scroll
+      if((event.key === "Enter" || event.key === " ") && GuiTool.isVizShell() &&
+         !this.deployed && !Tool.isEventTargetTextEditor(event))
+      {
+         const root = this.rootRowOf(event);
+
+         if(root) {
+            this.openRootPageByKey(root.page);
+
+            if(event.key === " ") {
+               event.preventDefault();
+               event.stopPropagation();
+               return;
+            }
+
+            this.rootKeyHandled = true;
+         }
+      }
+
       if(event.key !== "Enter" || !GuiTool.isVizShell() || Tool.isEventTargetTextEditor(event)) {
          return;
       }
@@ -392,7 +476,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       setTimeout(() => {
          const nodes = this.selectedNodes;
 
-         if(this.enterPending && !this.enterHandled && nodes?.length === 1 &&
+         if(this.enterPending && !this.enterHandled && !this.rootKeyHandled && nodes?.length === 1 &&
             (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
              this.isWorksheetEntry(nodes[0].data)) &&
             !this.deployed)
@@ -401,7 +485,36 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          }
 
          this.enterPending = false;
+         this.rootKeyHandled = false;
       });
+   };
+
+   /**
+    * Right and Left on a root row expand and collapse it: the tree acts on its own "focused" node,
+    * which is not the row the keyboard is on right after a click. Neither key opens or focuses a
+    * tab; the tree's own handling of the two keys on that row is stopped. Up and Down, other rows
+    * and other trees are not touched.
+    */
+   private readonly onTreeKeyup = (event: KeyboardEvent): void => {
+      if((event.key !== "ArrowRight" && event.key !== "ArrowLeft") || !GuiTool.isVizShell() ||
+         this.deployed || Tool.isEventTargetTextEditor(event))
+      {
+         return;
+      }
+
+      const root = this.rootRowOf(event);
+
+      if(!root) {
+         return;
+      }
+
+      event.stopPropagation();
+      const expanded = root.row.getAttribute("aria-expanded") === "true";
+
+      // the row's own chevron toggles it, as a click on it does
+      if(event.key === "ArrowRight" ? !expanded : expanded) {
+         root.row.querySelector<HTMLElement>(".tree-node-toggle")?.click();
+      }
    };
 
    /** With no worksheet focused a data source is not draggable. */

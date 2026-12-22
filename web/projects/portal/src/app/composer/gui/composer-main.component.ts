@@ -194,6 +194,8 @@ import { DatasourcesAsset } from "../data/datasources-asset";
 import { DatasourcesManagerService, DatasourcesNewQuery, DatasourcesTarget } from "../services/datasources-manager.service";
 import { DatasourcesManagerComponent } from "./datasources-manager/datasources-manager.component";
 import { WorksheetRootPageComponent } from "./datasources-manager/worksheet-root-page.component";
+import { DashboardRootPageComponent } from "./datasources-manager/dashboard-root-page.component";
+import { AssetFolderService } from "../services/asset-folder.service";
 import {
    describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest, infoTargetPath,
    INFO_TAB_KEY, DatasourceModelChange, isDatasourceEditorDeleted, retargetDatasourceEditorRequest
@@ -302,7 +304,7 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
     schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
 export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -411,6 +413,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    openedTabs: ComposerTabModel[] = [];
    private readonly datasourceEditorService = inject(DatasourceEditorService);
    private readonly datasourcesManagerService = inject(DatasourcesManagerService);
+   private readonly assetFolderService = inject(AssetFolderService);
+   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
    private newEditorCounter = 0;
    private _focusedTab: ComposerTabModel;
    // Follow Focus tab switching (Bug #80379): the tab follows the agent once it settles on a
@@ -525,15 +529,17 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .subscribe(request => this.openDatasourcesNewQuery(request)));
       this.subscriptions.add(this.datasourcesManagerService.openSheetRequests
          .subscribe(event => {
-            // like the tree's open: the worksheet joins the Recent list
-            if(event.type === "worksheet" && event.assetId) {
+            // like the tree's open: the worksheet or dashboard joins the Recent list
+            if((event.type === "worksheet" || event.type === "viewsheet") && event.assetId) {
                this.composerRecentService.addRecentlyViewed(createAssetEntry(event.assetId));
             }
 
             this.openSheet(event);
          }));
       this.subscriptions.add(this.datasourcesManagerService.newWorksheetRequests
-         .subscribe(() => this.openNewWorksheet()));
+         .subscribe(folder => this.openNewWorksheet(undefined, folder)));
+      this.subscriptions.add(this.datasourcesManagerService.newViewsheetRequests
+         .subscribe(folder => this.newViewsheet(undefined, folder)));
       this.subscriptions.add(this.datasourceEditorService.infoCloseRequests
          .subscribe(path => this.closeInfoTab(path)));
       this.subscriptions.add(this.datasourceEditorService.closeRequests
@@ -1630,6 +1636,39 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    /**
+    * A keyboard open of a root's page (Enter or Space on the root row): the title of the page
+    * takes the keyboard focus once the page shows. The title is not a tab stop; it gets
+    * `tabindex="-1"` now, for every page, so the Data Sources page's own markup stays as it was.
+    * A mouse click never comes here.
+    */
+   focusPageHeading(pageId: string): void {
+      const tag = pageId === "datasources" ? "data-sources-manager" :
+         pageId === rootPageId("worksheet") ? "worksheet-root-page" :
+         pageId === rootPageId("dashboard") ? "dashboard-root-page" : null;
+
+      if(!tag) {
+         return;
+      }
+
+      const focus = (attempt: number) => {
+         const title = this.hostElement.nativeElement
+            .querySelector<HTMLElement>(tag + " .dsm-title");
+
+         if(title) {
+            title.setAttribute("tabindex", "-1");
+            title.focus();
+         }
+
+         // the page is hidden until its tab shows: try again for a moment
+         if(document.activeElement !== title && attempt < 5) {
+            setTimeout(() => focus(attempt + 1), 50);
+         }
+      };
+
+      setTimeout(() => focus(0));
+   }
+
+   /**
     * Open or focus the Data Sources manager tab (modern look only). The tab is appended after
     * the open tabs; a target moves the manager to a folder and optionally selects a row.
     */
@@ -2074,11 +2113,16 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   openNewWorksheet(gettingStarted?: boolean): void {
+   /**
+    * Open a new worksheet. `folder` is the folder a root page showed: the first Save As proposes
+    * it while it exists.
+    */
+   openNewWorksheet(gettingStarted?: boolean, folder?: AssetEntry): void {
       const ws: Worksheet = new Worksheet();
 
       ws.localId = sheetCounter++;
       ws.newSheet = true;
+      ws.saveFolder = folder ?? null;
       ws.gettingStarted = gettingStarted;
       const index = this.sheets.push(ws) - 1;
       this.openedTabs.push(new ComposerTabModel(ws.type, ws));
@@ -2266,7 +2310,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean, isWiz?: boolean): void {
+   openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean, isWiz?: boolean,
+                    folder?: AssetEntry): void
+   {
       if(baseEntry && baseEntry.folder && baseEntry.type === AssetType.FOLDER) {
          baseEntry = null;
       }
@@ -2275,6 +2321,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
       vs.localId = sheetCounter++;
       vs.newSheet = true;
+      vs.saveFolder = folder ?? null;
       vs.label = "";
       vs.id = "";
       vs.baseEntry = baseEntry;
@@ -2833,13 +2880,19 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             const entry = createAssetEntry(worksheet.id);
             this.defaultFolder = AssetEntryHelper.getParent(entry);
 
-            this.modalService
-               .open(this.saveWorksheetDialog, { backdrop: "static" }).result
-               .then((result) => {
-                  result.updateDep = updateDep;
-                  this.processSaveWorksheet(worksheet, close, result);
-               },
-                  () => { this.closeTestDriveWorksheet(worksheet); });
+            this.withSaveFolder(worksheet, () => {
+               this.modalService
+                  .open(this.saveWorksheetDialog, { backdrop: "static" }).result
+                  .then((result) => {
+                     this.newSheetFolder = null;
+                     result.updateDep = updateDep;
+                     this.processSaveWorksheet(worksheet, close, result);
+                  },
+                     () => {
+                        this.newSheetFolder = null;
+                        this.closeTestDriveWorksheet(worksheet);
+                     });
+            });
          }
          else {
             this.closeTestDriveWorksheet(worksheet);
@@ -2929,8 +2982,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.modelService.getModel(modelUri).toPromise().then(
          (data: any) => {
             this.saveViewsheetModel = <SaveViewsheetDialogModel>data;
-            this.modalService.open(this.saveViewsheetDialog, { backdrop: "static" }).result.then(
+            this.withSaveFolder(sheet, () => this.modalService.open(this.saveViewsheetDialog,
+               { backdrop: "static" }).result.then(
                (result: SaveViewsheetDialogModel) => {
+                  this.newSheetFolder = null;
                   result.updateDepend = updataDep;
 
                   if(sheet.gettingStarted) {
@@ -2949,7 +3004,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                         SAVE_VIEWSHEET_DIALOG_SOCKET_URI, result);
                   }
                }).
-               catch(() => { });
+               catch(() => { this.newSheetFolder = null; }));
          },
          (error: any) => {
             //TODO handle error
@@ -3161,7 +3216,33 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     * @returns {AssetEntry}
     */
    get defaultSaveToFolder(): AssetEntry {
-      return this.saveToFolderId ? createAssetEntry(this.saveToFolderId) : this.defaultFolder;
+      // the folder a new sheet was opened from wins over the sticky folder of the Portal link
+      // and the getting-started flow, which stay as they were for every other sheet
+      return this.newSheetFolder ??
+         (this.saveToFolderId ? createAssetEntry(this.saveToFolderId) : this.defaultFolder);
+   }
+
+   /**
+    * The folder the next Save As proposes for the sheet being saved: the folder a root page
+    * showed when the sheet was opened, while the sheet is new and the folder still exists. Set
+    * for the life of the Save As dialog only.
+    */
+   newSheetFolder: AssetEntry = null;
+
+   /** Check the folder of a new sheet, then run `open` (the Save As dialog) with it set. */
+   private withSaveFolder(sheet: Sheet, open: () => void): void {
+      this.newSheetFolder = null;
+
+      if(!sheet.newSheet || !sheet.saveFolder) {
+         open();
+         return;
+      }
+
+      // the folder may have been deleted since the sheet was opened: checked now, at Save As
+      this.assetFolderService.exists(sheet.saveFolder).subscribe(exists => {
+         this.newSheetFolder = exists ? sheet.saveFolder : null;
+         open();
+      });
    }
 
    get isFormatPainterMode(): boolean {
@@ -3840,21 +3921,27 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       return !!viewsheet ? viewsheet.parentSheet.socketConnection : null;
    }
 
-   newViewsheet(gettingStarted?: boolean): void {
+   /**
+    * The new-dashboard dialog. `folder` is the folder a root page showed: it goes to the new
+    * sheet (the first Save As proposes it); cancelling the dialog opens nothing.
+    */
+   newViewsheet(gettingStarted?: boolean, folder?: AssetEntry): void {
       if(this.wizComposer) {
          this.scriptDisabled = true;
          this.regionsDisabled = true;
-         this.openNewViewsheet(null);
+         this.openNewViewsheet(null, undefined, undefined, folder);
          return;
       }
 
       let dialog = ComponentTool.showDialog(this.modalService, NewViewsheetDialog,
          (model: NewViewsheetDialogModel) => {
+            this.wizardFolder = folder ?? null;
+
             if(!model.openWizard) {
                this.scriptDisabled = true;
                this.regionsDisabled = true;
                // open vs pane
-               this.openNewViewsheet(model.baseEntry, gettingStarted);
+               this.openNewViewsheet(model.baseEntry, gettingStarted, undefined, folder);
 
                if(this.vsWizard && this.setPrincipalCommand.autoSaveFiles != null &&
                   this.setPrincipalCommand.autoSaveFiles.length > 0) {
@@ -3884,11 +3971,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          });
    }
 
+   /** The folder of the new-dashboard dialog while the wizard route creates the sheet. */
+   private wizardFolder: AssetEntry = null;
+
    closeWizardPane(evt?: CloseWizardModel): void {
       this.wizardEditMode = false;
 
       // cancel to create vs by wizard.
       if(!evt) {
+         this.wizardFolder = null;
          if(this.gettingStartedService.isCreateDashboard()) {
             this.gettingStartedService.continue();
          }
@@ -3940,6 +4031,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       if(!this.focusedViewsheet || this.focusedViewsheet.id != evt.model.assetId) {
          let vs: Viewsheet = new Viewsheet(this.fontService);
          vs.newSheet = evt.model.oinfo.editMode == VsWizardEditModes.WIZARD_DASHBOARD;
+         vs.saveFolder = vs.newSheet ? this.wizardFolder : null;
          vs.runtimeId = evt.model.runtimeId;
          vs.id = evt.model.assetId;
          vs.linkUri = evt.model.linkUri;

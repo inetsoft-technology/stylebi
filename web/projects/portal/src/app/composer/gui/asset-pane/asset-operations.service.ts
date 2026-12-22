@@ -407,6 +407,26 @@ export class AssetOperationsService {
 
    // ---- folders ------------------------------------------------------------------------
 
+   /** The name dialog of New Folder; `onName` gets the name. */
+   showNewFolderDialog(onName: (name: string) => void): void {
+      const dialog = ComponentTool.showDialog(this.modalService, InputNameDialog, onName,
+         { backdrop: "static" });
+
+      dialog.title = "_#(js:Create New Folder)";
+      dialog.label = "_#(js:Folder Name)";
+      dialog.helpLinkKey = "CreateNewAssetFolder";
+      dialog.validators = [
+         FormValidators.required,
+         FormValidators.assetEntryBannedCharacters,
+         FormValidators.assetNameStartWithCharDigit
+      ];
+      dialog.validatorMessages = [
+         { validatorName: "required", message: "_#(js:folder.required)" },
+         { validatorName: "assetEntryBannedCharacters", message: ASSET_ENTRY_BANNED_CHARS_MESSAGE },
+         { validatorName: "assetNameStartWithCharDigit", message: START_WITH_CHART_DIGIT_MESSAGE }
+      ];
+   }
+
    /** New Folder: the tree's add-folder call. */
    sendAddFolderEvent(parent: AssetEntry, name: string, ctx: AssetOperationsContext = null,
                       done?: () => void): void

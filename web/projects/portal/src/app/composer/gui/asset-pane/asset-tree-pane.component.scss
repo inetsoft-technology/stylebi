@@ -46,4 +46,12 @@
     font-weight: 600;
     box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
   }
+
+  // open state: the Dashboards page tab is focused (1^4097^ is the Dashboard root, 4^4097^ the
+  // Private Dashboard root and 1^4097^__NULL__^Examples^ a subfolder: none of those match)
+  ::ng-deep .root-page-dashboard-open .tree-node[data-tree-node-data^="1^4097^__NULL__^/^"] {
+    background: var(--inet-primary-soft-color);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+  }
 }

@@ -363,9 +363,9 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo>, OnDe
 
    // ---- actions ------------------------------------------------------------------------
 
-   newItem(_parent: string): void {
-      // the folder reaches Save As in step 3; until then the default folder applies
-      this.service.requestNewWorksheet();
+   /** New data worksheet: the shown folder is the one the first Save As proposes. */
+   newItem(parent: string): void {
+      this.folderEntry(parent).subscribe(folder => this.service.requestNewWorksheet(folder));
    }
 
    openEditor(info: DataSourceInfo, _parent: string): void {

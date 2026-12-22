@@ -109,6 +109,15 @@ export const WORKSHEET_COLUMNS: ColumnSet = {
 };
 
 /**
+ * The dashboard set: the worksheet set without Location (a search is a name filter of the shown
+ * folder), so Created by shows at T 360 and Modified at T 500.
+ */
+export const DASHBOARD_COLUMNS: ColumnSet = {
+   keep: WORKSHEET_COLUMNS.keep.filter(def => def.id !== "location"),
+   display: ["createdBy", "created"]
+};
+
+/**
  * The column-drop table. Visibility is always computed as if the checkbox column were present
  * (T is the full table width), so no column appears when the checkbox column is shown or
  * hidden; with the checkbox column hidden, Name absorbs its width.
