@@ -61,7 +61,7 @@ describe("TabularFileBrowser", () => {
    it("keeps OK disabled for a file with another extension", () => {
       const fixture = select("REPORT.PDF");
 
-      expect(fixture.nativeElement.querySelector(".alert-danger").textContent)
+      expect(fixture.nativeElement.querySelector(".shell-alert--danger").textContent)
          .toContain("File needs to match the following pattern");
       expect(okButton(fixture).disabled).toBe(true);
    });
