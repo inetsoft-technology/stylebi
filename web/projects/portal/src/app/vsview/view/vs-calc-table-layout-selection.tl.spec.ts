@@ -36,7 +36,7 @@ import { ViewsheetClientService } from "../../common/viewsheet-client/index";
 import { CalcTableLayoutPane } from "./vs-calc-table-layout.component";
 
 const LIGHT_BLUE = "rgb(178, 216, 255)";
-const DARK_FILL = "var(--inet-viz-selected-bg)";
+const DARK_FILL = "var(--inet-viz-cell-selected-bg-dark)";
 const DARK_TEXT = "var(--inet-viz-selected-text)";
 const USER_FILL = "rgb(0, 0, 128)";
 const USER_TEXT = "rgb(255, 0, 0)";

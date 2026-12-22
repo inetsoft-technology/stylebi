@@ -432,9 +432,10 @@ export class CalcTableLayoutPane extends CommandProcessor implements AfterViewCh
 
    setSelectStyle(style: any, cell: CalcTableCell, r: number, c: number) {
       if(this.isCellSelected(cell)) {
-         // light text on the light blue is unreadable, so a dark assembly uses the dark pair
+         // light text on the light blue is unreadable, so a dark assembly uses dark colors. the
+         // fill is the only cue on an empty cell, and the shared selected fill is too faint for it
          style["background-color"] = this.vsObjectModel?.vizDark ?
-            "var(--inet-viz-selected-bg)" : "#b2d8ff";
+            "var(--inet-viz-cell-selected-bg-dark)" : "#b2d8ff";
       }
    }
 

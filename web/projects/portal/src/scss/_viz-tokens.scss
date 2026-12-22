@@ -75,7 +75,8 @@
   --inet-viz-cell-hover-bg-dark: #2E3A43;
   --inet-viz-hover-text-dark: #E6E0E9;
   --inet-viz-selected-bg-dark: #0E3B44;
-  // The selection list/tree selected row (cells only). Its own step, not a change of the shared selected
+  // The selection list/tree selected row (cells only) and the selected cell of the freehand table
+  // layout editor. Its own step, not a change of the shared selected
   // token above, which also colours the combo-box list, the dark calendar day and --inet-viz-selected-bg.
   // The shared fill (#0E3B44) is darker than the cell hover (#2E3A43) by luminance, 1.27:1 against the
   // dark card to the hover's 1.32:1; this one is 1.97:1 against the card and 1.49:1 against the hover.

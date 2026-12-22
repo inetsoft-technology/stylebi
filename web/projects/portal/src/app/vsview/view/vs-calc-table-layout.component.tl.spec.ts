@@ -362,7 +362,7 @@ describe("CalcTableLayoutPane — setSelectStyle", () => {
          const style: any = {};
          comp.setSelectStyle(style, cell, cell.row, cell.col);
 
-         expect(style["background-color"]).toBe("var(--inet-viz-selected-bg)");
+         expect(style["background-color"]).toBe("var(--inet-viz-cell-selected-bg-dark)");
          expect(comp.getSelectedTextColor(cell)).toBe("var(--inet-viz-selected-text)");
       }
 
