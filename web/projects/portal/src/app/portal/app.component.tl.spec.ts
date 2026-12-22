@@ -63,6 +63,9 @@ import { Title } from "@angular/platform-browser";
 import { ActivatedRoute, Router } from "@angular/router";
 import { NgbDatepickerConfig, NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { render, waitFor } from "@testing-library/angular";
+import { EnterClickDirective } from "../widget/directive/enter-click.directive";
+import { MenuKeyboardDirective } from "../widget/directive/menu-keyboard.directive";
+import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { http, HttpResponse } from "msw";
 import { BehaviorSubject, of } from "rxjs";
 import { server } from "@test-mocks/server";
@@ -152,7 +155,7 @@ async function renderComponent() {
    setupPortalMsw();
    const result = await render(PortalAppComponent, {
       schemas: [NO_ERRORS_SCHEMA],
-      componentImports: [AsyncPipe],
+      componentImports: [AsyncPipe, FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective],
       providers: makeProviders(),
    });
    return {
@@ -275,7 +278,7 @@ describe("PortalAppComponent — Wiz portal entry", () => {
       );
       return render(PortalAppComponent, {
          schemas: [NO_ERRORS_SCHEMA],
-         componentImports: [AsyncPipe],
+         componentImports: [AsyncPipe, FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective],
          providers: [
             ...makeProviders(),
             { provide: AiAssistantService, useValue: {

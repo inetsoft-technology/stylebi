@@ -32,6 +32,9 @@
 
 import { vi } from "vitest";
 import { AsyncPipe, DOCUMENT } from "@angular/common";
+import { EnterClickDirective } from "../widget/directive/enter-click.directive";
+import { MenuKeyboardDirective } from "../widget/directive/menu-keyboard.directive";
+import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { HttpClient } from "@angular/common/http";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { ComponentFixture } from "@angular/core/testing";
@@ -120,7 +123,7 @@ export interface RenderOpts {
    composerOpen?: boolean;
    portalTabs?: PortalTab[];
    queryParams?: Record<string, string>;
-   // directives to compile the template with (the default is none, so only logic is tested)
+   // directives to compile the template with (the default is the pipe and the dropdown and keyboard directives the template references)
    componentImports?: any[];
 }
 
@@ -166,7 +169,8 @@ export async function renderComponent(opts: RenderOpts = {}): Promise<AppCompone
 
    const { fixture } = await render(PortalAppComponent, {
       schemas:            [NO_ERRORS_SCHEMA],
-      componentImports:   opts.componentImports ?? [AsyncPipe],
+      componentImports:   opts.componentImports
+         ?? [AsyncPipe, FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective],
       componentProviders: [
          { provide: HttpClient,               useValue: httpMock },
          { provide: AiAssistantService,       useValue: aiAssistantSvc },

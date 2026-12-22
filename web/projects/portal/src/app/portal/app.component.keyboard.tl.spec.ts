@@ -21,6 +21,7 @@
  * roles, Help and Assistant are buttons that Space operates, the account menu rows are menu items.
  * Classic keeps its markup.
  */
+import { AsyncPipe } from "@angular/common";
 import { GuiTool } from "../common/util/gui-tool";
 import { DefaultFocusDirective } from "../widget/directive/default-focus.directive";
 import { EnterClickDirective } from "../widget/directive/enter-click.directive";
@@ -33,7 +34,7 @@ import {
 } from "./app.component.test-helpers";
 
 // the navbar's own directives; the router and the assistant panel stay out of the template
-const DIRECTIVES = [FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective,
+const DIRECTIVES = [AsyncPipe, FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective,
                     DefaultFocusDirective];
 
 beforeEach(beforeEachCleanup);
