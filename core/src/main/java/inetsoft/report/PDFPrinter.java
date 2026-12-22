@@ -2596,6 +2596,11 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
          return false;
       }
 
+      // written in a bold or italic symbol font, which PDF does not have
+      if((font.getStyle() & (Font.BOLD | Font.ITALIC)) != 0 && isMappedSymbol(cp)) {
+         return false;
+      }
+
       return cp <= 0x17F || cp == 0x20AC || cp >= 0x2013 && cp <= 0x2015 ||
          cp >= 0x2017 && cp <= 0x201E || cp >= 0x2020 && cp <= 0x2022 || cp == 0x2026 ||
          cp >= 0x2200 && isMappedSymbol(cp) || cp <= 0xFFFF && isFontInFile(font);

@@ -171,6 +171,32 @@ class HTMLRichTitleTest {
    }
 
    @Test
+   void everyTextTakesTheDirectionOfItsFirstLetter() {
+      String text = "\u05E9\u05DC\u05D5\u05DD 12 Rev";
+      ResolvedRun badge = ResolvedRun.badge(
+         text, FONT, Color.RED, 0, 0, 90, 18, 11,
+         new ResolvedBadge(Color.PINK, 9, 4, 1, 13, null));
+      ResolvedRun key = ResolvedRun.key(
+         FONT, Color.BLACK, 0, 0, 200, 18, 12,
+         List.of(new ResolvedKeyEntry(text, 14, 0, 3, 10, 9, (KeySwatch) null)), text, 120);
+      ResolvedFootnote note = new ResolvedFootnote(
+         List.of(new ResolvedFootnote.Line(List.of(
+            new ResolvedFootnote.Run(text, FONT, Color.BLACK, 0)))), 16, 12f, 280, text);
+
+      Element line = onlyLine(render(titleOf(text(text, 0, 0), badge, key)));
+      List<Element> spans = new ArrayList<>(line.getElementsContainingOwnText(text));
+      spans.addAll(parse(HTMLRichTitle.footnote(note, "note", BOUNDS, 5, null))
+                      .getElementsContainingOwnText(text));
+
+      assertEquals(5, spans.size(), "the run, the badge, a label, the rest and the note");
+
+      for(Element span : spans) {
+         assertEquals("plaintext", style(span).get("unicode-bidi"), span.outerHtml());
+         assertEquals(text, span.wholeText(), "in the order it is read");
+      }
+   }
+
+   @Test
    void aTextRunKeepsItsLines() {
       ResolvedRun both = new ResolvedRun(
          "x", new StyleFont("Roboto", Font.PLAIN | StyleFont.UNDERLINE | StyleFont.STRIKETHROUGH,
@@ -363,7 +389,8 @@ class HTMLRichTitleTest {
       assertEquals(0, root.select("script").size());
       String style = span.attr("style");
       assertTrue(style.matches(
-         "position:absolute;left:1px;top:2px;height:16px;white-space:pre;font:14px " +
+         "position:absolute;left:1px;top:2px;height:16px;white-space:pre;" +
+         "unicode-bidi:plaintext;font:14px " +
          "(\"[^\"\\\\;{}<>\\p{Cntrl}]+\"|a|abc), roboto, arial, helvetica, sans-serif;" +
          "line-height:0;color:#000000"), style);
    }

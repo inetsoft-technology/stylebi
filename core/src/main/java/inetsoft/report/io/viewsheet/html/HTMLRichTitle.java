@@ -250,7 +250,8 @@ final class HTMLRichTitle {
       buf.append("<span style='position:absolute;left:").append(px(x))
          .append(";top:").append(px(top))
          .append(";height:").append(px(height))
-         .append(";white-space:pre;font:").append(getCssFont(font))
+         // ordered from its first letter's side, as the layout does
+         .append(";white-space:pre;unicode-bidi:plaintext;font:").append(getCssFont(font))
          // after the font, which resets it
          .append(";line-height:0;color:").append(color);
 
