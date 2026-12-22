@@ -31,9 +31,11 @@ import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
-import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.DataSpace;
 import inetsoft.util.FileSystemService;
+import inetsoft.util.Tool;
+import inetsoft.util.script.ScriptUtil;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -301,6 +303,41 @@ class AbstractVSExporterExpandChartTest {
          "without fitCharts the scrollable chart is expanded");
    }
 
+   // Bug #84880: without match layout, fitCharts keeps the chart at the assembly size, so a data
+   // annotation on it is repositioned to the real size plot, same as in match layout
+   @Test
+   void fitChartsRepositionsADataAnnotationWithoutMatchLayout() throws Exception {
+      plotResize(true);
+      addDataAnnotation();
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      AnnotationVSAssemblyInfo note = exported(exporter);
+      assertTrue(note.isVisible(), "precondition: the annotation matches a chart row");
+      // the real plot is half as wide as the expanded plot, so the annotation moves left of where it
+      // stays without the adjustment (x=416)
+      assertEquals(376, note.getPixelOffset().x, "the annotation should follow the fitted plot");
+   }
+
+   @Test
+   void fitChartsRepositionsADataAnnotationInMatchLayout() throws Exception {
+      plotResize(true, NEED_EXPAND_PERCENT);
+      addDataAnnotation();
+      Point original = new Point(150, 100);
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setMatchLayout(true);
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      AnnotationVSAssemblyInfo note = exported(exporter);
+      assertTrue(note.isVisible(), "precondition: the annotation matches a chart row");
+      assertNotEquals(original, note.getPixelOffset(),
+         "the annotation should follow the fitted plot");
+   }
+
    // Bug #77978: the expanded height is capped (10000px), PDF writes the expanded graph at
    // its natural row pitch (clipped at the cap) instead of squeezing all rows into the cap
    @Test
@@ -430,6 +467,42 @@ class AbstractVSExporterExpandChartTest {
       }
 
       return info;
+   }
+
+   /**
+    * Add a data annotation on the first row of the chart data.
+    */
+   private AnnotationVSAssemblyInfo addDataAnnotation() throws Exception {
+      ViewsheetSandbox box = getBox();
+      Viewsheet vs = box.getViewsheet();
+      ChartVSAssembly chart = (ChartVSAssembly) vs.getAssembly(CHART);
+      DataSet data = (DataSet) box.getData(CHART);
+      List<String> values = new ArrayList<>();
+
+      for(int j = 0; j < data.getColCount(); j++) {
+         if(!data.isMeasure(data.getHeader(j))) {
+            values.add(Tool.toString(ScriptUtil.getScriptValue(data.getData(j, 0))));
+         }
+      }
+
+      ChartDataValue value = new ChartDataValue();
+      value.setValues(values.toArray(new String[0]));
+
+      AnnotationVSAssembly note = new AnnotationVSAssembly(vs, "Note1");
+      note.setPixelOffset(new Point(150, 100));
+      note.setPixelSize(new Dimension(60, 40));
+      AnnotationVSAssemblyInfo info =
+         (AnnotationVSAssemblyInfo) note.getVSAssemblyInfo();
+      info.setType(AnnotationVSAssemblyInfo.DATA);
+      info.setValue(value);
+      vs.addAssembly(note);
+      ((BaseAnnotationVSAssemblyInfo) chart.getVSAssemblyInfo()).addAnnotation("Note1");
+      return info;
+   }
+
+   // the export works on a clone of the viewsheet
+   private static AnnotationVSAssemblyInfo exported(AbstractVSExporter exporter) {
+      return (AnnotationVSAssemblyInfo) exporter.getViewsheet().getAssembly("Note1").getInfo();
    }
 
    private ViewsheetSandbox getBox() {

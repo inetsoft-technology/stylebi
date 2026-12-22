@@ -585,7 +585,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      boolean vscrollable =
                         GraphUtil.isVScrollable(pair.getRealSizeVGraph(), info.getVSChartInfo());
 
-                     if(isMatchLayout() && (fitCharts || !ExportUtil.needExpandChart(pair)) &&
+                     if((fitCharts || isMatchLayout() && !ExportUtil.needExpandChart(pair)) &&
                         (hscrollable || vscrollable))
                      {
                         AnnotationVSUtil.adjustAnnotationPosition(box.getViewsheet(), ainfo, pair);
