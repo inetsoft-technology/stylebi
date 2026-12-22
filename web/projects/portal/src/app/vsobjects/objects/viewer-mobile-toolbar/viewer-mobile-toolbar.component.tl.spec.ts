@@ -291,6 +291,14 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
       expect(action).not.toHaveBeenCalled();
    });
 
+   // the item is greyed for any falsy enabled(), so the click must be ignored for the same values
+   it("should not run the action when enabled() returns undefined", async () => {
+      const { action, click } = await renderMenu(undefined);
+      expect(menuItems()[0].getAttribute("aria-disabled")).toBe("true");
+      await click(menuItems()[0]);
+      expect(action).not.toHaveBeenCalled();
+   });
+
    it("should run the action when an enabled item is clicked", async () => {
       const { action, click } = await renderMenu(true);
       await click(menuItems()[0]);

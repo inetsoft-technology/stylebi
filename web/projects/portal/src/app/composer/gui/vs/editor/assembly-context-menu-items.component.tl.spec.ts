@@ -78,6 +78,14 @@ describe("AssemblyContextMenuItemsComponent — disabled items", () => {
       expect(action).not.toHaveBeenCalled();
    });
 
+   // the item is greyed for any falsy enabled(), so the click must be ignored for the same values
+   it("should not run the action when enabled() returns undefined", async () => {
+      const { item, action } = await renderItem(undefined);
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      item.click();
+      expect(action).not.toHaveBeenCalled();
+   });
+
    it("should run the action when an enabled item is clicked", async () => {
       const { item, action } = await renderItem(true);
       item.click();
