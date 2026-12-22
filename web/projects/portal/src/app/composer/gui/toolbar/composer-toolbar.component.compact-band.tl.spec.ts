@@ -569,25 +569,33 @@ describe("toolbar-group: iconOnly stays off unless set [C10, D15]", () => {
 });
 
 describe("compact band: Home link [Bug #84912]", () => {
-   function home(root: HTMLElement): HTMLAnchorElement {
-      return root.querySelector("a.composer-home-button");
+   function home(root: HTMLElement): HTMLButtonElement {
+      return root.querySelector("button.composer-home-button");
    }
 
-   it("C1/C2/C3: the modern band starts with an icon-only Home link to the landing page, then a divider", async () => {
-      const { root } = await render(viewsheet(), { homeVisible: true, homeLink: "/landing" });
+   it("C1/C2: the modern band starts with an icon-only Home button, then a divider", async () => {
+      const { root } = await render(viewsheet(), { homeVisible: true });
       const link = home(root);
       const first = band(root).firstElementChild as HTMLElement;
 
       expect(link).not.toBeNull();
-      expect(link.getAttribute("href")).toBe("/landing");
       expect(link.classList.contains("tb-icon-only")).toBe(true);
       expect(link.querySelector(".visually-hidden").textContent).toContain("Home");
       expect(first.contains(link)).toBe(true);
       expect(first.nextElementSibling.classList.contains("tb-divider")).toBe(true);
    });
 
+   it("C3: clicking Home asks the host to leave", async () => {
+      const { root, fixture } = await render(viewsheet(), { homeVisible: true });
+      const asked = vi.fn();
+      fixture.componentInstance.onHome.subscribe(asked);
+      home(root).click();
+
+      expect(asked).toHaveBeenCalledTimes(1);
+   });
+
    it("C5: Home is hidden when the Portal hides its Home button", async () => {
-      const { root } = await render(viewsheet(), { homeVisible: false, homeLink: "/landing" });
+      const { root } = await render(viewsheet(), { homeVisible: false });
 
       expect(home(root)).toBeNull();
    });

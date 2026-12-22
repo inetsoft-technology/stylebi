@@ -152,7 +152,6 @@ const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
 export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy, DoCheck {
    _sheet: Sheet;
    @Input() deployed: boolean = false;
-   @Input() homeLink: string = "..";
    @Input() homeVisible: boolean = false;
    @Input() showPaste: boolean;
    @Input() snapToGrid: boolean = false;
@@ -177,6 +176,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @Input() composerAgentConnected: boolean = false;
    /** Who the connected agent acts as, for the link icon's tooltip. */
    @Input() composerAgentOwner: string | null = null;
+   @Output() onHome: EventEmitter<void> = new EventEmitter<void>();
    @Output() onCopy: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onCut: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onPaste: EventEmitter<Sheet> = new EventEmitter<Sheet>();
