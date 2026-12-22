@@ -167,7 +167,8 @@ class GanttSummaryRenderTest {
       assertRgb(BarVO.progressTint(BAR), r.pixel(bar.at(0.75)));
       assertEquals(0, r.image().getRGB(left, top - 1) >>> 24, "nothing above a normal bar");
 
-      // a one pixel strip against the bar's edge, whichever way the edge rounds
+      // a one pixel strip against the bar's edge, whichever way the edge rounds; the count holds
+      // because the bar is 32 px thick at this size
       long rows = IntStream.range(top - 4, top + (int) box.getHeight() + 4)
          .filter(y -> r.image().getRGB(left, y) >>> 24 != 0).count();
       assertEquals(Math.round(box.getHeight()), rows, "only the bar's own rows are painted");
