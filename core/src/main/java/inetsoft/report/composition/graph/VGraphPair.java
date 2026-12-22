@@ -231,6 +231,21 @@ public class VGraphPair {
    }
 
    /**
+    * Get the query failure that this finished pair lacks data for, or <tt>null</tt> if there is
+    * none. The pair is not failed (see {@link #isFailed()}): the query failed for an earlier
+    * reader and was not run again.
+    */
+   public Exception getDataFailure() {
+      if(!isCompleted() || cancelled) {
+         return null;
+      }
+
+      // without the all-data of a brushed chart only the brushed part is plotted. Without the
+      // chart data a script may still plot its own
+      return zoomFailure != null ? zoomFailure : isPlotted() ? null : normalFailure;
+   }
+
+   /**
     * Check whether any data this pair was built from may have been cut short by a cancel of the
     * chart assembly's own QueryManager (#78033) -- e.g. a sibling query of the same brushed chart
     * cancelling the fetch or its one retry. A pair for which this is {@code true} still finishes
@@ -402,6 +417,7 @@ public class VGraphPair {
       boolean[] cut = { false };
       DataSet data = (DataSet) box.getData(cname, true, DataMap.NORMAL, cut);
       dataCut = dataCut || cut[0];
+      normalFailure = data == null ? box.getDataFailure(cname, DataMap.NORMAL) : null;
 
       if(data != null) {
          LOG.debug("Chart {} finished processing: {} row(s)", cname, data.getRowCount() + 1);
@@ -416,6 +432,7 @@ public class VGraphPair {
       cut[0] = false;
       DataSet adata = (DataSet) box.getData(cname, true, DataMap.ZOOM, cut);
       dataCut = dataCut || cut[0];
+      zoomFailure = adata == null ? box.getDataFailure(cname, DataMap.ZOOM) : null;
 
       if(cancelled) {
          return;
@@ -608,9 +625,13 @@ public class VGraphPair {
                   boolean[] rcut = { false };
                   data = (DataSet) box.getData(cname, true, DataMap.NORMAL, rcut);
                   dataCut = dataCut || rcut[0];
+                  normalFailure = data == null ?
+                     box.getDataFailure(cname, DataMap.NORMAL) : null;
                   rcut[0] = false;
                   adata = (DataSet) box.getData(cname, true, DataMap.ZOOM, rcut);
                   dataCut = dataCut || rcut[0];
+                  zoomFailure = adata == null ?
+                     box.getDataFailure(cname, DataMap.ZOOM) : null;
                   vdata = getVisualDataSet(box, ainfo);
                   VSChartInfo tinfo = ainfo.getVSChartInfo();
 
@@ -3349,6 +3370,9 @@ public class VGraphPair {
    private static final AtomicLong VERSIONS = new AtomicLong();
    // set before completed, so a thread that sees completed also sees the failure
    private volatile Throwable failure;
+   // see getDataFailure()
+   private volatile Exception normalFailure;
+   private volatile Exception zoomFailure;
    private boolean cscript = false;
    // set when a legend count changed the saved layout, so initGraph draws once more
    private boolean legendRecount = false;
