@@ -41,9 +41,10 @@ import java.awt.Dimension;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Issue 84709, C7 and C13: a closed dropdown selection field is the form-control height
- * (24 / 28 / 30) while the title lane is 28 / 32 / 36; inside a selection container the child
- * keeps the lane, and an author lane or an unmarked list keeps its own value.
+ * A closed dropdown selection field is the title lane collapsed: 28 / 32 / 36, level with the
+ * title of the open lists beside it, not the form-control height (24 / 28 / 30). Inside a
+ * selection container the child keeps the lane, and an author lane or an unmarked list keeps its
+ * own value.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
@@ -74,19 +75,19 @@ class DropdownControlHeightTest {
    }
 
    @ParameterizedTest
-   @CsvSource({ "dense, 24, 28", "compact, 28, 32", "comfortable, 30, 36" })
-   void aTopLevelDropdownIsTheControlHeightNotTheLane(String density, int control, int lane) {
+   @CsvSource({ "dense, 28", "compact, 32", "comfortable, 36" })
+   void aTopLevelDropdownIsTheLaneNotTheControlHeight(String density, int lane) {
       SreeEnv.setProperty("viewsheet.density", density);
       SelectionListVSAssemblyInfo info =
          dropdown(new Viewsheet(), "Sel1", VizMark.MODERN_LIGHT).getSelectionListInfo();
 
-      assertEquals(control, info.getDropdownTitleHeight(), "C7a field");
+      assertEquals(lane, info.getDropdownTitleHeight(), "the field is the lane");
       assertEquals(lane, info.getTitleHeight(), "the lane itself is unchanged");
    }
 
    @ParameterizedTest
-   @CsvSource({ "dense, 24", "compact, 28", "comfortable, 30" })
-   void theModelHeaderIsTheFieldHeight(String density, int control) {
+   @CsvSource({ "dense, 28", "compact, 32", "comfortable, 36" })
+   void theModelHeaderIsTheFieldHeight(String density, int lane) {
       // the closed field is drawn at titleFormat.height; its open panel is placed from it
       SreeEnv.setProperty("viewsheet.density", density);
       Viewsheet vs = new Viewsheet();
@@ -95,7 +96,7 @@ class DropdownControlHeightTest {
       VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
 
       assertTrue(model.isDropdown());
-      assertEquals(control, model.getTitleFormat().getHeight(), 0.01);
+      assertEquals(lane, model.getTitleFormat().getHeight(), 0.01);
    }
 
    @Test
@@ -140,7 +141,7 @@ class DropdownControlHeightTest {
    }
 
    @Test
-   void aTreeDropdownIsTheControlHeightToo() {
+   void aTreeDropdownIsTheLaneToo() {
       SreeEnv.setProperty("viewsheet.density", "compact");
       Viewsheet vs = new Viewsheet();
       SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(vs, "Tree1");
@@ -150,21 +151,21 @@ class DropdownControlHeightTest {
       info.initDefaultFormat();
       info.setShowTypeValue(SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
 
-      assertEquals(28, info.getDropdownTitleHeight());
+      assertEquals(32, info.getDropdownTitleHeight());
       assertEquals(32, info.getTitleHeight());
    }
 
    @ParameterizedTest
-   @CsvSource({ "dense, 24, 28", "compact, 28, 32", "comfortable, 30, 36" })
-   void aBottomTabChildFollowsItsFieldOrLane(String density, int control, int lane) {
-      // C13: the dropdown stands on the strip by its field height, an open list by its box
+   @CsvSource({ "dense, 28", "compact, 32", "comfortable, 36" })
+   void aBottomTabChildFollowsItsFieldOrLane(String density, int lane) {
+      // the dropdown stands on the strip by its field (lane) height, an open list by its box
       SreeEnv.setProperty("viewsheet.density", density);
       Viewsheet vs = new Viewsheet();
       SelectionListVSAssemblyInfo info =
          dropdown(vs, "Sel1", VizMark.MODERN_LIGHT).getSelectionListInfo();
       info.setPixelSize(new Dimension(100, 20));
 
-      assertEquals(control, TabVSAssemblyInfo.getBottomTabChildHeight(info, info.getPixelSize()));
+      assertEquals(lane, TabVSAssemblyInfo.getBottomTabChildHeight(info, info.getPixelSize()));
 
       info.setShowTypeValue(SelectionVSAssemblyInfo.LIST_SHOW_TYPE);
       info.setPixelSize(new Dimension(100, 144));
