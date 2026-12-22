@@ -25,14 +25,14 @@ import { fitToolbar, TOOLBAR_COMPACT_CLASSES, toolbarOverflows } from "./viewer-
  */
 describe("viewer toolbar fit (#84827)", () => {
    let toolbar: HTMLElement;
-   let widths: { full: number, c1: number, c2: number, c3: number };
+   let widths: { full: number, c1: number, c2: number, c3: number, c4: number };
 
    function rect(left: number, width: number): DOMRect {
       return {left, right: left + width, width, top: 0, bottom: 32, height: 32, x: left, y: 0,
               toJSON: () => ({})} as DOMRect;
    }
 
-   function build(viewport: number, w: { full: number, c1: number, c2: number, c3: number }): void {
+   function build(viewport: number, w: { full: number, c1: number, c2: number, c3: number, c4: number }): void {
       widths = w;
       toolbar = document.createElement("div");
       const group = document.createElement("div");
@@ -40,21 +40,21 @@ describe("viewer toolbar fit (#84827)", () => {
       toolbar.getBoundingClientRect = () => rect(0, viewport);
       group.getBoundingClientRect = () => {
          const has = (n: number) => toolbar.classList.contains(TOOLBAR_COMPACT_CLASSES[n]);
-         const width = has(2) ? widths.c3 : has(1) ? widths.c2 : has(0) ? widths.c1 : widths.full;
+         const width = has(3) ? widths.c4 : has(2) ? widths.c3 : has(1) ? widths.c2 : has(0) ? widths.c1 : widths.full;
          // right-aligned, as justify-content: flex-end lays it out
          return rect(viewport - width, width);
       };
    }
 
    it("applies no step when the labelled toolbar fits", () => {
-      build(540, {full: 540, c1: 418, c2: 386, c3: 350});
+      build(540, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
 
       expect(fitToolbar(toolbar)).toBe(0);
       expect(toolbar.className).toBe("");
    });
 
    it("drops the labels first when that is enough", () => {
-      build(480, {full: 540, c1: 418, c2: 386, c3: 350});
+      build(480, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
 
       expect(fitToolbar(toolbar)).toBe(1);
       expect(toolbar.classList.contains(TOOLBAR_COMPACT_CLASSES[0])).toBe(true);
@@ -62,22 +62,30 @@ describe("viewer toolbar fit (#84827)", () => {
    });
 
    it("goes on to hide Full Screen, then narrow the buttons, only as far as needed", () => {
-      build(390, {full: 540, c1: 418, c2: 386, c3: 350});
+      build(390, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
       expect(fitToolbar(toolbar)).toBe(2);
 
-      build(360, {full: 540, c1: 418, c2: 386, c3: 350});
+      build(360, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
       expect(fitToolbar(toolbar)).toBe(3);
    });
 
-   it("stops at the last step even when nothing fits", () => {
-      build(200, {full: 540, c1: 418, c2: 386, c3: 350});
+   it("closes the gaps as the fourth step when narrowing the buttons is not enough (#84847)", () => {
+      build(320, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
 
-      expect(fitToolbar(toolbar)).toBe(3);
+      expect(fitToolbar(toolbar)).toBe(4);
+      expect(toolbar.classList.contains(TOOLBAR_COMPACT_CLASSES[3])).toBe(true);
+      expect(toolbarOverflows(toolbar)).toBe(false);
+   });
+
+   it("stops at the last step even when nothing fits", () => {
+      build(200, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
+
+      expect(fitToolbar(toolbar)).toBe(4);
       expect(toolbarOverflows(toolbar)).toBe(true);
    });
 
    it("depends on the current width, not on an earlier fit", () => {
-      build(390, {full: 540, c1: 418, c2: 386, c3: 350});
+      build(390, {full: 540, c1: 418, c2: 386, c3: 350, c4: 300});
       expect(fitToolbar(toolbar)).toBe(2);
 
       // the window grows: the classes from the narrow state must not stay
@@ -93,8 +101,33 @@ describe("viewer toolbar fit (#84827)", () => {
       expect(toolbar.className).toBe("");
    });
 
+   it("counts the band's own padding in the modern look: a row that scrolls overflows (#84847)", () => {
+      build(600, {full: 100, c1: 100, c2: 100, c3: 100, c4: 100});
+      const scroll = (sw: number, cw: number) => {
+         Object.defineProperty(toolbar, "scrollWidth", {value: sw, configurable: true});
+         Object.defineProperty(toolbar, "clientWidth", {value: cw, configurable: true});
+      };
+      document.body.classList.add("viz-shell");
+
+      try {
+         scroll(442, 438);
+         expect(toolbarOverflows(toolbar)).toBe(true);
+         // a rounding difference of less than a pixel is not overflow
+         scroll(439, 438);
+         expect(toolbarOverflows(toolbar)).toBe(false);
+
+         // Classic keeps the child-edge test only
+         document.body.classList.remove("viz-shell");
+         scroll(442, 438);
+         expect(toolbarOverflows(toolbar)).toBe(false);
+      }
+      finally {
+         document.body.classList.remove("viz-shell");
+      }
+   });
+
    it("ignores a child that is not drawn", () => {
-      build(300, {full: 100, c1: 100, c2: 100, c3: 100});
+      build(300, {full: 100, c1: 100, c2: 100, c3: 100, c4: 100});
       const hidden = document.createElement("div");
       hidden.getBoundingClientRect = () => rect(-500, 0);
       toolbar.insertBefore(hidden, toolbar.firstChild);
