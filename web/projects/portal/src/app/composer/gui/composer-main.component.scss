@@ -164,7 +164,14 @@
 
 .composer-tab-content-body {
   height: 100%;
-  overflow: auto;
+  // The scrollbar shows only while the pointer is over the panel (as on main). The gutter stays
+  // reserved so the content does not shift sideways when the scrollbar appears.
+  overflow: hidden;
+  scrollbar-gutter: stable;
+
+  &:hover {
+    overflow: auto;
+  }
 }
 
 .tabs-bottom-split > li {
