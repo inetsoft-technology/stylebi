@@ -513,17 +513,25 @@ describe("Darcula script theme (PR18 Task 2)", () => {
 describe("colour palette popover (PR18 Task 3)", () => {
    const dir = join(src, "app", "widget", "color-picker");
    const MARKER = "// Dark shell (PR18):";
-   const LIGHT_SHADOW = "box-shadow: 0 2px 2px 0 rgba(0, 0, 0, 0.5);";
+   const PALETTE = ".color-picker-palette";
+   const LIGHT_IN_PANE = ":host-context(.dropdown-pane) .color-picker-palette";
+   const LIGHT_BODY = "padding: 0.5rem !important; margin: 2px; box-shadow: 0 2px 2px 0 rgba(0, 0, 0, 0.5);";
    const EDGE = `${DARK} .color-picker-palette`;
    const IN_PANE = ":host-context(.shell-dark .dropdown-pane) .color-picker-palette";
 
-   // each file, with the light rule that follows the dark block (where the light set resumes)
-   const FILES: [string, string][] = [
-      ["cp-color-pane.component.scss", ".transparent-swatch {"],
-      ["gradient-color-pane.component.scss", ".display-color-pane {"],
+   // each file, with the light rule that follows the dark block (where the light set resumes) and its
+   // light palette rules: the colour pane has a 1px edge of its own, except inside a dropdown pane
+   const FILES: [string, string, Rule[]][] = [
+      ["cp-color-pane.component.scss", ".transparent-swatch {", [
+         { selector: PALETTE, body: `${LIGHT_BODY} border: 1px solid var(--inet-default-border-color);` },
+         { selector: LIGHT_IN_PANE, body: "border: 0;" },
+      ]],
+      ["gradient-color-pane.component.scss", ".display-color-pane {", [
+         { selector: PALETTE, body: LIGHT_BODY },
+      ]],
    ];
 
-   for(const [file, resume] of FILES) {
+   for(const [file, resume, lightRules] of FILES) {
       describe(file, () => {
          const scssPath = join(dir, file);
          let css: string;
@@ -541,8 +549,8 @@ describe("colour palette popover (PR18 Task 3)", () => {
          };
 
          it("keeps the light palette", () => {
-            expect(compiled[indexOf(".color-picker-palette")].body)
-               .toBe(`padding: 0.5rem !important; margin: 2px; ${LIGHT_SHADOW}`);
+            expect(compiled.filter(r => r.selector === PALETTE || r.selector === LIGHT_IN_PANE))
+               .toEqual(lightRules);
          });
 
          it("gives the dark palette the shell popup edge", () => {
