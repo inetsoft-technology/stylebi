@@ -58,7 +58,7 @@ describe("the rootPage tab type", () => {
    });
 
    it("should take the tab icon from the CSS class of the root row, not from the label", () => {
-      expect(ROOT_PAGES.worksheet.iconClass).toBe("shared-worksheet-icon");
+      expect(ROOT_PAGES.worksheet.iconClass).toBe("worksheet-icon");
    });
 });
 
@@ -68,15 +68,15 @@ describe("rootPage sites (one assertion per site)", () => {
       const model = tab();
       expect(selector.getTabClass.call({}, model)).toBe("rootPage");
       expect(selector.getLabel.call({}, model)).toBe("_#(js:Data Worksheets)");
-      expect(selector.rootPageIcon.call({}, model)).toBe("shared-worksheet-icon");
+      expect(selector.rootPageIcon.call({}, model)).toBe("worksheet-icon");
 
       // the icon does not follow the label
       model.asset.label = "Translated label";
-      expect(selector.rootPageIcon.call({}, model)).toBe("shared-worksheet-icon");
+      expect(selector.rootPageIcon.call({}, model)).toBe("worksheet-icon");
       expect(selector.rootPageIcon.call({}, new ComposerTabModel("datasources", new DatasourcesAsset())))
          .toBeNull();
       expect(source("tab-selector/sheet-tab-selector.component.html"))
-         .toContain("[class.shared-worksheet-icon]=\"rootPageIcon(_tab) === 'shared-worksheet-icon'\"");
+         .toContain("rootPageIcon(_tab) === 'worksheet-icon'");
    });
 
    it("composer-toolbar hostedTabFocused (also Undo, Redo, Save and Save As)", () => {

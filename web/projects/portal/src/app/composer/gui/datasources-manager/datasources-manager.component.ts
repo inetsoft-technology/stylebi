@@ -219,9 +219,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    get pageIcon(): string {
       switch(this.profile.kind) {
-      case "worksheet": return "shared-worksheet-icon";
-      case "dashboard": return "shared-viewsheet-icon";
-      default: return "data-source-folder-icon";
+      case "worksheet": return "worksheet-icon";
+      case "dashboard": return "viewsheet-icon";
+      default: return "database-icon";
       }
    }
 

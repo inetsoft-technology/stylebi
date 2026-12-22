@@ -622,7 +622,8 @@ export class GuiTool {
 
             break;
          case AssetType.DATA_SOURCE_FOLDER:
-            css += " data-source-folder-icon";
+            // the root ("Data Source") is the section of all data sources, not a folder
+            css += entryPath === "/" ? " database-icon" : " data-source-folder-icon";
             break;
          case AssetType.VIEWSHEET:
             if(properties["isWizSheet"] === "true" || properties["visualizationScope"] === "public") {
@@ -682,7 +683,7 @@ export class GuiTool {
             break;
          case AssetType.REPOSITORY_FOLDER:
             if(node.label == "_#(js:Global Viewsheet)") {
-               css += " shared-viewsheet-icon";
+               css += " viewsheet-icon";
             }
             else if(node.label == "_#(js:User Viewsheet)") {
                css += " private-viewsheet-icon";
@@ -719,7 +720,7 @@ export class GuiTool {
                   css += " dimension-icon";
                }
                else if(node.label == "_#(js:Global Worksheet)") {
-                  css += " shared-worksheet-icon";
+                  css += " worksheet-icon";
                }
                else if(node.label == "_#(js:User Worksheet)") {
                   css += " private-worksheet-icon";
