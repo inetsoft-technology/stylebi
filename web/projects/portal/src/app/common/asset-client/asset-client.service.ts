@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Injectable, NgZone } from "@angular/core";
-import { Observable, Subject } from "rxjs";
+import { Observable, Subject, Subscription } from "rxjs";
 import { StompClientConnection } from "../../../../../shared/stomp/stomp-client-connection";
 import { StompClientService } from "../viewsheet-client";
 import { AssetChangeEvent } from "./asset-change-event";
@@ -26,6 +26,7 @@ import { RenameEventModel } from "../viewsheet-client/rename-event-model";
 export class AssetClientService {
    private connection: StompClientConnection;
    private connecting: boolean = false;
+   private connectSubscription: Subscription;
    private readonly assetChangedSubject = new Subject<AssetChangeEvent>();
    private renameTransformFinishedSubject = new Subject<RenameEventModel>();
 
@@ -42,7 +43,7 @@ export class AssetClientService {
       if(!this.connecting && !this.connection) {
          this.connecting = true;
 
-         this.client.connect("../vs-events").subscribe(
+         this.connectSubscription = this.client.connect("../vs-events").subscribe(
             (connection) => {
                this.connecting = false;
                this.connection = connection;
@@ -82,6 +83,11 @@ export class AssetClientService {
     * Disconnects from the server.
     */
    public disconnect(): void {
+      // a connection still being made must not complete after the disconnect
+      this.connectSubscription?.unsubscribe();
+      this.connectSubscription = null;
+      this.connecting = false;
+
       if(this.connection) {
          this.connection.disconnect();
          this.connection = null;

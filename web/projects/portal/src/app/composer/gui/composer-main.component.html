@@ -73,7 +73,8 @@
                  [deployed]="deployed"
                  [viewsheetPermission]="viewsheetPermission"
                  [focusedSheet]="focusedSheet"
-                 [dataSourcesOpen]="focusedTab?.type === 'datasources'"
+                 [focusedPage]="focusedPageId"
+                 (onOpenRootPage)="openRootPage($event)"
                  (onOpenSheet)="openSheet($event)"
                  (onOpenLibraryAsset)="openLibraryAsset($event)"
                  (onNewViewsheet)="openNewViewsheet($event)"
@@ -285,6 +286,11 @@
                        *ngIf="_tab.type === 'datasources'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}">
                </data-sources-manager>
+               <worksheet-root-page
+                       *ngIf="_tab.type === 'rootPage' && _tab.asset.id === 'root-page:worksheet'"
+                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
+                       [openTabs]="openedTabs" (tabClose)="onTabClosed($event, true)">
+               </worksheet-root-page>
                <style-pane #stylePaneComponent
                        *ngIf="_tab.type === 'tableStyle'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"

@@ -17,6 +17,7 @@
  */
 import { Injectable } from "@angular/core";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
+import { OpenSheetEvent } from "../data/open-sheet-event";
 
 /** Where the manager should show: a folder, and optionally one row of it to select. */
 export interface DatasourcesTarget {
@@ -48,6 +49,8 @@ export class DatasourcesManagerService {
    private readonly folderSubject = new BehaviorSubject<string | null>(null);
    private readonly newQuerySubject = new Subject<DatasourcesNewQuery>();
    private readonly changedSubject = new Subject<void>();
+   private readonly openSheetSubject = new Subject<OpenSheetEvent>();
+   private readonly newWorksheetSubject = new Subject<void>();
    private pending: DatasourcesTarget | null = null;
 
    /** Open or focus the Data Sources tab, optionally at a folder / row. */
@@ -104,5 +107,23 @@ export class DatasourcesManagerService {
 
    get newQueryRequests(): Observable<DatasourcesNewQuery> {
       return this.newQuerySubject.asObservable();
+   }
+
+   /** A root page opens a worksheet in its editor tab; Composer opens it. */
+   requestOpenSheet(event: OpenSheetEvent): void {
+      this.openSheetSubject.next(event);
+   }
+
+   get openSheetRequests(): Observable<OpenSheetEvent> {
+      return this.openSheetSubject.asObservable();
+   }
+
+   /** The Data Worksheets page asks for a new worksheet; Composer creates it. */
+   requestNewWorksheet(): void {
+      this.newWorksheetSubject.next();
+   }
+
+   get newWorksheetRequests(): Observable<void> {
+      return this.newWorksheetSubject.asObservable();
    }
 }

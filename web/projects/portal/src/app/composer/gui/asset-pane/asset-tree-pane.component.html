@@ -16,7 +16,8 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <asset-tree tabindex="0" class="h-100"
-            [class.data-sources-open]="dataSourcesOpen"
+            [class.data-sources-open]="focusedPage === 'datasources'"
+            [class.root-page-worksheet-open]="focusedPage === 'root-page:worksheet'"
             [datasources]="!wizComposer && showDataSources"
             [columns]="!wizComposer && focusedSheet?.type === 'worksheet'"
             [includeModel]="!wizComposer && focusedSheet?.type === 'worksheet'"

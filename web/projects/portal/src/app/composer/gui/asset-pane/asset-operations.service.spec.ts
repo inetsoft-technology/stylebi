@@ -1,0 +1,295 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * Bug #84831 step 2: the shared rename / delete / move / confirm service of the tree pane and the
+ * root pages: refused rename, tab closing on delete, the server confirmation round trip and the
+ * path test on folder boundaries.
+ */
+import { TestBed } from "@angular/core/testing";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { of, Subject } from "rxjs";
+import { vi } from "vitest";
+import { AssetEntry } from "../../../../../../shared/data/asset-entry";
+import { AssetType } from "../../../../../../shared/data/asset-type";
+import { ComponentTool } from "../../../common/util/component-tool";
+import { ModelService } from "../../../widget/services/model.service";
+import { DatasourceEditorService } from "../../services/datasource-editor.service";
+import { ComposerTabModel } from "../composer-tab-model";
+import {
+   AssetOperationsContext, AssetOperationsService, pathInside
+} from "./asset-operations.service";
+
+function entry(type: AssetType, path: string, folder = false): AssetEntry {
+   const id = { WORKSHEET: 2, FOLDER: 1, SCRIPT: 1 }[type as string] ?? 2;
+   return { scope: 1, type, path, user: null, alias: null, organization: "host-org",
+      identifier: "1^" + id + "^__NULL__^" + path + "^host-org", properties: {}, folder };
+}
+
+function tab(type: string, path: string): ComposerTabModel {
+   return new ComposerTabModel(<any> "worksheet", <any> { id: "1^" + type + "^__NULL__^" + path + "^host-org" });
+}
+
+describe("AssetOperationsService", () => {
+   let service: AssetOperationsService;
+   let model: { sendModel: ReturnType<typeof vi.fn> };
+   let editors: { closeInfoFor: ReturnType<typeof vi.fn> };
+   let message: any;
+   let closed: ComposerTabModel[];
+   let tabs: ComposerTabModel[];
+   let ctx: AssetOperationsContext;
+
+   beforeEach(() => {
+      model = { sendModel: vi.fn().mockReturnValue(of({ body: null })) };
+      editors = { closeInfoFor: vi.fn() };
+      message = vi.fn();
+      closed = [];
+      tabs = [];
+      TestBed.configureTestingModule({
+         providers: [
+            { provide: ModelService, useValue: model },
+            { provide: NgbModal, useValue: { open: vi.fn() } },
+            { provide: DatasourceEditorService, useValue: editors }
+         ]
+      });
+      service = TestBed.inject(AssetOperationsService);
+      ctx = { openTabs: () => tabs, closeTab: t => closed.push(t), message };
+   });
+
+   afterEach(() => vi.restoreAllMocks());
+
+   describe("path test on folder boundaries", () => {
+      it("should match the folder itself and what is inside it only", () => {
+         expect(pathInside("Examples", "Examples")).toBe(true);
+         expect(pathInside("Examples/ws", "Examples")).toBe(true);
+         expect(pathInside("Examples2/ws", "Examples")).toBe(false);
+         expect(pathInside("Examples2", "Examples")).toBe(false);
+         expect(pathInside("Example", "Examples")).toBe(false);
+         expect(pathInside(null, "Examples")).toBe(false);
+      });
+
+      it("should find the open tabs of a folder, not those of a sibling with the same prefix", () => {
+         tabs = [tab("2", "Examples/ws"), tab("2", "Examples2/ws")];
+         const found = service.containsOpenedLibraryAssets(entry(AssetType.FOLDER, "Examples", true), ctx);
+         expect(found).toEqual([tabs[0]]);
+         expect(service.isAssetOpened(entry(AssetType.FOLDER, "Example", true), ctx)).toBe(false);
+      });
+
+      it("should match an item only by its own scope, type and path", () => {
+         tabs = [tab("2", "Examples/ws")];
+         expect(service.isAssetOpened(entry(AssetType.WORKSHEET, "Examples/ws"), ctx)).toBe(true);
+         expect(service.isAssetOpened(entry(AssetType.WORKSHEET, "Examples/ws2"), ctx)).toBe(false);
+         // a dashboard (type 128) at the same path is not the worksheet
+         tabs = [tab("128", "Examples/ws")];
+         expect(service.isAssetOpened(entry(AssetType.WORKSHEET, "Examples/ws"), ctx)).toBe(false);
+      });
+
+      it("should use the tree's own answer when the context gives one", () => {
+         const isOpened = vi.fn().mockReturnValue(true);
+         expect(service.isAssetOpened(entry(AssetType.WORKSHEET, "x"), { ...ctx, isOpened })).toBe(true);
+         expect(isOpened).toHaveBeenCalled();
+      });
+   });
+
+   describe("rename", () => {
+      it("should refuse an open worksheet or a folder with one in the message line, sending nothing", () => {
+         tabs = [tab("2", "Examples/ws")];
+
+         expect(service.renameAsset(entry(AssetType.WORKSHEET, "Examples/ws"), "x", ctx)).toBe(false);
+         expect(message).toHaveBeenLastCalledWith("_#(js:common.tree.renameForbidden)");
+         expect(service.renameAsset(entry(AssetType.FOLDER, "Examples", true), "x", ctx)).toBe(false);
+         expect(message).toHaveBeenCalledTimes(2);
+         expect(model.sendModel).not.toHaveBeenCalled();
+      });
+
+      it("should refuse an open script with its own text", () => {
+         tabs = [tab("2", "lib/script")];
+         const script = entry(<AssetType> "SCRIPT", "lib/script");
+         script.identifier = tabs[0].asset.id;
+         service.renameAsset(script, "x", ctx);
+         expect(message).toHaveBeenCalledWith("_#(js:repository.tree.renameForbidden)");
+      });
+
+      it("should send the rename and close the Info tab of a worksheet that was renamed", () => {
+         const started = vi.fn();
+         const done = vi.fn();
+         const ws = entry(AssetType.WORKSHEET, "Examples/ws");
+
+         expect(service.renameAsset(ws, "new", ctx, { start: started, done })).toBe(true);
+         expect(started).toHaveBeenCalled();
+         expect(model.sendModel).toHaveBeenCalledTimes(1);
+         expect(model.sendModel.mock.calls[0][0]).toBe("../api/composer/asset-tree/rename-asset");
+         expect(editors.closeInfoFor).toHaveBeenCalledWith("Examples/ws");
+         expect(done).toHaveBeenCalled();
+      });
+
+      it("should show the server's text and report a failure", () => {
+         model.sendModel.mockReturnValue(of({ body: { type: "ERROR", message: "no way" } }));
+         const failed = vi.fn();
+         service.renameAsset(entry(AssetType.WORKSHEET, "ws"), "x", ctx, { failed });
+         expect(message).toHaveBeenCalledWith("no way");
+         expect(failed).toHaveBeenCalled();
+      });
+   });
+
+   describe("delete", () => {
+      it("should ask the one-row text, close the tabs of the deleted items, then ask the server", async () => {
+         tabs = [tab("2", "Examples/ws"), tab("2", "other")];
+         const confirm = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         const order: string[] = [];
+         ctx.closeTab = t => { closed.push(t); order.push("close"); };
+         model.sendModel.mockImplementation(() => { order.push("send"); return of({ body: null }); });
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "Examples/ws")], ctx);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalled());
+
+         expect(confirm.mock.calls[0][2]).toBe("_#(js:common.tree.deleteSelected)");
+         expect(closed).toEqual([tabs[0]]);
+         expect(order).toEqual(["close", "send"]);
+         expect(model.sendModel.mock.calls[0][0]).toBe("../api/composer/asset-tree/remove-asset");
+         expect(editors.closeInfoFor).toHaveBeenCalledWith("Examples/ws");
+      });
+
+      it("should ask the folder text when a folder is deleted", async () => {
+         const confirm = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("cancel");
+         service.deleteAssets([entry(AssetType.FOLDER, "Examples", true)], ctx);
+         await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
+         expect(confirm.mock.calls[0][2]).toBe("_#(js:common.tree.removeFolder)");
+      });
+
+      it("should change nothing on Cancel", async () => {
+         tabs = [tab("2", "ws")];
+         const confirm = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("cancel");
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx);
+         await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
+         await Promise.resolve();
+         expect(closed).toEqual([]);
+         expect(model.sendModel).not.toHaveBeenCalled();
+         expect(editors.closeInfoFor).not.toHaveBeenCalled();
+      });
+
+      it("should show the server's confirmation and delete only on OK", async () => {
+         const confirm = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         model.sendModel.mockImplementation((_uri: string, event: any) =>
+            of({ body: event.confirmed ? null : { type: "CONFIRM", message: "used by other assets" } }));
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalledTimes(2));
+
+         // the first box is the delete question, the second the server's text
+         expect(confirm.mock.calls[1][2]).toBe("used by other assets");
+         expect((<any> model.sendModel.mock.calls[1][1]).confirmed).toBe(true);
+         expect((<any> model.sendModel.mock.calls[0][1]).confirmed).toBe(false);
+      });
+
+      it("should not delete when the server's confirmation is cancelled", async () => {
+         const confirm = vi.spyOn(ComponentTool, "showMessageDialog")
+            .mockResolvedValueOnce("ok").mockResolvedValue("cancel");
+         model.sendModel.mockReturnValue(of({ body: { type: "CONFIRM", message: "used" } }));
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx);
+         await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+         await Promise.resolve();
+         expect(model.sendModel).toHaveBeenCalledTimes(1);
+      });
+   });
+
+   describe("delete answers (I3)", () => {
+      it("should report deleted only after the server answered with no message", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         const answer = new Subject<any>();
+         model.sendModel.mockReturnValue(answer);
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalled());
+         expect(after).not.toHaveBeenCalled();
+
+         answer.next({ body: null });
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(true);
+      });
+
+      it("should report not deleted when the server refuses, and show its text", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         model.sendModel.mockReturnValue(of({ body: { type: "ERROR", message: "no way" } }));
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(after).toHaveBeenCalled());
+         expect(after).toHaveBeenCalledWith(false);
+         expect(message).toHaveBeenCalledWith("no way");
+      });
+
+      it("should report not deleted when the user cancels the server's confirmation", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog")
+            .mockResolvedValueOnce("ok").mockResolvedValue("cancel");
+         model.sendModel.mockReturnValue(of({ body: { type: "CONFIRM", message: "used" } }));
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(after).toHaveBeenCalled());
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(false);
+      });
+
+      it("should report deleted after the confirmation is accepted and the second request passes", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         model.sendModel.mockReturnValueOnce(of({ body: { type: "CONFIRM", message: "used" } }))
+            .mockReturnValue(of({ body: null }));
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "ws")], ctx, after);
+         await vi.waitFor(() => expect(after).toHaveBeenCalled());
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(true);
+      });
+
+      it("should wait for every request and report once", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         const a = new Subject<any>();
+         const b = new Subject<any>();
+         model.sendModel.mockReturnValueOnce(a).mockReturnValueOnce(b);
+         const after = vi.fn();
+
+         service.deleteAssets([entry(AssetType.WORKSHEET, "a"), entry(AssetType.WORKSHEET, "b")], ctx,
+            after);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalledTimes(2));
+         a.next({ body: { type: "ERROR", message: "no" } });
+         expect(after).not.toHaveBeenCalled();
+         b.next({ body: null });
+         expect(after).toHaveBeenCalledTimes(1);
+         expect(after).toHaveBeenCalledWith(true);
+      });
+   });
+
+   describe("add folder and move", () => {
+      it("should send the tree's add-folder call", () => {
+         service.sendAddFolderEvent(entry(AssetType.FOLDER, "/", true), "New", ctx);
+         expect(model.sendModel.mock.calls[0][0]).toBe("../api/composer/asset-tree/add-folder");
+      });
+
+      it("should send the change-asset call and report the answer", () => {
+         const answered = vi.fn();
+         service.dispatchChangeAssetEvent(entry(AssetType.FOLDER, "Target", true),
+            [entry(AssetType.WORKSHEET, "ws")], ctx, { answered });
+         expect(model.sendModel.mock.calls[0][0]).toBe("../api/composer/asset-tree/change-asset");
+         expect(answered).toHaveBeenCalled();
+      });
+   });
+});

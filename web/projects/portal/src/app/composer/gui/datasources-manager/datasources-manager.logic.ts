@@ -96,6 +96,19 @@ export const DATA_SOURCE_COLUMNS: ColumnSet = {
 };
 
 /**
+ * The worksheet and dashboard set: Created by shows at T 360, Modified (the id "created") at T 500
+ * and Location while searching at T 660. There is no Type or Status.
+ */
+export const WORKSHEET_COLUMNS: ColumnSet = {
+   keep: [
+      { id: "createdBy", width: COLUMN_WIDTH.createdBy },
+      { id: "created", width: COLUMN_WIDTH.created },
+      { id: "location", width: COLUMN_WIDTH.location, onlyWhen: "searching" }
+   ],
+   display: ["createdBy", "created", "location"]
+};
+
+/**
  * The column-drop table. Visibility is always computed as if the checkbox column were present
  * (T is the full table width), so no column appears when the checkbox column is shown or
  * hidden; with the checkbox column hidden, Name absorbs its width.
@@ -159,14 +172,21 @@ export interface SortableRow {
    info: DataSourceInfo;
    folder: boolean;
    status?: StatusView;
+   /** A pinned row (the Private folder) stays first in every sort and direction. */
+   pinned?: boolean;
 }
+
+/** How a page reads the date that its "created" column sorts by; Data Sources: created. */
+export type DateOf = (info: DataSourceInfo) => number;
 
 function compareText(a: string, b: string): number {
    return (a ?? "").toLowerCase().localeCompare((b ?? "").toLowerCase());
 }
 
 /** Folders first in every sort and direction; Name case-insensitive; Created by timestamp. */
-export function sortRows<T extends SortableRow>(rows: T[], key: SortKey, direction: SortDirection): T[] {
+export function sortRows<T extends SortableRow>(rows: T[], key: SortKey, direction: SortDirection,
+                                                dateOf: DateOf = info => info.createdDate): T[]
+{
    const sign = direction === "asc" ? 1 : -1;
    const compare = (a: T, b: T): number => {
       let result = 0;
@@ -182,7 +202,7 @@ export function sortRows<T extends SortableRow>(rows: T[], key: SortKey, directi
          result = compareText(a.info.createdBy, b.info.createdBy);
          break;
       case "created":
-         result = (a.info.createdDate ?? 0) - (b.info.createdDate ?? 0);
+         result = (dateOf(a.info) ?? 0) - (dateOf(b.info) ?? 0);
          break;
       default:
          result = compareText(a.info.name, b.info.name);
@@ -195,10 +215,11 @@ export function sortRows<T extends SortableRow>(rows: T[], key: SortKey, directi
       return result * sign;
    };
 
-   const folders = rows.filter(row => row.folder).sort((a, b) =>
+   const pinned = rows.filter(row => row.pinned);
+   const folders = rows.filter(row => row.folder && !row.pinned).sort((a, b) =>
       key === "name" ? compare(a, b) : compareText(a.info.name, b.info.name) * sign);
    const others = rows.filter(row => !row.folder).sort(compare);
-   return folders.concat(others);
+   return pinned.concat(folders, others);
 }
 
 /** The status the server reports, or Not tested when it reports none. */
@@ -239,7 +260,23 @@ export function editorKindOf(info: DataSourceInfo): "database" | "xmla" | "datas
 }
 
 export function isFolderInfo(info: DataSourceInfo): boolean {
-   return info?.type?.name === "DATA_SOURCE_FOLDER";
+   // "FOLDER" is a worksheet or dashboard folder
+   return info?.type?.name === "DATA_SOURCE_FOLDER" || info?.type?.name === "FOLDER";
+}
+
+/**
+ * A raw time from the server as YYYY-MM-DD HH:mm:ss in the browser's time zone; a time that is
+ * missing or not after 0 is blank.
+ */
+export function formatRawTime(time: number | null | undefined): string {
+   if(time == null || !(time > 0)) {
+      return "";
+   }
+
+   const date = new Date(time);
+   const two = (n: number) => (n < 10 ? "0" : "") + n;
+   return date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate()) + " "
+      + two(date.getHours()) + ":" + two(date.getMinutes()) + ":" + two(date.getSeconds());
 }
 
 /**
