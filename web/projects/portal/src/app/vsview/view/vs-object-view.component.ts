@@ -101,12 +101,14 @@ export class VSObjectView extends CommandProcessor implements OnDestroy, OnInit,
    ngOnInit() {
       this.vsInfo = new ViewsheetInfo([], this.linkUri, null);
 
-      if(!!LocalStorage.getItem("chart-edit-max-mode")) {
+      // A chart opens enlarged: the full width of the pane, at the height of its own shape (see
+      // GuiTool.getChartMaxModeSize). Only a chart the user has restored to its dashboard size
+      // (the flag is saved as "") opens at that size.
+      if(this._model?.objectType == "VSChart" &&
+         LocalStorage.getItem("chart-edit-max-mode") !== "")
+      {
          this.onChartMaxModeChange({assembly: this._model.absoluteName, maxMode: true});
-
-         if(this._model.objectType == "VSChart") {
-            (this._model as VSChartModel).maxMode = true;
-         }
+         (this._model as VSChartModel).maxMode = true;
       }
    }
 

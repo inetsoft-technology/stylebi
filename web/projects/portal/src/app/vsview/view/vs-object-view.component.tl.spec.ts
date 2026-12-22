@@ -40,8 +40,6 @@
  *   onResize() — calls VSChart.openMaxMode() on a ViewChild; integration-level.
  *   processRefreshVSObjectCommand / processAddVSObjectCommand — STOMP command handlers that
  *     just re-emit; Risk 1 one-liners.
- *   ngOnInit LocalStorage max-mode branch — calls onChartMaxModeChange and accesses model;
- *     covered transitively via onChartMaxModeChange tests.
  */
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
@@ -144,6 +142,36 @@ describe("VSObjectView — model setter", () => {
 // ---------------------------------------------------------------------------
 
 describe("VSObjectView — onChartMaxModeChange", () => {
+   function initWithChart(comp: VSObjectView): any {
+      vi.spyOn(LocalStorage, "setItem").mockImplementation(() => {});
+      const chart = makeModel({objectType: "VSChart", absoluteName: "VS.Chart1"});
+      comp.chartMaxMode = false;
+      (comp as any)._model = chart;
+      comp.ngOnInit();
+      return chart;
+   }
+
+   it("opens a chart enlarged when no choice was saved", async () => {
+      const { comp } = await renderComponent();
+      const chart = initWithChart(comp);
+      expect(comp.chartMaxMode).toBe(true);
+      expect(chart.maxMode).toBe(true);
+   });
+
+   it("opens a chart at its dashboard size when the user restored it earlier", async () => {
+      localStorage.setItem("__inetsoft__chart-edit-max-mode", "");
+      const { comp } = await renderComponent();
+      const chart = initWithChart(comp);
+      expect(comp.chartMaxMode).toBe(false);
+      expect(chart.maxMode).toBeUndefined();
+   });
+
+   it("never enlarges a table on open", async () => {
+      const { comp } = await renderComponent();
+      comp.ngOnInit();
+      expect(comp.chartMaxMode).toBe(false);
+   });
+
    it("should set chartMaxMode=true and emit chartMaxModeChange", async () => {
       vi.spyOn(LocalStorage, "setItem").mockImplementation(() => {});
       const { comp } = await renderComponent();
