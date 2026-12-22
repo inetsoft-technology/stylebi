@@ -28,6 +28,8 @@ import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -125,5 +127,45 @@ class VSRangeSliderModelDensityTest {
       VSRangeSliderModel model = model(assembly, true);
       assertEquals(new Insets(0, 0, 0, 0), model.getPadding());
       assertEquals(200, model.getMaxRangeBarWidth(), 0.01);
+   }
+
+   // Bug #84936: the popped out slider holds its title lane plus 50px of slider content
+   @ParameterizedTest
+   @CsvSource({ "comfortable,86", "compact,82", "dense,78" })
+   void aMarkedAdhocSliderGrowsWithTheTitleLane(String density, int height) {
+      vs.getViewsheetInfo().setVizDensity(density);
+      TimeSliderVSAssembly assembly = adhocSlider(true, 60);
+      VSRangeSliderModel model = model(assembly, false);
+      assertEquals(height, model.getObjectFormat().getHeight(), 0.01);
+      assertEquals(height - 50, model.getTitleFormat().getHeight(), 0.01);
+      assertEquals(60, assembly.getPixelSize().height, "the stored size is kept");
+   }
+
+   @Test
+   void aTallerAdhocSliderKeepsItsHeight() {
+      VSRangeSliderModel model = model(adhocSlider(true, 120), false);
+      assertEquals(120, model.getObjectFormat().getHeight(), 0.01);
+   }
+
+   @Test
+   void anUnmarkedAdhocSliderKeepsItsHeight() {
+      VSRangeSliderModel model = model(adhocSlider(false, 60), false);
+      assertEquals(60, model.getObjectFormat().getHeight(), 0.01);
+   }
+
+   @Test
+   void aMaxModeAdhocSliderIsCenteredOnItsDrawnHeight() {
+      TimeSliderVSAssembly assembly = adhocSlider(true, 60);
+      ((TimeSliderVSAssemblyInfo) assembly.getVSAssemblyInfo())
+         .setMaxSize(new Dimension(1000, 600));
+      VSRangeSliderModel model = model(assembly, false);
+      assertEquals(86, model.getObjectFormat().getHeight(), 0.01);
+      assertEquals((600 - 86) / 2, model.getObjectFormat().getTop(), 0.01);
+   }
+
+   private TimeSliderVSAssembly adhocSlider(boolean marked, int height) {
+      TimeSliderVSAssembly assembly = slider(marked, 200, height);
+      ((TimeSliderVSAssemblyInfo) assembly.getVSAssemblyInfo()).setAdhocFilter(true);
+      return assembly;
    }
 }

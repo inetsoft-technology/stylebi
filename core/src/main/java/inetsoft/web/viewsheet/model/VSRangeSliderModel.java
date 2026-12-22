@@ -83,6 +83,8 @@ public class VSRangeSliderModel extends VSObjectModel<TimeSliderVSAssembly> {
       VSAssembly container = assembly.getContainer();
       final VSFormatModel objectFormat = this.getObjectFormat();
       Dimension maxSize = assemblyInfo.getMaxSize();
+      // resolved before max mode centers the slider on its height
+      objectFormat.setHeight(assemblyInfo.getDisplayHeight((int) objectFormat.getHeight()));
 
       if(maxSize != null) {
          double width = objectFormat.getWidth();

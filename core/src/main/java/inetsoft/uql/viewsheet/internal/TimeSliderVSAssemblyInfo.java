@@ -881,6 +881,21 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
    }
 
    /**
+    * Get the height a slider is drawn at. A marked ad hoc filter draws its own title lane, which
+    * follows the density, so it grows to hold that lane and the slider content. The stored size is
+    * not changed.
+    *
+    * @param height the stored height of the slider.
+    */
+   public int getDisplayHeight(int height) {
+      if(!isAdhocFilter() || getVizMark() == null) {
+         return height;
+      }
+
+      return Math.max(height, getTitleHeight() + VSDensityDefaults.RANGE_SLIDER_CONTENT_HEIGHT);
+   }
+
+   /**
     * Whether the labels sit a fixed gap from the track.
     */
    public boolean takesLabelSpacing() {

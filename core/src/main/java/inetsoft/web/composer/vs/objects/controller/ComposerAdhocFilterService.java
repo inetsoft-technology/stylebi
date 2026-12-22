@@ -1023,13 +1023,18 @@ public class ComposerAdhocFilterService {
          Dimension maxSize = ((ChartVSAssemblyInfo) assembly.getVSAssemblyInfo()).getMaxSize();
          Point offset = filter.getPixelOffset();
          Dimension size = filter.getPixelSize();
+         int height = size.height;
+
+         if(filter.getVSAssemblyInfo() instanceof TimeSliderVSAssemblyInfo) {
+            height = ((TimeSliderVSAssemblyInfo) filter.getVSAssemblyInfo()).getDisplayHeight(height);
+         }
 
          if(offset.x + size.width > maxSize.width) {
             offset.x = Math.max(0, maxSize.width - size.width);
          }
 
-         if(offset.y + size.height > maxSize.height) {
-            offset.y = Math.max(0, maxSize.height - size.height);
+         if(offset.y + height > maxSize.height) {
+            offset.y = Math.max(0, maxSize.height - height);
          }
       }
    }
