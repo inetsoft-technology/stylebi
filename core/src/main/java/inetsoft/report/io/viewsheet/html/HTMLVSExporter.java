@@ -32,6 +32,8 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -266,23 +268,23 @@ public class HTMLVSExporter extends AbstractVSExporter {
       }
    }
 
+   // the title and footnote sit above the title text box, which takes the chart's z-index
    @Override
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
-                                  BufferedImage img, Insets insets, String alt,
-                                  boolean footnote)
+   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                ResolvedRichTitle rich, Insets insets, String alt)
    {
-      Rectangle2D bounds = getTitleImageBounds(helper, box, insets);
-      String id = (footnote ? "richTitleFootnote_" : "richTitle_") + info.getAbsoluteName();
+      writer.write(HTMLRichTitle.title(
+         rich, "richTitle_" + info.getAbsoluteName(), getTitleImageBounds(helper, box, insets),
+         box.getVSAssemblyInfo().getHyperlinkRef(), info.getZIndex() + 1, alt));
+   }
 
-      try {
-         helper.drawImage(img, bounds);
-         // above the title text box, which takes the chart's z-index, so it carries its link
-         helper.writeImage(img, writer, id, bounds, box.getVSAssemblyInfo().getHyperlinkRef(),
-                           null, false, null, info.getZIndex() + 1, alt);
-      }
-      catch(Exception ex) {
-         LOG.error("Failed to write rich title: {}", info.getAbsoluteName(), ex);
-      }
+   @Override
+   protected void drawFootnote(ChartVSAssemblyInfo info, TextVSAssembly box,
+                               ResolvedFootnote footnote, String alt)
+   {
+      writer.write(HTMLRichTitle.footnote(
+         footnote, "richTitleFootnote_" + info.getAbsoluteName(),
+         getTitleImageBounds(helper, box, new Insets(0, 0, 0, 0)), info.getZIndex() + 1, alt));
    }
 
    /**
