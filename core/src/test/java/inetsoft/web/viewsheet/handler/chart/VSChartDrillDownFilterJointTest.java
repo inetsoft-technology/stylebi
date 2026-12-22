@@ -21,14 +21,16 @@ import inetsoft.report.filter.ConditionGroup;
 import inetsoft.test.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
-import inetsoft.uql.viewsheet.ChartVSAssembly;
-import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
 import inetsoft.util.CoreTool;
 import inetsoft.util.credential.CredentialService;
+import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
@@ -246,7 +248,149 @@ class VSChartDrillDownFilterJointTest {
       assertEquals(Set.of("G.self", "V.self"), chart.getDrillFilterInfo().getFields());
    }
 
+   /** A date level change in the binding editor drops the joint filter, which has two copies. */
+   @Test
+   void dateLevelChangeRemovesTheJointFilter() {
+      VSChartDimensionRef year = dateDimension(String.valueOf(DateRangeRef.YEAR_INTERVAL));
+      ChartVSAssembly chart = chart("V", "H");
+      drillByDateAndValue(chart, year, point("H", "h1"));
+      assertEquals(3, chart.getDrillFilterInfo().getFields().size());
+
+      changeToQuarter(chart, year);
+
+      assertEquals(Set.of("H.self"), chart.getDrillFilterInfo().getFields());
+      assertEquals("H", ((ConditionItem) chart.getAllDrillFilterConditions().getItem(0))
+         .getAttribute().getName());
+   }
+
+   /** The per field conditions of a product selection only lose the date field. */
+   @Test
+   void dateLevelChangeKeepsTheOtherPerFieldCondition() {
+      VSChartDimensionRef year = dateDimension(String.valueOf(DateRangeRef.YEAR_INTERVAL));
+      ChartVSAssembly chart = chart("V");
+      drill(chart, year, point(year.getFullName(), "2001", "V", "abc"),
+            point(year.getFullName(), "2004", "V", "abc"));
+
+      changeToQuarter(chart, year);
+
+      assertEquals(Set.of("V.self"), chart.getDrillFilterInfo().getFields());
+   }
+
+   /**
+    * A change of a dynamic date level drops the joint filter whole. Cutting the date items out
+    * of it left V='' AND V='abc', which matches no row, for the first reader.
+    */
+   @Test
+   void dynamicDateLevelChangeDropsTheJointFilterWhole() {
+      Viewsheet vs = new Viewsheet();
+      VSChartDimensionRef design = dateDimension("$(lvl)");
+      ChartVSAssembly chart = chart("V", "H");
+      VSChartDimensionRef year = update(design, vs, DateRangeRef.YEAR_INTERVAL);
+      drillByDateAndValue(chart, year, point("H", "h1"));
+      chart.getVSChartInfo().addXField(design);
+      assertEquals(3, chart.getDrillFilterInfo().getFields().size());
+
+      update(design, vs, DateRangeRef.QUARTER_INTERVAL);
+      assertTrue(design.runtimeDateLevelChange());
+
+      String first = chart.getAllDrillFilterConditions().toString();
+      assertEquals(first, chart.getAllDrillFilterConditions().toString());
+      assertEquals(Set.of("H.self"), chart.getDrillFilterInfo().getFields());
+      assertFalse(first.contains("abc"), first);
+      assertTrue(first.contains("h1"), first);
+   }
+
+   /**
+    * A crosstab path condition constrains several fields too, but it is not a joint filter: the
+    * condition of the parent field stays, as before.
+    */
+   @Test
+   void dynamicDateLevelChangeKeepsTheCrosstabParentCondition() {
+      Viewsheet vs = new Viewsheet();
+      VSDimensionRef design = dateDimension("$(lvl)");
+      update(design, vs, DateRangeRef.YEAR_INTERVAL);
+      update(design, vs, DateRangeRef.QUARTER_INTERVAL);
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, "Crosstab1");
+      VSCrosstabInfo info = new VSCrosstabInfo();
+      info.setDesignRowHeaders(new DataRef[] { design });
+      crosstab.setVSCrosstabInfo(info);
+
+      ColumnRef date = new ColumnRef(new DateRangeRef(
+         "Year(DT)", new AttributeRef(null, "DT"), DateRangeRef.YEAR_INTERVAL));
+      date.setDataType(XSchema.DATE);
+      ConditionList path = new ConditionList();
+      path.append(new ConditionItem(date, equalTo(XSchema.INTEGER, 2001), 0));
+      path.append(new JunctionOperator(JunctionOperator.AND, 0));
+      path.append(new ConditionItem(column("State"), equalTo(XSchema.STRING, "NJ"), 0));
+      assertTrue(DrillFilterInfo.isJointCondition(path));
+      crosstab.setDrillFilterConditionList("City.self", path);
+
+      for(int i = 0; i < 2; i++) {
+         ConditionList result = crosstab.getAllDrillFilterConditions();
+         assertEquals(Set.of("City.self"), crosstab.getDrillFilterInfo().getFields());
+         assertTrue(result.toString().contains("NJ"), result.toString());
+      }
+   }
+
    // ----- helpers
+
+   private static Condition equalTo(String type, Object value) {
+      Condition condition = new Condition(type);
+      condition.setOperation(XCondition.EQUAL_TO);
+      condition.addValue(value);
+      return condition;
+   }
+
+   private static VSChartDimensionRef dateDimension(String level) {
+      VSChartDimensionRef dim = new VSChartDimensionRef(dateColumn());
+      dim.setGroupColumnValue("DT");
+      dim.setDataType(XSchema.DATE);
+      dim.setDateLevelValue(level);
+      return dim;
+   }
+
+   private static ColumnRef dateColumn() {
+      AttributeRef ref = new AttributeRef(null, "DT");
+      ref.setDataType(XSchema.DATE);
+      ColumnRef col = new ColumnRef(ref);
+      col.setDataType(XSchema.DATE);
+      return col;
+   }
+
+   /** Run the dimension as a query does, with the variable of the date level set. */
+   private static VSChartDimensionRef update(VSDimensionRef dim, Viewsheet vs, int level) {
+      dim.getDynamicValues().stream()
+         .filter(value -> "$(lvl)".equals(value.getDValue()))
+         .forEach(value -> value.setRValue(level));
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(dateColumn());
+      return (VSChartDimensionRef) dim.update(vs, columns).get(0);
+   }
+
+   private void drill(ChartVSAssembly chart, VSChartDimensionRef date, Object[]... points) {
+      List<ChartRef> refs = new ArrayList<>(List.of(chart.getVSChartInfo().getRTXFields()));
+      refs.add(0, date);
+      chart.getVSChartInfo().setRTXFields(refs.toArray(new ChartRef[0]));
+      handler.processDrillDownFilter(
+         selection(points), List.of(date.getFullName(), "V"), chart);
+   }
+
+   /** Drill H first, then a correlated selection of the date and V. */
+   private void drillByDateAndValue(ChartVSAssembly chart, VSChartDimensionRef date,
+                                    Object[] other)
+   {
+      handler.processDrillDownFilter(selection(other), List.of("H"), chart);
+      drill(chart, date, point(date.getFullName(), "2001", "V", ""),
+            point(date.getFullName(), "2004", "V", "abc"));
+      assertTrue(DrillFilterInfo.isJointCondition(chart.getDrillFilterConditionList("V.self")));
+   }
+
+   private static void changeToQuarter(ChartVSAssembly chart, VSChartDimensionRef year) {
+      VSChartDimensionRef quarter = year.clone();
+      quarter.setDateLevelValue(String.valueOf(DateRangeRef.QUARTER_INTERVAL));
+      new VSAssemblyInfoHandler(null, null, null, null, null).dateLevelChanged(
+         chart.getDrillFilterInfo(), new DataRef[] { year }, new DataRef[] { quarter });
+   }
 
    private ChartVSAssembly jointChart() {
       ChartVSAssembly chart = chart("G", "V");
