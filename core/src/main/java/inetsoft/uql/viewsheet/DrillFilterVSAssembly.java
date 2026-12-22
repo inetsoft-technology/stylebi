@@ -56,6 +56,7 @@ public interface DrillFilterVSAssembly extends CubeVSAssembly {
     * Get all drill filter conditions merged into one condition list.
     */
    default ConditionList getAllDrillFilterConditions() {
+      removeInvalidJointFilters();
       return validDrillFilterCondition(getDrillFilterInfo().getAllDrillFilterConditions());
    }
 
@@ -70,6 +71,7 @@ public interface DrillFilterVSAssembly extends CubeVSAssembly {
     * Get a text description of current drills suitable for using as tooltip.
     */
    default String getDrillDescription() {
+      removeInvalidJointFilters();
       validDrillFilterCondition(getDrillFilterInfo().getAllDrillFilterConditions());
       return getDrillFilterInfo().getDrillDescription();
    }
@@ -94,9 +96,7 @@ public interface DrillFilterVSAssembly extends CubeVSAssembly {
 
          VSDimensionRef dim = (VSDimensionRef) ref;
 
-         if(!XSchema.isDateType(dim.getDataType()) || !dim.runtimeDateLevelChange() ||
-            !VSUtil.isDynamicValue(dim.getDateLevelValue()))
-         {
+         if(!isDynamicDateLevelChanged(dim)) {
             continue;
          }
 
@@ -130,6 +130,60 @@ public interface DrillFilterVSAssembly extends CubeVSAssembly {
       }
 
       return conditionList;
+   }
+
+   private boolean isDynamicDateLevelChanged(VSDimensionRef dim) {
+      return XSchema.isDateType(dim.getDataType()) && dim.runtimeDateLevelChange() &&
+         VSUtil.isDynamicValue(dim.getDateLevelValue());
+   }
+
+   /**
+    * Remove as a whole every joint filter on a date dimension whose dynamic date level changed.
+    * Cutting only the date items out of it, as is done for other filters, would leave
+    * conditions of different points joined by AND (bug #84131).
+    */
+   private void removeInvalidJointFilters() {
+      for(DataRef ref : getDrillFilterAvailableRefs()) {
+         if(ref instanceof VSDimensionRef && isDynamicDateLevelChanged((VSDimensionRef) ref)) {
+            // removing a filter can expose an older one under the same field
+            while(removeJointFilter(ref.getAttribute())) {
+               // continue
+            }
+         }
+      }
+   }
+
+   private boolean removeJointFilter(String attribute) {
+      DrillFilterInfo info = getDrillFilterInfo();
+
+      for(String field : info.getFields()) {
+         if(info.hasJointCopies(field) &&
+            hasDateItem(info.getDrillFilterConditionList(field), attribute))
+         {
+            info.setDrillFilterConditionList(field, null);
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private boolean hasDateItem(ConditionList conds, String attribute) {
+      for(int i = 0; i < conds.getSize(); i++) {
+         ConditionItem item = conds.getConditionItem(i);
+
+         if(item != null && item.getAttribute() instanceof ColumnRef column &&
+            XSchema.isDateType(column.getDataType()))
+         {
+            AttributeRef attr = ColumnRef.getAttributeRef(column.getDataRef());
+
+            if(attr != null && Objects.equals(attribute, attr.getAttribute())) {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    default void writeDrillState(PrintWriter writer) {
