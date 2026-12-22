@@ -18,9 +18,11 @@
 package inetsoft.web.admin.general;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.JDBCHandler;
 import inetsoft.util.Catalog;
 import inetsoft.util.ConfigurationContext;
+import inetsoft.util.MessageException;
 import inetsoft.web.admin.general.model.DatabaseSettingsModel;
 import inetsoft.web.admin.security.ConnectionStatus;
 import org.slf4j.Logger;
@@ -36,6 +38,18 @@ import java.util.Properties;
 public class DatabaseSettingsService {
 
    public ConnectionStatus testConnection(DatabaseSettingsModel model,
+                                          Principal principal) {
+      return testConnection(model, null, principal);
+   }
+
+   /**
+    * Tests a connection.
+    *
+    * @param readOnlySource the data source whose read-only option is applied to the connection,
+    *                       or {@code null} if it doesn't have the option.
+    */
+   public ConnectionStatus testConnection(DatabaseSettingsModel model,
+                                          JDBCDataSource readOnlySource,
                                           Principal principal) {
       Catalog catalog = Catalog.getCatalog(principal);
       String url = model.databaseURL();
@@ -63,6 +77,10 @@ public class DatabaseSettingsService {
       Driver realDriver;
 
       try {
+         if(readOnlySource != null) {
+            JDBCHandler.checkReadOnlySupported(readOnlySource);
+         }
+
          realDriver = JDBCHandler.getDriver(driver);
          Properties properties = new Properties();
 
@@ -78,6 +96,10 @@ public class DatabaseSettingsService {
                throw new Exception("jdbc url is wrong");
             }
 
+            if(readOnlySource != null) {
+               JDBCHandler.setReadOnly(conn, readOnlySource);
+            }
+
             if(defaultDB != null && !defaultDB.isEmpty()) {
                try {
                   conn.setCatalog(defaultDB);
@@ -87,6 +109,9 @@ public class DatabaseSettingsService {
                }
             }
          }
+      }
+      catch(MessageException e) {
+         return new ConnectionStatus(e.getMessage());
       }
       catch(ClassNotFoundException e) {
          LOG.error("Failed to instantiate JDBC driver {}", driver, e);

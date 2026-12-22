@@ -48,11 +48,12 @@
  */
 
 import { CommonModule } from "@angular/common";
-import { HttpClientTestingModule } from "@angular/common/http/testing";
+import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Router } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { TestBed } from "@angular/core/testing";
 import { render } from "@testing-library/angular";
 import { EMPTY, of } from "rxjs";
 
@@ -64,6 +65,7 @@ import {
 import { DataSourceSettingsModel } from "../../../../../../../shared/util/model/data-source-settings-model";
 import { DatabaseDefinitionModel } from "../../../../../../../shared/util/model/database-definition-model";
 import { DatasourceDatabaseType } from "../../../../../../../shared/util/model/datasource-database-type";
+import { Tool } from "../../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import {
    GettingStartedService
@@ -152,7 +154,9 @@ function createProviders() {
    };
 }
 
-async function renderDatabase(database: DatabaseDefinitionModel = createDatabase()) {
+async function renderDatabase(database: DatabaseDefinitionModel = createDatabase(),
+                              additionalVisible: boolean = false)
+{
    const { providers, router } = createProviders();
    const result = await render(DatasourcesDatabaseComponent, {
       imports: [CommonModule, FormsModule, ReactiveFormsModule, HttpClientTestingModule],
@@ -161,7 +165,7 @@ async function renderDatabase(database: DatabaseDefinitionModel = createDatabase
       componentProperties: {
          database,
          model: createModel(database),
-         additionalVisible: false,
+            additionalVisible,
       },
    });
 
@@ -321,5 +325,61 @@ describe("DatasourcesDatabaseComponent - getDBUrl - type-specific JDBC contracts
          } as any);
 
       expect(url).toBe("jdbc:informix-sqli://informix.example.com:1526/stores:INFORMIXSERVER=ol_srv");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 4 - read-only connection option [Risk 3]
+// ---------------------------------------------------------------------------
+
+describe("DatasourcesDatabaseComponent - read-only connection [Group 4, Risk 3]", () => {
+
+   async function renderReadOnly(database: DatabaseDefinitionModel, additionalVisible = false) {
+      const result = await renderDatabase(database, additionalVisible);
+      await result.fixture.whenStable();
+      const checkbox = result.container.querySelector<HTMLInputElement>("input[name='readOnly']");
+
+      return { ...result, checkbox, comp: result.fixture.componentInstance };
+   }
+
+   function savedDataSource(comp: DatasourcesDatabaseComponent): DatabaseDefinitionModel {
+      comp.saveDatabase();
+
+      return TestBed.inject(HttpTestingController)
+         .expectOne(req => req.method === "POST" && req.url === "../api/data/databases")
+         .request.body.dataSource;
+   }
+
+   // the base data source and an additional connection share this editor
+   it.each([true, false])("should reflect the model value (additionalVisible=%s)", async (additionalVisible) => {
+      const { checkbox } = await renderReadOnly(createDatabase({ readOnly: true }), additionalVisible);
+
+      expect(checkbox.checked).toBe(true);
+   });
+
+   it("should put readOnly in the saved payload when checked", async () => {
+      const { checkbox, comp } = await renderReadOnly(createDatabase());
+      comp.originalDatabase = Tool.clone(comp.database);
+      expect(checkbox.checked).toBe(false);
+
+      checkbox.click();
+
+      expect(savedDataSource(comp).readOnly).toBe(true);
+   });
+
+   it("should keep readOnly when the database type changes", async () => {
+      const { checkbox, comp } = await renderReadOnly(createDatabase({ ansiJoin: true }));
+      comp.driverAvailability = {
+         drivers: [{ type: DatasourceDatabaseType.POSTGRESQL, installed: true, defaultPort: 5432 }],
+         driverClasses: [],
+      } as any;
+      checkbox.click();
+
+      comp.database.type = DatasourceDatabaseType.POSTGRESQL;
+      comp.typeChanged(DatasourceDatabaseType.POSTGRESQL, false, false);
+
+      // ansiJoin being cleared shows that the reset ran
+      expect(comp.database.ansiJoin).toBe(false);
+      expect(savedDataSource(comp).readOnly).toBe(true);
    });
 });

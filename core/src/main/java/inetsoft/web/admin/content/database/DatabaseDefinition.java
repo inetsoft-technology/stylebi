@@ -173,6 +173,18 @@ public class DatabaseDefinition {
       this.ansiJoin = ansiJoin;
    }
 
+   /**
+    * Gets the read-only connection option. Null on a definition sent by a client means that the
+    * stored value is kept.
+    */
+   public Boolean getReadOnly() {
+      return readOnly;
+   }
+
+   public void setReadOnly(Boolean readOnly) {
+      this.readOnly = readOnly;
+   }
+
    public int getTransactionIsolation() {
       return isolation;
    }
@@ -219,6 +231,7 @@ public class DatabaseDefinition {
    private String description;
    private boolean unasgn;
    private boolean ansiJoin;
+   private Boolean readOnly;
    private int isolation = -1;
    private int option;
    private String defaultdb = null; // set the default database
