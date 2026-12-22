@@ -323,6 +323,14 @@ export class GuiTool {
             const topSize = GuiTool.getMaxModeSize(topContainer, touch);
             size.height -= topSize.height;
          }
+
+         // the binding editor keeps a bottom lane for the Console status bar (padding-bottom of
+         // .right-binding-container.has-status-bar); the chart must end above it
+         const statusLane = window.document.querySelector(".right-binding-container.has-status-bar");
+
+         if(statusLane) {
+            size.height -= parseFloat(window.getComputedStyle(statusLane).paddingBottom) || 0;
+         }
       }
 
       return size;

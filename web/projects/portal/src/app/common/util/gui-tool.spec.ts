@@ -280,3 +280,40 @@ describe("GuiTool.getTreeNodeIconClass section roots", () => {
       expect(vs).not.toContain("shared-viewsheet-icon");
    });
 });
+
+describe("GuiTool.getChartMaxModeSize binding editor status lane", () => {
+   afterEach(() => {
+      document.body.innerHTML = "";
+      delete (<any> document.body).clientWidth;
+      delete (<any> document.body).clientHeight;
+   });
+
+   function buildEditor(withStatusLane: boolean): void {
+      Object.defineProperty(document.body, "clientWidth", {configurable: true, value: 2000});
+      Object.defineProperty(document.body, "clientHeight", {configurable: true, value: 2000});
+      document.body.innerHTML =
+         `<div class="right-container split"><div class="right-binding-container` +
+         `${withStatusLane ? " has-status-bar" : ""}" style="padding-bottom: ${withStatusLane ? 44 : 0}px">` +
+         `<div class="right-top-container"></div></div></div>`;
+      const pane = <HTMLElement> document.querySelector(".right-container");
+      pane.getClientRects = () => <any> [{width: 1000, height: 800, top: 0, left: 0,
+                                         right: 1000, bottom: 800}];
+      Object.defineProperty(pane, "offsetWidth", {configurable: true, value: 1000});
+      Object.defineProperty(pane, "offsetHeight", {configurable: true, value: 800});
+      const top = <HTMLElement> document.querySelector(".right-top-container");
+      top.getClientRects = () => <any> [{width: 1000, height: 100, top: 0, left: 0,
+                                        right: 1000, bottom: 100}];
+      Object.defineProperty(top, "offsetWidth", {configurable: true, value: 1000});
+      Object.defineProperty(top, "offsetHeight", {configurable: true, value: 100});
+   }
+
+   it("leaves the Console status lane out of the chart's max size", () => {
+      buildEditor(false);
+      const without = GuiTool.getChartMaxModeSize(null);
+      buildEditor(true);
+      const withLane = GuiTool.getChartMaxModeSize(null);
+
+      expect(withLane.width).toBe(without.width);
+      expect(without.height - withLane.height).toBe(44);
+   });
+});
