@@ -23,9 +23,9 @@
  * on the named exceptions list. Token declarations (`--x: #{$alias}`), Sass assignments
  * (`$x: $alias`), var() fallbacks and comments are not reads.
  *
- * Exceptions, each with the reason it stays (the flip issue picks these up):
+ * Exceptions, each with the reason it stays (the flip, #84908, tokenized .bg-white4 and
+ * .schema-column-incompatible, which left the list):
  *  - .bd-outer-indicator / .bd-inner-indicator: no dark override, so a token read would change dark.
- *  - .schema-column-incompatible: the light shell's --inet-shell-text-muted is #5F5E56, the alias is #6A685F.
  *  - the wizard object border: a light literal inside the dark shell, not proven to sit in a light island.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -36,8 +36,6 @@ const ALIAS = /\$(inet-gray[1-4]|inet-offwhite[1-4]|inet-gray-border|inet-defaul
 const EXCEPTIONS: string[] = [
    "_themeable.scss|border: 3px solid $inet-gray4;",
    "_themeable.scss|border: 3px solid $inet-offwhite1;",
-   "_themeable.scss|background-color: $inet-offwhite4;",
-   "_themeable.scss|color: $inet-gray3;",
    "_shell-dark.scss|background-color: $shell-surface-canvas;",
 ];
 
