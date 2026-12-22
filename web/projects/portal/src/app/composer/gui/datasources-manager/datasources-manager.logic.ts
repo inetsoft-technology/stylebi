@@ -117,6 +117,9 @@ export const DASHBOARD_COLUMNS: ColumnSet = {
    display: ["createdBy", "created"]
 };
 
+/** The Library set: Name only (Name never drops). */
+export const LIBRARY_COLUMNS: ColumnSet = { keep: [], display: [] };
+
 /**
  * The column-drop table. Visibility is always computed as if the checkbox column were present
  * (T is the full table width), so no column appears when the checkbox column is shown or

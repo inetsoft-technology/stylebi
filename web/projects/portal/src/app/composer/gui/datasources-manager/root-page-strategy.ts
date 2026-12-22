@@ -50,7 +50,7 @@ export interface RootPageTexts {
 
 /** What differs between the pages in what they show; the strategies carry one each. */
 export interface RootPageProfile {
-   kind: "dataSource" | "worksheet" | "dashboard";
+   kind: "dataSource" | "worksheet" | "dashboard" | "library";
    texts: RootPageTexts;
    columns: ColumnSet;
    /** The header of the column with the id "created". */
@@ -61,6 +61,16 @@ export interface RootPageProfile {
    emptyButton?: boolean;
    /** A search shows the "Search results" banner; absent: yes (false: a name filter only). */
    searchBanner?: boolean;
+   /** The rows are selected one at a time, with no checkbox column and no bulk bar; absent: yes. */
+   selection?: boolean;
+}
+
+/** The buttons of the toolbar of a page that builds its own (the Library): after Refresh. */
+export interface RootPageToolbar {
+   /** New Folder is offered in the shown folder. */
+   newFolder: boolean;
+   /** The label of the creating button of the shown folder; null: none. */
+   newLabel: string | null;
 }
 
 export const DATA_SOURCE_PROFILE: RootPageProfile = {
@@ -144,6 +154,17 @@ export interface RootPageStrategy<I = DataSourceInfo> {
    dateOf?(info: I): number;
    /** The text of the panel "Created" line. */
    createdText?(info: I): string;
+   /** The toolbar of the shown folder (a page whose buttons depend on the folder). */
+   toolbar?(path: string): RootPageToolbar;
+   /** The search box is offered in the shown folder; absent: always. */
+   searchAt?(path: string): boolean;
+   /** A count shown after a row's name, announced to screen readers (the Library sections). */
+   countOf?(info: I): string;
+   /** The kind word and the number of items of a row, for the panel; null: not known. */
+   kindOf?(info: I): string;
+   itemsOf?(info: I): number | null;
+   /** The panel shows a folder: the strategy loads what the row does not carry; `changed` redraws. */
+   loadDetails?(info: I, changed: () => void): void;
    /** The folder path shown in the panel and the Location column of a row. */
    locationOf?(info: I): string;
    /** The display of a location path (the Private folder's path is not its name). */

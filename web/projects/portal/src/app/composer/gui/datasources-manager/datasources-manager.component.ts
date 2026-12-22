@@ -44,7 +44,7 @@ import {
 } from "./datasources-manager.logic";
 import {
    DATA_SOURCE_PROFILE, DataSourceCapabilities, hasDataSourceCapabilities, ROOT_PAGE_STRATEGY,
-   RootPageProfile, RootPageStrategy
+   RootPageProfile, RootPageStrategy, RootPageToolbar
 } from "./root-page-strategy";
 
 const SILENT_RELOAD_DELAY = 500;
@@ -212,6 +212,42 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return this.profile.canMove !== false;
    }
 
+   /** The Library page: its own toolbar, no selection controls, a name-only table. */
+   get library(): boolean {
+      return this.profile.kind === "library";
+   }
+
+   /** More than one row can be selected, with checkboxes and a bulk bar. */
+   get selectable(): boolean {
+      return this.profile.selection !== false;
+   }
+
+   /** The toolbar of the shown folder (a page that has its own). */
+   get toolbar(): RootPageToolbar {
+      return this.strategy.toolbar?.(this.path) ?? null;
+   }
+
+   get searchShown(): boolean {
+      return this.strategy.searchAt ? this.strategy.searchAt(this.path) : true;
+   }
+
+   /** The count after a row's name, for a strategy that has one. */
+   rowCount(row: ManagerRow): string {
+      return row.level === 1 && !row.placeholder && this.strategy.countOf ?
+         this.strategy.countOf(row.info) : "";
+   }
+
+   /** The kind word of a row in the Library panel. */
+   kindLabelOf(row: ManagerRow): string {
+      return this.strategy.kindOf?.(row.info) ?? "";
+   }
+
+   /** The number of items of a Library folder in the panel; blank while unknown. */
+   itemsLabelOf(row: ManagerRow): string {
+      const n = this.strategy.itemsOf?.(row.info);
+      return n == null ? "" : String(n);
+   }
+
    /** The page has the data source part: status, test, models and the data source builders. */
    get hasSources(): boolean {
       return !!this.ds;
@@ -221,6 +257,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       switch(this.profile.kind) {
       case "worksheet": return "worksheet-icon";
       case "dashboard": return "viewsheet-icon";
+      case "library": return "folder-icon";
       default: return "database-icon";
       }
    }
@@ -281,6 +318,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       if(this.panelVisible && this.panelMode === "source" && this.isDatabase(this.panelRow)) {
          this.ensureModels(this.panelRow);
       }
+
+      if(this.library && this.panelVisible && this.panelRow?.folder) {
+         this.strategy.loadDetails?.(this.panelRow.info, () => this.cdr.markForCheck());
+      }
    }
 
    // ---- layout -------------------------------------------------------------------------
@@ -298,7 +339,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    get checkboxShown(): boolean {
-      return this.topSelectedRows.length >= 2 || this.headerCheckboxUsed;
+      return this.selectable && (this.topSelectedRows.length >= 2 || this.headerCheckboxUsed);
    }
 
    /** The selected rows that can be acted on in bulk: model rows never are. */
@@ -1045,10 +1086,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      if(event.shiftKey && this.anchorKey && !row.pinned) {
+      if(event.shiftKey && this.anchorKey && !row.pinned && this.selectable) {
          this.extendTo(row.key);
       }
-      else if((event.ctrlKey || event.metaKey) && !row.pinned) {
+      else if((event.ctrlKey || event.metaKey) && !row.pinned && this.selectable) {
          this.toggle(row.key);
          this.anchorKey = row.key;
       }
@@ -1221,7 +1262,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
          const row = flat[next];
 
-         if(event.shiftKey && row.level === 1) {
+         if(event.shiftKey && row.level === 1 && this.selectable) {
             this.anchorKey = this.anchorKey ?? current?.key ?? row.key;
             this.extendTo(row.key);
          }
@@ -1264,7 +1305,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             }
          }
       }
-      else if(key === " " && event.ctrlKey && current) {
+      else if(key === " " && event.ctrlKey && current && this.selectable) {
          event.preventDefault();
 
          // a model row does not take part in a multiple selection
@@ -1277,7 +1318,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          event.preventDefault();
          this.retryChildren(current);
       }
-      else if((key === "a" || key === "A") && (event.ctrlKey || event.metaKey)) {
+      else if((key === "a" || key === "A") && (event.ctrlKey || event.metaKey) && this.selectable) {
          event.preventDefault();
          this.headerCheckboxUsed = true;
          this.selectAllTop();
@@ -1674,9 +1715,28 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return items;
    }
 
+   /**
+    * The menu of a Library row: Open, Rename, Delete for a style folder, a style and a script (no
+    * disabled states: a server refusal is the message line); the two section rows have Open only.
+    */
+   private libraryMenuItems(row: ManagerRow): MenuItem[] {
+      const items: MenuItem[] = [
+         this.item("open", "_#(js:Open)", false, () => this.activate(row))
+      ];
+
+      if(row.info.editable) {
+         items.push(this.item("rename", "_#(js:Rename)", false, () => this.renameRow(row)));
+         items.push(this.item("delete", "_#(js:Delete)", false,
+            () => this.deleteRows([row])));
+      }
+
+      return items;
+   }
+
    private rowMenuItems(row: ManagerRow): MenuItem[] {
       if(this.rootPage) {
-         return this.profile.kind === "dashboard" ? this.dashboardMenuItems(row) :
+         return this.library ? this.libraryMenuItems(row) :
+            this.profile.kind === "dashboard" ? this.dashboardMenuItems(row) :
             this.worksheetMenuItems(row);
       }
 
@@ -2109,6 +2169,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       if(row.model) {
          return row.model.name + ", " + this.kindLabel(row.model.kind) +
             (row.model.folder ? ", _#(js:folder) " + row.model.folder : "");
+      }
+
+      if(this.library) {
+         return row.info.name;
       }
 
       const long = this.countLongText(row);

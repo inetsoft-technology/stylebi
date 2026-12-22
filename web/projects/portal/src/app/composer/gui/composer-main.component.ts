@@ -195,6 +195,7 @@ import { DatasourcesManagerService, DatasourcesNewQuery, DatasourcesTarget } fro
 import { DatasourcesManagerComponent } from "./datasources-manager/datasources-manager.component";
 import { WorksheetRootPageComponent } from "./datasources-manager/worksheet-root-page.component";
 import { DashboardRootPageComponent } from "./datasources-manager/dashboard-root-page.component";
+import { LibraryRootPageComponent } from "./datasources-manager/library-root-page.component";
 import { AssetFolderService } from "../services/asset-folder.service";
 import {
    describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest, infoTargetPath,
@@ -304,7 +305,7 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, LibraryRootPageComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
     schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
 export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -544,6 +545,19 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .subscribe(folder => this.openNewWorksheet(undefined, folder)));
       this.subscriptions.add(this.datasourcesManagerService.newViewsheetRequests
          .subscribe(folder => this.newViewsheet(undefined, folder)));
+      // the Library page: the same editors the tree opens
+      this.subscriptions.add(this.datasourcesManagerService.openLibraryAssetRequests
+         .subscribe(event => {
+            if(event.assetId) {
+               this.composerRecentService.addRecentlyViewed(createAssetEntry(event.assetId));
+            }
+
+            this.openLibraryAsset(event);
+         }));
+      this.subscriptions.add(this.datasourcesManagerService.newTableStyleRequests
+         .subscribe(() => this.onNewTableStyle()));
+      this.subscriptions.add(this.datasourcesManagerService.newScriptRequests
+         .subscribe(() => this.openNewScriptAsset()));
       this.subscriptions.add(this.datasourceEditorService.infoCloseRequests
          .subscribe(path => this.closeInfoTab(path)));
       this.subscriptions.add(this.datasourceEditorService.closeRequests
@@ -1692,7 +1706,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    focusPageHeading(pageId: string): void {
       const tag = pageId === "datasources" ? "data-sources-manager" :
          pageId === rootPageId("worksheet") ? "worksheet-root-page" :
-         pageId === rootPageId("dashboard") ? "dashboard-root-page" : null;
+         pageId === rootPageId("dashboard") ? "dashboard-root-page" :
+         pageId === rootPageId("library") ? "library-root-page" : null;
 
       if(!tag) {
          return;

@@ -36,6 +36,7 @@
           [class.javascript-icon]="'script'=== getTabClass(_tab)"
           [class.style-icon]="'tableStyle'=== getTabClass(_tab)"
           [class.database-icon]="'datasources'=== getTabClass(_tab) || editorIcon(_tab) === 'database-icon'"
+          [class.folder-icon]="rootPageIcon(_tab) === 'folder-icon'"
           [class.cube-icon]="editorIcon(_tab) === 'cube-icon'"
           [class.tabular-data-icon]="editorIcon(_tab) === 'tabular-data-icon'"
           [class.partition-icon]="editorIcon(_tab) === 'partition-icon'"
