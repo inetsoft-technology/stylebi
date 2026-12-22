@@ -89,6 +89,7 @@ class LegendAlignmentTest {
       assertEquals(first.getMaxX(), second.getX(), 0.5);
       assertTrue(first.getWidth() + second.getWidth() < plot.getWidth(),
                  "each legend takes its content width, not a share of the row");
+      assertContentWidthRow(vgraph);
    }
 
    @Test
