@@ -1963,6 +1963,10 @@ describe("Portal header band (Bug #84664)", () => {
          `${GATE} ${HOST} .viewer-toolbar`,
          `${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-visible`,
          `${GATE} ${HOST} .viewer-toolbar :is(.viewer-left-toolbar, .viewer-right-toolbar)`,
+         // #84847: the narrow-window fit step
+         `${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-compact-4.viewer-toolbar-visible`,
+         `${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-compact-4 :is(.viewer-left-toolbar, .viewer-right-toolbar)`,
+         `${GATE} ${HOST} .viewer-toolbar.viewer-toolbar-compact-4`,
          `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn`,
          `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn i`,
          `${GATE} ${HOST} .viewer-toolbar .viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover::before`,
