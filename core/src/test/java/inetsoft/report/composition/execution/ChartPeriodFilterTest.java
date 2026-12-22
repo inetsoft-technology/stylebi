@@ -29,13 +29,18 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
-import inetsoft.util.LockRestoreException;
-import inetsoft.util.Tool;
+import inetsoft.util.*;
+import inetsoft.util.script.ScriptException;
+import inetsoft.util.stall.LockStallException;
+import inetsoft.util.swap.SwapFileReadException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -43,7 +48,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.*;
+import java.util.stream.Stream;
 
 import static inetsoft.report.composition.execution.PeriodChartFixture.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -314,17 +323,154 @@ class ChartPeriodFilterTest {
    }
 
    @Test
-   void aFailedQueryIsNotRemembered() throws Exception {
+   void aFailedQueryIsNotRunAgainUntilTheDataIsReset() throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+      VSAQuery failing = failing(new RuntimeException("boom"));
+
+      try(MockedStatic<VSAQuery> ignore = periodQuery(failing)) {
+         for(int i = 0; i < 3; i++) {
+            assertEquals("none", change());
+         }
+
+         verify(failing, times(1)).getData();
+         box.resetDataMap(CHART);
+         assertEquals("none", change());
+         verify(failing, times(2)).getData();
+      }
+
+      box.resetDataMap(CHART);
+      check(ALL);
+   }
+
+   @Test
+   void aQueryWithoutDataIsNotRunAgainUntilTheDataIsReset() throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+      VSAQuery empty = mock(VSAQuery.class);
+
+      try(MockedStatic<VSAQuery> ignore = periodQuery(empty)) {
+         // a read for metadata says nothing about the data
+         box.getVariableTable().put("calc_metadata", "true");
+         assertEquals("none", change());
+         box.getVariableTable().remove("calc_metadata");
+
+         for(int i = 0; i < 3; i++) {
+            assertEquals("none", change());
+         }
+
+         verify(empty, times(2)).getData();
+      }
+
+      box.resetDataMap(CHART);
+      check(ALL);
+   }
+
+   @Test
+   @SuppressWarnings("unchecked")
+   void aFailureOfDataResetMeanwhileIsNotKept() throws Exception {
       open();
       box.getVGraphPair(CHART);
       VSAQuery failing = mock(VSAQuery.class);
-      when(failing.getData()).thenThrow(new RuntimeException("boom"));
+      when(failing.getData()).thenAnswer(call -> {
+         // as reset() does
+         Field resets = ViewsheetSandbox.class.getDeclaredField("tmap");
+         resets.setAccessible(true);
+         ((Map<String, Long>) resets.get(box)).put(CHART, System.currentTimeMillis() + 1000);
+         throw new RuntimeException("boom");
+      });
 
       try(MockedStatic<VSAQuery> ignore = periodQuery(failing)) {
-         assertNull(box.getDateComparisonPeriods(CHART));
+         assertEquals("none", change());
       }
 
       check(ALL);
+   }
+
+   @Test
+   void aFailureOfOtherDatesIsNotUsed() throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+
+      try(MockedStatic<VSAQuery> ignore = periodQuery(failing(new RuntimeException("boom")))) {
+         assertEquals("none", change());
+      }
+
+      fixture.chart().getChartInfo().setDateComparisonInfo(
+         standard("Q-all-gM", "2021-06-30", false, true, DateComparisonInfo.CHANGE, 1));
+      assertNotEquals("none", change());
+   }
+
+   static Stream<RuntimeException> passedThrough() {
+      ScriptException stop = new ScriptException("stopped");
+      stop.setStopped(true);
+      return Stream.of(
+         new TableLoadException("fetch failed", new RuntimeException()),
+         new LockStallException("site", "thread", 1000, null),
+         new SwapFileReadException(new File("lost.swap"), new IOException()),
+         new LockRestoreException("lost"), new CancelledException(), stop,
+         new ConfirmException("confirm"));
+   }
+
+   @ParameterizedTest
+   @MethodSource("passedThrough")
+   void aStopAndUnavailableDataPassThroughAndAreNotKept(RuntimeException ex) throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+
+      try(MockedStatic<VSAQuery> ignore = periodQuery(failing(ex))) {
+         for(int i = 0; i < 2; i++) {
+            assertSame(ex, assertThrows(RuntimeException.class,
+                                        () -> box.getDateComparisonPeriods(CHART)));
+         }
+      }
+
+      check(ALL);
+   }
+
+   @Test
+   void unavailableDataIsFoundInTheCause() throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+      TableLoadException load = new TableLoadException("fetch failed", new RuntimeException());
+
+      try(MockedStatic<VSAQuery> ignore =
+             periodQuery(failing(new RuntimeException(new RuntimeException(load)))))
+      {
+         assertSame(load, assertThrows(TableLoadException.class,
+                                       () -> box.getDateComparisonPeriods(CHART)));
+      }
+   }
+
+   // a cancelled statement can end in any error
+   @Test
+   void aFailureAfterACancelIsNotKept() throws Exception {
+      open();
+      box.getVGraphPair(CHART);
+      VSAQuery cancelled = mock(VSAQuery.class);
+      when(cancelled.getData()).thenAnswer(call -> {
+         box.getQueryManager(CHART).cancel();
+         throw new RuntimeException("statement closed");
+      });
+
+      try(MockedStatic<VSAQuery> ignore = periodQuery(cancelled)) {
+         assertEquals("none", change());
+      }
+
+      check(ALL);
+   }
+
+   private static VSAQuery failing(RuntimeException ex) throws Exception {
+      VSAQuery query = mock(VSAQuery.class);
+      when(query.getData()).thenThrow(ex);
+      return query;
+   }
+
+   // what a badge gets
+   private String change() {
+      DateComparisonPeriodValues values = box.getDateComparisonPeriods(CHART);
+      Double change = values == null ? null : values.getChange(SUM);
+      return change == null ? "none" : text(change);
    }
 
    @Test

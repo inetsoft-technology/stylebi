@@ -1930,7 +1930,7 @@ class RowFetchFailureTest {
       return calc;
    }
 
-   private static AssetQuerySandbox querySandbox(Worksheet ws, boolean scheduler) {
+   static AssetQuerySandbox querySandbox(Worksheet ws, boolean scheduler) {
       AssetQuerySandbox box = new AssetQuerySandbox(ws);
 
       if(scheduler) {
@@ -2583,7 +2583,7 @@ class RowFetchFailureTest {
    }
 
    // the query must return the columns id, g and x
-   private static SQLBoundTableAssembly sqlTable(Worksheet ws, String name, String text)
+   static SQLBoundTableAssembly sqlTable(Worksheet ws, String name, String text)
       throws Exception
    {
       UniformSQL usql = new UniformSQL();
@@ -2640,7 +2640,7 @@ class RowFetchFailureTest {
       return viewsheetSandbox(vs, box);
    }
 
-   private static Viewsheet viewsheet(Worksheet ws) throws Exception {
+   static Viewsheet viewsheet(Worksheet ws) throws Exception {
       Viewsheet vs = new Viewsheet();
       // as PooledWorksheetOpenReadAheadTest: the base worksheet is wired directly
       Field wsField = Viewsheet.class.getDeclaredField("ws");
@@ -2649,7 +2649,7 @@ class RowFetchFailureTest {
       return vs;
    }
 
-   private static ViewsheetSandbox viewsheetSandbox(Viewsheet vs, AssetQuerySandbox box)
+   static ViewsheetSandbox viewsheetSandbox(Viewsheet vs, AssetQuerySandbox box)
       throws Exception
    {
       AssetEntry entry = new AssetEntry(
@@ -2672,7 +2672,7 @@ class RowFetchFailureTest {
       return ds;
    }
 
-   private static DataSource derby() {
+   static DataSource derby() {
       EmbeddedDataSource ds = new EmbeddedDataSource();
       ds.setDatabaseName(DB);
       ds.setCreateDatabase("create");

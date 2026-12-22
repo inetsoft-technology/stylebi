@@ -69,7 +69,9 @@ class ChartPeriodVSAQuery extends ChartVSAQuery {
    @Override
    public boolean isDataCancelled(Object data) {
       return super.isDataCancelled(data) ||
-         table != null && (AssetDataCache.isCancelled(table) || AssetDataCache.isStopped(table));
+         table != null && (AssetDataCache.isStopped(table) ||
+         // a failed load also reports cancelled, see AssetDataCache.isDataSetCancelled()
+         AssetDataCache.isCancelled(table) && AssetDataCache.getLoadException(table) == null);
    }
 
    /**

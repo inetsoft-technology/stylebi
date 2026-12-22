@@ -7387,7 +7387,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * be added up, else from one more query for all measures, and kept until the data is reset.
     * @param name the specified chart name.
     * @return the values, or null if no date comparison is applied to the chart or they could
-    *         not be read. A lost lock, a cancel and a stopped script are rethrown.
+    *         not be read. A lost lock, a cancel, a stopped script and unavailable data, e.g. a
+    *         failed table load of a scheduled run, are rethrown.
     */
    public DateComparisonPeriodValues getDateComparisonPeriods(String name) {
       int index = name.lastIndexOf('.');
@@ -7420,10 +7421,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
-      if(dmap.get(name, DataMap.PERIOD) instanceof DateComparisonPeriodValues values &&
+      Object kept = dmap.get(name, DataMap.PERIOD);
+
+      if(kept instanceof DateComparisonPeriodValues values &&
          values.getSignature().equals(request.signature()))
       {
          return values;
+      }
+
+      if(kept instanceof NoPeriods none && none.signature().equals(request.signature())) {
+         return null;
       }
 
       if(getDataFailure(name, DataMap.NORMAL) != null) {
@@ -7438,11 +7445,13 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          DateComparisonPeriodValues values = addPeriodPoints(name, chart, request);
          return values != null ? values : queryPeriods(name, chart);
       }
-      catch(LockRestoreException | CancelledException ex) {
+      catch(ConfirmException | LockRestoreException | CancelledException ex) {
          throw ex;
       }
       catch(Exception ex) {
          ScriptTimeoutGuard.rethrowStop(ex);
+         DataUnavailable.rethrow(ex);
+         TableLoadException.rethrow(ex);
          LOG.warn("Failed to read the compared periods of {}: {}", name, ex.getMessage());
          LOG.debug("Failed to read the compared periods of {}", name, ex);
          return null;
@@ -7507,6 +7516,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
+      long cancels = getQueryManager(name).getCancelCount();
       boolean inExec = JavaScriptEngine.getExecScriptable() != null;
 
       // can throw, so before anything is set on the thread
@@ -7523,9 +7533,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          readingPeriods.set(reading);
       }
 
+      NoPeriods none = null;
+      long start = System.currentTimeMillis();
+      long skippedLocks = getSkippedLockCount();
+
       try {
-         long start = System.currentTimeMillis();
-         long skippedLocks = getSkippedLockCount();
+         DateComparisonPeriodValues.Request request =
+            DateComparisonPeriodValues.Request.create(chart, vs, new Date());
+         none = request == null ? null : new NoPeriods(request.signature());
          boolean[] cancelled = { false, false };
          Object data = executeDataAfterChangeCancel(name, DataMap.PERIOD, cancelled);
 
@@ -7533,12 +7548,31 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             data = executeDataAfterChangeCancel(name, DataMap.PERIOD, cancelled);
          }
 
-         if(cancelled[0] || !(data instanceof DateComparisonPeriodValues values)) {
+         if(cancelled[0]) {
+            return null;
+         }
+
+         if(!(data instanceof DateComparisonPeriodValues values)) {
+            // metadata asked for by this read only
+            if(none != null && !"true".equals(getVariableTable().get("calc_metadata"))) {
+               keepPeriods(name, none, start, skippedLocks);
+            }
+
             return null;
          }
 
          keepPeriods(name, values, start, skippedLocks);
          return values;
+      }
+      catch(Exception ex) {
+         // a cancelled statement can end in any error
+         if(none != null && isLastingFailure(ex) &&
+            getQueryManager(name).getCancelCount() == cancels)
+         {
+            keepPeriods(name, none, start, skippedLocks);
+         }
+
+         throw ex;
       }
       finally {
          if(!inExec) {
@@ -7558,10 +7592,20 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Cache the values unless the chart was reset or changed since the start.
+    * Check if a failed query would fail again, i.e. it was not stopped or cancelled and its
+    * data is not just unavailable, see getData().
     */
-   private void keepPeriods(String name, DateComparisonPeriodValues values, long start,
-                            long skippedLocks)
+   private static boolean isLastingFailure(Exception ex) {
+      return !(ex instanceof ConfirmException) && !(ex instanceof LockRestoreException) &&
+         !(ex instanceof CancelledException) && !ScriptTimeoutGuard.isStop(ex) &&
+         DataUnavailable.find(ex) == null && TableLoadException.find(ex) == null;
+   }
+
+   /**
+    * Cache the values, or that there are none, unless the chart was reset or changed since the
+    * start.
+    */
+   private void keepPeriods(String name, Object values, long start, long skippedLocks)
    {
       Long reset = tmap.get(name);
 
@@ -7574,6 +7618,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * Cached in place of the data of a chart whose query failed, read as no data by getData().
     */
    private record DataFailure(Exception failure) {
+   }
+
+   /**
+    * Cached in place of the period values of a chart whose period query failed or had no data.
+    */
+   private record NoPeriods(String signature) {
    }
 
    /**
@@ -8755,7 +8805,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                catch(Exception ex) {
                   // a supplier's value is the caller's fallback, keep it
                   if(supplier == null) {
-                     clearRichTitleValue(name, dval);
+                     clearRichTitleValue(name, dval, ex);
                   }
 
                   throw ex;
@@ -8770,13 +8820,22 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
    /**
     * Clear a failed value of the chart's rich title, so its run draws as missing, not stale.
+    * If the value read unavailable data, the chart's own data that the title may have loaded is
+    * dropped too, so that the next read fails alike instead of drawing the chart without it.
     */
-   private void clearRichTitleValue(String name, DynamicValue dval) {
+   private void clearRichTitleValue(String name, DynamicValue dval, Exception failure) {
       if(vs != null && vs.getAssembly(name) instanceof ChartVSAssembly chart) {
          RichTitle rt = chart.getChartInfo().getRichTitle();
 
          if(rt != null && rt.getDynamicValues().stream().anyMatch(v -> v == dval)) {
             dval.setRValue(null);
+
+            if(DataUnavailable.find(failure) != null ||
+               TableLoadException.find(failure) != null)
+            {
+               dmap.removeAll(name);
+               dKeyMap.removeAll(name);
+            }
          }
       }
    }

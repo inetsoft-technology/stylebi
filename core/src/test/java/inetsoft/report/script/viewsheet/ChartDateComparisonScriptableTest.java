@@ -18,9 +18,16 @@
 package inetsoft.report.script.viewsheet;
 
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.uql.asset.ConfirmException;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptException;
+import inetsoft.util.stall.LockStallException;
+import inetsoft.util.swap.SwapFileReadException;
 import org.junit.jupiter.api.*;
+
+import java.io.File;
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -41,12 +48,15 @@ class ChartDateComparisonScriptableTest {
    }
 
    @Test
-   void aLostLockACancelAndAStopPassThrough() {
+   void aStopAndUnavailableDataPassThrough() {
       ScriptException stop = new ScriptException("stopped");
       stop.setStopped(true);
 
       for(RuntimeException ex : new RuntimeException[] {
-         mock(LockRestoreException.class), new CancelledException(), stop })
+         mock(LockRestoreException.class), new CancelledException(), stop,
+         new TableLoadException("fetch failed", new RuntimeException()),
+         new LockStallException("site", "thread", 1000, null),
+         new SwapFileReadException(new File("lost.swap"), new IOException()) })
       {
          ChartDateComparisonScriptable comparison = failing(ex);
 
@@ -54,6 +64,12 @@ class ChartDateComparisonScriptableTest {
          assertSame(ex, assertThrows(RuntimeException.class, () -> comparison.change("a")));
          assertSame(ex, assertThrows(RuntimeException.class, () -> comparison.percentChange("a")));
       }
+   }
+
+   // the engine would make a script error of it, which costs the chart its plot
+   @Test
+   void aQuestionToTheUserIsLeftToTheChartsOwnQuery() {
+      assertNull(failing(new ConfirmException("confirm")).change("a"));
    }
 
    private static ChartDateComparisonScriptable failing(RuntimeException ex) {

@@ -1,6 +1,6 @@
 /*
  * This file is part of StyleBI.
- * Copyright (C) 2024  InetSoft Technology
+ * Copyright (C) 2026  InetSoft Technology
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -19,11 +19,13 @@ package inetsoft.report.script.viewsheet;
 
 import inetsoft.report.composition.execution.DateComparisonPeriodValues;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
 import inetsoft.util.script.graal.ScriptFunction;
 import inetsoft.util.script.graal.ScriptScope;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
+import inetsoft.util.swap.DataUnavailable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -98,6 +100,8 @@ public class ChartDateComparisonScriptable implements ScriptScope {
       }
       catch(RuntimeException ex) {
          ScriptTimeoutGuard.rethrowStop(ex);
+         DataUnavailable.rethrow(ex);
+         TableLoadException.rethrow(ex);
 
          if(reported.size() < MAX_REPORTS && reported.add(ex.toString())) {
             LOG.warn("Failed to compare the periods of {}", chart.getAssembly(), ex);

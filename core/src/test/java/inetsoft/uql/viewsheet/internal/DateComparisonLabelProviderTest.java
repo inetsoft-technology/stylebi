@@ -28,6 +28,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.io.File;
+import java.nio.charset.Charset;
 import java.nio.file.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import static inetsoft.uql.viewsheet.internal.DateComparisonPairTest.custom;
 import static inetsoft.uql.viewsheet.internal.DateComparisonPairTest.date;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The labels under the locale provider the Docker image and the scheduler run with. Java reads
@@ -46,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DateComparisonLabelProviderTest {
    @Test
    void theLabelsAreTheSameWithBothProviders(@TempDir Path dir) throws Exception {
+      assumeTrue(Runtime.version().feature() < 23, "JDK 23 removed the COMPAT locale provider");
       List<String> standard = run(dir, "CLDR,COMPAT");
       List<String> compat = run(dir, "COMPAT,SPI");
 
@@ -63,12 +66,17 @@ class DateComparisonLabelProviderTest {
       Path result = dir.resolve("labels.txt");
       Path log = dir.resolve("log.txt");
       Files.deleteIfExists(result);
+      // the class path can be longer than a Windows command line
+      Path classPath = dir.resolve("classpath.args");
+      Files.writeString(
+         classPath, "-cp \"" + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"",
+         Charset.forName(System.getProperty("native.encoding")));
       Process process = new ProcessBuilder(
          Path.of(System.getProperty("java.home"), "bin", "java").toString(),
          "-Djava.locale.providers=" + providers, "-Duser.language=en", "-Duser.country=US",
          "-Duser.timezone=America/New_York", "-Djava.awt.headless=true",
          "-Dbasedir=" + System.getProperty("basedir"),
-         "-cp", System.getProperty("java.class.path"), Labels.class.getName(), result.toString())
+         "@" + classPath, Labels.class.getName(), result.toString())
          .redirectErrorStream(true).redirectOutput(log.toFile()).directory(dir.toFile()).start();
 
       try {
