@@ -63,44 +63,6 @@
             </button>
           </div>
         </div>
-
-        <div class="landing-designer">
-          <div class="landing-designer__eyebrow">_#(js:Design)</div>
-          <div class="landing-designer__label">_#(js:If you have design permission, use the Create menu to start a new data source, worksheet, or dashboard.)</div>
-          <div class="landing-cards landing-cards--designer">
-            <div class="landing-card landing-card--clickable"
-                 role="button" tabindex="0" enterClick (click)="navigateToDataSources()">
-              <div class="landing-card__icon-wrap">
-                <i class="database-icon icon-size-large" aria-hidden="true"></i>
-              </div>
-              <div class="landing-card__title">_#(js:Data Sources)</div>
-              <div class="landing-card__copy">_#(js:Browse data sources and use the root folder menu to create databases, files, and API connections for analysis.)</div>
-              <button type="button" class="btn btn-default landing-card__action" (click)="navigateToDataSources(); $event.stopPropagation()">
-                _#(js:Open Data Sources)
-              </button>
-            </div>
-            <div class="landing-card landing-card--clickable"
-                 role="button" tabindex="0" enterClick (click)="navigateToWorksheets()">
-              <div class="landing-card__icon-wrap">
-                <i class="worksheet-icon icon-size-large" aria-hidden="true"></i>
-              </div>
-              <div class="landing-card__title">_#(js:Data Worksheet)</div>
-              <div class="landing-card__copy">_#(js:Browse worksheets and use the root folder menu to create, transform, join, and filter data before it reaches a dashboard.)</div>
-              <button type="button" class="btn btn-default landing-card__action" (click)="navigateToWorksheets(); $event.stopPropagation()">
-                _#(js:Open Worksheets)
-              </button>
-            </div>
-            <div class="landing-card"
-                 aria-label="_#(js:Dashboard)">
-              <div class="landing-card__icon-wrap">
-                <i class="viewsheet-icon icon-size-large" aria-hidden="true"></i>
-              </div>
-              <div class="landing-card__title">_#(js:Dashboard)</div>
-              <div class="landing-card__copy">_#(js:Create interactive charts, tables, and KPI views as portal dashboards.)</div>
-              <div class="landing-card__hint">_#(js:Use Create -> Dashboard when you are ready to launch the designer.)</div>
-            </div>
-          </div>
-        </div>
       </div>
     }
   </div>

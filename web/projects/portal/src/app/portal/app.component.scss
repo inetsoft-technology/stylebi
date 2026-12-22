@@ -69,6 +69,11 @@
     &.home {
       opacity: 1;
     }
+
+    // keep the account tile (and its 3px halo) off the right edge of the band
+    &:has(.nav-account-icon-size) {
+      margin-right: 8px;
+    }
   }
 
   .nav-link {
