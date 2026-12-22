@@ -30,6 +30,10 @@ package inetsoft.web.admin.presentation;
  *     [site admin, orgSettings=false]           globalProperty=true
  *     [site admin, orgSettings=true + MT + sec] globalProperty=false → orgSettings=true in result
  *     [invalid org]                             InvalidOrgException thrown
+ *   The site's portal appearance and lock (PR22, #80673) are filled only at org scope, from
+ *   LookAndFeelService.getShellSiteSettings(), for the "Site setting (<value>)" labels:
+ *     [org scope]    shellSiteDefaultAppearance / shellSiteAllowUsersChoose = the site values
+ *     [global scope] both null, and the site values are not read
  *
  * --- applySettings ---
  *   globalSettings controls whether fontMapping and AI setters are called:
@@ -167,6 +171,30 @@ class PresentationSettingsControllerTest {
 
       assertThrows(InvalidOrgException.class,
          () -> controller.getSettings(principal, false));
+   }
+
+   // org scope: the site's appearance and lock are filled for the inherited labels; global: null
+   @Test
+   void siteValuesAtOrgScopeOnly() {
+      when(orgManager.isSiteAdmin(principal)).thenReturn(true);
+      stubAllGetters(false);
+      stubAllGetters(true);
+      lenient().when(lookAndFeelService.getShellSiteSettings())
+         .thenReturn(new LookAndFeelService.ShellSiteSettings("dark", "no"));
+
+      PresentationSettingsModel org = controller.getSettings(principal, true);
+
+      assertTrue(org.orgSettings());
+      assertEquals("dark", org.shellSiteDefaultAppearance());
+      assertEquals("no", org.shellSiteAllowUsersChoose());
+
+      clearInvocations(lookAndFeelService);
+      PresentationSettingsModel global = controller.getSettings(principal, false);
+
+      assertFalse(global.orgSettings());
+      assertNull(global.shellSiteDefaultAppearance());
+      assertNull(global.shellSiteAllowUsersChoose());
+      verify(lookAndFeelService, never()).getShellSiteSettings();
    }
 
    // -------------------------------------------------------------------------

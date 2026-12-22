@@ -54,6 +54,20 @@ public interface LookAndFeelSettingsModel {
    @Value.Default default boolean darkMode() { return false; }
    @Value.Default default String visualizationDensity() { return "compact"; }
 
+   /**
+    * The portal and composer default appearance as stored in the save's scope: {@code "light"} or
+    * {@code "dark"}, or at organization scope {@code "site"} when the organization has no value of
+    * its own. {@code null} on a save writes nothing.
+    */
+   @Nullable String shellDefaultAppearance();
+
+   /**
+    * Whether users may choose their own appearance, as stored in the save's scope: {@code "yes"}
+    * or {@code "no"} (locked), or at organization scope {@code "site"} when the organization has no
+    * value of its own. {@code null} on a save writes nothing.
+    */
+   @Nullable String shellAllowUsersChoose();
+
    static Builder builder() {
       return new Builder();
    }

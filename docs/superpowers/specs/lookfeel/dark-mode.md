@@ -22,8 +22,8 @@ This is the single place dark-mode decisions are recorded. See "Relationship to 
 |---|---|---|
 | What it is | Navigation, panels, dialogs, lists, forms | Charts, tables, KPIs, selection, calendar, titles |
 | Selected by | A `shell-dark` class on `<html>`, written by the server | The assembly's `VizMark` |
-| Controlled at | Org and site; a user preference in Preferences (PR21); an admin lock | Author, per dashboard (switch-mark, Modernize, Revert) |
-| Org/site setting | `portal.shellDark` (hidden, default off) | `viewsheet.darkMode` decides only what **new** assemblies are stamped with |
+| Controlled at | Org and site, in EM Look and Feel (PR22); a user preference in Preferences (PR21); an admin lock | Author, per dashboard (switch-mark, Modernize, Revert) |
+| Org/site setting | `portal.shellDark` (EM "Default Appearance", default light) and `portal.shellDark.locked` (EM "Allow users to choose", default allowed) | `viewsheet.darkMode` (EM "Dark Mode for New Dashboards") decides what **new** assemblies are stamped with, and also puts `viz-shell-dark` on the portal's, composer's and viewer's `<body>`, whose hover, selection and outline tokens reach unmarked dashboards too (see "Key facts") |
 
 ## How it works today (dashboards)
 
@@ -39,8 +39,9 @@ Code to read first:
 Key facts:
 
 - **The org setting is a creation-time switch.** `viewsheet.darkMode` (org-scoped, falling back to
-  the site value) only chooses the stamp for new assemblies. Turning it off or on does not change an
-  existing dashboard. The only route back is the per-dashboard Revert.
+  the site value; EM labels it "Dark Mode for New Dashboards" since PR22) chooses the stamp for new
+  assemblies, and also sets the body class below. Turning it off or on does not change an existing
+  dashboard's stamp. The only route back is the per-dashboard Revert.
 - **Most dark values are seeded, not computed.** `seedChromeDefaults` writes DEFAULT-tier values
   into the assembly's own formats and chart descriptor: borders, card background, gridlines, title
   ink, padding, density sizes, palette. This is deliberate, so the values travel in an exported
@@ -53,7 +54,11 @@ Key facts:
 - **Browser styling follows the assembly**, not the org: `viz-modern` and `viz-dark` classes sit on
   each assembly wrapper, and tooltips carry their own `widget__tooltip--dark` class. Tokens are in
   `web/projects/portal/src/scss/_viz-tokens.scss`.
-- **One read still follows the org gate:** the shell body classes (`viz-shell`, `viz-shell-dark`).
+- **One read still follows the org gate:** the shell body classes (`viz-shell`, `viz-shell-dark`;
+  `portal/app.component.ts:283`, `composer/app.component.ts:153`, `vsobjects/viewer-app.component.ts:3371`,
+  with Modern Visualization on). `viz-shell-dark`'s tokens (`_viz-tokens.scss:212-214`, `:221-239`)
+  change hover, selection and outline body-wide, unmarked dashboards included (record correction,
+  PR22, owner r1 C1: this doc said the setting decides only the stamp).
   Chart tooltip style, tooltip look and inline SVG follow the chart's mark (Bug #82254).
 
 ## Exports
@@ -104,13 +109,14 @@ The viewer's Print button is a server PDF export
 like any export. The portal styles contain no `@media print` rules: browser printing of a dark shell
 drops the backgrounds and darkens light text by default (Chrome), which stays readable.
 
-## Shell dark (portal and composer converted, phase 2 failures open; hidden behind `portal.shellDark`)
+## Shell dark (portal and composer converted; released in PR22: EM Look and Feel and Preferences)
 
-**Implementation phases, not release phases:** phase 1 is the portal, phase 2 is the composer. Shell
-dark is not released until **both** are complete. Until then only engineers and testers see it, behind
-the hidden setting described under Rollout, and they should expect a half-finished product.
+**Implementation phases, not release phases:** phase 1 is the portal, phase 2 is the composer. Both
+are complete; PR22 exposes the setting and its lock in EM and offers the Preferences row to every
+named user (see Rollout). Defaults are unchanged: light, and users may choose. Gate M and the
+before-release check are still owed (see Status).
 
-`viz-shell-dark` on `<body>` switches viz tokens only (org Dark Mode for dashboards). Shell dark is
+`viz-shell-dark` on `<body>` switches viz tokens only (org "Dark Mode for New Dashboards"). Shell dark is
 separate: it darkens the shell chrome, the portal's and the composer's, and leaves dashboards to
 their own mark.
 
@@ -174,11 +180,28 @@ How it works (Feature #80673):
   (Dark) or Default (Light), naming the org default, then Light and Dark; Default removes the stored
   choice. Under the lock the row shows the enforced mode, disabled, with "Set by your administrator
   for everyone."; on a custom theme it is hidden. It is offered only to a named user, never the
-  guest, and until release only where the org default is dark or the user already has a choice stored
-  (`ShellDarkMode.isAppearanceOffered`). The dialog sends a choice only when the user changed it, and
+  guest, on a portal with no custom theme (`ShellDarkMode.isAppearanceOffered`, `ShellDarkMode.java:433-435`;
+  PR22 removed PR21's rollout gate, which offered it only where the org default was dark or the user
+  already had a choice stored). The dialog sends a choice only when the user changed it, and
   the server takes a missing value as no change, so no client drops a stored choice. OK reloads the
   portal when the resolved mode changes, and only then: the class is rendered into each page and
-  framed viewer. The Look and Feel control and the lock's EM control are deferred to release (PR22).
+  framed viewer.
+- **The EM control** (PR22): Look and Feel, under "Portal and Composer", below "Dark Mode for New
+  Dashboards". "Allow users to choose" writes `portal.shellDark.locked` inverted (a checkbox at site
+  scope; at org scope "Site setting (Allowed|Not allowed)", "Allowed", "Not allowed"). "Default
+  Appearance" ("Appearance" when users may not choose) writes `portal.shellDark` ("Light", "Dark";
+  at org scope first "Site setting (Light|Dark)"). "Site setting" removes the org's own key
+  (`LookAndFeelService.java:221-227`, `:243-267`); an org Reset removes both org keys and a global
+  Reset removes the two site values, so the defaults (light, users may choose;
+  `defaults.properties:151-152`) apply (`LookAndFeelService.java:407-416`); neither Reset touches
+  `viewsheet.darkMode`.
+  Lock precedence (E6): both keys are read org first, then site (`ShellDarkMode.resolve` through
+  `isScopedTrue`, `ShellDarkMode.java:199-213`, `:221-224`; `isOrgTrue`, `:449-461`), so an
+  organization's own value of either key wins over the site's: its own "Allowed" overrides a site
+  lock, and its own Default Appearance is what its users see, even under a site lock. A site lock
+  binds the orgs that follow the site setting. On a multi-tenant site the EM's site-scope hint under
+  the lock says so: "Everyone sees Dark, unless an organization has its own setting." (and the Light
+  twin); a single-tenant site keeps "Everyone sees Dark." EM itself is not themed by it.
 - **Before first paint:** one server-rendered index serves the portal, viewer, composer, wizard and
   embed routes, and the class is in that HTML, so a dark user never sees a light frame. Embed routes
   (`/app/embed/**`) are the exception: they are shown inside a customer's own page, which shell dark
@@ -311,10 +334,10 @@ How it works (Feature #80673):
 - **PR19a's fixes** (approved by the owner on 2026-12-17; the failures PR19 routed out):
   - **The wizard grid** (dark only): a VS wizard object that is not dark-marked (classic, or light-marked
     modern) is dashboard content. `$wizard-content-light` (`_shell-dark.scss:40`) joins the content
-    restore (`:679`), the legacy viz-state rule (`:771`) and the rules whose dark value is not a token
-    (`:776`), so the object renders as in the light shell; a dark-marked object keeps its dark look. It
+    restore (`:695`), the legacy viz-state rule (`:787`) and the rules whose dark value is not a token
+    (`:792`), so the object renders as in the light shell; a dark-marked object keeps its dark look. It
     sits on a paper in the light shell's page colour, painted in the frame's padding box: `#F8F7F4`
-    modern (`:844-847`), `#FFFFFF` classic (`:850-852`). The grid, the frame (`.object-border`), the
+    modern (`:860-863`), `#FFFFFF` classic (`:866-868`). The grid, the frame (`.object-border`), the
     handles, the mini-toolbar and "Click to Add" stay chrome and stay dark.
     - Classic titles were 1.70 (chart) and 1.56 (table, crosstab); now `#212529` on `#FFFFFF`, 15.43, as
       in light. Against the light shell, the interiors match at one step on classic rest 12/12 and hover
@@ -333,24 +356,24 @@ How it works (Feature #80673):
   - **Classic content** (dark only): in a light shell a classic organization's content inherits main's
     palette from `body.viz-classic`, but the dark content restore re-declares the modern light tokens on
     every content root, so classic content drew the modern palette (88 base tokens differed). K
-    (`_shell-dark.scss:862`, (0,4,1), after the restore's (0,4,0)) re-declares light classic's own
+    (`_shell-dark.scss:878`, (0,4,1), after the restore's (0,4,0)) re-declares light classic's own
     values there: 125 declarations, tokens only, off on themed pages. Classic content now matches the
     light shell in the measured viewer and canvas frames (0 px at 1x and 2x), with two recorded residues:
     - the content restore's Bootstrap bridge sets `--bs-border-radius` to 3px, where light classic
-      content keeps `.25rem` (`_variables.scss:1059-1063`, Bug #83155). K leaves it out on purpose:
+      content keeps `.25rem` (`_variables.scss:1070-1074`, Bug #83155). K leaves it out on purpose:
       pinning it would override the shell radii on light-marked wizard objects in classic organizations;
     - a field-group default button and the Apply split button in content draw `#E0E0E0` in dark classic,
       where light classic draws `#105E5A` from a classic button rule gated off the dark shell
       (pre-existing, unchanged by K, out of scope).
-    - Weight: the legacy viz-state rule (`:771`, (0,6,0)) declares the 15 `--inet-viz-*` state tokens on
+    - Weight: the legacy viz-state rule (`:787`, (0,6,0)) declares the 15 `--inet-viz-*` state tokens on
       every content root with no viz scope, every classic one included, so K can't declare them; there
-      they derive from K's bases. K-viz (`:1011`, (0,6,1), after `:771`) pins the five whose light-classic
+      they derive from K's bases. K-viz (`:1027`, (0,6,1), after `:787`) pins the five whose light-classic
       value differs from that derivation: `--inet-viz-selected-text` `#1F1F1B`,
       `--inet-viz-selected-border` and `--inet-viz-active-border` `#D97A1A`, `--inet-viz-warning-bg`
       `#F8E8CC`, `--inet-viz-anomaly-bg` `#F7DEDE`.
     - One rule that is not a token (the owner's decision, 2026-12-17): a content `.form-select`, and an
       input-group add-on that is not the group's direct child, take
-      `var(--inet-control-edge-color, $input-border-color)` (`:832-838`, off on themed pages). Light
+      `var(--inet-control-edge-color, $input-border-color)` (`:848-854`, off on themed pages). Light
       content draws the literal divider there, `#D9D5CC`; with K's input token they would have moved to
       `#E0E0E0`. A direct-child add-on is left out, so the Apply split button's halves stay alike. Modern
       dark content and the light shell don't change.
@@ -360,8 +383,8 @@ How it works (Feature #80673):
       restore's values, not light classic's; object-level rest, hover and selected match light within
       one step. Far better than BASE; not measured per item.
   - **A dark-marked dashboard's state chips and states popover** (both shells, by design: the mark
-    decides): five rules in `mini-toolbar.component.scss`, gated `:host-context(.viz-dark)` (`:569`,
-    `:670`, `:730-733`, `:738`, `:743`). The chip glyphs (the drill funnel, Date Comparison, an enlarged
+    decides): five rules in `mini-toolbar.component.scss`, gated `:host-context(.viz-dark)` (`:706`,
+    `:807`, `:867-870`, `:875`, `:880`). The chip glyphs (the drill funnel, Date Comparison, an enlarged
     chart's exit chip), the leading marker's glyph, the popover's close glyph and its buttons ("Clear
     all") take the dark mark's ink, `--inet-viz-text-dark`: `#CAC4D0` on `#252428`, 9.05 (before 2.76;
     the marker 1.98, now 5.52 as painted; the close glyph 2.65-2.76). The popover's buttons get the
@@ -370,8 +393,8 @@ How it works (Feature #80673):
     don't change.
   - **The classic home tile** (dark only): the light-classic block is off in the dark shell, so the
     breadcrumb's home tile (composer, wizard, binding editor) fell back to `:root`'s transparent. Dark
-    classic chrome (`_variables.scss:1085`) declares `--inet-navbar-home-bg-color:
-    var(--inet-primary-color)` (`:1089`): `#ED711C` on `#141316`, 6.15, its white glyph 3.01, as in light
+    classic chrome (`_variables.scss:1096`) declares `--inet-navbar-home-bg-color:
+    var(--inet-primary-color)` (`:1100`): `#ED711C` on `#141316`, 6.15, its white glyph 3.01, as in light
     classic. Modern organizations don't change.
   - **The cue-parity check** (lost state cues): `shell-dark-classic-cues.spec.ts` checks that each token
     the light-classic block declares, whose `:root` fallback is transparent or initial, resolves to a
@@ -385,6 +408,25 @@ How it works (Feature #80673):
   messages and annotations) and data source brand logos, which sit on a white circle in both shells.
   CodeMirror uses the Darcula theme in a dark shell, and the portal's Profile dialog asks the server
   for a dark profiling chart (`shellDark=true`).
+- **Custom CSS is not a custom theme** (decision, PR22; user ruling 2026-11-20): only EE theme JARs and
+  org themes count (`ShellDarkMode.isPortalThemed`, `ShellDarkMode.java:375-393`), so a site that sets
+  colours with Custom CSS is offered dark. In dark the portal sets its own navigation bar, text, link
+  and some shell colours, but `:root.shell-dark` (`_shell-dark.scss:133-402`, 108 `--inet-*`
+  declarations) re-declares only 35 of main's 128 `--inet-*` tokens; not re-declared are, among
+  others, `--inet-main-panel-bg-color`, `-dialog-bg-color`, `-input-bg-color`,
+  `-selected-item-bg-color`, `-default-border-color`, `-primary-color` and `-toolbar-bg-color`. Custom
+  CSS loads after `global.css` (`web/projects/portal/src/index.html:32`, `:34`), so a site's `:root`
+  value for those (panel, dialog, field and selected-item fills) stays in dark and can be hard to
+  read. Intended; the release note tells such sites to check dark or set Light with users not allowed
+  to choose. Back burner: whether Custom CSS sites should count as themed.
+- **A custom theme owns every colour** (user ruling 2026-12-21): with a custom theme, all colours are
+  meant to flow from the theme and the dark shell doesn't apply. PR6's hover rules (#8570,
+  `233d8218be`) carry no custom-theme gate, so themed sites get the epic's fixed
+  `--inet-shell-surface-hover` (`_variables.scss:374`, through `--inet-ui-neutral-hover-bg-color`, :616)
+  on the icon-button chip (`.icon-btn-ghost`, `_themeable.scss:1003-1011`), the tab hover
+  (`_bootstrap-override.scss:1807-1812`) and the dialog close chip (:666-671). Back-burner follow-up:
+  gate them off `.custom-theme` and audit every #80673 rule for a missing custom-theme guard. No code
+  change in PR22; the release note names these hovers as applying on themed sites.
 
 Status: the portal (phase 1) is converted: token block, chrome and dialogs, `widget/`, third-party
 widgets and the named symptoms (table header hover/sort, calendar day-of-week row, canvas, image
@@ -421,13 +463,18 @@ data alone and counts 499 / 34 after, which includes the wizard paper's 20 rows 
 counted. PR19 fixed the classic viewer toolbar and the classic wizard mini-toolbar in the dark shell;
 classic mini-toolbars in dashboard content keep their light look. The fixed surfaces were
 re-captured at PR19's head. The error page card is closed in PR20: the error page takes the class,
-and the card needs no rule (see the list below). The feature is still behind `portal.shellDark` and
-isn't released until PR21-PR22.
+and the card needs no rule (see the list below). PR22 releases the feature: EM Look and Feel and
+Preferences, defaults unchanged (see Rollout).
 
 - Parity: the viewer renders the same in both shells.
-- Pass exceptions: decision 4 (#81984's grey text on a selected row, 3.91, accepted: decision 4;
-  disabled controls; placeholder text is not exempt), and values a merged PR accepted, listed in its body. A value
-  under the line is written "accepted: <reason>".
+- Pass exceptions: disabled controls (placeholder text is not exempt), and values a merged PR accepted,
+  listed in its body. A value under the line is written "accepted: <reason>".
+- Record correction (PR22): decision 4, #81984's grey secondary text on a selected row at 3.91:1, was
+  listed here as an accepted pass exception. It is fixed by #8920 (`0a9da429f7`): the row's secondary
+  text takes the default text colour, 5.34:1 on `#4A4750`, over 4.5:1 (WCAG 1.4.3;
+  `_shell-dark.scss:654-673`), so decision 4 is closed and no longer an exception. The PR7 decision
+  record, `2026-11-20-shell-palette-pr7-decisions.md` (:31, :280, :322-325), carries the same stale
+  #81984 claims; it is PR7's record and is not edited in PR22.
 - Unmeasured (not a pass): the AI message styles; light Eclipse live (its static proof holds); 26 of
   the re-capture's targets still unreached, named in PR19's body; transient frames the sweep doesn't
   keep. For ordinary control edges and fills, the edge-and-fill check is dropped: a full 1.4.11 audit
@@ -461,11 +508,12 @@ isn't released until PR21-PR22.
 - Known limit: The workspace chooser, also for a signed-in user, and the signup and error pages for
   a visitor who isn't signed in behave the same way.
 - Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
-- Still owed: PR22, the EM control (for the setting and the lock), the rollout gate's removal, the
-  release note and the before-release check.
+- Done in PR22: the EM control for the setting and the lock, and the rollout gate's removal.
+- Still owed: gate M on PR22's own build at its HEAD (the release note is re-checked there) and the
+  before-release check.
 - Build order: PR19b, then PR19a. The letters are names, not sequence. PR20 (the server pages and
-  the cookie) follows PR19a, and PR21 (the Preferences Appearance and the lock) follows PR20; PR22
-  remains.
+  the cookie) follows PR19a, PR21 (the Preferences Appearance and the lock) follows PR20, and PR22
+  (the EM control and the release) follows PR21.
 
 **PR7 palette** (Feature #80673; decisions and reasoning in
 [2026-11-20-shell-palette-pr7-decisions.md](2026-11-20-shell-palette-pr7-decisions.md)):
@@ -477,18 +525,19 @@ isn't released until PR21-PR22.
 - D5: the Text layout designer Text chip is unchanged.
 - D6: selected fill is `#DFD9CC` light and `#4A4750` dark.
 - D7: hover is one fixed grey per surface, with the beige midpoint `#E8E4DB`.
-- O1: grey text on selected rows is `#5F5E56` in the light shell; dark is accepted and tracked (Bug #81984).
+- O1: grey text on selected rows is `#5F5E56` in the light shell; in dark it takes the default text
+  colour since #8920 (`0a9da429f7`), 5.34:1 (`_shell-dark.scss:654-673`). The PR7 record's "dark is
+  accepted and tracked" is stale (see Status).
 - O3: custom-themed pages keep today's colours, including D1.
 
 ### Rollout
 
-Hidden site-level setting, default off, until **both the portal and the composer** are complete.
-Developers and QA enable it per org. Nothing is exposed in the Look and Feel page or Preferences
-until then, and no release ships with it enabled for users. Reason: a partial conversion can leave
-light text on a hard-coded white surface, which is unreadable and worse than a plain light screen.
-One exception since PR21: the Preferences Appearance row is offered where the org default is dark
-or the user already has a choice stored, and nowhere else, until PR22 removes that gate; the lock
-is a hidden property, like the setting.
+Released in PR22: exposed in EM Look and Feel ("Portal and Composer", see "The EM control") and in
+Preferences. The shell default stays light (`portal.shellDark=false`) and users may choose
+(`portal.shellDark.locked=false`). The Preferences Appearance row is offered to every named user on a
+portal with no custom theme; PR21's gate (offered only where the org default was dark or a choice was
+stored) is removed. Before PR22 the setting was hidden, default off, so that a partial conversion
+(light text on a hard-coded white surface) never reached users.
 
 Build order:
 
@@ -499,9 +548,8 @@ Build order:
    binding, format panels, the VS wizard, and the worksheet editor. Many dialogs and widgets are
    shared with the portal, so phase 1 converts part of the composer too.
 
-Until phase 2's open failures close (the AI vendor, the owner-pending Draft 1 rows), a few composer
-surfaces may still look wrong or light next to a dark portal (see Status). That is expected for
-testers and is not a release state.
+Phase 2's open items (the AI vendor's chat view, the owner-pending Draft 1 rows) ship as named known
+limits (user ruling 2026-12-21, gate B row B2; see Status).
 
 ## Deferred
 
@@ -537,7 +585,8 @@ Checks to run in the Phase 10 pass:
   either shell and for any mark: they keep the annotation's own fill, white by default)
 - shell dark, checked at the end of each phase and again before release: every converted screen is
   readable, with no light text on hard-coded light surfaces, and no flash of light before first
-  paint; at release, no portal or composer screen is left unconverted
+  paint; at release, no portal or composer screen is left unconverted (gate M on PR22's build and the
+  before-release check, both owed)
 
 Existing coverage: per-resolver unit tests set `viewsheet.darkMode`. The only manual dark script is
 Group F of `docs/superpowers/plans/2026-08-24-palette-revert-manual-tests.md` (palette and revert),
@@ -549,6 +598,15 @@ with no recorded results found.
   sets it, and it selects custom CSS themes rather than dark.
 - Closed in PR20: the signup, signup detail, restricted and error pages rendering light after a dark
   login, and the stale cookie that kept the login page and `/` dark after the setting was turned off.
+- Out of scope, found during PR22, not caused by it: Composer layout editor, narrower windows: choosing
+  a longer layout name scrolls the pane sideways (both shells); in dark the Layout list text fades.
+  (route: #9831's owner); the local sweep tool's capture gaps (the print layout header edit view, the
+  Options script editor, `ws-dlg-condition` capturing a snapshot info dialog, and `focus-*` frames
+  with no ring; focus rings are proven by the PR7 and PR19b specs); and one #80673 shell spec failing
+  at the epic tip `2cc9f1f37f`, not from PR22 or #80673 (`test:portal`):
+  `web/projects/portal/src/scss/shell-dark-shared-widgets.spec.ts` "colour palette popover (PR18 Task
+  3) > cp-color-pane.component.scss > keeps the light palette", gone stale from #9837 (`7b14f77e2e`,
+  the colour picker's 1px edge) (route: the epic owner).
 
 ## Relationship to older docs
 
