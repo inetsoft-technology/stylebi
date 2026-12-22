@@ -315,6 +315,27 @@ class ChartQueryFailureEveryRequestTest {
    }
 
    /**
+    * The same for the chart's own query, when the script takes the fields away: the chart has
+    * nothing to plot, so only the second read can clear the failure. An image tile builds the
+    * chart once; a chart areas request may build it again, which would hide a stale failure.
+    */
+   @Test
+   void aFailureIsForgottenWhenTheScriptRemovesTheFields() throws Exception {
+      failingChart(Failure.TIMEOUT);
+      assertAreasFail(Failure.TIMEOUT, 1);
+      assertNotNull(box.getDataFailure(CHART, DataMap.NORMAL));
+
+      chart().getChartInfo().setScriptEnabled(true);
+      chart().getChartInfo().setScript(
+         "bindingInfo.xFields = []; bindingInfo.yFields = [];");
+
+      assertTrue(tile().isTerminal(), "no data, not a failure");
+      VGraphPair pair = box.getVGraphPair(CHART);
+      assertFalse(pair.isPlotted());
+      assertNull(pair.getDataFailure());
+   }
+
+   /**
     * The failure of a materialized view query is reported like one of the database.
     */
    @Test
