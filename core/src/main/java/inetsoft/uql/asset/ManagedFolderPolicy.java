@@ -119,6 +119,19 @@ public interface ManagedFolderPolicy {
    boolean isSessionWorkingCopyPath(ResourceType type, String path);
 
    /**
+    * Determines if an asset belongs to a user's session and is never shared with other
+    * organizations, so the read access that exposing the default organization's viewsheets to all
+    * organizations grants does not apply to it.
+    *
+    * @param entry the asset.
+    *
+    * @return {@code true} if the asset is private to a session.
+    */
+   default boolean isSessionPrivateAsset(AssetEntry entry) {
+      return false;
+   }
+
+   /**
     * Determines if a tree that lists the repository leaves an entry out because it is a working
     * copy, or a folder that holds them, that is currently hidden. Opening, saving and
     * exporting the entry by its path are not affected.

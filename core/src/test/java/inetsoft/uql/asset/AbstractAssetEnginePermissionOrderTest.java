@@ -21,6 +21,7 @@ import inetsoft.mv.MVDef;
 import inetsoft.mv.MVManager;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.*;
 import inetsoft.storage.BlobStorageManager;
@@ -63,6 +64,7 @@ import static org.mockito.Mockito.*;
 class AbstractAssetEnginePermissionOrderTest {
    private static final String ORG1 = "org1";
    private static final String ORG2 = "org2";
+   private static final String HOST = Organization.getDefaultOrganizationID();
 
    @Test
    void sameOrgEntriesNeverLookUpSiteAdmin() throws Exception {
@@ -129,6 +131,35 @@ class AbstractAssetEnginePermissionOrderTest {
          assertTrue(f.check(user("alice", ORG1), entry, true));
          verify(f.manager, never()).isSiteAdmin(any(Principal.class));
       }
+   }
+
+   // Bug #84879: with exposeDefaultOrgToAll on, the host-org read bypass must not expose an asset
+   // that is private to a session
+   @Test
+   void exposedHostOrgBypassSkipsSessionPrivateAsset() throws Exception {
+      try(Fixture f = new Fixture(false);
+          MockedStatic<SUtil> sutil = Mockito.mockStatic(SUtil.class);
+          MockedStatic<ManagedFolderPolicy> policies =
+             Mockito.mockStatic(ManagedFolderPolicy.class))
+      {
+         sutil.when(() -> SUtil.isDefaultVSGloballyVisible(any(Principal.class)))
+            .thenReturn(true);
+         AssetEntry session = hostViewsheet("session/chart");
+         AssetEntry shared = hostViewsheet("shared/chart");
+         ManagedFolderPolicy policy = mock(ManagedFolderPolicy.class);
+         when(policy.isSessionPrivateAsset(session)).thenReturn(true);
+         policies.when(ManagedFolderPolicy::get).thenReturn(policy);
+
+         XPrincipal other = user("alice", ORG2);
+         assertFalse(f.check(other, session, false), "session asset is not exposed cross-org");
+         assertTrue(f.check(other, shared, false), "shared host viewsheet stays exposed");
+         assertTrue(f.check(user("bob", HOST), session, false), "same-org user is unaffected");
+      }
+   }
+
+   private static AssetEntry hostViewsheet(String path) {
+      return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, path, null,
+                            HOST);
    }
 
    private static AssetEntry global(String path, String org) {
