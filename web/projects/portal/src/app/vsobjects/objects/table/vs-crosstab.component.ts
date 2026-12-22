@@ -1460,6 +1460,8 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
          }
       }
 
+      // after a model swap model.cells may no longer be the table the body is rendered from
+      this.table?.forEach(row => row.forEach(cell => cell.cellWidth = null));
       this.ltTable.forEach(row => row.forEach(cell => cell.cellWidth = null));
       this.rtTable.forEach(row => row.forEach(cell => cell.cellWidth = null));
       this.lbTable.forEach(row => row.forEach(cell => cell.cellWidth = null));
