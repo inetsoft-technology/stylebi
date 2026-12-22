@@ -267,7 +267,7 @@ class ModernMarkRulesTest {
 
    @Test
    void aMarkedMekkoSeparatorFallsBackToTheCardOnBothBrushingLayers() {
-      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xECEBE9),
+      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xFFFFFF),
                                          VizMark.MODERN_DARK, new Color(0x313034));
 
       for(Map.Entry<VizMark, Color> card : cards.entrySet()) {
@@ -294,7 +294,7 @@ class ModernMarkRulesTest {
 
       assertEquals(1, light.size(), "premise: one light mekko element");
       assertEquals(1, dark.size(), "premise: one dark mekko element");
-      assertEquals(new Color(0xECEBE9), light.get(0).getSeparatorFallback(), "light");
+      assertEquals(new Color(0xFFFFFF), light.get(0).getSeparatorFallback(), "light");
       assertEquals(new Color(0x313034), dark.get(0).getSeparatorFallback(), "dark");
       assertNull(light.get(0).getBorderColor(), "light border colour");
       assertNull(dark.get(0).getBorderColor(), "dark border colour");
@@ -634,7 +634,7 @@ class ModernMarkRulesTest {
 
    @Test
    void aMarkedCandleMaskFallsBackToTheCardOnBothBrushingLayers() {
-      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xECEBE9),
+      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xFFFFFF),
                                          VizMark.MODERN_DARK, new Color(0x313034));
 
       for(Map.Entry<VizMark, Color> card : cards.entrySet()) {
@@ -655,7 +655,7 @@ class ModernMarkRulesTest {
 
    @Test
    void aMarkedCandleWithoutBrushingHasTheMaskFallback() {
-      assertEquals(new Color(0xECEBE9), schemaElement(candleChart(new CandleVSChartInfo(), false),
+      assertEquals(new Color(0xFFFFFF), schemaElement(candleChart(new CandleVSChartInfo(), false),
                                                       VizMark.MODERN_LIGHT).getMaskFallback(),
                    "light");
       assertEquals(new Color(0x313034), schemaElement(candleChart(new CandleVSChartInfo(), false),
@@ -1019,7 +1019,7 @@ class ModernMarkRulesTest {
 
    @Test
    void aMarkedHierarchySeamFallsBackToTheCardOnBothBrushingLayers() {
-      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xECEBE9),
+      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xFFFFFF),
                                          VizMark.MODERN_DARK, new Color(0x313034));
 
       for(int type : SEAM_TYPES) {

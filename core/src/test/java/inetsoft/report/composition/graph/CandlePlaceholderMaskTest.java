@@ -178,6 +178,6 @@ class CandlePlaceholderMaskTest {
 
    private static final int W = 400;
    private static final int H = 240;
-   private static final Color LIGHT_CARD = new Color(0xECEBE9);
+   private static final Color LIGHT_CARD = new Color(0xFFFFFF);
    private static final Color DARK_CARD = new Color(0x313034);
 }

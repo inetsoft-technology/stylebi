@@ -132,6 +132,8 @@ class LevelStepRenderTest {
       assertEquals(TreemapElement.Type.ICICLE, elem.getMapType());
       assertEquals(0, elem.getLevelStepBase());
       assertEquals(LIGHT_CARD, elem.getLevelStepCard());
+      assertEquals(DARK_CARD, element(GraphTypes.CHART_ICICLE, VizMark.MODERN_DARK,
+                                      color(dim("Division"))).getLevelStepCard());
    }
 
    @Test
@@ -315,6 +317,6 @@ class LevelStepRenderTest {
       { "West", "Sales", "South", 300.0, 3.0 },
       { "West", "Support", "South", 150.0, 4.0 },
    };
-   private static final Color LIGHT_CARD = new Color(0xECEBE9);
+   private static final Color LIGHT_CARD = new Color(0xFFFFFF);
    private static final Color DARK_CARD = new Color(0x313034);
 }

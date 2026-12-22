@@ -117,11 +117,11 @@ class FunnelStageStepRenderTest {
 
       assertEquals(5, stages.size(), "premise: a stage per value");
       assertEquals(slot1, elem.getStageStepBase(), "the funnel steps from slot 1");
-      assertEquals(new Color(0xECEBE9), elem.getStageStepCard());
+      assertEquals(new Color(0xFFFFFF), elem.getStageStepCard());
       assertWidestOnTop(stages);
       assertRgb(slot1, stages.get(0).pixel);
       assertLightening(stages, true);
-      assertNear(new Color(0x67AEFB), stages.get(4).pixel);
+      assertNear(new Color(0x6FB4FF), stages.get(4).pixel);
    }
 
    @Test
@@ -215,7 +215,7 @@ class FunnelStageStepRenderTest {
 
       // the bottom stage, below 600, is highlighted
       assertRgb(HIGHLIGHT, stages.get(4).pixel);
-      assertNear(new Color(0x56A7FD), stages.get(3).pixel);
+      assertNear(new Color(0x5DABFF), stages.get(3).pixel);
       assertRgb(((IntervalElement) r.graph.getElement(0)).getStageStepBase(), stages.get(0).pixel);
    }
 

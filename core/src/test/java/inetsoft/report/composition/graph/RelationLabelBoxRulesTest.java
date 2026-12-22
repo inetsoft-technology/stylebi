@@ -54,7 +54,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class RelationLabelBoxRulesTest {
    private static final Map<VizMark, Color> CARDS = Map.of(
-      VizMark.MODERN_LIGHT, new Color(0xECEBE9), VizMark.MODERN_DARK, new Color(0x313034));
+      VizMark.MODERN_LIGHT, new Color(0xFFFFFF), VizMark.MODERN_DARK, new Color(0x313034));
    private static final Color PLOT = new Color(0xF3EFE6);
    private static final int[] OUTSIDE_LABEL_TYPES = {
       GraphTypes.CHART_NETWORK, GraphTypes.CHART_CIRCULAR };

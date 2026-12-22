@@ -64,7 +64,7 @@ class ModernTreeBoxTest {
    void aMarkedTreeIsTinted() {
       RelationElement light = element(GraphTypes.CHART_TREE, VizMark.MODERN_LIGHT, c -> { });
       assertEquals(0.15, light.getBoxTintAlpha(), 1e-9);
-      assertEquals(new Color(0xECEBE9), light.getBoxTintBackdrop());
+      assertEquals(new Color(0xFFFFFF), light.getBoxTintBackdrop());
       assertEquals(new Color(0x35342F), light.getBoxInk());
 
       RelationElement dark = element(GraphTypes.CHART_TREE, VizMark.MODERN_DARK, c -> { });
