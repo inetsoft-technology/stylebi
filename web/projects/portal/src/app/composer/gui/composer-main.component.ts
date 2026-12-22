@@ -318,6 +318,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @Input() vsWizard: boolean = false;
    @Input() saveToFolderId: string;
    @Input() closeOnComplete: boolean = false;
+   @Input() homeLink: string = "..";
+   // the sheet being saved because the user chose Save on the way Home (Bug #84912)
+   private homePendingSheet: Sheet = null;
+   @Input() homeVisible: boolean = false;
    @Input() setPrincipalCommand: SetPrincipalCommand;
    @Output() closed = new EventEmitter<string>();
    @ViewChild(SplitPane) splitPane: SplitPane;
@@ -1168,6 +1172,11 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    onSheetSelected(sheet: Sheet): void {
+      // the user moved on while a Save on the way Home was open: do not leave when it finishes
+      if(this.homePendingSheet && this.homePendingSheet !== sheet) {
+         this.homePendingSheet = null;
+      }
+
       if(sheet && sheet.type === "viewsheet") {
          const viewsheet: Viewsheet = sheet as Viewsheet;
 
@@ -1352,13 +1361,46 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       const scriptUri: string = "../api/script/scriptTree";
       this.modelService.getModel(scriptUri).subscribe(data => this.scriptTreePaneModel = data);
    }
-   private showCloseSheetConfirmMessage(sheet: Sheet): void {
+   /**
+    * Bug #84912: the Home button. Each modified sheet gets the same Save / Don't Save / Cancel
+    * question as closing its tab; Cancel stops, and once no sheet is modified the window leaves
+    * for the landing page.
+    */
+   goHome(): void {
+      this.homePendingSheet = null;
+      const sheet = this.sheets.find(s => s.isModified() && s.type !== "wiz");
+
+      if(!sheet) {
+         // anything still modified (a data source editor) is caught by the beforeunload prompt
+         this.navigateHome();
+         return;
+      }
+
+      const index = this.getIndexOfSheet(sheet);
+
+      if(index >= 0) {
+         this.navigateToExisting(index);
+         this.onSheetSelected(sheet);
+      }
+
+      this.showCloseSheetConfirmMessage(sheet, true);
+   }
+
+   protected navigateHome(): void {
+      window.location.href = this.homeLink;
+   }
+
+   private showCloseSheetConfirmMessage(sheet: Sheet, thenHome: boolean = false): void {
       const message = "_#(js:common.saveUnsavedChanges)";
 
       if(sheet.annotationChanged) {
          ComponentTool.showAnnotationChangedDialog(this.modalService).then((value) => {
             if(value) {
                this.closeSheet(sheet);
+
+               if(thenHome) {
+                  this.goHome();
+               }
             }
          });
       }
@@ -1368,6 +1410,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             .then((buttonClicked) => {
                switch(buttonClicked) {
                   case "yes":
+                     // the save finishes on the server; closeSheet picks the Home flow up again
+                     this.homePendingSheet = thenHome ? sheet : null;
                      this.saveAndClose(sheet);
                      break;
                   case "no":
@@ -1376,6 +1420,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                      if(sheet.type == "worksheet" && sheet.gettingStarted) {
                         this.gettingStartedService.continue(
                            this.gettingStartedService.getWorksheetId() ? StepIndex.CREATE_DASHBOARD : null);
+                     }
+
+                     if(thenHome) {
+                        this.goHome();
                      }
 
                      break;
@@ -1739,6 +1787,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private closeSheet(sheet: Sheet, deleteAutosave: boolean = false) {
+      // Bug #84912: this sheet was saved on the way to Home; go on with the next one
+      const resumeHome = this.homePendingSheet === sheet;
+      this.homePendingSheet = null;
       const index: number = this.getIndexOfSheet(sheet);
       const tabIndex: number = this.getIndexOfTab(sheet);
 
@@ -1797,6 +1848,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
       this.clipboardService.sheetClosed(sheet.runtimeId);
       this.uiContextService.sheetClose(sheet.runtimeId);
+
+      if(resumeHome) {
+         this.goHome();
+      }
    }
 
    /**
