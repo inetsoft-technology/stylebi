@@ -2580,13 +2580,32 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
    }
 
    /**
-    * Check if a PDF font used for text in the font has the character. A standard font lacks
-    * most characters outside Latin; its own metrics do not tell.
+    * Check if a character written in the font shows in any reader. A font the file does not
+    * carry may be replaced by one that lacks most characters outside Latin.
     * @param cp the code point.
     */
    public boolean showsCharacter(Font font, int cp) {
-      return !isBase14Font(getFontName(font)) || cp < 256 || cp == 0x20AC ||
-         cp >= 0x100 && cp <= 0x17F || cp >= 0x2013 && cp <= 0x2026 || isMathSymbol(cp);
+      switch(cp) {
+      case 0x111:  // written as eth
+      case 0x2202: // written as delta
+      case 0x40D:  // these have no usable glyph name
+      case 0x450:
+      case 0x45D:
+      case 0x201F:
+      case 0x2023:
+         return false;
+      }
+
+      return cp <= 0x17F || cp == 0x20AC || cp >= 0x2013 && cp <= 0x2015 ||
+         cp >= 0x2017 && cp <= 0x201E || cp >= 0x2020 && cp <= 0x2022 || cp == 0x2026 ||
+         cp >= 0x2200 && isMappedSymbol(cp) || cp <= 0xFFFF && isFontInFile(font);
+   }
+
+   /**
+    * Check if the file carries the font used for text in the font.
+    */
+   protected boolean isFontInFile(Font font) {
+      return false;
    }
 
    /**
@@ -2603,9 +2622,9 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
 
       boolean base14 = isBase14Font(getFontName(getFont()));
 
-      // the metrics have no width for a math symbol, nor in a standard font past Latin-1
+      // the metrics have no width for a mapped symbol, nor in a standard font past Latin-1
       if(str.codePoints().anyMatch(
-         cp -> isMathSymbol(cp) || base14 && cp > 255 && cp != 0x20AC))
+         cp -> isMappedSymbol(cp) || base14 && cp > 255 && cp != 0x20AC))
       {
          return false;
       }
@@ -2620,10 +2639,10 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
    }
 
    /**
-    * Check if a character is written in the symbol font as a math symbol.
+    * Check if a character is written in the symbol font.
     */
-   private boolean isMathSymbol(int cp) {
-      return mapSymbol && cp >= 0x2200 && cp <= 0x22EF && SymbolMapper.map((char) cp) != 0;
+   private boolean isMappedSymbol(int cp) {
+      return mapSymbol && cp <= 0xFFFF && SymbolMapper.map((char) cp) != 0;
    }
 
    /**

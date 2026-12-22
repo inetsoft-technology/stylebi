@@ -38,6 +38,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -117,6 +118,43 @@ class RichTitleSvgExportTest {
    }
 
    @Test
+   void aTitlePastItsLaneIsClippedToIt() throws Exception {
+      markedChart().setRichTitle(infoTitle());
+      List<Rectangle2D> lanes = new ArrayList<>();
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      SVGVSExporter exporter = new SVGVSExporter(out) {
+         @Override
+         protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                      ResolvedRichTitle rich, Insets insets, String alt)
+         {
+            Rectangle2D lane = getTitleImageBounds(getHelper(), box, insets);
+            lanes.add(lane);
+            int width = (int) lane.getWidth() + 100;
+            int height = (int) lane.getHeight() + 50;
+            ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, width, height);
+            cell.setBackgroundColor(new Color(25, 118, 109));
+            cell.setBox(0, 0, width, height);
+            super.drawRichTitle(info, box, new ResolvedRichTitle(
+               width, new int[] { width }, new int[] { height }, List.of(cell)), insets, alt);
+         }
+      };
+
+      export(exporter);
+      exporter.write();
+      String svg = out.toString(StandardCharsets.UTF_8);
+
+      assertEquals(1, paths(svg, INK).size(), "one group in the cell's colour");
+      String box = svg.substring(svg.indexOf(paths(svg, INK).get(0)));
+      box = box.substring(0, box.indexOf("</g"));
+      assertEquals(1, count(box, "clip-path="), "the box is clipped: " + box);
+      Matcher id = Pattern.compile("clip-path=\"url\\(#(\\w+)\\)").matcher(box);
+      assertTrue(id.find(), box);
+      // the clip and the box are both relative to the lane's corner
+      assertEquals(new Rectangle2D.Double(0, 0, lanes.get(0).getWidth(), lanes.get(0).getHeight()),
+                   clipBounds(svg, id.group(1)));
+   }
+
+   @Test
    void aPngKeepsTheTitleAndFootnoteImages() throws Exception {
       RichTitle title = infoTitle();
       title.setInfoFootnote(true);
@@ -168,6 +206,28 @@ class RichTitleSvgExportTest {
       }
 
       return found;
+   }
+
+   // the bounds of a polygonal clip path
+   private static Rectangle2D clipBounds(String svg, String id) {
+      Matcher clip = Pattern.compile("id=\"" + id + "\"\\s*><path d=\"([^\"]*)\"").matcher(svg);
+      assertTrue(clip.find(), "the clip " + id);
+      Matcher points = Pattern.compile("[ML](\\S+) (\\S+)").matcher(clip.group(1));
+      Rectangle2D bounds = null;
+
+      while(points.find()) {
+         double x = Double.parseDouble(points.group(1));
+         double y = Double.parseDouble(points.group(2));
+
+         if(bounds == null) {
+            bounds = new Rectangle2D.Double(x, y, 0, 0);
+         }
+         else {
+            bounds.add(x, y);
+         }
+      }
+
+      return bounds;
    }
 
    private static int count(String text, String part) {

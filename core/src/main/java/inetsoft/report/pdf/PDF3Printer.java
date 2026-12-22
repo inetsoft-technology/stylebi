@@ -149,6 +149,13 @@ public class PDF3Printer extends PDFPrinter {
       return super.getFontName(font);
    }
 
+   @Override
+   protected boolean isFontInFile(Font font) {
+      String name = getFontName(font);
+      return embedFont && !isBase14Font(name) &&
+         fontMgr.getFontInfo(name) instanceof TTFontInfo info && !info.isCFFont();
+   }
+
    // in format 'font name,BoldItalic'
    protected String getPSName(String name, Font font) {
       String fontsub = "";
