@@ -32,7 +32,7 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleRuleDraft, RichTitleRunDraft,
    RichTitleRunPreview, RichTitleSeriesOption, RichTitleTone
 } from "./rich-title-draft";
-import { findingText } from "./rich-title-checks";
+import { findingText, shownFindings } from "./rich-title-checks";
 import { capMessage, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 import { chipColor, RichTitleRuleChip, RichTitleRuleList } from "./rich-title-rule-list.component";
 import {
@@ -123,7 +123,7 @@ export class RichTitleHighlightPane {
    }
 
    ruleFindings(rule: RichTitleRuleDraft): RichTitleFinding[] {
-      return (this.findings || []).filter(f => f.rule != null && f.rule === rule.name);
+      return shownFindings(this.findings).filter(f => f.rule != null && f.rule === rule.name);
    }
 
    readonly hasFindings = (rule: RichTitleRuleDraft): boolean => this.ruleFindings(rule).length > 0;
@@ -198,7 +198,7 @@ export class RichTitleHighlightPane {
    }
 
    get stateWordFindings(): RichTitleFinding[] {
-      return (this.findings || []).filter(f => f.field === "STATE_WORD" && !f.rule);
+      return shownFindings(this.findings).filter(f => f.field === "STATE_WORD" && !f.rule);
    }
 
    setStateWord(on: boolean): void {

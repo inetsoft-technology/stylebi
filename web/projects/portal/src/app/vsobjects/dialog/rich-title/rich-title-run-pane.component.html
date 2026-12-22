@@ -323,6 +323,11 @@
               }
             </div>
           }
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="rich-title-signed"
+              [checked]="!!run.signed" (change)="setSigned($any($event.target).checked)">
+            <label class="form-check-label" for="rich-title-signed">_#(js:richTitle.signed)</label>
+          </div>
         }
       }
       @if (!isProgress) {

@@ -46,7 +46,7 @@ import {
    RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
 import {
-   findingText, PointerNote, pointerNote, pointerText, TrapKind, trapNotes, trapText
+   findingText, PointerNote, pointerNote, pointerText, shownFindings, TrapKind, trapNotes, trapText
 } from "./rich-title-checks";
 import {
    driverFieldShown, driverUsers, hideLabel, isUneditedPair, replaceWithPair, setPolarity,
@@ -451,7 +451,7 @@ export class RichTitleRunPane {
    }
 
    fieldFindings(field: string): RichTitleFinding[] {
-      return (this.findings || []).filter(f => f.field === field && !f.rule);
+      return shownFindings(this.findings).filter(f => f.field === field && !f.rule);
    }
 
    fixPointer(): void {
@@ -577,6 +577,17 @@ export class RichTitleRunPane {
       this.changed.emit();
    }
 
+   setSigned(on: boolean): void {
+      if(on) {
+         this.run.signed = true;
+      }
+      else {
+         delete this.run.signed;
+      }
+
+      this.changed.emit();
+   }
+
    setHideWhenEmpty(on: boolean): void {
       this.run.hideWhenEmpty = on;
       this.changed.emit();
@@ -591,8 +602,12 @@ export class RichTitleRunPane {
       const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
       const input: HTMLElement = box?.textInput?.nativeElement;
 
+      const host = this.host.nativeElement;
+      // an expression's input isn't the combo box's text input
+      const expression = host.querySelector<HTMLElement>(this.run?.type === "symbol" ?
+         "#rich-title-driver input" : "#rich-title-value input");
       // an info symbol shows no driver, a key no value
-      const target = input ?? this.host.nativeElement.querySelector<HTMLElement>(
+      const target = input ?? expression ?? host.querySelector<HTMLElement>(
          "#rich-title-shape, #rich-title-font-mode");
       target?.focus();
 

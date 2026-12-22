@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   findingText, hasClientNotes, isLiteralValue, missingFontText, POINTER_DOWN, POINTER_UP, pointerNote,
+   findingText, hasClientNotes, isLiteralValue, missingFontText, POINTER_DOWN, POINTER_UP, pointerNote, shownFindings,
    pointerText, quotedStrings, splitAtTriangles, trapNotes, trapText
 } from "./rich-title-checks";
 import { RichTitleCellDraft, RichTitleRunDraft } from "./rich-title-draft";
@@ -228,6 +228,16 @@ describe("rich title checks", () => {
       expect(findingText({ kind: "SCRIPT", field: "VALUE" }))
          .toBe("_#(js:The expression failed.)"
          + " _#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)");
+   });
+
+   it("a finding of an unknown kind shows its message, or nothing", () => {
+      const said: any = { kind: "COMPARISON", field: "VALUE", message: "Date comparison is off." };
+      const silent: any = { kind: "LATER", field: "VALUE" };
+      const font: any = { kind: "FONT", field: "FONT", family: "Foo" };
+      expect(findingText(said)).toBe("Date comparison is off.");
+      expect(findingText(silent)).toBe("");
+      expect(shownFindings([said, silent, font])).toEqual([said, font]);
+      expect(shownFindings(null)).toEqual([]);
    });
 
    it("noteTexts", () => {

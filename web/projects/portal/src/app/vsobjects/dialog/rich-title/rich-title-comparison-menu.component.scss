@@ -1,0 +1,57 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// the host leaves its children to the button row
+:host {
+  display: contents;
+}
+
+.rich-title-comparison-reason {
+  order: 1;
+  flex: 0 0 100%;
+}
+
+.rich-title-comparison-menu {
+  max-width: min(20rem, calc(100vw - 2rem));
+  max-height: min(20rem, 40vh);
+  overflow-y: auto;
+
+  .dropdown-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    // !important: the global focus-visible rule removes outlines
+    &:focus-visible {
+      outline: 2px solid var(--inet-focus-ring-color) !important;
+      outline-offset: -2px;
+    }
+  }
+
+  .rich-title-comparison-measure {
+    padding-inline-start: calc(var(--bs-dropdown-item-padding-x) + 1rem);
+  }
+}
+
+.rich-title-comparison-why {
+  padding: var(--bs-dropdown-item-padding-y) var(--bs-dropdown-item-padding-x);
+}
+
+@media (forced-colors: active) {
+  .rich-title-comparison-menu .dropdown-item:focus-visible {
+    outline-color: Highlight !important;
+  }
+}

@@ -262,6 +262,11 @@ export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void
       run.spaceBefore = false;
    }
 
+   // a symbol shows no number
+   if(type === "symbol") {
+      delete run.signed;
+   }
+
    run.type = type;
 
    // only an info symbol has a tooltip

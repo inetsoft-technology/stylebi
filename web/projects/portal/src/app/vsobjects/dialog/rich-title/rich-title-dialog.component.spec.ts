@@ -1655,6 +1655,123 @@ describe("RichTitleDialog", () => {
       expect(comp.nativeElement.querySelector(".rich-title-preview-error")).toBeNull();
    });
 
+   describe("comparison runs", () => {
+      const COMPARISON = "../api/composer/vs/rich-title/comparison/";
+      const measure = (name: string): any => ({
+         name, label: name, changeValue: "=change " + name, percentValue: "=percent " + name,
+         changeFormat: null, percentFormat: null
+      });
+      const add = (): HTMLButtonElement =>
+         comp.nativeElement.querySelector("#rich-title-comparison-add");
+      const entry = (id: string): HTMLButtonElement =>
+         comp.nativeElement.querySelector("#rich-title-comparison-" + id);
+
+      function answer(...names: string[]): void {
+         http.expectOne(r => r.url.startsWith(COMPARISON)).flush({
+            available: true, reason: null, labelValue: "=label", measures: names.map(measure)
+         });
+         comp.detectChanges();
+      }
+
+      function selectFirst(): void {
+         dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+         comp.detectChanges();
+      }
+
+      it("loads the chart's comparison once and offers nothing until then", () => {
+         create();
+         settle();
+         selectFirst();
+         expect(add().getAttribute("aria-disabled")).toBe("true");
+         dialog.edited();
+         settle();
+         const reqs = http.match(r => r.url.startsWith(COMPARISON));
+         expect(reqs.length).toBe(1);
+         expect(reqs[0].request.method).toBe("GET");
+         expect(reqs[0].request.url).toBe(COMPARISON + "Chart1/" + Tool.byteEncode("rt/1.a"));
+         reqs[0].flush({ available: true, reason: null, labelValue: "=label", measures: [] });
+         comp.detectChanges();
+         expect(add().hasAttribute("aria-disabled")).toBe(false);
+         expect(add().disabled).toBe(false);
+      });
+
+      it("a failed request leaves the dialog working with the menu disabled", () => {
+         create();
+         http.expectOne(r => r.url.startsWith(COMPARISON))
+            .flush("boom", { status: 500, statusText: "Server Error" });
+         settle();
+         selectFirst();
+         expect(add().getAttribute("aria-disabled")).toBe("true");
+         expect(comp.nativeElement.querySelector(".rich-title-preview-error")).toBeNull();
+         expect(modal.open).not.toHaveBeenCalled();
+         button("_#(js:+ Text)").click();
+         expect(dialog.draft.cells[0].runs.length).toBe(2);
+         settle();
+      });
+
+      it("adds the badge after the selected run, selects it and focuses its value", () => {
+         create();
+         document.body.appendChild(comp.nativeElement);
+         settle();
+         answer("Sum(Sales)");
+         selectFirst();
+         add().click();
+         comp.detectChanges();
+         entry("percentChange").click();
+         comp.detectChanges();
+         const added = dialog.draft.cells[0].runs[1];
+         expect(added.value).toBe("=percent Sum(Sales)");
+         expect(added.type).toBe("badge");
+         expect(dialog.selectedRun.run).toBe(added);
+         expect(document.activeElement)
+            .toBe(comp.nativeElement.querySelector("#rich-title-value input"));
+         vi.advanceTimersByTime(400);
+         const reqs = pending();
+         expect(reqs[0].request.body.draft.cells[0].runs[1].signed).toBe(true);
+         expect("signed" in reqs[0].request.body.draft.cells[0].runs[0]).toBe(false);
+         reqs.forEach(r => r.flush(previewModel(1)));
+      });
+
+      it("Escape in the open menu doesn't cancel the dialog", () => {
+         create();
+         settle();
+         answer("Sum(Sales)");
+         selectFirst();
+         let cancelled = 0;
+         dialog.onCancel.subscribe(() => cancelled++);
+         const escape = (el: HTMLElement) => {
+            el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            comp.detectChanges();
+         };
+         add().click();
+         comp.detectChanges();
+         escape(entry("label"));
+         expect(cancelled).toBe(0);
+         escape(add());
+         expect(cancelled).toBe(1);
+      });
+
+      it("a full cell gives the cap as the reason", () => {
+         const draft = fixture();
+         draft.cells[0].runs = Array.from({ length: 12 }, (_, i) => run("c" + i, "v"));
+         create(true, draft);
+         settle();
+         answer("Sum(Sales)");
+         selectFirst();
+         expect(add().getAttribute("aria-disabled")).toBe("true");
+         expect(entry("reason").textContent).toBe("_#(js:A cell can have at most 12 runs.)");
+      });
+
+      it("a finding with nothing to say marks no run", () => {
+         create();
+         settle(previewModel(1, { runs: [{
+            id: "r1", match: null, driverType: null, driverText: null,
+            findings: [<any> { kind: "LATER", field: "VALUE" }]
+         }] }));
+         expect(comp.nativeElement.querySelector(".rich-title-run-mark")).toBeNull();
+      });
+   });
+
    it("marksRunsWithWarnings", () => {
       const draft = fixture();
       draft.cells[0].runs = [run("a", "Sales"), run("b", "▲"), run("c", "plain")];
