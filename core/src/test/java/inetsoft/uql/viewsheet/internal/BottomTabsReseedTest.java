@@ -152,10 +152,9 @@ class BottomTabsReseedTest {
       VizModernizeUtil.modernize(vs);
 
       assertNotEquals(legacyLane, list.getTitleHeight(), "premise: the lane moved");
-      // C13b: a top-level dropdown stands on the strip by its control height (compact 28), not
-      // its lane (32)
-      assertEquals(28, list.getDropdownTitleHeight());
-      assertEquals(new Point(78, STRIP - 28), list.getPixelOffset());
+      // a top-level dropdown stands on the strip by its lane (compact 32)
+      assertEquals(32, list.getDropdownTitleHeight());
+      assertEquals(new Point(78, STRIP - 32), list.getPixelOffset());
    }
 
    // top tabs hang their children below the strip, so a resize there needs no move
