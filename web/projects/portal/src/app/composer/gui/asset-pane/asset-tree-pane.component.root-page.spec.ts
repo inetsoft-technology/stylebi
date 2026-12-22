@@ -17,7 +17,7 @@
  */
 
 /**
- * Bug #84831 step 2: a click on the "Data Worksheet" root opens its page (one request, no tree
+ * Bug #84831 steps 2 and 3: a click on the "Data Worksheet" or "Dashboard" root opens its page (one request, no tree
  * expansion); the chevron never opens a page; the subfolders and the Private roots keep today's
  * behaviour; nothing happens in the classic look or the deployed mode.
  */
@@ -56,7 +56,7 @@ function dataSourceRoot(): TreeNodeModel {
    } as any;
 }
 
-describe("AssetTreePane - Data Worksheet root", () => {
+describe("AssetTreePane - Data Worksheet and Dashboard roots", () => {
    let fixture: ComponentFixture<AssetTreePane>;
    let comp: AssetTreePane;
    let manager: DatasourcesManagerService;
@@ -118,11 +118,50 @@ describe("AssetTreePane - Data Worksheet root", () => {
       expect(openRootPage).toHaveBeenCalledWith("worksheet");
    });
 
-   it("should leave a subfolder, the Private roots and the Dashboard root alone", () => {
+   it("should leave a subfolder, the Private roots and the Library root alone", () => {
       comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "Examples")]);
       comp.onNodesSelected([folder(AssetConstants.USER_SCOPE, "/")]);
-      comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "/", AssetType.REPOSITORY_FOLDER)]);
+      comp.onNodesSelected([folder(AssetConstants.COMPONENT_SCOPE, "/", AssetType.LIBRARY_FOLDER)]);
       expect(openRootPage).not.toHaveBeenCalled();
+   });
+
+   describe("the Dashboard root (step 3, A6-A8)", () => {
+      it("should open the Dashboards page once when the root is selected, and not expand the tree", () => {
+         const root = folder(AssetConstants.GLOBAL_SCOPE, "/", AssetType.REPOSITORY_FOLDER);
+         const expand = vi.fn();
+         (comp as any).assetTree = { expandNode: expand, selectNodes: vi.fn() };
+         comp.onNodesSelected([root]);
+         expect(openRootPage).toHaveBeenCalledTimes(1);
+         expect(openRootPage).toHaveBeenCalledWith("dashboard");
+         expect(expand).not.toHaveBeenCalled();
+         expect(root.expanded).toBeFalsy();
+         expect(show).not.toHaveBeenCalled();
+      });
+
+      it("should leave a dashboard folder, the Private Dashboard root and a dashboard alone", () => {
+         comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "Examples", AssetType.REPOSITORY_FOLDER)]);
+         comp.onNodesSelected([folder(AssetConstants.USER_SCOPE, "/", AssetType.REPOSITORY_FOLDER)]);
+         comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "db1", AssetType.VIEWSHEET)]);
+         comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "/")]);
+         // only the Data Worksheet root of these opened a page
+         expect(openRootPage.mock.calls).toEqual([["worksheet"]]);
+      });
+
+      it("should open the page while a worksheet is focused", () => {
+         comp.focusedSheet = { type: "worksheet" } as any;
+         comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "/", AssetType.REPOSITORY_FOLDER)]);
+         expect(openRootPage).toHaveBeenCalledWith("dashboard");
+      });
+
+      it("should do nothing in the classic look and in the deployed mode", () => {
+         const root = folder(AssetConstants.GLOBAL_SCOPE, "/", AssetType.REPOSITORY_FOLDER);
+         document.body.classList.remove("viz-shell");
+         comp.onNodesSelected([root]);
+         document.body.classList.add("viz-shell");
+         comp.deployed = true;
+         comp.onNodesSelected([root]);
+         expect(openRootPage).not.toHaveBeenCalled();
+      });
    });
 
    it("should do nothing in the classic look and in the deployed mode", () => {
@@ -134,7 +173,7 @@ describe("AssetTreePane - Data Worksheet root", () => {
       expect(openRootPage).not.toHaveBeenCalled();
    });
 
-   it("should leave the Enter key on a selected root to step 3: no Enter fallback for the root", () => {
+   it("should not act on an Enter whose target is not a tree row (the fallback covers no root)", () => {
       vi.useFakeTimers();
       (comp as any).selectedNodes = [folder(AssetConstants.GLOBAL_SCOPE, "/")];
       (comp as any).onTreeKeydown(<any> { key: "Enter", target: document.body });

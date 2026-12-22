@@ -106,6 +106,51 @@ describe("AssetOperationsService", () => {
       });
    });
 
+   describe("the kind of a folder (step 3 review I2)", () => {
+      const dashFolder = () => ({ ...entry(AssetType.REPOSITORY_FOLDER, "Examples", true),
+         identifier: "1^4097^__NULL__^Examples^host-org" });
+
+      it("should not reach an open worksheet from a dashboard folder, in isAssetOpened and the finder", () => {
+         tabs = [tab("2", "Examples/ws1")];
+         expect(service.isAssetOpened(dashFolder(), ctx)).toBe(false);
+         expect(service.containsOpenedLibraryAssets(dashFolder(), ctx)).toEqual([]);
+      });
+
+      it("should not reach an open dashboard from a worksheet folder", () => {
+         tabs = [tab("128", "Examples/db1")];
+         expect(service.isAssetOpened(entry(AssetType.FOLDER, "Examples", true), ctx)).toBe(false);
+         expect(service.containsOpenedLibraryAssets(entry(AssetType.FOLDER, "Examples", true), ctx))
+            .toEqual([]);
+      });
+
+      it("should still reach the open dashboards of a dashboard folder and the worksheets of a worksheet folder", () => {
+         tabs = [tab("128", "Examples/db1"), tab("2", "Examples/ws1")];
+         expect(service.containsOpenedLibraryAssets(dashFolder(), ctx)).toEqual([tabs[0]]);
+         expect(service.containsOpenedLibraryAssets(entry(AssetType.FOLDER, "Examples", true), ctx))
+            .toEqual([tabs[1]]);
+      });
+
+      it("should not refuse the rename of a dashboard folder for an open worksheet of that name", () => {
+         tabs = [tab("2", "Examples/ws1")];
+         expect(service.renameAsset(dashFolder(), "x", ctx)).toBe(true);
+         expect(message).not.toHaveBeenCalled();
+         tabs = [tab("128", "Examples/db1")];
+         expect(service.renameAsset(dashFolder(), "x", ctx)).toBe(false);
+      });
+
+      it("should not close an open worksheet when a dashboard folder is deleted, and the reverse", async () => {
+         vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+         tabs = [tab("2", "Examples/ws1"), tab("128", "Examples/db1")];
+         service.deleteAssets([dashFolder()], ctx);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalledTimes(1));
+         expect(closed).toEqual([tabs[1]]);
+         closed.length = 0;
+         service.deleteAssets([entry(AssetType.FOLDER, "Examples", true)], ctx);
+         await vi.waitFor(() => expect(model.sendModel).toHaveBeenCalledTimes(2));
+         expect(closed).toEqual([tabs[0]]);
+      });
+   });
+
    describe("rename", () => {
       it("should refuse an open worksheet or a folder with one in the message line, sending nothing", () => {
          tabs = [tab("2", "Examples/ws")];

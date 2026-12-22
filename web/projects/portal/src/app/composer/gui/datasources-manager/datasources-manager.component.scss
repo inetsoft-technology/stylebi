@@ -120,6 +120,13 @@
   outline-offset: 2px;
 }
 
+// the page title takes the focus after a keyboard open of a root of the Assets tree
+.dsm-title:focus-visible {
+  outline: 2px solid var(--inet-focus-ring-color);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 // ---- tooltips ----
 
 .dsm-tipwrap {

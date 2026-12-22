@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {from as observableFrom,  BehaviorSubject ,  Observable } from "rxjs";
+import { AssetEntry } from "../../../../../shared/data/asset-entry";
 import { ViewsheetClientService } from "../../common/viewsheet-client";
 import { VSObjectTreeNode } from "./vs-object-tree-node";
 
@@ -29,6 +30,11 @@ export abstract class Sheet {
    public type: SheetType;
    public runtimeId: string;
    public newSheet: boolean;
+   /**
+    * The folder a new sheet was opened from (a root page's shown folder): the first Save As
+    * proposes it while it exists.
+    */
+   public saveFolder: AssetEntry;
    public meta: boolean;
    public autoSaveFile: string;
    public socketConnection: ViewsheetClientService;
@@ -107,6 +113,7 @@ export abstract class Sheet {
          this.type = sheet.type;
          this.runtimeId = sheet.runtimeId;
          this.newSheet = sheet.newSheet;
+         this.saveFolder = sheet.saveFolder;
          this.socketConnection = sheet.socketConnection;
          this.objectTree = sheet.objectTree;
          this.points = sheet.points;

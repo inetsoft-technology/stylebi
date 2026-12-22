@@ -17,6 +17,7 @@
  */
 import { Injectable } from "@angular/core";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
+import { AssetEntry } from "../../../../../shared/data/asset-entry";
 import { OpenSheetEvent } from "../data/open-sheet-event";
 
 /** Where the manager should show: a folder, and optionally one row of it to select. */
@@ -50,7 +51,8 @@ export class DatasourcesManagerService {
    private readonly newQuerySubject = new Subject<DatasourcesNewQuery>();
    private readonly changedSubject = new Subject<void>();
    private readonly openSheetSubject = new Subject<OpenSheetEvent>();
-   private readonly newWorksheetSubject = new Subject<void>();
+   private readonly newWorksheetSubject = new Subject<AssetEntry | null>();
+   private readonly newViewsheetSubject = new Subject<AssetEntry | null>();
    private pending: DatasourcesTarget | null = null;
 
    /** Open or focus the Data Sources tab, optionally at a folder / row. */
@@ -118,12 +120,27 @@ export class DatasourcesManagerService {
       return this.openSheetSubject.asObservable();
    }
 
-   /** The Data Worksheets page asks for a new worksheet; Composer creates it. */
-   requestNewWorksheet(): void {
-      this.newWorksheetSubject.next();
+   /**
+    * The Data Worksheets page asks for a new worksheet; Composer creates it. The folder the page
+    * shows is the one the first Save As proposes.
+    */
+   requestNewWorksheet(folder: AssetEntry = null): void {
+      this.newWorksheetSubject.next(folder);
    }
 
-   get newWorksheetRequests(): Observable<void> {
+   get newWorksheetRequests(): Observable<AssetEntry | null> {
       return this.newWorksheetSubject.asObservable();
+   }
+
+   /**
+    * The Dashboards page asks for a new dashboard; Composer opens the new-dashboard dialog, and
+    * the folder travels through it to the first Save As.
+    */
+   requestNewViewsheet(folder: AssetEntry = null): void {
+      this.newViewsheetSubject.next(folder);
+   }
+
+   get newViewsheetRequests(): Observable<AssetEntry | null> {
+      return this.newViewsheetSubject.asObservable();
    }
 }

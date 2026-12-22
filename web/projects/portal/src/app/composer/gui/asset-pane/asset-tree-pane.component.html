@@ -18,6 +18,7 @@
 <asset-tree tabindex="0" class="h-100"
             [class.data-sources-open]="focusedPage === 'datasources'"
             [class.root-page-worksheet-open]="focusedPage === 'root-page:worksheet'"
+            [class.root-page-dashboard-open]="focusedPage === 'root-page:dashboard'"
             [datasources]="!wizComposer && showDataSources"
             [columns]="!wizComposer && focusedSheet?.type === 'worksheet'"
             [includeModel]="!wizComposer && focusedSheet?.type === 'worksheet'"

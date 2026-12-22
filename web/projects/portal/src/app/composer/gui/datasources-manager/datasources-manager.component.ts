@@ -112,6 +112,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    @Input() openTabs: ComposerTabModel[] = [];
    /** A tab of an asset that is deleted closes. */
    @Output() tabClose = new EventEmitter<ComposerTabModel>();
+   /** The user may create here (the dashboard page: the Composer's dashboard permission). */
+   @Input() createAllowed = true;
 
    @Input() set paneWidth(value: number) {
       if(value > 0) {
@@ -143,7 +145,12 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    path = "";
    chain: DataSourceInfo[] = [];
    isRoot = true;
-   canCreate = false;
+   /** The listing's answer; the creating right of the page (`createAllowed`) is read live. */
+   private listCanCreate = false;
+
+   get canCreate(): boolean {
+      return this.listCanCreate && this.createAllowed;
+   }
    loading = true;
    loadError = false;
    rows: ManagerRow[] = [];
@@ -192,9 +199,17 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return this.profile.texts;
    }
 
-   /** A page of worksheets: no status, no models, no connection test. */
-   get ws(): boolean {
-      return this.profile.kind === "worksheet";
+   /**
+    * A root page that is not the Data Sources page (worksheets, dashboards): no status, no
+    * models, no connection test, and its own texts, rows and menus.
+    */
+   get rootPage(): boolean {
+      return this.profile.kind !== "dataSource";
+   }
+
+   /** The page offers Move (bulk bar, folder actions, drag); dashboards do not. */
+   get canMove(): boolean {
+      return this.profile.canMove !== false;
    }
 
    /** The page has the data source part: status, test, models and the data source builders. */
@@ -203,7 +218,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    get pageIcon(): string {
-      return this.ws ? "shared-worksheet-icon" : "data-source-folder-icon";
+      switch(this.profile.kind) {
+      case "worksheet": return "shared-worksheet-icon";
+      case "dashboard": return "shared-viewsheet-icon";
+      default: return "data-source-folder-icon";
+      }
    }
 
    readonly folderLabel = "_#(js:Folder)";
@@ -220,13 +239,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       this.appInfo?.isEnterprise().pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(enterprise => this.enterprise = !!enterprise);
 
-      if(!this.ws) {
+      if(!this.rootPage) {
          // the navigation and the pending target are the Data Sources page's
          this.service.navigation.pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe(target => this.go(target));
       }
 
-      const pending = this.ws ? null : this.service.takePending();
+      const pending = this.rootPage ? null : this.service.takePending();
       this.go(pending ?? { path: "" });
 
       if(typeof ResizeObserver !== "undefined") {
@@ -252,7 +271,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       clearTimeout(this.messageTimer);
       clearTimeout(this.silentTimer);
 
-      if(!this.ws) {
+      if(!this.rootPage) {
          this.service.reportFolder(null);
       }
    }
@@ -354,7 +373,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                return;
             }
 
-            if(this.ws && !this.searching && model.resolved != null && model.resolved !== this.path) {
+            if(this.rootPage && !this.searching && model.resolved != null && model.resolved !== this.path) {
                // the shown folder is gone (deleted or renamed elsewhere): the answer is the chain of
                // the nearest folder that exists, with the rows of the dead one; show that folder
                this.path = model.resolved;
@@ -363,7 +382,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                return;
             }
 
-            this.canCreate = model.canCreate;
+            this.listCanCreate = model.canCreate;
             this.vpmAvailable = !!model.vpmAvailable;
             this.chain = model.chain;
             this.isRoot = model.root;
@@ -371,7 +390,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.loading = false;
             this.refreshing = false;
 
-            if(!this.ws) {
+            if(!this.rootPage) {
                this.service.reportFolder(this.path);
             }
 
@@ -404,7 +423,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.cdr.markForCheck();
          },
          error: () => {
-            if(seq === this.loadSeq && this.ws && this.path && !this.searching) {
+            if(seq === this.loadSeq && this.rootPage && this.path && !this.searching) {
                // the shown folder was deleted or renamed elsewhere: go up to the nearest folder
                // that exists; the selection stays by row key (rows that remain)
                this.path = parentPath(this.path);
@@ -1282,7 +1301,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.go({ path: parentPath(this.path), select: this.path });
          }
       }
-      else if(key === "F2" && this.ws && current && !current.placeholder) {
+      else if(key === "F2" && this.rootPage && current && !current.placeholder) {
          event.preventDefault();
          this.renameRow(current);
       }
@@ -1520,8 +1539,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          items: [
             this.item("rename", "_#(js:Rename)", !this.folderEditable(folder),
                () => this.renameFolderInfo(folder)),
-            this.item("move", "_#(js:Move)", !this.folderEditable(folder),
-               () => this.moveInfos([folder])),
+            ...(this.canMove ? [this.item("move", "_#(js:Move)", !this.folderEditable(folder),
+               () => this.moveInfos([folder]))] : []),
             this.item("delete", "_#(js:Delete)", !folder?.deletable,
                () => this.deleteInfos([folder]))
          ]
@@ -1631,9 +1650,34 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return items;
    }
 
+   /**
+    * The menu of a dashboard row, a dashboard folder row, or the Private folder: the server sends
+    * no per-row flags, so Rename and Delete are always enabled and a refusal is the server's
+    * message. Dashboards have no Details and no Move item.
+    */
+   private dashboardMenuItems(row: ManagerRow): MenuItem[] {
+      if(row.pinned) {
+         return [this.item("open", "_#(js:Open)", false, () => this.activate(row))];
+      }
+
+      const items: MenuItem[] = [];
+
+      if(!row.folder) {
+         items.push(this.item("open", "_#(js:Open)", false, () => this.edit(row)));
+         items.push(this.item("openMeta", "_#(js:Open in Metadata mode)", false,
+            () => this.openAlternate(row)));
+      }
+
+      items.push(this.item("rename", "_#(js:Rename)", false, () => this.renameRow(row)));
+      items.push(this.item("delete", "_#(js:Delete)", false,
+         () => this.deleteRows(this.selected.has(row.key) ? this.topSelectedRows : [row])));
+      return items;
+   }
+
    private rowMenuItems(row: ManagerRow): MenuItem[] {
-      if(this.ws) {
-         return this.worksheetMenuItems(row);
+      if(this.rootPage) {
+         return this.profile.kind === "dashboard" ? this.dashboardMenuItems(row) :
+            this.worksheetMenuItems(row);
       }
 
       if(row.model) {
@@ -1767,7 +1811,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       }
 
       // a worksheet opens for whoever can read it; a data source needs the edit right
-      if(!row || row.folder || (!this.ws && !row.info.editable)) {
+      if(!row || row.folder || (!this.rootPage && !row.info.editable)) {
          return;
       }
 
@@ -1776,6 +1820,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    showInfo(row: ManagerRow): void {
       this.strategy.showInfo?.(row.info);
+   }
+
+   /** "Open in Metadata mode" of a dashboard. */
+   openAlternate(row: ManagerRow): void {
+      if(row && !row.folder && !row.placeholder) {
+         this.strategy.openAlternate?.(row.info);
+      }
    }
 
    /** Rename of a row; the focus stays on the renamed row. */
@@ -1806,7 +1857,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    }
 
    renameFolder(row: ManagerRow): void {
-      if(this.ws) {
+      if(this.rootPage) {
          this.renameRow(row);
          return;
       }
@@ -1849,7 +1900,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          return;
       }
 
-      const next = this.ws ? this.focusAfterDelete(items) : undefined;
+      const next = this.rootPage ? this.focusAfterDelete(items) : undefined;
 
       // runs once the server answered: a refused or cancelled delete keeps selection and focus
       this.strategy.delete(items, (success, message) => {
@@ -1975,6 +2026,11 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          [String(this.topSelectedRows.length)]);
    }
 
+   /** The line under the search box: a search of a dashboard page is a filter of the shown folder. */
+   get searchNote(): string {
+      return !this.isRoot && !this.loadError ? (this.texts.searchNote ?? null) : null;
+   }
+
    get searchBanner(): string {
       return ExpandStringDirective.expandString("_#(js:Search results: {0} in {1})",
          [this.searchApplied, this.searchFolder]);
@@ -2005,7 +2061,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** The Created by cell: blank for a folder of Data Sources; blank for the Private folder. */
    createdByText(row: ManagerRow): string {
-      return (this.ws ? row.pinned : row.folder) ? "" : row.info.createdBy;
+      return (this.rootPage ? row.pinned : row.folder) ? "" : row.info.createdBy;
    }
 
    /** The Created line of the panel. */
@@ -2076,7 +2132,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          dropped.push(this.dateLabel(row));
       }
 
-      if(this.searching && !this.hasColumn("location")) {
+      if(this.searching && this.profile.columns.display.includes("location") &&
+         !this.hasColumn("location"))
+      {
          dropped.push(this.locationLabel(row));
       }
 
@@ -2212,7 +2270,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
     * and the empty text of the page is shown below it.
     */
    get emptyBelowKind(): "none" | "noSources" | "noAccess" {
-      if(!this.ws || this.loading || this.loadError || this.searching || this.rows.length === 0 ||
+      if(!this.rootPage || this.loading || this.loadError || this.searching || this.rows.length === 0 ||
          this.rows.some(r => !r.pinned))
       {
          return "none";

@@ -44,15 +44,23 @@ export interface RootPageTexts {
    noItemsLine: string;
    noAccessTitle: string;
    noAccessLine: string;
+   /** A line under the search box inside a folder (a name filter of the shown folder); null: none. */
+   searchNote?: string | null;
 }
 
 /** What differs between the pages in what they show; the strategies carry one each. */
 export interface RootPageProfile {
-   kind: "dataSource" | "worksheet";
+   kind: "dataSource" | "worksheet" | "dashboard";
    texts: RootPageTexts;
    columns: ColumnSet;
    /** The header of the column with the id "created". */
    dateHeader: string;
+   /** The page offers Move (bulk bar, folder actions, drag); absent: yes. */
+   canMove?: boolean;
+   /** The empty state of the root has the New button; absent: yes. */
+   emptyButton?: boolean;
+   /** A search shows the "Search results" banner; absent: yes (false: a name filter only). */
+   searchBanner?: boolean;
 }
 
 export const DATA_SOURCE_PROFILE: RootPageProfile = {
@@ -125,6 +133,8 @@ export interface RootPageStrategy<I = DataSourceInfo> {
    rename?(info: I, done: (select?: string) => void): void;
    /** Open a row's detail view ("Show Info" of a worksheet). */
    showInfo?(info: I): void;
+   /** The second way to open a row ("Open in Metadata mode" of a dashboard). */
+   openAlternate?(info: I): void;
    /** The icon class of a row. */
    rowIcon?(info: I): string;
    /** The row is the Private folder: it is first, inert and has the note. */

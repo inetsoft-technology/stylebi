@@ -142,6 +142,7 @@
                  [focusedSheet]="focusedSheet"
                  [focusedPage]="focusedPageId"
                  (onOpenRootPage)="openRootPage($event)"
+                 (onFocusPageHeading)="focusPageHeading($event)"
                  (onOpenSheet)="openSheet($event)"
                  (onOpenLibraryAsset)="openLibraryAsset($event)"
                  (onNewViewsheet)="openNewViewsheet($event)"
@@ -316,6 +317,12 @@
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
                        [openTabs]="openedTabs" (tabClose)="onTabClosed($event, true)">
                </worksheet-root-page>
+               <dashboard-root-page
+                       *ngIf="_tab.type === 'rootPage' && _tab.asset.id === 'root-page:dashboard'"
+                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
+                       [createAllowed]="viewsheetPermission !== false"
+                       [openTabs]="openedTabs" (tabClose)="onTabClosed($event, true)">
+               </dashboard-root-page>
                <style-pane #stylePaneComponent
                        *ngIf="_tab.type === 'tableStyle'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
