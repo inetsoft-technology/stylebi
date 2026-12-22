@@ -26,9 +26,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Wraps a too-wide line in two, and fits one drawn line to its width: labels give way
- * label by label, value runs shrink and then go compact, and symbols and badges drop whole.
- * A key never drops.
+ * Wraps a too-wide line in two, and fits one drawn line to its width: progress bars drop
+ * first, then labels give way label by label, value runs shrink and then go compact, and
+ * symbols and badges drop whole. A key never drops.
  */
 final class RichTitleFit {
    private RichTitleFit() {
@@ -98,10 +98,11 @@ final class RichTitleFit {
 
          if(i > 0) {
             Seg prev = line.runs.get(i - 1);
-            // a key breaks like a badge, before or after it and never inside
+            // a key or bar breaks like a badge, before or after it and never inside
             boolean mark = seg.kind == RunKind.SYMBOL || seg.kind == RunKind.BADGE ||
-               seg.kind == RunKind.KEY;
-            boolean whole = prev.kind == RunKind.BADGE || prev.kind == RunKind.KEY;
+               seg.kind == RunKind.KEY || seg.kind == RunKind.PROGRESS;
+            boolean whole = prev.kind == RunKind.BADGE || prev.kind == RunKind.KEY ||
+               prev.kind == RunKind.PROGRESS;
             // a flagged join of two texts may break; line 2 starts with no gap
             boolean spaced = seg.spaceBefore && prev.kind == RunKind.TEXT &&
                seg.kind == RunKind.TEXT;
@@ -294,9 +295,10 @@ final class RichTitleFit {
          return false;
       }
 
-      int count = line.runs.size();
+      // a dropped bar hides no text
+      int count = unbarred(line);
       fitRuns(line, avail, m);
-      boolean cut = line.runs.size() < count || line.width > avail;
+      boolean cut = unbarred(line) < count || line.width > avail;
 
       for(Seg seg : line.runs) {
          cut |= !seg.text.equals(seg.fullText);
@@ -309,6 +311,18 @@ final class RichTitleFit {
       // a shrunk or removed run never moves the baseline or the row height
       line.minHeight = line.height;
       line.minAscent = line.ascent;
+
+      // bars go first, the last first, before any run gives way
+      for(int i = line.runs.size() - 1; i >= 0 && line.width > avail; i--) {
+         if(line.runs.get(i).bar != null) {
+            line.runs.remove(i);
+            line.update();
+         }
+      }
+
+      if(line.width <= avail) {
+         return;
+      }
 
       // zone k: the value that starts it (none for the first) and the runs up to the next
       List<Seg> values = new ArrayList<>();
@@ -406,6 +420,62 @@ final class RichTitleFit {
       }
 
       return line.width <= avail;
+   }
+
+   // the line's runs that are not bars
+   private static int unbarred(Line line) {
+      int n = 0;
+
+      for(Seg seg : line.runs) {
+         if(seg.bar == null) {
+            n++;
+         }
+      }
+
+      return n;
+   }
+
+   /**
+    * Gives the room a fitted line leaves to its Fill bars, shared, the last taking the
+    * remainder, and centres every bar on the line.
+    * @param room the width the line may take, short of the lane's end or the lead.
+    */
+   static void placeBars(Line line, int room) {
+      List<Seg> fills = new ArrayList<>();
+      boolean bars = false;
+
+      for(Seg seg : line.runs) {
+         if(seg.bar != null) {
+            bars = true;
+
+            if(seg.bar.fixedWidth() <= 0) {
+               fills.add(seg);
+            }
+         }
+      }
+
+      if(!bars) {
+         return;
+      }
+
+      int rest = room - line.width;
+
+      if(rest > 0 && !fills.isEmpty()) {
+         int each = rest / fills.size();
+
+         for(int i = 0; i < fills.size(); i++) {
+            fills.get(i).width += i == fills.size() - 1 ? rest - each * (fills.size() - 1) : each;
+         }
+      }
+
+      line.update();
+
+      // on the line's final height
+      for(Seg seg : line.runs) {
+         if(seg.bar != null) {
+            seg.barTop = (line.height - seg.bar.height()) / 2;
+         }
+      }
    }
 
    // a direction or dot symbol belongs to the label after it; an info symbol to the one before

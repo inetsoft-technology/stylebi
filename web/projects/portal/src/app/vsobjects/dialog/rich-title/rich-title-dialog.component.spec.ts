@@ -1429,6 +1429,154 @@ describe("RichTitleDialog", () => {
       comp.nativeElement.remove();
    });
 
+   describe("+ Progress", () => {
+      const ADD = "_#(js:+ Progress)";
+
+      function progressOf(draft: RichTitleDraft): RichTitleRunDraft[] {
+         return draft.cells.reduce((list, c) => list.concat(c.runs), [] as RichTitleRunDraft[])
+            .filter(r => r.type === "progress");
+      }
+
+      function addProgress(): any {
+         dialog.selected = { row: 0 };
+         comp.detectChanges();
+         button(ADD).click();
+         comp.detectChanges();
+         return dialog.selected;
+      }
+
+      it("sitsAfterBadgeAndBeforeLegend", () => {
+         create();
+         settle();
+         const labels = Array.from<HTMLButtonElement>(
+            comp.nativeElement.querySelectorAll(".rich-title-run-buttons button"))
+            .map(b => b.textContent.trim());
+         expect(labels.slice(0, 5)).toEqual([
+            "_#(js:+ Text)", "_#(js:+ Symbol)", "_#(js:+ Badge)", ADD, "_#(js:+ Legend)"
+         ]);
+      });
+
+      it("addsABarWithItsDefaultsSelectsItAndFocusesItsValue", () => {
+         create();
+         settle();
+         document.body.appendChild(comp.nativeElement);
+         const sel = addProgress();
+         expect(sel.run).toEqual({
+            type: "progress", id: "r7", value: "", target: "", nullText: null, format: null,
+            font: null, foreground: null, breakBefore: false, barWidth: 0, barHeight: 8,
+            track: null, driver: null, highlights: null, hideWhenEmpty: false
+         });
+         expect(sel.cell.row).toBe(0);
+         expect(sel.cell.runs[sel.cell.runs.length - 1]).toBe(sel.run);
+         const field = comp.nativeElement.querySelector("rich-title-run-pane #rich-title-value input");
+         expect(document.activeElement).toBe(field);
+         expect(comp.nativeElement.querySelector("rich-title-run-pane #rich-title-target"))
+            .not.toBeNull();
+         expect(comp.nativeElement.querySelector("rich-title-highlight-pane")).not.toBeNull();
+         expect(comp.nativeElement.querySelector("rich-title-cell-pane")).not.toBeNull();
+         expect(text()).toContain("_#(js:Col) 1 · _#(js:Progress) \"\"");
+         vi.advanceTimersByTime(400);
+         const reqs = pending();
+         expect(reqs.length).toBe(1);
+         expect(progressOf(reqs[0].request.body.draft).map(r => r.id)).toEqual(["r7"]);
+         reqs[0].flush(previewModel(1));
+         comp.nativeElement.remove();
+      });
+
+      it("followsTheCapsLikeText", () => {
+         const draft = fixture();
+         draft.cells[0].runs = Array.from({ length: 11 }, (_, i) => run("c" + i, "v"));
+         create(true, draft);
+         settle();
+         expect(button(ADD).disabled).toBe(true);
+         dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+         comp.detectChanges();
+         expect(button(ADD).disabled).toBe(false);
+         expect(button(ADD).parentElement.hasAttribute("title")).toBe(false);
+         button(ADD).click();
+         comp.detectChanges();
+         expect(dialog.draft.cells[0].runs.length).toBe(12);
+         dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+         comp.detectChanges();
+
+         for(const label of ["_#(js:+ Text)", "_#(js:+ Symbol)", "_#(js:+ Badge)", ADD]) {
+            expect(button(label).disabled, label).toBe(true);
+            expect(button(label).parentElement.tagName).toBe("SPAN");
+            expect(button(label).parentElement.title).toBe("_#(js:A cell can have at most 12 runs.)");
+         }
+
+         settle();
+      });
+
+      it("cancelLeavesTheTitleWithoutTheBar", () => {
+         create();
+         settle();
+         const sel = addProgress();
+         sel.run.target = "100";
+         sel.run.barWidth = 120;
+         dialog.edited();
+         let cancelled = 0;
+         let committed = 0;
+         dialog.onCancel.subscribe(() => cancelled++);
+         dialog.onCommit.subscribe(() => committed++);
+         button("_#(js:Cancel)").click();
+         expect(cancelled).toBe(1);
+         expect(committed).toBe(0);
+         expect(progressOf(input)).toEqual([]);
+         settle();
+      });
+
+      it("okSendsTheBarWithEveryField", () => {
+         create();
+         settle();
+         const sel = addProgress();
+         Object.assign(sel.run, {
+            value: "=Text1.value", target: "$(quota)", barWidth: 120, barHeight: 16,
+            foreground: "#aa3300", track: "tone:neutral", nullText: "No quota set",
+            hideWhenEmpty: true, driver: "=$(pace)", breakBefore: true
+         });
+         dialog.edited();
+         settle();
+         let result: RichTitleDialogResult = null;
+         dialog.onCommit.subscribe(r => result = r);
+         button("_#(js:OK)").click();
+         const bars = progressOf(result.draft);
+         expect(bars.length).toBe(1);
+         expect(bars[0]).toEqual(expect.objectContaining({
+            type: "progress", value: "=Text1.value", target: "$(quota)", barWidth: 120,
+            barHeight: 16, foreground: "#aa3300", track: "tone:neutral", nullText: "No quota set",
+            hideWhenEmpty: true, driver: "=$(pace)", breakBefore: true
+         }));
+         expect(progressOf(input)).toEqual([]);
+      });
+
+      it("thePreviewDrawsTheServersBar", () => {
+         create();
+         settle();
+         addProgress();
+         const title: RichTitleModel = {
+            ...titleModel(300), contentHeight: 20,
+            cells: [{
+               row: 0, col: 0, rowSpan: 1, colSpan: 1, x: 0, y: 0, width: 300, height: 20,
+               radius: 0, boxX: 0, boxY: 0, boxWidth: 300, boxHeight: 20,
+               lines: [{
+                  x: 0, top: 0, width: 300, height: 20, ascent: 14, runs: [{
+                     kind: "progress", text: "", x: 12, top: 6, width: 200, height: 8,
+                     ascent: 0, cssFont: "", color: "#0490ff", trackColor: "#e4e3e0",
+                     fillWidth: 144
+                  }]
+               }]
+            }]
+         };
+         settle(previewModel(1, { title }));
+         expect(drawn()).toEqual(title);
+         const track: HTMLElement = comp.nativeElement.querySelector("vs-rich-title .rich-title-progress");
+         expect(track.style.width).toBe("200px");
+         expect((track.querySelector(".rich-title-progress-fill") as HTMLElement).style.width)
+            .toBe("144px");
+      });
+   });
+
    it("loads the tone table and hands it to the run pane", () => {
       create();
       http.expectOne(r => r.method === "GET" && r.url === TONES_URL).flush(TONES);

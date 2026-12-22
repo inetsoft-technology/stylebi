@@ -400,6 +400,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       this.addAndSelect("badge");
    }
 
+   addProgress(): void {
+      this.addAndSelect("progress");
+   }
+
    // with nothing selected the key takes a new row
    get canAddKey(): boolean {
       return !hasKey(this.draft) && (this.selected ? !this.textTargetFull() :

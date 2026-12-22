@@ -54,7 +54,8 @@ import {
 } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
-   legendSymbolSizeOutOfRange, moveRunToColumn, RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
+   legendSymbolSizeOutOfRange, moveRunToColumn, PROGRESS_BAR, PROGRESS_DEFAULT_FILL,
+   RICH_TITLE_CAPS, showsSeriesDot, spansFillColumn
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
@@ -115,6 +116,7 @@ export class RichTitleRunPane {
       // an opened Driver closes once another run is selected
       if(run !== this._run) {
          this.driverOpenedFor = null;
+         this.barRangeNote = null;
       }
 
       this._run = run;
@@ -162,6 +164,10 @@ export class RichTitleRunPane {
          shown.push("value");
       }
 
+      if(this.isProgress) {
+         shown.push("target");
+      }
+
       if(this.run.type === "badge" && showsLeadingDriver(this.run)) {
          shown.push("leadingDriver");
       }
@@ -184,6 +190,11 @@ export class RichTitleRunPane {
          return "_#(js:Used by:) " + users.join(", ");
       }
 
+      // a bar hides on its own data
+      if(this.isProgress) {
+         return "_#(js:Highlight rules read this number.)";
+      }
+
       // a text run has no Auto symbol to read it
       return this.run.type === "text" ?
          "_#(js:Highlight rules and Hide when missing read this number.)" :
@@ -192,6 +203,19 @@ export class RichTitleRunPane {
 
    get hideText(): string {
       return hideLabel(this.run);
+   }
+
+   get driverTip(): string {
+      return this.isProgress ?
+         "_#(js:The number that highlight rules check. Leave it empty to use the ratio of value to target.)" :
+         "_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)";
+   }
+
+   // a bar hides on its own value and target
+   get hideTip(): string {
+      return this.isProgress ?
+         "_#(js:Missing means the value or the target is empty, NaN, infinite or not a number, or the target is zero or negative. A line or cell left empty takes no space.)" :
+         "_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)";
    }
 
    get polarityNote(): boolean {
@@ -226,6 +250,76 @@ export class RichTitleRunPane {
 
    get isKey(): boolean {
       return this.run?.type === "key";
+   }
+
+   get isProgress(): boolean {
+      return this.run?.type === "progress";
+   }
+
+   readonly barSizes = PROGRESS_BAR;
+   // the bar size whose typed value is out of range, until it is committed
+   barRangeNote: "width" | "height" | null = null;
+
+   get barFixed(): boolean {
+      return this.run.barWidth > 0;
+   }
+
+   // a Fill bar grows only where a Fill column gives way
+   get barGrows(): boolean {
+      return spansFillColumn(this.draft, this.cell);
+   }
+
+   // what an unset bar colour draws
+   get barInk(): string {
+      return PROGRESS_DEFAULT_FILL[this.dark ? "dark" : "light"];
+   }
+
+   get trackInk(): string | null {
+      return shownColor("tone:muted", this.tones, this.dark, "background");
+   }
+
+   setTarget(target: string): void {
+      this.run.target = target == null ? "" : target;
+      this.changed.emit();
+   }
+
+   setBarWidthMode(mode: string): void {
+      this.barRangeNote = null;
+      this.run.barWidth = mode === "fixed" ? PROGRESS_BAR.fixedWidth : 0;
+      this.changed.emit();
+   }
+
+   typedBarSize(size: "width" | "height", text: string): void {
+      const value = Number(text);
+      const min = size === "width" ? PROGRESS_BAR.minWidth : PROGRESS_BAR.minHeight;
+      const max = size === "width" ? PROGRESS_BAR.maxWidth : PROGRESS_BAR.maxHeight;
+      const out = text != null && text.trim() !== "" && (!Number.isFinite(value) ||
+         value < min || value > max);
+      this.barRangeNote = out ? size : null;
+   }
+
+   // the stepper commits a number clamped to the range
+   setBarWidth(px: number): void {
+      this.barRangeNote = null;
+
+      if(Number.isFinite(px) && Math.round(px) !== this.run.barWidth) {
+         this.run.barWidth = Math.round(px);
+         this.changed.emit();
+      }
+   }
+
+   setBarHeight(px: number): void {
+      this.barRangeNote = null;
+
+      if(Number.isFinite(px) && Math.round(px) !== this.run.barHeight) {
+         this.run.barHeight = Math.round(px);
+         this.changed.emit();
+      }
+   }
+
+   setTrack(color: string | null): void {
+      this.run.track = color;
+      this.changed.emit();
    }
 
    get showsLegendSymbols(): boolean {
@@ -374,12 +468,15 @@ export class RichTitleRunPane {
       this.openMenu = this.openMenu === field ? null : field;
    }
 
-   useTextValue(field: "value" | "driver" | "leadingDriver", name: string): void {
+   useTextValue(field: "value" | "target" | "driver" | "leadingDriver", name: string): void {
       const expression = "=" + name + ".value";
       this.openMenu = null;
 
       if(field === "value") {
          this.setValue(expression);
+      }
+      else if(field === "target") {
+         this.setTarget(expression);
       }
       else if(field === "driver") {
          this.setDriver(expression);

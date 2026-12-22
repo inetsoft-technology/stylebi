@@ -278,7 +278,7 @@ function hasStringAfterFirstArgument(tokens: Token[], start: number): boolean {
 
 export function hasClientNotes(run: RichTitleRunDraft): boolean {
    return pointerNote(null, run) != null ||
-      [run.value, run.driver, run.leadingDriver, run.tooltip]
+      [run.value, run.target, run.driver, run.leadingDriver, run.tooltip]
          .some(v => trapNotes(v).length > 0);
 }
 

@@ -47,7 +47,7 @@ export interface RichTitleBoxDraft {
    highlights?: RichTitleRuleDraft[] | null;
 }
 
-export type RichTitleRunType = "text" | "symbol" | "badge" | "key";
+export type RichTitleRunType = "text" | "symbol" | "badge" | "key" | "progress";
 export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT" | "INFO";
 
 export interface RichTitleTone {
@@ -88,6 +88,11 @@ export interface RichTitleRunDraft {
    showStateWord?: boolean;
    leadingDriver?: string | null;
    tooltip?: string | null;
+   // a progress bar's target; its width in px, 0 for the rest of the line
+   target?: string | null;
+   barWidth?: number;
+   barHeight?: number;
+   track?: string | null;
 }
 
 export interface RichTitleCellDraft {
@@ -155,7 +160,7 @@ export interface RichTitlePreviewRequest {
 export interface RichTitleFinding {
    kind: "FONT" | "GLYPH" | "SCRIPT";
    field: "FONT" | "VALUE" | "NULL_TEXT" | "STATE_WORD" | "TOOLTIP" | "DRIVER" |
-      "LEADING_DRIVER" | "RULE";
+      "LEADING_DRIVER" | "RULE" | "TARGET";
    rule?: string;
    family?: string;
    chars?: string;

@@ -26,7 +26,7 @@ export interface RichTitleRunModel {
    cssFont: string;
    color: string;
    decoration?: string;
-   kind?: "symbol" | "badge" | "key";
+   kind?: "symbol" | "badge" | "key" | "progress";
    path?: string;
    badge?: RichTitleBadgeModel;
    tooltip?: string;
@@ -35,6 +35,9 @@ export interface RichTitleRunModel {
    more?: string;
    moreX?: number;
    moreTop?: number;
+   // a progress bar's track colour, and its fill's width in px
+   trackColor?: string;
+   fillWidth?: number;
 }
 
 export interface RichTitleKeyEntryModel {

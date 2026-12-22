@@ -248,6 +248,11 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
             rename(oname, nname, ((TextRun) run).getValue(), vs);
          }
 
+         if(run instanceof ProgressRun) {
+            rename(oname, nname, ((ProgressRun) run).getValue(), vs);
+            rename(oname, nname, ((ProgressRun) run).getTarget(), vs);
+         }
+
          if(run instanceof BadgeRun) {
             rename(oname, nname, ((BadgeRun) run).getLeadingDriver(), vs);
          }

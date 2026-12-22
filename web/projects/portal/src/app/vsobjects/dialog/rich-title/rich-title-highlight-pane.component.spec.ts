@@ -535,6 +535,89 @@ describe("RichTitleHighlightPane", () => {
       expect(pane.run.highlights[0].foreground).toBe("#3fbfb2");
    });
 
+   describe("progress run", () => {
+      function progressRun(rules: RichTitleRuleDraft[] | null,
+                           extra: Partial<RichTitleRunDraft> = {}): RichTitleRunDraft
+      {
+         return {
+            type: "progress", id: "r1", value: "=Text1.value", target: "100", nullText: null,
+            format: null, font: null, foreground: null, breakBefore: false, barWidth: 0,
+            barHeight: 8, track: null, driver: null, highlights: rules, hideWhenEmpty: false,
+            ...extra
+         };
+      }
+
+      const colourFields = () => comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(f => f.componentInstance as RichTitleColorField);
+
+      it("startsEmptyAndAddAddsARule", async () => {
+         create(progressRun(null), [], preview(null, "0.72"));
+         expect(rows()).toEqual([]);
+         answers.push({ value: { name: "Good", renameIndex: -1 } },
+                      { value: { tableName: null, fields: [], conditionList: [cond(GREATER_THAN, 1)] } });
+         button("+ _#(js:Add)").click();
+         expect(opened[0].content).toBe(AddHighlightDialog);
+         await settle();
+         comp.detectChanges();
+         expect(pane.run.highlights.map(r => r.name)).toEqual(["Good"]);
+         expect(names()).toEqual(["Good"]);
+         expect(text(".rich-title-driver-now")).toBe("_#(js:Driver now:) 0.72");
+      });
+
+      it("aRuleSetsTheFillColourOnly", () => {
+         create(progressRun([rule("Good", [cond(GREATER_THAN, 1)], "tone:good")]));
+         expect(colourFields().length).toBe(1);
+         const colour = colourFields()[0];
+         expect([colour.nullLabel, colour.role, colour.series]).toEqual(
+            ["_#(js:Unchanged)", "text", null]);
+         expect(comp.debugElement.query(By.directive(RichTitleBadgeColorField))).toBeNull();
+         expect(comp.nativeElement.querySelector("#rich-title-rule-font-mode")).toBeNull();
+         expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+         expect(comp.nativeElement.querySelector("#rich-title-state-word")).toBeNull();
+         expect(comp.nativeElement.textContent).not.toContain("_#(js:Series)");
+         colour.colorChange.emit("#ffb000");
+         expect(pane.run.highlights[0].foreground).toBe("#ffb000");
+         expect(pane.run.highlights[0].background).toBeNull();
+         expect(pane.run.highlights[0].font).toBeNull();
+         expect(changed).toBe(1);
+      });
+
+      it("unchangedShowsTheDefaultBlueOrTheBarsColour", () => {
+         create(progressRun([rule("Good", [cond(GREATER_THAN, 1)])]));
+         expect(colourFields()[0].inherited).toBe("#0490ff");
+         pane.dark = true;
+         pane.titleInk = "#e6e1e5";
+         comp.detectChanges();
+         expect(colourFields()[0].inherited).toBe("#4fa5ff");
+         create(progressRun([rule("Good", [cond(GREATER_THAN, 1)])], { foreground: "tone:good" }));
+         expect(colourFields()[0].inherited).toBe(TONES.find(t => t.name === "good").lightInk);
+      });
+
+      it("aChipWithoutARuleColourShowsTheDefaultBlueOrTheBarsColour", () => {
+         const bad = TONES.find(t => t.name === "bad");
+         const good = TONES.find(t => t.name === "good");
+         const chips = () => rows().map(r => r.querySelector<HTMLElement>(".rich-title-rule-chip"));
+         create(progressRun([rule("Plain"), rule("Bad", [], "tone:bad")]));
+         expect(chips()[0].style.color).toBe(rgb("#0490ff"));
+         expect(chips()[1].style.color).toBe(rgb(bad.lightInk));
+         expect(chips()[0].style.backgroundColor).toBe("");
+         pane.dark = true;
+         comp.detectChanges();
+         expect(chips()[0].style.color).toBe(rgb("#4fa5ff"));
+         expect(chips()[1].style.color).toBe(rgb(bad.darkInk));
+         create(progressRun([rule("Plain")], { foreground: "tone:good" }));
+         expect(chips()[0].style.color).toBe(rgb(good.lightInk));
+         create(progressRun([rule("Plain")], { foreground: "#123456" }));
+         expect(chips()[0].style.color).toBe(rgb("#123456"));
+      });
+
+      it("aColouredRuleGetsNoColourAloneHint", () => {
+         create(progressRun([rule("Good", [cond(GREATER_THAN, 1)], "tone:good")],
+                            { driver: "=x" }));
+         expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+      });
+   });
+
    it("aRuleFontIsUnchangedOrCustom", () => {
       const runFont = {
          fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",

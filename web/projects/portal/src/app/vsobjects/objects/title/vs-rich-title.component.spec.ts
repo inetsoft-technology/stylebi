@@ -404,6 +404,125 @@ describe("VSRichTitle", () => {
          expect(svg.style.left).toBe("0px");
       });
    });
+
+   describe("progress run", () => {
+      const bar = (extra: any = {}): any => ({
+         kind: "progress", text: "", x: 10, top: 4, width: 96, height: 8, ascent: 0,
+         cssFont: "12px Roboto, roboto, arial, helvetica, sans-serif", color: "#0490ff",
+         trackColor: "#e4e3e0", fillWidth: 69, ...extra
+      });
+
+      function render(runs: any[], spoken: string = null): HTMLElement {
+         const fixture = TestBed.createComponent(VSRichTitle);
+         fixture.componentRef.setInput("model", {
+            ...createModel(),
+            cells: [cell(0, 0, 0, 0, 400, 20,
+               [{ x: 0, top: 0, width: 400, height: 20, ascent: 11, runs }])]
+         });
+         fixture.componentRef.setInput("spoken", spoken);
+         fixture.detectChanges();
+         return fixture.nativeElement;
+      }
+
+      const track = (root: HTMLElement) =>
+         root.querySelector(".rich-title-progress") as HTMLElement;
+      const fill = (root: HTMLElement) =>
+         root.querySelector(".rich-title-progress-fill") as HTMLElement;
+
+      it("draws the track at the server's box in the server's colour, with round ends", () => {
+         const t = track(render([bar()]));
+         expect(t.style.left).toBe("10px");
+         expect(t.style.top).toBe("4px");
+         expect(t.style.width).toBe("96px");
+         expect(t.style.height).toBe("8px");
+         expect(t.style.background).toContain("rgb(228, 227, 224)");
+         expect(t.style.borderRadius).toBe("4px");
+      });
+
+      it("draws the fill inside the track as its own capsule at the server's width", () => {
+         const root = render([bar()]);
+         const f = fill(root);
+         expect(f.parentElement).toBe(track(root));
+         expect(f.style.width).toBe("69px");
+         expect(f.style.height).toBe("8px");
+         expect(f.style.left).toBe("");
+         expect(f.style.top).toBe("");
+         expect(f.style.background).toContain("rgb(4, 144, 255)");
+         expect(f.style.borderRadius).toBe("4px");
+      });
+
+      it("a fill shorter than the bar is high takes half its own width as radius", () => {
+         const f = fill(render([bar({ fillWidth: 5 })]));
+         expect(f.style.width).toBe("5px");
+         expect(f.style.borderRadius).toBe("2.5px");
+      });
+
+      it("the track clips a short fill to its round ends", () => {
+         const root = render([bar({ fillWidth: 5 })]);
+         const t = track(root);
+         expect(getComputedStyle(t).overflow).toBe("hidden");
+         const f = fill(root);
+         expect(f.parentElement).toBe(t);
+         expect(f.style.borderRadius).toBe("2.5px");
+         expect(t.style.borderRadius).toBe("4px");
+      });
+
+      it("a full bar's fill is as wide as the track", () => {
+         const root = render([bar({ fillWidth: 96 })]);
+         expect(fill(root).style.width).toBe(track(root).style.width);
+      });
+
+      it("draws the track only when the fill width is 0", () => {
+         const root = render([bar({ fillWidth: 0 })]);
+         expect(track(root)).not.toBeNull();
+         expect(fill(root)).toBeNull();
+      });
+
+      it("draws the dark pair exactly as the server sends it", () => {
+         const root = render([bar({ color: "#4fa5ff", trackColor: "#3d3b41" })]);
+         expect(track(root).style.background).toContain("rgb(61, 59, 65)");
+         expect(fill(root).style.background).toContain("rgb(79, 165, 255)");
+      });
+
+      it("takes every size from the model, computing none of its own", () => {
+         const root = render([bar({ x: 27, top: 3, width: 273, height: 16, fillWidth: 197 })]);
+         const t = track(root);
+         expect([t.style.left, t.style.top, t.style.width, t.style.height])
+            .toEqual(["27px", "3px", "273px", "16px"]);
+         expect(t.style.borderRadius).toBe("8px");
+         const f = fill(root);
+         expect([f.style.width, f.style.height]).toEqual(["197px", "16px"]);
+         expect(f.style.borderRadius).toBe("8px");
+      });
+
+      it("draws no text: the bar has no label", () => {
+         const t = track(render([bar()]));
+         expect(t.textContent.trim()).toBe("");
+         expect(t.querySelectorAll("*").length).toBe(1);
+      });
+
+      it("the bar is hidden from screen readers and the title's sentence is read", () => {
+         const root = render([bar()], "Quota attainment 72% 72% of target");
+         expect(track(root).getAttribute("aria-hidden")).toBe("true");
+         expect(fill(root).getAttribute("aria-hidden")).toBe("true");
+         expect(track(root).getAttribute("role")).toBeNull();
+         expect(track(root).getAttribute("aria-label")).toBeNull();
+         expect(root.querySelector(".rich-title-spoken").textContent)
+            .toBe("Quota attainment 72% 72% of target");
+      });
+
+      it("text runs beside the bar keep their server positions", () => {
+         const root = render([
+            { ...run("72%", 0, 0, "#111827"), width: 30 }, bar({ x: 40 }),
+            { ...run("Target $3.2M", 150, 0, "#6b7280"), width: 80 }
+         ]);
+         const texts = Array.from<HTMLElement>(root.querySelectorAll(".rich-title-run"));
+         expect(texts.map(t => [t.textContent, t.style.left]))
+            .toEqual([["72%", "0px"], ["Target $3.2M", "150px"]]);
+         expect(root.querySelectorAll(".rich-title-progress").length).toBe(1);
+         expect(track(root).style.left).toBe("40px");
+      });
+   });
 });
 
 describe("VSRichTitle key", () => {

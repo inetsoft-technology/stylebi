@@ -124,6 +124,23 @@
                   }
                 </span>
               }
+              @case ("progress") {
+                <span class="rich-title-progress" aria-hidden="true"
+                  [style.left.px]="run.x"
+                  [style.top.px]="run.top"
+                  [style.width.px]="run.width"
+                  [style.height.px]="run.height"
+                  [style.background]="run.trackColor"
+                  [style.border-radius.px]="progressRadius(run.width, run.height)">
+                  @if (run.fillWidth > 0) {
+                    <span class="rich-title-progress-fill" aria-hidden="true"
+                      [style.width.px]="run.fillWidth"
+                      [style.height.px]="run.height"
+                      [style.background]="run.color"
+                      [style.border-radius.px]="progressRadius(run.fillWidth, run.height)"></span>
+                  }
+                </span>
+              }
               @default {
                 <span class="rich-title-run" aria-hidden="true"
                   [style.left.px]="run.x"

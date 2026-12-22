@@ -235,6 +235,9 @@ public abstract class TitleRun implements Cloneable, Serializable {
       case "key":
          run = new KeyRun(null);
          break;
+      case "progress":
+         run = new ProgressRun(null, "", "");
+         break;
       default:
          return null;
       }

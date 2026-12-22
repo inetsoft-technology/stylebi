@@ -22,6 +22,7 @@ import inetsoft.report.internal.Common;
 
 import java.awt.*;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 
@@ -67,6 +68,9 @@ public class RichTitlePainter implements Painter {
                   }
                   else if("key".equals(run.getKind())) {
                      drawKey(g2, run, rx, ry);
+                  }
+                  else if("progress".equals(run.getKind())) {
+                     drawProgress(g2, run, rx, ry);
                   }
                   else {
                      drawRun(g2, run, rx, ry + run.getAscent());
@@ -155,6 +159,34 @@ public class RichTitlePainter implements Painter {
          Integer moreTop = run.getMoreTop();
          drawString(g2, run, run.getMore(), x + run.getMoreX(),
                     baseline + (moreTop == null ? 0 : moreTop));
+      }
+   }
+
+   // the round-ended track, then the fill as its own round-ended bar from the track's left
+   private void drawProgress(Graphics2D g2, ResolvedRun run, float x, float top) {
+      int w = run.getWidth();
+      int h = run.getHeight();
+      float trackArc = Math.min(w, h);
+      Shape track = new RoundRectangle2D.Float(x, top, w, h, trackArc, trackArc);
+
+      if(run.getAwtTrack() != null) {
+         fillAntialiased(g2, track, run.getAwtTrack());
+      }
+
+      Integer fill = run.getFillWidth();
+
+      if(fill != null && fill > 0) {
+         float arc = Math.min(fill, h);
+         Shape bar = new RoundRectangle2D.Float(x, top, fill, h, arc, arc);
+
+         // a fill narrower than the bar is tall would poke out of the track's round end
+         if(fill < h) {
+            Area inside = new Area(bar);
+            inside.intersect(new Area(track));
+            bar = inside;
+         }
+
+         fillAntialiased(g2, bar, run.getAwtColor());
       }
    }
 

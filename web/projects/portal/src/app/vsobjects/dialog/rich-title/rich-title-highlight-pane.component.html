@@ -38,7 +38,7 @@
             </rich-title-color-field>
           }
         </div>
-        @if (run.type !== 'symbol') {
+        @if (run.type !== 'symbol' && run.type !== 'progress') {
           <div class="shell-form-row--field">
             <div class="form-floating">
               <select class="form-control" id="rich-title-rule-font-mode"

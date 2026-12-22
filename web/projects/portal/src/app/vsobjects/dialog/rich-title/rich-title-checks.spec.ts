@@ -183,6 +183,23 @@ describe("rich title checks", () => {
          .toBe(false);
    });
 
+   describe("progress run", () => {
+      function bar(value: string, target: string | null): RichTitleRunDraft {
+         return {
+            type: "progress", id: "p1", value, target, nullText: null, format: null, font: null,
+            foreground: null, breakBefore: false, barWidth: 0, barHeight: 8, track: null
+         };
+      }
+
+      it("aTrapInTheTargetMarksTheRunLikeOneInTheValue", () => {
+         expect(hasClientNotes(bar("=Text1.value", "=sum(T, 'c', 'd')"))).toBe(true);
+         expect(hasClientNotes(bar("=Text1.value", "=sumif(a, 'x', b)"))).toBe(true);
+         expect(hasClientNotes(bar("=sum(T, 'c', 'd')", "100"))).toBe(true);
+         expect(hasClientNotes(bar("=Text1.value", "=Text2.value"))).toBe(false);
+         expect(hasClientNotes(bar("=Text1.value", null))).toBe(false);
+      });
+   });
+
    it("variationSelectorsStayWithTheTriangle", () => {
       expect(splitAtTriangles(`${UP}\uFE0E 5%`)).toEqual([
          { up: true, chars: UP + "\uFE0E" }, { text: "5%" }]);

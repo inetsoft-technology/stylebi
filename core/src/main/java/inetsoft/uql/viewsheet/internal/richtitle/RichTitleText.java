@@ -213,6 +213,10 @@ public final class RichTitleText {
 
             word = RichTitleSpeech.keyText(keys);
          }
+         else if(run instanceof ProgressRun) {
+            // a bar is read only aloud; unspoken it sets the next word off like a dot
+            word = spoken ? RichTitleSpeech.progressText((ProgressRun) run, tr) : "";
+         }
          else {
             continue;
          }
