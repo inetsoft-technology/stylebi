@@ -44,6 +44,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Insets;
 import java.security.Principal;
 import java.util.*;
 import java.util.stream.Stream;
@@ -293,6 +294,52 @@ class ComposerAdhocFilterServiceTest {
 
       service.addChartFilter("rid", event, principal, "", mock(CommandDispatcher.class));
       return cap;
+   }
+
+   @Test
+   void aNewAdhocFilterHasNoCardFrameUntilItReturns() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      assertAdhocBorders(null, new SelectionListVSAssembly(vs, "List1"), false);
+      assertAdhocBorders(null, new TimeSliderVSAssembly(vs, "Slider1"), false);
+   }
+
+   @Test
+   void anAdhocFilterFromAContainerKeepsItsSeparators() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      Insets separators = new Insets(1, 0, 1, 0);
+      assertAdhocBorders(separators, new SelectionListVSAssembly(vs, "List1"), true);
+      assertAdhocBorders(separators, new TimeSliderVSAssembly(vs, "Slider1"), true);
+   }
+
+   private static void assertAdhocBorders(Insets expected, VSAssembly filter, boolean contained)
+      throws Exception
+   {
+      Viewsheet vs = filter.getViewsheet();
+      vs.addAssembly(filter);
+      VSAssemblyInfo info = filter.getVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.initDefaultFormat();
+
+      if(contained) {
+         CurrentSelectionVSAssembly container =
+            new CurrentSelectionVSAssembly(vs, "CurrentSelection1");
+         vs.addAssembly(container);
+         container.setAssemblies(new String[] { filter.getName() });
+         CurrentSelectionVSAssemblyInfo.setChildBorder(info);
+      }
+
+      Insets seeded = info.getFormat().getDefaultFormat().getBordersValue();
+      assertNotNull(seeded, "precondition: created with borders");
+
+      ComposerAdhocFilterService service = new ComposerAdhocFilterService(
+         mock(ViewsheetService.class), mock(CoreLifecycleService.class),
+         new VSTableService(null), mock(GroupingService.class));
+
+      invoke(service, "saveFormats", filter);
+      assertEquals(expected, info.getFormat().getDefaultFormat().getBordersValue());
+
+      invoke(service, "restoreFormats", filter);
+      assertEquals(seeded, info.getFormat().getDefaultFormat().getBordersValue());
    }
 
    @Test
