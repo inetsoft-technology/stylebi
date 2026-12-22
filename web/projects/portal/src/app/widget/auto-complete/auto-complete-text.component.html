@@ -45,7 +45,7 @@
     [style.word-break]="!model.wordWrap ? 'break-all' : null"
     [style.cursor]="'text'"
     [innerText]="model.text" [style.font]="model.font"
-    [style.border]="focusIn == true ? '2px solid #f6bb92' : '1px solid #e0e0e0'"
+    [style.border]="focusIn == true ? '2px solid var(--inet-inline-editor-focus-color, #f6bb92)' : '1px solid #e0e0e0'"
     (keyup)="editorKeyUp($event)" (keydown)="editorKeyDown($event)"
     (input)="input()"
     (mousedown)="mouseDownUp($event)"

@@ -21,7 +21,7 @@
  * tile moves the focus there after it switches to the Format tab. Modern look only.
  */
 import { TestBed } from "@angular/core/testing";
-import { DataEditorTabPane } from "./data-editor-tab-pane.component";
+import { DataEditorTabPane, SidebarTab } from "./data-editor-tab-pane.component";
 
 describe("DataEditorTabPane focusFormatTab [#83489 C8j]", () => {
    afterEach(() => document.body.classList.remove("viz-shell"));
@@ -50,5 +50,48 @@ describe("DataEditorTabPane focusFormatTab [#83489 C8j]", () => {
       fixture.componentInstance.focusFormatTab();
       expect(document.activeElement).not.toBe(format);
       fixture.nativeElement.remove();
+   });
+});
+
+describe("DataEditorTabPane unavailable Format tab [#85041]", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   function render(modern: boolean, disabled: boolean) {
+      document.body.classList.toggle("viz-shell", modern);
+      const fixture = TestBed.createComponent(DataEditorTabPane);
+      fixture.componentRef.setInput("formatPaneDisabled", disabled);
+      const switched: SidebarTab[] = [];
+      fixture.componentInstance.onSwitchTab.subscribe(tab => switched.push(tab));
+      fixture.detectChanges();
+      const links = fixture.nativeElement.querySelectorAll("a.nav-link") as NodeListOf<HTMLElement>;
+      return { fixture, data: links[0], format: links[1], switched };
+   }
+
+   it("is inert and says so in the Modern look", () => {
+      const { fixture, format, switched } = render(true, true);
+      expect(format.getAttribute("aria-disabled")).toBe("true");
+      format.click();
+      expect(switched).toEqual([]);
+      expect(fixture.componentInstance.selectedTab).toBe(SidebarTab.BINDING_TREE);
+   });
+
+   it("leaves the Data Source tab usable while it is inert", () => {
+      const { data, switched } = render(true, true);
+      data.click();
+      expect(switched).toEqual([SidebarTab.BINDING_TREE]);
+   });
+
+   it("switches when the pane is available, with no aria-disabled", () => {
+      const { format, switched } = render(true, false);
+      expect(format.hasAttribute("aria-disabled")).toBe(false);
+      format.click();
+      expect(switched).toEqual([SidebarTab.FORMAT_PANE]);
+   });
+
+   it("keeps the Classic markup and click", () => {
+      const { format, switched } = render(false, true);
+      expect(format.hasAttribute("aria-disabled")).toBe(false);
+      format.click();
+      expect(switched).toEqual([SidebarTab.FORMAT_PANE]);
    });
 });

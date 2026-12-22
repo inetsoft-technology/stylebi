@@ -1,0 +1,227 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Contrast of text and markers in the modern shell (Bug #85041, WCAG 1.4.3 and 1.4.11).
+//
+// Two gates. $light is the light modern shell only: classic (body.viz-classic), the dark shell, custom
+// themes and the EM never match. $modern adds the modern dark shell, for the few rows that fail there
+// too. Component styles load after global.css, so every rule here has to out-specify the rule it
+// replaces; where that isn't possible, the component reads a token declared below with today's value
+// as the var() fallback.
+$light-shell: ":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell";
+$modern-shell: ":where(:root:not(.custom-theme)) body.viz-shell";
+
+// link text in the modern light shell: the accent-text value, written out for Bootstrap's rgb triplet
+$shell-link-text: #9C5813;
+
+#{$light-shell} {
+  // orange text: the primary colour darkened to 4.5:1 on white, the canvas and the subtle surface
+  --inet-accent-text-color: color-mix(in srgb, var(--inet-primary-color) 72%, black);
+  // orange borders and rings (non-text, 3:1)
+  --inet-accent-edge-color: #B4610F;
+  // the binding shelves' hints (data-editor.component.scss)
+  --inet-shelf-hint-opacity: 0.75;
+  --inet-shelf-accent-hint-opacity: 1;
+  // the in-place text editor's focus border (auto-complete-text.component.html)
+  --inet-inline-editor-focus-color: #B4610F;
+  // the drag image's edge (_moving-resize.scss)
+  --inet-drag-ghost-edge: #65686E;
+  // the console dialog's warning icon (console-dialog.component.scss)
+  --inet-console-warning-color: #B7791F;
+
+  // links; dashboard content gets today's colours back below
+  --inet-link-color: #{$shell-link-text};
+  --inet-link-hover-color: #{$shell-link-text};
+  --bs-link-color: #{$shell-link-text};
+  --bs-link-color-rgb: #{to-rgb($shell-link-text)};
+  --bs-link-hover-color: #{$shell-link-text};
+  --bs-link-hover-color-rgb: #{to-rgb($shell-link-text)};
+}
+
+// the viewer's Clear-filters badge (viewer-app.component.scss): the label of a primary fill
+#{$modern-shell} .viewer-clear-all-badge {
+  --inet-clear-badge-text: var(--inet-button-primary-text-color);
+}
+
+// Links inside dashboard content, the print and device layouts and the rich text editing area keep
+// the colours they have without this file.
+#{$light-shell} :where(#{$dashboard-content}, #{$content-popup}, #{$annotation-tooltip},
+    .vs-wizard-pane .wizard-object-container, .layout-pane .object-container,
+    .ck-editor__editable) {
+  --inet-link-color: #{$link-color};
+  --inet-link-hover-color: #{$link-hover-color};
+  --bs-link-color: #{$link-color};
+  --bs-link-color-rgb: #{to-rgb($link-color)};
+  --bs-link-hover-color: #{$link-hover-color};
+  --bs-link-hover-color-rgb: #{to-rgb($link-hover-color)};
+}
+
+// a binding's Multiple Styles cover: the label at full strength (the veil behind it stays 84%)
+#{$light-shell} .chart-style-pane--modern .multi-style-pane {
+  opacity: 1;
+  color: var(--inet-text-color);
+}
+
+// the colour pane's selected scope: the label of a primary fill, not white on orange
+#{$light-shell} .color-pane__scope-option.color-pane__scope-option--on {
+  color: var(--inet-button-primary-text-color);
+}
+
+// the wizard grid's "Click to Add": no ghost opacity; hover thickens the frame instead
+#{$light-shell} wizard-new-object {
+  .wizard-add {
+    opacity: 1;
+  }
+
+  .wizard-add.wizard-add--accent {
+    color: var(--inet-accent-text-color);
+
+    &:hover {
+      box-shadow: inset 0 0 0 1px currentColor;
+    }
+  }
+}
+
+// The wizard grid's selected object. The object covers the frame's right and bottom border, so a
+// ring drawn around it replaces the frame's own colour (as the dark shell does).
+#{$light-shell} .vs-wizard-pane .wizard-object-container .object-border.selected-bd {
+  border-color: transparent !important;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: -2px;
+    bottom: -2px;
+    border: 1px solid var(--inet-accent-edge-color);
+    pointer-events: none;
+    z-index: 199;
+  }
+}
+
+// the recommender's selected sub-type
+#{$light-shell} .object-sub-type-pane .object-sub-type.bd-primary {
+  border-color: var(--inet-accent-edge-color);
+}
+
+// every tooltip: the shared .fade rule (internal/_layout.scss) holds them at .5
+#{$light-shell} .tooltip.fade.show {
+  opacity: var(--bs-tooltip-opacity, 0.9);
+}
+
+// a dashboard search match: the text keeps its own colour and the frame takes the darker accent
+#{$light-shell} .search-result.txt-primary {
+  color: inherit;
+  border-color: var(--inet-accent-edge-color);
+
+  // a match that is also a drop zone keeps the drop stroke
+  &:not(.bd-highlight-med) {
+    outline-color: var(--inet-accent-edge-color) !important;
+  }
+}
+
+// A worksheet node unrelated to the selection stays usable, so it isn't dimmed below contrast: as in
+// the dark shell (_shell-dark.scss), it takes muted text on the dimmed surface at full opacity, and
+// its lines and arrowheads take the control border.
+#{$light-shell} .ws-assembly-graph-pane {
+  --inet-ws-connection-muted: var(--inet-shell-border-control);
+
+  .ws-assembly-graph-element--dimmed {
+    opacity: 1;
+
+    // the arrowhead is an overlay path inside the connection's svg, which carries the dimmed class
+    .ws-assembly-connector-arrow,
+    .ws-assembly-connector-arrow--composition-warning {
+      fill: var(--inet-ws-connection-muted);
+      stroke: var(--inet-ws-connection-muted);
+    }
+  }
+
+  .ws-graph-thumbnail.ws-assembly-graph-element--dimmed {
+    border-color: var(--inet-composer-dimmed-border);
+
+    .ws-graph-thumbnail__title,
+    .ws-assembly-thumbnail-info {
+      color: var(--inet-text-muted-color);
+    }
+
+    .ws-assembly-thumbnail-info {
+      background-color: var(--inet-composer-dimmed-bg);
+    }
+
+    // the primary tile's orange fill becomes an orange glyph with no fill
+    &.ws-assembly-graph-element--primary .ws-assembly-thumbnail-image {
+      background-color: transparent;
+      color: var(--inet-accent-edge-color);
+    }
+  }
+}
+
+// the query dialog (SimpleQueryPane has no view encapsulation)
+#{$light-shell} {
+  .sqp-rail-header,
+  .sqp-rail-hint,
+  .sqp-section-label,
+  .sqp-section-meta,
+  .sqp-drag-hint,
+  .sqp-empty-text {
+    color: var(--inet-text-muted-color);
+  }
+
+  .sqp-rail-hint {
+    opacity: 1;
+  }
+
+  .sqp-empty-text.sqp-empty-text--warn {
+    color: var(--inet-warning-color-dark);
+  }
+
+  .sqp-condition-edit-hint {
+    color: var(--inet-accent-text-color);
+  }
+}
+
+// An empty chart's drop-zone labels. A dark-marked chart is left out: darker text would fail there.
+#{$light-shell} .chart-area__axis-surface:not(.chart-area__axis-surface--static)
+    .label.txt-primary:not(.viz-dark *) {
+  color: var(--inet-accent-text-color);
+}
+
+// script editor line numbers (the library's #999)
+#{$light-shell} .CodeMirror-linenumber {
+  color: var(--inet-text-muted-color);
+}
+
+// A moving object stays translucent, but only its content: the move handle, badges and selection
+// outline keep their strength. The content's own inline opacity needs the !important.
+#{$modern-shell} .vs-pane .object-editor.moving-resizing {
+  opacity: 1;
+
+  > .object,
+  > .editor-overlay {
+    opacity: 0.5 !important;
+  }
+}
+
+// the lock badge gets the other badges' backing; a dark-marked object has its own
+// (_composer-follow-dashboard.scss)
+#{$modern-shell} .object-editor:not(.viz-dark) > .lock-icon {
+  background: var(--inet-toolbar-bg-color);
+  opacity: 0.8;
+}

@@ -95,7 +95,7 @@
 .sqd-name-field {
   flex: 1;
   max-width: 360px;
-  min-width: 0;
+  min-width: 180px;
 }
 
 .sqd-toggle {
@@ -106,8 +106,10 @@
   padding-bottom: var(--inet-space-2);
 }
 
+// custom-select's host is 100% wide: unbounded, it squeezed the Name field to nothing (Bug #85041)
 .sqd-datasource {
-  flex-shrink: 0;
+  flex: 0 1 240px;
+  min-width: 0;
 }
 
 textarea {

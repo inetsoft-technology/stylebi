@@ -308,7 +308,7 @@ mini-toolbar:has(:focus-visible) > .mini-toolbar--rich-lane:not(.hidden-mini-too
   left: -1000px;
   top: -1000px;
   z-index: 20000;
-  border: 2px solid rgba(0,0,0,0.1);
+  border: 2px solid var(--inet-drag-ghost-edge, rgba(0,0,0,0.1));
   background: rgba(200,200,200,0.6);
   width: fit-content;
   min-width: 50px;

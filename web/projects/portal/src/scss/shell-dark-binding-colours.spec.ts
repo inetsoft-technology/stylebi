@@ -262,7 +262,7 @@ describe("shell dark binding colours: drag ghost (V2)", () => {
 
       // the light ghost is unchanged
       const base = block(read(src, "scss", "internal", "_moving-resize.scss"), /^\.show-drag-field\s*\{/m);
-      expect(base).toContain("border: 2px solid rgba(0,0,0,0.1);");
+      expect(base).toContain("border: 2px solid var(--inet-drag-ghost-edge, rgba(0,0,0,0.1));");
       expect(base).toContain("background: rgba(200,200,200,0.6);");
    });
 });
