@@ -89,7 +89,8 @@ class RunHighlightTest {
          "<conditions>\n" +
          "<condition level=\"0\" class=\"inetsoft.uql.Condition\" type=\"integer\" " +
          "negated=\"false\" operation=\"4\" equal=\"false\">\n" +
-         "<dataRef class=\"inetsoft.uql.asset.ColumnRef\"  dataType=\"integer\" sqlType=\"-1\">" +
+         "<dataRef class=\"inetsoft.uql.asset.ColumnRef\"  dataType=\"integer\" " +
+         "dataTypeInferred=\"false\" sqlType=\"-1\">" +
          "<dataRef class=\"inetsoft.uql.erm.AttributeRef\" attribute=\"value\" " +
          "cubeCalcMember=\"false\" sqlType=\"-1\" ></dataRef></dataRef>" +
          "<condition_data><![CDATA[~_33_~]]></condition_data>\n" +

@@ -211,7 +211,9 @@ class ChartVSAssemblyRichTitleStateTest {
    private static final String CHART = "Chart1";
    private static final String RED = "#ff0000";
    private static final String HIDDEN = "<titleVisible>false</titleVisible>";
-   private static final int PLAIN_RUNTIME_LENGTH = 46210;
+   // length of the runtime state writeState writes, not of the whole chart info; it includes
+   // dataTypeInferred 7 x 25, markerSize 1 x 16 and maxSize 3 x 15
+   private static final int PLAIN_RUNTIME_LENGTH = 46446;
    private static final int SHOWN_LINES = 68;
    private static final String PLAIN_HEAD = """
       <assembly class="inetsoft.uql.viewsheet.ChartVSAssembly"><name><![CDATA[Chart1]]></name><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>

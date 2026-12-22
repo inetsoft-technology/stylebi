@@ -54,10 +54,10 @@ class TextHighlightUnsetVariableTest {
       ref.setDataType(type);
       Condition condition = new Condition(type);
       condition.setOperation(op);
-      condition.addValue(new UserVariable("missing"));
+      condition.addValue(new UserVariable("limit"));
 
       if(op == XCondition.BETWEEN) {
-         condition.addValue(new UserVariable("missing"));
+         condition.addValue(new UserVariable("limit"));
       }
 
       ConditionList list = new ConditionList();
@@ -70,30 +70,42 @@ class TextHighlightUnsetVariableTest {
       return group;
    }
 
-   private static Map<Integer, Boolean> results() {
+   private static Map<Integer, Boolean> results(VariableTable vars) {
       Map<Integer, Boolean> map = new LinkedHashMap<>();
 
       for(int op : OPS) {
          HighlightGroup group = group(op, XSchema.INTEGER);
-         group.replaceVariables(new VariableTable());
+         group.replaceVariables(vars);
          map.put(op, group.findGroup(5) != null);
       }
 
       return map;
    }
 
+   // a condition whose variable has no value is ignored
    @Test
-   void todaysUnsetVariableResultsAreKept() {
+   void anUnsetVariableMatchesEveryValue() {
       Map<Integer, Boolean> expected = new LinkedHashMap<>();
-      expected.put(XCondition.EQUAL_TO, false);
-      expected.put(XCondition.LESS_THAN, true);
-      expected.put(XCondition.GREATER_THAN, false);
-      expected.put(XCondition.BETWEEN, false);
-      expected.put(XCondition.ONE_OF, false);
-      expected.put(XCondition.STARTING_WITH, false);
-      expected.put(XCondition.CONTAINS, false);
-      expected.put(XCondition.LIKE, false);
-      assertEquals(expected, results());
+
+      for(int op : OPS) {
+         expected.put(op, true);
+      }
+
+      assertEquals(expected, results(new VariableTable()));
+   }
+
+   // the value 5 against the variable 3
+   @Test
+   void aSetVariableIsCompared() {
+      VariableTable vars = new VariableTable();
+      vars.put("limit", 3);
+      Map<Integer, Boolean> expected = new LinkedHashMap<>();
+
+      for(int op : OPS) {
+         expected.put(op, op == XCondition.GREATER_THAN);
+      }
+
+      assertEquals(expected, results(vars));
    }
 
    @Test

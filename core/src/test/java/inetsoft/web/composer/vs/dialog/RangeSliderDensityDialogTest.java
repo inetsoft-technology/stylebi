@@ -107,7 +107,8 @@ class RangeSliderDensityDialogTest {
          "vs", "RangeSlider1", model, "", null, mock(CommandDispatcher.class));
       ArgumentCaptor<VSAssemblyInfo> captor = ArgumentCaptor.forClass(VSAssemblyInfo.class);
       verify(propertyService).editObjectProperty(
-         any(), captor.capture(), any(), any(), any(), nullable(Principal.class), any());
+         any(), captor.capture(), any(), any(), any(), nullable(Principal.class), any(),
+         eq(true), nullable(Integer.class));
       return (TimeSliderVSAssemblyInfo) captor.getValue();
    }
 

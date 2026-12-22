@@ -38,7 +38,7 @@ class PortalModelJsonTest {
       "homeVisible", "homeLink", "reportEnabled", "composerEnabled", "dashboardEnabled",
       "customLogo", "helpURL", "logoutUrl", "accessible", "hasDashboards", "title",
       "newWorksheetEnabled", "newViewsheetEnabled", "newDatasourceEnabled", "profile",
-      "profiling", "elasticLicenseExhausted");
+      "profiling", "elasticLicenseExhausted", "modernVisualization", "vizDensity", "darkMode");
 
    private final ObjectMapper mapper = new ObjectMapper();
 

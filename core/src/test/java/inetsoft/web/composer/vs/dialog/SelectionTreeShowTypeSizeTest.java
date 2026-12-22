@@ -223,7 +223,8 @@ class SelectionTreeShowTypeSizeTest {
          ArgumentCaptor.forClass(SelectionTreeVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), any(), any(), any(),
-         nullable(Principal.class), any(CommandDispatcher.class));
+         nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
       return captor.getValue();
    }
 

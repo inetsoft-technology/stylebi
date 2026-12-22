@@ -368,7 +368,8 @@ class SelectionPaddingDialogTest {
          ArgumentCaptor.forClass(SelectionListVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), any(), any(), any(),
-         nullable(Principal.class), any(CommandDispatcher.class));
+         nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
       return captor.getValue();
    }
 
@@ -420,10 +421,10 @@ class SelectionPaddingDialogTest {
       assertEquals(10, saved.getListHeight());
    }
 
-   // C7a, T8: switching to Dropdown writes the form-control box (24 / 28 / 30), not the lane
+   // switching to Dropdown writes the title lane, a data row plus 8, not the control height
    @ParameterizedTest
-   @CsvSource({ "comfortable, 30", "compact, 28", "dense, 24" })
-   void aListMadeADropdownTakesTheControlHeight(String density, int control) throws Exception {
+   @CsvSource({ "comfortable, 36", "compact, 32", "dense, 28" })
+   void aListMadeADropdownTakesTheTitleLane(String density, int lane) throws Exception {
       SelectionListVSAssemblyInfo info = seededList(density);
 
       SelectionListPropertyDialogModel model = load(info);
@@ -433,8 +434,8 @@ class SelectionPaddingDialogTest {
          .thenAnswer(inv -> ((AssemblyInfo) inv.getArgument(0)).getPixelSize());
       SelectionListVSAssemblyInfo saved = submit(model);
 
-      assertEquals(control, saved.getPixelSize().height);
-      assertNotEquals(saved.getTitleHeight(), saved.getPixelSize().height, "not the lane");
+      assertEquals(lane, saved.getPixelSize().height);
+      assertEquals(saved.getTitleHeight(), saved.getPixelSize().height, "the title lane");
    }
 
    @Mock VSOutputService vsOutputService;

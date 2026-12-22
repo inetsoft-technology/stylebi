@@ -21,7 +21,6 @@ import inetsoft.graph.aesthetic.CategoricalColorFrame;
 import inetsoft.report.composition.graph.VSFrameVisitor;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,11 +51,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class SharedPaletteTest {
-   @AfterEach
-   void resetContext() {
-      CategoricalColorFrameContext.getContext().setSharedPalette(null);
-   }
-
    @Test
    void noPaletteIsAssignedUntilOneIsSet() {
       assertTrue(new Viewsheet().getSharedPalette("Category").isEmpty());
@@ -135,10 +129,13 @@ class SharedPaletteTest {
    @Test
    void aSharingFrameTakesTheSavedPaletteOverItsOwn() {
       CategoricalColorFrame frame = new CategoricalColorFrame();
-      CategoricalColorFrameContext.getContext()
-         .setSharedPalette(List.of(new Color(0x112233), new Color(0xAABBCC)));
 
-      VSFrameVisitor.applySharedPalette(frame);
+      // the context keeps a palette only while it is bound
+      try(CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(null)) {
+         CategoricalColorFrameContext.getContext()
+            .setSharedPalette(List.of(new Color(0x112233), new Color(0xAABBCC)));
+         VSFrameVisitor.applySharedPalette(frame);
+      }
 
       assertEquals(new Color(0x112233), frame.getUserColor(0));
       assertEquals(new Color(0xAABBCC), frame.getUserColor(1));
@@ -147,9 +144,10 @@ class SharedPaletteTest {
    @Test
    void aFrameKeepsItsOwnPaletteWhenNoneIsSaved() {
       CategoricalColorFrame frame = new CategoricalColorFrame();
-      CategoricalColorFrameContext.getContext().setSharedPalette(null);
 
-      VSFrameVisitor.applySharedPalette(frame);
+      try(CategoricalColorFrameContext.Scope scope = CategoricalColorFrameContext.bind(null)) {
+         VSFrameVisitor.applySharedPalette(frame);
+      }
 
       assertNull(frame.getUserColor(0));
    }
