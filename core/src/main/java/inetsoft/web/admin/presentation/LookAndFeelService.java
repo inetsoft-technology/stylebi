@@ -407,8 +407,8 @@ public class LookAndFeelService {
       // the same for the portal appearance and its lock: an org reset removes the org's own
       // values, a global reset removes the site's own values so the defaults apply again
       if(globalSettings) {
-         SreeEnv.resetProperty(ShellDarkMode.PROPERTY, false);
-         SreeEnv.resetProperty(ShellDarkMode.LOCK_PROPERTY, false);
+         SreeEnv.remove(ShellDarkMode.PROPERTY, false);
+         SreeEnv.remove(ShellDarkMode.LOCK_PROPERTY, false);
       }
       else {
          removeOrgShellValue(ShellDarkMode.PROPERTY);

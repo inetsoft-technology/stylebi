@@ -191,11 +191,10 @@ How it works (Feature #80673):
   scope; at org scope "Site setting (Allowed|Not allowed)", "Allowed", "Not allowed"). "Default
   Appearance" ("Appearance" when users may not choose) writes `portal.shellDark` ("Light", "Dark";
   at org scope first "Site setting (Light|Dark)"). "Site setting" removes the org's own key
-  (`LookAndFeelService.java:212-223`, `:245-263`); an org Reset removes both org keys and a global
+  (`LookAndFeelService.java:221-227`, `:243-267`); an org Reset removes both org keys and a global
   Reset removes the two site values, so the defaults (light, users may choose;
-  `defaults.properties:151-152`) apply (`LookAndFeelService.java:403-412`: `SreeEnv.resetProperty`
-  looks the default up by the camel-case name, `SreeEnv.java:339-340`, while the defaults are stored
-  lower case, so it finds none and the key is removed); neither Reset touches `viewsheet.darkMode`.
+  `defaults.properties:151-152`) apply (`LookAndFeelService.java:407-416`); neither Reset touches
+  `viewsheet.darkMode`.
   Lock precedence (E6): both keys are read org first, then site (`ShellDarkMode.resolve` through
   `isScopedTrue`, `ShellDarkMode.java:199-213`, `:221-224`; `isOrgTrue`, `:449-461`), so an
   organization's own value of either key wins over the site's: its own "Allowed" overrides a site
