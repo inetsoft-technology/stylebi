@@ -29,6 +29,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.CurrentSelectionVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TimeSliderVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.web.composer.vs.objects.event.FilterChartEvent;
@@ -39,12 +40,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Dimension;
 import java.awt.Insets;
+import java.awt.Point;
 import java.security.Principal;
 import java.util.*;
 import java.util.stream.Stream;
@@ -391,6 +395,35 @@ class ComposerAdhocFilterServiceTest {
 
       invoke(service, "restoreFormats", list);
       assertEquals(card, info.getFormat().getDefaultFormat(), "the card comes back");
+   }
+
+   // Bug #84936: the max mode clamp uses the height a popped out slider is drawn at
+   @ParameterizedTest
+   @CsvSource({ "true,86", "false,60" })
+   void aMaxModeAdhocSliderStaysInsideTheChart(boolean marked, int height) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.getViewsheetInfo().setVizDensity("comfortable");
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      vs.addAssembly(chart);
+      ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).setMaxSize(new Dimension(800, 500));
+
+      TimeSliderVSAssembly slider = new TimeSliderVSAssembly(vs, "Slider1");
+      TimeSliderVSAssemblyInfo info = (TimeSliderVSAssemblyInfo) slider.getVSAssemblyInfo();
+      info.setVizMark(marked ? VizMark.MODERN_LIGHT : null);
+      info.setAdhocFilter(true);
+      info.setPixelSize(new Dimension(200, 60));
+      info.setPixelOffset(new Point(100, 490));
+
+      ComposerAdhocFilterService service = new ComposerAdhocFilterService(
+         mock(ViewsheetService.class), mock(CoreLifecycleService.class),
+         new VSTableService(null), mock(GroupingService.class));
+      java.lang.reflect.Method method = ComposerAdhocFilterService.class.getDeclaredMethod(
+         "fixFilterPosition", VSAssembly.class, VSAssembly.class);
+      method.setAccessible(true);
+      method.invoke(service, chart, slider);
+
+      assertEquals(new Point(100, 500 - height), slider.getPixelOffset());
+      assertEquals(new Dimension(200, 60), slider.getPixelSize(), "the stored size is kept");
    }
 
    private static void invoke(ComposerAdhocFilterService service, String name, VSAssembly arg)
