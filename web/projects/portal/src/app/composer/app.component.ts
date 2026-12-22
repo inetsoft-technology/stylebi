@@ -60,6 +60,9 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
    baseDataSource: string; // ws wizard base datasource
    baseDataSourceType: number; // ws wizard base datasource type
    closeOnComplete: boolean;
+   // Bug #84912: the Portal home target, shown as the Home button of the compact band
+   homeLink: string = "..";
+   homeVisible: boolean = false;
    saveToFolderId: string;
    principal: SetPrincipalCommand;
 
@@ -167,6 +170,9 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
    }
 
    private updateVisualizationMode(model: PortalModel): void {
+      this.homeLink = model.homeLink || "..";
+      // a window opened to finish one task (closeOnComplete) has no landing page to go back to
+      this.homeVisible = !!model.homeVisible && !this.closeOnComplete;
       const body: HTMLElement = document.body;
       const modern: boolean = !!model.modernVisualization;
       body.classList.toggle(this.VIZ_SHELL_CLASS, modern);

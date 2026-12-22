@@ -2526,6 +2526,11 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
     padding: 0 !important;
   }
 
+  // the Home link (Bug #84912) is an anchor in a button's clothes: no underline in any state
+  a.composer-btn.btn {
+    text-decoration: none;
+  }
+
   .composer-btn.btn.tb-icon-toggle {
     flex: none;
     min-width: 51px;

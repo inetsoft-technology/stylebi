@@ -318,6 +318,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @Input() vsWizard: boolean = false;
    @Input() saveToFolderId: string;
    @Input() closeOnComplete: boolean = false;
+   @Input() homeLink: string = "..";
+   @Input() homeVisible: boolean = false;
    @Input() setPrincipalCommand: SetPrincipalCommand;
    @Output() closed = new EventEmitter<string>();
    @ViewChild(SplitPane) splitPane: SplitPane;

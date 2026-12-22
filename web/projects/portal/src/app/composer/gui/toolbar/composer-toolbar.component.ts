@@ -152,6 +152,8 @@ const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
 export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy, DoCheck {
    _sheet: Sheet;
    @Input() deployed: boolean = false;
+   @Input() homeLink: string = "..";
+   @Input() homeVisible: boolean = false;
    @Input() showPaste: boolean;
    @Input() snapToGrid: boolean = false;
    @Input() snapToObjects: boolean = false;
@@ -1461,6 +1463,11 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // Bug #84707: the compact Composer band (modern look, no custom theme). Same condition as the SCSS
    // gate: body.viz-shell without html.custom-theme. viz-shell arrives late (see ngDoCheck), custom-theme
    // is on the root element from the first paint; the getter is read on every change detection.
+   // Bug #84912: Home leads to the landing page; compact band only, never a deployed or task window
+   get homeOnBar(): boolean {
+      return this.modernBand && this.homeVisible && !this.deployed;
+   }
+
    get modernBand(): boolean {
       return this.vizShell && !document.documentElement.classList.contains("custom-theme");
    }
