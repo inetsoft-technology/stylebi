@@ -1650,6 +1650,44 @@ class RichTitleDialogServiceTest {
    }
 
    @Test
+   void keyCutFollowsASettledLine() {
+      // the legend's room is 20 to 52
+      ResolvedRichTitle center = legendRows(2, 400, TitleCell.VAlign.CENTER, "Alpha", "Beta");
+      assertTrue(RichTitleDialogService.keyCut(center, 43));
+      assertFalse(RichTitleDialogService.keyCut(center, 44));
+
+      ResolvedRichTitle bottom = legendRows(2, 400, TitleCell.VAlign.END, "Alpha", "Beta");
+      assertTrue(RichTitleDialogService.keyCut(bottom, 51));
+      assertFalse(RichTitleDialogService.keyCut(bottom, 52));
+
+      ResolvedRichTitle both = legendRows(2, 150, TitleCell.VAlign.CENTER, "Alpha", "Beta",
+                                          "Gamma", "Delta");
+      assertTrue(RichTitleDialogService.keyCut(both, 51));
+      assertFalse(RichTitleDialogService.keyCut(both, 52));
+   }
+
+   @Test
+   void aBottomLineInTheCutPartMakesNoOffer() throws Exception {
+      for(boolean bottom : new boolean[] { false, true }) {
+         RichTitleDraft draft = legendRowDraft(true);
+         draft.getCells().get(1).setVAlign(bottom ? "END" : null);
+         RichTitlePreviewRequest request = request(draft);
+         request.setWidth(1200);
+         request.setOpenedPlain(false);
+         RichTitlePreviewModel open = service.preview(id(), CHART, request, null);
+         assertTrue(open.isLegendOffer(), "premise: offered without a set height");
+
+         // cuts the last pixels of the room for two lines
+         request.setUserTitleHeight(true);
+         request.setTitleHeight(open.getTitle().getContentHeight() + inset() - 3);
+         RichTitlePreviewModel set = service.preview(id(), CHART, request, null);
+
+         assertTrue(set.isTooTall());
+         assertEquals(!bottom, set.isLegendOffer(), "bottom " + bottom);
+      }
+   }
+
+   @Test
    void aCutLegendMakesNoOffer() throws Exception {
       RichTitleDraft draft = legendRowDraft(true);
       RichTitlePreviewRequest request = request(draft);
@@ -1734,6 +1772,12 @@ class RichTitleDialogServiceTest {
 
    // a text row over a legend row of up to maxLines lines, laid out with the fake measurer
    private static ResolvedRichTitle legendRows(int maxLines, int width, String... labels) {
+      return legendRows(maxLines, width, null, labels);
+   }
+
+   private static ResolvedRichTitle legendRows(int maxLines, int width, TitleCell.VAlign vAlign,
+                                               String... labels)
+   {
       Font font = new Font("Dialog", Font.PLAIN, 12);
       RichTitle title = new RichTitle();
       title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
@@ -1743,6 +1787,7 @@ class RichTitleDialogServiceTest {
       text.getRuns().add(new TextRun("t", "Sales"));
       TitleCell legend = new TitleCell(1, 0);
       legend.setMaxLines(maxLines);
+      legend.setVAlign(vAlign);
       legend.getRuns().add(new KeyRun("k"));
       title.getCells().add(text);
       title.getCells().add(legend);

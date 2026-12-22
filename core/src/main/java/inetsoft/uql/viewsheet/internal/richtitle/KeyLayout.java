@@ -53,6 +53,7 @@ final class KeyLayout {
       layout.pattern = key.getMore();
       int n = layout.entries.size();
       layout.swatchW = new int[n];
+      layout.slotW = new int[n];
       layout.swatchH = new int[n];
       layout.labelGap = new int[n];
       layout.lineH = (int) Math.ceil(m.height(layout.font));
@@ -67,9 +68,13 @@ final class KeyLayout {
          }
          else {
             // never taller than the line
-            layout.swatchH[i] = Math.min(Math.max(1, swatch.height(layout.metrics.size)),
-                                         layout.lineH);
+            int full = Math.min(Math.max(1, swatch.height(layout.metrics.size)), layout.lineH);
+            // two lines of swatches keep a gap
+            layout.swatchH[i] = layout.lines == 2 ?
+               Math.min(full, Math.max(1, layout.lineH - SWATCH_GAP)) : full;
             layout.swatchW[i] = swatch.width(layout.swatchH[i]);
+            // the full swatch's room, so a shorter one moves no label
+            layout.slotW[i] = swatch.width(full);
             layout.labelGap[i] = swatch.labelGap(layout.metrics.symbolGap);
          }
 
@@ -92,6 +97,7 @@ final class KeyLayout {
       copy.gap = gap;
       copy.pattern = pattern;
       copy.swatchW = swatchW;
+      copy.slotW = slotW;
       copy.swatchH = swatchH;
       copy.labelGap = labelGap;
       copy.lineH = lineH;
@@ -236,6 +242,13 @@ final class KeyLayout {
    }
 
    /**
+    * @return true when line two shows an entry or the "+N more".
+    */
+   boolean usesLineTwo() {
+      return lines == 2 && (shown > split || moreText() != null);
+   }
+
+   /**
     * @return the "+N more" text, or null when nothing is hidden.
     */
    String moreText() {
@@ -274,9 +287,16 @@ final class KeyLayout {
    }
 
    List<ResolvedKeyEntry> entries(TitleColumn.Align align) {
+      return entries(align, 0);
+   }
+
+   /**
+    * @param settle how far line one sits below the key's top.
+    */
+   List<ResolvedKeyEntry> entries(TitleColumn.Align align, int settle) {
       List<ResolvedKeyEntry> list = new ArrayList<>();
       int ascent = (int) Math.ceil(m.ascent(font));
-      int lineTop = 0;
+      int lineTop = settle;
       int x = lines == 1 ? 0 : lineOffset(lineOneWidth(), align);
 
       for(int i = 0; i < shown; i++) {
@@ -287,7 +307,7 @@ final class KeyLayout {
 
          KeyEntry entry = entries.get(i);
          String label = i == 0 ? firstLabel : entry.label();
-         int textX = x + swatchW[i] + labelGap[i];
+         int textX = x + slotW[i] + labelGap[i];
          int h = swatchH[i] == 0 ? metrics.size : swatchH[i];
          int top = Math.max(0, Math.min(ascent - Math.round(m.capHeight(font) / 2 + h / 2f),
                                         lineH - h));
@@ -331,7 +351,7 @@ final class KeyLayout {
       int x = 0;
 
       for(int k = i; k < j; k++) {
-         x += swatchW[k] + labelGap[k] + labelW[k] + (k < j - 1 ? gap : 0);
+         x += slotW[k] + labelGap[k] + labelW[k] + (k < j - 1 ? gap : 0);
       }
 
       return x;
@@ -354,6 +374,9 @@ final class KeyLayout {
       return x;
    }
 
+   // the least gap between the swatches of two lines
+   private static final int SWATCH_GAP = 2;
+
    private TextMeasurer m;
    private Font font;
    private RichTitleLayout.Metrics metrics;
@@ -362,6 +385,8 @@ final class KeyLayout {
    private int gap;
    private String pattern;
    private int[] swatchW;
+   // the width each swatch takes in its line
+   private int[] slotW;
    private int[] swatchH;
    private int[] labelGap;
    private int lineH;

@@ -456,6 +456,22 @@ class PPTRichTitleTest {
    }
 
    @Test
+   void aKeyLineSettledInItsRoomIsDrawnThere() {
+      Swatch point = new Swatch((g, h) -> {
+         g.setColor(Color.BLUE);
+         GShape.FILLED_TRIANGLE.paint(g, 0, 0, h, h);
+      });
+      XSLFGroupShape group = title(400, 60, cell(0, 0, 400, 50, line(0, 0, key(
+         List.of(new ResolvedKeyEntry("East", 14, 0, 10, 10, 10, 8, point)), null, 0, 0))));
+
+      assertEquals(List.of("East"), texts(boxes(group)));
+      // the baseline is 11 below the line's top
+      assertEquals(Y + (8 + 11 - rise(FONT)) * 0.75, boxes(group).get(0).getAnchor().getY(), 0.01);
+      Rectangle2D swatch = freeforms(group).get(0).getAnchor();
+      assertTrue(pixels(0, 10, 10, 10).contains(swatch.getCenterX(), swatch.getCenterY()));
+   }
+
+   @Test
    void aTexturedSwatchKeepsItsLinesInsideItsBox() {
       Swatch swatch = new Swatch((g, h) -> {
          g.setColor(Color.BLUE);

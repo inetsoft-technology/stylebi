@@ -261,6 +261,7 @@ public final class RichTitleLayout {
             TitleCell.VAlign v = item.cell.getVAlign();
             item.shift = v == TitleCell.VAlign.CENTER ? (h - item.contentH) / 2 :
                v == TitleCell.VAlign.END ? h - item.contentH : 0;
+            item.spare = h - item.contentH;
          }
       }
 
@@ -1028,11 +1029,12 @@ public final class RichTitleLayout {
          }
 
          List<ResolvedRun> runs = new ArrayList<>();
+         int settle = settle(item, line);
          int rx = 0;
 
          for(Seg seg : line.runs) {
             rx += seg.gap;
-            runs.add(seg.resolve(rx, line.ascent, align));
+            runs.add(seg.resolve(rx, line.ascent, align, settle));
             rx += seg.width;
          }
 
@@ -1076,6 +1078,28 @@ public final class RichTitleLayout {
       }
 
       return cell;
+   }
+
+   // how far keys that use one of their two lines move down, to where the cell puts one line
+   private static int settle(Item item, Line line) {
+      TitleCell.VAlign v = item.cell.getVAlign();
+
+      if(v != TitleCell.VAlign.CENTER && v != TitleCell.VAlign.END) {
+         return 0;
+      }
+
+      int bottom = 0;
+
+      for(Seg seg : line.runs) {
+         if(seg.key == null || seg.key.lines() != 2 || seg.key.usesLineTwo()) {
+            return 0;
+         }
+
+         bottom = Math.max(bottom, line.ascent - seg.ascent + seg.key.lineHeight());
+      }
+
+      int blank = line.height - bottom;
+      return v == TitleCell.VAlign.END ? blank : (item.spare + blank) / 2 - item.spare / 2;
    }
 
    private static boolean twoLineKey(Line line) {
@@ -1144,7 +1168,8 @@ public final class RichTitleLayout {
       }
 
       // a key's lines align inside its box by the given align
-      ResolvedRun resolve(int x, int lineAscent, TitleColumn.Align align) {
+      // settle: how far below its top a key's line one starts
+      ResolvedRun resolve(int x, int lineAscent, TitleColumn.Align align, int settle) {
          if(kind == RunKind.SYMBOL) {
             if(shape == SymbolShape.INFO) {
                return ResolvedRun.info(shape, font, color, x, lineAscent - metrics.lift(shape),
@@ -1167,7 +1192,7 @@ public final class RichTitleLayout {
 
          if(kind == RunKind.KEY) {
             return ResolvedRun.key(font, color, x, lineAscent - ascent, width, height, ascent,
-                                   key.entries(align), key.moreText(), key.moreX(align),
+                                   key.entries(align, settle), key.moreText(), key.moreX(align),
                                    key.moreTop(), key.lines());
          }
 
@@ -1376,6 +1401,8 @@ public final class RichTitleLayout {
       // the baseline before any cell wraps
       int firstBase;
       int shift;
+      // the height its rows leave, set when the cell places itself
+      int spare;
       int x;
       int y;
       int width;

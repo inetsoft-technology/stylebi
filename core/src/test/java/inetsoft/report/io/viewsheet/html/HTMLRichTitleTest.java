@@ -316,6 +316,19 @@ class HTMLRichTitleTest {
    }
 
    @Test
+   void aKeyLineSettledInItsRoomIsDrawnThere() {
+      ResolvedRun run = ResolvedRun.key(
+         FONT, Color.BLACK, 5, 2, 200, 32, 12,
+         List.of(new ResolvedKeyEntry("East", 14, 1, 11, 10, 9, 8, new StubSwatch("<svg/>"))),
+         null, 0, 0, 2);
+
+      Element line = onlyLine(render(titleOf(run)));
+
+      assertBox(line.child(0), 6, 13, 10, 9);
+      assertTextAt(line.child(1), "East", FONT, 19, 10, 24);
+   }
+
+   @Test
    void aSwatchWithoutSvgIsAPng() throws Exception {
       ResolvedRun run = ResolvedRun.key(
          FONT, Color.BLACK, 0, 0, 100, 16, 12,

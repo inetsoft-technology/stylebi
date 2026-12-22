@@ -491,6 +491,34 @@ class RichTitlePainterTest {
    }
 
    @Test
+   void aSettledKeyLineIsDrawnWhereItSettled() {
+      List<int[]> log = new ArrayList<>();
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.setMaxLines(2);
+      cell.setVAlign(TitleCell.VAlign.END);
+      title.getCells().add(cell);
+      cell.getRuns().add(new KeyRun("k1"));
+      content.put("k1", RunContent.key(F20, Color.BLACK, keys(new Swatch(log, 10), 1, "Alpha"),
+                                       MORE));
+      ResolvedRichTitle rt = RichTitleLayout.layout(title, content, 400, M);
+      ResolvedKeyEntry e = keyRun(rt).getEntries().get(0);
+      // one 24 tall line in the room for two
+      assertEquals(48, rt.getContentHeight());
+      assertEquals(24, e.getTop());
+
+      BufferedImage img = new BufferedImage(400, 48, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      new RichTitlePainter(rt).paint(g, 0, 0, 400, 48);
+      g.dispose();
+      assertFalse(dark(img, e.getTextX(), 0, 100, 24));
+      assertTrue(dark(img, e.getTextX(), 24, 100, 24));
+      assertEquals(e.getSwatchTop(), log.get(0)[1]);
+      assertTrue(e.getSwatchTop() >= 24);
+   }
+
+   @Test
    void keyWithoutSwatchStillDrawsLabels() {
       ResolvedRichTitle rt = keyTitle(keys(null, 1, "Alpha"));
       ResolvedRun run = keyRun(rt);
