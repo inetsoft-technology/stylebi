@@ -18,9 +18,12 @@
 package inetsoft.web.composer.vs.controller;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.*;
 import inetsoft.sree.security.SecurityException;
+import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.util.*;
 import inetsoft.web.composer.vs.event.CloseSheetEvent;
 import inetsoft.web.composer.vs.event.NewViewsheetEvent;
@@ -41,6 +44,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Controller that provides a REST endpoint for composer viewsheet actions.
@@ -84,11 +89,39 @@ public class ComposerViewsheetController {
             "composer.authorization.permissionDenied"));
       }
 
-      // the base source of the new viewsheet is newly bound (Bug #77400)
+      Map<String, Object> sheetData = null;
+      List<AssetEntry> sources = null;
+      AssetEntry datasource = null;
+      SheetExtensionSupport.NewSheetSetup setup = SheetExtensionSupport.get().prepareNewSheet(
+         event.getExtensionAttributes(), event.getDataSources(), principal);
+
+      if(setup != null) {
+         sheetData = setup.sheetData();
+         sources = setup.sources();
+      }
+      else if(event.getDataSources() != null && !event.getDataSources().isEmpty()) {
+         datasource = event.getDataSources().get(0);
+      }
+
+      // the sources of the new viewsheet are newly bound, whether it is a base source or the
+      // sources prepared by the sheet extension (Bug #77400)
       queryManagerService.checkViewsheetBaseEntryPermission(
-         event.getDataSource(), viewsheetService.getAssetRepository(), principal);
-      String runtimeId = viewsheetService.openTemporaryViewsheet(event.getDataSource(), principal);
+         datasource, viewsheetService.getAssetRepository(), principal);
+
+      if(sheetData != null && sources != null) {
+         for(AssetEntry source : sources) {
+            queryManagerService.checkViewsheetBaseEntryPermission(
+               source, viewsheetService.getAssetRepository(), principal);
+         }
+      }
+
+      String runtimeId = viewsheetService.openTemporaryViewsheet(null, datasource, principal, sheetData);
       runtimeViewsheetRef.setRuntimeId(runtimeId);
+      RuntimeViewsheet viewsheet = viewsheetService.getViewsheet(runtimeId, principal);
+
+      if(viewsheet != null) {
+         SheetExtensionSupport.get().afterNewSheet(viewsheet, event.getExtensionAttributes());
+      }
 
       composerViewsheetService.newViewsheet(runtimeId, event, principal, commandDispatcher, linkUri);
    }
@@ -213,10 +246,10 @@ public class ComposerViewsheetController {
       }
 
       String id = runtimeViewsheetRef.getRuntimeId();
+      Boolean refreshed = composerViewsheetService.refreshPreviewViewsheet(id, event,
+                                                          principal, commandDispatcher, linkUri);
 
-      if(composerViewsheetService.refreshPreviewViewsheet(id, event,
-                                                          principal, commandDispatcher, linkUri))
-      {
+      if(Boolean.TRUE.equals(refreshed)) {
          runtimeViewsheetRef.setLastModified(System.currentTimeMillis());
       }
    }

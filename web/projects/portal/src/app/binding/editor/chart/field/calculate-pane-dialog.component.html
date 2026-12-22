@@ -75,7 +75,7 @@
                     [values]="percents" [(value)]="percentageDirection"
                     (valueChange)="edited()"
                     [vsId]="runtimeId" [variables]="variables"
-                    [assemblyName]="assemblyName"
+                    [assemblyName]="assemblyName" dynamicProperty="tableOption:percentageBy"
                     [label]="getPercentOfLabel()">
                   </dynamic-combo-box>
                   <label>_#(By)</label>

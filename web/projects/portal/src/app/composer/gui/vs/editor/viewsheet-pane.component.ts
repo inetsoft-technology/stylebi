@@ -22,6 +22,7 @@ import {
    ElementRef,
    EventEmitter,
    HostListener,
+   inject,
    Injector,
    Input,
    NgZone,
@@ -76,6 +77,9 @@ import {
 } from "../snap-grid-style";
 import { CommandProcessor, ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { MessageCommand } from "../../../../common/viewsheet-client/message-command";
+import {
+   SheetClientRegistry
+} from "../../../../common/viewsheet-client/sheet-client-registry.service";
 import { ChartTool } from "../../../../graph/model/chart-tool";
 import { ChartService } from "../../../../graph/services/chart.service";
 import { AssemblyActionFactory } from "../../../../vsobjects/action/assembly-action-factory.service";
@@ -155,12 +159,17 @@ import { UpdateZIndexesCommand } from "../command/update-zindexes-command";
 import { ComposerObjectService } from "../composer-object.service";
 import { NewViewsheetEvent } from "../event/new-viewsheet-event";
 import { AssemblyChangedCommand } from "../../../../vs-wizard/model/command/assembly-changed-command";
+import { AddVisualizationEvent } from "../../wiz/event/add-visualization-event";
+import { AddVisualizationsByIdsEvent } from "../../wiz/event/add-visualizations-by-ids-event";
+import { AddFilterEvent } from "../../wiz/event/add-filter-event";
 import { RefreshVsAssemblyEvent } from "../../../../vsobjects/event/refresh-vs-assembly-event";
 import { ResizeHandlerService } from "../../resize-handler.service";
 import { ComposerVsSearchService } from "../composer-vs-search.service";
 import { VSSelectionContainerModel } from "../../../../vsobjects/model/vs-selection-container-model";
 import { PrintLayoutSection } from "../../../../vsobjects/model/layout/print-layout-section";
 import { VSDependencyChangedCommand } from "../../../../vsobjects/command/vs-dependency-changed-command";
+import { RefreshWizFiltersCommand } from "../../../../vsobjects/command/refresh-wiz-filters-command";
+import { WizService } from "../../wiz/services/wiz.service";
 import { LayoutUtil } from "../../../../vsobjects/util/layout-util";
 import { VSSavingDisplay } from "../../../../vsobjects/objects/vs-loading-display/vs-saving-display.component";
 import { VSLoadingDisplay } from "../../../../vsobjects/objects/vs-loading-display/vs-loading-display.component";
@@ -509,6 +518,9 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       ])
    ];
 
+   private readonly sheetClientRegistry = inject(SheetClientRegistry);
+   private unregisterSheetClient: () => void;
+
    constructor(private aiAssistantService: AiAssistantService,
                private aiAssistantDialogService: AiAssistantDialogService,
                private element: ElementRef,
@@ -533,7 +545,8 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
                private resizeHandlerService: ResizeHandlerService,
                private composerVsSearchService: ComposerVsSearchService,
                private appInfoService: AppInfoService,
-               private fontService: FontService)
+               private fontService: FontService,
+               private wizService: WizService)
    {
       super(viewsheetClient, zone, true);
       actionFactory.stateProvider = {
@@ -573,6 +586,11 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    }
 
    ngOnInit() {
+      // Lets a formula dialog (opened through the root injector) find this pane's client by
+      // runtime id so its Expression editor can pair. The layout pane never registers: it shares
+      // this sheet's runtime id and would make the lookup ambiguous.
+      this.unregisterSheetClient =
+         this.sheetClientRegistry.register(this.viewsheetClient, "VIEWSHEET");
       this.viewsheetClient.connect();
 
       this.heartbeatSubscription = this.viewsheetClient.onHeartbeat.subscribe(() => {
@@ -607,7 +625,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       if(this.vs.newSheet && !!!this.vs.runtimeId) {
          if(this.vs.autoSaveFile != null) {
             let event: OpenViewsheetEvent = new OpenViewsheetEvent(
-               this.vs.id, size[0], size[1], mobile, window.navigator.userAgent, this.vs.meta);
+               this.vs.id, size[0], size[1], mobile, window.navigator.userAgent, this.vs.meta, false, this.vs.type == "wiz");
             event.viewer = false;
             event.embeddedViewsheetId = null;
             event.openAutoSaved = true;
@@ -616,7 +634,8 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          }
          else {
             let event: NewViewsheetEvent = new NewViewsheetEvent(
-               this.vs.id, 0, 0, mobile, window.navigator.userAgent, this.vs.baseEntry);
+               this.vs.id, 0, 0, mobile, window.navigator.userAgent, this.vs.baseEntry,
+               this.vs.type == "wiz" || this.wizService.wizComposer);
             event.viewer = false;
             this.viewsheetClient.sendEvent("/events/composer/viewsheet/new", event);
          }
@@ -698,6 +717,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    }
 
    ngOnDestroy() {
+      this.unregisterSheetClient?.();
       super.cleanup();
       this.focusedObjectsSubject.unsubscribe();
       this.heartbeatSubscription.unsubscribe();
@@ -904,6 +924,10 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
 
    private processVSDependencyChangedCommand(command: VSDependencyChangedCommand) {
       this.onDependencyChanged.emit([this.vs, command.wizard]);
+   }
+
+   private processRefreshWizFiltersCommand(_command: RefreshWizFiltersCommand): void {
+      this.wizService.onRefreshFilters();
    }
 
    // After rename dependency, should reload the viewsheet so it can get latest data.
@@ -1152,6 +1176,12 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          this.vs.bindingTreeInitialLoad = false;
          this.vs.socketConnection.sendEvent("/events/vs/bindingtree/gettreemodel",
             new RefreshBindingTreeEvent(null, this.deployed));
+      }
+
+      if(this.wizService.wizComposer && this.wizService.wizVizIds.length > 0) {
+         const event = new AddVisualizationsByIdsEvent(this.wizService.wizVizIds);
+         this.wizService.wizVizIds = [];
+         this.viewsheetClient.sendEvent("/events/composer/wiz/addVisualizationsByIds", event);
       }
    }
 
@@ -1645,6 +1675,29 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
 
          const x = Math.max(0, vsevent.x);
          const y = Math.max(0, vsevent.y);
+
+         if(dragName === "dragVisualization") {
+            const vizEntry = data["dragVisualization"]?.[0];
+
+            if(vizEntry) {
+               const vizEvent = new AddVisualizationEvent(vizEntry, x, y, this.vs.scale);
+               this.viewsheetClient.sendEvent("/events/composer/wiz/addVisualization", vizEvent);
+            }
+
+            return;
+         }
+
+         if(dragName === "dragFilter") {
+            const filterEntry = data["dragFilter"]?.[0];
+
+            if(filterEntry) {
+               const filterEvent = new AddFilterEvent(filterEntry, x, y, this.vs.scale);
+               this.viewsheetClient.sendEvent("/events/composer/wiz/addFilter", filterEvent);
+            }
+
+            return;
+         }
+
          this.composerObjectService.addNewObject(this.vs, dragName, x, y,
             entry && entry.length > 0 ? entry[0] : null);
          return;

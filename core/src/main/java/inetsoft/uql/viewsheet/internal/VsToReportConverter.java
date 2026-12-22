@@ -761,7 +761,8 @@ public class VsToReportConverter {
             Rectangle textInputBounds = addInputLabel(assembly, sectionName);
             Object value = ((TextInputVSAssemblyInfo) info).getValue();
             if(value != null) {
-               addTextBoxElement0(info, null, value + "", textInputBounds, sectionName);
+               String inputText = ((TextInputVSAssemblyInfo) info).getExportText(value + "");
+               addTextBoxElement0(info, null, inputText, textInputBounds, sectionName);
             }
             break;
          case AbstractSheet.SUBMIT_ASSET:
@@ -2628,10 +2629,38 @@ public class VsToReportConverter {
     * Convert vs text to report text and add to fixed position in
     * the report section.
     */
+   /** Render markdown text via a {@link inetsoft.report.painter.MarkdownPresenter} painter so
+    *  headers, bullets, and inline bold/italic survive in the report/PDF. */
+   private void addMarkdownElement(TextVSAssembly assembly, String markdown, String sectionName) {
+      Rectangle bounds = getPixelBounds(assembly);
+      inetsoft.report.painter.MarkdownPresenter presenter =
+         new inetsoft.report.painter.MarkdownPresenter();
+      VSCompositeFormat fmt = assembly.getVSAssemblyInfo().getFormat();
+
+      if(fmt != null && fmt.getFont() != null) {
+         presenter.setFont(fmt.getFont());
+      }
+
+      inetsoft.report.painter.PresenterPainter painter =
+         new inetsoft.report.painter.PresenterPainter(markdown, presenter);
+      inetsoft.report.internal.PainterElementDef elem =
+         new inetsoft.report.internal.PainterElementDef(report, painter);
+      elem.setZIndex(assembly.getZIndex());
+      addElement0(bounds, elem, sectionName);
+   }
+
    private void addText(TextVSAssembly assembly, String sectionName) {
       String text = assembly.getText();
 
       if(text == null || "".equals(text.trim())) {
+         return;
+      }
+
+      // Text boxes the markdown policy accepts carry markdown (e.g. board-export insights);
+      // render them richly via a MarkdownPresenter painter (headers/bullets/inline bold+italic)
+      // instead of a single-font text box.
+      if(MarkdownTextBoxPolicy.get().isMarkdownTextBox(assembly.getAbsoluteName())) {
+         addMarkdownElement(assembly, text, sectionName);
          return;
       }
 

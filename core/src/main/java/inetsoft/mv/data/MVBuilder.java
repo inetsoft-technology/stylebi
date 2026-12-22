@@ -817,13 +817,22 @@ public final class MVBuilder {
                   @Override
                   public void run() {
                      try {
+                        boolean floatCells = false;
+
                         for(int row = start; row < endRow; row++) {
                            Object obj = MVCreatorUtil.toTemporal(
                               lens.getObject(row, measures[finalCol]), temporalTypes[dcnt + finalCol]);
+                           floatCells = floatCells || obj instanceof Float;
                            double measure = MVCreatorUtil.convertMeasureValue(obj, row + lastRows[dcnt + finalCol],
                                                                               dicts2[finalCol + dcnt], numbers[finalCol]);
                            int blockIdx = row - start;
                            block.addMeasure(blockIdx, finalCol, measure);
+                        }
+
+                        // the values are stored as the shortest decimal of the float, the
+                        // conditions must be mapped the same way (Bug #83759)
+                        if(floatCells && numbers[finalCol]) {
+                           block.setFloatOrigin(finalCol);
                         }
 
                         future.complete(null);

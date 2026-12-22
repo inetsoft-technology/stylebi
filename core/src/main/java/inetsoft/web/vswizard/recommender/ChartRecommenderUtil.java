@@ -482,17 +482,111 @@ public final class ChartRecommenderUtil {
          String refName = WizardRecommenderUtil.getRefName(ref);
 
          if(Tool.equals(columnValue, refName)) {
+            int cardinality;
+
             if(WizardRecommenderUtil.isDimension(entry) &&
                XSchema.isDateType(entry.getProperty("dtype"))) {
-               return getDateCardinality(ref, entry);
+               cardinality = getDateCardinality(ref, entry);
+            }
+            else {
+               cardinality = Integer.parseInt(
+                  Optional.ofNullable(entry.getProperty("cardinality")).orElse("0"));
             }
 
-            Optional<String> cardinality = Optional.ofNullable(entry.getProperty("cardinality"));
-            return Integer.parseInt(cardinality.orElse("0"));
+            // A dimension carrying a top-/bottom-N ranking only shows N values, so its effective
+            // cardinality for chart feasibility is min(distinct, N). The ranking is recorded on the
+            // entry (as "topN") before recommendation; honoring it here keeps a ranked high-
+            // cardinality dimension chartable instead of vetoing it down to a table.
+            return capByRanking(cardinality, entry);
          }
       }
 
       return 0;
+   }
+
+   /**
+    * Check if the dimension carries a top-/bottom-N ranking that cuts its values, see
+    * {@link #isRankedEntry}.
+    *
+    * <p>A viewsheet ranking is applied within each value of the dimensions grouped before the
+    * ranked one (see AssetQuery.getRankingTableLens), so a ranked dimension must be placed
+    * inside the other dimensions to rank per group instead of across the whole result.
+    */
+   public static boolean isRanked(ChartRef ref, AssetEntry[] entries) {
+      if(ref == null || entries == null) {
+         return false;
+      }
+
+      String refName = WizardRecommenderUtil.getRefName(ref);
+
+      for(AssetEntry entry : entries) {
+         if(Tool.equals(WizardRecommenderUtil.getFieldName(entry), refName)) {
+            return isRankedEntry(entry);
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Check if the entry was stamped with a positive "topN" before recommendation (only the external-service
+    * auto-binding path stamps it) and the ranking actually cuts its values, i.e. N is below the
+    * measured distinct count (the same condition the cardinality cap uses). The recorded
+    * cardinality may already be capped to N, so the uncapped count is read when present. When
+    * the distinct count is unknown the ranking is assumed to cut.
+    */
+   public static boolean isRankedEntry(AssetEntry entry) {
+      if(entry == null) {
+         return false;
+      }
+
+      int n = parseInt(entry.getProperty("topN"), 0);
+
+      if(n <= 0) {
+         return false;
+      }
+
+      String uncapped = entry.getProperty(UNCAPPED_CARDINALITY);
+      int cardinality = parseInt(uncapped != null ? uncapped : entry.getProperty("cardinality"), 0);
+      return cardinality <= 0 || n < cardinality;
+   }
+
+   private static int parseInt(String value, int defaultValue) {
+      if(value == null) {
+         return defaultValue;
+      }
+
+      try {
+         return Integer.parseInt(value);
+      }
+      catch(NumberFormatException ignore) {
+         return defaultValue;
+      }
+   }
+
+   /**
+    * Entry property holding the measured distinct count of a dimension whose recorded
+    * "cardinality" was capped to its ranking N.
+    */
+   public static final String UNCAPPED_CARDINALITY = "uncappedCardinality";
+
+   private static int capByRanking(int cardinality, AssetEntry entry) {
+      String topN = entry.getProperty("topN");
+
+      if(topN != null) {
+         try {
+            int n = Integer.parseInt(topN);
+
+            if(n > 0 && n < cardinality) {
+               return n;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a valid count; fall through to the raw cardinality
+         }
+      }
+
+      return cardinality;
    }
 
    private static int getDateCardinality(ChartRef ref, AssetEntry entry) {

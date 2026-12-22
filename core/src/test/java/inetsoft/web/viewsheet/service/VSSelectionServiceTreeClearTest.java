@@ -164,6 +164,23 @@ class VSSelectionServiceTreeClearTest {
    }
 
    /**
+    * Bug #78869: clearing one of two selected leaves of a year keeps the year and the other leaf
+    * in the tree and in every neighbour.
+    */
+   @Test
+   void subtreeClearOfOneLeafKeepsTheSiblingInEveryNeighbour() throws Exception {
+      init("ST1", "ST2");
+
+      apply("ST1", true, path(year1, name1a), path(year1, name1b));
+      selectSubtree("ST1", false, year1, name1a);
+
+      Set<String> kept = Set.of(year1, year1 + "/" + name1b);
+      assertEquals(Set.of(year1), selected("SL1"));
+      assertEquals(kept, selected("ST1"));
+      assertEquals(kept, selected("ST2"));
+   }
+
+   /**
     * A year picked in the list itself survives the tree's clear of another year.
     */
    @Test
@@ -176,6 +193,24 @@ class VSSelectionServiceTreeClearTest {
 
       assertEquals(Set.of(year2), selected("SL1"));
       assertEquals(Set.of(year2), selected("ST1"));
+   }
+
+   /**
+    * Bug #78787: with a search showing only name1a, deselecting just that visible leaf (what the
+    * client now sends on clear) keeps the search-hidden name1b selected.
+    */
+   @Test
+   void deselectingTheVisibleLeafUnderASearchKeepsTheHiddenSibling() throws Exception {
+      init("ST1");
+      Assumptions.assumeFalse(name1b.toLowerCase().contains(name1a.toLowerCase()));
+
+      apply("ST1", true, path(year1, name1a), path(year1, name1b));
+      ((SelectionTreeVSAssembly) vs.getAssembly("ST1")).getSelectionTreeInfo()
+         .setSearchString(name1a);
+
+      apply("ST1", false, path(year1, name1a));
+
+      assertEquals(Set.of(year1, year1 + "/" + name1b), selected("ST1"));
    }
 
    private void init(String... trees) throws Exception {
@@ -217,8 +252,8 @@ class VSSelectionServiceTreeClearTest {
       dispatcher = mock(CommandDispatcher.class, RETURNS_DEEP_STUBS);
    }
 
-   private void selectSubtree(String tree, boolean select, String year) throws Exception {
-      service.selectSubtree(rid, tree, event(select, path(year)), principal, dispatcher, "");
+   private void selectSubtree(String tree, boolean select, String... subtree) throws Exception {
+      service.selectSubtree(rid, tree, event(select, subtree), principal, dispatcher, "");
    }
 
    private void apply(String assembly, boolean select, String[]... paths) throws Exception {

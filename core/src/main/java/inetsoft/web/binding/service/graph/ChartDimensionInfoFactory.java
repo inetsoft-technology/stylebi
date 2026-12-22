@@ -18,8 +18,10 @@
 package inetsoft.web.binding.service.graph;
 
 import inetsoft.uql.XConstants;
+import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.asset.SNamedGroupInfo;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.web.binding.VSDataController;
@@ -83,6 +85,33 @@ public abstract class ChartDimensionInfoFactory<M extends ChartDimensionRef>
       if(model.getDataRefModel() != null) {
          ref.setDataRef(model.getDataRefModel().createDataRef());
       }
+
+      // Turns a resolved model-side named group into a live one on the real ref. Must run
+      // after setDataRef above -- createNamedGroupInfo's ASSET_NAMEDGROUP_INFO_REF branch
+      // resolves against ref.getDataRef(), which is stale (from before this paste) until that
+      // call lands.
+      if(model.getOrder() != XConstants.SORT_NONE && model.getNamedGroupInfo() != null) {
+         if((ref.getRefType() & DataRef.CUBE) != 0) {
+            throw new IllegalArgumentException("Named-group binding to a predefined or " +
+               "worksheet-local named group is not supported for OLAP cube data sources; only " +
+               "manual value grouping is available for cube dimensions.");
+         }
+
+         try {
+            ref.setNamedGroupInfo(model.getNamedGroupInfo().createNamedGroupInfo(ref.getDataRef()));
+         }
+         catch(RuntimeException e) {
+            throw e;
+         }
+         catch(Exception e) {
+            throw new RuntimeException(e);
+         }
+      }
+      else if(model.getNamedGroupInfo() == null) {
+         // Bug #82539: a model that reuses an existing ref (original descriptor) but carries no
+         // group means the caller dropped the group; clear it instead of keeping the old one.
+         ref.setNamedGroupInfo(null);
+      }
    }
 
    private final DataRefModelFactoryService refModelService;
@@ -127,7 +156,18 @@ public abstract class ChartDimensionInfoFactory<M extends ChartDimensionRef>
 
          ref.setCaption(model.getCaption());
          ref.setManualOrderList(VSDataController.fixNull(model.getManualOrder()));
-         ref.setDateLevelValue(model.getDateLevel());
+
+         String dlevel = model.getDateLevel();
+
+         if("-1".equals(dlevel) && ref.getDataRef() != null &&
+            XSchema.isDateType(ref.getDataRef().getDataType()))
+         {
+            dlevel = XSchema.TIME.equals(ref.getDataRef().getDataType())
+               ? String.valueOf(DateRangeRef.HOUR_INTERVAL)
+               : String.valueOf(DateRangeRef.YEAR_INTERVAL);
+         }
+
+         ref.setDateLevelValue(dlevel);
       }
    }
 

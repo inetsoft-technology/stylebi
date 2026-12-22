@@ -19,6 +19,8 @@ package inetsoft.util;
 
 import inetsoft.test.*;
 import inetsoft.util.pojava.datetime.DateTime;
+import inetsoft.util.pojava.datetime.DateTimeConfig;
+import inetsoft.util.pojava.datetime.IDateTimeConfig;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
@@ -43,11 +45,16 @@ class CoreToolDateTimeConfigZoneTest {
    @BeforeEach
    void saveZone() {
       zone = TimeZone.getDefault();
+      // the pojava global default is a lazily built singleton that captures the default zone;
+      // build it now, before this test changes the zone, so it does not stay in UTC for the
+      // classes that run later in the same JVM
+      globalDefault = DateTimeConfig.getGlobalDefault();
    }
 
    @AfterEach
    void restoreZone() {
       TimeZone.setDefault(zone);
+      DateTimeConfig.setGlobalDefault(globalDefault);
    }
 
    @Test
@@ -63,4 +70,5 @@ class CoreToolDateTimeConfigZoneTest {
    }
 
    private TimeZone zone;
+   private IDateTimeConfig globalDefault;
 }

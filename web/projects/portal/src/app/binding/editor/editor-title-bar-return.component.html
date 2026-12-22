@@ -47,7 +47,7 @@
         }
         @if (fullEditorVisible) {
           <button type="button" class="btn btn-default wizard-button full-editor-button"
-            title="_#(Go To Full Editor)"
+            title="_#(Go To Full Editor)" [disabled]="!fullEditorEnabled"
             (click)="openFullEditor()">_#(Full Editor)</button>
         }
         @if (backToReportWizardVisible) {

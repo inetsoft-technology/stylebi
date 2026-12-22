@@ -158,7 +158,7 @@ class DataCycleManagerStorageRefreshTest {
    }
 
    @Test
-   void realCycleRemovalIsPickedUpThroughStorageEvent() {
+   void realCycleRemovalIsPickedUpThroughStorageEvent() throws Exception {
       manager.addCondition("c81275", ORG, TimeCondition.at(1, 0, 0));
       clearInvocations(scheduleManager);
       String key = cycleKey("c81275", ORG);

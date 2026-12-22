@@ -77,7 +77,21 @@ public class ApiError {
     * @param cause the cause of the error.
     */
    public ApiError(int code, Throwable cause) {
-      this(code, cause.getClass().getSimpleName(), String.valueOf(cause.getMessage()));
+      this(code, typeOf(cause), String.valueOf(cause.getMessage()));
+   }
+
+   /**
+    * Gets the error type reported to clients for an exception. It is the simple class name,
+    * except that a {@link inetsoft.web.security.SecuredAccessDeniedException} reports the
+    * {@code SecurityException} it refines, which clients match on.
+    *
+    * @param cause the exception.
+    *
+    * @return the error type.
+    */
+   public static String typeOf(Throwable cause) {
+      return cause instanceof inetsoft.web.security.SecuredAccessDeniedException ?
+         java.lang.SecurityException.class.getSimpleName() : cause.getClass().getSimpleName();
    }
 
    /**

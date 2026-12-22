@@ -386,6 +386,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Json Path")
+   @PropertyEditor(dependsOn = "lookupUrl0")
    @SuppressWarnings("unused")
    public String getLookupJsonPath0() {
       return getLookupJsonPath(0);
@@ -397,6 +398,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Key")
+   @PropertyEditor(dependsOn = "lookupUrl0")
    @SuppressWarnings("unused")
    public String getLookupKey0() {
       return getLookupKey(0);
@@ -408,6 +410,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Ignore Base Data Source URL")
+   @PropertyEditor(dependsOn = "lookupUrl0")
    @SuppressWarnings("unused")
    public boolean getLookupIgnoreBaseUrl0() {
       return getLookupIgnoreBaseUrl(0);
@@ -435,6 +438,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Json Path")
+   @PropertyEditor(dependsOn = "lookupUrl1")
    @SuppressWarnings("unused")
    public String getLookupJsonPath1() {
       return getLookupJsonPath(1);
@@ -446,6 +450,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Key")
+   @PropertyEditor(dependsOn = "lookupUrl1")
    @SuppressWarnings("unused")
    public String getLookupKey1() {
       return getLookupKey(1);
@@ -457,6 +462,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Ignore Base Data Source URL")
+   @PropertyEditor(dependsOn = "lookupUrl1")
    @SuppressWarnings("unused")
    public boolean getLookupIgnoreBaseUrl1() {
       return getLookupIgnoreBaseUrl(1);
@@ -484,6 +490,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Json Path")
+   @PropertyEditor(dependsOn = "lookupUrl2")
    @SuppressWarnings("unused")
    public String getLookupJsonPath2() {
       return getLookupJsonPath(2);
@@ -495,6 +502,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Key")
+   @PropertyEditor(dependsOn = "lookupUrl2")
    @SuppressWarnings("unused")
    public String getLookupKey2() {
       return getLookupKey(2);
@@ -506,6 +514,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Ignore Base Data Source URL")
+   @PropertyEditor(dependsOn = "lookupUrl2")
    @SuppressWarnings("unused")
    public boolean getLookupIgnoreBaseUrl2() {
       return getLookupIgnoreBaseUrl(2);
@@ -533,6 +542,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Json Path")
+   @PropertyEditor(dependsOn = "lookupUrl3")
    @SuppressWarnings("unused")
    public String getLookupJsonPath3() {
       return getLookupJsonPath(3);
@@ -544,6 +554,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Key")
+   @PropertyEditor(dependsOn = "lookupUrl3")
    @SuppressWarnings("unused")
    public String getLookupKey3() {
       return getLookupKey(3);
@@ -555,6 +566,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Ignore Base Data Source URL")
+   @PropertyEditor(dependsOn = "lookupUrl3")
    @SuppressWarnings("unused")
    public boolean getLookupIgnoreBaseUrl3() {
       return getLookupIgnoreBaseUrl(3);
@@ -582,6 +594,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Json Path")
+   @PropertyEditor(dependsOn = "lookupUrl4")
    @SuppressWarnings("unused")
    public String getLookupJsonPath4() {
       return getLookupJsonPath(4);
@@ -593,6 +606,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Key")
+   @PropertyEditor(dependsOn = "lookupUrl4")
    @SuppressWarnings("unused")
    public String getLookupKey4() {
       return getLookupKey(4);
@@ -604,6 +618,7 @@ public class RestJsonQuery extends AbstractRestQuery {
    }
 
    @Property(label = "Ignore Base Data Source URL")
+   @PropertyEditor(dependsOn = "lookupUrl4")
    @SuppressWarnings("unused")
    public boolean getLookupIgnoreBaseUrl4() {
       return getLookupIgnoreBaseUrl(4);
@@ -629,6 +644,27 @@ public class RestJsonQuery extends AbstractRestQuery {
       lookupJsonPaths.add("");
       lookupKeys.add("");
       lookupIgnoreBaseUrl.add(false);
+   }
+
+   /**
+    * Grows the lookup list being written until it holds {@code index}. {@link #addLookupQuery()}
+    * is overridable and a subclass may add a lookup without growing every list here (e.g.
+    * EndpointJsonQuery keeps its lookups in lookupEndpoints), so stop as soon as a call leaves
+    * the list unchanged instead of looping forever.
+    *
+    * @return true if the list now holds {@code index}, false if it cannot be extended.
+    */
+   private boolean growLookupList(List<?> list, int index) {
+      while(list.size() <= index) {
+         int size = list.size();
+         addLookupQuery();
+
+         if(list.size() == size) {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    public boolean isAddLookupQueryButtonEnabled() {
@@ -726,8 +762,8 @@ public class RestJsonQuery extends AbstractRestQuery {
 
       if(index >= lookupUrls.size()) {
          if(index < EndpointJsonQuery.LOOKUP_QUERY_LIMIT) {
-            while (lookupUrls.size() <= index) {
-               addLookupQuery();
+            if(!growLookupList(lookupUrls, index)) {
+               return;
             }
          }
          else {
@@ -764,8 +800,8 @@ public class RestJsonQuery extends AbstractRestQuery {
 
       if(index >= lookupJsonPaths.size()) {
          if(index < EndpointJsonQuery.LOOKUP_QUERY_LIMIT) {
-            while (lookupJsonPaths.size() <= index) {
-               addLookupQuery();
+            if(!growLookupList(lookupJsonPaths, index)) {
+               return;
             }
          }
          else {
@@ -802,8 +838,8 @@ public class RestJsonQuery extends AbstractRestQuery {
 
       if(index >= lookupKeys.size()) {
          if(index < EndpointJsonQuery.LOOKUP_QUERY_LIMIT) {
-            while (lookupKeys.size() <= index) {
-               addLookupQuery();
+            if(!growLookupList(lookupKeys, index)) {
+               return;
             }
          }
          else {
@@ -842,8 +878,8 @@ public class RestJsonQuery extends AbstractRestQuery {
    public void setLookupIgnoreBaseUrl(int index, boolean ignoreBaseUrl) {
       if(index >= lookupIgnoreBaseUrl.size()) {
          if(index < EndpointJsonQuery.LOOKUP_QUERY_LIMIT && ignoreBaseUrl) {
-            while (lookupIgnoreBaseUrl.size() <= index) {
-               addLookupQuery();
+            if(!growLookupList(lookupIgnoreBaseUrl, index)) {
+               return;
             }
          }
          else {

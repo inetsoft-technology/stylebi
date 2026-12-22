@@ -114,6 +114,10 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
       boolean authenticationFailure = false;
       IdentityID loginUser = null;
       boolean login = false;
+      // set when this request verified a password through a full authentication, so that the
+      // session it ends up with can remember (as a fingerprint only) what was verified
+      String verifiedPassword = null;
+      String verifiedPrincipalName = null;
 
       if(header != null && header.toLowerCase().startsWith("basic ") &&
          !isPublicApi(httpRequest))
@@ -155,7 +159,11 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
                IdentityID pId = principal == null ? null : IdentityID.getIdentityIDFromKey(principal.getName());
                loginUser = pId;
 
-               if(pId != null && (isSessionUser(pId, new IdentityID(userKey, pId.orgID)) &&
+               // a live session is reused only for the password that was verified when it was
+               // created; any other password (or a session with no record of one) goes through
+               // the authentication below, like another user's login does (Bug #84134)
+               if(pId != null && isVerifiedSessionPassword(session, principal, password) &&
+                  (isSessionUser(pId, new IdentityID(userKey, pId.orgID)) &&
                   (loginAsUserKey == null || loginAsUserKey.isEmpty() ||
                      loginAsUserKey.equals(pId.convertToKey()) || loginAsUserKey.equals(pId.name) ||
                      isSessionUser(pId, getLoginAsUserID(loginAsUserKey, pId.orgID)))) &&
@@ -315,6 +323,8 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
                            principal.setProperty("curr_provider_name", providerName);
                            createSession(request, (SRPrincipal) principal, sessionToReplace);
                            authorized = true;
+                           verifiedPassword = password;
+                           verifiedPrincipalName = principal.getName();
                         }
                      }
                      else {
@@ -343,6 +353,8 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
 
                      if(principal != null) {
                         authorized = true;
+                        verifiedPassword = password;
+                        verifiedPrincipalName = principal.getName();
                         principal.setProperty("curr_provider_name", providerName);
 
 
@@ -408,6 +420,10 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
             LOG.debug("user {} authorized", loginUser == null ? "" : loginUser.getLabel());
          }
 
+         if(verifiedPassword != null) {
+            rememberVerifiedPassword(httpRequest, verifiedPrincipalName, verifiedPassword);
+         }
+
          chain.doFilter(request, response);
       }
       else {
@@ -464,6 +480,52 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
                new ObjectMapper().writeValue(writer, body);
             }
          }
+      }
+   }
+
+   /**
+    * Determines if the password of a Basic request is the one that was verified when the
+    * principal of the session logged in through this filter. A session that has no record of a
+    * verified password (created by another mechanism, or by another node), or whose record is
+    * for another principal, never matches, so its Basic request is authenticated in full.
+    */
+   private boolean isVerifiedSessionPassword(HttpSession session, Principal principal,
+                                             String password)
+   {
+      if(principal == null) {
+         return false;
+      }
+
+      try {
+         Object fingerprint = session.getAttribute(SessionCredentialFingerprint.ATTRIBUTE);
+         return fingerprint instanceof SessionCredentialFingerprint &&
+            ((SessionCredentialFingerprint) fingerprint).matches(principal.getName(), password);
+      }
+      catch(IllegalStateException e) {
+         // invalidated session
+         return false;
+      }
+   }
+
+   /**
+    * Records a fingerprint (never the password) of the password this request verified on the
+    * session it created, so that a client re-sending the same Basic credentials on that session
+    * keeps it (Bug #77081).
+    */
+   private void rememberVerifiedPassword(HttpServletRequest request, String principalName,
+                                         String password)
+   {
+      HttpSession session = request.getSession(false);
+
+      if(session == null) {
+         return;
+      }
+
+      SessionCredentialFingerprint fingerprint =
+         SessionCredentialFingerprint.create(principalName, password);
+
+      if(fingerprint != null) {
+         session.setAttribute(SessionCredentialFingerprint.ATTRIBUTE, fingerprint);
       }
    }
 

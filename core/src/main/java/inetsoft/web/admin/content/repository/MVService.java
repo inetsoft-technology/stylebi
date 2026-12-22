@@ -28,11 +28,13 @@ import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
-import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.content.repository.model.*;
 import inetsoft.web.admin.model.NameLabelTuple;
 import org.slf4j.Logger;
@@ -45,7 +47,6 @@ import java.text.DecimalFormat;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static inetsoft.web.RecycleUtils.RECYCLE_BIN_FOLDER;
 import static inetsoft.web.admin.schedule.ScheduleCycleService.getCyclePermissionID;
 
 @Service
@@ -327,7 +328,7 @@ public class MVService {
                AssetEntry entry = AssetEntry.createAssetEntry(sheetId);
                return entry == null ? "" : entry.getPath();
             })
-            .anyMatch(sheetPath -> sheetPath.startsWith(RECYCLE_BIN_FOLDER)))
+            .anyMatch(RecycleUtils::isInRecycleBin))
          {
             continue;
          }
@@ -488,6 +489,8 @@ public class MVService {
          defs = Arrays.asList(mvManager.list(true, null, principal));
       }
 
+      Map<String, Worksheet> worksheets = new HashMap<>();
+
       for(MVDef def : defs) {
          String sheets = getSheetNames(def);
 
@@ -506,7 +509,8 @@ public class MVService {
                   .status(getStatus(def))
                   .incremental(def.isIncremental())
                   .size(getSize(def))
-                  .valid(def.getMetaData().isValid())
+                  .valid(def.getMetaData().isValid() &&
+                         !isStale(def, worksheets, principal))
                   .build()
             );
          }
@@ -523,6 +527,38 @@ public class MVService {
          .build();
    }
 
+   /**
+    * Check if the table the MV was built from has been edited in its worksheet since the MV was
+    * built: an expression column, or the source, conditions, joins, aggregates, ... (Bug #81366).
+    *
+    * @param worksheets the worksheets loaded so far, by worksheet id.
+    */
+   private boolean isStale(MVDef def, Map<String, Worksheet> worksheets, Principal principal) {
+      String wsId = def.getMetaData().getWsId();
+
+      if(wsId == null) {
+         return false;
+      }
+
+      try {
+         if(!worksheets.containsKey(wsId)) {
+            AssetEntry entry = AssetEntry.createAssetEntry(wsId);
+            AbstractSheet sheet = entry != null && entry.isWorksheet() ?
+               AssetUtil.getAssetRepository(false).getSheet(
+                  entry, principal, false, AssetContent.ALL) : null;
+            worksheets.put(wsId, sheet instanceof Worksheet ? (Worksheet) sheet : null);
+         }
+
+         return def.isStale(worksheets.get(wsId));
+      }
+      catch(Exception ex) {
+         // can't tell, report the status of the mv as is
+         LOG.debug("Failed to check the definition of worksheet {} for MV {}", wsId,
+                   def.getName(), ex);
+         return false;
+      }
+   }
+
    private String getSheetNames(MVDef def) {
       MVMetaData data = def.getMetaData();
       List<String> parentVsIds = def.getParentVsIds();
@@ -533,7 +569,7 @@ public class MVService {
          : null;
       return Arrays.stream(data.getRegisteredSheets())
          .map(id -> AssetEntry.createAssetEntry(id).getPath())
-         .filter(path -> (!path.startsWith(RECYCLE_BIN_FOLDER)))
+         .filter(path -> !RecycleUtils.isInRecycleBin(path))
          .map(path -> parentVsIdsStr != null ? parentVsIdsStr + " -> " + Tool.buildString("\"", path, "\"")  : path)
          .collect(Collectors.joining(","));
    }

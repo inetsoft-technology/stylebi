@@ -159,8 +159,10 @@ class LinearColorFrameTest {
 
    /**
     * Pinned current behavior: a scale with min equal to max gives a NaN ratio. Both the gradient
-    * and the heat frame answer transparent black (the gradient was opaque before Bug #82044 was fixed). LinearScale.init never produces
-    * such a scale, so only a script-built scale reaches it.
+    * and the heat frame answer black. The gradient is transparent (it was opaque before Bug #82044
+    * was fixed); the heat frame's NaN alpha is made opaque by GTool.clampAlpha (#78735), so a bad
+    * value cannot make painting throw. LinearScale.init never produces such a scale, so only a
+    * script-built scale reaches it.
     */
    @Test
    void pinnedZeroRangeScaleGivesBlack() {
@@ -174,7 +176,7 @@ class LinearColorFrameTest {
       heat.setScale(new LinearScale(5, 5));
       Color c = heat.getColor((Object) 5.0);
       assertRgb(0, 0, 0, c);
-      assertEquals(0, c.getAlpha());
+      assertEquals(255, c.getAlpha());
    }
 
    /** Pinned current behavior: a frame without a scale answers the color of ratio one. */

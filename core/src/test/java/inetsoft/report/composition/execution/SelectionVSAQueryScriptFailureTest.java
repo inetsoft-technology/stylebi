@@ -114,6 +114,9 @@ class SelectionVSAQueryScriptFailureTest {
 
       if(failure != null) {
          when(box.executeScript(assembly)).thenThrow(failure);
+         // the refresh runs the script through executeScriptForExport (#76765), which is
+         // executeScript outside of an export
+         when(box.executeScriptForExport(assembly)).thenThrow(failure);
       }
 
       if(formatted != null) {

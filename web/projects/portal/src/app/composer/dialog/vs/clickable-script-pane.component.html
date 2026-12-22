@@ -17,6 +17,13 @@
   -->
 <form>
   <fieldset>
+    @if (staleScript && (staleScript.field === "onClickExpression") === onClick) {
+      <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <span>_#(An agent changed this script; your unsaved edits were kept.)</span>
+        <button type="button" class="btn btn-sm btn-outline-warning"
+          (click)="reloadStaleScript()">_#(Reload)</button>
+      </div>
+    }
     <script-pane [expression]="expression" (expressionChange)="onExpressionChange($event)"
                  [columnTreeRoot]="scriptTreeModel.columnTree"
                  [columnTreeEnabled]="!!scriptTreeModel.columnTree"
@@ -24,7 +31,9 @@
                  [functionTreeEnabled]="!!scriptTreeModel.functionTree"
                  [operatorTreeRoot]="scriptTreeModel.operatorTree"
                  [scriptDefinitions]="scriptTreeModel.scriptDefinitions"
-                 [required]="false" [cursor]="cursor" [preventEscape]="preventEscape">
+                 [required]="false" [cursor]="cursor" [preventEscape]="preventEscape"
+                 [runtimeId]="runtimeId" [socketConnection]="socketConnection"
+                 [editorContext]="editorContext">
     </script-pane>
   </fieldset>
   <div class="row mt-1">

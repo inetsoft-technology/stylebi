@@ -375,6 +375,7 @@ public class ViewsheetInfo implements AssetObject {
    public void renameLocalID(String oname, String nname) {
       String[] onames = Tool.split(oname, "^_^", false);
 
+      // iterate a copy, the loop moves keys
       for(String key : new ArrayList<>(localMap.keySet())) {
          String value = localMap.get(key);
          String[] names = Tool.split(key, "^_^", false);
@@ -1174,6 +1175,8 @@ public class ViewsheetInfo implements AssetObject {
    public Object clone() {
       try {
          ViewsheetInfo info = (ViewsheetInfo) super.clone();
+         // own copies, so an edit on one copy (e.g. an undo checkpoint) is not seen by the other
+         info.idmap = new OrderedMap<>(idmap);
          info.localMap = new HashMap<>(localMap);
 
          if(identities != null) {
@@ -1207,7 +1210,7 @@ public class ViewsheetInfo implements AssetObject {
    private boolean hideNotifications;
    private int touchInterval = 10; // the unit is second
    private String desc;
-   private final Map<String, String> idmap;
+   private Map<String, String> idmap;
    private int gtype = GENERATION_ON_DEMAND;
    private int rate = 0;
    private String cycle = "Weekly";

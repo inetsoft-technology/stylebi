@@ -32,6 +32,8 @@ import { ComposerMainComponent } from "./gui/composer-main.component";
 import { ResizeHandlerService } from "./gui/resize-handler.service";
 import { ComposerRecentService } from "./gui/composer-recent.service";
 import { ChartPaletteService } from "../widget/color-picker/chart-palette.service";
+import { WizService } from "./gui/wiz/services/wiz.service";
+import { WizAvailabilityService } from "./gui/wiz/services/wiz-availability.service";
 
 const PORTAL_MODEL_URI: string = "../api/portal/get-portal-model";
 
@@ -71,6 +73,8 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
                private firstDayOfWeekService: FirstDayOfWeekService,
                private composerRecentService: ComposerRecentService,
                private http: HttpClient,
+               private wizService: WizService,
+               private wizAvailability: WizAvailabilityService,
                chartPaletteService: ChartPaletteService)
    {
       chartPaletteService.ensureLoaded(); // warm the chart-series palette before any picker opens
@@ -122,6 +126,32 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
          searchParams.has("runtimeId") ? searchParams.get("runtimeId")[0] : null;
       this.deployed =
          searchParams.has("deployed") && searchParams.get("deployed")[0] === "true";
+      const wizComposer =
+         searchParams.has("wizComposer") && searchParams.get("wizComposer")[0] === "true";
+
+      // only a server with the wiz service serves the wiz Composer (wiz migration D34); the
+      // principal resolved before this component said whether it has one
+      if(wizComposer && this.wizAvailability.available) {
+         this.wizService.wizComposer = wizComposer;
+         const wizVizIdsKey = searchParams.has("wizVizIdsKey") ? searchParams.get("wizVizIdsKey")[0] : null;
+
+         if(wizVizIdsKey) {
+            const raw = localStorage.getItem(wizVizIdsKey);
+            localStorage.removeItem(wizVizIdsKey);
+
+            if(raw) {
+               try {
+                  this.wizService.wizVizIds = JSON.parse(raw);
+               }
+               catch(e) {
+                  this.wizService.wizVizIds = [];
+               }
+            }
+            else {
+               this.wizService.wizVizIds = [];
+            }
+         }
+      }
 
       this.firstDayOfWeekService.getFirstDay().subscribe((model) => {
          this.ngbDatepickerConfig.firstDayOfWeek = model.isoFirstDay;

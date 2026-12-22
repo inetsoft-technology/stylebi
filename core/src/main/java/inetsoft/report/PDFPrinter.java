@@ -3124,6 +3124,8 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
 
                imgSet.add("/Im" + imageId + " " + imageId + " 0 R");
                gsave();
+               // an image ignores the color's alpha, as in Java2D
+               updateAlpha(compAlpha);
                pg.println(toString(width) + " 0 0 " + toString(height) + " " +
                   toString(x) + " " + toString(y - height) + " cm");
                pg.println("/Im" + imageId + " Do");
@@ -3186,6 +3188,8 @@ public class PDFPrinter extends Graphics2D implements PDFDevice {
 
       imgSet.add("/Im" + imageId + " " + imageId + " 0 R");
       gsave();
+      // an image ignores the color's alpha, as in Java2D
+      updateAlpha(compAlpha);
       pg.println(toString(isize.width) + " 0 0 -" + toString(isize.height) +
          " " + toString(x) + " " + toString(y) + " cm");
       pg.println("/Im" + imageId + " Do");

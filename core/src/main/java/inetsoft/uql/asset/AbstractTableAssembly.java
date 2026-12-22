@@ -765,7 +765,9 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     */
    @Override
    public void setMVUpdatePreConditionList(ConditionListWrapper conds) {
-      mvUpdatePreConds = conds;
+      // Bug #78145 (WSC-012): null-safe like setPreConditionList -- clone() and writeXML()
+      // dereference this list unconditionally.
+      mvUpdatePreConds = (conds == null) ? new ConditionList() : conds;
    }
 
    /**
@@ -781,7 +783,9 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     */
    @Override
    public void setMVUpdatePostConditionList(ConditionListWrapper conds) {
-      mvUpdatePostConds = conds;
+      // Bug #78145 (WSC-012): null-safe like setPreConditionList -- clone() and writeXML()
+      // dereference this list unconditionally.
+      mvUpdatePostConds = (conds == null) ? new ConditionList() : conds;
    }
 
    /**
@@ -797,7 +801,9 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     */
    @Override
    public void setMVDeletePreConditionList(ConditionListWrapper conds) {
-      mvDeletePreConds = conds;
+      // Bug #78145 (WSC-012): null-safe like setPreConditionList -- clone() and writeXML()
+      // dereference this list unconditionally.
+      mvDeletePreConds = (conds == null) ? new ConditionList() : conds;
    }
 
    /**
@@ -813,7 +819,9 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     */
    @Override
    public void setMVDeletePostConditionList(ConditionListWrapper conds) {
-      mvDeletePostConds = conds;
+      // Bug #78145 (WSC-012): null-safe like setPreConditionList -- clone() and writeXML()
+      // dereference this list unconditionally.
+      mvDeletePostConds = (conds == null) ? new ConditionList() : conds;
    }
 
    /**
@@ -1388,13 +1396,13 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
    @Override
    public void getDependeds(Set<AssemblyRef> set) {
       getExpressionDependeds(set);
-      AssetUtil.getConditionDependeds(ws, preconds, set);
-      AssetUtil.getConditionDependeds(ws, postconds, set);
-      AssetUtil.getConditionDependeds(ws, topns, set);
-      AssetUtil.getConditionDependeds(ws, mvUpdatePreConds, set);
-      AssetUtil.getConditionDependeds(ws, mvUpdatePostConds, set);
-      AssetUtil.getConditionDependeds(ws, mvDeletePreConds, set);
-      AssetUtil.getConditionDependeds(ws, mvDeletePostConds, set);
+      AssetUtil.getConditionDependeds(ws, preconds, set, this);
+      AssetUtil.getConditionDependeds(ws, postconds, set, this);
+      AssetUtil.getConditionDependeds(ws, topns, set, this);
+      AssetUtil.getConditionDependeds(ws, mvUpdatePreConds, set, this);
+      AssetUtil.getConditionDependeds(ws, mvUpdatePostConds, set, this);
+      AssetUtil.getConditionDependeds(ws, mvDeletePreConds, set, this);
+      AssetUtil.getConditionDependeds(ws, mvDeletePostConds, set, this);
       ginfo.getDependeds(set);
    }
 
@@ -1406,13 +1414,13 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
       addToDependencyTypes(dependeds, set, DependencyType.EXPRESSION);
       set.clear();
 
-      AssetUtil.getConditionDependeds(ws, preconds, set);
-      AssetUtil.getConditionDependeds(ws, postconds, set);
-      AssetUtil.getConditionDependeds(ws, topns, set);
-      AssetUtil.getConditionDependeds(ws, mvUpdatePreConds, set);
-      AssetUtil.getConditionDependeds(ws, mvUpdatePostConds, set);
-      AssetUtil.getConditionDependeds(ws, mvDeletePreConds, set);
-      AssetUtil.getConditionDependeds(ws, mvDeletePostConds, set);
+      AssetUtil.getConditionDependeds(ws, preconds, set, this, false);
+      AssetUtil.getConditionDependeds(ws, postconds, set, this, false);
+      AssetUtil.getConditionDependeds(ws, topns, set, this, false);
+      AssetUtil.getConditionDependeds(ws, mvUpdatePreConds, set, this, false);
+      AssetUtil.getConditionDependeds(ws, mvUpdatePostConds, set, this, false);
+      AssetUtil.getConditionDependeds(ws, mvDeletePreConds, set, this, false);
+      AssetUtil.getConditionDependeds(ws, mvDeletePostConds, set, this, false);
 
       Set<AssemblyRef> conditionVariables = set.stream().filter(
          (ref) -> ref.getEntry().getType() == Worksheet.VARIABLE_ASSET).collect(
@@ -1422,6 +1430,15 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
          Collectors.toSet());
       addToDependencyTypes(dependeds, conditionVariables, DependencyType.VARIABLE_FILTER );
       addToDependencyTypes(dependeds, conditionSubqueryTables, DependencyType.SUBQUERY_FILTER);
+      set.clear();
+
+      for(ConditionListWrapper list : new ConditionListWrapper[] { preconds, postconds, topns,
+         mvUpdatePreConds, mvUpdatePostConds, mvDeletePreConds, mvDeletePostConds })
+      {
+         AssetUtil.getConditionScriptDependeds(ws, list, set, this);
+      }
+
+      addToDependencyTypes(dependeds, set, DependencyType.EXPRESSION);
       set.clear();
 
       ginfo.getDependeds(set);
@@ -1518,45 +1535,7 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     * @return a set containing the depended assemblies
     */
    private Set<Assembly> getScriptExpressionDependedAssemblies(String exp) {
-      Set<Assembly> dependeds = new HashSet<>();
-      ScriptIterator iterator = new ScriptIterator(exp);
-      ScriptListener listener = new ScriptListener() {
-         @Override
-         public void nextElement(Token token, Token pref, Token cref) {
-            if(token.isRef() && !FIELD.equals(token.val) &&
-               (pref == null || !FIELD.equals(pref.val)))
-            {
-               Assembly assembly = ws.getAssembly(token.val);
-
-               if(assembly instanceof TableAssembly &&
-                  !assembly.equals(AbstractTableAssembly.this))
-               {
-                  dependeds.add(assembly);
-               }
-            }
-
-            //bug1327952910298, make variable has depended.
-            if(token.isRef() && cref != null && cref.isRef() && pref == null &&
-               "parameter".equals(token.val))
-            {
-               Assembly[] assemblies = ws.getAssemblies();
-
-               for(Assembly assembly : assemblies) {
-                  if(assembly instanceof VariableAssembly) {
-                     UserVariable uvar = ((VariableAssembly) assembly).getVariable();
-
-                     if(uvar != null && uvar.getName().equals(cref.val)) {
-                        dependeds.add(assembly);
-                     }
-                  }
-               }
-            }
-         }
-      };
-
-      iterator.addScriptListener(listener);
-      iterator.iterate();
-      return dependeds;
+      return AssetUtil.getScriptDependedAssemblies(ws, exp, this);
    }
 
    /**
@@ -1629,8 +1608,10 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     * Rename the expression assemblies depended on.
     * @param oname the specified old name.
     * @param nname the specified new name.
+    * @param tableReadsOnly true to rewrite only the references that name a worksheet assembly
+    *                       (see {@link ScriptAssemblyRenamer#rename}) and to skip SQL expression columns.
     */
-   private void renameExpressionDependeds(String oname, String nname) {
+   private void renameExpressionDependeds(String oname, String nname, boolean tableReadsOnly) {
       ColumnSelection columns = getColumnSelection();
 
       for(int i = 0; i < columns.getAttributeCount(); i++) {
@@ -1639,60 +1620,19 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
          if(column.isExpression()) {
             ExpressionRef exp = (ExpressionRef) column.getDataRef();
 
+            // SQL text names physical tables, not worksheet assemblies
+            if(tableReadsOnly && (column.isSQL() || exp.isSQL())) {
+               continue;
+            }
+
             if(exp.isExpressionEditable()) {
                String val = exp.getExpression();
-               val = renameExpression(val, oname, nname);
+               val = ScriptAssemblyRenamer.rename(
+                  val, oname, nname, tableReadsOnly, !column.isSQL() && !exp.isSQL());
                exp.setExpression(val);
             }
          }
       }
-   }
-
-   /**
-    * Rename the expression dependeds.
-    * @param exp the specified expression.
-    * @param oname the specified old name.
-    * @param nname the specified new name.
-    */
-   private String renameExpression(String exp, final String oname, final String nname) {
-      ScriptIterator iterator = new ScriptIterator(exp);
-      final StringBuilder sb = new StringBuilder();
-
-      ScriptListener listener = new ScriptListener() {
-         @Override
-         public void nextElement(Token token, Token pref, Token cref) {
-            boolean fullMatch = !FIELD.equals(token.val) && oname.equals(token.val);
-            boolean entityMatch = false;
-            int idx = token.val != null ? token.val.lastIndexOf(".") : -1;
-
-            if(pref != null && FIELD.equals(pref.val) && idx != -1) {
-               entityMatch = Tool.equals(oname, token.val.substring(0, idx));
-            }
-
-            if(token.isRef() && !sb.toString().endsWith(".") && (fullMatch || entityMatch)) {
-               String nval = entityMatch ? nname + token.val.substring(idx) : nname;
-
-               if(Tool.isValidIdentifier(nval)) {
-                  sb.append(new Token(token.type, nval, token.length));
-               }
-               else {
-                  if(sb.length() > 0 && sb.charAt(sb.length() - 1) == '.') {
-                     sb.deleteCharAt(sb.length() - 1);
-                  }
-
-                  sb.append(new Token(token.type, nval, token.length));
-               }
-            }
-            else {
-               sb.append(token);
-            }
-         }
-      };
-
-      iterator.addScriptListener(listener);
-      iterator.iterate();
-
-      return sb.toString();
    }
 
    /**
@@ -1702,8 +1642,27 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     */
    @Override
    public void renameDepended(String oname, String nname) {
-      renameExpressionDependeds(oname, nname);
-      renameAggregateInfo(oname, nname);
+      // Worksheet.renameAssembly fans renameDepended out to every assembly. A leaf table (bound,
+      // embedded, data...) has no source assemblies, so an entity-qualified ref in it
+      // (field['Product.Total'], a group/aggregate AttributeRef entity) names a logical-model /
+      // physical entity that merely may coincide with the renamed assembly's name; rewriting it
+      // corrupts the table. Only composed tables qualify refs by their source assembly name.
+      if(this instanceof ComposedTableAssembly) {
+         renameExpressionDependeds(oname, nname, false);
+         renameAggregateInfo(oname, nname);
+      }
+      else {
+         // a script expression reads a worksheet table or variable by name, which is not an
+         // entity qualifier, so it must follow the rename on leaf tables too
+         renameExpressionDependeds(oname, nname, true);
+
+         // a named-group reference is keyed by the group assembly's name, not by an entity, so it
+         // must follow the rename on leaf tables too
+         for(GroupRef group : ginfo.getGroups()) {
+            group.renameDepended(oname, nname);
+         }
+      }
+
       renameConditionListWrapper(preconds, oname, nname, ws);
       renameConditionListWrapper(postconds, oname, nname, ws);
       renameConditionListWrapper(topns, oname, nname, ws);
@@ -1719,6 +1678,17 @@ public abstract class AbstractTableAssembly extends AbstractWSAssembly implement
     * @param nname the specified new name.
     */
    protected void renameAggregateInfo(String oname, String nname) {
+      // Worksheet.renameAssembly calls renameDepended on every assembly including the one just
+      // renamed (its setName(nname) already ran, so getName() == nname here identifies "self").
+      // AggregateInfo.renameDepended exists to requalify a ref that points AT a renamed table
+      // this assembly depends on (e.g. a join/mirror source); it must not run on the renamed
+      // assembly's own AggregateInfo, whose refs are never qualified by its own worksheet name
+      // (a bound/logical-model column's AttributeRef entity denotes a physical/model source, not
+      // the worksheet assembly name) -- rewriting it there corrupts the ref in place.
+      if(Tool.equals(getName(), nname)) {
+         return;
+      }
+
       ginfo.renameDepended(oname, nname);
    }
 

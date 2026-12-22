@@ -617,9 +617,39 @@ _#(fl.action.newGroupDes)</div>
     (click)="aiAssistantDialogService.openAiAssistantDialog()">
   </button>
 }
+@if (wizService.sheetAgentPairingEnabled) {
+  <!-- Bug #82242: one link icon, one meaning. It pairs the whole Composer tab, with or
+       without open sheets; the sheet in focus, if any, is only handed to the agent as well. -->
+  <div ngbDropdown #wizConnectDropdown="ngbDropdown" placement="bottom-end" container="body">
+    <button type="button" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 wiz-connect-toggle"
+            [ngbTooltip]="WizConnect"
+            [attr.aria-label]="connectAriaLabel" triggers="hover" container="body" ngbDropdownToggle>
+      <div class="wiz-connect-icon-wrap">
+        <i class="share-link-icon icon-size-medium"></i>
+        <span class="wiz-connect-dot" [class.connected]="composerAgentConnected"
+              aria-hidden="true"></span>
+      </div>
+      <span class="wiz-connect-label" [class.connected]="composerAgentConnected">
+        @if (composerAgentConnected) { _#(AI Connected) } @else { _#(Connect AI) }
+      </span>
+    </button>
+    <div ngbDropdownMenu class="wiz-connect-dropdown p-2">
+      <wiz-connect-to-claude
+        [composerScope]="true"
+        [composerClient]="composerClient"
+        [composerAgentConnected]="composerAgentConnected"
+        [focusedRuntimeId]="focusedRuntimeId"
+        [socketConnection]="(isWorksheet || isViewsheet) ? sheet?.socketConnection : null">
+      </wiz-connect-to-claude>
+    </div>
+  </div>
+}
 </div>
 <ng-template #Assistant>
   <div class="composer-tooltip"><b>_#(AI Assistant)</b></div>
+</ng-template>
+<ng-template #WizConnect>
+  <div class="composer-tooltip"><b>@if (composerAgentConnected) { {{connectedTooltipText}} } @else { _#(Connect AI) }</b></div>
 </ng-template>
 
 <ng-template #importCsvDialog let-close="close" let-dismiss="dismiss">
@@ -629,7 +659,7 @@ _#(fl.action.newGroupDes)</div>
 </ng-template>
 <ng-template #sqlQueryDialog let-close="close" let-dismiss="dismiss">
   <sql-query-dialog [controller]="wsSqlQueryController"
-    [initTableName]="newTableName" [tables]="tables"
+    [initTableName]="newTableName" [tables]="tables" [agentPairing]="sqlAgentPairing"
     [crossJoinEnabled]="crossJoinEnabled" [mashUpData]="showMashUpData"
     (onCommit)="close($event)" [applyVisible]="false"
   (onCancel)="dismiss($event)"></sql-query-dialog>

@@ -143,13 +143,7 @@ public class SreeEnv {
     */
    public static Integer getInt(String name) {
       String str = getProperty(name);
-      Integer val = null;
-
-      if(str != null) {
-         val = Integer.valueOf(str);
-      }
-
-      return val;
+      return str != null ? Integer.valueOf(str) : null;
    }
 
    /**
@@ -157,13 +151,7 @@ public class SreeEnv {
     */
    public static Long getLong(String name) {
       String str = getProperty(name);
-      Long val = null;
-
-      if(str != null) {
-         val = Long.valueOf(str);
-      }
-
-      return val;
+      return str != null ? Long.valueOf(str) : null;
    }
 
    /**
@@ -171,13 +159,7 @@ public class SreeEnv {
     */
    public static Boolean getBoolean(String name) {
       String str = getProperty(name);
-      Boolean val = null;
-
-      if(str != null) {
-         val = Boolean.valueOf(str);
-      }
-
-      return val;
+      return str != null ? Boolean.valueOf(str) : null;
    }
 
    /**

@@ -156,12 +156,18 @@ public class AggregateInfo implements AssetObject, ContentObject {
     * @return <tt>true</tt> if successful, <tt>false</tt> otherwise.
     */
    public boolean addGroup(GroupRef ref, Boolean delSame) {
-      if(delSame) {
-         //noinspection SuspiciousMethodCalls
-         if(aggregates.contains(ref)) {
-            return false;
-         }
+      // A column cannot be both a group-by key and an aggregate measure at once -- this used
+      // to be checked only when delSame was true, so a caller passing delSame=false (needed to
+      // allow a legitimate same-list duplicate, e.g. multiple date-grouping levels on one
+      // column) silently lost this unrelated cross-list protection too. The two concerns are
+      // independent: delSame governs same-list dedup/replace-in-place, this governs the
+      // group-vs-aggregate collision, so it now runs unconditionally.
+      //noinspection SuspiciousMethodCalls
+      if(aggregates.contains(ref)) {
+         return false;
+      }
 
+      if(delSame) {
          int index = groups.indexOf(ref);
 
          if(index >= 0) {
@@ -584,12 +590,15 @@ public class AggregateInfo implements AssetObject, ContentObject {
     * @return <tt>true</tt> if successful, <tt>false</tt> otherwise.
     */
    public boolean addAggregate(AggregateRef ref, Boolean delSame) {
-      if(delSame) {
-         //noinspection SuspiciousMethodCalls
-         if(groups.contains(ref)) {
-            return false;
-         }
+      // See the matching comment in addGroup(GroupRef, Boolean): this cross-list check is
+      // independent of delSame's same-list dedup/replace-in-place role, so it now runs
+      // unconditionally instead of only when delSame is true.
+      //noinspection SuspiciousMethodCalls
+      if(groups.contains(ref)) {
+         return false;
+      }
 
+      if(delSame) {
          int index = aggregates.indexOf(ref);
 
          if(index >= 0) {
@@ -746,6 +755,41 @@ public class AggregateInfo implements AssetObject, ContentObject {
       for(int i = 0; i < groups.size(); i++) {
          GroupRef ref = groups.get(i);
          ref.renameDepended(oname, nname);
+         renameEntity(ref, oname, nname);
+      }
+
+      for(int i = 0; i < aggregates.size(); i++) {
+         renameEntity(aggregates.get(i), oname, nname);
+      }
+
+      for(int i = 0; i < aggregates2.size(); i++) {
+         renameEntity(aggregates2.get(i), oname, nname);
+      }
+   }
+
+   /**
+    * A group/aggregate's own ref keeps its base table qualification (e.g.
+    * "SO.amount_total") independent of the ColumnSelection entry it was built from, so
+    * when the depended-on table is itself renamed during a merge (GroupRef/AggregateRef
+    * have no such rename of their own, unlike expression-based columns which are
+    * rewritten via renameExpressionDependeds), the group/aggregate is left pointing at a
+    * base entity that no longer exists. Rebuild the wrapped DataRef chain down to the
+    * base AttributeRef and requalify it against the new name.
+    */
+   private static void renameEntity(DataRefWrapper outer, String oname, String nname) {
+      DataRef inner = outer.getDataRef();
+
+      if(inner instanceof DataRefWrapper) {
+         renameEntity((DataRefWrapper) inner, oname, nname);
+      }
+      else if(inner instanceof AttributeRef) {
+         AttributeRef attr = (AttributeRef) inner;
+         AttributeRef renamed = ColumnRef.renameAttributeRef(attr, oname, nname);
+
+         if(renamed != attr) {
+            renamed.setDefaultFormula(attr.getDefaultFormula());
+            outer.setDataRef(renamed);
+         }
       }
    }
 

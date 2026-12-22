@@ -48,6 +48,8 @@ import { EnterSubmitDirective } from "../../widget/directive/enter-submit.direct
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
 import { GuiTool } from "../../common/util/gui-tool";
+import { ViewsheetClientService } from "../../common/viewsheet-client";
+import { VSConditionPairingScope } from "../../composer/gui/wiz/editor-context";
 
 const CHECK_CONDITION_TRAP_URI = "../api/composer/viewsheet/check-condition-trap/";
 
@@ -70,7 +72,12 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
    @Input() model: VSConditionDialogModel;
    @Input() nonSupportBrowseFields: string[];
    @Input() runtimeId: string;
+   /** Socket of the runtime the dialog edits; with `runtimeId` it lets an Expression value's
+    *  formula dialog offer Connect to Claude. */
+   @Input() socketConnection: ViewsheetClientService;
    @Input() assemblyName: string;
+   /** The highlight being edited, when `isHighlight`; scopes the pairing to that highlight. */
+   @Input() highlightName: string;
    @Input() variableValues: string[];
    @Input() supportApply: boolean = true;
    @Input() isHighlight: boolean = false;
@@ -86,6 +93,9 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
    controller: string = "../api/composer/vs/vs-condition-dialog-model";
    provider: VSConditionItemPaneProvider;
    conditionListCheckpoint: any[];
+   /** Which condition list the pairing is scoped to; built once so the child inputs keep a
+    *  stable identity across change detection. Null hides Connect to Claude. */
+   pairingScope: VSConditionPairingScope = null;
    @ViewChild(ConditionPane) conditionPane: ConditionPane;
 
    constructor(private http: HttpClient,
@@ -99,6 +109,8 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
    }
 
    ngOnInit(): void {
+      this.pairingScope = this.createPairingScope();
+
       if(this.highlightModel) {
          this.model = Tool.clone(this.highlightModel);
       }
@@ -131,6 +143,20 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
       }
    }
 
+   private createPairingScope(): VSConditionPairingScope {
+      if(!this.assemblyName) {
+         return null;
+      }
+
+      if(!this.isHighlight) {
+         return { assembly: this.assemblyName, highlightName: null };
+      }
+
+      // a highlight with no name would mint `highlight:`, which no highlight can match
+      return this.highlightName?.trim()
+         ? { assembly: this.assemblyName, highlightName: this.highlightName } : null;
+   }
+
    ngAfterViewInit(): void {
       this.conditionService.dirtyCondition = null;
       this.conditionService.dirtyJunction = null;
@@ -150,7 +176,7 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
             if(!!this.checkTrap) {
                this.checkTrap(() => {
                   if(commit) {
-                     this.onCommit.emit(this.getServerAppliedModel());
+                     this.onCommit.emit(this.getServerAppliedModel(true));
                   }
                   else {
                      this.onApply.emit({collapse: collapse, result: this.getServerAppliedModel()});
@@ -158,7 +184,7 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
                }, this.model);
             }
             else if(commit) {
-               this.onCommit.emit(this.getServerAppliedModel());
+               this.onCommit.emit(this.getServerAppliedModel(true));
             }
             else {
                this.onApply.emit({collapse: collapse, result: this.getServerAppliedModel()});
@@ -289,12 +315,16 @@ export class VSConditionDialog extends BaseResizeableDialogComponent implements 
       return Array.from(fieldSet);
    }
 
-   // remove fields that are not used on the server side to reduce the transmission size
-   getServerAppliedModel(): VSConditionDialogModel {
+   // remove fields that are not used on the server side to reduce the transmission size.
+   // Only a final commit (OK) carries the revision it was read at -- Apply leaves the dialog
+   // open with its held model never refreshed, so echoing it back on Apply would make the
+   // dialog conflict with its own prior Apply. See 2026-08-17-write-coordination-design.md.
+   getServerAppliedModel(includeRevision: boolean = false): VSConditionDialogModel {
       return {
          tableName: this.model.tableName,
          fields: [],
-         conditionList: this.model.conditionList
+         conditionList: this.model.conditionList,
+         ...(includeRevision ? { revision: this.model.revision } : {})
       };
    }
 }

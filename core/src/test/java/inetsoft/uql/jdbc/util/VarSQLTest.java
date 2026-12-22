@@ -313,6 +313,343 @@ public class VarSQLTest {
          "WHERE A = '$(p)' AND B = '$(q)'", vars("p", "O'Brien", "q", "C:\\x")));
    }
 
+   // ---- Bug #78594 ------------------------------------------------------------
+
+   /**
+    * A prompt value containing a comma arrives as an array; inside a quoted
+    * JDBC placeholder it is joined and escaped, instead of splicing the
+    * array's toString ([Ljava.lang.Object;@...) as before.
+    */
+   @Test
+   void statementQuotedPlaceholder_arrayValue_isJoinedAndEscaped() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STATEMENT);
+
+      assertEquals("SELECT * FROM T WHERE NAME = 'Smith, O''Brien'", varSql.replaceVariables(
+         "SELECT * FROM T WHERE NAME = '$(p)'",
+         vars("p", new Object[] { "Smith, O'Brien" })));
+      assertTrue(varSql.getParameterNames().isEmpty());
+   }
+
+   // ---- comment syntax (Bug #78757) -----------------------------------------
+
+   private static VarSQL backslashVarSql(VarSQL.CommentSyntax syntax) {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setLiteralEscapeStyle(VarSQL.LiteralEscapeStyle.BACKSLASH);
+      varSql.setTemplateBackslash(VarSQL.TemplateBackslash.LITERAL_ESCAPE);
+      varSql.setCommentSyntax(syntax);
+      return varSql;
+   }
+
+   /** The default SQL syntax still treats -- and block comments as comments. */
+   @Test
+   void sqlCommentSyntax_isTheDefaultAndUnchanged() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+
+      assertEquals("-- don't\nWHERE a = 'x''y'", varSql.replaceVariables(
+         "-- don't\nWHERE a = '$(p)'", vars("p", "x'y")));
+      assertEquals("/* don't */ WHERE a = 'x''y'", varSql.replaceVariables(
+         "/* don't */ WHERE a = '$(p)'", vars("p", "x'y")));
+      // a placeholder in a comment is not replaced
+      assertEquals("-- $(p)\nWHERE a = 1", varSql.replaceVariables(
+         "-- $(p)\nWHERE a = 1", vars("p", "x")));
+   }
+
+   @Test
+   void hashCommentSyntax_apostropheInComment_keepsValueInsideLiteral() {
+      VarSQL varSql = backslashVarSql(VarSQL.CommentSyntax.HASH);
+      String value = ";system(intToUtf8(c(105,100)));y<-";
+
+      assertEquals("# don't filter blanks\ndf <- subset(d, name == '" + value + "'); df",
+                   varSql.replaceVariables(
+                      "# don't filter blanks\ndf <- subset(d, name == '$(p)'); df",
+                      vars("p", value)));
+      assertEquals("x <- 1 # it's\ny <- 'a\\'b'", varSql.replaceVariables(
+         "x <- 1 # it's\ny <- '$(p)'", vars("p", "a'b")));
+   }
+
+   @Test
+   void hashCommentSyntax_placeholderInComment_isNotReplaced() {
+      VarSQL varSql = backslashVarSql(VarSQL.CommentSyntax.HASH);
+
+      assertEquals("x <- 1 # was $(p)\ny <- 'v'", varSql.replaceVariables(
+         "x <- 1 # was $(p)\ny <- '$(p)'", vars("p", "v")));
+   }
+
+   @Test
+   void hashCommentSyntax_hashInLiteral_andSqlTokens_areNotComments() {
+      VarSQL varSql = backslashVarSql(VarSQL.CommentSyntax.HASH);
+
+      assertEquals("x <- '#'; y <- 'v'", varSql.replaceVariables(
+         "x <- '#'; y <- '$(p)'", vars("p", "v")));
+      // -- is minus minus in R, and /* is not a comment
+      assertEquals("x <- 5 --1; y <- 'v'", varSql.replaceVariables(
+         "x <- 5 --1; y <- '$(p)'", vars("p", "v")));
+      assertEquals("x <- d$`a/*b`; y <- 'v'", varSql.replaceVariables(
+         "x <- d$`a/*b`; y <- '$(p)'", vars("p", "v")));
+   }
+
+   @Test
+   void cStyleCommentSyntax_apostropheInComments_keepsValueInsideLiteral() {
+      VarSQL varSql = backslashVarSql(VarSQL.CommentSyntax.C_STYLE);
+
+      assertEquals("// don't do this\nvar n = 'a b';", varSql.replaceVariables(
+         "// don't do this\nvar n = '$(p)';", vars("p", "a b")));
+      assertEquals("/* don't */ var n = 'a b';", varSql.replaceVariables(
+         "/* don't */ var n = '$(p)';", vars("p", "a b")));
+      // "/*/" opens a comment that the same slash does not close
+      assertEquals("/*/ don't */ var n = 'a b';", varSql.replaceVariables(
+         "/*/ don't */ var n = '$(p)';", vars("p", "a b")));
+      // a block opener inside a line comment is not a comment
+      assertEquals("// x /* don't\nvar n = 'a b';", varSql.replaceVariables(
+         "// x /* don't\nvar n = '$(p)';", vars("p", "a b")));
+      // the closing slash of "*/" does not start a line comment
+      assertEquals("/* x *//1; var n = 'a b';", varSql.replaceVariables(
+         "/* x *//1; var n = '$(p)';", vars("p", "a b")));
+   }
+
+   @Test
+   void cStyleCommentSyntax_slashesInLiteral_andDecrement_areNotComments() {
+      VarSQL varSql = backslashVarSql(VarSQL.CommentSyntax.C_STYLE);
+
+      assertEquals("var u = 'http://x'; var n = 'v';", varSql.replaceVariables(
+         "var u = 'http://x'; var n = '$(p)';", vars("p", "v")));
+      // i-- is not a SQL line comment in JavaScript
+      assertEquals("while(i--) n = 'v';", varSql.replaceVariables(
+         "while(i--) n = '$(p)';", vars("p", "v")));
+      assertEquals("// $(p)\nvar n = 'v';", varSql.replaceVariables(
+         "// $(p)\nvar n = '$(p)';", vars("p", "v")));
+   }
+
+   @Test
+   void commentSyntax_lineCommentPrefixes() {
+      assertEquals("--", VarSQL.CommentSyntax.SQL.getLineCommentPrefix());
+      assertEquals("#", VarSQL.CommentSyntax.HASH.getLineCommentPrefix());
+      assertEquals("//", VarSQL.CommentSyntax.C_STYLE.getLineCommentPrefix());
+   }
+
+   /** JSON escaping with LITERAL_ESCAPE template handling, as for JavaScript text. */
+   @Test
+   void jsonStyle_literalEscapeTemplate_keepsBackslashes() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setLiteralEscapeStyle(VarSQL.LiteralEscapeStyle.JSON);
+      varSql.setTemplateBackslash(VarSQL.TemplateBackslash.LITERAL_ESCAPE);
+      varSql.setCommentSyntax(VarSQL.CommentSyntax.C_STYLE);
+
+      String noVar = "var s = 'a\\nb'; var r = /\\d+/; var t = 'it\\'s';";
+      assertEquals(noVar, varSql.replaceVariables(noVar, vars("p", "v")));
+      assertEquals("var s = 'C:\\\\temp\\\\' + '\\u0076';", varSql.replaceVariables(
+         "var s = 'C:\\\\temp\\\\' + '$(p)';", vars("p", "v")));
+   }
+
+   /** The default (JDBC) template handling is unchanged: a backslash is consumed. */
+   @Test
+   void legacyTemplateBackslash_isStillDropped() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STATEMENT);
+
+      assertEquals("WHERE A = 'x'' AND B = 'v'", varSql.replaceVariables(
+         "WHERE A = 'x\\'' AND B = '$(p)'", vars("p", "v")));
+      assertEquals("WHERE A = $(p)", varSql.replaceVariables("WHERE A = \\$(p)", vars("p", "v")));
+   }
+
+   /** The default keeps an unquoted numeric String a quoted literal (JDBC STRING callers). */
+   @Test
+   void defaultStringMode_numericString_isStillQuoted() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+
+      assertEquals("LIMIT  '5' ", varSql.replaceVariables("LIMIT $(p)", vars("p", "5")));
+   }
+
+   @Test
+   void literalEscapeTemplate_keepsBackslashesAndTracksEscapedQuote() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setLiteralEscapeStyle(VarSQL.LiteralEscapeStyle.BACKSLASH);
+      varSql.setTemplateBackslash(VarSQL.TemplateBackslash.LITERAL_ESCAPE);
+
+      assertEquals("WHERE r RLIKE '(\\\\d+)\\.' AND a = 'x\\'' AND b = '\\' OR 1=1 --'",
+                   varSql.replaceVariables(
+                      "WHERE r RLIKE '(\\\\d+)\\.' AND a = 'x\\'' AND b = '$(p)'",
+                      vars("p", "' OR 1=1 --")));
+      // an escaped character is never the start of a placeholder
+      assertEquals("WHERE a = '\\$(p)'", varSql.replaceVariables("WHERE a = '\\$(p)'",
+                                                                    vars("p", "'x")));
+   }
+
+   @Test
+   void plainTemplate_backslashIsNeverAnEscape() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setTemplateBackslash(VarSQL.TemplateBackslash.PLAIN);
+
+      // 'C:\' is a complete literal in CQL, so the placeholder is quoted
+      assertEquals("WHERE a = 'C:\\' AND b = ''' OR 1=1 --'", varSql.replaceVariables(
+         "WHERE a = 'C:\\' AND b = '$(p)'", vars("p", "' OR 1=1 --")));
+   }
+
+   @Test
+   void rawNumericStrings_onlyPlainDecimalsAreUnquoted() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setRawNumericStrings(true);
+
+      for(String num : new String[] { "5", "-5", "+5", "12.75", "-0.5", "007" }) {
+         assertEquals("LIMIT  " + num + " ", varSql.replaceVariables("LIMIT $(p)", vars("p", num)));
+      }
+
+      for(String text : new String[] { "1 OR 1=1", "1/**/OR/**/1", "5;DROP", "1e5", "1E+5",
+                                       " 5", "5 ", "0x1F", "5.", ".5", "--5", "5\n", "", "Infinity" })
+      {
+         assertEquals("LIMIT  '" + text + "' ",
+                      varSql.replaceVariables("LIMIT $(p)", vars("p", text)), text);
+      }
+
+      assertEquals("WHERE id IN ( 1 , 'x' )",
+                   varSql.replaceVariables("WHERE id IN ($(p))",
+                                           vars("p", new String[] { "1", "x" })));
+   }
+
+   @Test
+   void rawUuidStrings_onlyExactUuidsAreUnquoted() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setRawUuidStrings(true);
+
+      for(String uuid : new String[] { "11111111-2222-3333-4444-555555555555", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                                       "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+                                       "1b4e28ba-2fa1-11d2-883f-0016d3cca427" })
+      {
+         assertEquals("WHERE id =  " + uuid + " ",
+                      varSql.replaceVariables("WHERE id = $(p)", vars("p", uuid)));
+      }
+
+      for(String text : new String[] { "11111111-2222-3333-4444-555555555555 OR 1=1", "11111111-2222-3333-4444-555555555555\n", "11111111-2222-3333-4444-555555555555 ", " 11111111-2222-3333-4444-555555555555",
+                                       "11111111-2222-3333-4444-555555555555'--", "{11111111-2222-3333-4444-555555555555}", "urn:uuid:11111111-2222-3333-4444-555555555555",
+                                       "11111111-2222-3333-4444-5555555555550", "1111111-2222-3333-4444-555555555555", "gggggggg-2222-3333-4444-555555555555",
+                                       "\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661-2222-3333-4444-555555555555", "" })
+      {
+         assertEquals("WHERE id =  '" + text.replace("'", "''") + "' ",
+                      varSql.replaceVariables("WHERE id = $(p)", vars("p", text)), text);
+      }
+   }
+
+   @Test
+   void quotedDateLiterals_unquotedTimestampDateTime() {
+      java.util.TimeZone saved = java.util.TimeZone.getDefault();
+
+      try {
+         VarSQL varSql = new VarSQL();
+         varSql.setSQLType(VarSQL.SQLType.STRING);
+         varSql.setQuotedDateLiterals(true);
+
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+         java.sql.Timestamp ts = java.sql.Timestamp.valueOf("2026-10-01 05:00:00");
+         assertEquals("WHERE ts >  '2026-10-01 05:00:00.000+0000' ",
+                      varSql.replaceVariables("WHERE ts > $(p)", vars("p", ts)));
+         assertEquals("WHERE d =  '2026-10-15' ",
+                      varSql.replaceVariables("WHERE d = $(p)",
+                                              vars("p", java.sql.Date.valueOf("2026-10-15"))));
+         assertEquals("WHERE t =  '08:30:15' ",
+                      varSql.replaceVariables("WHERE t = $(p)",
+                                              vars("p", java.sql.Time.valueOf("08:30:15"))));
+
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+         ts = java.sql.Timestamp.valueOf("2026-10-01 05:00:00");
+         assertEquals("WHERE ts >  '2026-10-01 05:00:00.000-0400' ",
+                      varSql.replaceVariables("WHERE ts > $(p)", vars("p", ts)));
+
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"));
+         ts = java.sql.Timestamp.valueOf("2026-10-01 05:00:00");
+         assertEquals("WHERE ts >  '2026-10-01 05:00:00.000+0530' ",
+                      varSql.replaceVariables("WHERE ts > $(p)", vars("p", ts)));
+      }
+      finally {
+         java.util.TimeZone.setDefault(saved);
+      }
+   }
+
+   @Test
+   void quotedDateLiterals_inList() {
+      java.util.TimeZone saved = java.util.TimeZone.getDefault();
+
+      try {
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+         VarSQL varSql = new VarSQL();
+         varSql.setSQLType(VarSQL.SQLType.STRING);
+         varSql.setQuotedDateLiterals(true);
+
+         assertEquals("WHERE d IN ( '2026-10-15' , '2026-10-16' )",
+                      varSql.replaceVariables("WHERE d IN ($(p))", vars("p", new java.sql.Date[] {
+                         java.sql.Date.valueOf("2026-10-15"), java.sql.Date.valueOf("2026-10-16") })));
+      }
+      finally {
+         java.util.TimeZone.setDefault(saved);
+      }
+   }
+
+   @Test
+   void quotedDateLiterals_quotedPositionUnchanged() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      java.sql.Date d = java.sql.Date.valueOf("2026-10-15");
+      String off = varSql.replaceVariables("WHERE d = '$(p)'", vars("p", d));
+      varSql.setQuotedDateLiterals(true);
+      assertEquals(off, varSql.replaceVariables("WHERE d = '$(p)'", vars("p", d)));
+      assertEquals("WHERE d = '2026-10-15'", off);
+   }
+
+   @Test
+   void quotedDateLiterals_offByDefault() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+
+      assertEquals("WHERE ts >  {ts '2026-10-01 05:00:00'} ",
+                   varSql.replaceVariables("WHERE ts > $(p)",
+                      vars("p", java.sql.Timestamp.valueOf("2026-10-01 05:00:00"))));
+   }
+
+   @Test
+   void rawUuidStrings_offByDefault() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setRawNumericStrings(true);
+
+      assertEquals("WHERE id =  '11111111-2222-3333-4444-555555555555' ",
+                   varSql.replaceVariables("WHERE id = $(p)", vars("p", "11111111-2222-3333-4444-555555555555")));
+      assertEquals("WHERE id =  5 ", varSql.replaceVariables("WHERE id = $(p)", vars("p", "5")));
+   }
+   @Test
+   void backtickIdentifiers_trackedAndValueCannotEndIdentifier() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setLiteralEscapeStyle(VarSQL.LiteralEscapeStyle.BACKSLASH);
+      varSql.setTemplateBackslash(VarSQL.TemplateBackslash.LITERAL_ESCAPE);
+      varSql.setBacktickIdentifiers(true);
+
+      assertEquals("SELECT `a OR 1=1 --` FROM t", varSql.replaceVariables(
+         "SELECT `$(p)` FROM t", vars("p", "a` OR 1=1 --")));
+      assertEquals("SELECT `a\\b` FROM t", varSql.replaceVariables(
+         "SELECT `$(p)` FROM t", vars("p", "a\\b\\\\")));
+      // a quote inside a backtick identifier does not open a literal
+      assertEquals("SELECT `it's` FROM t WHERE b = 'v\\''", varSql.replaceVariables(
+         "SELECT `it's` FROM t WHERE b = '$(p)'", vars("p", "v'")));
+   }
+
+   @Test
+   void backslashStyle_lineBreaksAreEscaped() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setLiteralEscapeStyle(VarSQL.LiteralEscapeStyle.BACKSLASH);
+
+      assertEquals("WHERE a = 'x\\ny\\rz'", varSql.replaceVariables(
+         "WHERE a = '$(p)'", vars("p", "x\ny\rz")));
+   }
+
    private static VariableTable vars(Object... kv) {
       VariableTable vars = new VariableTable();
 

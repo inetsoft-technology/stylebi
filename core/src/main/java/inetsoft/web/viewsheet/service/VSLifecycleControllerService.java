@@ -39,11 +39,11 @@ public class VSLifecycleControllerService {
 
    public VSLifecycleControllerService(ViewsheetService viewsheetService,
                                        CoreLifecycleService coreLifecycleService,
-                                       VSBookmarkService vsBookmarkService) {
+                                       VSBookmarkService vsBookmarkService)
+   {
       this.viewsheetService = viewsheetService;
       this.coreLifecycleService = coreLifecycleService;
       this.vsBookmarkService = vsBookmarkService;
-
    }
 
    @ClusterWriteMethod

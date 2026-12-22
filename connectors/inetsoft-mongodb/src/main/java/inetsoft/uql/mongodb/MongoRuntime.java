@@ -34,9 +34,18 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @SuppressWarnings("unused")
-public class MongoRuntime extends TabularRuntime {
-   @SuppressWarnings("unchecked")
+public class MongoRuntime extends TabularRuntime implements TabularCatalogProvider {
    public Object getQueryResults(Document query, MongoDatabase db) {
+      return getQueryResults(query, db, 0);
+   }
+
+   /**
+    * @param maxRows the most documents an aggregate may read, or 0 for no limit. Applied while
+    *                reading the cursor, so a capped read (a sandbox sample, bug #82630) stops after
+    *                that many documents instead of loading the whole collection and trimming it.
+    */
+   @SuppressWarnings("unchecked")
+   public Object getQueryResults(Document query, MongoDatabase db, int maxRows) {
       // cannot run a command as this will be batched and that isn't supported
       // by the runcommand method
       if(query.get("aggregate") != null) {
@@ -64,6 +73,18 @@ public class MongoRuntime extends TabularRuntime {
          if(query.containsKey("maxTimeMS")) {
             // Document.parse yields Integer/Double/Long depending on the literal, so read as Number
             result.maxTime(((Number) query.get("maxTimeMS")).longValue(), TimeUnit.MILLISECONDS);
+         }
+
+         if(maxRows > 0) {
+            result.batchSize(maxRows);
+
+            try(MongoCursor<Document> cursor = result.iterator()) {
+               while(docs.size() < maxRows && cursor.hasNext()) {
+                  docs.add(cursor.next());
+               }
+            }
+
+            return docs;
          }
 
          result.forEach((java.util.function.Consumer<Document>) docs::add);
@@ -112,10 +133,11 @@ public class MongoRuntime extends TabularRuntime {
          MongoDatabase db = mongoClient.getDatabase(ds.getDB());
          Document queryDoc = Document.parse(qstr);
 
+         int maxRows = TabularUtil.getMaxRows(query, params);
          final JsonTable table = new JsonTable();
-         table.setMaxRows(query.getMaxRows());
+         table.setMaxRows(maxRows);
          table.applyQueryColumnTypes(query);
-         table.load(getQueryResults(queryDoc, db));
+         table.load(getQueryResults(queryDoc, db, maxRows));
          return table;
       }
       catch(Exception ex) {
@@ -138,6 +160,42 @@ public class MongoRuntime extends TabularRuntime {
 
       if(db != null && !db.isEmpty() && dbs.length > 0 && !ArrayUtils.contains(dbs, db)) {
          throw new RuntimeException("Database is not found: " + db);
+      }
+   }
+
+   @Override
+   public TabularCatalog listDatasets(TabularDataSource<?> dataSource) throws Exception {
+      MongoDataSource ds = (MongoDataSource) dataSource;
+      requireDatabase(ds);
+
+      com.mongodb.MongoClient mongoClient = pool.get(ds);
+      MongoDatabase db = mongoClient.getDatabase(ds.getDB());
+      return MongoCatalog.listDatasets(db);
+   }
+
+   @Override
+   public TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId)
+      throws Exception
+   {
+      MongoDataSource ds = (MongoDataSource) dataSource;
+      requireDatabase(ds);
+
+      com.mongodb.MongoClient mongoClient = pool.get(ds);
+      MongoDatabase db = mongoClient.getDatabase(ds.getDB());
+      return MongoCatalog.describeDataset(db, datasetId);
+   }
+
+   /**
+    * An unconfigured database must throw, not silently enumerate nothing (and must not be
+    * confused with "the database exists but holds no collections", which is a different, legal,
+    * empty result). Checked before {@link #pool}/{@code getDatabase} are even reached, so a
+    * blank/null database name never reaches the driver at all. Mirrors
+    * {@code CassandraRuntime.requireKeyspace}.
+    */
+   private static void requireDatabase(MongoDataSource ds) throws Exception {
+      if(ds.getDB() == null || ds.getDB().isBlank()) {
+         throw new Exception("Data source '" + ds.getName() +
+            "' has no database configured; cannot enumerate its collections.");
       }
    }
 

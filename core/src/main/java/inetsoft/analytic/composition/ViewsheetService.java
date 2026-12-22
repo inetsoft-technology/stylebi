@@ -28,6 +28,7 @@ import inetsoft.util.ConfigurationContext;
 import java.io.Serializable;
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Viewsheet service, includes a viewsheet repository to be the server
@@ -74,7 +75,21 @@ public interface ViewsheetService extends WorksheetService {
     *
     * @return the viewsheet id.
     */
-   String openTemporaryViewsheet(String originalId, AssetEntry entry, Principal user) throws Exception;
+   default String  openTemporaryViewsheet(String originalId, AssetEntry entry, Principal user) throws Exception {
+      return openTemporaryViewsheet(originalId, entry, user, null);
+   }
+
+   /**
+    * Open a temporary viewsheet.
+    *
+    * @param originalId the ID of the original runtime sheet.
+    * @param entry the specified base viewsheet entry.
+    * @param user  the specified user.
+    * @param sheetData the data of the sheet extension, may be null.
+    *
+    * @return the viewsheet id.
+    */
+   String openTemporaryViewsheet(String originalId, AssetEntry entry, Principal user, Map<String, Object> sheetData) throws Exception;
 
    /**
     * Open a preview viewsheet.

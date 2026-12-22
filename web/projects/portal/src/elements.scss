@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-inetsoft-chart {
+inetsoft-chart, inetsoft-crosstab, inetsoft-table, inetsoft-gauge, inetsoft-text, inetsoft-image {
   @import "target/generated-resources/gulp/inetsoft/web/resources/elements/concat-elements";
 
   // PR19b (A2): the embed keeps today's edges. Gulp rewrites only the literal "<host> :root" and

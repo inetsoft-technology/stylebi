@@ -40,6 +40,7 @@
   <div class="cond-section__body">
     <condition-list #appendPreList [subqueryTables]="subqueryTables" [provider]="appendProvider"
                     [fields]="model.preAggregateFields" [isVSContext]="false"
+                    [table]="assemblyName"
                     [(conditionList)]="model.appendPreAggregateConditionList">
     </condition-list>
   </div>
@@ -58,6 +59,7 @@
   <div class="cond-section__body">
     <condition-list #appendPostList [subqueryTables]="subqueryTables" [provider]="appendProvider"
                     [fields]="model.postAggregateFields" [isVSContext]="false"
+                    [table]="assemblyName"
                     [(conditionList)]="model.appendPostAggregateConditionList">
     </condition-list>
   </div>
@@ -76,6 +78,7 @@
   <div class="cond-section__body">
     <condition-list #deletePreList [subqueryTables]="subqueryTables" [provider]="deleteProvider"
                     [fields]="model.preAggregateFields" [isVSContext]="false"
+                    [table]="assemblyName"
                     [(conditionList)]="model.deletePreAggregateConditionList">
     </condition-list>
   </div>
@@ -94,6 +97,7 @@
   <div class="cond-section__body">
     <condition-list #deletePostList [subqueryTables]="subqueryTables" [provider]="deleteProvider"
                     [fields]="model.postAggregateFields" [isVSContext]="false"
+                    [table]="assemblyName"
                     [(conditionList)]="model.deletePostAggregateConditionList">
     </condition-list>
   </div>

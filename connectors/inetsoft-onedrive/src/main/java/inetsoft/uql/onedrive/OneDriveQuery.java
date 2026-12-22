@@ -58,9 +58,30 @@ import java.util.ResourceBundle;
       button = @Button(type = ButtonType.METHOD, method = "loadColumns")),
    @View1(type = ViewType.EDITOR, value = "columns", row = 9, col = 1, colspan = 3)
 })
-public class OneDriveQuery extends SelectableTabularQuery  {
+public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQuery {
    public OneDriveQuery() {
       super(OneDriveDataSource.TYPE);
+   }
+
+   private static final List<String> ACCEPTED_EXTENSIONS =
+      List.of(".txt", ".csv", ".xls", ".xlsx");
+
+   @Override
+   public String getBrowsablePropertyName() {
+      return "path";
+   }
+
+   @Override
+   public List<String> getAcceptedExtensions() {
+      return ACCEPTED_EXTENSIONS;
+   }
+
+   @Override
+   public BrowsableQuery.BrowseListing browseChildren(String path, boolean recursive,
+                                                       List<String> acceptTypes, int maxEntries)
+      throws Exception
+   {
+      return OneDriveRuntime.listChildren(this, path, recursive, acceptTypes, maxEntries);
    }
 
    @Property(
@@ -74,6 +95,8 @@ public class OneDriveQuery extends SelectableTabularQuery  {
    @SuppressWarnings("unused")
    public void setPath(String path) {
       this.path = path;
+      detectedEncoding = null;
+      detectedFrom = null;
    }
 
    /**
@@ -81,7 +104,7 @@ public class OneDriveQuery extends SelectableTabularQuery  {
     */
    @Property(label = "Sheet")
    @PropertyEditor(
-      dependsOn = {"fileFolder"},
+      dependsOn = {"path"},
       enabledMethod = "isExcel", tagsMethod = "getExcelSheetNames")
    public String getExcelSheet() {
       return excelSheet;
@@ -93,6 +116,7 @@ public class OneDriveQuery extends SelectableTabularQuery  {
    public void setExcelSheet(String excelSheet) {
       boolean changed = !Objects.equals(this.excelSheet, excelSheet);
       this.excelSheet = excelSheet;
+      clearDefaultedFlagWhenNamed(excelSheet);
 
       // the dialog calls this setter on every refresh and on OK; reloading then would replace
       // the type, alias and selection edits of the user, so reload only when the sheet of an
@@ -110,12 +134,56 @@ public class OneDriveQuery extends SelectableTabularQuery  {
    }
 
    /**
+    * A second, scalar route to the same {@link #excelSheet} field as {@link #getExcelSheet()} --
+    * the tabular catalog SPI's "scalar alias for a Kind B identity property" pattern (see the
+    * {@code tabular-catalog-spi-connector} SKILL). {@code excelSheet} carries a {@code tagsMethod}
+    * ({@link #getExcelSheetNames()}) that answers {@code [""]} -- never the real sheet name --
+    * until a file has been downloaded onto THIS query instance, which a freshly-built query never
+    * has. {@code TabularQueryContractSupport.applyQueryContract} treats such a blank-only list as
+    * "choices not loaded" and writes the value without checking it, so both properties write the
+    * same field. This property carries {@code @Property} but is deliberately kept OUT of
+    * {@code @View} and has no {@code @PropertyEditor} or {@code tagsMethod}, so the catalog's
+    * {@code params} name the sheet without depending on that list. Membership in the query's settable-property set comes from
+    * {@code @Property} alone, not from {@code @View} (see {@code TabularSchemaExtractor#extract}:
+    * "properties the {@code @View} annotation never mentions are still settable").
+    *
+    * <p>{@code OneDriveCatalog.describeDataset} emits ONLY this property, never {@code excelSheet},
+    * so in the normal catalog round-trip the two never race. If a caller supplies BOTH in one
+    * {@code queryParams} map (only reachable through a direct {@code create_worksheet_table} call,
+    * never through the catalog), THIS property wins, deterministically -- not because of this
+    * class's own {@code @View} declaration order (which the OneDrive catalog SPI round's own
+    * design review flagged as an accidental tie-break to rely on), but because
+    * {@code TabularSchemaExtractor.extract} always places every {@code @View}-referenced param
+    * (including {@code excelSheet}) before every param it does not reference (this one), and
+    * {@code TabularQueryContractSupport}'s fill order follows that same list. So this property is
+    * always applied AFTER {@code excelSheet}, for any query and any {@code @View} layout -- pinned
+    * by {@code OneDriveQueryExcelSheetAliasPrecedenceTest}, not left as an assumption.
+    */
+   @Property(label = "Sheet Name", aliasOf = "excelSheet")
+   public String getExcelSheetName() {
+      return excelSheet;
+   }
+
+   /**
+    * Assigns the same backing field {@link #getExcelSheet()}/{@link #runQuery} already read --
+    * deliberately WITHOUT calling {@link #loadColumns()} the way {@link #setExcelSheet} does:
+    * {@code loadColumns} is what costs a full re-download (see the design doc's P-14), and the whole
+    * point of this alias is a zero-extra-download write. Must not normalize the value in any way
+    * (trim, case-fold, ...): {@code applyQueryContract} writes then reads back and compares, so any
+    * normalization here would report a successful write as a silent no-op.
+    */
+   public void setExcelSheetName(String excelSheetName) {
+      this.excelSheet = excelSheetName;
+      clearDefaultedFlagWhenNamed(excelSheetName);
+   }
+
+   /**
     * Get the text encoding types.
     */
    @Property(label = "Encoding")
    @PropertyEditor(
       enabledMethod = "isText",
-      dependsOn = {"fileFolder"},
+      dependsOn = {"path"},
       tagsMethod = "getEncodingTypes")
    public String getEncoding() {
       return encoding;
@@ -129,18 +197,45 @@ public class OneDriveQuery extends SelectableTabularQuery  {
    }
 
    /**
+    * The charset to read the downloaded text file with: the explicit {@link #getEncoding()} if set,
+    * else the one detected from the file, else {@code UTF8}. Deliberately not {@link #getEncoding()}
+    * itself, which is a persisted, user-visible property that a catalog-built query leaves unset.
+    * The detection is cached per downloaded temp file, so a re-download is detected again.
+    */
+   String resolveEncoding() {
+      if(encoding != null && !encoding.isEmpty()) {
+         return CSVInfo.canonicalEncoding(encoding);
+      }
+
+      File file = temp;
+
+      if(file == null) {
+         return "UTF8";
+      }
+
+      if(detectedEncoding == null || !file.equals(detectedFrom)) {
+         detectedEncoding = CSVInfo.detectTextEncoding(file);
+         detectedFrom = file;
+      }
+
+      return detectedEncoding;
+   }
+
+   /**
     * Get the text delimiter.
     */
    @Property(label = "Text Delimiter")
    @PropertyEditor(
       enabledMethod = "canDelimit",
-      dependsOn = {"tab", "fileFolder"})
+      dependsOn = {"tab", "path"})
    public String getDelimiter() {
       if(this.delimiter == null || this.delimiter.isEmpty()) {
          initDelimiter();
       }
 
-      return delimiter;
+      // Until the file is downloaded nothing can be detected and no fallback is stored (see
+      // initDelimiter), so a later read, after the download, still detects the real delimiter.
+      return this.delimiter == null || this.delimiter.isEmpty() ? "," : this.delimiter;
    }
 
    /**
@@ -154,7 +249,7 @@ public class OneDriveQuery extends SelectableTabularQuery  {
     * Check the Tab delimiter.
     */
    @Property(label = "Tab")
-   @PropertyEditor(enabledMethod = "isText", dependsOn = {"fileFolder"})
+   @PropertyEditor(enabledMethod = "isText", dependsOn = {"path"})
    public boolean isTab() {
       return tab;
    }
@@ -170,7 +265,7 @@ public class OneDriveQuery extends SelectableTabularQuery  {
     * Check to unpivot data.
     */
    @Property(label = "Unpivot Data")
-   @PropertyEditor(enabledMethod = "isUnpivotDataEnabled", dependsOn = {"fileFolder", "delimeter", "tab"})
+   @PropertyEditor(enabledMethod = "isUnpivotDataEnabled", dependsOn = {"path", "delimeter", "tab"})
    public boolean isUnpivotData() {
       return unpivotData;
    }
@@ -228,7 +323,7 @@ public class OneDriveQuery extends SelectableTabularQuery  {
     * file is a text file.
     */
    @Property(label = "Remove Quotation Marks")
-   @PropertyEditor(enabledMethod = "isText", dependsOn = {"fileFolder"})
+   @PropertyEditor(enabledMethod = "isText", dependsOn = {"path"})
    public boolean isRemoveQuotation() {
       return removeQuotation;
    }
@@ -286,6 +381,39 @@ public class OneDriveQuery extends SelectableTabularQuery  {
       this.setOutputColumns(cols);
    }
 
+   /**
+    * Why this query is not a well-formed request yet, or {@code null} when it is. A downloaded
+    * multi-sheet workbook whose sheet was never named is ambiguous: the first sheet is only a
+    * default {@link #getExcelSheetNames()} pinned, so a table built from it would silently hold the
+    * wrong sheet's rows. Read by {@code TabularQueryContractSupport.applyQueryContract} once the
+    * query is filled; {@code excelSheetName} is the key a caller can write to name the sheet.
+    */
+   public String getAmbiguousSheetRefusal() {
+      if(path == null || temp == null || !temp.exists()) {
+         return null;
+      }
+
+      // Pins a blank sheet to the first one and sets excelSheetDefaulted, so this does not depend on
+      // an earlier read of the sheet list having done it.
+      String[] sheets = getExcelSheetNames();
+
+      if(!excelSheetDefaulted || sheets == null || sheets.length <= 1) {
+         return null;
+      }
+
+      var ds = getDataSource();
+      return OneDriveFileUtil.describeMultiSheetWorkbook(
+         ds == null ? null : ds.getName(), path, sheets) +
+         "; name the sheet to use with queryParams.excelSheetName.";
+   }
+
+   /** A blank value names no sheet, so it must not end the "only defaulted" state. */
+   private void clearDefaultedFlagWhenNamed(String sheet) {
+      if(sheet != null && !sheet.isBlank()) {
+         excelSheetDefaulted = false;
+      }
+   }
+
    public File getTempFile() {
       return temp;
    }
@@ -326,8 +454,9 @@ public class OneDriveQuery extends SelectableTabularQuery  {
             }
          }
 
-         if(this.excelSheet == null || this.excelSheet.isEmpty()) {
+         if(this.excelSheet == null || this.excelSheet.isBlank()) {
             this.excelSheet = sheets[0];
+            this.excelSheetDefaulted = true;
          }
       }
 
@@ -431,12 +560,17 @@ public class OneDriveQuery extends SelectableTabularQuery  {
             dlimit = csvInfo.getDelimiter() + "";
          }
 
-         if(!dlimit.equals("\t")) {
+         // A detected tab is kept as the delimiter; readers that check isTab() first still
+         // honor the explicit flag, and the others read the tab from here.
+         if(!dlimit.isEmpty()) {
             this.delimiter = dlimit;
          }
       }
 
-      if(this.delimiter == null || this.delimiter.isEmpty()) {
+      // Store the comma fallback only once a file was downloaded and detection had its chance,
+      // never because nothing was downloaded yet. Reflective property reads, such as the schema
+      // extractor's, reach this method before the path is even set and before the download.
+      if((this.delimiter == null || this.delimiter.isEmpty()) && temp != null) {
          this.delimiter = ",";
       }
    }
@@ -645,7 +779,12 @@ public class OneDriveQuery extends SelectableTabularQuery  {
    private String path;
    private File temp;
    private String excelSheet = null;
+   // true while excelSheet only holds the first sheet getExcelSheetNames() defaulted it to
+   private transient boolean excelSheetDefaulted = false;
    private String encoding;
+   // cache of resolveEncoding(), valid for the temp file it was detected from
+   private transient String detectedEncoding;
+   private transient File detectedFrom;
    private String delimiter;
    private boolean tab = false;
    private boolean unpivotData = false;

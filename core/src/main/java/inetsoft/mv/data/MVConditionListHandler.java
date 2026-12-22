@@ -375,6 +375,15 @@ public class MVConditionListHandler extends ConditionListHandler {
    }
 
    /**
+    * Check if the source database computes the values of a column of the table, resolved the
+    * same way as the column of a condition (Bug #84772: a group follows the rule of a
+    * condition on it).
+    */
+   boolean isDbEvaluatedColumn(DataRef dref) {
+      return isDbEvaluated(resolveSourceColumn(dref));
+   }
+
+   /**
     * Get the column that defines the values of a condition column. The MV transformers move a
     * condition up through a mirror/composed table and rewrite its column to a plain
     * attribute of the child table (AssetUtil.getOuterAttribute), which erases whether the

@@ -34,6 +34,11 @@ import {
    ViewChild
 } from "@angular/core";
 import { DataRef } from "../../../common/data/data-ref";
+import { ViewsheetClientService } from "../../../common/viewsheet-client";
+import { EditorContext, isDialogRadioSwitch } from "../../../composer/gui/wiz/editor-context";
+import { ConnectToClaudeComponent } from "../../../composer/gui/wiz/connect-to-claude.component";
+import { FollowFocusService } from "../../../composer/gui/wiz/services/follow-focus.service";
+import { WizAvailabilityService } from "../../../composer/gui/wiz/services/wiz-availability.service";
 import { FormulaFunctionAnalyzerService } from "./formula-function-analyzer.service";
 import { HelpUrlService } from "../../help-link/help-url.service";
 import { TreeNodeModel } from "../../tree/tree-node-model";
@@ -56,7 +61,8 @@ const DUPLICATE_CLICK_THRESHOLD = 500;
     selector: "script-pane",
     templateUrl: "script-pane.component.html",
     styleUrls: ["script-pane.component.scss"],
-    imports: [VirtualScrollTreeComponent, TreeComponent, NgbTooltip, OutOfZoneDirective]
+    imports: [VirtualScrollTreeComponent, TreeComponent, NgbTooltip, OutOfZoneDirective,
+       ConnectToClaudeComponent]
 })
 export class ScriptPane implements AfterViewInit, AfterViewChecked, OnInit, OnDestroy, OnChanges {
    @Input() columnTreeRoot: TreeNodeModel;
@@ -74,11 +80,24 @@ export class ScriptPane implements AfterViewInit, AfterViewChecked, OnInit, OnDe
    @Input() disabled: boolean = false;
    @Input() showOriginalName: boolean = false;
    @Input() propertyDefinitions: any;
+   /** Runtime identifier of the sheet this script pane is editing. Scopes an
+    *  agent pairing session to this pane's sheet instance. */
+   @Input() runtimeId: string;
+   /** Socket connection for the runtime sheet, used to mint a pane-scoped
+    *  pairing code. */
+   @Input() socketConnection: ViewsheetClientService;
+   /** Names this pane's script location (e.g. a viewsheet's onInit script,
+    *  or a specific assembly's main/onClick script) so a pairing code minted
+    *  from here scopes the agent session to just this location. */
+   @Input() editorContext?: EditorContext;
    @Output() expressionChange: EventEmitter<any> = new EventEmitter<any>();
    @Output() analysisResultsChange = new EventEmitter<AnalysisResult[]>();
    @Output() onContextmenu = new EventEmitter<[MouseEvent | any, TreeNodeModel, TreeNodeModel[]]>();
    @ViewChild("scriptEditor") scriptEditor: ElementRef;
    @ViewChild("scriptEditorContainer") scriptEditorContainer: ElementRef;
+   /** Present only while [runtimeId] and [socketConnection] are both set (see the template's
+    *  guarding @if) -- absent otherwise, e.g. this pane has no runtime to pair against. */
+   @ViewChild(ConnectToClaudeComponent) connectToClaude?: ConnectToClaudeComponent;
 
    private _expression: string;
    private codemirrorInstance: any;
@@ -102,6 +121,26 @@ export class ScriptPane implements AfterViewInit, AfterViewChecked, OnInit, OnDe
    @Input() showHelp: boolean = true;
    helpURL = "";
    needUseVirtualScroll: boolean = true;
+   /** Whether this pane's own `pushFocus` call actually took effect (Follow Focus was enabled
+    *  for this runtime at the time this pane opened). Only set when true so `ngOnDestroy` knows
+    *  it owes a matching `popFocus` -- a pane that never pushed, because Follow Focus was off
+    *  when it opened, must not send a spurious pop when it closes. */
+   private followFocusPushed = false;
+
+   /**
+    * The exact `editorContext` value this pane actually pushed in `ngOnInit`, captured once and
+    * reused in `ngOnDestroy` -- NOT re-read live from `this.editorContext` at pop time.
+    *
+    * `editorContext` is an `@Input()` bound from `ViewsheetScriptPane.editorContext`, a getter
+    * derived from `initScriptVisible`, a flag the user flips via the onInit/onRefresh radio
+    * buttons on the SAME persistent `<script-pane>` instance (no `*ngIf` recreation). So opening
+    * this pane on the onInit tab, switching to onRefresh, then closing pushes `viewsheetOnInit`
+    * but would pop `viewsheetOnLoad` if `ngOnDestroy` re-read the live input -- tripping
+    * `FollowFocusService.popFocus`'s stack-integrity check for entirely normal tab-switching.
+    * Same `mintedEditorContext` pattern `ConnectToClaudeComponent` already uses for the identical
+    * live-getter-at-a-later-time hazard.
+    */
+   private pushedEditorContext: EditorContext | null = null;
 
    @Input()
    set expression(value: string) {
@@ -214,8 +253,15 @@ export class ScriptPane implements AfterViewInit, AfterViewChecked, OnInit, OnDe
                private analyzerService: FormulaFunctionAnalyzerService,
                private helpService: HelpUrlService,
                private scriptSettingsService: ScriptSettingsService,
-               private renderer: Renderer2, private host: ElementRef)
+               private renderer: Renderer2, private host: ElementRef,
+               private followFocusService: FollowFocusService,
+               private wizAvailability?: WizAvailabilityService)
    {
+   }
+
+   /** Connect to Claude is offered only by a server with the wiz service (wiz migration D34). */
+   get wizAvailable(): boolean {
+      return !!this.wizAvailability?.available;
    }
 
    ngOnInit(): void {
@@ -231,9 +277,37 @@ export class ScriptPane implements AfterViewInit, AfterViewChecked, OnInit, OnDe
          this.cursorTopLoaded = true;
          this.applyCursorPosition();
       });
+
+      // Follow Focus (separate from, and in addition to, the ConnectToClaudeComponent#detach()
+      // call in ngOnDestroy below): if the human has opted in, this pane opening pushes an
+      // already-live session's target here for the duration this pane is open. A no-op when
+      // Follow Focus is off, or when this pane has no runtime/socket/location to push to.
+      if(this.runtimeId && this.socketConnection && this.editorContext) {
+         // Read ONCE, here, and carry this exact value through to ngOnDestroy -- see
+         // pushedEditorContext's doc. The live this.editorContext getter can disagree with this
+         // by the time the pane closes.
+         const pushedContext = this.editorContext;
+         this.followFocusPushed = this.followFocusService.pushFocus(
+            this.runtimeId, this.socketConnection, pushedContext);
+
+         if(this.followFocusPushed) {
+            this.pushedEditorContext = pushedContext;
+         }
+      }
    }
 
    ngOnChanges(changes: SimpleChanges): void {
+      // The radio of a dialog that hosts two scripts moved the pane's location: a session Follow
+      // Focus pushed here follows it, and the pane's own pop must match what it pushed now.
+      if(changes["editorContext"] && this.followFocusPushed &&
+         isDialogRadioSwitch(this.pushedEditorContext, this.editorContext))
+      {
+         const switchedTo = this.editorContext;
+         this.followFocusService.switchPane(
+            this.runtimeId, this.socketConnection, this.pushedEditorContext, switchedTo);
+         this.pushedEditorContext = switchedTo;
+      }
+
       if(this.columnTreeRoot && this.initialized) {
          this.needUseVirtualScroll = TreeTool.needUseVirtualScroll(this.columnTreeRoot);
       }
@@ -277,6 +351,22 @@ export class ScriptPane implements AfterViewInit, AfterViewChecked, OnInit, OnDe
 
    ngOnDestroy(): void {
       this.destroyCodeMirror();
+      // A pane session dies with its editor: ends any agent-pairing session paired from this
+      // pane's exact editorContext, so cancelling/closing this pane doesn't leave a live write
+      // handle behind. No-op when this pane never showed a Connect-to-Claude control, or when
+      // it did but editorContext is a whole-sheet (null) mint.
+      this.connectToClaude?.detach();
+
+      // Follow Focus's pop is a distinct signal from detach() above, not a replacement for it:
+      // detach ends a session THIS pane itself minted; pop restores an already-live session's
+      // target to whatever enclosing scope it had before this pane pushed it here. Only fires
+      // when ngOnInit's pushFocus actually took effect -- a pane that opened with Follow Focus
+      // off owes no pop.
+      if(this.followFocusPushed) {
+         // pushedEditorContext, not the live this.editorContext -- see its doc.
+         this.followFocusService.popFocus(
+            this.runtimeId, this.socketConnection, this.pushedEditorContext);
+      }
    }
 
    private isEditorElementDisplayed(): boolean {

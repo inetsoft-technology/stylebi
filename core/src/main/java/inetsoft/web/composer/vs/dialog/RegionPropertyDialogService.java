@@ -262,7 +262,9 @@ public class RegionPropertyDialogService {
       ChartDescriptor descriptor = chartAssemblyInfo.getChartDescriptor();
       TitleDescriptor titleDesc = regionHandler.getTitleDescriptor(descriptor, axisType);
       ChartArea chartArea = getChartArea(rvs, chartAssembly, linkUri);
-      // a hidden title has no area; a typed one still reaches the dialog through titleDesc
+      // ChartArea only builds a TitleArea for an axis whose title is currently visible, so a
+      // hidden title has no area (Redmine #76732); a typed one still reaches the dialog through
+      // titleDesc, and an untyped one opens with no text
       TitleArea titleArea = chartArea == null ? null : regionHandler.getTitleArea(chartArea, axisType);
       String oldTitle = titleArea == null ? "" :
          (String) titleArea.getChartAreaInfo().getProperty("titlename");

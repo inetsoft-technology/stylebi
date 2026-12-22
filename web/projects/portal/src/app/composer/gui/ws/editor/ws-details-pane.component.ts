@@ -500,13 +500,20 @@ export class WSDetailsPaneComponent implements OnChanges, OnDestroy, OnInit {
                windowClass: "formula-dialog",
                limitResize: false
             } as SlideOutOptions, onCancel);
-            dialog.formulaName = model.oldName;
+            // Create flow: the server names an unused column up front so Connect Agent can be
+            // paired to the not-yet-created column. oldName stays empty, so OK still creates.
+            const isNewExpression = columnIndex == null && !!model.suggestedName;
+            dialog.formulaName = isNewExpression ? model.suggestedName : model.oldName;
+            dialog.isNewExpression = isNewExpression;
             dialog.dataType = model.dataType;
             dialog.formulaType = model.formulaType;
             dialog.expression = model.expression;
             dialog.columnTreeRoot = model.columnTree;
             dialog.scriptDefinitions = model.scriptDefinitions;
             dialog.isVSContext = false;
+            dialog.runtimeId = this.worksheet.runtimeId;
+            dialog.socketConnection = this.worksheetClient;
+            dialog.contextTable = model.tableName;
             dialog.submitCallback = (formulaModel: FormulaEditorDialogModel) =>
                this.submitExpressionCallback(model, formulaModel);
             dialog.sqlMergeable = model.sqlMergeable;

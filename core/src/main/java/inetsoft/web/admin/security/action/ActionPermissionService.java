@@ -50,22 +50,27 @@ public class ActionPermissionService {
       this.portalThemesManager = portalThemesManager;
    }
 
-   public ActionTreeNode getActionTree(Principal principal) {
-      boolean isOrgAdmin = false;
-
-      if(SUtil.isMultiTenant()) {
-         if(principal != null) {
-            SecurityProvider provider = securityEngine.getSecurityProvider();
-            List<IdentityID> roles = new ArrayList<>(Arrays.stream(provider.getRoles(IdentityID.getIdentityIDFromKey(principal.getName()))).toList());
-            roles.addAll(Arrays.stream(((XPrincipal)principal).getRoles()).toList());
-            isOrgAdmin = Arrays
-               .stream(provider.getAllRoles(roles.toArray(IdentityID[]::new)))
-               .noneMatch(provider::isSystemAdministratorRole);
-         }
-         else {
-            isOrgAdmin = false;
-         }
+   /**
+    * Whether the principal is an organization administrator for the purpose of the permission
+    * tree: the deployment is multi-tenant and none of the principal's roles, taken from the
+    * provider and the session and expanded to the inherited ones, is a system administrator role.
+    * Such a principal does not administer the global permissions listed in
+    * {@link #isOrgAdminAction}.
+    */
+   public static boolean isOrgAdministrator(SecurityProvider provider, Principal principal) {
+      if(!SUtil.isMultiTenant() || principal == null) {
+         return false;
       }
+
+      List<IdentityID> roles = new ArrayList<>(Arrays.stream(
+         provider.getRoles(IdentityID.getIdentityIDFromKey(principal.getName()))).toList());
+      roles.addAll(Arrays.stream(((XPrincipal) principal).getRoles()).toList());
+      return Arrays.stream(provider.getAllRoles(roles.toArray(IdentityID[]::new)))
+         .noneMatch(provider::isSystemAdministratorRole);
+   }
+
+   public ActionTreeNode getActionTree(Principal principal) {
+      boolean isOrgAdmin = isOrgAdministrator(securityEngine.getSecurityProvider(), principal);
 
       Catalog catalog = Catalog.getCatalog(principal);
       ActionTreeNode.Builder root = ActionTreeNode.builder()
@@ -209,6 +214,13 @@ public class ActionPermissionService {
                           .grant(true)
                           .actions(EnumSet.of(ResourceAction.ACCESS))
                           .build());
+
+      ActionTreeNode extensionPermissionsNode =
+         getExtensionPermissionsNode(catalog, isOrgAdmin);
+
+      if(extensionPermissionsNode != null) {
+         root.addFilteredChildren(extensionPermissionsNode);
+      }
 
       root.addFilteredChildren(ActionTreeNode.builder()
                           .label(catalog.getString("Cross Join"))
@@ -364,8 +376,7 @@ public class ActionPermissionService {
          .actions(EnumSet.noneOf(ResourceAction.class));
       PortalThemesManager manager = portalThemesManager;
 
-      for(int i = 0; i < manager.getPortalTabsCount(); i++) {
-         PortalTab tab = manager.getPortalTab(i);
+      for(PortalTab tab : manager.getPortalTabsSnapshot()) {
          String name = catalog.getString(tab.getName());
 
          if(catalog.getString("Dashboard").equals(name)) {
@@ -422,6 +433,56 @@ public class ActionPermissionService {
       }
 
       return builder.build();
+   }
+
+   /**
+    * Gets the node of the extension permissions, or {@code null} when the extension permission
+    * catalog shows no node.
+    */
+   private ActionTreeNode getExtensionPermissionsNode(Catalog catalog, boolean isOrgAdmin) {
+      ExtensionPermissionCatalog permissions = ExtensionPermissionCatalog.get();
+      String label = permissions.getTreeLabel();
+
+      if(label == null) {
+         return null;
+      }
+
+      ActionTreeNode.Builder builder = ActionTreeNode.builder()
+         .orgAdmin(isOrgAdmin)
+         .label(catalog.getString(label))
+         .folder(true)
+         .actions(EnumSet.noneOf(ResourceAction.class));
+
+      for(String permission : permissions.getPermissionNames()) {
+         builder.addFilteredChildren(ActionTreeNode.builder()
+                                        .label(getExtensionPermissionLabel(
+                                           catalog, permissions, permission))
+                                        .resource(permission)
+                                        .folder(false)
+                                        .grant(permissions.isDefaultAllow(permission))
+                                        .type(ResourceType.EXTENSION_PERMISSION)
+                                        .actions(EnumSet.of(ResourceAction.ACCESS))
+                                        .build());
+      }
+
+      return builder.build();
+   }
+
+   /**
+    * Gets the label of an extension permission leaf: its translated display name followed by the
+    * permission name, which scripts and the API use. A permission with no display name shows the
+    * permission name alone.
+    */
+   private String getExtensionPermissionLabel(Catalog catalog, ExtensionPermissionCatalog permissions,
+                                              String permission)
+   {
+      String name = permissions.getPermissionLabel(permission);
+
+      if(name == null || name.isEmpty() || name.equals(permission)) {
+         return permission;
+      }
+
+      return catalog.getString(name) + " (" + permission + ")";
    }
 
    private ActionTreeNode getScheduleOptionsNode(Principal principal, Catalog catalog) {
@@ -783,6 +844,14 @@ public class ActionPermissionService {
       // community build either way.
       boolean isFluentDLogging = LogbackUtil.isFluentdEnabled();
       boolean canOrgAdminAccess = Boolean.parseBoolean(SreeEnv.getProperty("log.fluentd.orgAdminAccess"));
+
+      // extension permissions that are global (not per organization), like the EM settings in
+      // orgAdminActionExclusions
+      if(type == ResourceType.EXTENSION_PERMISSION && resource != null &&
+         ExtensionPermissionCatalog.get().getGlobalOnlyPermissions().contains(resource))
+      {
+         return false;
+      }
 
       if(isFluentDLogging && canOrgAdminAccess) {
          return Arrays.stream(orgAdminActionExclusions)

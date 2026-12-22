@@ -21,6 +21,7 @@ import inetsoft.analytic.composition.VSPortalHelper;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.cluster.*;
 import inetsoft.graph.EGraph;
+import inetsoft.graph.data.DataSet;
 import inetsoft.graph.geo.service.WebMapLimitException;
 import inetsoft.graph.internal.DimensionD;
 import inetsoft.report.TableLens;
@@ -29,6 +30,7 @@ import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.filter.ColumnMapFilter;
 import inetsoft.report.gui.viewsheet.*;
 import inetsoft.report.gui.viewsheet.cylinder.VSCylinder;
@@ -43,9 +45,12 @@ import inetsoft.report.io.viewsheet.OfficeExporterFactory;
 import inetsoft.report.io.viewsheet.excel.CSVWSExporter;
 import inetsoft.report.io.viewsheet.excel.WSExporter;
 import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.report.lens.MaxRowsTableLens;
+import inetsoft.mv.MVManager;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.SRPrincipal;
+import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.*;
 import inetsoft.uql.erm.AttributeRef;
@@ -150,6 +155,56 @@ public class AssemblyImageService {
              ExecutionBreakDownRecord.UI_PROCESSING_CYCLE, args -> {
                ImageRenderResult result = processGetAssemblyImage1(vid, aid, width, height, maxWidth, maxHeight, aname, index,
                                         row, col, principal, svg, export, noAnimation);
+              imageResultsRef.set(result);
+         });
+      }
+      finally {
+         GroupedThread.withGroupedThread(groupedThread -> {
+            groupedThread.removeRecord(LogContext.DASHBOARD.getRecord(sheetName));
+            groupedThread.removeRecord(LogContext.ASSEMBLY.getRecord(assemblyName));
+         });
+      }
+
+      return imageResultsRef.get();
+   }
+
+   /**
+    * Same as {@link #processGetAssemblyImage(String, String, double, double, double, double,
+    * String, int, int, int, Principal, boolean, boolean)} but for a caller that already holds an
+    * authorized {@link RuntimeViewsheet} and must not re-resolve it via
+    * {@code ViewsheetService.getViewsheet(vid, principal)} — that re-resolution enforces the
+    * normal session {@code matches()} check, which rejects a caller whose principal isn't the
+    * exact browser session that opened the runtime (e.g. a delegated-session caller, whose
+    * rebuilt principal has a different per-connection identity than the browser's).
+    *
+    * <p><b>Precondition — security-relevant:</b> this overload performs NO ownership check of
+    * its own. The caller MUST have independently verified the caller is allowed to access
+    * {@code rvs} before invoking it (e.g. a delegated-session lookup that requires a verified
+    * grant and checks the same logical user and the runtime's ownership). Do not call this with
+    * an unauthorized or
+    * unverified {@link RuntimeViewsheet}.</p>
+    */
+   public ImageRenderResult processGetAssemblyImage(RuntimeViewsheet rvs, String aid, double width,
+                                       double height, double maxWidth, double maxHeight,
+                                       String aname, int index, int row, int col,
+                                       Principal principal, boolean svg, boolean export)
+      throws Exception
+   {
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+      String sheetName = box.map(ViewsheetSandbox::getAssetEntry).map(AssetEntry::getPath).orElse("");
+      String assemblyName = Tool.byteDecode(aid);
+      AtomicReference<ImageRenderResult> imageResultsRef = new AtomicReference<>();
+
+      try {
+         GroupedThread.withGroupedThread(groupedThread -> {
+            groupedThread.addRecord(LogContext.DASHBOARD.getRecord(sheetName));
+            groupedThread.addRecord(LogContext.ASSEMBLY.getRecord(assemblyName));
+         });
+
+         ProfileUtils.addExecutionBreakDownRecord(box.map(ViewsheetSandbox::getID).orElse(rvs.getID()),
+             ExecutionBreakDownRecord.UI_PROCESSING_CYCLE, args -> {
+               ImageRenderResult result = processGetAssemblyImage1(rvs, aid, width, height, maxWidth, maxHeight, aname, index,
+                                        row, col, principal, svg, export, false);
               imageResultsRef.set(result);
          });
       }
@@ -577,7 +632,28 @@ public class AssemblyImageService {
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(vid, principal);
 
-      if(rvs == null || width <= 0 || height <= 0) {
+      if(rvs == null) {
+         return null;
+      }
+
+      return processGetAssemblyImage1(rvs, aid, width, height, maxWidth, maxHeight, aname, index,
+                                      row, col, principal, svg, export, noAnimation);
+   }
+
+   /**
+    * Same as {@link #processGetAssemblyImage1(String, String, double, double, double, double,
+    * String, int, int, int, Principal, boolean, boolean, boolean)} but for a caller that already holds an
+    * authorized {@link RuntimeViewsheet} — see the precondition on
+    * {@link #processGetAssemblyImage(RuntimeViewsheet, String, double, double, double, double,
+    * String, int, int, int, Principal, boolean, boolean)}, which this mirrors.
+    */
+   private ImageRenderResult processGetAssemblyImage1(RuntimeViewsheet rvs, String aid, double width, double height,
+                                         double maxWidth, double maxHeight, String aname,
+                                         int index, int row, int col, Principal principal,
+                                         boolean svg, boolean export, boolean noAnimation)
+      throws Exception
+   {
+      if(width <= 0 || height <= 0) {
          return null;
       }
 
@@ -648,7 +724,25 @@ public class AssemblyImageService {
                   if(pair == null || !pair.isCompleted() || pair.isCancelled() ||
                      !pair.isPlotted())
                   {
-                     return new ImageRenderResult(1);
+                     // A completed, uncancelled, unfailed pair that never plotted will not plot
+                     // on a later attempt (null data, or an empty graph). The browser keeps
+                     // retrying via retryAfter regardless; the flag is for a programmatic caller,
+                     // which would otherwise be told to wait forever. A pending MV is the one
+                     // completed-but-unplotted state that does resolve itself.
+                     int terminal = terminalReason(pair, isMVPending(box.get(), principal));
+
+                     return new ImageRenderResult(1, terminal);
+                  }
+
+                  // pair.isCompleted()/isPlotted() report a normal successful render even when
+                  // the underlying live query failed and AssetQuery silently substituted
+                  // fabricated design-time sample data (see FailedQueryInspector#checkFailedQuery) --
+                  // check for that before rendering it as if it were real, instead of returning
+                  // a plausible-looking image over made-up rows.
+                  DataSet dset = FailedQueryInspector.unwrapDataSet(pair.getData());
+
+                  if(dset instanceof VSDataSet vds) {
+                     FailedQueryInspector.checkFailedQuery(vds.getTable(), false);
                   }
 
                   if(svg) {
@@ -666,10 +760,10 @@ public class AssemblyImageService {
                // web map limit exceeded, disable web map for 24 hours.
                catch(WebMapLimitException ex) {
                   long hours24 = System.currentTimeMillis() + 24 * 60 * 60000L;
-                  SreeEnv.setProperty("webmap.suspend.until", hours24 + "");
+                  SreeEnv.setProperty("webmap.suspend.until", hours24 + "", true);
 
                   box.get().clearGraph(name);
-                  return processGetAssemblyImage1(vid, aid, width, height, maxWidth, maxHeight, aname,
+                  return processGetAssemblyImage1(rvs, aid, width, height, maxWidth, maxHeight, aname,
                                            index, row, col, principal, svg, export, noAnimation);
                }
                finally {
@@ -682,7 +776,9 @@ public class AssemblyImageService {
 
                try {
                   if(assembly instanceof GaugeVSAssembly) {
-                     buf = getGaugeSVG(assembly, (int) width, (int) height, principal);
+                     if(svg) {
+                        buf = getGaugeSVG(assembly, (int) width, (int) height, principal);
+                     }
 
                      if(buf == null) {
                         image = getGaugeImage(assembly, (int) width, (int) height, principal);
@@ -705,14 +801,31 @@ public class AssemblyImageService {
                      DimensionD scale = new DimensionD(width / pixelSize.width,
                                                        height / pixelSize.height);
 
+                     // the ratio is a per-render parameter; restore it afterwards so a
+                     // render at a size other than the assembly's own does not leave the
+                     // live assembly scaled for every later render/export
+                     DimensionD oldScale = null;
+
                      if(assembly instanceof ShapeVSAssembly) {
+                        oldScale = ((ShapeVSAssembly) assembly).getScalingRatio();
                         ((ShapeVSAssembly) assembly).setScalingRatio(scale);
                      }
                      else if(assembly instanceof ImageVSAssembly) {
+                        oldScale = ((ImageVSAssembly) assembly).getScalingRatio();
                         ((ImageVSAssembly) assembly).setScalingRatio(scale);
                      }
 
-                     image = getAssemblyImage((VSAssembly) assembly);
+                     try {
+                        image = getAssemblyImage((VSAssembly) assembly);
+                     }
+                     finally {
+                        if(assembly instanceof ShapeVSAssembly) {
+                           ((ShapeVSAssembly) assembly).setScalingRatio(oldScale);
+                        }
+                        else if(assembly instanceof ImageVSAssembly) {
+                           ((ImageVSAssembly) assembly).setScalingRatio(oldScale);
+                        }
+                     }
                   }
                }
                finally {
@@ -750,7 +863,7 @@ public class AssemblyImageService {
          resultHeight = image.getHeight();
       }
 
-      String key = "/" + AssemblyImageService.class.getName() + "_" + vid + "_" + aid +
+      String key = "/" + AssemblyImageService.class.getName() + "_" + rvs.getID() + "_" + aid +
          "_" + index + "_" + row + "_" + col;
       BinaryTransfer imageData = binaryTransferService.createBinaryTransfer(key);
       binaryTransferService.setData(imageData, buf);
@@ -1248,6 +1361,26 @@ public class AssemblyImageService {
    private final BinaryTransferService binaryTransferService;
    private static final Logger LOG = LoggerFactory.getLogger(AssemblyImageService.class);
 
+   /**
+    * Classifies a graph pair that did not plot: terminal (waiting cannot help) or not. Only a
+    * completed, uncancelled, unfailed pair that is not waiting on a materialized view is terminal.
+    */
+   static int terminalReason(VGraphPair pair, boolean mvPending) {
+      if(pair == null || !pair.isCompleted() || pair.isCancelled() || pair.isFailed() ||
+         pair.isPlotted() || mvPending)
+      {
+         return ImageRenderResult.NOT_TERMINAL;
+      }
+
+      return pair.getData() == null ? ImageRenderResult.TERMINAL_NO_GRAPH :
+         ImageRenderResult.TERMINAL_NO_DATA;
+   }
+
+   private static boolean isMVPending(ViewsheetSandbox box, Principal principal) {
+      return principal instanceof XPrincipal xp &&
+         MVManager.getManager().isPending(box.getAssetEntry(), xp);
+   }
+
    public static final class ImageRenderResult implements Serializable {
       @Serial
       private static final long serialVersionUID = 1L;
@@ -1256,6 +1389,14 @@ public class AssemblyImageService {
       private final int width;
       private final int height;
       private final int retryAfter;
+      private final int terminalReason;
+
+      /** Not terminal: still computing, cancelled, or waiting on a materialized view. */
+      public static final int NOT_TERMINAL = 0;
+      /** The graph finished with no data object at all (e.g. the bound table is gone). */
+      public static final int TERMINAL_NO_GRAPH = 1;
+      /** The graph finished over a real data set but has nothing to draw. */
+      public static final int TERMINAL_NO_DATA = 2;
 
       public ImageRenderResult(boolean isPng, BinaryTransfer imageData, int width, int height) {
          this.isPng = isPng;
@@ -1263,14 +1404,32 @@ public class AssemblyImageService {
          this.width = width;
          this.height = height;
          this.retryAfter = 0;
+         this.terminalReason = NOT_TERMINAL;
       }
 
       public ImageRenderResult(int retryAfter) {
+         this(retryAfter, NOT_TERMINAL);
+      }
+
+      public ImageRenderResult(int retryAfter, int terminalReason) {
          this.retryAfter = retryAfter;
+         this.terminalReason = terminalReason;
          this.isPng = false;
          this.imageData = null;
          this.width = 0;
          this.height = 0;
+      }
+
+      /**
+       * Whether the graph can never become ready by waiting (see the TERMINAL_* constants).
+       * {@code retryAfter} is still set for such a result so the browser path is unchanged.
+       */
+      public boolean isTerminal() {
+         return terminalReason != NOT_TERMINAL;
+      }
+
+      public int getTerminalReason() {
+         return terminalReason;
       }
 
       public boolean isPng() {

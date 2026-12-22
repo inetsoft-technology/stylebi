@@ -810,7 +810,9 @@ public class SubMV implements Cloneable {
       }
       else if(ocol1 instanceof MVDoubleColumn) {
          pos[0] += rcnt * 8L;
-         MVMeasureColumn measureCol = new MVDoubleColumn(null, pos0, file, rcnt, true);
+         MVDoubleColumn measureCol = new MVDoubleColumn(null, pos0, file, rcnt, true);
+         measureCol.setFloatOrigin(((MVDoubleColumn) ocol1).isFloatOrigin() ||
+            ocol2 instanceof MVDoubleColumn && ((MVDoubleColumn) ocol2).isFloatOrigin());
          pos[0] += measureCol.getLength();
          return measureCol;
       }

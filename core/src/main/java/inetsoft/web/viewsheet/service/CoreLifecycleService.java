@@ -242,6 +242,17 @@ public class CoreLifecycleService {
    public void setViewsheetInfo(RuntimeViewsheet rvs, String linkUri,
                                 CommandDispatcher dispatcher)
    {
+      dispatcher.sendCommand(buildViewsheetInfoCommand(rvs, linkUri));
+   }
+
+   /**
+    * Builds the same fully-populated {@link SetViewsheetInfoCommand} {@link #setViewsheetInfo}
+    * sends, without requiring a {@link CommandDispatcher} -- callers that need to deliver it
+    * through a different mechanism (e.g. unsolicited pushes to a delegated client) can build it
+    * here and send it themselves, rather than hand-rolling a partial copy of
+    * this field set that drifts from this method over time.
+    */
+   public SetViewsheetInfoCommand buildViewsheetInfoCommand(RuntimeViewsheet rvs, String linkUri) {
       SetViewsheetInfoCommand command = new SetViewsheetInfoCommand();
 
       if(rvs.getViewsheet() != null) {
@@ -360,7 +371,9 @@ public class CoreLifecycleService {
          command.setLinkUri(linkUri);
       }
 
-      dispatcher.sendCommand(command);
+      command.getExtensionProperties().putAll(
+         SheetExtensionSupport.get().getViewsheetInfoProperties(rvs.getViewsheet()));
+      return command;
    }
 
    public void sendMessage(String message, MessageCommand.Type type,
@@ -562,6 +575,10 @@ public class CoreLifecycleService {
       // anything else.
       Dimension viewSize = sheet.getPreferredSize(true, false);
       Assembly[] assemblies;
+      // the refresh an export runs on the live sheet before copying it must not change what
+      // the user sees: keep the script-set runtime values and don't rerun onLoad without the
+      // input event. the export reruns onLoad on its copy in prepareForExport(). (78877)
+      boolean exportRefresh = Boolean.TRUE.equals(ViewsheetSandbox.exportRefresh.get());
       // a nested restoreLocks() that fails leaves this thread without the write lock taken
       // here while the frames below catch the error, checked after the unlock (77153)
       long lostLocks = box.get().getLockLostCount();
@@ -578,12 +595,18 @@ public class CoreLifecycleService {
          // clear out values set in onLoad/onInit
          // @by stephenwebster, For Bug #7758, I moved resetRuntimeValues before
          // scale to screen operations so scaled column widths would not get reset.
-         VSUtil.resetRuntimeValues(sheet, false);
+         // the refresh after a programmatic script run keeps the runtime values that script or the
+         // input event wrote, otherwise the rerun onLoad (without the event) cannot restore them
+         // (79395)
+         if(!exportRefresh && !Boolean.TRUE.equals(ViewsheetSandbox.keepRuntimeValuesRefresh.get()))
+         {
+            VSUtil.resetRuntimeValues(sheet, false);
+         }
 
          // don't scale viewsheet in design mode or if height or width is set to 0
          if(vsinfo != null && vsinfo.isScaleToScreen() && rvs.isRuntime() &&
             (height != 0 || vsinfo.isFitToWidth()) && width != 0 &&
-            rvs.getEmbedAssemblyInfo() == null)
+            !rvs.hasEmbeddedAssembly())
          {
             // if not initializing a viewsheet then always apply scale
             boolean applyScale = !initing || vsinfo.isDisableParameterSheet();
@@ -800,7 +823,8 @@ public class CoreLifecycleService {
                return;
             }
             else if(reset) {
-               box.get().reset(null, sheetAssemblies, clist, true, true, null, toggleMaxMode);
+               box.get().reset(null, sheetAssemblies, clist, true, !exportRefresh, null,
+                               toggleMaxMode);
                rvs.refreshAllTipViewOrPopComponentTable();
             }
             else if(initing) {
@@ -1045,12 +1069,9 @@ public class CoreLifecycleService {
          InputVSAssembly input = (InputVSAssembly) vsassembly;
 
          if(input.getRow() >= 0 && input.getColumn() != null) {
-            Object value = new InputVSAQuery(box, assembly.getAbsoluteName()).getData();
-
-            if(value instanceof ListData) {
-               Object[] values = ((ListData) value).getValues();
-               value = values == null || values.length == 0 ? null : values[0];
-            }
+            // read the bound cell (not getData(), which returns the item list for list inputs
+            // and would reset a ComboBox/RadioButton to its first item)
+            Object value = new InputVSAQuery(box, assembly.getAbsoluteName()).getCellValue();
 
             if(value != null) {
                ((SingleInputVSAssembly) vsassembly).setSelectedObject(value);
@@ -1338,6 +1359,8 @@ public class CoreLifecycleService {
             }
          }
 
+         applyEmbedChartSize(rvs, assembly);
+
          // a nested restoreLocks() that fails (e.g. while initializing a chart for its
          // annotations) leaves this thread without the write lock taken here while the frames
          // below catch the error, checked after the unlock as in refreshViewsheet() (77227)
@@ -1474,13 +1497,7 @@ public class CoreLifecycleService {
    public void refreshVSObject(VSAssembly assembly, RuntimeViewsheet rvs, String sharedHint,
                                ViewsheetSandbox box, CommandDispatcher dispatcher)
    {
-      if(assembly instanceof OutputVSAssembly && box != null) {
-         OutputVSAssemblyInfo info = (OutputVSAssemblyInfo) assembly.getVSAssemblyInfo();
-         box = getSandbox(box, info.getAbsoluteName());
-         info.setLinkVarTable(box.getAllVariables());
-         info.setLinkSelections(box.getSelections());
-         parameterService.refreshTextParameters(rvs, assembly);
-      }
+      prepareOutputAssemblyForRefresh(assembly, rvs, box);
 
       RefreshVSObjectCommand command = new RefreshVSObjectCommand();
 
@@ -1537,16 +1554,26 @@ public class CoreLifecycleService {
       }
    }
 
-   public ViewsheetSandbox getSandbox(ViewsheetSandbox box, String name) {
-      int index = name.lastIndexOf('.');
-
-      if(index >= 0) {
-         ViewsheetSandbox box0 = box.getSandbox(name.substring(0, index));
-         name = name.substring(index + 1);
-         return getSandbox(box0, name);
+   /**
+    * Brings an output assembly's runtime state up to date before its object model is built: the
+    * link variables and selections it resolves, and the display text computed from them (the
+    * runtime-mode model of a text reads the display text, which is empty until this has run).
+    * Does nothing for other assembly types.
+    */
+   public void prepareOutputAssemblyForRefresh(VSAssembly assembly, RuntimeViewsheet rvs,
+                                               ViewsheetSandbox box)
+   {
+      if(assembly instanceof OutputVSAssembly && box != null) {
+         OutputVSAssemblyInfo info = (OutputVSAssemblyInfo) assembly.getVSAssemblyInfo();
+         box = getSandbox(box, info.getAbsoluteName());
+         info.setLinkVarTable(box.getAllVariables());
+         info.setLinkSelections(box.getSelections());
+         parameterService.refreshTextParameters(rvs, assembly);
       }
+   }
 
-      return box;
+   public ViewsheetSandbox getSandbox(ViewsheetSandbox box, String name) {
+      return box == null ? null : box.getSandboxForAssembly(name);
    }
 
    public void addDeleteVSObject(RuntimeViewsheet rvs, VSAssembly assembly,
@@ -1585,22 +1612,11 @@ public class CoreLifecycleService {
 
       ViewsheetSandbox box = boxOpt.get();
 
-      if(rvs.getEmbedAssemblyInfo() != null && name != null) {
-         EmbedAssemblyInfo embedAssemblyInfo = rvs.getEmbedAssemblyInfo();
-
-         if(!Tool.equals(name, embedAssemblyInfo.getAssemblyName())) {
-            return;
-         }
-
-         AssemblyInfo info = assembly.getInfo();
-
-         if(info instanceof ChartVSAssemblyInfo) {
-            // open with max mode
-            ((ChartVSAssemblyInfo) info).setMaxSize(
-               embedAssemblyInfo.getAssemblySize());
-            info.setPixelSize(embedAssemblyInfo.getAssemblySize());
-         }
+      if(rvs.hasEmbeddedAssembly() && name != null && rvs.getEmbedAssemblyInfo(name) == null) {
+         return;
       }
+
+      applyEmbedChartSize(rvs, assembly);
 
       // @by yanie: bug1422049637079
       // The runtime dynamic values might be reset, so herein execute them to
@@ -1807,6 +1823,53 @@ public class CoreLifecycleService {
          else {
             dispatcher.sendCommand(command);
          }
+      }
+   }
+
+   // Applies to embedded charts and table-data assemblies (table/crosstab/calc-table); other
+   // assembly types intentionally remain unchanged.
+   private void applyEmbedChartSize(RuntimeViewsheet rvs, VSAssembly assembly) {
+      String name = assembly == null ? null : assembly.getAbsoluteName();
+
+      if(name == null) {
+         return;
+      }
+
+      // Keyed by this assembly's own name, so concurrently-embedded sibling assemblies (e.g.
+      // multiple chart/table cards sharing one runtime) can never clobber each other's
+      // tracked size - see RuntimeViewsheet#getEmbedAssemblyInfo(String).
+      EmbedAssemblyInfo embedAssemblyInfo = rvs.getEmbedAssemblyInfo(name);
+      AssemblyInfo info = assembly.getInfo();
+
+      // The design value, as the viewer's "Hide Title" action sets it, because the runtime value
+      // is reset by resetRuntimeValues(). Applied here, before the model is built, so the plot is
+      // laid out without the title strip. Never saved: this is the runtime copy.
+      if(embedAssemblyInfo != null && embedAssemblyInfo.isHideChartTitle()) {
+         if(info instanceof ChartVSAssemblyInfo) {
+            ((ChartVSAssemblyInfo) info).setTitleVisibleValue(false);
+         }
+         else if(info instanceof TableDataVSAssemblyInfo) {
+            ((TableDataVSAssemblyInfo) info).setTitleVisibleValue(false);
+         }
+      }
+
+      Dimension assemblySize = embedAssemblyInfo == null ? null : embedAssemblyInfo.getAssemblySize();
+
+      if(assemblySize == null) {
+         return;
+      }
+
+      if(info instanceof ChartVSAssemblyInfo) {
+         // Apply the embed container size before building the runtime chart model.
+         ((ChartVSAssemblyInfo) info).setMaxSize(assemblySize);
+         info.setPixelSize(assemblySize);
+      }
+      else if(info instanceof TableDataVSAssemblyInfo) {
+         // Without this, a programmatically-created table/crosstab (no composer-authored
+         // layout) keeps its own default pixel size instead of the embed container's actual
+         // size, leaving blank space in the container around the smaller-than-container table.
+         ((TableDataVSAssemblyInfo) info).setMaxSize(assemblySize);
+         info.setPixelSize(assemblySize);
       }
    }
 
@@ -2384,7 +2447,7 @@ public class CoreLifecycleService {
    public void sendChartReloading(RuntimeViewsheet rvs, CommandDispatcher dispatcher) {
       Viewsheet vs = rvs.getViewsheet();
 
-      if(vs == null || rvs.getEmbedAssemblyInfo() != null) {
+      if(vs == null || rvs.hasEmbeddedAssembly()) {
          return;
       }
 
@@ -2453,7 +2516,7 @@ public class CoreLifecycleService {
       List<AssemblyEntry> viewList = clist.getViewList();
       Set<String> tableDataAssemblies = new HashSet<>();
 
-      if(refreshData && rvs.getEmbedAssemblyInfo() == null) {
+      if(refreshData && !rvs.hasEmbeddedAssembly()) {
          sendChartReloading(vs, name, clist, included, removed, dispatcher);
       }
 
@@ -2477,7 +2540,7 @@ public class CoreLifecycleService {
             boolean addFollows = assembly instanceof ListInputVSAssembly &&
                (included || !vname.equals(name)) &&
                (viewList.contains(entry) || !processed.contains(vname)) &&
-               rvs.getEmbedAssemblyInfo() == null;
+               !rvs.hasEmbeddedAssembly();
             refreshData(rvs, dispatcher, entry, uri, !addFollows);
          }
 
@@ -3255,7 +3318,8 @@ public class CoreLifecycleService {
          EmbedAssemblyInfo embedAssemblyInfo = new EmbedAssemblyInfo();
          embedAssemblyInfo.setAssemblyName(event.getEmbedAssemblyName());
          embedAssemblyInfo.setAssemblySize(event.getEmbedAssemblySize());
-         rvs.setEmbedAssemblyInfo(embedAssemblyInfo);
+         embedAssemblyInfo.setHideChartTitle(event.isEmbedHideChartTitle());
+         rvs.putEmbedAssemblyInfo(event.getEmbedAssemblyName(), embedAssemblyInfo);
       }
 
       if(event.isEmbed()) {
@@ -3336,6 +3400,9 @@ public class CoreLifecycleService {
             updateViewsheet(embed, crvs, dispatcher);
          }
       }
+
+      SheetExtensionSupport.get().onRefresh(rvs, event.getExtensionAttributes(),
+                                            event.getMaxModeSize());
 
       try {
          refreshViewsheet(rvs, id, uri, event.getWidth(), event.getHeight(),
@@ -3917,7 +3984,7 @@ public class CoreLifecycleService {
             // the Add below carries the full list input, no need for a Refresh of it
             refreshData(rvs, dispatcher, entry, uri,
                         !(assembly instanceof ListInputVSAssembly) ||
-                           rvs.getEmbedAssemblyInfo() != null);
+                           rvs.hasEmbeddedAssembly());
             addDeleteVSObject(rvs, assembly, dispatcher);
             loadTableLens(rvs, vname, uri, dispatcher);
             updateExternalUrl(rvs, dispatcher, entry, uri);

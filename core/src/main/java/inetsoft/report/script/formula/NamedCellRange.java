@@ -19,11 +19,13 @@ package inetsoft.report.script.formula;
 
 import inetsoft.report.*;
 import inetsoft.report.filter.*;
+import inetsoft.report.internal.Util;
 import inetsoft.report.internal.table.CalcCellContext;
 import inetsoft.report.internal.table.RuntimeCalcTableLens;
 import inetsoft.uql.XTable;
 import inetsoft.util.Tool;
 import inetsoft.util.script.FormulaContext;
+import inetsoft.util.script.ScriptException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -393,6 +395,7 @@ public class NamedCellRange extends CellRange {
       }
 
       TableRangeProcessor proc = new TableRangeProcessor(table, FormulaContext.getScope());
+      proc.setStrictCondition(strictCondition());
 
       proc.selectCells(cells, colexpr, expression, startRow, endRow, 1,
                        selector, condition, position);
@@ -427,6 +430,7 @@ public class NamedCellRange extends CellRange {
       // the colon marker was converted in the constructor, before the escapes were decoded
       RangeSelector selector = CrosstabGroupSelector.getSelector(colexpr, table, specs);
       CrosstabRangeProcessor proc = new CrosstabRangeProcessor(table, FormulaContext.getScope());
+      proc.setStrictCondition(strictCondition());
       proc.setProcessCalc(processCalc);
       proc.selectCells(cells, selector, condition, position);
 
@@ -502,6 +506,7 @@ public class NamedCellRange extends CellRange {
       Map<String, GroupSpec> specs = getRuntimeGroups();
       RangeSelector selector = new CalcGroupSelector(table, specs);
       CalcRangeProcessor proc = new CalcRangeProcessor(table, FormulaContext.getScope());
+      proc.setStrictCondition(strictCondition());
 
       // if it's a calc cell reference, the colexpr is always an named cell
       // since $name notation does not allow expression to be used
@@ -520,6 +525,17 @@ public class NamedCellRange extends CellRange {
                                     "non-grouped table: " + table.getClass());
       }
 
+      // checked before the range processor, which treats a missing column as an empty
+      // range and stops silently once script.max.errors is exceeded
+      if(strictMissing && table != null && !expression && !"*".equals(colexpr) &&
+         table.getHeaderRowCount() > 0 && table.moreRows(0) &&
+         Util.findColumn(table, colexpr) < 0)
+      {
+         throw new MissingColumnException("Column \"" + colexpr + "\" not found in the " +
+            "data table (" + table.getClass().getName() + "). Check the column name " +
+            "in data['" + colexpr + "'].");
+      }
+
       Vector cells = new Vector();
 
       if(table != null) {
@@ -535,6 +551,18 @@ public class NamedCellRange extends CellRange {
                // optimization
                selector = CachedRowSelector.getSelector(table, specs);
                selector.prepare(specs);
+
+               // the selector treats an unresolved group column as an empty range
+               String missingGroup = selector.getMissingColumn();
+
+               if(strictMissing && missingGroup != null && table.getHeaderRowCount() > 0 &&
+                  table.moreRows(0))
+               {
+                  throw new MissingColumnException("Column \"" + missingGroup +
+                     "\" not found in the data table (" + table.getClass().getName() +
+                     "). Check the group column name in data['" + range + "'].");
+               }
+
                // visit the rows of the group, not the interval between its first and last
                // row, which is the whole table if the group's rows are interleaved (#82482)
                grows = selector.getGroupRows();
@@ -547,6 +575,7 @@ public class NamedCellRange extends CellRange {
 
             TableRangeProcessor proc = new TableRangeProcessor(
                table, FormulaContext.getScope());
+            proc.setStrictCondition(strictCondition());
 
             if(grows != null) {
                proc.selectCells(cells, colexpr, expression, grows, startrow, selector,
@@ -565,6 +594,60 @@ public class NamedCellRange extends CellRange {
       }
 
       return cells;
+   }
+
+   /**
+    * Whether a condition that names something undefined should fail loud: only for a strict
+    * reference, and only when there is a condition (Bug #78685).
+    */
+   private boolean strictCondition() {
+      return strictMissing && condition != null && condition.length() > 0;
+   }
+
+   /**
+    * Set whether a reference to a column that is not in a plain (non-grouped) table
+    * should throw instead of returning an empty range. Default is off.
+    */
+   public void setStrictMissing(boolean strictMissing) {
+      this.strictMissing = strictMissing;
+   }
+
+   /**
+    * A common marker for a strict-lookup failure, so a caller that otherwise swallows
+    * script errors (e.g. {@link inetsoft.report.script.TableArray#getMember}) can rethrow
+    * any one of them instead of silently eating it (#79226).
+    */
+   public static abstract class StrictLookupException extends ScriptException {
+      protected StrictLookupException(String msg) {
+         super(msg);
+      }
+
+      protected StrictLookupException(String msg, Throwable cause) {
+         super(msg, cause);
+      }
+   }
+
+   /**
+    * Thrown for a strict reference to a column that is not in the table. A distinct
+    * type so callers that swallow script errors can rethrow just this one.
+    */
+   public static class MissingColumnException extends StrictLookupException {
+      public MissingColumnException(String msg) {
+         super(msg);
+      }
+   }
+
+   /**
+    * Thrown for a strict lookup condition that fails to evaluate for a reason other than a
+    * missing name -- a TypeError, NPE, or any other script error. A distinct type (sibling
+    * of {@link MissingColumnException}) so the message does not misleadingly claim a missing
+    * name, while still being a {@link StrictLookupException} a swallow-everything caller
+    * recognizes (#79226).
+    */
+   public static class ConditionEvaluationException extends StrictLookupException {
+      public ConditionEvaluationException(String msg, Throwable cause) {
+         super(msg, cause);
+      }
    }
 
    /**
@@ -718,6 +801,7 @@ public class NamedCellRange extends CellRange {
    private String colexpr, condition;
    private boolean summary; // true if selecting summary cell only
    private boolean expression; // true if colexpr is an express
+   private boolean strictMissing = false;
    private Map<String, GroupSpec> groupspecs = new HashMap<>(); // group -> GroupSpec
 
    private static final Logger LOG =

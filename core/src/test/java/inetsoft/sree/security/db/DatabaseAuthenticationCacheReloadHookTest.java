@@ -19,6 +19,7 @@
 package inetsoft.sree.security.db;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
@@ -395,7 +396,12 @@ class DatabaseAuthenticationCacheReloadHookTest {
          .build();
 
       // the provider built from the model tests its connection through the plugin drivers
-      try(MockedStatic<JDBCHandler> jdbc = mockStatic(JDBCHandler.class, CALLS_REAL_METHODS)) {
+      // adding a database provider needs an enterprise license; the community core test classpath
+      // has none
+      try(MockedStatic<JDBCHandler> jdbc = mockStatic(JDBCHandler.class, CALLS_REAL_METHODS);
+          MockedStatic<LicenseManager> license = mockStatic(LicenseManager.class, CALLS_REAL_METHODS))
+      {
+         license.when(LicenseManager::isEnterprise).thenReturn(true);
          jdbc.when(() -> JDBCHandler.isDriverAvailable(anyString())).thenReturn(true);
          jdbc.when(() -> JDBCHandler.getDriver(anyString())).thenAnswer(inv -> derbyDriver());
          service.addAuthenticationProvider(model, "t78793", null);

@@ -129,4 +129,42 @@ describe("Bug #78734 - Full Editor before the preview arrives opens the recommen
 
       expect(bindingPaneModel.absoluteName).toBe(ORIGINAL);
    });
+
+   // Bug #84429: a field was ticked, so the shown preview is about to be replaced
+   describe("while a new recommendation is pending", () => {
+      const OLD = "Recommender__1700000001000";
+
+      function fullEditorAction() {
+         return { enabled: () => fixture.nativeElement.querySelector("editor-title-bar").fullEditorEnabled };
+      }
+
+      beforeEach(() => {
+         fixture.componentRef.setInput("vsObject", <any> { absoluteName: OLD, objectType: "VSChart" });
+         fixture.componentRef.setInput("recommendPending", true);
+         fixture.detectChanges();
+      });
+
+      it("disables Full Editor and sends no request for the previous preview", () => {
+         expect(fullEditorAction().enabled()).toBe(false);
+
+         clickFullEditor();
+
+         http.expectNone((req: HttpRequest<any>) => req.url === URL);
+         expect(bindingPaneModel).toBeNull();
+      });
+
+      it("enables Full Editor again once the new preview arrived", () => {
+         const NEW = "Recommender__1700000002000";
+         fixture.componentRef.setInput("vsObject", <any> { absoluteName: NEW, objectType: "VSChart" });
+         fixture.componentRef.setInput("recommendPending", false);
+         fixture.detectChanges();
+
+         expect(fullEditorAction().enabled()).toBe(true);
+         clickFullEditor();
+         const req = request();
+         expect(req.request.params.get("assemblyName")).toBe(NEW);
+         req.flush({ absoluteName: NEW, objectType: "VSChart" });
+         expect(bindingPaneModel.absoluteName).toBe(NEW);
+      });
+   });
 });

@@ -35,6 +35,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * Bug #79507: the MV group ordering ({@link MVRow2.RowComparator}) must follow
  * string.compare.casesensitive like the non-MV sort, otherwise position based consumers
  * (range slider bookmark restore) select a different window with MV.
+ *
+ * <p>Bug #84772: a group whose strings compare case insensitively (fold flag) treats values that
+ * differ only by case as the same group; a group that keeps case (a case sensitive source column)
+ * still orders them apart with a case sensitive tie-break.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
@@ -74,7 +78,30 @@ class MVRow2ComparatorCaseTest {
    }
 
    @Test
-   void caseOnlyDifferenceIsNotTreatedAsSameGroup() {
+   void caseOnlyDifferenceIsSameGroupWhenGroupFolds() {
+      withCaseSensitive(false, () -> {
+         MVRow2.RowComparator cmp = new MVRow2.RowComparator(
+            new boolean[] { true, true }, null, new boolean[] { true, false });
+         MVRow2 a = new MVRow2(new Object[] { "abc", "x" }, new double[0]);
+         MVRow2 b = new MVRow2(new Object[] { "ABC", "x" }, new double[0]);
+         MVRow2 c = new MVRow2(new Object[] { "ABC", "X" }, new double[0]);
+         assertEquals(0, cmp.compare(a, b));
+         assertEquals(0, cmp.compare(b, a));
+         // the second group doesn't fold: a case only difference there stays apart
+         assertNotEquals(0, cmp.compare(a, c));
+         assertEquals(-Integer.signum(cmp.compare(a, c)), Integer.signum(cmp.compare(c, a)));
+         // the merged group keeps the case sensitive smallest spelling, whatever the order
+         MVRow2 into = new MVRow2(new Object[] { "abc", "x" }, new double[0]);
+         cmp.keepRepresentative(into, b);
+         assertEquals("ABC", into.groups2[0]);
+         MVRow2 into2 = new MVRow2(new Object[] { "ABC", "x" }, new double[0]);
+         cmp.keepRepresentative(into2, a);
+         assertEquals("ABC", into2.groups2[0]);
+      });
+   }
+
+   @Test
+   void caseOnlyDifferenceStaysApartWhenGroupKeepsCase() {
       withCaseSensitive(false, () -> {
          MVRow2.RowComparator cmp = new MVRow2.RowComparator(new boolean[] { true });
          MVRow2 a = new MVRow2(new Object[] { "a" }, new double[0]);

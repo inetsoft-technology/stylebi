@@ -148,8 +148,9 @@ class ConditionListHandlerAggregateOutputTest {
       return result;
    }
 
+   // strict operators keep the cast alone (bug #84132: no OR branch for them)
    @ParameterizedTest
-   @ValueSource(ints = { XCondition.EQUAL_TO, XCondition.LESS_THAN, XCondition.GREATER_THAN })
+   @ValueSource(ints = { XCondition.LESS_THAN, XCondition.GREATER_THAN })
    void fractionalDoubleIsCastOnOracle(int op) throws Exception {
       Result result = build(oracle(), op, 23.11111111111111);
 
@@ -157,8 +158,18 @@ class ConditionListHandlerAggregateOutputTest {
       assertTrue(result.isCast(), result.text);
    }
 
+   // bug #84132: "=" is the plain comparison bound as a decimal, OR the cast with the Double
+   @Test
+   void fractionalDoubleIsPlainDecimalOrCastOnOracle() throws Exception {
+      Result result = build(oracle(), XCondition.EQUAL_TO, 23.11111111111111);
+
+      assertEquals(List.of(new BigDecimal("23.11111111111111"), 23.11111111111111), result.binds);
+      assertTrue(result.isCast(), result.text);
+      assertTrue(result.text.toUpperCase().contains(" OR "), result.text);
+   }
+
    @ParameterizedTest
-   @ValueSource(ints = { XCondition.EQUAL_TO, XCondition.LESS_THAN, XCondition.GREATER_THAN })
+   @ValueSource(ints = { XCondition.LESS_THAN, XCondition.GREATER_THAN })
    void bigDoubleIsCastAndBoundAsTheDoubleOnOracle(int op) throws Exception {
       Result result = build(oracle(), op, 9007199254740992.0);
 
@@ -167,10 +178,19 @@ class ConditionListHandlerAggregateOutputTest {
    }
 
    @Test
+   void bigDoubleOfEqualsIsExactDecimalOrCastOnOracle() throws Exception {
+      Result result = build(oracle(), XCondition.EQUAL_TO, 9007199254740992.0);
+
+      assertEquals(List.of(new BigDecimal("9007199254740992"), 9007199254740992.0), result.binds);
+      assertTrue(result.isCast(), result.text);
+   }
+
+   @Test
    void bigDoubleOfAOneOfIsCastAndBoundAsTheDoubleOnOracle() throws Exception {
       Result result = build(oracle(), XCondition.ONE_OF, 1.152921504606847E18);
 
-      assertEquals(List.of(1.152921504606847E18), result.binds);
+      assertEquals(List.of(new BigDecimal("1152921504606846976"), 1.152921504606847E18),
+                   result.binds);
       assertTrue(result.isCast(), result.text);
    }
 
@@ -178,7 +198,8 @@ class ConditionListHandlerAggregateOutputTest {
    void betweenIsCastOnOracle() throws Exception {
       Result result = build(oracle(), XCondition.BETWEEN, 0.5, 9007199254740992.0);
 
-      assertEquals(List.of(0.5, 9007199254740992.0), result.binds);
+      assertEquals(List.of(new BigDecimal("0.5"), new BigDecimal("9007199254740992"), 0.5,
+                           9007199254740992.0), result.binds);
       assertTrue(result.isCast(), result.text);
    }
 

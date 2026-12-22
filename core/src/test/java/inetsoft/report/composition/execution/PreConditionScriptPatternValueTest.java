@@ -35,6 +35,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.*;
 import inetsoft.util.Plugins;
 import inetsoft.util.credential.CredentialService;
+import inetsoft.util.script.ScriptException;
 import inetsoft.util.script.graal.pool.PoolConfig;
 import org.apache.derby.jdbc.EmbeddedDataSource;
 import org.junit.jupiter.api.*;
@@ -146,7 +147,7 @@ class PreConditionScriptPatternValueTest {
       // runs the query's SQL on the Derby table with the real JDBCHandler
       @Bean
       public XSessionManager xSessionManager(XSessionService sessionService) throws Exception {
-         XDataService dataService = mock(XDataService.class);
+         XRepository dataService = mock(XRepository.class);
          when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
             .thenAnswer(inv -> {
                XQuery query = inv.getArgument(1);
@@ -310,14 +311,14 @@ class PreConditionScriptPatternValueTest {
    }
 
    /**
-    * A script error ignores the condition, as before: the node is "col = col", so every
-    * non-null row.
+    * A script error fails the query (bug #78271): the condition is not replaced by the
+    * always-true "col = col", which would silently return the unfiltered rows.
     */
    @Test
-   void scriptErrorIgnoresCondition() throws Exception {
-      assertEquals(NON_NULL,
-                   keys(pre("ival", XCondition.LIKE, false, js("throw new Error('bad')"))));
-      assertTrue(lastSQL().contains("nums.ival = nums.ival"), lastSQL());
+   void scriptErrorFailsTheQuery() {
+      ScriptException ex = assertThrows(ScriptException.class, () ->
+         pre("ival", XCondition.LIKE, false, js("throw new Error('bad')")));
+      assertTrue(ex.getMessage().contains("bad"), ex.getMessage());
    }
 
    /**

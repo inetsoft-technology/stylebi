@@ -1181,3 +1181,100 @@ describe("ViewerAppComponent — openViewsheet() waitResize (Bug #76510)", () =>
       }
    });
 });
+
+// ---------------------------------------------------------------------------
+// Bug #84232 — a root resize during the open must not be lost
+// ---------------------------------------------------------------------------
+
+describe("ViewerAppComponent — root resize during the open", () => {
+   const REFRESH_URI = "/events/vs/refresh";
+
+   function setRootSize(comp: any, width: number, height: number): void {
+      const el = comp.viewerRoot.nativeElement;
+      Object.defineProperty(el, "offsetWidth", { value: width, configurable: true });
+      Object.defineProperty(el, "offsetHeight", { value: height, configurable: true });
+      Object.defineProperty(el, "clientWidth", { value: width, configurable: true });
+      Object.defineProperty(el, "clientHeight", { value: height, configurable: true });
+   }
+
+   function deliverOpenCommands(comp: any, addObject: boolean): void {
+      comp.processShowLoadingMaskCommand({ preparingData: false } as any);
+      comp.processSetViewsheetInfoCommand({
+         annotated: false,
+         annotation: false,
+         info: { scaleToScreen: true },
+         assemblyInfo: { name: "TestVS" },
+         linkUri: "",
+         baseEntry: null,
+         layouts: [],
+         formTable: false,
+      } as any);
+
+      if(addObject) {
+         comp.vsObjects.push({ objectType: "VSText", absoluteName: "Text1" } as any);
+      }
+
+      comp.processClearLoadingCommand({ count: 1 } as any);
+   }
+
+   function flushDebounce(comp: any): void {
+      const calls = comp.debounceService.debounce.mock.calls
+         .filter((c: any[]) => c[0] === "rt84232_resize");
+      calls.forEach((c: any[]) => c[1]());
+   }
+
+   function refreshEvents(): any[] {
+      return VS_CLIENT_MOCK.sendEvent.mock.calls.filter((c: any[]) => c[0] === REFRESH_URI);
+   }
+
+   async function openWithRootWidth(width: number): Promise<any> {
+      const { comp } = await renderComponent();
+      comp.runtimeId = "rt84232";
+      comp.vsObjects = [];
+      (comp as any).viewerResizeService.fireResized = vi.fn();
+      (comp as any).formDataService.resetCount = vi.fn();
+      setRootSize(comp, width, 500);
+      (comp as any).setAppSize();
+      (comp as any).debounceService.debounce.mockClear();
+      VS_CLIENT_MOCK.sendEvent.mockClear();
+      return comp;
+   }
+
+   it("should refresh with the new width when the root was resized during the open", async () => {
+      const comp = await openWithRootWidth(1000);
+
+      // the open is in flight: scaleToScreen is false and no object has arrived yet, so the
+      // sensor drops the change
+      setRootSize(comp, 600, 500);
+      comp.onViewerRootResizeEvent();
+      flushDebounce(comp);
+      expect(refreshEvents()).toHaveLength(0);
+
+      deliverOpenCommands(comp, true);
+      flushDebounce(comp);
+
+      const events = refreshEvents();
+      expect(events).toHaveLength(1);
+      expect(events[0][1].width).toBe(600);
+   });
+
+   it("should not refresh when the root size did not change during the open", async () => {
+      const comp = await openWithRootWidth(1000);
+
+      deliverOpenCommands(comp, true);
+      flushDebounce(comp);
+
+      expect(refreshEvents()).toHaveLength(0);
+   });
+
+   it("should not refresh when no object has arrived by the time the open finishes", async () => {
+      const comp = await openWithRootWidth(1000);
+
+      setRootSize(comp, 600, 500);
+      comp.onViewerRootResizeEvent();
+      deliverOpenCommands(comp, false);
+      flushDebounce(comp);
+
+      expect(refreshEvents()).toHaveLength(0);
+   });
+});

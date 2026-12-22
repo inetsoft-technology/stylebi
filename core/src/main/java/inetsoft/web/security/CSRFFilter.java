@@ -200,7 +200,16 @@ public class CSRFFilter extends AbstractSecurityFilter {
          return false;
       }
 
-      return isApi(request) && !isPublicApi(request) && !isApiImage(request) && !isApiTableExport(request);
+      return isApi(request) && !isPublicApi(request) && !isApiImage(request) &&
+         !isApiTableExport(request) && !isServiceApi(request);
+   }
+
+   /**
+    * Determines if an HTTP request is for the service API endpoint.
+    * The service API uses JWT authentication, so CSRF protection is not needed.
+    */
+   private boolean isServiceApi(HttpServletRequest request) {
+      return isServiceApiPath(request);
    }
 
    private static final String ASSISTANT_PROXY_PATH = "/api/assistant/proxy/**"; // NOSONAR not applicable

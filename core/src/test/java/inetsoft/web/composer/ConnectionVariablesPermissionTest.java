@@ -100,16 +100,15 @@ class ConnectionVariablesPermissionTest {
       QueryManagerService queryManager = new QueryManagerService(
          mock(RuntimeQueryService.class), repository, mock(DataSourceService.class),
          securityEngine, mock(ColumnCache.class));
-      treeController = new AssetTreeController(
-         assetRepository, mock(AssetTreeServiceProxy.class), securityEngine,
-         mock(LibManagerProvider.class), repository, queryManager);
-
       ViewsheetService viewsheetService = mock(ViewsheetService.class);
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheet()).thenReturn(mock(Viewsheet.class));
       when(viewsheetService.getViewsheet(eq(RID), any())).thenReturn(rvs);
       treeService = new AssetTreeService(viewsheetService, assetRepository, repository,
                                          securityEngine, queryManager);
+      treeController = new AssetTreeController(
+         assetRepository, treeService, mock(AssetTreeServiceProxy.class), repository,
+         mock(LibManagerProvider.class), queryManager);
 
       principal = new XPrincipal(new IdentityID("bob", Organization.getDefaultOrganizationID()));
       when(assetRepository.getSession()).thenReturn(session);
@@ -350,8 +349,8 @@ class ConnectionVariablesPermissionTest {
 
       try(MockedStatic<MVManager> mvManager = mockStatic(MVManager.class)) {
          mvManager.when(MVManager::getManager).thenReturn(mock(MVManager.class));
-         return treeController.getNodes0(true, true, true, true, true, true, true, false, false,
-                                         true, event, principal, true, true, true);
+         return treeService.getNodes0(true, true, true, true, true, true, true, true, false,
+                                      false, true, event, principal, true, true, true);
       }
    }
 

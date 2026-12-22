@@ -106,7 +106,7 @@ class DataCycleManagerGenerateTasksRaceTest {
    }
 
    @AfterEach
-   void tearDown() {
+   void tearDown() throws Exception {
       presentFor = Integer.MAX_VALUE;
       manager.removeDataCycle(CYCLE, ORG);
    }

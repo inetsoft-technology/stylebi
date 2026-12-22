@@ -60,6 +60,7 @@ import java.sql.Time;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.*;
+import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 
 /**
@@ -257,7 +258,7 @@ public class AssetEventUtil {
    /**
     * Convert an XCube to a tree model node.
     */
-   private static Node getCubeNode(XCube cube, String datasource,
+   public static Node getCubeNode(XCube cube, String datasource,
       boolean showMeasures, boolean showDimensions, Viewsheet vs,
       AssetSelector filter)
    {
@@ -1247,6 +1248,19 @@ public class AssetEventUtil {
    public static ColumnSelection getAttributesBySource(WorksheetService engine,
       Principal user, SourceInfo sourceInfo) throws Exception
    {
+      return getSourceAttributes(engine.getAssetRepository(), user, sourceInfo);
+   }
+
+   /**
+    * Get all available attributes by a given source info.
+    * @param repository the asset repository the source's entries are read from.
+    * @param user the user.
+    * @param sourceInfo the specified source info.
+    * @return data ref array of available attributes.
+    */
+   public static ColumnSelection getSourceAttributes(AssetRepository repository,
+      Principal user, SourceInfo sourceInfo) throws Exception
+   {
       if(sourceInfo == null || sourceInfo.isEmpty() ||
          isCubeType(sourceInfo.getType()))
       {
@@ -1264,7 +1278,7 @@ public class AssetEventUtil {
       sourceEntry.setProperty("prefix", sourceInfo.getPrefix());
       sourceEntry.setProperty("source", sourceInfo.getSource());
 
-      AssetEntry[] tables = engine.getAssetRepository().
+      AssetEntry[] tables = repository.
          getEntries(sourceEntry, user, ResourceAction.READ,
             new AssetEntry.Selector(AssetEntry.Type.COLUMN));
 
@@ -1272,7 +1286,7 @@ public class AssetEventUtil {
          for(AssetEntry table : tables) {
             AssetEntry[] savedEntries = fields == null ?
                new AssetEntry[]{} : fields;
-            AssetEntry[] tempEntries = engine.getAssetRepository().getEntries(
+            AssetEntry[] tempEntries = repository.getEntries(
                table, user, ResourceAction.READ,
                new AssetEntry.Selector(AssetEntry.Type.COLUMN));
             fields = new AssetEntry[savedEntries.length + tempEntries.length];
@@ -1490,6 +1504,74 @@ public class AssetEventUtil {
       }
    }
 
+   /**
+    * Renames a table style folder, and recursively every style and subfolder under it, to
+    * {@code nname}. The target is a full path, so a move to another parent is the same call.
+    * Styles go through {@link LibManager#renameTableStyle} to keep the reference rewrite and the
+    * permission move.
+    */
+   public static void renameTableStyleFolder(String oname, String nname, LibManager manager) {
+      renameTableStyleFolder(oname, nname, manager, SecurityEngine.getSecurity());
+   }
+
+   /**
+    * Renames a table style folder, its styles and its subfolders, and moves the permission of
+    * each renamed style with it (Bug #80959).
+    */
+   public static void renameTableStyleFolder(String oname, String nname, LibManager manager,
+                                             SecurityEngine security)
+   {
+      XTableStyle[] tstyles = manager.getTableStyles(oname);
+
+      for(XTableStyle tstyle : tstyles) {
+         // the style object is renamed in place, keep its old name for the permission move
+         String ostyleName = tstyle.getName();
+         String tstyleName = ostyleName;
+         int idx = tstyleName.lastIndexOf(LibManager.SEPARATOR);
+         tstyleName = idx < 0 ? tstyleName : tstyleName.substring(idx + 1);
+         String nstyleName = nname + LibManager.SEPARATOR + tstyleName;
+         manager.renameTableStyle(ostyleName, nstyleName, tstyle.getID());
+         moveTableStylePermission(security, ostyleName, nstyleName);
+      }
+
+      manager.renameTableStyleFolder(oname, nname);
+
+      String[] folders = manager.getTableStyleFolders(oname);
+
+      for(String folder : folders) {
+         String subName = folder;
+         int idx = folder.lastIndexOf(LibManager.SEPARATOR);
+         subName = idx < 0 ? subName : subName.substring(idx + 1);
+         renameTableStyleFolder(folder, nname + LibManager.SEPARATOR + subName, manager,
+                                security);
+      }
+   }
+
+   /**
+    * Bug #80959, LibManager renames a table style but leaves its permission at the old name, so
+    * the renamed style would be open to everyone with READ on the library. Moves it the way the
+    * EM script rename does (Bug #78217: the style is already renamed, a failed permission write
+    * is logged and does not fail the rename, and the new key is written before the old is
+    * removed). A stale permission left at the new name is removed so it is not inherited.
+    */
+   private static void moveTableStylePermission(SecurityEngine security, String oname,
+                                                String nname)
+   {
+      if(Objects.equals(oname, nname)) {
+         return;
+      }
+
+      Permission permission = security.getPermission(ResourceType.TABLE_STYLE, oname);
+
+      if(permission != null) {
+         AbstractAssetEngine.movePermissionBestEffort(
+            security, ResourceType.TABLE_STYLE, oname, nname, permission);
+      }
+      else {
+         AbstractAssetEngine.removePermissionBestEffort(security, ResourceType.TABLE_STYLE, nname);
+      }
+   }
+
    public static void changeTableStyleFolder(String pfolder, String ofolder, LibManager manager) {
       int idx = ofolder.lastIndexOf(LibManager.SEPARATOR);
       String name = idx == -1 ? ofolder : ofolder.substring(idx + 1);
@@ -1580,7 +1662,36 @@ public class AssetEventUtil {
          return null;
       }
 
-      boolean runtime = table.isRuntime();
+      return getExceededMsg(table, count, table.isRuntime());
+   }
+
+   /**
+    * Get exceeded max rows message if any, for an explicit execution mode. The two-argument
+    * overload derives the mode from {@link TableAssembly#isRuntime()}, which only reflects a
+    * Composer preview worksheet; a caller that executed the table in runtime mode itself passes
+    * {@code true} so the design-only preview limit is not reported.
+    * @param table the specified table assembly.
+    * @param count the specified table rows count.
+    * @param runtime true if the table was executed in runtime mode.
+    */
+   public static String getExceededMsg(TableAssembly table, int count, boolean runtime) {
+      ExceededLimit limit = getExceededLimit(table, n -> count >= n, runtime);
+      return limit == null ? null : limit.message();
+   }
+
+   /**
+    * Get the row limit the table's result has reached, if any.
+    * @param table   the specified table assembly.
+    * @param reached tests whether the result has at least the given number of rows.
+    * @param runtime true if the table was executed in runtime mode.
+    */
+   public static ExceededLimit getExceededLimit(TableAssembly table, IntPredicate reached,
+                                                boolean runtime)
+   {
+      if(table == null) {
+         return null;
+      }
+
       int dmax = 0;
       int tmax = runtime ? table.getMaxRows() : table.getMaxDisplayRows();
 
@@ -1601,18 +1712,28 @@ public class AssetEventUtil {
          LOG.warn("Invalid value for the maximum row property: " + mstr, ex);
       }
 
-      String exceeded = null;
-
-      if(dmax > 0 && count >= dmax) {
-         exceeded = runtime ?
-            Catalog.getCatalog().getString("composer.ws.preview.query.limit", dmax) :
-            Catalog.getCatalog().getString("composer.ws.preview.limit", dmax);
-      }
-      else if(tmax > 0 && count >= tmax) {
-         exceeded = Catalog.getCatalog().getString("composer.ws.table.limit", tmax);
+      if(dmax > 0 && reached.test(dmax)) {
+         String msg = Catalog.getCatalog().getString(
+            runtime ? "composer.ws.preview.query.limit" : "composer.ws.preview.limit", dmax);
+         return new ExceededLimit(dmax, true, msg);
       }
 
-      return exceeded;
+      if(tmax > 0 && reached.test(tmax)) {
+         return new ExceededLimit(
+            tmax, false, Catalog.getCatalog().getString("composer.ws.table.limit", tmax));
+      }
+
+      return null;
+   }
+
+   /**
+    * A row limit a table's result has reached.
+    * @param limit the number of rows the limit allows.
+    * @param admin true for the query limit set by the administrator or the worksheet preview,
+    *              false for the table's own max rows.
+    * @param message the localized message Composer shows for it.
+    */
+   public record ExceededLimit(int limit, boolean admin, String message) {
    }
 
    /**

@@ -47,7 +47,7 @@ public class PresentationLoginBannerSettingsService {
 
       return PresentationLoginBannerSettingsModel.builder()
          .bannerType(welcomePage.getBannerType() + "")
-         .loginBanner(welcomePage.getBanner())
+         .loginBanner(welcomePage.getBanner() == null ? "" : welcomePage.getBanner())
          .build();
    }
 
@@ -68,20 +68,15 @@ public class PresentationLoginBannerSettingsService {
 
          if(global) {
             welcomePage = manager.getWelcomePage();
-         }
-         else {
-            welcomePage = manager.getWelcomePage(orgId);
-         }
 
-         if(welcomePage == null) {
-            welcomePage = new PortalWelcomePage();
-
-            if(global) {
+            if(welcomePage == null) {
+               welcomePage = new PortalWelcomePage();
                manager.setWelcomePage(welcomePage);
             }
-            else {
-               manager.setWelcomePage(orgId, welcomePage);
-            }
+         }
+         else {
+            // an org's first write starts from the global page (Bug #79439)
+            welcomePage = manager.getOrCreateOrgWelcomePage(orgId);
          }
 
          welcomePage.setBannerType(bannerType);

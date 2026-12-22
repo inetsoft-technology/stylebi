@@ -49,6 +49,8 @@ export class ObjectWizardToolBarComponent {
    @Input() assemblyType: number;
    @Input() vsObject: VSObjectModel;
    @Input() isFullEditorVisible: boolean = false;
+   /** Bug #84429, a new recommendation is pending; the shown preview is about to be replaced. */
+   @Input() recommendPending: boolean = false;
    @Output() onClose: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() onFullEditor = new EventEmitter<VSObjectModel>();
    /** The header text follows the org switch: Recommender in the modern shell, as classic was. */
@@ -66,6 +68,11 @@ export class ObjectWizardToolBarComponent {
    }
 
    openFullEditor() {
+      // Bug #84429, never open the previous preview while a new one is pending
+      if(this.recommendPending) {
+         return;
+      }
+
       let params = new HttpParams().set("id", this.runtimeId);
 
       if(!!this.vsObject) {

@@ -127,13 +127,13 @@ public class OvalPropertyDialogService {
       GradientColor gradientColor = format.getGradientColorValue();
 
       if(gradientColor != null) {
-         fillPropPaneModel.setGradientColor(gradientColor);
+         fillPropPaneModel.setGradientColor((GradientColor) gradientColor.clone());
       }
 
       ShadowPropPaneModel shadowPropPaneModel = ovalPropertyPaneModel.getShadowPropPaneModel();
       ShapeShadow shadow0 = ovalAssemblyInfo.getShadowInfo();
       shadowPropPaneModel.setApply(ovalAssemblyInfo.getShadowValue());
-      shadowPropPaneModel.setColor(shadow0.getColor());
+      shadowPropPaneModel.setColor(VSObjectPropertyService.getShadowColorHexString(shadow0));
       shadowPropPaneModel.setAlpha(shadow0.getAlpha());
       shadowPropPaneModel.setDirection(shadow0.getDirection());
       shadowPropPaneModel.setDistance(shadow0.getDistance());
@@ -143,6 +143,7 @@ public class OvalPropertyDialogService {
       vsAssemblyScriptPaneModel.expression(ovalAssemblyInfo.getScript() == null ?
                                               "" : ovalAssemblyInfo.getScript());
       result.setVsAssemblyScriptPaneModel(vsAssemblyScriptPaneModel.build());
+      result.setRevision(rvs.getWriteRevision());
 
       return result;
    }
@@ -181,7 +182,8 @@ public class OvalPropertyDialogService {
       ShadowPropPaneModel shadowPropPaneModel = ovalPropertyPaneModel.getShadowPropPaneModel();
       ovalAssemblyInfo.setShadowValue(shadowPropPaneModel.isApply());
       ShapeShadow shadow0 = new ShapeShadow();
-      shadow0.setColor(shadowPropPaneModel.getColor());
+      shadow0.setColor(VSObjectPropertyService.normalizeShadowColor(
+         shadowPropPaneModel.getColor(), "shadowPropPaneModel.color"));
       shadow0.setAlpha(shadowPropPaneModel.getAlpha());
       shadow0.setDirection(shadowPropPaneModel.getDirection());
       shadow0.setDistance(shadowPropPaneModel.getDistance());
@@ -196,7 +198,8 @@ public class OvalPropertyDialogService {
       String colorString = linePropPaneModel.getColor();
 
       if("Static".equals(colorString)) {
-         format.setForegroundValue(Integer.decode(linePropPaneModel.getColorValue()) + "");
+         format.setForegroundValue(VSObjectPropertyService.decodeStaticColor(
+               linePropPaneModel.getColorValue(), "linePropPaneModel.colorValue"));
       }
       else {
          format.setForegroundValue(colorString);
@@ -208,12 +211,8 @@ public class OvalPropertyDialogService {
       if("Static".equals(colorString)) {
          String str = fillPropPaneModel.getColorValue();
 
-         if(str == null || str.isEmpty()) {
-            format.setBackgroundValue("");
-         }
-         else {
-            format.setBackgroundValue(Integer.decode(str) + "");
-         }
+         format.setBackgroundValue(
+            VSObjectPropertyService.decodeStaticColor(str, "fillPropPaneModel.colorValue"));
       }
       else {
          format.setBackgroundValue(colorString);
@@ -225,7 +224,7 @@ public class OvalPropertyDialogService {
 
       this.vsObjectPropertyService.editObjectProperty(
          rvs, ovalAssemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri, principal,
-         commandDispatcher);
+         commandDispatcher, true, value.getRevision());
 
       return null;
    }

@@ -26,7 +26,7 @@
           }
           @else {
             <dynamic-combo-box id="visible" [editable]="true" [variables]="variableValues"
-              [vsId]="vsId"
+              [vsId]="vsId" [assemblyName]="assemblyName" [wizScopedColumns]="true" dynamicProperty="title"
               [columnTreeRoot]="columnTreeRoot" [functionTreeRoot]="functionTreeRoot"
               [isCondition]="true" [operatorTreeRoot]="operatorTreeRoot"
               [scriptDefinitions]="scriptDefinitions" [(value)]="model.title">

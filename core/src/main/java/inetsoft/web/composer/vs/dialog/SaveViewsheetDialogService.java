@@ -31,6 +31,7 @@ import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.SheetBaseline;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.util.*;
@@ -245,8 +246,6 @@ public class SaveViewsheetDialogService {
          parent = AssetEntry.createGlobalRoot();
       }
 
-      model.setName(model.getName() == null ?
-                       model.getName() : SUtil.removeControlChars(model.getName()));
       String nname = parent.isRoot() ? model.getName() : parent.getPath() +
          "/" + model.getName();
       entry = new AssetEntry(parent.getScope(), AssetEntry.Type.VIEWSHEET,
@@ -258,8 +257,13 @@ public class SaveViewsheetDialogService {
       desc += vsService.localizeAssetEntry(entry.getPath(), principal,
                                            true, entry, entry.getScope() == AssetRepository.USER_SCOPE);
       entry.setProperty("_description_", desc);
+      // named from the new viewsheet entry, not the parent: the parent's type depends on the
+      // default or tree selection the client sent, and a folder-typed root reads "Data Worksheet"
+      String objectName = desc;
 
-      String objectName = parent.getDescription() + "/" + model.getName();
+      entry = SheetExtensionSupport.get().prepareSaveEntry(
+         rvs, oentry, entry, model.getVisualizationScope(), assetRepository, principal);
+
       ActionRecord actionRecord = SUtil.getActionRecord(principal,
                                                         ActionRecord.ACTION_NAME_CREATE,
                                                         objectName,
@@ -296,8 +300,9 @@ public class SaveViewsheetDialogService {
          ViewsheetParametersDialogModel vsParametersDialogModel = model
             .getViewsheetOptionsPaneModel().getViewsheetParametersDialogModel();
          viewsheetSettingsService.setViewsheetParameterInfo(info, vsParametersDialogModel);
-
-         vsService.setViewsheet(viewsheet, entry, principal, true, true);
+         final AssetEntry finalEntry = entry;
+         SheetExtensionSupport.get().saveSheet(rvs, principal, entry,
+            () -> vsService.setViewsheet(viewsheet, finalEntry, principal, true, true));
          SheetBaseline.refresh(rvs, entry);
 
          if(model.isUpdateDepend()) {
@@ -315,6 +320,7 @@ public class SaveViewsheetDialogService {
             .id(rvs.getEntry().toIdentifier())
             .build();
          commandDispatcher.sendCommand(command);
+         SheetExtensionSupport.get().afterSave(rvs, oentry, entry, principal);
       }
       catch(Exception ex) {
          if(actionRecord != null) {

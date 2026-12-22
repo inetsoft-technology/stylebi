@@ -192,6 +192,39 @@ class VSRefreshServiceMissingMVTest {
          argThat(e -> e.getLevel() == ConfirmException.PROGRESS), any(), any());
    }
 
+   /**
+    * Bug #84671 -- a caller that scoped its own list around the refresh (the wiz refresh, which
+    * reports assembly script failures as warnings) must receive what the refresh recorded.
+    */
+   @Test
+   void swallowedScriptFailureReachesTheCallersList() throws Exception {
+      List<Exception> callers = new ArrayList<>();
+      WorksheetService.ASSET_EXCEPTIONS.set(callers);
+
+      try {
+         RuntimeException script = new RuntimeException("ssl022Boom");
+         swallowDuringRefresh(script);
+
+         service.refreshViewsheet("vs1", mock(VSRefreshEvent.class), null, dispatcher, "link");
+
+         assertSame(callers, WorksheetService.ASSET_EXCEPTIONS.get());
+         assertEquals(List.of(script), callers);
+      }
+      finally {
+         WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+   }
+
+   @Test
+   void noCallerListLeavesNoThreadLocalBehind() throws Exception {
+      WorksheetService.ASSET_EXCEPTIONS.remove();
+      swallowDuringRefresh(new RuntimeException("script"));
+
+      service.refreshViewsheet("vs1", mock(VSRefreshEvent.class), null, dispatcher, "link");
+
+      assertNull(WorksheetService.ASSET_EXCEPTIONS.get());
+   }
+
    @Test
    void otherConfirmExceptionIsStillRethrown()throws Exception {
       ConfirmException e = new ConfirmException("confirm me", ConfirmException.CONFIRM);

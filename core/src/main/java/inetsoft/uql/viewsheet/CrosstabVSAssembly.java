@@ -27,6 +27,7 @@ import inetsoft.report.internal.table.TableHyperlinkAttr;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.internal.*;
@@ -282,8 +283,8 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
 
       VSDimensionRef nvref = (VSDimensionRef) nref;
       VSDimensionRef ovref = (VSDimensionRef) oref;
-      SNamedGroupInfo ngroupInfo = (SNamedGroupInfo) nvref.getNamedGroupInfo();
-      SNamedGroupInfo ogroupInfo = (SNamedGroupInfo) ovref.getNamedGroupInfo();
+      XNamedGroupInfo ngroupInfo = nvref.getNamedGroupInfo();
+      XNamedGroupInfo ogroupInfo = ovref.getNamedGroupInfo();
 
       boolean ungroup = ngroupInfo == null &&
          ogroupInfo != null && !ogroupInfo.isEmpty();
@@ -733,6 +734,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
 
             if(Tool.equals(aref.getColumnValue(), oname)) {
                VSUtil.setVSAggregateRefName(aref, nname);
+               renameResolvedRef(aref, nname);
             }
 
             if(VSUtil.matchRefName(sname, oname)) {
@@ -745,6 +747,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
          for(int i = 0; i < cols.length; i++) {
             VSDimensionRef dref = (VSDimensionRef) cols[i];
             String rankname = dref.getRankingColValue();
+            String sortname = dref.getSortByColValue();
 
             if(Tool.equals(dref.getGroupColumnValue(), oname)) {
                VSUtil.setVSDimensionRefName(dref, nname);
@@ -755,6 +758,13 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
             }
             else if(rankname != null && rankname.endsWith(": " + oname)) {
                dref.setRankingColValue(rankname.substring(0, rankname.length() - oname.length()) + nname);
+            }
+
+            if(VSUtil.matchRefName(sortname, oname)) {
+               dref.setSortByColValue(VSUtil.getMatchRefName(sortname, nname));
+            }
+            else if(sortname != null && sortname.endsWith(": " + oname)) {
+               dref.setSortByColValue(sortname.substring(0, sortname.length() - oname.length()) + nname);
             }
          }
 
@@ -763,6 +773,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
          for(int i = 0; i < rows.length; i++) {
             VSDimensionRef dref = (VSDimensionRef) rows[i];
             String rankname = dref.getRankingColValue();
+            String sortname = dref.getSortByColValue();
 
             if(Tool.equals(dref.getGroupColumnValue(), oname)) {
                VSUtil.setVSDimensionRefName(dref, nname);
@@ -774,8 +785,34 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
             else if(rankname != null && rankname.endsWith(": " + oname)) {
                dref.setRankingColValue(rankname.substring(0, rankname.length() - oname.length()) + nname);
             }
+
+            if(VSUtil.matchRefName(sortname, oname)) {
+               dref.setSortByColValue(VSUtil.getMatchRefName(sortname, nname));
+            }
+            else if(sortname != null && sortname.endsWith(": " + oname)) {
+               dref.setSortByColValue(sortname.substring(0, sortname.length() - oname.length()) + nname);
+            }
          }
       }
+   }
+
+   /**
+    * Rename the column a renamed aggregate had already resolved to. VSAggregateRef.update() names
+    * the aggregate's alias from a clone of this ref taken before it re-resolves it, so a stale
+    * ref keeps the crosstab labelling the renamed measure with the old name (and missing the
+    * format keyed on the new one). A ref that can't be renamed in place is dropped instead, so
+    * update() resolves it again from the new column value.
+    */
+   private static void renameResolvedRef(VSAggregateRef aref, String nname) {
+      DataRef ref = aref.getDataRef();
+
+      if(ref == null) {
+         return;
+      }
+
+      DataRef nref = (DataRef) ref.clone();
+      VSUtil.renameDataRef(nref, nname);
+      aref.setDataRef(Tool.equals(nref.getAttribute(), nname) ? nref : null);
    }
 
    /**

@@ -604,7 +604,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       }
 
       // execute script so max/min set from script would be used here
-      box.executeScript(assembly);
+      box.executeScriptForExport(assembly);
       TimeInfo tinfo = assembly.getTimeInfo();
       TableAssembly tassembly = getTableAssembly();
       if(tassembly == null) {
@@ -1280,6 +1280,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
          double mind = ((Number) min).doubleValue();
          double maxd = ((Number) max).doubleValue();
          double curr = (minObj == null) ? mind : ((Number) minObj).doubleValue();
+         // the live data range, captured before either branch below overwrites mind/maxd with
+         // "niced" bounds -- used to detect a persisted rangeSize that no longer fits the
+         // current data (e.g. the bound column's range has shrunk since it was last persisted).
+         double rawSpan = maxd - mind;
 
          if(rangecol != null && rsize0 != 0) {
             Number gap = rangecol.getInterval();
@@ -1308,7 +1312,9 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                rsize0 = gap.doubleValue();
             }
 
-            if(rsize0 > tinfo.getRangeSizeValue()) {
+            // also recompute (rather than replay the stale value) if the persisted step no
+            // longer fits the live data range at all
+            if(rsize0 > tinfo.getRangeSizeValue() || tinfo.getRangeSize() > rawSpan) {
                tinfo.setRangeSize(rsize0);
             }
             else {
@@ -1341,7 +1347,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                rsize0 = numbers[2];
             }
 
-            if(rsize0 > tinfo.getRangeSizeValue()) {
+            // also recompute (rather than replay the stale value) if the persisted step no
+            // longer fits the live data range at all -- e.g. the bound column's range has
+            // shrunk since this rangeSize was last persisted
+            if(rsize0 > tinfo.getRangeSizeValue() || tinfo.getRangeSize() > rawSpan) {
                if(init) {
                   tinfo.setRangeSizeValue(rsize0);
                }
@@ -1823,8 +1832,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    /**
     * Get the data min and max to build the exact long ticks from (bug #82941). A double column
     * (e.g. a DECIMAL(19,0) column read as BigDecimal) gets the exact ticks only when its data
-    * is whole and reaches 2^53, where the double grid repeats and skips values. Data read as a
-    * Double or Float (a DOUBLE column) keeps the double grid. The raw data
+    * is whole and reaches 2^53, where the double grid repeats and skips values. A bound of
+    * 2^53 or more read as a Double or Float (a DOUBLE column) keeps the double grid; the in
+    * memory min/max of a DECIMAL or BIGINT column keep such a bound exact (FormulaTableLens
+    * doesn't round a whole number of 2^53 or more to a double). The raw data
     * values are used there, since the min/max converted to the column type are already rounded.
     * Every other slider keeps the min/max it has.
     * @param min the data min converted to the column type.
@@ -1853,13 +1864,17 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    /**
-    * Get the exact long value of a whole number, or null. A Double or Float (a genuine
-    * floating column) is never exact here: above 2^53 a double holds only some whole values,
-    * so it keeps the double grid, whose ticks are values it holds (bug #82941).
+    * Get the exact long value of a whole number, or null. A Double or Float of 2^53 or more
+    * (a genuine floating column) is never exact here: above 2^53 a double holds only some
+    * whole values, so it keeps the double grid, whose ticks are values it holds. A smaller
+    * whole Double is exact, so the min of a DECIMAL or BIGINT column, read as a Double when
+    * it is below 2^53, still pairs with an exact max of 2^53 or more (bug #82941).
     */
    private static Long toWholeLong(Object val) {
       if(val instanceof Double || val instanceof Float) {
-         return null;
+         double dval = ((Number) val).doubleValue();
+         return Math.abs(dval) < MAX_EXACT_DOUBLE && dval == Math.rint(dval) ?
+            Long.valueOf((long) dval) : null;
       }
 
       return TimeSliderVSAssembly.toExactLong(val);

@@ -164,7 +164,7 @@ public class VSTableLayoutService {
                                 "/events/vs/calctable/tablelayout/changeColumnValue",
                                 event, linkUri, null);
       dispatcher.sendCommand(name, createCellBindingCommand(rvs, assembly, row, col));
-      dispatcher.sendCommand(name, createTableLayoutCommand(rvs, assembly));
+      sendTableLayout(dispatcher, name, rvs, assembly);
       assemblyInfoHandler.getGrayedOutFields(rvs, dispatcher);
       return null;
    }
@@ -208,9 +208,50 @@ public class VSTableLayoutService {
                                 false, false, dispatcher, null, null, null, null);
 
       dispatcher.sendCommand(name, createCellBindingCommand(rvs, assembly, row, col));
-      dispatcher.sendCommand(name, createTableLayoutCommand(rvs, assembly));
+      sendTableLayout(dispatcher, name, rvs, assembly);
       assemblyInfoHandler.getGrayedOutFields(rvs, dispatcher);
       return null;
+   }
+
+   /**
+    * Bug #80476: whether the binding {@link #setCellBinding} is about to write to a freehand-table
+    * cell introduces a new data-model trap. {@code setCellBinding} applies with checkTrap=false and
+    * its event carries no trap flag, so the Composer asks through {@link #checkTrapForCalc}
+    * beforehand. This compares two clones and never swaps the live info in and out, as that does.
+    *
+    * @return the trap description (e.g. "Chasm Trap is on A, B, C"), or empty when there is none
+    */
+   public Optional<String> newCellBindingTrap(RuntimeViewsheet rvs, SetCellBindingEvent event,
+                                              Principal principal)
+      throws Exception
+   {
+      try {
+         TableCell[] cells = event.getSelectCells();
+
+         if(cells == null || cells.length == 0) {
+            return Optional.empty();
+         }
+
+         String name = event.getName();
+         CalcTableVSAssembly assembly = getCalcTableVSAssembly(rvs, name);
+         TableCell cell = cells[cells.length - 1];
+         CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
+         CalcTableVSAssemblyInfo oinfo = (CalcTableVSAssemblyInfo) info.clone();
+         CalcTableVSAssemblyInfo ninfo = (CalcTableVSAssemblyInfo) info.clone();
+         AssetNamedGroupInfo[] infos = getPredefinedNamedGroup(rvs, name,
+                                                               event.getBinding().getValue());
+         setBinding(event.getBinding(),
+                    getBindingFromLayout(ninfo.getTableLayout(), cell.getRow(), cell.getCol()),
+                    principal, infos);
+
+         return LayoutChangeGuard.get().check(rvs, dataSourceRegistry, oinfo, ninfo);
+      }
+      catch(Exception e) {
+         // A warning-only check must never turn a write into a failure; the write repeats the
+         // same operations and reports any real error itself.
+         LOG.warn("Data-model trap check of a cell binding failed; the write is not blocked", e);
+         return Optional.empty();
+      }
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -258,7 +299,7 @@ public class VSTableLayoutService {
       CalcTableVSAssemblyInfo ninfo = (CalcTableVSAssemblyInfo) info.clone();
       layoutHandler.doOperation(ninfo, event.getOp(), event.getSelection(), event.getNum());
       assemblyInfoHandler.apply(rvs, ninfo, engine, false, false, false, false, dispatcher);
-      dispatcher.sendCommand(name, createTableLayoutCommand(rvs, assembly));
+      sendTableLayout(dispatcher, name, rvs, assembly);
       return null;
    }
 
@@ -288,7 +329,7 @@ public class VSTableLayoutService {
       layoutHandler.copyOperation(ninfo, event.getOp(), selections[0], selections[1]);
       assemblyInfoHandler.apply(rvs, ninfo, engine, false, false, false, false, dispatcher);
       dispatcher.sendCommand(name, createCellBindingCommand(rvs, assembly, row, col));
-      dispatcher.sendCommand(name, createTableLayoutCommand(rvs, assembly));
+      sendTableLayout(dispatcher, name, rvs, assembly);
       return null;
    }
 
@@ -316,14 +357,19 @@ public class VSTableLayoutService {
    public Void getNamedGroup(@ClusterProxyKey String id, GetPredefinedNamedGroupEvent event,
                              Principal principal, CommandDispatcher dispatcher) throws Exception
    {
-      if(!quickCheckForCalc(id, event.getName(), principal)) {
-         return null;
-      }
-
       String name = event.getName();
       ViewsheetService engine = viewsheetService;
       RuntimeViewsheet rvs = engine.getViewsheet(id, principal);
-      AssetNamedGroupInfo[] infos = getPredefinedNamedGroup(rvs, name, event.getColumn());
+
+      // Unlike the calc-cell operations above, a predefined named group is a property of the
+      // assembly's bound source/column, not of calc-table cells -- any DataVSAssembly (chart,
+      // crosstab, table, calc table) resolves one the same way.
+      if(!(rvs.getViewsheet().getAssembly(name) instanceof DataVSAssembly)) {
+         return null;
+      }
+
+      AssetNamedGroupInfo[] infos =
+         getPredefinedNamedGroup(rvs, name, event.getColumn(), event.isIncludeNonSimple());
 
       if(infos == null) {
          return null;
@@ -365,7 +411,7 @@ public class VSTableLayoutService {
          break;
       }
 
-      dispatcher.sendCommand(tableName, createTableLayoutCommand(rvs, table));
+      sendTableLayout(dispatcher, tableName, rvs, table);
       return null;
    }
 
@@ -447,8 +493,25 @@ public class VSTableLayoutService {
       TableLayout layout = info.getTableLayout();
       String[] names = layout.getCellNames(true);
       TableCellBinding bind = getBindingFromLayout(layout, row, col);
+      CellBindingInfo cinfo = createCellBinding(bind);
+      cinfo.setRuntimeName(layout.getRuntimeCellName(bind));
 
-      return createCellBinding(bind);
+      return cinfo;
+   }
+
+   /**
+    * Sends the layout command unless there is none. {@code createTableLayoutCommand} returns null
+    * when the table has no lens, which is the state after a failed execute; sending that null
+    * would throw an NPE inside the dispatcher and hide the real error.
+    */
+   public void sendTableLayout(CommandDispatcher dispatcher, String name, RuntimeViewsheet rvs,
+                               CalcTableVSAssembly assembly) throws Exception
+   {
+      GetTableLayoutCommand cmd = createTableLayoutCommand(rvs, assembly);
+
+      if(cmd != null) {
+         dispatcher.sendCommand(name, cmd);
+      }
    }
 
    public GetTableLayoutCommand createTableLayoutCommand(RuntimeViewsheet rvs,
@@ -540,11 +603,22 @@ public class VSTableLayoutService {
    private AssetNamedGroupInfo[] getPredefinedNamedGroup(RuntimeViewsheet rvs,
                                                          String name, String colName) throws Exception
    {
-      CalcTableVSAssembly assembly = getCalcTableVSAssembly(rvs, name);
-      CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
-      SourceInfo sinfo = info.getSourceInfo();
+      return getPredefinedNamedGroup(rvs, name, colName, false);
+   }
 
-      if(info == null || sinfo == null) {
+   private AssetNamedGroupInfo[] getPredefinedNamedGroup(RuntimeViewsheet rvs, String name,
+                                                         String colName, boolean includeNonSimple)
+      throws Exception
+   {
+      VSAssembly assembly = rvs.getViewsheet().getAssembly(name);
+
+      if(!(assembly instanceof DataVSAssembly dataAssembly)) {
+         return null;
+      }
+
+      SourceInfo sinfo = dataAssembly.getSourceInfo();
+
+      if(sinfo == null) {
          return null;
       }
 
@@ -569,7 +643,7 @@ public class VSTableLayoutService {
       for(int i = 0; i < infos.length; i++) {
          AssetNamedGroupInfo groupInfo = infos[i];
 
-         if(ReportLayoutTool.isSimpleNamedGroup(groupInfo)) {
+         if(includeNonSimple || ReportLayoutTool.isSimpleNamedGroup(groupInfo)) {
             namedGroups.add(groupInfo);
          }
       }

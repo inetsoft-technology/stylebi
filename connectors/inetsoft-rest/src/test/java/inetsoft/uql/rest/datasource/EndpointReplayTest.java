@@ -269,18 +269,17 @@ class EndpointReplayTest {
    }
 
    @Test
-   void aFailedRequestEndsTheQueryWithoutThrowing() throws Exception {
-      // a server error is logged and the query returns what it has; here, nothing
+   void aFailedRequestEndsTheQueryWithItsError() throws Exception {
+      // a failed read is thrown with its cause instead of returning an empty table that would
+      // be cached as a real empty result (Bug #82010)
       ScriptedHttpHandler http = new ScriptedHttpHandler().onReplies(
          url -> true, ScriptedHttpHandler.failure(new java.io.IOException("HTTP 500")));
 
-      XTableNode table = ReplaySupport.runTable(clockifyClients(), http);
+      RuntimeException error = assertThrows(RuntimeException.class,
+         () -> ReplaySupport.runTable(clockifyClients(), http));
 
+      assertTrue(String.valueOf(error.getMessage()).contains("HTTP 500"), error.toString());
       assertEquals(1, http.requests().size(), http.requests().toString());
-
-      if(table != null) {
-         assertFalse(table.next(), "a failed request must not produce rows");
-      }
    }
 
    @Test
@@ -303,14 +302,15 @@ class EndpointReplayTest {
    }
 
    @Test
-   void aBodyThatIsNotJsonDoesNotThrow() throws Exception {
+   void aBodyThatIsNotJsonIsReportedAsAFailedQuery() throws Exception {
+      // Bug #82010, the parse failure is thrown, not returned as an empty table
       ScriptedHttpHandler http = new ScriptedHttpHandler().on("/clients", "<html>oops</html>");
 
-      XTableNode table = ReplaySupport.runTable(clockifyClients(), http);
+      RuntimeException error = assertThrows(RuntimeException.class,
+         () -> ReplaySupport.runTable(clockifyClients(), http));
 
-      if(table != null) {
-         assertFalse(table.next());
-      }
+      assertTrue(String.valueOf(error.getMessage()).contains("Failed to parse result"),
+                 error.toString());
    }
 
    @Test

@@ -17,12 +17,16 @@
  */
 package inetsoft.web.composer.command;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.web.viewsheet.AllowNulls;
 import org.immutables.value.Value;
 
 import javax.annotation.Nullable;
+import java.util.Map;
 
 @Value.Immutable
+@Value.Style(jdkOnly = true)
 @JsonSerialize(as = ImmutableOpenComposerAssetCommand.class)
 public abstract class OpenComposerAssetCommand {
    @Nullable
@@ -47,6 +51,38 @@ public abstract class OpenComposerAssetCommand {
    @Value.Default
    public int baseDataSourceType() {
       return -1;
+   }
+
+   /**
+    * The server-opened runtime id to attach to, or {@code null} for the normal flow where the
+    * browser opens its own runtime. Set when a programmatic tool (e.g. {@code open_base_worksheet})
+    * already opened the runtime server-side -- the browser must attach to that runtime instead
+    * of opening a second one of the same asset.
+    */
+   @Nullable
+   public abstract String runtimeId();
+
+   /**
+    * The properties of an extension that sends this command, written as extra top-level
+    * properties of the command. A value may be null.
+    */
+   @JsonAnyGetter
+   @AllowNulls
+   public abstract Map<String, Object> extensionProperties();
+
+   /**
+    * Whether the runtime named by {@link #runtimeId()} was created solely for the tab this command
+    * opens (a programmatic caller's create_viewsheet/create_worksheet), so closing the tab must also close the
+    * runtime on the server. False for a runtime other things depend on (open_base_worksheet, whose
+    * worksheet is linked to the viewsheet's sandbox), which the tab must not dispose.
+    *
+    * <p>The browser's default is "a tab opened with a server-provided runtime id does not own it",
+    * so without this flag closing a tab created by a programmatic caller never sent the server close event and the
+    * runtime, and the programmatic session attached to it, stayed alive and editable.
+    */
+   @Value.Default
+   public boolean closeRuntimeOnTabClose() {
+      return false;
    }
 
    public static Builder builder() {

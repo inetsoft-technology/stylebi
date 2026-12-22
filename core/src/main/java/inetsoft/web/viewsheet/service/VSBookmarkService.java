@@ -222,7 +222,6 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
    public Void saveBookmark(@ClusterProxyKey String runtimeId, VSEditBookmarkEvent value,
                             Principal principal, CommandDispatcher commandDispatcher, String linkUri) throws Exception
    {
-      ViewsheetService engine = viewsheetService;
       RuntimeViewsheet rvs = vsObjectService.getRuntimeViewsheet(runtimeId, principal);
       Viewsheet vs = rvs.getViewsheet();
       VSBookmarkInfoModel vsBookmarkInfoModel = value.vsBookmarkInfoModel();
@@ -264,61 +263,10 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
          return null;
       }
 
-      if(VSBookmark.HOME_BOOKMARK.equals(name)) {
-         String id = rvs.getOriginalID();
-         RuntimeViewsheet rvs0 = id == null ? rvs : engine.getViewsheet(id, principal);
-         Viewsheet vs0 = rvs0.getViewsheet();
-         Viewsheet ovs = vs.clone();
-         AssetEntry vsEntry0 = rvs0.getEntry();
-
-         // could be disposed
-         if(vs0 == null || vsEntry0 == null) {
-            return null;
-         }
-
-         vsEntry.setProperty("noAnnotation", "true");
-         // use the preview runtime viewsheet to update the edit viewsheet
-         VSEventUtil.updateViewsheet(ovs, true, vs0);
-         vsEntry.setProperty("noAnnotation", null);
-         vsEntry0.setProperty("homeBookmarkSaved", "true");
-         vsEntry0.setProperty("bookmarkIndex", null);
-
-         try {
-            engine.setViewsheet(vs0, vsEntry0, principal, true, true);
-            saveEmbeddedViewsheets(vs0, engine, principal);
-         }
-         finally {
-            if(rvs.isViewer()) {
-               vs.getRuntimeEntry().setProperty("keepAnnoVis", "true");
-               Viewsheet nvs = rvs.getViewsheet();
-               VSEventUtil.updateViewsheet(ovs, true, nvs);
-               vs.getRuntimeEntry().setProperty("keepAnnoVis", null);
-            }
-         }
-
-         if(rvs.isPreview()) {
-            rvs0.setSavePoint(rvs0.getCurrent());
-            vsObjectService.refreshViewsheet(rvs0, linkUri, new CommandDispatcher(commandDispatcher, value.clientId()));
-         }
-         else if(rvs.isViewer()) {
-            if(vs.getViewsheetInfo().isScaleToScreen()) {
-               Object scaleSize = rvs.getProperty("viewsheet.appliedScale");
-
-               if(scaleSize instanceof Dimension && ((Dimension) scaleSize).width > 0 &&
-                  ((Dimension) scaleSize).height > 0)
-               {
-                  vsObjectService.refreshViewsheet(rvs, ((Dimension) scaleSize).width,
-                                           ((Dimension) scaleSize).height, linkUri, commandDispatcher);
-               }
-            }
-         }
-         else {
-            Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
-
-            if(box.isPresent()) {
-               box.get().updateAssemblies();
-            }
-         }
+      if(VSBookmark.HOME_BOOKMARK.equals(name) &&
+         !saveHomeBookmarkAsset(rvs, principal, commandDispatcher, linkUri, value.clientId()))
+      {
+         return null;
       }
 
       if(!value.confirmed()) {
@@ -394,6 +342,81 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       return null;
    }
 
+   /**
+    * Saves the live state of the runtime viewsheet into the dashboard asset itself, which is what
+    * the "(Home)" bookmark means: every user opens the dashboard from that saved state.
+    * Callers must have verified the caller's write permission; the engine's own check is
+    * approved for service principals.
+    *
+    * @return false when the runtime was disposed and nothing was saved.
+    */
+   public boolean saveHomeBookmarkAsset(RuntimeViewsheet rvs, Principal principal,
+                                        CommandDispatcher commandDispatcher, String linkUri,
+                                        String clientId) throws Exception
+   {
+      Viewsheet vs = rvs.getViewsheet();
+      AssetEntry vsEntry = vs.getRuntimeEntry();
+      String id = rvs.getOriginalID();
+      RuntimeViewsheet rvs0 = id == null ? rvs : viewsheetService.getViewsheet(id, principal);
+      Viewsheet vs0 = rvs0.getViewsheet();
+      Viewsheet ovs = vs.clone();
+      AssetEntry vsEntry0 = rvs0.getEntry();
+
+      // could be disposed
+      if(vs0 == null || vsEntry0 == null) {
+         return false;
+      }
+
+      vsEntry.setProperty("noAnnotation", "true");
+      // use the preview runtime viewsheet to update the edit viewsheet
+      VSEventUtil.updateViewsheet(ovs, true, vs0);
+      vsEntry.setProperty("noAnnotation", null);
+      vsEntry0.setProperty("homeBookmarkSaved", "true");
+      vsEntry0.setProperty("bookmarkIndex", null);
+
+      try {
+         viewsheetService.setViewsheet(vs0, vsEntry0, principal, true, true);
+         saveEmbeddedViewsheets(vs0, viewsheetService, principal);
+      }
+      finally {
+         // normally cleared by the engine's lock check; make sure a refusal never leaves it
+         vsEntry0.setProperty("homeBookmarkSaved", null);
+
+         if(rvs.isViewer()) {
+            vs.getRuntimeEntry().setProperty("keepAnnoVis", "true");
+            Viewsheet nvs = rvs.getViewsheet();
+            VSEventUtil.updateViewsheet(ovs, true, nvs);
+            vs.getRuntimeEntry().setProperty("keepAnnoVis", null);
+         }
+      }
+
+      if(rvs.isPreview()) {
+         rvs0.setSavePoint(rvs0.getCurrent());
+         vsObjectService.refreshViewsheet(rvs0, linkUri, new CommandDispatcher(commandDispatcher, clientId));
+      }
+      else if(rvs.isViewer()) {
+         if(vs.getViewsheetInfo().isScaleToScreen()) {
+            Object scaleSize = rvs.getProperty("viewsheet.appliedScale");
+
+            if(scaleSize instanceof Dimension && ((Dimension) scaleSize).width > 0 &&
+               ((Dimension) scaleSize).height > 0)
+            {
+               vsObjectService.refreshViewsheet(rvs, ((Dimension) scaleSize).width,
+                                        ((Dimension) scaleSize).height, linkUri, commandDispatcher);
+            }
+         }
+      }
+      else {
+         Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+         if(box.isPresent()) {
+            box.get().updateAssemblies();
+         }
+      }
+
+      return true;
+   }
+
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public Void addBookmark(@ClusterProxyKey String runtimeId, VSEditBookmarkEvent value,
@@ -450,7 +473,7 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
 
       try {
          VSBookmarkInfo currBookmark = rvs.getOpenedBookmark();
-         VSBookmarkInfo bookmarkInfo = rvs.getBookmarkInfo(name, IdentityID.getIdentityIDFromKey(principal.getName()));
+         VSBookmarkInfo bookmarkInfo = rvs.getBookmarkInfo(name, owner);
          rvs.removeBookmark(name, owner);
          AuditRecordUtils.executeBookmarkRecord(
             rvs.getViewsheet(), bookmarkInfo, BookmarkRecord.ACTION_TYPE_DELETE, null);
@@ -696,6 +719,21 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       return null;
    }
 
+   /**
+    * The caller's full visible bookmark set for {@code entry} -- own bookmarks plus any
+    * shared/group ones others made visible to them, "(Home)" included -- read fresh from the
+    * persistent store every call via {@link VSUtil#getBookmarks(AssetEntry, IdentityID)}, the
+    * same way {@link #getBookmarks(String, String, Principal)} (the native UI's own bookmark
+    * panel, behind {@code /api/vs/bookmark/get-bookmarks}) already does -- independent of any
+    * per-{@link RuntimeViewsheet} cache or cluster broadcast. Exposed as a plain instance method
+    * (no {@code @ClusterProxyMethod}/{@code @ClusterProxyKey}) for callers that already hold a
+    * resolved {@code AssetEntry} locally, such as the service API's
+    * bookmark tools (see bug #76844's follow-up fix).
+    */
+   public List<VSBookmarkInfo> getVisibleBookmarks(AssetEntry entry, IdentityID currUser) {
+      return Arrays.asList(VSUtil.getBookmarks(entry, currUser));
+   }
+
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public VSBookmarkInfoModel[] getBookmarks(@ClusterProxyKey String runtimeId, String localTimeZone,
                                              Principal principal) throws Exception
@@ -797,6 +835,14 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
          return null;
       }
 
+      if(isDefaultOrgAsset(rvs, principal)) {
+         MessageCommand command = new MessageCommand();
+         command.setMessage(catalog.getString(DEFAULT_ORG_DENIED_KEY));
+         command.setType(MessageCommand.Type.WARNING);
+         commandDispatcher.sendCommand(command);
+         return null;
+      }
+
       if(vs.getRuntimeEntry().getScope() == AssetRepository.TEMPORARY_SCOPE) {
          MessageCommand command = new MessageCommand();
          command.setMessage(catalog.getString("common.viewsheet.saveViewsheetDependence"));
@@ -847,9 +893,17 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       throws Exception
    {
       RuntimeViewsheet rvs = ViewsheetEngine.getViewsheetEngine().getViewsheet(assetID, principal);
-      return SUtil.isDefaultVSGloballyVisible(principal) && !Tool.equals(((XPrincipal)principal).getOrgId(),rvs.getEntry().getOrgID()) &&
-         Tool.equals(rvs.getEntry().getOrgID(), Organization.getDefaultOrganizationID());
+      return isDefaultOrgAsset(rvs, principal);
+   }
 
+   /**
+    * Whether the viewsheet is a default-organization asset seen by a user of another
+    * organization through the default-organization global exposure. This is the rule the
+    * Viewer uses to hide the bookmark actions, so server-side guards must match it.
+    */
+   public static boolean isDefaultOrgAsset(RuntimeViewsheet rvs, Principal principal) {
+      return isDefaultOrgDeniedForOtherOrg(rvs, principal) && rvs.getEntry() != null &&
+         Tool.equals(rvs.getEntry().getOrgID(), Organization.getDefaultOrganizationID());
    }
 
    private void addBookmark(RuntimeViewsheet rvs, String bookmarkName, int type,
@@ -940,6 +994,7 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
          vs.getRuntimeEntry().setProperty("keepAnnoVis", null);
       }
 
+      cluster.sendMessage(new ViewsheetBookmarkChangedEvent(rvs.getEntry()));
       return messageCommand;
    }
 
@@ -958,10 +1013,7 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       SecurityEngine engine = securityEngine;
       MessageCommand messageCommand = new MessageCommand();
 
-      boolean isGlobalVSPermDenied = currentPrincipal instanceof XPrincipal &&
-                                     SUtil.isDefaultVSGloballyVisible(currentPrincipal) &&
-                                     !Tool.equals(rvs.getEntry() == null ? "" :
-                                     rvs.getEntry().getOrgID(), ((XPrincipal) currentPrincipal).getOrgId());
+      boolean isGlobalVSPermDenied = isDefaultOrgDeniedForOtherOrg(rvs, currentPrincipal);
 
       if(!engine.checkPermission(currentPrincipal, ResourceType.VIEWSHEET_ACTION, "Bookmark",
                                  ResourceAction.READ))
@@ -972,7 +1024,7 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       }
 
       if(isGlobalVSPermDenied) {
-         messageCommand.setMessage(catalog.getString("Can't create simple scheduler for default organization"));
+         messageCommand.setMessage(catalog.getString(DEFAULT_ORG_DENIED_KEY));
          messageCommand.setType(MessageCommand.Type.WARNING);
          return messageCommand;
       }
@@ -992,6 +1044,91 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
          messageCommand.setType(MessageCommand.Type.CONFIRM);
       }
 
+      return messageCommand;
+   }
+
+   /**
+    * Renames an existing bookmark while PRESERVING its saved state (selections/filters/input
+    * values) -- unlike {@link #addBookmarkToViewSheet}, which always captures a fresh snapshot
+    * of the CURRENT runtime state under the given name. Delegates to
+    * {@link RuntimeViewsheet#editBookmark}, which moves the bookmark's own saved payload rather
+    * than re-capturing it (bug #76827).
+    * <p>
+    * Built on {@link #addBookmarkToViewSheet}'s own convention -- returns a {@link MessageCommand}
+    * directly rather than dispatching through a {@link CommandDispatcher} -- so a headless caller
+    * that only ever inspects the returned command (via {@code requireOk}, which fails on ANY
+    * non-OK type) cannot silently miss a refusal. This is deliberately NOT built on the existing
+    * {@link #editBookmark} event handler above: that method signals its own schedule-task
+    * refusal by dispatching a {@code MessageCommand.Type.CONFIRM} command and returning normally
+    * -- correct for its own interactive-browser caller, but silently inert for a caller (like
+    * this one) that never inspects dispatched commands, only a returned {@link MessageCommand}.
+    *
+    * @param rvs        the target runtime viewsheet
+    * @param newName    the bookmark's new name
+    * @param oldName    the bookmark's current name
+    * @param type       the bookmark's type (private/shared/group) to apply after the rename
+    * @param readOnly   the bookmark's read-only flag to apply after the rename
+    * @param confirmed  {@code true} to proceed despite {@code oldName} being referenced by a
+    *                   schedule task (and to update that reference to {@code newName}); has no
+    *                   effect on the duplicate-name case, which is always refused
+    * @param principal  the bookmark's owner -- also the runtime viewsheet's own owning principal,
+    *                   since {@link RuntimeViewsheet#editBookmark} has no owner parameter of its
+    *                   own and always operates on the runtime viewsheet's own owner's bookmarks
+    *
+    * @return {@code MessageCommand.OK} on success, or a non-OK command naming the problem
+    */
+   public MessageCommand renameBookmarkInViewSheet(RuntimeViewsheet rvs, String newName,
+                                                    String oldName, int type, boolean readOnly,
+                                                    boolean confirmed, Principal principal)
+      throws Exception
+   {
+      MessageCommand messageCommand = new MessageCommand();
+      IdentityID user = IdentityID.getIdentityIDFromKey(principal.getName());
+      boolean nameChanged = !Tool.equals(newName, oldName);
+
+      if(nameChanged && rvs.containsBookmark(newName, user)) {
+         messageCommand.setMessage(catalog.getString("viewer.viewsheet.bookmark.duplicateWarning"));
+         messageCommand.setType(MessageCommand.Type.ERROR);
+         return messageCommand;
+      }
+
+      if(nameChanged) {
+         List<ScheduleTask> tasksUsingBookmark =
+            getScheduledTasksUsingBookmark(oldName, user, rvs.getEntry().toIdentifier());
+
+         if(!tasksUsingBookmark.isEmpty()) {
+            if(!confirmed) {
+               final String tasksStr = tasksUsingBookmark.stream()
+                  .map(scheduleTask -> scheduleTask.toView(true, true))
+                  .collect(Collectors.joining(", "));
+               messageCommand.setMessage(catalog.getString(
+                  "viewer.viewsheet.renameBookmarkInSchedule", oldName, tasksStr));
+               messageCommand.setType(MessageCommand.Type.ERROR);
+               return messageCommand;
+            }
+
+            ScheduleManager manager = scheduleManager;
+            manager.bookmarkRenamed(oldName, newName, rvs.getEntry().toIdentifier(), user);
+         }
+      }
+
+      VSBookmarkInfo origBookmarkInfo = null;
+      VSBookmarkInfo currBookmarkInfo = rvs.getBookmarkInfo(oldName, user);
+
+      if(currBookmarkInfo != null) {
+         origBookmarkInfo = new VSBookmarkInfo();
+         BeanUtils.copyProperties(currBookmarkInfo, origBookmarkInfo);
+      }
+
+      rvs.editBookmark(newName, oldName, type, readOnly);
+      // same audit trail as the native editBookmark handler (bug #76950)
+      AuditRecordUtils.executeEditBookmarkRecord(rvs, origBookmarkInfo, newName, user);
+
+      if(nameChanged) {
+         cluster.sendMessage(new ViewsheetBookmarkChangedEvent(rvs.getEntry()));
+      }
+
+      messageCommand.setType(MessageCommand.Type.OK);
       return messageCommand;
    }
 
@@ -1343,6 +1480,12 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
                   cloned.setViewsheet(null);
 
                   try {
+                     // the engine's WRITE check is approved for a service principal
+                     if(principal instanceof XPrincipal xp) {
+                        BookmarkSaveGuard.get().check(
+                           engine.getAssetRepository(), embeddedEntry, xp, "viewsheet");
+                     }
+
                      // updateDependency=false: saving embedded VS runtime state does not change the dependency graph
                      engine.setViewsheet(cloned, embeddedEntry, principal, true, false);
                   }
@@ -1359,6 +1502,22 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
    }
 
    private final ViewsheetService viewsheetService;
+   /**
+    * Whether the principal belongs to another organization and the viewsheet is only visible
+    * to it through the default-organization global exposure, so bookmark changes are refused.
+    */
+   public static boolean isDefaultOrgDeniedForOtherOrg(RuntimeViewsheet rvs,
+                                                       Principal principal)
+   {
+      return principal instanceof XPrincipal &&
+         SUtil.isDefaultVSGloballyVisible(principal) &&
+         !Tool.equals(rvs.getEntry() == null ? "" : rvs.getEntry().getOrgID(),
+                      ((XPrincipal) principal).getOrgId());
+   }
+
+   public static final String DEFAULT_ORG_DENIED_KEY =
+      "viewer.viewsheet.bookmark.defaultOrgDenied";
+
    private final VSObjectService vsObjectService;
    private final SecurityEngine securityEngine;
    private final ScheduleManager scheduleManager;

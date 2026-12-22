@@ -130,11 +130,18 @@ public class ConditionUtil {
                if(conditionModel.getOperation() == AbstractCondition.DATE_IN
                   && valueModels[0].getType().equals(ConditionValueModel.VALUE))
                {
+                  if(!(valueModels[0].getValue() instanceof String)) {
+                     throw new IllegalArgumentException(
+                        "date_in condition on field '" + conditionField.getName() +
+                        "' needs a date range name as a string, but got " +
+                        valueModels[0].getValue() + ".");
+                  }
+
                   String value = (String) valueModels[0].getValue();
 
                   // look for a built in condition with this name and clone it
                   for(DateCondition dateCondition : DateCondition.getBuiltinDateConditions()) {
-                     if(dateCondition.getName().equals(value)) {
+                     if(dateCondition.getName().equalsIgnoreCase(value)) {
                         condition = (XCondition) dateCondition.clone();
                         break;
                      }
@@ -148,6 +155,26 @@ public class ConditionUtil {
                         condition = ((DateRangeAssembly) ws.getAssembly(value))
                            .getDateRange().clone();
                      }
+                     else {
+                        // fall back to a case-insensitive scan only when no assembly is
+                        // named exactly value, so two assemblies differing only by case
+                        // never shadow the one the caller actually named
+                        for(Assembly assembly : ws.getAssemblies()) {
+                           if(assembly instanceof DateRangeAssembly &&
+                              assembly.getName().equalsIgnoreCase(value))
+                           {
+                              condition = ((DateRangeAssembly) assembly).getDateRange().clone();
+                              break;
+                           }
+                        }
+                     }
+                  }
+
+                  if(condition == null) {
+                     throw new IllegalArgumentException(
+                        "'" + value + "' is not a known date range. Call list_condition_date_ranges " +
+                        "for the exact built-in names (e.g. \"Last month\"), or name a worksheet " +
+                        "date-range assembly.");
                   }
                }
                else if(conditionModel.getOperation() == AbstractCondition.TOP_N ||
@@ -225,6 +252,12 @@ public class ConditionUtil {
                      else if(valueModel.getType().equals(ConditionValueModel.VALUE) &&
                         XSchema.isDateType(dataType))
                      {
+                        if(value != null && !(value instanceof String)) {
+                           throw new IllegalArgumentException(
+                              "Condition on " + dataType + " field '" + conditionField.getName() +
+                              "' needs a date string, but got " + value + ".");
+                        }
+
                         value = AbstractCondition.getObject(dataType, (String) value);
                      }
                      else if((valueModel.getType().equals(ConditionValueModel.VARIABLE) ||
@@ -301,6 +334,12 @@ public class ConditionUtil {
                            catch(NumberFormatException ignore) {
                               // fall back to the regular conversion
                            }
+                        }
+
+                        // a fractional number on an integral column (>= 4.5 on an integer
+                        // column) is kept: Tool.getData would truncate it to 4
+                        if(exact == null) {
+                           exact = Condition.getFractionalIntegralValue(dataType, value);
                         }
 
                         value = exact != null ? exact : Tool.getData(dataType, value);
@@ -865,6 +904,9 @@ public class ConditionUtil {
             // numbers that differ must not look like the same item
             if(XSchema.DOUBLE.equals(type) || XSchema.DECIMAL.equals(type)) {
                exact = Condition.parseDoubleValue(((String) value).trim());
+            }
+            else {
+               exact = Condition.getFractionalIntegralValue(type, value);
             }
 
             value = exact != null ? exact : XSchema.isDateType(type) ?

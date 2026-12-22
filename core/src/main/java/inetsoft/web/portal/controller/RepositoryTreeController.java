@@ -353,6 +353,7 @@ public class RepositoryTreeController {
                              Principal principal)
    {
       if(entry.isMyReport() && isGlobal ||
+         !entry.isMyReport() && ManagedFolderPolicy.get().isHiddenWorkingCopyPath(entry.getPath()) ||
          RecycleUtils.isInRecycleBin(entry.getPath()) ||
          !isReport && entry.getPath().startsWith("Built-in Admin Reports") ||
          isFavoritesTree && !repositoryTreeService.isFavoritesEntry(entry, principal))

@@ -402,10 +402,10 @@ class ChangeChartTypeServiceCreationDefaultsTest {
    @Mock RuntimeViewsheetRef runtimeViewsheetRef;
    @Mock CoreLifecycleService coreLifecycleService;
    @Mock ChartRefModelFactoryService chartRefService;
-   @Mock ChangeSeparateStatusController changeSeparateController;
+   @Mock ChangeSeparateStatusServiceProxy changeSeparateController;
    @Mock VSAssemblyInfoHandler assemblyInfoHandler;
    @Mock VSChartHandler chartHandler;
-   @Mock VSBindingTreeController bindingTreeController;
+   @Mock VSBindingTreeControllerServiceProxy bindingTreeController;
    @Mock ViewsheetService viewsheetService;
    @Mock RuntimeViewsheet rvs;
    @Mock Viewsheet viewsheet;

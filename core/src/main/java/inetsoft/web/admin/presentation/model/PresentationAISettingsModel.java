@@ -17,13 +17,17 @@
  */
 package inetsoft.web.admin.presentation.model;
 
+import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.web.viewsheet.AllowNulls;
 import org.immutables.value.Value;
 
 import javax.annotation.Nullable;
+import java.util.Map;
 
 @Value.Immutable
+@Value.Style(jdkOnly = true)
 @JsonSerialize(as = ImmutablePresentationAISettingsModel.class)
 @JsonDeserialize(as = ImmutablePresentationAISettingsModel.class)
 public interface PresentationAISettingsModel {
@@ -43,6 +47,14 @@ public interface PresentationAISettingsModel {
 
    @Nullable
    String chatAppLogoUrl();
+
+   /**
+    * The settings of the {@link inetsoft.web.admin.presentation.PresentationSettingsExtension},
+    * written and read as extra top-level properties of this model. A value may be null.
+    */
+   @JsonAnyGetter
+   @AllowNulls
+   Map<String, Object> extensionProperties();
 
    static PresentationAISettingsModel.Builder builder() {
       return new PresentationAISettingsModel.Builder();

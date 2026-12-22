@@ -400,6 +400,124 @@ public class XMLAUtil {
    }
 
    /**
+    * Find the ancestor of a member at a given level by unique name prefix. This is the fallback
+    * for members of a ragged hierarchy whose parent is a hidden level: they have no parent unique
+    * name, so the parent chain cannot be walked, but their unique name still starts with the
+    * unique name of every real ancestor.
+    * @return the ancestor member object, or <code>null</code> if the level has no such ancestor.
+    */
+   static MemberObject findAncestorAtLevel(XMLAQuery query, MemberObject mobj, int targetLvl)
+      throws Exception
+   {
+      if(mobj == null || mobj.uName == null || mobj.hierarchy == null || targetLvl < 0) {
+         return null;
+      }
+
+      Cube cube = (Cube) getCube(query.getDataSource().getFullName(), query.getCube());
+      Dimension dim = (Dimension) cube.getDimension(mobj.hierarchy);
+      DimMember level = (DimMember) dim.getLevelAt(targetLvl);
+
+      if(level == null) {
+         return null;
+      }
+
+      String key = getLevelUName(dim.getIdentifier(), level.getUniqueName());
+      String cacheKey = getCacheKey(getSourceName(query), key);
+      XMLATableNode table = (XMLATableNode) getCachedResult(cacheKey, query, true);
+
+      if(table == null) {
+         return null;
+      }
+
+      return resolveAncestorByPrefix(mobj.uName, targetLvl, uName -> table.findMember(uName, true));
+   }
+
+   /**
+    * Look up each proper unique name prefix of a member, outermost first, and return the first
+    * hit whose level number is the target level.
+    * @param lookup finds a member of the target level by exact unique name.
+    */
+   static MemberObject resolveAncestorByPrefix(String uName, int targetLvl,
+                                               java.util.function.Function<String, MemberObject> lookup)
+   {
+      List<String> prefixes = uNamePrefixes(uName);
+
+      // the last prefix is the member itself
+      for(int i = 0; i < prefixes.size() - 1; i++) {
+         MemberObject hit = lookup.apply(prefixes.get(i));
+
+         if(hit != null && (hit.lNum < 0 || targetLvl < 0 || hit.lNum == targetLvl)) {
+            return hit;
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * Split a unique name into its cumulative segment prefixes: <code>[A].[B].[C]</code> gives
+    * <code>[A]</code>, <code>[A].[B]</code>, <code>[A].[B].[C]</code>. Inside a segment
+    * <code>]]</code> is an escaped <code>]</code>; a segment may start with <code>&amp;</code>
+    * (key reference). Scanning stops at the first malformed segment.
+    */
+   static List<String> uNamePrefixes(String uName) {
+      List<String> prefixes = new ArrayList<>();
+
+      if(uName == null) {
+         return prefixes;
+      }
+
+      int len = uName.length();
+      int i = 0;
+
+      while(i < len) {
+         if(uName.charAt(i) == '&') {
+            i++;
+         }
+
+         if(i >= len || uName.charAt(i) != '[') {
+            break;
+         }
+
+         i++;
+         boolean closed = false;
+
+         while(i < len) {
+            if(uName.charAt(i) == ']') {
+               if(i + 1 < len && uName.charAt(i + 1) == ']') {
+                  i += 2;
+                  continue;
+               }
+
+               i++;
+               closed = true;
+               break;
+            }
+
+            i++;
+         }
+
+         if(!closed) {
+            break;
+         }
+
+         prefixes.add(uName.substring(0, i));
+
+         if(i >= len) {
+            break;
+         }
+
+         if(uName.charAt(i) != '.') {
+            break;
+         }
+
+         i++;
+      }
+
+      return prefixes;
+   }
+
+   /**
     * Get source name.
     */
    public static String getSourceName(XMLAQuery query) {

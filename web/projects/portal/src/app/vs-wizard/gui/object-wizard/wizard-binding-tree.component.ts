@@ -312,6 +312,9 @@ export class WizardBindingTree extends CommandProcessor implements OnInit, OnDes
          }
       }
 
+      // Bug #84429, mark the recommendation pending before the debounce
+      this.bindingTreeService.recommendRequestedSubject?.next(selectedNodes.length);
+
       this.debounceService.debounce(
          "wizard-recommender-" + this.runtimeId,
          () => this.recommender(tableName),

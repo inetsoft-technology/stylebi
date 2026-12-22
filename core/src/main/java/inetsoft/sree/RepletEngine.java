@@ -1408,6 +1408,17 @@ public class RepletEngine extends AbstractAssetEngine
       {
          SharedMVUtil.removeMV(entry);
       }
+
+      // the event path (ScheduleManager.assetRemoved) only strips AssetSupport actions, so
+      // strip the viewsheet actions that point at the removed viewsheet here
+      if(entry.getType() == AssetEntry.Type.VIEWSHEET) {
+         try {
+            ScheduleManager.getScheduleManager().viewsheetRemoved(entry, entry.getOrgID());
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to remove schedule actions of viewsheet {}", entry, ex);
+         }
+      }
    }
 
    /**
@@ -1733,7 +1744,7 @@ public class RepletEngine extends AbstractAssetEngine
 
                try {
                   // If restore folder from recycle bin, it will using change folder to change.
-                  if(containsEntry(oentry) || nname.contains(RecycleUtils.RECYCLE_BIN_FOLDER)) {
+                  if(containsEntry(oentry) || RecycleUtils.isInRecycleBin(nname)) {
                      super.changeFolder(oentry, nentry, null, true, true);
                   }
                }

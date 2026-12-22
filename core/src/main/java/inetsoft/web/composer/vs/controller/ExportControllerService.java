@@ -192,6 +192,12 @@ public class ExportControllerService {
          VSExporter exporter = AbstractVSExporter.getVSExporter(
             format, PortalThemesManager.getColorTheme(), out, print, csvConfig);
 
+         if(csvConfig != null && csvConfig.isFailOnFailedQuery() &&
+            exporter instanceof AbstractVSExporter)
+         {
+            ((AbstractVSExporter) exporter).setFailOnFailedQuery(true);
+         }
+
          if(exporter instanceof ExcelVSExporter) {
             ((ExcelVSExporter) exporter).setExcelToCSV(excelToCSV);
             ((ExcelVSExporter) exporter).setExportAllTabbedTables(exportAllTabbedTables);
@@ -326,7 +332,16 @@ public class ExportControllerService {
                }
                finally {
                   rbox.get().setViewsheet(originalViewsheet, false);
+                  // See VSExportService.writeViewsheetExport's identical fix (Redmine #76699
+                  // VFO-017 mechanism 2): rvs.setViewsheet() unconditionally forces
+                  // ViewsheetSandbox.resetRuntime(), clearing parametersApplied even though the
+                  // sandbox-level setViewsheet() call directly above was deliberately passed
+                  // resetRuntime=false. Left alone, the next input-assembly refresh would let
+                  // applyParameterToInput() silently reapply a stale VariableTable snapshot over
+                  // a selection change that already landed correctly -- same class of bug as
+                  // #74220.
                   rvs.setViewsheet(originalViewsheet);
+                  rbox.get().markParametersApplied();
                }
             }
          }
@@ -373,8 +388,20 @@ public class ExportControllerService {
       }
 
       rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", "true");
-      Viewsheet vs = rvs.getOriginalBookmark(bookmark, rvs.getEntry().getOrgID());
-      rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", null);
+      Viewsheet vs;
+
+      try {
+         vs = rvs.getOriginalBookmark(bookmark, rvs.getEntry().getOrgID());
+      }
+      finally {
+         rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", null);
+      }
+
+      if(vs == null) {
+         throw new MessageException("Cannot export bookmark '" + bookmark +
+                                    "': the bookmark state could not be found.");
+      }
+
       VSEventUtil.clearScale(vs);
       ViewsheetSandbox sandbox = new ViewsheetSandbox(vs, vmode, principal, false, rvs.getEntry());
       createdBoxes.add(sandbox);

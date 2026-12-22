@@ -245,7 +245,7 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
          String script = info.getScript();
 
          if(script.contains("query") || script.contains("fields")) {
-            box.executeScript(getAssembly());
+            box.executeScriptForExport(getAssembly());
          }
       }
 
@@ -354,7 +354,8 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       ScriptException scriptError = null;
 
       try {
-         box.executeScript(getAssembly());
+         // a failing script is recorded and tolerated during an export (#76765)
+         box.executeScriptForExport(getAssembly());
       }
       catch(ScriptException ex) {
          // a stop (timeout/cancel) or a failed table load ends the refresh now

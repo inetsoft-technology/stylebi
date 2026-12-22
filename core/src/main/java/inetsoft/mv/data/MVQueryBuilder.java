@@ -31,10 +31,12 @@ import inetsoft.uql.jdbc.util.ConditionListHandler;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.IntPredicate;
 
 /**
  * MVQueryBuilder, the builder generates MVQuery and its SubMVQuery. Then the
@@ -353,10 +355,14 @@ public final class MVQueryBuilder {
 
       // get the helper once, it's also used by the query
       SQLHelper helper = AssetUtil.getSQLHelper(table);
+      // the case sensitivity of the source, shared by the conditions and the groups
+      Boolean sourceCaseSensitive = mv == null ? null :
+         MVConditionListHandler.getLikeCaseSensitivity(table, helper);
+      MVConditionListHandler handler = null;
 
       if(wrapper != null && mv != null) {
-         MVConditionListHandler handler = new MVConditionListHandler(table, mv, vars, def);
-         handler.setLikeCaseSensitive(MVConditionListHandler.getLikeCaseSensitivity(table, helper));
+         handler = new MVConditionListHandler(table, mv, vars, def);
+         handler.setLikeCaseSensitive(sourceCaseSensitive);
          ConditionList cond = wrapper.getConditionList();
 
          if(cond != null) {
@@ -378,7 +384,86 @@ public final class MVQueryBuilder {
       subquery.setDetail(detail);
       subquery.setMaxRows(table.getMaxRows());
 
+      if(mv != null && !detail && !Tool.isCaseSensitive()) {
+         if(handler == null && Boolean.TRUE.equals(sourceCaseSensitive)) {
+            handler = new MVConditionListHandler(table, mv, vars, def);
+         }
+
+         initFold(query, subquery, mv, groups, sourceCaseSensitive, handler);
+      }
+
       return new MVQueryTransformation(query, subquery);
+   }
+
+   /**
+    * Make the string values of a group that differ only by case one group when they compare
+    * equal by the rule the equals/in condition of the MV follows (Bug #84772, #83416), so a
+    * group and the details of the group (a condition on its value) select the same rows.
+    */
+   static void initFold(MVQuery query, SubMVQuery subquery, MV mv, GroupRef[] groups,
+                        Boolean sourceCaseSensitive, MVConditionListHandler handler)
+   {
+      int[] cols = new int[groups.length];
+      boolean[] stringGroups = new boolean[groups.length];
+
+      for(int i = 0; i < groups.length; i++) {
+         cols[i] = mv.indexOfHeader(MVDef.getMVHeader(groups[i].getDataRef()), 0);
+         Class<?> type = cols[i] < 0 || mv.types == null || cols[i] >= mv.types.length ?
+            null : mv.types[cols[i]];
+         stringGroups[i] = (type == String.class || type == Character.class) &&
+            mv.getDictionary(cols[i], 0) != null;
+      }
+
+      boolean[] fold = getFoldGroups(Tool.isCaseSensitive(), sourceCaseSensitive, stringGroups,
+         i -> handler != null && handler.isDbEvaluatedColumn(groups[i]));
+      boolean any = false;
+
+      for(boolean f : fold) {
+         any = any || f;
+      }
+
+      if(!any) {
+         return;
+      }
+
+      List<int[][]> foldMaps = new ArrayList<>();
+      XDimDictionary[] dicts = new XDimDictionary[groups.length];
+
+      for(int b = 0; b < mv.getBlockSize(); b++) {
+         for(int i = 0; i < groups.length; i++) {
+            dicts[i] = fold[i] ? mv.getDictionary(cols[i], b) : null;
+         }
+
+         foldMaps.add(SubMVQuery.createFoldMap(dicts, fold));
+      }
+
+      query.setFoldGroups(fold);
+      subquery.setFoldMaps(foldMaps);
+   }
+
+   /**
+    * Get the groups whose string values that differ only by case are one group. It is the
+    * effective case sensitivity of the equals/in condition on the column: the source's when
+    * the source is case sensitive and the database computes the column (Bug #80152), otherwise
+    * the global string comparison setting.
+    *
+    * @param caseSensitive       the global setting (string.compare.casesensitive).
+    * @param sourceCaseSensitive TRUE if the single source of the table compares case
+    *                            sensitively (MVConditionListHandler.getLikeCaseSensitivity).
+    * @param stringGroups        true for the groups with a string dictionary.
+    * @param dbEvaluated         if the database computes the column of a group.
+    */
+   static boolean[] getFoldGroups(boolean caseSensitive, Boolean sourceCaseSensitive,
+                                  boolean[] stringGroups, IntPredicate dbEvaluated)
+   {
+      boolean[] fold = new boolean[stringGroups.length];
+
+      for(int i = 0; i < fold.length && !caseSensitive; i++) {
+         fold[i] = stringGroups[i] &&
+            !(Boolean.TRUE.equals(sourceCaseSensitive) && dbEvaluated.test(i));
+      }
+
+      return fold;
    }
 
    // recursively check if a column is a calculate ref.

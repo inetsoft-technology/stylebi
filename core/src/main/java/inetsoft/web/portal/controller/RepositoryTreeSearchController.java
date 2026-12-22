@@ -25,6 +25,7 @@ import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.XPrincipal;
+import inetsoft.uql.asset.ManagedFolderPolicy;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.model.TreeNodeModel;
@@ -246,7 +247,8 @@ public class RepositoryTreeSearchController {
 
    private boolean isHiddenEntry(RepositoryEntry entry, boolean favoritesMode, Principal principal)
    {
-      return (entry instanceof RepletEntry && !((RepletEntry) entry).isVisible()) ||
+      return (!entry.isMyReport() && ManagedFolderPolicy.get().isHiddenWorkingCopyPath(entry.getPath())) ||
+         (entry instanceof RepletEntry && !((RepletEntry) entry).isVisible()) ||
          (entry instanceof ViewsheetEntry && !((ViewsheetEntry) entry).isOnReport()) ||
          favoritesMode && !repositoryTreeService.isFavoritesEntry(entry, principal);
    }
@@ -335,6 +337,14 @@ public class RepositoryTreeSearchController {
             label = folder.path.substring(folder.path.lastIndexOf("/") + 1);
          }
 
+         if(!SUtil.isMyReport(folder.path)) {
+            String managedLabel = ManagedFolderPolicy.get().getFolderLabel(folder.path);
+
+            if(managedLabel != null) {
+               label = managedLabel;
+            }
+         }
+
          folderModel.setFavoritesUser(repositoryTreeService.isFavoritesEntry(folderEntry, principal));
          folderModel.setOp(repositoryTreeService.getSupportedOperations(
             folderEntry, principal, opsContext));
@@ -402,6 +412,14 @@ public class RepositoryTreeSearchController {
 
       if(label == null || label.isEmpty()) {
          label = entry.toString();
+      }
+
+      if(entry.isFolder() && !entry.isMyReport()) {
+         String managedLabel = ManagedFolderPolicy.get().getFolderLabel(entry.getPath());
+
+         if(managedLabel != null) {
+            label = managedLabel;
+         }
       }
 
       return label;

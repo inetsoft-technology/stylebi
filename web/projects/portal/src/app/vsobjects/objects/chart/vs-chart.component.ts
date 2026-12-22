@@ -202,6 +202,13 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    @Output() public maxModeChange = new EventEmitter<{assembly: string, maxMode: boolean}>();
    @Output() public onOpenFormatPane = new EventEmitter<VSChartModel>();
    @Output() public onLoadFormatModel = new EventEmitter<VSChartModel>();
+   // Fires whenever clearChartLoading() actually transitions loading -> not-loading, i.e. the
+   // chart's tiles (or its no-data/retry-exhausted/timeout fallback path) have settled. This is
+   // the same signal chartLoading/chartLoadingIcon already drive for this component's own
+   // template; it exists as an @Output so a consumer embedding this component (e.g.
+   // EmbedChartComponent, wrapped as a plain custom element with no Angular APIs available) can
+   // learn when the chart has actually finished rendering instead of guessing.
+   @Output() public onChartLoaded = new EventEmitter<void>();
    @ViewChild("chartContainer") chartContainer: ElementRef;
    @ViewChild("chartArea") chartArea: ChartArea;
    public scrollTop = 0;
@@ -1675,6 +1682,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          else if(refreshed && wasHidden) {
             this.chartArea?.restartAnimations();
          }
+         this.onChartLoaded.emit();
       }
    }
 
@@ -1992,8 +2000,18 @@ export class VSChart extends AbstractVSObject<VSChartModel>
     * Check whether the chart has any data (composer).
     */
    get emptyChart(): boolean {
-      return this.showEmptyArea && !this.model.invalid &&
-         (!this.model.axes || this.model.axes.length == 0);
+      if(!this.showEmptyArea || this.model.invalid) {
+         return false;
+      }
+
+      // Non-Cartesian charts (treemap/sunburst/circle-packing/icicle, polar (pie/radar),
+      // relation, geo) never populate axes by design, so an empty axes array does not mean
+      // the chart has no data — defer to the server's own noData flag for those instead.
+      if(!GraphTypes.isRect(this.model.chartType)) {
+         return !!this.model.noData;
+      }
+
+      return !this.model.axes || this.model.axes.length == 0;
    }
 
    /**

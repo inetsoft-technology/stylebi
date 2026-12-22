@@ -105,21 +105,56 @@ public class PipedriveQuery extends EndpointJsonQuery<PipedriveEndpoint> {
 
    @Override
    protected void updatePagination(PipedriveEndpoint endpoint) {
-      if(endpoint.isPaged()) {
+      if(!endpoint.isPaged()) {
+         paginationSpec = PaginationSpec.builder()
+            .type(PaginationType.NONE)
+            .build();
+      }
+      else if(isVersion2(endpoint)) {
+         // v2 pages by an opaque cursor and reports the end with a null next_cursor. It carries
+         // no offset and no total, so the v1 spec below cannot drive it: there is no next_start
+         // to advance and nothing to count towards.
+         paginationSpec = PaginationSpec.builder()
+            .type(PaginationType.ITERATION)
+            .hasNextParam(PaginationParamType.JSON_PATH, "$.additional_data.next_cursor")
+            .pageOffsetParamToRead(PaginationParamType.JSON_PATH, "$.additional_data.next_cursor")
+            .pageOffsetParamToWrite(PaginationParamType.QUERY, "cursor")
+            .maxResultsPerPageParam(PaginationParamType.QUERY, "limit")
+            .maxResultsPerPage(pageLimit(endpoint))
+            .build();
+      }
+      else {
+         // How v1 pages, and how every endpoint still on v1 continues to page.
          paginationSpec = PaginationSpec.builder()
             .type(PaginationType.ITERATION)
             .hasNextParam(PaginationParamType.JSON_PATH, "$.additional_data.pagination.more_items_in_collection")
             .pageOffsetParamToRead(PaginationParamType.JSON_PATH, "$.additional_data.pagination.next_start")
             .pageOffsetParamToWrite(PaginationParamType.QUERY, "start")
             .maxResultsPerPageParam(PaginationParamType.QUERY, "limit")
-            .maxResultsPerPage(500)
+            .maxResultsPerPage(pageLimit(endpoint))
             .build();
       }
-      else {
-         paginationSpec = PaginationSpec.builder()
-            .type(PaginationType.NONE)
-            .build();
-      }
+   }
+
+   /**
+    * The page size an endpoint is read with. Pipedrive's list endpoints accept up to
+    * {@link #DEFAULT_PAGE_LIMIT}, but its search endpoints reject anything above 100, so an
+    * endpoint that is stricter declares its own limit in endpoints.json.
+    */
+   private static int pageLimit(PipedriveEndpoint endpoint) {
+      return endpoint.getPageLimit() > 0 ? endpoint.getPageLimit() : DEFAULT_PAGE_LIMIT;
+   }
+
+   /**
+    * Whether an endpoint targets Pipedrive's v2 API.
+    *
+    * <p>Read from the suffix rather than from a declared property, because the suffix is what
+    * actually decides which API is called — a flag could disagree with it, and the two failure
+    * modes that produces (v1 paging against v2, or the reverse) are both silent.</p>
+    */
+   private static boolean isVersion2(PipedriveEndpoint endpoint) {
+      final String suffix = endpoint.getSuffix();
+      return suffix != null && suffix.startsWith(VERSION_2_PREFIX);
    }
 
    @Override
@@ -136,4 +171,7 @@ public class PipedriveQuery extends EndpointJsonQuery<PipedriveEndpoint> {
       private final Map<String, PipedriveEndpoint> endpoints =
          Endpoints.load(PipedriveEndpoints.class);
     }
+
+   static final String VERSION_2_PREFIX = "/api/v2/";
+   static final int DEFAULT_PAGE_LIMIT = 500;
 }

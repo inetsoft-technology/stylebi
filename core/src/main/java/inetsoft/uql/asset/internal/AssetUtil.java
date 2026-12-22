@@ -224,6 +224,25 @@ public class AssetUtil {
     */
    public static void getConditionDependeds(Worksheet ws,
                                             ConditionListWrapper list, Set set) {
+      getConditionDependeds(ws, list, set, null, true);
+   }
+
+   /**
+    * Get condition assemblies depended on, the tables read by JavaScript values included.
+    * @param self the assembly owning the condition, never a dependency of itself.
+    */
+   public static void getConditionDependeds(Worksheet ws, ConditionListWrapper list, Set set,
+                                            Assembly self)
+   {
+      getConditionDependeds(ws, list, set, self, true);
+   }
+
+   /**
+    * @param scripts true to include the tables read by JavaScript values (Bug #80088).
+    */
+   public static void getConditionDependeds(Worksheet ws, ConditionListWrapper list, Set set,
+                                            Assembly self, boolean scripts)
+   {
       if(list == null) {
          return;
       }
@@ -246,6 +265,10 @@ public class AssetUtil {
                acondition.getDependeds(set);
             }
 
+            if(scripts) {
+               getConditionScriptDependeds(ws, item, set, self);
+            }
+
             UserVariable[] vars = condition.getAllVariables();
 
             for(int j = 0; j < vars.length; j++) {
@@ -265,6 +288,97 @@ public class AssetUtil {
             }
          }
       }
+   }
+
+   /**
+    * Get the tables read by the JavaScript values of the conditions, so a table used by a
+    * condition script can't be removed (Bug #80088).
+    */
+   public static void getConditionScriptDependeds(Worksheet ws, ConditionListWrapper list,
+                                                  Set set, Assembly self)
+   {
+      if(list == null || list instanceof ConditionAssembly) {
+         return;
+      }
+
+      for(int i = 0; i < list.getConditionSize(); i += 2) {
+         getConditionScriptDependeds(ws, list.getConditionItem(i), set, self);
+      }
+   }
+
+   private static void getConditionScriptDependeds(Worksheet ws, ConditionItem item, Set set,
+                                                   Assembly self)
+   {
+      if(!(item.getXCondition() instanceof AssetCondition)) {
+         return;
+      }
+
+      AssetCondition acondition = (AssetCondition) item.getXCondition();
+
+      for(int j = 0; j < acondition.getValueCount(); j++) {
+         Object val = acondition.getValue(j);
+
+         if(val instanceof ExpressionValue) {
+            ExpressionValue eval = (ExpressionValue) val;
+            String exp = eval.getExpression();
+
+            if(ExpressionValue.JAVASCRIPT.equals(eval.getType()) && exp != null &&
+               !exp.isEmpty())
+            {
+               for(Assembly assembly : getScriptDependedAssemblies(ws, exp, self)) {
+                  if(assembly instanceof TableAssembly) {
+                     set.add(new AssemblyRef(assembly.getAssemblyEntry()));
+                  }
+               }
+            }
+         }
+      }
+   }
+
+   /**
+    * Get the tables and variables a script reads.
+    * @param self the assembly owning the script, excluded from the result.
+    */
+   public static Set<Assembly> getScriptDependedAssemblies(Worksheet ws, String exp,
+                                                           Assembly self)
+   {
+      Set<Assembly> dependeds = new HashSet<>();
+      ScriptIterator iterator = new ScriptIterator(exp);
+      ScriptIterator.ScriptListener listener = new ScriptIterator.ScriptListener() {
+         @Override
+         public void nextElement(ScriptIterator.Token token, ScriptIterator.Token pref,
+                                 ScriptIterator.Token cref)
+         {
+            if(token.isRef() && !Assembly.FIELD.equals(token.val) &&
+               (pref == null || !Assembly.FIELD.equals(pref.val)))
+            {
+               Assembly assembly = ws.getAssembly(token.val);
+
+               if(assembly instanceof TableAssembly && !assembly.equals(self)) {
+                  dependeds.add(assembly);
+               }
+            }
+
+            //bug1327952910298, make variable has depended.
+            if(token.isRef() && cref != null && cref.isRef() && pref == null &&
+               "parameter".equals(token.val))
+            {
+               for(Assembly assembly : ws.getAssemblies()) {
+                  if(assembly instanceof VariableAssembly) {
+                     UserVariable uvar = ((VariableAssembly) assembly).getVariable();
+
+                     if(uvar != null && uvar.getName().equals(cref.val)) {
+                        dependeds.add(assembly);
+                     }
+                  }
+               }
+            }
+         }
+      };
+
+      iterator.addScriptListener(listener);
+      iterator.iterate();
+      return dependeds;
    }
 
    /**
@@ -552,6 +666,14 @@ public class AssetUtil {
          return null;
       }
 
+      // Bug #76400: a ColumnRef's own alias (e.g. an aggregate output alias set by
+      // set_group_aggregate) is about to be discarded by the unwrap below. A downstream table
+      // (e.g. the auto per-viewsheet mirror Worksheet.getVSTableAssembly lazily creates) may have
+      // folded that same alias into one of its own columns' bare attribute name (see
+      // MirrorTableAssembly.updateColumnSelection -> AssetUtil.getOuterAttribute), so keep it
+      // around as a last-resort match key in case the raw-attribute match below finds nothing.
+      String origAlias = ref instanceof ColumnRef ? ((ColumnRef) ref).getAlias() : null;
+
       if(ref instanceof ColumnRef) {
          ref = ((ColumnRef) ref).getDataRef();
       }
@@ -603,7 +725,32 @@ public class AssetUtil {
          }
       }
 
-      return column2;
+      if(column2 != null) {
+         return column2;
+      }
+
+      // Bug #76400 fallback: nothing matched the raw attribute name. If the original (pre-unwrap)
+      // ref carried an alias, try it against candidate columns' own bare ATTRIBUTE (not their
+      // alias) -- covers a downstream table whose column selection was rebuilt from a column that
+      // carried this same alias, baking the alias in as that column's own attribute name (e.g.
+      // AssetUtil.getOuterAttribute, used by MirrorTableAssembly.updateColumnSelection). Only a
+      // column with no alias of its own is eligible, so this never masks a genuine, differently-
+      // aliased column that happens to share this bare name.
+      if(origAlias != null && origAlias.length() > 0) {
+         iter = columns.getAttributes();
+
+         while(iter.hasMoreElements()) {
+            ColumnRef dref = (ColumnRef) iter.nextElement();
+
+            if(Tool.equals(dref.getAttribute(), origAlias) &&
+               (dref.getAlias() == null || dref.getAlias().isEmpty()))
+            {
+               return dref;
+            }
+         }
+      }
+
+      return null;
    }
 
    /**
@@ -1402,6 +1549,23 @@ public class AssetUtil {
    }
 
    /**
+    * Like isMergeable, but for concatenation: the date bucket has no type-widening step the way
+    * the number bucket does (see ConcatenatedTableAssembly.getDefaultColumnSelection), so treating
+    * DATE and TIME_INSTANT as interchangeable there is unsound -- require an exact match instead.
+    *
+    * @param dtype1 the specified data type a.
+    * @param dtype2 the specified data type b.
+    * @return <tt>true</tt> if mergeable for concatenation, <tt>false</tt> otherwise.
+    */
+   public static boolean isMergeableForConcat(String dtype1, String dtype2) {
+      if(isDateType(dtype1) || isDateType(dtype2)) {
+         return dtype1.equals(dtype2);
+      }
+
+      return isMergeable(dtype1, dtype2);
+   }
+
+   /**
     * Check if is a string type.
     *
     * @param dtype the specified data type.
@@ -2192,6 +2356,70 @@ public class AssetUtil {
    }
 
    /**
+    * Find a path of dependencies that leads from an assembly back to itself, to say which
+    * assemblies form the cycle that {@link #getDependedAssemblies(AbstractSheet, Assembly, boolean,
+    * boolean, boolean)} reports as the assembly depending on itself. It follows the same
+    * dependencies as that method and is meant for the failure path only.
+    *
+    * @param sheet    the specified sheet container.
+    * @param assembly the assembly that depends on itself.
+    * @param view     <tt>true</tt> to include view, <tt>false</tt> otherwise.
+    * @param out      <tt>out</tt> to include out, <tt>false</tt> otherwise.
+    * @return the assembly names along the path, first and last being the given assembly, or an
+    *         empty list if no path back to the assembly exists.
+    */
+   public static List<String> findDependencyCycle(AbstractSheet sheet, Assembly assembly,
+                                                  boolean view, boolean out)
+   {
+      LinkedList<String> path = new LinkedList<>();
+      path.add(assembly.getName());
+
+      if(findDependencyCycle0(sheet, assembly, assembly, path, new HashSet<>(), view, out)) {
+         return new ArrayList<>(path);
+      }
+
+      return new ArrayList<>();
+   }
+
+   private static boolean findDependencyCycle0(
+      AbstractSheet sheet, Assembly root, Assembly current, LinkedList<String> path,
+      Set<Assembly> visited, boolean view, boolean out)
+   {
+      AssemblyRef[] refs = sheet.getDependeds(current.getAssemblyEntry(), view, out);
+
+      for(AssemblyRef ref : refs) {
+         if(ref.getType() != AssemblyRef.INPUT_DATA && ref.getType() != AssemblyRef.OUTPUT_DATA) {
+            continue;
+         }
+
+         Assembly next = sheet.getAssembly(ref.getEntry());
+
+         if(next == null) {
+            continue;
+         }
+
+         if(next == root) {
+            path.add(root.getName());
+            return true;
+         }
+
+         if(!visited.add(next)) {
+            continue;
+         }
+
+         path.add(next.getName());
+
+         if(findDependencyCycle0(sheet, root, next, path, visited, view, out)) {
+            return true;
+         }
+
+         path.removeLast();
+      }
+
+      return false;
+   }
+
+   /**
     * Check if a variable is contained in a list.
     *
     * @param list the specified list.
@@ -2737,6 +2965,84 @@ public class AssetUtil {
    }
 
    /**
+    * Checks whether shrinking an unpivot's header column count from {@code oldHcol} to a
+    * smaller {@code newHcol} would move a column into the melted range whose type is
+    * incompatible with it, using the exact {@code sameType}/{@code allNumber} rule
+    * {@link #unpivot(XTable, int)} itself applies once the melt actually executes. This lets a
+    * caller reject the shrink up front (using the source table's declared column types) instead
+    * of letting {@code unpivot} silently coerce the melted column to {@code STRING} and inject
+    * one phantom "column name as data" row per source row.
+    *
+    * @param cs      the pre-unpivot source table's column selection, in column order
+    * @param oldHcol the current header column count
+    * @param newHcol the proposed header column count
+    *
+    * @return {@code null} if the shrink is type-safe (or not actually a shrink), otherwise a
+    *         message naming the first offending column and the conflicting types
+    */
+   public static String checkUnpivotShrinkTypeConflict(ColumnSelection cs, int oldHcol, int newHcol) {
+      if(newHcol >= oldHcol) {
+         return null;
+      }
+
+      int colCount = cs.getAttributeCount();
+
+      // An out-of-range newHcol isn't this helper's bound-check to enforce -- that's the
+      // caller's job (e.g. WorksheetEditService.editUnpivot's own headerColumns check) -- but it
+      // also isn't a type conflict this helper can meaningfully answer, so treat it as no
+      // conflict rather than indexing types[] with it below.
+      if(newHcol < 0 || newHcol >= colCount) {
+         return null;
+      }
+
+      String[] types = new String[colCount];
+
+      for(int i = newHcol; i < colCount; i++) {
+         DataRef ref = cs.getAttribute(i);
+         types[i] = ref instanceof ColumnRef ? ((ColumnRef) ref).getDataType() : XSchema.STRING;
+      }
+
+      boolean sameType = true;
+      boolean allNumber = true;
+
+      for(int i = newHcol + 1; i < colCount; i++) {
+         String t0 = types[i - 1];
+         String t1 = types[i];
+
+         if(!XSchema.isNumericType(t0) || !XSchema.isNumericType(t1)) {
+            allNumber = false;
+         }
+
+         if(!Objects.equals(t0, t1)) {
+            sameType = false;
+         }
+      }
+
+      if(sameType || allNumber) {
+         return null;
+      }
+
+      // The melt is not incremental (it always recomputes over [newHcol, colCount)), but the
+      // columns already at [oldHcol, colCount) are the ones the caller expects to keep their
+      // current type, so they are what a departing column is judged against.
+      String meltType = oldHcol < colCount ? types[oldHcol] : null;
+
+      for(int i = newHcol; i < oldHcol; i++) {
+         String type = types[i];
+         boolean compatible = Objects.equals(type, meltType) ||
+            (XSchema.isNumericType(type) && XSchema.isNumericType(meltType));
+
+         if(!compatible) {
+            String name = cs.getAttribute(i).getName();
+            return name + " cannot move from header to melted columns: it is type '" + type +
+               "' but the melted columns are type '" + meltType + "'.";
+         }
+      }
+
+      return null;
+   }
+
+   /**
     * Unpivot: header row is changed to a column named "Dimension", and crosstab
     * cells are changed to a column called "Measure".
     */
@@ -2815,10 +3121,15 @@ public class AssetUtil {
    }
 
    private static String getNextColumnName(Object[] headers, String prefix) {
-      Collection existing = Arrays.stream(headers).collect(toSet());
+      // columns are matched ignoring case downstream, so a kept header that differs from the
+      // generated name only by case ("measure" vs "Measure") counts as taken
+      Set<String> existing = Arrays.stream(headers)
+         .filter(Objects::nonNull)
+         .map(h -> h.toString().toLowerCase())
+         .collect(toSet());
       String name = prefix;
 
-      for(int i = 1; existing.contains(name); name = prefix + "_" + i++) {
+      for(int i = 1; existing.contains(name.toLowerCase()); name = prefix + "_" + i++) {
          // empty
       }
 
@@ -2955,38 +3266,66 @@ public class AssetUtil {
       }
 
       if(XSchema.DOUBLE.equals(type)) {
-         NumberFormat fmt = NFMT;
          str = trimPlus(str);
+         NumberFormat fmt = numericFormatForShape(str);
 
-         if(str.endsWith("%")) {
-            fmt = PFMT;
-         }
-         else if(str.length() > 0 && str.charAt(0) == '$') {
-            fmt = CFMT;
-         }
-         else if(str.startsWith("-$")) {
-            fmt = CFMT;
-         }
-         else if(str.startsWith("($") && str.endsWith(")")) {
-            fmt = C2FMT;
-         }
-
-         try {
-            ParsePosition pos = new ParsePosition(0);
-            fmt.parseObject(str, pos);
-
-            if(pos.getIndex() != str.length()) {
-               throw new RuntimeException("failed: " + pos.getIndex());
-            }
-
+         if(fmt != null) {
             fmtMap.put((String) header, fmt);
          }
-         catch(Throwable ex) {
+         else {
             type = XSchema.STRING;
          }
       }
 
       return type;
+   }
+
+   /**
+    * Pick the numeric format matching a value's own shape (plain, percent, currency,
+    * or parenthesized negative currency) and confirm it consumes the entire string.
+    *
+    * @return the matching format, or null if none of the candidate formats fully parse it.
+    */
+   private static NumberFormat numericFormatForShape(String str) {
+      NumberFormat fmt = NFMT;
+
+      if(str.endsWith("%")) {
+         fmt = PFMT;
+      }
+      else if(str.length() > 0 && str.charAt(0) == '$') {
+         fmt = CFMT;
+      }
+      else if(str.startsWith("-$")) {
+         fmt = CFMT;
+      }
+      else if(str.startsWith("($") && str.endsWith(")")) {
+         fmt = C2FMT;
+      }
+
+      ParsePosition pos = new ParsePosition(0);
+      fmt.parseObject(str, pos);
+
+      return pos.getIndex() == str.length() ? fmt : null;
+   }
+
+   /**
+    * Re-derive and apply the numeric format matching a value's own shape. Used as a
+    * fallback when a column's cached format (picked from a sample of scanned rows)
+    * doesn't fully match a later row's own shape, e.g. a percent value beyond the
+    * type-detection scan window in an otherwise plain-number column.
+    *
+    * @return the parsed number, or null if no candidate format fully matches.
+    */
+   public static Number parseNumberByShape(String str) {
+      str = trimPlus(str);
+      NumberFormat fmt = numericFormatForShape(str);
+
+      if(fmt == null) {
+         return null;
+      }
+
+      Object result = fmt.parseObject(str, new ParsePosition(0));
+      return result instanceof Number ? (Number) result : null;
    }
 
    /**
@@ -3512,10 +3851,17 @@ public class AssetUtil {
 
    public static boolean debug = false;
    private static DecimalFormat numFmt = null;
-   private static final DecimalFormat NFMT = new DecimalFormat("#,###.#");
-   private static final NumberFormat PFMT = NumberFormat.getPercentInstance();
-   private static final NumberFormat CFMT = new DecimalFormat("$#,##0.##;-$#,##0.##");
-   private static final NumberFormat C2FMT = new DecimalFormat("$#,##0.##;($#,##0.##)");
+   // these recognize StyleBI's own canonical numeric/currency/percent text
+   // representations during import-time type sniffing (not user-facing
+   // rendering), so they must stay pinned to Locale.US regardless of the
+   // JVM default locale in effect when AssetUtil is first class-loaded.
+   private static final DecimalFormat NFMT =
+      new DecimalFormat("#,###.#", DecimalFormatSymbols.getInstance(Locale.US));
+   private static final NumberFormat PFMT = NumberFormat.getPercentInstance(Locale.US);
+   private static final NumberFormat CFMT =
+      new DecimalFormat("$#,##0.##;-$#,##0.##", DecimalFormatSymbols.getInstance(Locale.US));
+   private static final NumberFormat C2FMT =
+      new DecimalFormat("$#,##0.##;($#,##0.##)", DecimalFormatSymbols.getInstance(Locale.US));
 
    private static final String REPOSITORY_KEY = AssetUtil.class.getName() + ".repository";
    private static final String DESIGN_REPOSITORY_KEY =

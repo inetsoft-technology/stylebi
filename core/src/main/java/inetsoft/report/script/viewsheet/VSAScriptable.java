@@ -61,6 +61,43 @@ public class VSAScriptable
    }
 
    /**
+    * Clear the names recorded by {@link #getUnrecognizedWrites()}, so a caller can scope
+    * tracking to a single script execution.
+    */
+   public void resetUnrecognizedWrites() {
+      unrecognizedWrites.clear();
+   }
+
+   /**
+    * Names passed to {@link #putMember(String, Object)} since the last {@link
+    * #resetUnrecognizedWrites()} that did not match a registered {@code propmap} property, and
+    * so fell back to the generic per-assembly expando map instead of actually being applied.
+    */
+   public List<String> getUnrecognizedWrites() {
+      return new ArrayList<>(unrecognizedWrites);
+   }
+
+   /**
+    * Clear the names recorded by {@link #getRejectedWrites()}, so a caller can scope tracking
+    * to a single script execution.
+    */
+   public void resetRejectedWrites() {
+      rejectedWrites.clear();
+   }
+
+   /**
+    * Names passed to {@link #putMember(String, Object)} since the last {@link
+    * #resetRejectedWrites()} that DID match a registered {@code propmap} property, but whose
+    * setter declined to apply the value -- e.g. {@link #setSize}/{@link #setPosition} when
+    * {@code box.isRuntime()} is false, which is always the case for a Composer design-mode
+    * session. Distinct from {@link #getUnrecognizedWrites()}, which is for names that were never
+    * registered as a scriptable property at all.
+    */
+   public List<String> getRejectedWrites() {
+      return new ArrayList<>(rejectedWrites);
+   }
+
+   /**
     * Add properties.
     */
    private void init() {
@@ -184,6 +221,7 @@ public class VSAScriptable
             desc.set(element, value);
          }
          else {
+            unrecognizedWrites.add(name);
             getVarMap().put(name, value);
          }
       }
@@ -470,6 +508,9 @@ public class VSAScriptable
 
          info.setPixelSize(dim);
       }
+      else {
+         rejectedWrites.add("size");
+      }
    }
 
    /**
@@ -513,6 +554,9 @@ public class VSAScriptable
          // only the targeted assembly is marked, children moved along with a container
          // keep their design-relative placement (e.g. stay flush with a bottom tab bar)
          info.setPositionByScript(true);
+      }
+      else {
+         rejectedWrites.add("position");
       }
    }
 
@@ -1147,6 +1191,14 @@ public class VSAScriptable
    private boolean includedAll = true;
    private Object element = null;
    private boolean inited = false;
+   // Names that missed propmap and fell back to the expando map in putMember(); see
+   // resetUnrecognizedWrites()/getUnrecognizedWrites().
+   private final List<String> unrecognizedWrites = Collections.synchronizedList(new ArrayList<>());
+
+   // Names that DID match a propmap property but whose setter declined to apply the value
+   // (currently only setSize/setPosition, gated on box.isRuntime()); see
+   // resetRejectedWrites()/getRejectedWrites().
+   private final List<String> rejectedWrites = Collections.synchronizedList(new ArrayList<>());
 
    private static final Logger LOG = LoggerFactory.getLogger(VSAScriptable.class);
 }

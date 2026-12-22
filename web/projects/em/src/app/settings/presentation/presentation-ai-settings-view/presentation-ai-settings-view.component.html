@@ -50,6 +50,58 @@
               <input matInput [(ngModel)]="model.chatAppLogoUrl" (input)="emitModel()">
               <mat-hint>_#(ai.assistant.logo.url.hint)</mat-hint>
             </mat-form-field>
+            @if (wizSettingsVisible) {
+              <mat-checkbox [(ngModel)]="model.wizPortalVisible" (change)="emitModel()">
+                _#(wiz.portal.visible)
+              </mat-checkbox>
+              <mat-form-field appearance="outline" color="accent" class="chat-url-field">
+                <mat-label>_#(Wiz Service URL)</mat-label>
+                <input matInput [(ngModel)]="model.wizServiceUrl" (input)="emitModel()">
+                <mat-hint>_#(wiz.service.url.hint)</mat-hint>
+              </mat-form-field>
+              @if (wizEventsVisible) {
+                <h3 class="events-title" data-test="events-section">_#(em.presentation.wizEvents.title)</h3>
+                <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
+                                subscriptSizing="dynamic">
+                  <mat-label>_#(em.presentation.wizEvents.url)</mat-label>
+                  <input matInput data-test="events-url" [(ngModel)]="model.wizEventsRedisUrl"
+                         (input)="emitModel()">
+                  <mat-hint>_#(em.presentation.wizEvents.url.hint)</mat-hint>
+                </mat-form-field>
+                <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
+                                subscriptSizing="dynamic">
+                  <mat-label>_#(em.presentation.wizEvents.user)</mat-label>
+                  <input matInput data-test="events-user" [(ngModel)]="model.wizEventsRedisUser"
+                         placeholder="stylebi-events" (input)="emitModel()">
+                  <mat-hint>_#(em.presentation.wizEvents.user.hint)</mat-hint>
+                </mat-form-field>
+                <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
+                                subscriptSizing="dynamic">
+                  <mat-label>_#(Password)</mat-label>
+                  <input matInput type="text" data-test="events-password"
+                         autocomplete="off" autocapitalize="off" spellcheck="false" [formControl]="passwordControl"
+                         (focus)="selectPlaceholder($event)" (input)="emitModel()">
+                  <mat-hint>
+                    <span [style.display]="passwordRemoved || passwordMissing ? 'none' : null">_#(em.presentation.wizEvents.password.hint)</span>
+                    <span [style.display]="passwordMissing ? null : 'none'">_#(em.presentation.wizEvents.passwordMissing)</span>
+                    <span class="events-warning" [style.display]="passwordRemoved ? null : 'none'">_#(em.presentation.wizEvents.passwordRemoved)</span>
+                  </mat-hint>
+                </mat-form-field>
+                <mat-checkbox data-test="events-allow-plaintext"
+                              [(ngModel)]="model.wizEventsRedisAllowPlaintext"
+                              (change)="emitModel()">
+                  _#(em.presentation.wizEvents.allowPlaintext)
+                </mat-checkbox>
+                <div class="events-checkbox-hint">_#(em.presentation.wizEvents.allowPlaintext.hint)</div>
+                <mat-form-field appearance="outline" color="accent" class="chat-url-field events-field"
+                                subscriptSizing="dynamic">
+                  <mat-label>_#(em.presentation.wizEvents.caFile)</mat-label>
+                  <input matInput data-test="events-ca-file" [(ngModel)]="model.wizEventsRedisCaFile"
+                         (input)="emitModel()">
+                  <mat-hint>_#(em.presentation.wizEvents.caFile.hint)</mat-hint>
+                </mat-form-field>
+              }
+            }
           </div>
         </mat-card-content>
       </mat-card>

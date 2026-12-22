@@ -395,6 +395,34 @@ public class Condition extends AbstractCondition {
       return val;
    }
 
+   /**
+    * Get the Double of a finite number with a fractional part (a number or a numeric string)
+    * that is compared with an integral column (integer, long, short, byte). Converting such a
+    * value to the column type silently truncates it (4.5 becomes 4, so "&gt;= 4.5" would act
+    * as "&gt;= 4"), so every place that converts a condition value to the column type up front
+    * keeps this value instead, as {@link #getComparisonValue(int)} does for a stored string.
+    * @param type the data type of the condition.
+    * @param value the condition value.
+    * @return the fractional value, or null if the type is not integral or the value is not a
+    * finite number with a fractional part.
+    */
+   public static Double getFractionalIntegralValue(String type, Object value) {
+      if(!isIntegralType(type)) {
+         return null;
+      }
+
+      if(value instanceof String) {
+         return getFractionalValue((String) value);
+      }
+
+      if(value instanceof Number) {
+         double dval = ((Number) value).doubleValue();
+         return Double.isFinite(dval) && dval != Math.rint(dval) ? dval : null;
+      }
+
+      return null;
+   }
+
    private static boolean isIntegralType(String type) {
       return XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
          XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type);
@@ -894,6 +922,7 @@ public class Condition extends AbstractCondition {
          String valueType = Tool.getDataType(value);
          boolean sameType = Tool.equals(valueType, type);
          SortedValues cache = sortedValues;
+         boolean unsafeForBinarySearch = false;
          // optimization, avoid iterative search. (54486)
          // the list is normalized against the cell, so it is reused only for cells that
          // normalize the values the same way (bug #82410)
@@ -920,15 +949,33 @@ public class Condition extends AbstractCondition {
                }
             }
 
+            // a numeric probe is compared numerically against string elements, so the
+            // elements must be sorted in numeric order too or binarySearch misses (80356)
+            if(value instanceof Number && !normalizeNumericStrings(currentSortedValues)) {
+               unsafeForBinarySearch = true;
+            }
+
             Collections.sort(currentSortedValues, comp);
 
-            // a list built for a cell of another type is not reused for the column's cells
-            if(sameType && !"".equals(value)) {
+            // a list built for a cell of another type is not reused for the column's cells.
+            // only cache a list whose normalization matches the condition type, otherwise a
+            // later probe of the declared type would reuse a list sorted in the wrong order
+            boolean numericType = XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
+               XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type) ||
+               XSchema.DOUBLE.equals(type) || XSchema.FLOAT.equals(type);
+
+            if(sameType && !"".equals(value) && !unsafeForBinarySearch &&
+               (value instanceof Number) == numericType)
+            {
                sortedValues = SortedValues.with(cache, hasFloat, value, currentSortedValues);
             }
          }
 
-         if(!sameType && currentSortedValues.size() > 0 &&
+         if(unsafeForBinarySearch) {
+            final Object currentValue = value;
+            result = currentSortedValues.stream().anyMatch(sv -> comp.compare(currentValue, sv) == 0);
+         }
+         else if(!sameType && currentSortedValues.size() > 0 &&
             !Tool.equals(Tool.getDataType(currentSortedValues.get(0)), valueType))
          {
             final Object currentValue = value;
@@ -1823,6 +1870,10 @@ public class Condition extends AbstractCondition {
       cal.setTimeInMillis(System.currentTimeMillis());
       int year = cal.get(Calendar.YEAR);
       cal.set(year + yn, 0, 1); // Jan 1st yn years earlier
+      cal.set(Calendar.HOUR_OF_DAY, 0);
+      cal.set(Calendar.MINUTE, 0);
+      cal.set(Calendar.SECOND, 0);
+      cal.set(Calendar.MILLISECOND, 0);
       java.sql.Date date1 = new java.sql.Date(cal.getTimeInMillis());
       cal.set(year + yn, 11, 31); // Sep 31th yn years earlier
       java.sql.Date date2 = new java.sql.Date(cal.getTimeInMillis());
@@ -2010,6 +2061,28 @@ public class Condition extends AbstractCondition {
       }
 
       return obj.getClass();
+   }
+
+   /**
+    * Convert numeric-looking string elements to Double in place.
+    * @return false if a string looks numeric but could not be parsed, in which case the list
+    * can not be ordered consistently with numeric probes and must be scanned linearly.
+    */
+   private static boolean normalizeNumericStrings(List<Object> list) {
+      for(int i = 0; i < list.size(); i++) {
+         Object obj = list.get(i);
+
+         if(obj instanceof String && NumberUtils.isCreatable((String) obj)) {
+            try {
+               list.set(i, Double.valueOf(((String) obj).trim()));
+            }
+            catch(NumberFormatException ex) {
+               return false;
+            }
+         }
+      }
+
+      return true;
    }
 
    /**

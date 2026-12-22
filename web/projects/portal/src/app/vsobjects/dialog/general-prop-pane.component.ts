@@ -39,6 +39,8 @@ import { NgIf } from "@angular/common";
 export class GeneralPropPane implements OnInit {
    @Input() vsId: string;
    @Input() assemblyName: string;
+   /** Passed on to the dynamic value combos: see DynamicComboBox.wizScopedColumns. */
+   @Input() wizScopedColumns: boolean = false;
    @Input() model: GeneralPropPaneModel;
    @Input() form: UntypedFormGroup;
    @Input() variableValues: string[];

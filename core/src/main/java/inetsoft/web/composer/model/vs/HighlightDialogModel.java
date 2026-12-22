@@ -17,6 +17,7 @@
  */
 package inetsoft.web.composer.model.vs;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import inetsoft.web.binding.drm.DataRefModel;
 
 import javax.annotation.Nullable;
@@ -137,6 +138,33 @@ public class HighlightDialogModel implements Serializable {
       this.nonsupportBrowseFields = nonsupportBrowseFields;
    }
 
+   /**
+    * True when a chart highlight on a measure that exists only while a date comparison is active
+    * should be refused (the programmatic caller path) instead of accepted and later lost (the Composer GUI).
+    */
+   @JsonIgnore
+   public boolean isRejectDerivedMeasure() {
+      return rejectDerivedMeasure;
+   }
+
+   public void setRejectDerivedMeasure(boolean rejectDerivedMeasure) {
+      this.rejectDerivedMeasure = rejectDerivedMeasure;
+   }
+
+   /**
+    * True to read and write a chart mark highlight in the measure's own group even where the chart
+    * type reads one chart-wide group (the programmatic caller path removing a highlight left behind by a
+    * chart type change). Ignored when no measure resolves, and for axis and text regions.
+    */
+   @JsonIgnore
+   public boolean isRefLevelGroup() {
+      return refLevelGroup;
+   }
+
+   public void setRefLevelGroup(boolean refLevelGroup) {
+      this.refLevelGroup = refLevelGroup;
+   }
+
    public boolean isAxis() {
       return axis;
    }
@@ -161,6 +189,19 @@ public class HighlightDialogModel implements Serializable {
       this.vizModern = vizModern;
    }
 
+   /**
+    * The write revision this model was read at. See
+    * {@link inetsoft.report.composition.RuntimeViewsheet#getWriteRevision()} and
+    * 2026-08-17-write-coordination-implementation.md.
+    */
+   public Integer getRevision() {
+      return revision;
+   }
+
+   public void setRevision(Integer revision) {
+      this.revision = revision;
+   }
+
     private int row;
     private int col;
     private String measure;
@@ -176,6 +217,9 @@ public class HighlightDialogModel implements Serializable {
     private String[] usedHighlightNames;
     private List<String> nonsupportBrowseFields;
     private boolean axis;
+   private boolean rejectDerivedMeasure;
+   private boolean refLevelGroup;
     private boolean text;
     private boolean vizModern;
+    private Integer revision;
 }

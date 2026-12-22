@@ -95,6 +95,8 @@ class AddDeleteVSObjectScriptErrorTest {
       CoreLifecycleService service =
          mock(CoreLifecycleService.class, withSettings().defaultAnswer(CALLS_REAL_METHODS));
       ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      // getSandbox() resolves the assembly's sandbox through the box
+      when(box.getSandboxForAssembly(anyString())).thenReturn(box);
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
 

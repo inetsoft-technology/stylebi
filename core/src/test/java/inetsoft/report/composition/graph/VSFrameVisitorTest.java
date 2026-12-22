@@ -27,6 +27,7 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -59,11 +60,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class VSFrameVisitorTest {
    private static final String FIELD = "Region";
 
+   private CategoricalColorFrameContext.Scope scope;
+
    @BeforeEach
    void setUp() {
+      // the context only holds state inside a bound scope (Bug #78989)
+      scope = CategoricalColorFrameContext.bind(null);
       CategoricalColorFrameContext context = CategoricalColorFrameContext.getContext();
       context.setDimensionColors(new HashMap<>());
       context.setSharedFrames(new HashMap<>());
+   }
+
+   @AfterEach
+   void tearDown() {
+      scope.close();
    }
 
    private static DataSet data(String... regions) {

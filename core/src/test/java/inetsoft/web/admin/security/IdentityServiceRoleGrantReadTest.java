@@ -120,7 +120,9 @@ class IdentityServiceRoleGrantReadTest {
          .identityID(new IdentityID("alice", ORG)).type(Identity.USER).build();
       service.setIdentityPermissions(id, id, type, principal, List.of(alice), ORG);
       ArgumentCaptor<Permission> captor = ArgumentCaptor.forClass(Permission.class);
-      verify(authz).setPermission(eq(type), eq(id), captor.capture());
+      // the storage key is always scoped to an explicit org, here the resolved one (Bug #76866,
+      // Defect A), so the write is the four-argument form
+      verify(authz).setPermission(eq(type), eq(id), captor.capture(), eq(ORG));
       when(authz.getPermission(type, id, ORG)).thenReturn(captor.getValue());
 
       assertEquals(Set.of("alice@orga"), read(type, id));

@@ -42,15 +42,30 @@ package inetsoft.web.assistant;
 import inetsoft.sree.SreeEnv;
 import inetsoft.web.admin.presentation.AISettingsService;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import javax.net.ssl.SSLContext;
+import java.net.http.HttpClient;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Covers the two static helpers shared by {@link AIAssistantController} and
+ * {@code HttpAssistantDocSearchGateway}: base-URL resolution and the trust-all TLS bypass.
+ *
+ * <p>Neither helper had test coverage before this class. In particular {@code applyAssistantTls}
+ * fixed a real defect (a trust-all {@code X509TrustManager} alone skips certificate chain
+ * validation but not hostname verification) with no regression test; the real handshake is covered
+ * in {@link AssistantTlsHandshakeTest}.</p>
+ */
 @Tag("core")
+@ExtendWith(MockitoExtension.class)
 class AIAssistantControllerTest {
    private MockedStatic<SreeEnv> sreeEnvStatic;
 
@@ -75,6 +90,16 @@ class AIAssistantControllerTest {
          .thenReturn(serverUrl);
    }
 
+   @Test
+   void resolvesTheInternalUrlTrimmedWhenConfigured() {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.internal.url"))
+         .thenReturn("  https://internal.example.com  ");
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.server.url"))
+         .thenReturn("https://direct.example.com");
+
+      assertEquals("https://internal.example.com", AIAssistantController.resolveAssistantBaseUrl());
+   }
+
    // [G1] the flag gates everything, and its check is case-insensitive
    @ParameterizedTest
    @ValueSource(strings = { "false", "FALSE", "no", "1", "" })
@@ -82,6 +107,15 @@ class AIAssistantControllerTest {
       configure(flag, "https://assistant.internal", "https://assistant.example.com");
       assertFalse(AIAssistantController.isAiAssistantVisible(),
                   "a configured URL must not make the assistant visible while the flag is off");
+   }
+
+   @Test
+   void fallsBackToTheServerUrlWhenTheInternalUrlIsBlank() {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.internal.url")).thenReturn("   ");
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.server.url"))
+         .thenReturn("https://direct.example.com");
+
+      assertEquals("https://direct.example.com", AIAssistantController.resolveAssistantBaseUrl());
    }
 
    @ParameterizedTest
@@ -92,9 +126,36 @@ class AIAssistantControllerTest {
    }
 
    @Test
+   void returnsNullWhenNeitherUrlIsConfigured() {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.internal.url")).thenReturn(null);
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.server.url")).thenReturn(null);
+
+      assertNull(AIAssistantController.resolveAssistantBaseUrl());
+   }
+
+   // This is exactly the defect the underlying fix closed: a trust-all TrustManager skips chain
+   // validation but NOT hostname verification unless endpoint identification is cleared too.
+   @Test
    void notVisibleWhenFlagIsAbsent() {
       configure(null, "https://assistant.internal", null);
       assertFalse(AIAssistantController.isAiAssistantVisible());
+   }
+
+   @Test
+   void installsATrustAllContextWhenVerificationIsDisabled()
+      throws Exception
+   {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.server.ssl.verify", "true"))
+         .thenReturn("false");
+
+      HttpClient.Builder builder = HttpClient.newBuilder();
+      AIAssistantController.applyAssistantTls(builder, "doc search");
+      HttpClient client = builder.build();
+
+      // An untouched HttpClient.Builder's SSLContext is the JVM default (verified empirically:
+      // HttpClient.newBuilder().build().sslContext() == SSLContext.getDefault()). A distinct
+      // instance here confirms the trust-all context was actually installed, not just requested.
+      assertNotSame(SSLContext.getDefault(), client.sslContext());
    }
 
    // [G2] with the flag on, visibility follows the URLs
@@ -110,6 +171,7 @@ class AIAssistantControllerTest {
       "'   ',                      https://assistant.test,      true",
       "https://assistant.internal, '   ',                       true"
    })
+
    void visibilityFollowsTheConfiguredUrls(String internalUrl, String serverUrl, boolean expected) {
       configure("true", internalUrl, serverUrl);
       assertEquals(expected, AIAssistantController.isAiAssistantVisible());
@@ -126,11 +188,28 @@ class AIAssistantControllerTest {
       "true,  NULL,                       https://assistant.test",
       "TRUE,  https://assistant.internal, https://assistant.test"
    })
+
    void serviceAgreesWithController(String visible, String internalUrl, String serverUrl) {
       configure(visible, internalUrl, serverUrl);
       assertEquals(AIAssistantController.isAiAssistantVisible(),
                    new AISettingsService().isAiAssistantVisible(),
                    "AISettingsService must delegate, not keep its own copy of the rule");
+   }
+
+   @Test
+   void leavesTlsUntouchedWhenVerificationIsEnabled() throws Exception {
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("chat.app.server.ssl.verify", "true"))
+         .thenReturn("true");
+
+      HttpClient.Builder builder = HttpClient.newBuilder();
+      AIAssistantController.applyAssistantTls(builder, "doc search");
+      HttpClient client = builder.build();
+
+      // Observed empirically on an untouched builder (Temurin 21): the endpoint identification
+      // algorithm defaults to null, not "HTTPS" or "". Asserting against that observed baseline
+      // rather than an assumed one.
+      assertNull(client.sslParameters().getEndpointIdentificationAlgorithm());
+      assertSame(SSLContext.getDefault(), client.sslContext());
    }
 
    // isSslVerifyEnabled() (Bug #81264): verification must default to on, and the explicit

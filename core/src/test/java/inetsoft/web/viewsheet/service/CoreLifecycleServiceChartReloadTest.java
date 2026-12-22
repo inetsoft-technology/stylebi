@@ -26,7 +26,6 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssemblyEntry;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
-import inetsoft.web.embed.EmbedAssemblyInfo;
 import inetsoft.web.viewsheet.command.ChartReloadingCommand;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -240,7 +239,7 @@ class CoreLifecycleServiceChartReloadTest {
    /** An embedded chart (embed API) is opened by its own flow. */
    @Test
    void nothingIsToldInEmbedAssemblyMode() throws Exception {
-      when(rvs.getEmbedAssemblyInfo()).thenReturn(mock(EmbedAssemblyInfo.class));
+      when(rvs.hasEmbeddedAssembly()).thenReturn(true);
       run("Other", true, true, charts(8), List.of());
       assertEquals(List.of(), told());
    }
@@ -290,7 +289,7 @@ class CoreLifecycleServiceChartReloadTest {
 
    @Test
    void aWholeViewsheetRefreshInEmbedAssemblyModeTellsNoChart() {
-      when(rvs.getEmbedAssemblyInfo()).thenReturn(mock(EmbedAssemblyInfo.class));
+      when(rvs.hasEmbeddedAssembly()).thenReturn(true);
       charts(8);
       service.sendChartReloading(rvs, dispatcher);
 

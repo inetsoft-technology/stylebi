@@ -22,7 +22,6 @@ import inetsoft.graph.internal.GDefaults;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
-import inetsoft.report.StyleFont;
 import inetsoft.util.css.CSSParameter;
 import org.apache.commons.lang3.ArrayUtils;
 
@@ -245,6 +244,11 @@ public final class ChartFormatDefaults {
                CompositeTextFormat colFmt = axisDesc.getColumnLabelTextFormat(col);
 
                if(colFmt != null) {
+                  // reset to the axis default each pass, so a cleared object font/color
+                  // does not leave a stale default behind (Bug #77597)
+                  colFmt.getDefaultFormat().setFont(axisDesc.getAxisLabelTextFormat()
+                                                       .getDefaultFormat().getFont());
+                  initDefaultFormat(colFmt, ctx);
                   copyDefaultFormat(colFmt.getDefaultFormat(), objFmt);
                   colFmt.getCSSFormat().setParentCSSParams(parentParams);
                }
@@ -273,11 +277,10 @@ public final class ChartFormatDefaults {
                      CompositeTextFormat colFmt = axisDesc.getColumnLabelTextFormat(col);
 
                      if(colFmt != null) {
-                        if(StyleFont.isDefaultFont(colFmt.getDefaultFormat().getFont())) {
-                           colFmt.getDefaultFormat().setFont(axisDesc.getAxisLabelTextFormat()
-                                                                .getDefaultFormat().getFont());
-                        }
-
+                        // reset to the axis default each pass, so a cleared object font/color
+                        // does not leave a stale default behind (Bug #77597)
+                        colFmt.getDefaultFormat().setFont(axisDesc.getAxisLabelTextFormat()
+                                                             .getDefaultFormat().getFont());
                         initDefaultFormat(colFmt, ctx);
                         copyDefaultFormat(colFmt.getDefaultFormat(), objFmt);
                         colFmt.getCSSFormat().setParentCSSParams(parentParams);
@@ -508,11 +511,10 @@ public final class ChartFormatDefaults {
             CompositeTextFormat colFmt = axisDesc.getColumnLabelTextFormat(col);
 
             if(colFmt != null) {
-               if(StyleFont.isDefaultFont(colFmt.getDefaultFormat().getFont())) {
-                  colFmt.getDefaultFormat().setFont(
-                     axisDesc.getAxisLabelTextFormat().getDefaultFormat().getFont());
-               }
-
+               // reset to the axis default each pass, so a cleared object font/color
+               // does not leave a stale default behind (Bug #77597)
+               colFmt.getDefaultFormat().setFont(
+                  axisDesc.getAxisLabelTextFormat().getDefaultFormat().getFont());
                initDefaultFormat(colFmt, ctx);
                copyDefaultFormat(colFmt.getDefaultFormat(), objFmt);
                colFmt.getCSSFormat().setParentCSSParams(parentParams);

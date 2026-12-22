@@ -399,6 +399,27 @@ public class IgniteSessionRepository
       Principal principal = session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
 
       if(principal instanceof SRPrincipal srp) {
+         // A service principal is rebuilt from a verified token by the service token
+         // authentication filter and is never registered by a login. When the plugin request
+         // carries no session cookie, the filter stores it in a new throwaway session. That
+         // principal carries the browser's identity and session id, so its login key equals the
+         // browser's and isActiveUser() below is true exactly when the browser is logged in. The
+         // throwaway does not own that login, so its end must not deregister it (bug #81146). The
+         // throwaway's own id differs from the client session id in the principal. If the request
+         // also carried the browser's cookie, the filter stored the service principal in the
+         // browser's own session, whose id equals the client session id; that session does own
+         // the login, so it still logs out. Explicit logout and admin kick end service sessions
+         // through loggedOut(), not here.
+         if(PrincipalClassifier.get().isServicePrincipal(srp) &&
+            !Objects.equals(srp.getUser().getSession(), session.getId()))
+         {
+            // DEBUG, not INFO: a throwaway ends once per cookieless plugin request
+            LOG.debug("Ended throwaway service session {} (client session {}) of user {}; " +
+                      "login not deregistered", shortId(session.getId()),
+                      shortId(srp.getUser().getSession()), principal.getName());
+            return;
+         }
+
          String sessionId = session.getId();
 
          // deleteById() and this node's own entryRemoved()/entryExpired() reaction to the same
@@ -412,16 +433,42 @@ public class IgniteSessionRepository
             return;
          }
 
+         // Build the log arguments before logging out, so that nothing after the logout can
+         // throw and skip the callers' follow-up work.
+         String shortSessionId = shortId(sessionId);
+         String shortClientSessionId = shortId(srp.getUser().getSession());
+         String reason = logoffReason == null || logoffReason.isEmpty() ?
+            "unspecified" : logoffReason;
+         String userName = principal.getName();
+
          try {
             if(securityEngine.isActiveUser(principal)) {
                String remoteHost = srp.getUser().getIPAddress();
                authenticationService.logout(principal, remoteHost, logoffReason);
+               LOG.info("Session {} ended ({}); login deregistered for user {} (client " +
+                        "session {})", shortSessionId, reason, userName, shortClientSessionId);
+            }
+            else {
+               // DEBUG: deleteById() removes the session, and this node's own entryRemoved()/
+               // entryExpired() reaction to that removal reaches here again after the login was
+               // already deregistered, so one session end would otherwise log two INFO lines.
+               LOG.debug("Session {} ended ({}); login already not active for user {} " +
+                         "(client session {})", shortSessionId, reason, userName,
+                         shortClientSessionId);
             }
          }
          finally {
             loggingOutSessions.remove(sessionId);
          }
       }
+   }
+
+   /**
+    * Session ids are bearer-like, so INFO lines carry only a fixed-length prefix, which is still
+    * enough to match lines across logs.
+    */
+   private static String shortId(String id) {
+      return id == null ? null : id.length() <= 8 ? id : id.substring(0, 8);
    }
 
    @Override
@@ -445,6 +492,14 @@ public class IgniteSessionRepository
                   principal.equals(igniteSession.getAttribute(RepletRepository.PRINCIPAL_COOKIE)))
                {
                   String sessionId = entry.getValue().getId();
+
+                  // record why the server ends the session, so the SessionDeletedEvent that
+                  // follows the removal can tell the browser (a fixed code, never free text)
+                  if(event.getEndReason() != null) {
+                     igniteSession.setAttribute(SessionEvent.END_REASON_ATTRIBUTE,
+                                                event.getEndReason());
+                  }
+
                   withRetry(() -> this.sessions.remove(sessionId));
                   break;
                }

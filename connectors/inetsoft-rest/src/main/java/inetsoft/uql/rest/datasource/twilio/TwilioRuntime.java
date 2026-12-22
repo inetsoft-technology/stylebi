@@ -35,7 +35,7 @@ public class TwilioRuntime extends EndpointJsonRuntime {
          dataSource.setMonitorRequest(true);
       }
 
-      return super.runQuery(query, params);
+      return runQueryCopy(tabularQuery, query, params);
    }
 
    private static final Set<String> monitorEndpoints = new HashSet<>(Arrays.asList(

@@ -157,6 +157,11 @@ public abstract class VSTableDataHelper extends ExporterHelper {
    protected Rectangle2D getObjectPixelBounds(TableDataVSAssemblyInfo info,
       VSTableLens lens, CoordinateHelper vHelper)
    {
+      if(lens == null) {
+         Point pos = info.getPixelOffset();
+         return new Rectangle2D.Double(pos.x, pos.y, 0, 0);
+      }
+
       boolean match = getExporter().isMatchLayout();
       Rectangle tableRange = getTableRectangle(info, lens);
       Dimension size = new Dimension(tableRange.width, tableRange.height);
@@ -377,7 +382,13 @@ public abstract class VSTableDataHelper extends ExporterHelper {
 
       // @by stephenwebster, draw after the data so the object borders are on top
       // of the data borders.
-      drawObjectFormat(info, lens, true);
+      // a styled table takes its borders from the table style, as in the viewer
+      // (same precedent as applyTableBorders above) - don't let the object's own
+      // default border overlay overwrite the style border. A border the user set on
+      // the object explicitly still wins over the style.
+      if(!info.isStyled() || hasUserObjectBorder(info)) {
+         drawObjectFormat(info, lens, true);
+      }
    }
 
    /**
@@ -428,6 +439,17 @@ public abstract class VSTableDataHelper extends ExporterHelper {
    }
 
    /**
+    * Check whether the user explicitly set the object border (as opposed to the
+    * default or table-style css border).
+    */
+   protected static boolean hasUserObjectBorder(VSAssemblyInfo info) {
+      VSCompositeFormat fmt = info.getFormat();
+      VSFormat userfmt = fmt == null ? null : fmt.getUserDefinedFormat();
+      return userfmt != null &&
+         (userfmt.isBordersDefined() || userfmt.isBordersValueDefined());
+   }
+
+   /**
     * Set the table (vsobject) borders to the left/bottom/right cell so the
     * border on the outer edge doesn't look like broken in to (different color)
     * segments.
@@ -446,6 +468,15 @@ public abstract class VSTableDataHelper extends ExporterHelper {
       }
 
       if(!left && !bottom && !right && !top) {
+         return;
+      }
+
+      // a styled table takes its borders from the table style, as in the viewer,
+      // unless the user set an object border explicitly
+      if(info instanceof TableDataVSAssemblyInfo &&
+         ((TableDataVSAssemblyInfo) info).isStyled() &&
+         !hasUserObjectBorder(info))
+      {
          return;
       }
 

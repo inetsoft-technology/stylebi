@@ -18,6 +18,7 @@
 package inetsoft.web.viewsheet.controller;
 
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.web.admin.presentation.AISettingsService;
 import inetsoft.web.viewsheet.command.SetPrincipalCommand;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,8 +50,12 @@ public class PrincipalController {
          return null;
       }
 
-      return new SetPrincipalCommand(securityEngine, aiSettingsService, principal, ownRuntimeIds,
-                                     request.getSession().getId());
+      SetPrincipalCommand command =
+         new SetPrincipalCommand(securityEngine, aiSettingsService, principal, ownRuntimeIds,
+                                 request.getSession().getId());
+      command.getExtensionProperties()
+         .putAll(SheetExtensionSupport.get().getPrincipalProperties(principal));
+      return command;
    }
 
    private final SecurityEngine securityEngine;

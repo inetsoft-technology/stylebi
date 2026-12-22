@@ -21,6 +21,8 @@ import inetsoft.report.internal.Util;
 import inetsoft.sree.*;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
@@ -71,13 +73,20 @@ public class RepositoryFolderService {
       String folderName = "/".equals(path) ? "/" : registryManager.getName(path);
       int idx = path.lastIndexOf(folderName);
       String parentFolder = idx == 0 ? "/" : path.substring(0, idx - 1);
-      boolean editable = !("Built-in Admin Reports".equals(folderName) && "/".equals(parentFolder));
+      // Bug #84225, a managed folder created by an extension is not registered in the replet
+      // registry, and is opened from the asset repository; one created in EM is registered
+      boolean managed = !isWorksheetFolder && owner == null &&
+         ManagedFolderPolicy.get().isManagedFolder(path) && !registry.isFolder(path) &&
+         AssetUtil.getAssetRepository(false).containsEntry(new AssetEntry(
+            AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER, path, null));
+      boolean editable = !managed &&
+         !("Built-in Admin Reports".equals(folderName) && "/".equals(parentFolder));
 
       List<String> fnsList = Arrays.stream(registry.getFolders(path, false))
          .filter(fn -> hasPermission(fn, ResourceType.REPORT, ResourceAction.READ, principal))
          .collect(Collectors.toList());
 
-      if(!(registry.isFolder(path) || isWorksheetFolder)) {
+      if(!(registry.isFolder(path) || isWorksheetFolder || managed)) {
          throw new MessageException(catalog.getString("em.repository.missingResource", path));
       }
 

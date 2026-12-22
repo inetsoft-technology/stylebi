@@ -60,6 +60,7 @@ export class Viewsheet extends Sheet {
    modernizeAvailable: boolean = false;
    /** Server-computed: path of the original when this sheet is a modern copy the user can read. */
    modernCopyOf: string = null;
+   chatSessionId: string;
 
    private removeAssemblySubject: Subject<string> = new Subject<string>();
    private layoutChangeSubject: Subject<any> = new Subject<any>();

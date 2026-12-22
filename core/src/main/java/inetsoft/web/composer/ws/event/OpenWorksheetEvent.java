@@ -34,6 +34,17 @@ public abstract class OpenWorksheetEvent {
    public abstract boolean createQuery();
 
    /**
+    * A runtime the server already opened, which this browser must attach to instead of opening
+    * its own — the {@code open_base_worksheet} programmatic flow. {@code null} for the normal case where
+    * the browser is the one opening the worksheet.
+    *
+    * <p>Mirrors {@code OpenViewsheetEvent.runtimeViewsheetId}, which the viewsheet pane has long
+    * used for the same purpose.
+    */
+   @Nullable
+   public abstract String runtimeId();
+
+   /**
     * The runtime identifier of the viewsheet this worksheet is being opened from
     * (e.g. clicking the base worksheet link in the composer's bottom status bar),
     * so the new worksheet's sandbox can be linked back to it. Null when the

@@ -231,3 +231,7 @@ terraform.rc
 CODEX_SESSION_START.md
 docs/portal-shell-bootstrap-cleanup.md
 AGENTS.md
+
+# Local git worktrees created for isolated feature branches (using-git-worktrees convention) --
+# lives at the repo root, sibling to the checkouts it holds; never meant to be tracked.
+.worktrees/

@@ -227,7 +227,10 @@ class AzureBlobLookupRunnerTest {
       final AzureBlobQuery query = query();
       query.setExpandTop(false);
 
-      assertEquals("{EnumerationResults.NextMarker=null;" + CONTAINER + ".Name=c1;" +
+      // the root's ServiceEndpoint attribute is a column too (Bug #79489)
+      assertEquals("{EnumerationResults.NextMarker=null;" +
+                   "EnumerationResults.@ServiceEndpoint=https://acct.blob.core.windows.net/;" +
+                   CONTAINER + ".Name=c1;" +
                    CONTAINER + ".Blobs.EnumerationResults.NextMarker=null;" +
                    CONTAINER + ".Blobs.EnumerationResults.Blobs.Blob.Name=b1;}",
                    dump(rows(run(query, handler))));

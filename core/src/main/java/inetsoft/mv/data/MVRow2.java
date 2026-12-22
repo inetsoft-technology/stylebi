@@ -283,8 +283,37 @@ public class MVRow2 extends MVRow {
        *                <code>Double.doubleToLongBits</code> key, may be null.
        */
       public RowComparator(boolean[] orders, boolean[] bitKeys) {
+         this(orders, bitKeys, null);
+      }
+
+      /**
+       * @param foldGroups true for the groups whose string values that differ only by case are
+       *                   the same group (Bug #84772), may be null.
+       */
+      public RowComparator(boolean[] orders, boolean[] bitKeys, boolean[] foldGroups) {
          this.orders = orders;
          this.bitKeys = bitKeys;
+         this.foldGroups = foldGroups;
+      }
+
+      /**
+       * Keep the case sensitive smallest spelling of each folding group when two rows that
+       * compare equal are merged, so the group value doesn't depend on the order the blocks
+       * arrive in.
+       *
+       * @param row   the merged row, its group values may be replaced.
+       * @param other the row merged into it.
+       */
+      public void keepRepresentative(MVRow2 row, MVRow2 other) {
+         for(int i = 0; foldGroups != null && i < foldGroups.length; i++) {
+            if(foldGroups[i] && Tool.compare(other.groups2[i], row.groups2[i], true, true) < 0) {
+               row.groups2[i] = other.groups2[i];
+            }
+         }
+      }
+
+      private boolean isFold(int i) {
+         return foldGroups != null && i < foldGroups.length && foldGroups[i];
       }
 
       @Override
@@ -305,12 +334,29 @@ public class MVRow2 extends MVRow {
                g2 = MVRow.sortKey((Long) g2);
             }
 
-            // follow the same case sensitivity as the non-MV sort (string.compare.casesensitive)
-            long rc = Tool.compare(g1, g2, Tool.isCaseSensitive(), true);
+            long rc;
 
-            // values that differ only by case are distinct groups, keep the order total
-            if(rc == 0) {
-               rc = Tool.compare(g1, g2, true, true);
+            if(isFold(i)) {
+               // values that differ only by case are the same group (Bug #84772)
+               if(g1 instanceof Character) {
+                  g1 = g1.toString();
+               }
+
+               if(g2 instanceof Character) {
+                  g2 = g2.toString();
+               }
+
+               rc = Tool.compare(g1, g2, false, true);
+            }
+            else {
+               // follow the same case sensitivity as the non-MV sort (string.compare.casesensitive)
+               rc = Tool.compare(g1, g2, Tool.isCaseSensitive(), true);
+
+               // the group keeps case (e.g. a column of a case sensitive database): values that
+               // differ only by case are distinct groups, keep the order total
+               if(rc == 0) {
+                  rc = Tool.compare(g1, g2, true, true);
+               }
             }
 
             if(rc != 0) {
@@ -325,6 +371,7 @@ public class MVRow2 extends MVRow {
 
       private boolean[] orders;
       private boolean[] bitKeys;
+      private boolean[] foldGroups;
    }
 
    Object[] groups2;

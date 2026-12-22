@@ -330,14 +330,14 @@ class RuntimePartitionRaceTest {
       });
       PhysicalModelManagerService manager = manager(svc1);
       Method updateSaved = PhysicalModelManagerService.class.getDeclaredMethod(
-         "updateSavedRuntime", RuntimePartitionService.RuntimeXPartition.class, long.class);
+         "updateSavedRuntime", RuntimePartitionService.RuntimeXPartition.class, long.class, long.class);
       updateSaved.setAccessible(true);
 
       // a save that no other change overlaps shows the saved partition and clears the moves
       RuntimePartitionService.RuntimeXPartition saved = svc1.getRuntimePartition(id);
       long version = saved.getVersion();
       saved.getPartition().setDescription("saved");
-      updateSaved.invoke(manager, saved, version);
+      updateSaved.invoke(manager, saved, version, -1L);
       RuntimePartitionService.RuntimeXPartition runtime = svc2.getRuntimePartition(id);
       assertEquals("saved", runtime.getPartition().getDescription());
       assertTrue(runtime.getMovedTables().isEmpty());
@@ -351,7 +351,7 @@ class RuntimePartitionRaceTest {
       version = saved.getVersion();
       saved.getPartition().setDescription("saved again");
       manager(svc2).addJoin(id, join(), "public.ORDER_DETAILS");
-      updateSaved.invoke(manager, saved, version);
+      updateSaved.invoke(manager, saved, version, -1L);
       runtime = svc2.getRuntimePartition(id);
       assertEquals(1, runtime.getPartition().getRelationshipCount(), "the join was lost");
       assertTrue(runtime.getMovedTables().contains("public.ORDERS"),

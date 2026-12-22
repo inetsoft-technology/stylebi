@@ -145,8 +145,8 @@ class OneDriveTextColumnTypeTest {
       assertEquals(2, upper.length);
       assertEquals("integer", upper[0].getType().type());
       assertEquals("string", upper[1].getType().type());
-      // read line by line, the header is the line "Order
-      assertEquals(1, txt.length);
+      // since Bug #83822 a .txt header is read as one delimited record too, so the quoted line break stays inside the first column name
+      assertEquals(2, txt.length);
    }
 
    // the query dialog reloads the columns on every open, refresh and OK (setExcelSheet), and

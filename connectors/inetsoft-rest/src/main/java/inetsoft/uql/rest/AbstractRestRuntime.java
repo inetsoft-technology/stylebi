@@ -50,6 +50,9 @@ public abstract class AbstractRestRuntime extends TabularRuntime {
       boolean cancelled = false;
       XTableNode result = null;
       boolean preview = false;
+      final boolean[] timedOut = { false };
+      final List<UserMessage> userMsgs = Collections.synchronizedList(new ArrayList<>());
+      Exception failure = null;
 
       try {
          preview = params != null && "true".equals(params.get(XQuery.HINT_PREVIEW));
@@ -68,8 +71,7 @@ public abstract class AbstractRestRuntime extends TabularRuntime {
          }
 
          TimedQueue.TimedRunnable timeoutRunnable = null;
-         final boolean[] timedOut = { false };
-         final List<UserMessage> userMsgs = new ArrayList<>();
+         final int[] effectiveTimeout = { 0 };
 
          try {
             Future<XTableNode> future = executor.submit(() -> {
@@ -104,6 +106,7 @@ public abstract class AbstractRestRuntime extends TabularRuntime {
                   timeout *= ((RestJsonQuery) query).getLookupCount() * 2 + 1;
                }
 
+               effectiveTimeout[0] = timeout;
                TimedQueue.add(timeoutRunnable = new TimedQueue.TimedRunnable(timeout * 1000L) {
                   @Override
                   public void run() {
@@ -122,6 +125,10 @@ public abstract class AbstractRestRuntime extends TabularRuntime {
                TimedQueue.remove(timeoutRunnable);
 
                if(timedOut[0]) {
+                  // structured, so a caller can say "timed out after N s" without matching the
+                  // localized message below (see TabularQuery.getTimedOutSeconds)
+                  query.setTimedOutSeconds(effectiveTimeout[0]);
+
                   // a cancelled live/preview query already returns whatever partial data
                   // was fetched (see QueryRunner.run()), so notify with a non-blocking
                   // toast instead of the modal error dialog that would otherwise make the
@@ -158,10 +165,37 @@ public abstract class AbstractRestRuntime extends TabularRuntime {
       catch(Exception ex) {
          LOG.error("Failed to run query.", ex);
          result = null;
+         failure = ex;
       }
 
       if(cancelled) {
          throw new CancelledException();
+      }
+
+      // A runner reports a failed read as a user message plus an empty (null) result, which is
+      // indistinguishable from a legitimately empty response. Throw so the failure is not cached
+      // as an empty table by the callers (query sandbox, data cache); an empty response that
+      // raised no message, or a run that was marked completed, still returns null.
+      if(result == null && !timedOut[0] && !query.isRunCompleted()) {
+         final String message;
+
+         synchronized(userMsgs) {
+            message = userMsgs.stream()
+               .filter(m -> m != null && m.getMessage() != null && !m.getMessage().isEmpty())
+               .map(UserMessage::getMessage)
+               .findFirst().orElse(null);
+         }
+
+         if(message != null) {
+            throw new RuntimeException(message);
+         }
+
+         if(failure != null && !(failure instanceof InterruptedException) &&
+            !(failure instanceof CancellationException))
+         {
+            throw new RuntimeException(
+               "Error executing Rest query: " + failure.getMessage(), failure);
+         }
       }
 
       return result;

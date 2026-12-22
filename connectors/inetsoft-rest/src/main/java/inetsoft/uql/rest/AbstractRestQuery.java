@@ -21,10 +21,15 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import inetsoft.uql.rest.pagination.PaginationSpec;
 import inetsoft.uql.rest.pagination.PaginationType;
 import inetsoft.uql.tabular.*;
+import inetsoft.uql.util.HeadersAndRowsJsonTable;
 import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 
 import java.io.PrintWriter;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 @View(vertical=true, value={
    @View1("suffix"),
@@ -84,6 +89,25 @@ public abstract class AbstractRestQuery extends TabularQuery {
 
    public boolean isExpandedPathEnabled() {
       return isExpanded() && !isExpandTop();
+   }
+
+   /**
+    * Nested objects the query selects, as object path to leaf paths relative to the row root.
+    * Lets the table build the leaf columns of an object that is null on every row. Empty by
+    * default, so columns stay purely data-driven. Not a bean property on purpose.
+    */
+   public Map<String, List<String>> declaredObjectColumns() {
+      return Collections.emptyMap();
+   }
+
+   /**
+    * Column types the source declares, used only for a column that is null on every row. Null by
+    * default, so such columns stay string. Not a bean property on purpose.
+    *
+    * @return a supplier of column name to type name, called lazily, or null.
+    */
+   public Supplier<Map<String, String>> declaredColumnTypes() {
+      return null;
    }
 
    public PaginationType getPaginationType() {
@@ -147,6 +171,17 @@ public abstract class AbstractRestQuery extends TabularQuery {
       super.setTimeout(seconds);
    }
 
+   /**
+    * Gets the order in which the data source writes the day and month of slash separated dates,
+    * e.g. 5/10/2026.
+    *
+    * @return true if the day is before the month, false if the month is before the day, or null
+    * if the data source does not declare it, in which case the order of the server locale is used.
+    */
+   public Boolean getDmyOrder() {
+      return null;
+   }
+
    public String getRowsPath() {
       return rowsPath;
    }
@@ -161,6 +196,15 @@ public abstract class AbstractRestQuery extends TabularQuery {
 
    public void setHeadersPath(String headersPath) {
       this.headersPath = headersPath;
+   }
+
+   /**
+    * The table that reads a response whose headers and rows sit at {@link #getHeadersPath()} and
+    * {@link #getRowsPath()}. A query whose response needs more than reading those two paths
+    * overrides it.
+    */
+   public HeadersAndRowsJsonTable createHeadersAndRowsTable() {
+      return new HeadersAndRowsJsonTable(headersPath, rowsPath);
    }
 
    @Override

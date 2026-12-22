@@ -18,6 +18,7 @@
 package inetsoft.uql;
 
 import inetsoft.test.*;
+import inetsoft.uql.asset.DateCondition;
 import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
@@ -325,6 +326,144 @@ class ConditionTest {
 
       assertTrue(cond.evaluate(2));
       assertFalse(cond.evaluate(9));
+   }
+
+   // ---- ONE_OF on integer-family columns whose stored values are Strings (bug #80356) ----------
+
+   private static Condition oneOf(String type, boolean negated, Object... vals) {
+      Condition cond = new Condition(type);
+      cond.setOperation(XCondition.ONE_OF);
+      cond.setNegated(negated);
+
+      for(Object v : vals) {
+         cond.addValue(v);
+      }
+
+      return cond;
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_nineAndTwentyFour_allMatch() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+      assertFalse(cond.evaluate(7));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_threeValues_allMatch() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "24", "9", "5");
+      assertTrue(cond.evaluate(24));
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(5));
+      assertFalse(cond.evaluate(7));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_longerList() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24", "5", "7", "100", "12");
+
+      for(int i : new int[] { 9, 24, 5, 7, 100, 12 }) {
+         assertTrue(cond.evaluate(i), "expected match for " + i);
+      }
+
+      assertFalse(cond.evaluate(8));
+      assertFalse(cond.evaluate(1));
+   }
+
+   @Test
+   void oneOf_longType_stringValues_allMatch() {
+      Condition cond = oneOf(XSchema.LONG, false, "9", "24");
+      assertTrue(cond.evaluate(9L));
+      assertTrue(cond.evaluate(24L));
+      assertFalse(cond.evaluate(5L));
+   }
+
+   @Test
+   void oneOf_shortType_stringValues_allMatch() {
+      Condition cond = oneOf(XSchema.SHORT, false, "9", "24");
+      assertTrue(cond.evaluate((short) 9));
+      assertTrue(cond.evaluate((short) 24));
+      assertFalse(cond.evaluate((short) 5));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_negated() {
+      Condition cond = oneOf(XSchema.INTEGER, true, "9", "24");
+      assertFalse(cond.evaluate(9));
+      assertFalse(cond.evaluate(24));
+      assertTrue(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_withNonNumericAndEmpty() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "abc", "", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_integerType_sameConditionProbedRepeatedly() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+
+      for(int round = 0; round < 3; round++) {
+         assertTrue(cond.evaluate(9));
+         assertTrue(cond.evaluate(24));
+         assertFalse(cond.evaluate(5));
+      }
+   }
+
+   @Test
+   void oneOf_integerType_sameConditionDifferentProbeTypes() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24L));
+      assertTrue(cond.evaluate(9));
+      assertFalse(cond.evaluate(5L));
+   }
+
+   @Test
+   void oneOf_integerType_stringProbeThenIntegerProbe_sameCondition() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+      assertTrue(cond.evaluate("9"));
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_longType_stringProbeThenLongProbe_sameCondition() {
+      Condition cond = oneOf(XSchema.LONG, false, "9", "24");
+      assertTrue(cond.evaluate("24"));
+      assertTrue(cond.evaluate(9L));
+      assertTrue(cond.evaluate(24L));
+      assertFalse(cond.evaluate(5L));
+   }
+
+   @Test
+   void oneOf_integerType_unparseableNumericLookingString_fallsBackToLinear() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "0x10", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_integerType_integerValues_unchanged() {
+      Condition cond = oneOf(XSchema.INTEGER, false, 9, 24);
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_stringType_numericLookingStrings_unchanged() {
+      Condition cond = oneOf(XSchema.STRING, false, "9", "24");
+      assertTrue(cond.evaluate("9"));
+      assertTrue(cond.evaluate("24"));
+      assertFalse(cond.evaluate("5"));
    }
 
    // ---- STARTING_WITH / CONTAINS / LIKE: wildcard semantics (case-sensitivity is Section 2c) --
@@ -1576,6 +1715,69 @@ class ConditionTest {
          cal.add(Calendar.DAY_OF_MONTH, -1);
 
          assertFalse(cond.isInDateRange("tomorrow", cal.getTime()));
+      }
+
+      // PC-006 (bug corpus #76350 follow-on item C), control case: toSqlCondition(boolean, String)
+      // is the rescue mechanism XUtil.convertVariableCondition's trailing else branch routes a
+      // plain-string DATE_IN value through at SQL-merge time. A builtin range name already resolves
+      // correctly here today -- this is not itself the bug; it documents the case the original
+      // diagnosis wrongly believed was broken, and guards it against a future regression.
+      @Test
+      void toSqlConditionResolvesABuiltinRangeNameCaseInsensitively() {
+         DateCondition expected = new DateCondition.MonthCondition(1, 0);
+         Condition expectedRange = expected.toSqlCondition(false);
+
+         Condition exact = new Condition(XSchema.DATE).toSqlCondition(false, "Last month");
+         Condition differentCase = new Condition(XSchema.DATE).toSqlCondition(false, "LAST MONTH");
+
+         assertEquals(XCondition.BETWEEN, exact.getOperation());
+         assertEquals(expectedRange.getValue(0), exact.getValue(0));
+         assertEquals(expectedRange.getValue(1), exact.getValue(1));
+         assertEquals(XCondition.BETWEEN, differentCase.getOperation());
+         assertEquals(expectedRange.getValue(0), differentCase.getValue(0));
+         assertEquals(expectedRange.getValue(1), differentCase.getValue(1));
+      }
+
+      // PC-006 follow-on item C, the actual surviving defect: an unmatched/typo'd DATE_IN name does
+      // not error -- it silently falls back to toNullSqlCondition(1), a hardcoded "one year ago"
+      // range with no relationship to the caller's intent. WorksheetMutationSupport.
+      // resolveDateInCondition intercepts before this point for add_filter/set_conditions/
+      // add_named_group, but this method's own behavior is unchanged and shared by every other
+      // DATE_IN caller system-wide (MV building, report-binding query generation) -- documented here
+      // as a permanent characterization, not a target this fix flips.
+      @Test
+      void toSqlConditionSilentlyDefaultsOnAnUnmatchedName() {
+         Condition expected = new Condition(XSchema.DATE).toNullSqlCondition(1);
+
+         Condition actual = new Condition(XSchema.DATE).toSqlCondition(false, "not a real range");
+
+         assertEquals(XCondition.BETWEEN, actual.getOperation());
+         assertEquals(expected.getValue(0), actual.getValue(0));
+         assertEquals(expected.getValue(1), actual.getValue(1));
+      }
+
+      // toNullSqlCondition(int) built its Jan-1/Dec-31 bounds by overwriting only the
+      // year/month/day Calendar fields on top of "now", leaving the hour/minute/second/
+      // millisecond carried over from whatever instant the call happened to run at. Two
+      // independent invocations -- as in toSqlConditionSilentlyDefaultsOnAnUnmatchedName above --
+      // land at two different real-world instants and so, occasionally, two different
+      // milliseconds, making that test's java.sql.Date#equals (full-millisecond) comparison
+      // intermittently fail even though both dates print the same yyyy-mm-dd. This test pins the
+      // invariant directly -- the returned bounds must be truncated to midnight -- independent of
+      // wall-clock timing.
+      @Test
+      void toNullSqlConditionTruncatesBoundsToMidnight() {
+         Condition condition = new Condition(XSchema.DATE).toNullSqlCondition(1);
+
+         for(int i = 0; i < 2; i++) {
+            Calendar cal = Calendar.getInstance();
+            cal.setTime((Date) condition.getValue(i));
+
+            assertEquals(0, cal.get(Calendar.HOUR_OF_DAY));
+            assertEquals(0, cal.get(Calendar.MINUTE));
+            assertEquals(0, cal.get(Calendar.SECOND));
+            assertEquals(0, cal.get(Calendar.MILLISECOND));
+         }
       }
    }
 }

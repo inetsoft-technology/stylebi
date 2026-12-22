@@ -48,6 +48,8 @@ const HIDE_ON_PRINT_LABEL: string = "_#(js:Hide on Print and Export)";
 export class BasicGeneralPane implements OnInit {
    @Input() vsId: string;
    @Input() assemblyName: string;
+   /** Passed on to the dynamic value combos: see DynamicComboBox.wizScopedColumns. */
+   @Input() wizScopedColumns: boolean = false;
    @Input() model: BasicGeneralPaneModel;
    @Input() form: UntypedFormGroup;
    @Input() variableValues: string[];

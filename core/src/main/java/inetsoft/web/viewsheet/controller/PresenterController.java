@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.io.OutputStream;
 import java.security.Principal;
@@ -53,6 +54,8 @@ public class PresenterController {
     * @param column    the table column
     * @param width     the cell width
     * @param height    the cell height
+    * @param scale     the device pixels per CSS pixel of the client (device pixel ratio times
+    *                  the viewer zoom), 1 when omitted
     * @param runtimeId the viewsheet runtime id
     * @param response  the http response
     */
@@ -62,13 +65,14 @@ public class PresenterController {
                                  @PathVariable("col") int column,
                                  @PathVariable("width") int width,
                                  @PathVariable("height") int height,
+                                 @RequestParam(value = "scale", defaultValue = "1") int scale,
                                  @RemainingPath String runtimeId,
                                  HttpServletResponse response,
                                  Principal principal)
       throws Exception
    {
       BinaryTransfer imageData = presenterServiceProxy
-         .getPresenterImage(runtimeId, assembly, row, column, width, height, principal);
+         .getPresenterImage(runtimeId, assembly, row, column, width, height, scale, principal);
 
       if(!binaryTransferService.isEmpty(imageData)) {
          response.setContentType("image/png");
@@ -84,6 +88,7 @@ public class PresenterController {
     * @param assembly  the text assembly name
     * @param width     the text width
     * @param height    the text height
+    * @param scale     the device pixel ratio of the client, 1 when omitted
     * @param runtimeId the viewsheet runtime id
     * @param response  the http response
     */
@@ -93,13 +98,15 @@ public class PresenterController {
                                  @PathVariable("height") int height,
                                  @PathVariable("layout") boolean layout,
                                  @PathVariable("layoutRegion") int layoutRegion,
+                                 @RequestParam(value = "scale", defaultValue = "1") int scale,
                                  @RemainingPath String runtimeId,
                                  HttpServletResponse response,
                                  Principal principal)
       throws Exception
    {
       BinaryTransfer imageData = presenterServiceProxy
-         .getPresenterImage(runtimeId, assembly, width, height,layout, layoutRegion, principal);
+         .getPresenterImage(runtimeId, assembly, width, height, layout, layoutRegion, scale,
+                            principal);
 
       if(!binaryTransferService.isEmpty(imageData)) {
          response.setContentType("image/png");

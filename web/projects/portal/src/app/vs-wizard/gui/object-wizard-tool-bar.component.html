@@ -20,5 +20,6 @@
 <editor-title-bar [elementName]="elementName" [sourceName]="sourceName" [sheetName]="sheetName"
                   [objectType]="vsObject?.objectType" [aiObjectName]="vsObject?.absoluteName"
                   [helpLinkName]="helpLink" [fullEditorVisible]="isFullEditorVisible"
+                  [fullEditorEnabled]="!recommendPending"
                   (onOpenFullEditor)="openFullEditor()" (onClose)="onClose.emit($event)">
 </editor-title-bar>

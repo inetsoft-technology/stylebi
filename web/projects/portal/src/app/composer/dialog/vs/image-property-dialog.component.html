@@ -31,14 +31,14 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
           </image-general-pane>
         </ng-template>
       </ng-container>
       <ng-container ngbNavItem="dataTab" [disabled]="layoutObject">
         <a ngbNavLink>_#(Data)</a>
         <ng-template ngbNavContent>
-          <data-output-pane [model]="model.dataOutputPaneModel" [runtimeId]="runtimeId"
+          <data-output-pane [model]="model.dataOutputPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
             [variableValues]="variableValues">
           </data-output-pane>
         </ng-template>
@@ -47,7 +47,7 @@
         <a ngbNavLink>_#(Advanced)</a>
         <ng-template ngbNavContent>
           <image-advanced-pane [model]="model.imageAdvancedPaneModel"
-            [selectedImage]="selectedImage" [runtimeId]="runtimeId"
+            [selectedImage]="selectedImage" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
             [objectAddRemoved]="objectAddRemoved"
             [animateGif]="model.imageGeneralPaneModel.staticImagePaneModel.imagePreviewPaneModel.animateGifImage"
             [variableValues]="variableValues" [layoutObject]="layoutObject">
@@ -58,7 +58,8 @@
         <a ngbNavLink>_#(Script)</a>
         <ng-template ngbNavContent>
           <clickable-script-pane [model]="model.clickableScriptPaneModel"
-            [scriptTreeModel]="scriptTreeModel" [preventEscape]="true">
+            [scriptTreeModel]="scriptTreeModel" [preventEscape]="true"
+            [runtimeId]="runtimeId" [socketConnection]="socketConnection" [assembly]="assemblyName">
           </clickable-script-pane>
         </ng-template>
       </ng-container>

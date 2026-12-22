@@ -605,6 +605,8 @@ public class XEngine implements XRepository, XQueryRepository {
          XDataModel model = getDataModel(fullName);
          child.removeFolders();
          child.setName(newName);
+         // the copy is a new data source, it gets an id of its own
+         child.setId(null);
          updateDataSource(child, newName, true, false);
 
          if(model != null) {
@@ -2199,6 +2201,8 @@ public class XEngine implements XRepository, XQueryRepository {
       removeMetaDataFiles(dxName);
       processClusterNodes(dxName);
       loadMetaData(dxName);
+      DataSourceChangeListeners.fireMetadataRefreshed(
+         OrganizationManager.getInstance().getCurrentOrgID(), dxName);
    }
 
    /**
@@ -2208,6 +2212,8 @@ public class XEngine implements XRepository, XQueryRepository {
    public void refreshMetaData() {
       clearLocalMetaDataCache();
       processClusterNodes(null);
+      DataSourceChangeListeners.fireMetadataRefreshed(
+         OrganizationManager.getInstance().getCurrentOrgID(), null);
    }
 
    /**
@@ -2281,6 +2287,7 @@ public class XEngine implements XRepository, XQueryRepository {
       return meta;
    }
 
+   @Override
    public void removeQueryCache(Object session, XQuery xquery, VariableTable vars,
                                Principal user, Class<?> type) throws Exception
    {

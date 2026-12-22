@@ -24,6 +24,7 @@ import { catchError, map } from "rxjs/operators";
 import { ComponentTool } from "../../common/util/component-tool";
 import { SetPrincipalCommand } from "../../vsobjects/command/set-principal-command";
 import { readOwnedSheets } from "./owned-sheets";
+import { WizAvailabilityService } from "../gui/wiz/services/wiz-availability.service";
 
 const NO_PERMISSION_ERROR = "_#(js:composer.authorization.permissionDenied)";
 
@@ -31,6 +32,7 @@ export const composerResolver: ResolveFn<SetPrincipalCommand> = (route: Activate
    const http = inject(HttpClient);
    const modalService = inject(NgbModal);
    const router = inject(Router);
+   const wizAvailability = inject(WizAvailabilityService);
 
    // the sheets this tab had open before a reload are its own, not those of another window
    let params = new HttpParams();
@@ -41,6 +43,9 @@ export const composerResolver: ResolveFn<SetPrincipalCommand> = (route: Activate
          return throwError(error);
       })
    ).pipe(map((data: SetPrincipalCommand) => {
+      // a server with the wiz service says so here, before the Composer starts (wiz migration D34)
+      wizAvailability.applyServerProperties(data);
+
       if(!data.worksheetPermission && !data.viewsheetPermission && !data.tableStylePermission &&
          !data.scriptPermission) {
          ComponentTool.showMessageDialog(modalService, "_#(js:Error)", NO_PERMISSION_ERROR)

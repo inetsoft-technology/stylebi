@@ -45,6 +45,7 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
    showing: AssemblyActionGroup[] = [];
    more: AssemblyActionGroup[] = [];
    moreAction: AssemblyAction = null;
+   hideEditActions: boolean = false;
 
    // Height bands for the anchored strip. Only ACTION_FLOOR is derived: a 26px control needs 4px of
    // clearance above and below, so below 34px no control fits. ACTIONS_MIN (56) is judgement —
@@ -621,7 +622,7 @@ export abstract class AbstractVSActions<T extends VSObjectModel> extends Assembl
                   enabled: () => true,
                   visible: () => !this.vsWizardPreview && !this.mobileDevice
                      && this.isActionVisibleInViewer("Menu Actions")
-                     && this.menuActions.some((g) => g.actions.some((action) => action.visible())),
+                     && AssemblyActionGroup.anyVisible(this.menuActions),
                   childAction: () => this.menuActions
                }
             ]));

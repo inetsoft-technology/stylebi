@@ -75,6 +75,25 @@ class AxisPropertyDialogModelTest {
    }
 
    @Test
+   void aBadNumberLeavesTheDescriptorUntouched() {
+      AxisDescriptor axisDescriptor = new AxisDescriptor();
+      boolean ticks = axisDescriptor.isTicksVisible();
+      java.awt.Color color = axisDescriptor.getLineColor();
+      axisPropertyDialogModel.getAxisLinePaneModel().setShowTicks(!ticks);
+      axisPropertyDialogModel.getAxisLinePaneModel().setLineColor("#ff0000");
+      axisPropertyDialogModel.getAxisLinePaneModel().setIncrement("2");
+      axisPropertyDialogModel.getAxisLinePaneModel().setMinimum("abc");
+
+      assertThrows(NumberFormatException.class, () ->
+         axisPropertyDialogModel.updateAxisPropertyDialogModel(axisDescriptor, "", "", false,
+                                                               VizContext.ofGate()));
+
+      assertEquals(ticks, axisDescriptor.isTicksVisible());
+      assertNull(axisDescriptor.getIncrement());
+      assertEquals(color, axisDescriptor.getLineColor());
+   }
+
+   @Test
    void getCorrectFormat() throws Exception {
       AxisDescriptor axisDescriptor = spy(new AxisDescriptor());
       axisPropertyDialogModel.updateAxisPropertyDialogModel(axisDescriptor, null, "", false,

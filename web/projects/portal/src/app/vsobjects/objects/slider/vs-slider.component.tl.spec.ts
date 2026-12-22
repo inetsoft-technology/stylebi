@@ -45,7 +45,7 @@
 
 import { readFileSync } from "fs";
 import { join } from "path";
-import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { NO_ERRORS_SCHEMA, SimpleChange } from "@angular/core";
 import { ComponentFixture, TestBed, waitForAsync } from "@angular/core/testing";
 import { Subject } from "rxjs";
 import { GuiTool } from "../../../common/util/gui-tool";
@@ -171,6 +171,47 @@ describe("VSSlider", () => {
          const scss = readFileSync(join(__dirname, "vs-slider.component.scss"), "utf-8");
          expect(scss).toMatch(/:host \{[\s\S]*?--slider-value-top-margin: 4px;/);
          expect(scss).toMatch(/:host-context\(\.viz-modern\) \{[\s\S]*?--slider-value-top-margin: var\(--slider-gap\);/);
+      });
+   });
+
+   // ─── Bug #84524: value label placement ────────────────────────────────────
+   // Varies with component height (via verticalCenter) and handle position;
+   // jsdom has no layout, so the placement is asserted through the classes.
+   // The beside placement is part of the legacy (gate-off) geometry; the modern
+   // geometry reserves room above the handle for the label instead.
+
+   describe("Bug #84524 – value label placement", () => {
+      const withHeight = (height: number, vizModern = false) => createVSSlider({
+         vizModern,
+         objectFormat: { ...makeVSSliderModel().objectFormat, height },
+      } as any).comp;
+
+      it.each([36, 60, 89])("should place the label beside the handle at height %i", (h) => {
+         expect(withHeight(h).labelBeside).toBe(true);
+      });
+
+      it.each([96, 100, 120])("should keep the label above the handle at height %i", (h) => {
+         expect(withHeight(h).labelBeside).toBe(false);
+      });
+
+      it.each([36, 60, 89])("should keep the label above the handle at height %i when vizModern is on", (h) => {
+         expect(withHeight(h, true).labelBeside).toBe(false);
+      });
+
+      it("should keep the label on the right of the handle in the left half", () => {
+         const comp = withHeight(36);
+         comp.handlePosition = 0;
+         expect(comp.labelOnLeft).toBe(false);
+         comp.handlePosition = 100; // midpoint of the 200px line
+         expect(comp.labelOnLeft).toBe(false);
+      });
+
+      it("should flip the label to the left of the handle in the right half", () => {
+         const comp = withHeight(36);
+         comp.handlePosition = 101;
+         expect(comp.labelOnLeft).toBe(true);
+         comp.handlePosition = 200;
+         expect(comp.labelOnLeft).toBe(true);
       });
    });
 
@@ -455,6 +496,38 @@ describe("VSSlider", () => {
          let tickLabel = fixture.nativeElement.querySelectorAll(".slider-label")[0];
          expect(valueLabel.style["text-decoration"]).toEqual("underline line-through");
          expect(tickLabel.style["text-decoration"]).toEqual("underline line-through");
+      });
+
+      // Bug #84524
+      it("should apply beside / beside-left classes to the value label on a short slider", () => {
+         let model = makeVSSliderModel();
+         model.vizModern = false; // the beside placement belongs to the legacy geometry
+         model.objectFormat.height = 36;
+         model.currentVisible = true;
+         model.currentLabel = "15";
+         model.value = 90;
+         fixture.componentInstance.model = model;
+         fixture.componentInstance.ngOnChanges({
+            model: new SimpleChange(null, model, false)
+         } as any);
+         fixture.detectChanges();
+
+         const label = fixture.nativeElement.querySelector(".slider-value");
+         expect(label.classList.contains("beside")).toBe(true);
+         expect(label.classList.contains("beside-left")).toBe(true);
+      });
+
+      it("should not apply the beside class on a tall slider", () => {
+         let model = makeVSSliderModel();
+         model.vizModern = false;
+         model.objectFormat.height = 100;
+         model.currentVisible = true;
+         model.currentLabel = "15";
+         fixture.componentInstance.model = model;
+         fixture.detectChanges();
+
+         const label = fixture.nativeElement.querySelector(".slider-value");
+         expect(label.classList.contains("beside")).toBe(false);
       });
 
       // Bug #20993

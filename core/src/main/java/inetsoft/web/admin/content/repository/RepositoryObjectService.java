@@ -449,6 +449,11 @@ public class RepositoryObjectService {
                removeQueryFolder(node.label(), node.path());
                break;
             case RepositoryEntry.SCRIPT:
+               // drop this function's edges to its callees so they are not refused as "used by" it
+               dependencyHandler.updateScriptDependencies(
+                  libManagerProvider.getManager(principal).getScript(node.label()), null,
+                  new AssetEntry(AssetRepository.COMPONENT_SCOPE, AssetEntry.Type.SCRIPT,
+                                 node.label(), null));
                libManagerProvider.getManager(principal).removeScript(node.label());
                libManagerProvider.getManager(principal).save();
                // Bug #78217, the script is already deleted, a failed permission write must not
@@ -495,7 +500,21 @@ public class RepositoryObjectService {
                break;
             case RepositoryEntry.FOLDER:
             case RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER:
-               if(RecycleUtils.isInRecycleBin(node.path())) {
+               if(isManagedFolder(node, registry)) {
+                  // Bug #84225, a managed folder created by an extension is in the asset
+                  // repository only and not in the replet registry, whose rename and remove find
+                  // nothing to change for it, so it is removed from the asset repository
+                  // directly, as the Composer does, and the policy removes what belongs to it.
+                  // A managed path that is registered (created in EM) is in both stores, and
+                  // the asset repository refuses to remove it, so it takes the registry path.
+                  AssetRepository assetRepository = AssetUtil.getAssetRepository(false);
+                  AssetEntry managedFolder = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                     AssetEntry.Type.REPOSITORY_FOLDER, node.path(), null);
+                  assetRepository.removeFolder(managedFolder, principal, true);
+                  ManagedFolderPolicy.get().afterFolderRemoved(
+                     assetRepository, node.path(), principal);
+               }
+               else if(RecycleUtils.isInRecycleBin(node.path())) {
                   removeFolder(node, registry);
                }
                else if(permanent) {
@@ -713,6 +732,21 @@ public class RepositoryObjectService {
                                                                Principal principal,
                                                                boolean withDataSource)
    {
+      return removeDataSourceFolderResult(dxname, force, principal, withDataSource).status();
+   }
+
+   /**
+    * Removes a data source folder with its data sources and subfolders, and reports every data
+    * source that was removed with it, for callers that clean up by what was removed.
+    *
+    * @param withDataSource see {@link #removeDataSourceFolder(String, boolean, Principal, boolean)}.
+    *
+    * @return the reason it may not be deleted, or the data sources that were deleted with the
+    * folder, in the order they were checked, each with the type it had before it was removed.
+    */
+   public synchronized FolderDeleteResult removeDataSourceFolderResult(
+      String dxname, boolean force, Principal principal, boolean withDataSource)
+   {
       // Bug #77725, a data source at the path of the folder
       if(!withDataSource) {
          dataSourceRegistry.checkDataSourceFolderDeletePathClash(dxname);
@@ -727,20 +761,26 @@ public class RepositoryObjectService {
          sources.add(dxname);
       }
 
+      List<DeletedDataSource> deleted = new ArrayList<>();
+
       for(String source : sources) {
          ConnectionStatus status = checkDataSourceDelete(source, force, principal);
 
          if(status != null) {
-            return status;
+            return FolderDeleteResult.failure(status);
          }
+
+         // read before anything is removed, as the type of a removed data source can't be
+         deleted.add(new DeletedDataSource(source, readSourceType(source)));
       }
 
       for(String folder : dataSourceRegistry.getFolderTreeSubfolderNames(dxname)) {
          if(!securityProvider.checkPermission(
             principal, ResourceType.DATA_SOURCE_FOLDER, folder, ResourceAction.DELETE))
          {
-            return new RefusedStatus(Catalog.getCatalog(principal).getString(
-               "Permission denied to delete datasource folder"));
+            return FolderDeleteResult.failure(new RefusedStatus(
+               Catalog.getCatalog(principal).getString(
+                  "Permission denied to delete datasource folder")));
          }
       }
 
@@ -756,7 +796,23 @@ public class RepositoryObjectService {
       // stored index no longer lists it
       dataSourceRegistry.removeDataSourceFolder(dxname, withDataSource);
 
-      return null;
+      return FolderDeleteResult.success(deleted);
+   }
+
+   /**
+    * {@code XDataSource.getType()} for a data source about to be deleted, or null if it could not
+    * be read -- mirrors DataSourceBrowserService.getDataSources()'s own tolerance for a data source
+    * that fails to load. The type is only used by callers doing cleanup keyed on it; a data source
+    * that cannot even be loaded is still deletable.
+    */
+   private String readSourceType(String dxname) {
+      try {
+         XDataSource dataSource = dataSourceRegistry.getDataSource(dxname);
+         return dataSource == null ? null : dataSource.getType();
+      }
+      catch(Throwable ex) {
+         return null;
+      }
    }
 
    private ConnectionStatus checkAssetEntryDependencies(String path, AssetEntry.Type type,
@@ -782,7 +838,12 @@ public class RepositoryObjectService {
                for(String name : dataModel.getLogicalModelNames()) {
                   XLogicalModel lmodel = dataModel.getLogicalModel(name);
                   String lpath = lmodel.getDataSource() + "/" + lmodel.getName();
-                  return checkAssetEntryDependencies(lpath, AssetEntry.Type.LOGIC_MODEL, force);
+                  ConnectionStatus status =
+                     checkAssetEntryDependencies(lpath, AssetEntry.Type.LOGIC_MODEL, force);
+
+                  if(status != null) {
+                     return status;
+                  }
                }
             }
          }
@@ -1708,6 +1769,13 @@ public class RepositoryObjectService {
                "em.common.security.no.permission", src));
          }
       }
+   }
+
+   private static boolean isManagedFolder(TreeNodeInfo node, RepletRegistry registry) {
+      return node.owner() == null && node.path() != null &&
+         !RecycleUtils.isInRecycleBin(node.path()) &&
+         ManagedFolderPolicy.get().isManagedFolder(node.path()) &&
+         (registry == null || !registry.isFolder(node.path()));
    }
 
    private String getActionRecordType(int repositoryType) {

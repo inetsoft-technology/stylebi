@@ -147,6 +147,41 @@ class AdminExceptionHandlerSecurityExceptionTest {
       verifyNoInteractions(uploadService);
    }
 
+   // Bug #83953: a @Secured denial is a SecuredAccessDeniedException, and clients (the EM front
+   // end) match the 403 type on "SecurityException"
+   @Test
+   void securedDenialThroughTheRealAspectKeepsTheSecurityExceptionType() throws Exception {
+      inetsoft.sree.AnalyticRepository replet = mock(inetsoft.sree.AnalyticRepository.class);
+      when(replet.checkPermission(any(Principal.class), any(ResourceType.class), anyString(),
+                                  any(ResourceAction.class))).thenReturn(false);
+      org.springframework.aop.aspectj.annotation.AspectJProxyFactory factory =
+         new org.springframework.aop.aspectj.annotation.AspectJProxyFactory(new SecuredController());
+      factory.setProxyTargetClass(true);
+      factory.addAspect(new inetsoft.web.security.SecuredAspect(
+         mock(inetsoft.uql.service.DataSourceRegistry.class),
+         mock(inetsoft.web.admin.authz.ComponentAuthorizationService.class)));
+
+      try(MockedStatic<inetsoft.sree.internal.SUtil> sutil =
+             mockStatic(inetsoft.sree.internal.SUtil.class))
+      {
+         sutil.when(inetsoft.sree.internal.SUtil::getRepletRepository).thenReturn(replet);
+         expectForbidden(mvc(factory.getProxy()).perform(
+            post("/api/em/secured-denied").principal(user).accept(MediaType.APPLICATION_JSON)));
+      }
+   }
+
+   @org.springframework.web.bind.annotation.RestController
+   public static class SecuredController {
+      @org.springframework.web.bind.annotation.PostMapping("/api/em/secured-denied")
+      @inetsoft.web.security.Secured({
+         @inetsoft.web.security.RequiredPermission(resourceType = ResourceType.DATA_SOURCE,
+            actions = ResourceAction.READ)
+      })
+      public String denied(@inetsoft.web.security.PermissionPath @org.springframework.web.bind.annotation.RequestParam(value = "path", defaultValue = "db") String path) {
+         return path;
+      }
+   }
+
    @Test
    void springResolvesEachSecurityExceptionToItsHandler() {
       ExceptionHandlerMethodResolver resolver =

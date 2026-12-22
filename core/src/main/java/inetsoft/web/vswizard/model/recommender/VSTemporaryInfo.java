@@ -30,6 +30,7 @@ import java.io.PrintWriter;
 import java.io.Serializable;
 import java.util.*;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * VSTemporaryInfo holding the temporary info when creating/editing a viewsheet
@@ -187,6 +188,38 @@ public class VSTemporaryInfo implements Cloneable, Serializable, XMLSerializable
    }
 
    /**
+    * Gets an attribute that an extension keeps on this temporary info. The attributes are copied
+    * when this info is cloned and cleared when it is destroyed; {@link TemporaryInfoExtension}
+    * writes them to and reads them from the XML.
+    *
+    * <p>The attributes survive {@code initTemporary}, which reuses a non-destroyed
+    * VSTemporaryInfo — so every path that re-seeds the temp chart must overwrite them rather than
+    * rely on the re-init to clear them.
+    *
+    * @param name the attribute name.
+    *
+    * @return the attribute value or {@code null}.
+    */
+   public String getExtensionAttribute(String name) {
+      return extensionAttributes.get(name);
+   }
+
+   /**
+    * Sets an attribute that an extension keeps on this temporary info.
+    *
+    * @param name  the attribute name.
+    * @param value the attribute value, or {@code null} to remove it.
+    */
+   public void setExtensionAttribute(String name, String value) {
+      if(value == null) {
+         extensionAttributes.remove(name);
+      }
+      else {
+         extensionAttributes.put(name, value);
+      }
+   }
+
+   /**
     * Getter for wizard previewPaneSize.
     */
    public Dimension getPreviewPaneSize() {
@@ -204,6 +237,7 @@ public class VSTemporaryInfo implements Cloneable, Serializable, XMLSerializable
       destroyed = true;
       position = null;
       description = null;
+      extensionAttributes.clear();
       tempChart = null;
       originalModel = null;
       recommendationModel = null;
@@ -288,6 +322,7 @@ public class VSTemporaryInfo implements Cloneable, Serializable, XMLSerializable
       }
 
       clone.description = description;
+      clone.extensionAttributes = new ConcurrentHashMap<>(extensionAttributes);
       clone.recommendationModel = (VSRecommendationModel) Tool.clone(recommendationModel);
       clone.originalModel = (VSWizardOriginalModel) Tool.clone(originalModel);
 
@@ -386,6 +421,8 @@ public class VSTemporaryInfo implements Cloneable, Serializable, XMLSerializable
       if(description != null) {
          writer.print(" description=\"" + description + "\"");
       }
+
+      TemporaryInfoExtension.get().writeAttributes(this, writer);
 
       if(selectedType != null) {
          writer.print(" selectedType=\"" + selectedType.name() + "\"");
@@ -498,6 +535,7 @@ public class VSTemporaryInfo implements Cloneable, Serializable, XMLSerializable
       }
 
       description = Tool.getAttribute(elem, "description");
+      TemporaryInfoExtension.get().readAttributes(this, elem);
       autoOrder = "true".equalsIgnoreCase(Tool.getAttribute(elem, "autoOrder"));
       showLegend = "true".equalsIgnoreCase(Tool.getAttribute(elem, "showLegend"));
       destroyed = "true".equalsIgnoreCase(Tool.getAttribute(elem, "destroyed"));
@@ -570,6 +608,7 @@ public class VSTemporaryInfo implements Cloneable, Serializable, XMLSerializable
    private Point position;
    private Dimension previewPaneSize;
    private String description;
+   private Map<String, String> extensionAttributes = new ConcurrentHashMap<>();
    private VSRecommendationModel recommendationModel;
    private VSWizardOriginalModel originalModel;
    private ChartVSAssembly tempChart;

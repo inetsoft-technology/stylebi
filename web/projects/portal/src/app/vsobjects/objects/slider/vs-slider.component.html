@@ -57,6 +57,7 @@
         [style.--slider-gap.px]="effectiveGap">
         @if (model.currentVisible || isMouseDown) {
           <div class="slider-value" [style.left.px]="handlePosition"
+            [class.beside]="labelBeside" [class.beside-left]="labelBeside && labelOnLeft"
             [style.text-decoration]="model.objectFormat.decoration"
           >{{sliderLabel}}</div>
         }

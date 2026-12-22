@@ -117,6 +117,12 @@ public class ZendeskQuery extends EndpointJsonQuery<ZendeskEndpoint> {
          .linkParam(PaginationParamType.JSON_PATH, "$.after_url")
          .build();
          break;
+      case "cursor-before":
+         paginationSpec = PaginationSpec.builder()
+            .type(PaginationType.LINK_ITERATION)
+            .linkParam(PaginationParamType.JSON_PATH, "$.before_url")
+            .build();
+         break;
       default:
          paginationSpec = PaginationSpec.builder()
             .type(PaginationType.NONE)

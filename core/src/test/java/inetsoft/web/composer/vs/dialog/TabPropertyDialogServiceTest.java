@@ -91,6 +91,12 @@ class TabPropertyDialogServiceTest {
       when(rvs.getViewsheet()).thenReturn(realVS);
       // lenient: only consumed when the container-position sync path runs (left/top >= 0)
       lenient().when(rvs.getID()).thenReturn("vs1");
+      // the edit is applied, so the service goes on to refresh the object tree
+      when(vsObjectPropertyService.editObjectProperty(
+         any(RuntimeViewsheet.class), any(TabVSAssemblyInfo.class), anyString(), anyString(),
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class)))
+         .thenReturn(true);
       when(vsObjectTreeService.getObjectTree(any(RuntimeViewsheet.class)))
          .thenReturn(new VSObjectTreeNode());
    }
@@ -111,7 +117,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertTrue(captured.getBottomTabsValue(), "bottomTabs must be persisted as true");
@@ -139,7 +146,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertTrue(captured.getBottomTabsValue(), "bottomTabs must be persisted as true");
@@ -166,7 +174,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertTrue(captured.getBottomTabsValue(), "bottomTabs must be persisted as true");
@@ -199,7 +208,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertFalse(captured.getBottomTabsValue(), "bottomTabs must be persisted as false");
@@ -234,7 +244,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertFalse(captured.getBottomTabsValue(), "bottomTabs must be persisted as false");
@@ -267,7 +278,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertFalse(captured.getBottomTabsValue(), "bottomTabs must be persisted as false");
@@ -310,7 +322,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertTrue(captured.getBottomTabsValue(), "bottomTabs must be persisted as true");
@@ -363,7 +376,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
 
       TabVSAssemblyInfo captured = captor.getValue();
       assertTrue(captured.getBottomTabsValue(), "bottomTabs must be persisted as true");
@@ -442,7 +456,8 @@ class TabPropertyDialogServiceTest {
       ArgumentCaptor<TabVSAssemblyInfo> captor = ArgumentCaptor.forClass(TabVSAssemblyInfo.class);
       verify(vsObjectPropertyService).editObjectProperty(
          any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(),
-         anyString(), nullable(Principal.class), any(CommandDispatcher.class));
+         anyString(), nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
       return captor.getValue();
    }
 
