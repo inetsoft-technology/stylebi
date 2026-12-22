@@ -773,6 +773,8 @@ describe("one hover grey per surface (D7)", () => {
          ":root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark))",
          ":where(:root:where(:has(> body.viz-shell)):not(.custom-theme):not(.shell-dark)) :where(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container, .vs-combo-box__list, .dropdown-datepicker, .hidden__annotation-tooltip, .vs-annotation__tooltip):where(:not(.dropdown-datepicker.viz-dark):not(.vs-combo-box__list.viz-dark))",
          ":where(:root:where(:has(> body.viz-shell)):not(.custom-theme):not(.shell-dark)) :where(table-style-preview-pane .table-container, .vs-wizard-pane :where(.wizard-object-container:not(.viz-dark)) > .object-border > *, .dropdown-datepicker.viz-dark, .vs-combo-box__list.viz-dark)",
+         // chrome nested in dashboard content takes the cool values back (the viewer Format panel, the mini toolbar)
+         ":where(:root:where(:has(> body.viz-shell)):not(.custom-theme):not(.shell-dark)) :where(.viewer-format-pane, .mini-toolbar)",
          ":where(:root:not(.custom-theme)) :where(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container, .vs-combo-box__list, .dropdown-datepicker, .hidden__annotation-tooltip, .vs-annotation__tooltip):where(:not(.dropdown-datepicker.viz-dark))",
          ":where(:root:not(.custom-theme):not(.shell-dark)) .dropdown-datepicker.viz-dark",
          ":root.shell-dark",
@@ -2588,5 +2590,24 @@ describe("Composer left panel tab bar (Bug #84837)", () => {
       expect(lc(valueOf(oneRule(COMPOSER).body, "--inet-composer-side-panel-bg-color")))
          .toBe("var(--inet-shell-surface-default)");
       expect(read("scss/_shell-dark.scss")).toMatch(/--inet-shell-surface-default:\s*#\{\$dark-surface-default\}/i);
+   }, 60000);
+});
+
+describe("chrome nested in dashboard content (Bug #84908 follow-up)", () => {
+   const CHROME = ":where(.viewer-format-pane, .mini-toolbar)";
+
+   it("the viewer Format panel and the mini toolbar take the cool bases back, after the derived tokens", () => {
+      const rule = rulesOf(compiledGlobal()).find(r => r.selectors.some(s => s.endsWith(` ${CHROME}`)
+         && s.includes(":has(> body.viz-shell)")));
+
+      expect(rule, "the chrome rule").toBeDefined();
+      // the cascade takes the last declaration in a rule
+      const last = (token: string) => [...rule!.body.matchAll(new RegExp(`${token}:\\s*([^;]+);`, "g"))].pop()?.[1];
+
+      expect(lc(last("--inet-shell-surface-subtle"))).toBe("#edeff3");
+      expect(lc(last("--inet-text-color"))).toBe("#313439");
+      // the pin's warm literals come first in the rule; the cool bases come after and win
+      expect(rule!.body.lastIndexOf("--inet-shell-surface-subtle"))
+         .toBeGreaterThan(rule!.body.indexOf("--inet-portal-side-panel-bg-color"));
    }, 60000);
 });

@@ -826,34 +826,39 @@ $outside-content: ":where(:not(:is(#{$dashboard-content}, #{$content-popup}) *))
 // Dashboard content keeps today's warm neutrals through the pin below; the $shell-* values and the
 // runtime-token and bootstrap-bridge mixins are not touched, so the dark shell's light islands
 // (_shell-dark.scss) still restore the warm set. Derived tokens are never declared here.
+// The cool bases, one place for the gate and for the chrome that sits inside dashboard content (below).
+@mixin cool-neutral-bases {
+  // surfaces
+  --inet-shell-surface-canvas: #{$cool-surface-canvas};
+  --inet-shell-surface-subtle: #{$cool-surface-subtle};
+  --inet-shell-surface-hover: #{$cool-hover-default};
+  // lines
+  --inet-shell-border-default: #{$cool-border-default};
+  --inet-shell-border-strong: #{$cool-border-strong};
+  --inet-shell-border-control: #{$cool-border-control};
+  // text
+  --inet-text-color: #{$cool-text-default};
+  --inet-text-strong-color: #{$cool-text-strong};
+  --inet-text-muted-color: #{$cool-text-muted};
+  --inet-text-subtle-color: #{$cool-text-subtle};
+  // selected
+  --inet-shell-selected-bg-color: #{$cool-selected-bg};
+  // tokens that take a base's value from a Sass alias instead of a var()
+  --inet-icon-color: #{$cool-icon};
+  --inet-ruler-border-color: #{$cool-icon};
+  --inet-ruler-text-color: var(--inet-text-strong-color);
+  --inet-selected-item-text-color: var(--inet-text-strong-color);
+  --inet-dropdown-toggle-color: var(--inet-text-strong-color);
+  --inet-dark-color: var(--inet-text-strong-color);
+  --inet-ws-table-even-row-bg-color: #{$cool-ws-row-even-bg};
+  --inet-ws-schema-highlight-bg: #{$cool-ws-highlight-bg};
+  --inet-ws-row-hover-bg: #{$cool-ws-highlight-bg};
+  // --inet-viz-context-bg and --inet-viz-pinned-divider follow in _viz-tokens.scss, after its own :root
+}
+
 @supports selector(:has(*)) {
   :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) {
-    // surfaces
-    --inet-shell-surface-canvas: #{$cool-surface-canvas};
-    --inet-shell-surface-subtle: #{$cool-surface-subtle};
-    --inet-shell-surface-hover: #{$cool-hover-default};
-    // lines
-    --inet-shell-border-default: #{$cool-border-default};
-    --inet-shell-border-strong: #{$cool-border-strong};
-    --inet-shell-border-control: #{$cool-border-control};
-    // text
-    --inet-text-color: #{$cool-text-default};
-    --inet-text-strong-color: #{$cool-text-strong};
-    --inet-text-muted-color: #{$cool-text-muted};
-    --inet-text-subtle-color: #{$cool-text-subtle};
-    // selected
-    --inet-shell-selected-bg-color: #{$cool-selected-bg};
-    // tokens that take a base's value from a Sass alias instead of a var()
-    --inet-icon-color: #{$cool-icon};
-    --inet-ruler-border-color: #{$cool-icon};
-    --inet-ruler-text-color: var(--inet-text-strong-color);
-    --inet-selected-item-text-color: var(--inet-text-strong-color);
-    --inet-dropdown-toggle-color: var(--inet-text-strong-color);
-    --inet-dark-color: var(--inet-text-strong-color);
-    --inet-ws-table-even-row-bg-color: #{$cool-ws-row-even-bg};
-    --inet-ws-schema-highlight-bg: #{$cool-ws-highlight-bg};
-    --inet-ws-row-hover-bg: #{$cool-ws-highlight-bg};
-    // --inet-viz-context-bg and --inet-viz-pinned-divider follow in _viz-tokens.scss, after its own :root
+    @include cool-neutral-bases;
   }
 }
 
@@ -1030,6 +1035,26 @@ $cool-gate: ":where(:root:where(:has(> body.viz-shell)):not(.custom-theme):not(.
         #{$token}: #{map.get($pin, literal)};
       }
     }
+  }
+}
+
+// Chrome nested inside dashboard content (Bug #84908 follow-up). The viewer Format panel and the mini toolbar
+// are shell chrome that the viewer renders inside .viewer-root / .vs-pane, so the pin above would give them
+// the warm neutrals. They take the cool ones back: every derived token again with its :root expression
+// (so it resolves on the element), then the cool bases. The control-edge tokens stay as the pin leaves them.
+$chrome-in-content: ".viewer-format-pane, .mini-toolbar";
+
+@supports selector(:has(*)) {
+  #{$cool-gate} :where(#{$chrome-in-content}) {
+    color: var(--inet-text-color);
+
+    @each $token, $pin in $content-pin-tokens {
+      @if $pin != null {
+        #{$token}: #{map.get($pin, chain)};
+      }
+    }
+
+    @include cool-neutral-bases;
   }
 }
 
