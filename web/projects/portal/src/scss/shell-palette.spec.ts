@@ -1418,6 +1418,18 @@ describe("band surface (Bug #84645)", () => {
       expect(html.match(/nav-account-icon-size/g)).toHaveLength(1);
    }, 60000);
 
+   it("6d: the Portal Create and account menus are text only in the modern look (Bug #84849)", () => {
+      const pane = `${GATE} .portal-dropdown.portal-menu-text-only`;
+      const html = read("app/portal/app.component.html");
+
+      expect(valueOf(ruleOf(`${pane} .dropdown-item > i`).body, "display")).toBe("none");
+      expect(valueOf(ruleOf(`${pane} .dropdown-item > a`).body, "padding-left")).toBe("0 !important");
+      expect(valueOf(ruleOf(`${pane} .account-user-name`).body, "padding-left")).toBe("12px");
+      // exactly the two navbar menus carry the marker; the icons stay in the markup for Classic
+      expect(html.match(/portal-dropdown portal-menu-text-only\b/g)).toHaveLength(2);
+      expect(html.match(/class="database-plus-icon\b/g)).toHaveLength(1);
+   }, 60000);
+
    it("7a/7d: disabled Composer buttons and Portal items at 0.7, over the shipped opacities", () => {
       const composer = `${BAND} .composer-btn:disabled`;
       const portal = `${GATE} .portal-navbar.portal-navbar .nav-item.nav-item.disabled:not(.home)`;
