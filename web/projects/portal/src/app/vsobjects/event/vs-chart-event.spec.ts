@@ -100,7 +100,7 @@ describe("VSChartEvent max size", () => {
          try {
             const event: any = create(model(true, false));
             expect(event.maxSize).toEqual(new Dimension(700, 500));
-            expect(spy).toHaveBeenCalledWith(null);
+            expect(spy).toHaveBeenCalledWith(null, false, 0);
          }
          finally {
             spy.mockRestore();
@@ -115,7 +115,7 @@ describe("VSChartEvent max size", () => {
             const container = document.createElement("div");
             const event: any = new VSChartEvent(model(true, false), true, container);
             expect(event.maxSize).toEqual(new Dimension(700, 500));
-            expect(spy).toHaveBeenCalledWith(container);
+            expect(spy).toHaveBeenCalledWith(container, false, 0);
          }
          finally {
             spy.mockRestore();

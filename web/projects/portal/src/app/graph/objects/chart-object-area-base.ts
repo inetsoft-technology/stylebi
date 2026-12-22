@@ -357,7 +357,10 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
       if(this.maxModeSize == null || this.maxModeSizeGenTime !== this.genTime ||
          this.maxModeSizeContainer !== container)
       {
-         this.maxModeSize = GuiTool.getChartMaxModeSize(container);
+         const model: any = this._model;
+         const aspect = model?.originalWidth > 0 && model?.originalHeight > 0 ?
+            model.originalWidth / model.originalHeight : 0;
+         this.maxModeSize = GuiTool.getChartMaxModeSize(container, false, aspect);
          this.maxModeSizeGenTime = this.genTime;
          this.maxModeSizeContainer = container;
       }

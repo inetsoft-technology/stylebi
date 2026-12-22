@@ -142,9 +142,33 @@ describe("VSObjectView — model setter", () => {
 // ---------------------------------------------------------------------------
 
 describe("VSObjectView — onChartMaxModeChange", () => {
-   it("opens at the dashboard size even when an earlier session left the enlarged flag", async () => {
-      vi.spyOn(LocalStorage, "getItem").mockReturnValue("true");
+   function initWithChart(comp: VSObjectView): any {
+      vi.spyOn(LocalStorage, "setItem").mockImplementation(() => {});
+      const chart = makeModel({objectType: "VSChart", absoluteName: "VS.Chart1"});
+      comp.chartMaxMode = false;
+      (comp as any)._model = chart;
+      comp.ngOnInit();
+      return chart;
+   }
+
+   it("opens a chart enlarged when no choice was saved", async () => {
       const { comp } = await renderComponent();
+      const chart = initWithChart(comp);
+      expect(comp.chartMaxMode).toBe(true);
+      expect(chart.maxMode).toBe(true);
+   });
+
+   it("opens a chart at its dashboard size when the user restored it earlier", async () => {
+      localStorage.setItem("__inetsoft__chart-edit-max-mode", "");
+      const { comp } = await renderComponent();
+      const chart = initWithChart(comp);
+      expect(comp.chartMaxMode).toBe(false);
+      expect(chart.maxMode).toBeUndefined();
+   });
+
+   it("never enlarges a table on open", async () => {
+      const { comp } = await renderComponent();
+      comp.ngOnInit();
       expect(comp.chartMaxMode).toBe(false);
    });
 

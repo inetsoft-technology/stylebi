@@ -49,7 +49,9 @@ export class VSChartEvent implements ViewsheetEvent {
             this.maxSize = maxSize;
          }
          else {
-            this.maxSize = GuiTool.getChartMaxModeSize(container);
+            const aspect = model.originalWidth > 0 && model.originalHeight > 0 ?
+               model.originalWidth / model.originalHeight : 0;
+            this.maxSize = GuiTool.getChartMaxModeSize(container, false, aspect);
          }
       }
    }

@@ -316,4 +316,22 @@ describe("GuiTool.getChartMaxModeSize binding editor status lane", () => {
       expect(withLane.width).toBe(without.width);
       expect(without.height - withLane.height).toBe(44);
    });
+
+   it("takes the full pane width and the height of the chart's own shape", () => {
+      buildEditor(true);
+      const filled = GuiTool.getChartMaxModeSize(null);
+      const wide = GuiTool.getChartMaxModeSize(null, false, 4);
+
+      expect(wide.width).toBe(filled.width);
+      expect(wide.height).toBe(Math.floor(filled.width / 4));
+   });
+
+   it("fits a chart too tall for the pane at its own shape", () => {
+      buildEditor(true);
+      const filled = GuiTool.getChartMaxModeSize(null);
+      const tall = GuiTool.getChartMaxModeSize(null, false, 0.5);
+
+      expect(tall.height).toBe(filled.height);
+      expect(tall.width).toBe(Math.floor(filled.height * 0.5));
+   });
 });

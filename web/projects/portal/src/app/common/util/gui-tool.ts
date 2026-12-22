@@ -301,7 +301,9 @@ export class GuiTool {
       );
    }
 
-   static getChartMaxModeSize(container: any = null, touch: boolean = false): Dimension {
+   static getChartMaxModeSize(container: any = null, touch: boolean = false,
+                              aspect: number = 0): Dimension
+   {
       let size = GuiTool.getMaxModeSize(container, touch);
 
       if(container) {
@@ -330,6 +332,22 @@ export class GuiTool {
 
          if(statusLane) {
             size.height -= parseFloat(window.getComputedStyle(statusLane).paddingBottom) || 0;
+         }
+
+         // the binding editor shows the chart at the full width of its pane and the height of
+         // the chart's own shape (authored width / height); a shape too tall for the pane is the
+         // largest one that fits
+         if(aspect > 0 && isFinite(aspect) &&
+            window.document.querySelector(".right-binding-container"))
+         {
+            const height = Math.floor(size.width / aspect);
+
+            if(height <= size.height) {
+               size.height = height;
+            }
+            else {
+               size.width = Math.floor(size.height * aspect);
+            }
          }
       }
 
