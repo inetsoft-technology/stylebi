@@ -129,10 +129,9 @@
 // Modern look (Bug #84634). Every rule below sits under :host-context(.viz-modern), so Classic output is
 // unchanged. The fills are a ::before overlay painted over the cell's own (author format) background and under
 // its content: the cell becomes its own stacking context and the overlay takes z-index -1.
-//   hover     viewer only, any cell that is not selected; the author background returns on leave
-//   selected  viewer only; a cell whose format sets a background (.has-format-bg) keeps that colour and gets
-//             no overlay, so a user format still wins where it did before. No left bar (#84696): the
-//             checked icon is the non-colour cue and the fill is the second.
+//   hover     viewer only, any live cell, selected or not; the author background returns on leave
+//   selected  no row tint: the checked state icon is the cue, so a tint would only repeat it (and it
+//             did not span the measure column or a narrow cell). The selected tokens stay declared.
 //   excluded / included keep their own icons; they take no overlay.
 // Dark: the same rules with the -dark tokens, in a :host-context(.viz-dark) block that only recolours what the
 // modern block above draws (the baseline already follows --inet-viz-pinned-divider, which .viz-dark redeclares).
@@ -154,12 +153,8 @@
       pointer-events: none;
     }
 
-    &.cell-live:not(.cell-selected):hover::before {
+    &.cell-live:hover::before {
       background-color: var(--inet-viz-hover-bg-modern);
-    }
-
-    &.cell-live.cell-selected:not(.has-format-bg)::before {
-      background-color: var(--inet-viz-selected-bg-modern);
     }
 
     // an excluded row's label recedes (opacity, so a format colour keeps its hue); the state icon is a
@@ -186,16 +181,12 @@
 
 :host-context(.viz-dark) {
   .selection-list-cell {
-    &.cell-live:not(.cell-selected):hover::before {
+    &.cell-live:hover::before {
       background-color: var(--inet-viz-cell-hover-bg-dark);
     }
 
     &.cell-excluded .selection-list-cell-label {
       opacity: var(--inet-viz-excluded-label-opacity-dark);
-    }
-
-    &.cell-live.cell-selected:not(.has-format-bg)::before {
-      background-color: var(--inet-viz-cell-selected-bg-dark);
     }
 
     &:focus-visible {
