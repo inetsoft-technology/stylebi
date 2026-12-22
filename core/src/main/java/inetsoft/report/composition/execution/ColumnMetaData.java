@@ -222,7 +222,8 @@ class ColumnMetaData implements Cloneable, Serializable {
    }
 
    /**
-    * Check if the value is a Long, BigInteger or BigDecimal whole number of 2^53 or more.
+    * Check if the value is a Long, BigInteger or BigDecimal whole number of 2^53 or more, or
+    * a fraction with 16 or more integer digits that a double does not hold exactly (84769).
     */
    private static boolean isLargeWhole(Object val) {
       java.math.BigDecimal big;
@@ -244,12 +245,17 @@ class ColumnMetaData implements Cloneable, Serializable {
          return false;
       }
 
-      return big.stripTrailingZeros().scale() <= 0 &&
-         big.abs().compareTo(java.math.BigDecimal.valueOf(1L << 53)) >= 0;
+      // a fraction that a double does not hold exactly is an exact key too (84769)
+      if(big.stripTrailingZeros().scale() > 0) {
+         return SelectionSet.isExactLargeIntegral(big);
+      }
+
+      return big.abs().compareTo(java.math.BigDecimal.valueOf(1L << 53)) >= 0;
    }
 
    /**
-    * Check if one of two numbers of different types is an exact whole number above 2^53.
+    * Check if one of two numbers of different types is an exact whole number above 2^53 or an exact
+    * fraction that a double cannot hold (84769).
     */
    private static boolean isExactMix(Object fval, Object val) {
       return fval instanceof Number && val instanceof Number &&
@@ -414,7 +420,7 @@ class ColumnMetaData implements Cloneable, Serializable {
    private SelectionMap infomap = new SelectionMap(); // item value -> Integer (index)
    private String type = Tool.STRING;
    private int index = 0; // column index in the original table
-   private boolean largeNumber = false; // true if a whole number of 2^53 or more was added
+   private boolean largeNumber = false; // true if a large exact number was added
    private transient Object fval = null; // current value on the list
    private transient String dataType = null; // current value type
    private transient Object pval = null; // previous value

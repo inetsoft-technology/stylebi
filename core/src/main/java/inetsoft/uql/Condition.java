@@ -2505,7 +2505,10 @@ public class Condition extends AbstractCondition {
 
          Object num = parseDoubleValue(val.trim());
 
-         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
+         // a decimal keeps the text of a fraction, as before (84769 only changes the double type)
+         return XSchema.DECIMAL.equals(type) &&
+            (!(num instanceof BigDecimal) || ((BigDecimal) num).stripTrailingZeros().scale() > 0)
+            ? null : num;
       }
       catch(NumberFormatException ex) {
          return null;
@@ -2728,7 +2731,34 @@ public class Condition extends AbstractCondition {
          }
       }
 
+      // bug #84769: plain decimal text of a fraction with 16 or more integer digits that a double
+      // does not hold exactly (9007199254740991.5) is kept exact, so it selects its own rows. Text
+      // of a double rendering always has an exponent in that range, so it never reaches here.
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 1.0E15 && isPlainDecimal(str)) {
+         try {
+            BigDecimal bd = new BigDecimal(str.trim());
+
+            if(bd.precision() - bd.scale() >= 16 && bd.stripTrailingZeros().scale() > 0 &&
+               new BigDecimal(dval).compareTo(bd) != 0)
+            {
+               return bd;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain decimal literal, keep the double
+         }
+      }
+
       return dval;
+   }
+
+   private static boolean isPlainDecimal(String str) {
+      String s = str.trim();
+      int dot = s.indexOf('.');
+
+      return dot > 0 && dot < s.length() - 1 && isPlainInteger(s.substring(0, dot)) &&
+         s.charAt(dot + 1) != '-' && s.charAt(dot + 1) != '+' &&
+         isPlainInteger(s.substring(dot + 1));
    }
 
    /**
