@@ -43,6 +43,7 @@ export class CalcTableCellComponent {
    @Input() rowIndex: number;
    @Input() columnIndex: number;
    @Input() assemblyName: string;
+   @Input() selectedTextColor: string; // replaces the format's text color while set
    @Output() cellResize = new EventEmitter<any>();
    @Output() dragOverChange: EventEmitter<TableCell> = new EventEmitter<TableCell>();
 
@@ -75,7 +76,7 @@ export class CalcTableCellComponent {
          "overflow": "hidden",
          "width": this.columnWidth + "px",
          "height": this.rowHeight + "px",
-         "color": this.cellFormat.foreground,
+         "color": this.selectedTextColor || this.cellFormat.foreground,
          "font": this.cellFormat.font ? this.cellFormat.font : "11px arial",
          "text-align": this.cellFormat.hAlign,
          "cursor": "default",

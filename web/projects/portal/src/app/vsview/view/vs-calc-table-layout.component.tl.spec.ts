@@ -351,6 +351,38 @@ describe("CalcTableLayoutPane — setSelectStyle", () => {
       expect(style["background-color"]).toBe("#b2d8ff");
    });
 
+   it("should use the dark selected pair for plain and merged cells under the dark mark", () => {
+      const { comp } = createComponent({
+         vsObjectModel: { absoluteName: "Calc1", vizModern: true, vizDark: true } as VSCalcTableModel
+      });
+      comp.tableModel = { ...makeTableModel(1, 1), selectedCells: [makeCell(2, 3)] };
+      const merged = makeCell(2, 4, { baseInfo: new Rectangle(2, 3, 2, 1) as any });
+
+      for(const cell of [makeCell(2, 3), merged]) {
+         const style: any = {};
+         comp.setSelectStyle(style, cell, cell.row, cell.col);
+
+         expect(style["background-color"]).toBe("var(--inet-viz-selected-bg)");
+         expect(comp.getSelectedTextColor(cell)).toBe("var(--inet-viz-selected-text)");
+      }
+
+      expect(comp.getSelectedTextColor(makeCell(0, 0))).toBeNull();
+   });
+
+   it("should keep the cell's own text color for a selected light or classic cell", () => {
+      for(const mark of [{ vizModern: true, vizDark: false }, { vizModern: false, vizDark: false }]) {
+         const { comp } = createComponent({
+            vsObjectModel: { absoluteName: "Calc1", ...mark } as VSCalcTableModel
+         });
+         comp.tableModel = { ...makeTableModel(1, 1), selectedCells: [makeCell(2, 3)] };
+         const style: any = {};
+         comp.setSelectStyle(style, makeCell(2, 3), 2, 3);
+
+         expect(style["background-color"]).toBe("#b2d8ff");
+         expect(comp.getSelectedTextColor(makeCell(2, 3))).toBeNull();
+      }
+   });
+
    it("should not set a background when no selected cell matches", () => {
       const { comp } = createComponent();
       comp.tableModel = { ...makeTableModel(1, 1), selectedCells: [makeCell(9, 9)] };

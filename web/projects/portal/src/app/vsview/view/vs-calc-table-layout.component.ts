@@ -431,23 +431,28 @@ export class CalcTableLayoutPane extends CommandProcessor implements AfterViewCh
    }
 
    setSelectStyle(style: any, cell: CalcTableCell, r: number, c: number) {
-      if(this.selectedCells == null) {
-         return;
+      if(this.isCellSelected(cell)) {
+         // light text on the light blue is unreadable, so a dark assembly uses the dark pair
+         style["background-color"] = this.vsObjectModel?.vizDark ?
+            "var(--inet-viz-selected-bg)" : "#b2d8ff";
       }
+   }
 
-      for(let i = 0; i < this.selectedCells.length; i++) {
-         let selectedCell = this.selectedCells[i];
-         let row = selectedCell.row;
-         let col = selectedCell.col;
+   /**
+    * Get the text color that goes with the dark selected fill, or null to keep the cell's own.
+    */
+   getSelectedTextColor(cell: CalcTableCell): string {
+      return this.vsObjectModel?.vizDark && this.isCellSelected(cell) ?
+         "var(--inet-viz-selected-text)" : null;
+   }
 
-         if(row == cell.row && col == cell.col) {
-            style["background-color"] = "#b2d8ff";
-         }
-
-         if(cell.baseInfo != null && row == cell.baseInfo.x && col == cell.baseInfo.y) {
-            style["background-color"] = "#b2d8ff";
-         }
-      }
+   /**
+    * Check if a cell, or the merged cell it is part of, is selected.
+    */
+   private isCellSelected(cell: CalcTableCell): boolean {
+      return this.selectedCells.some(({row, col}) =>
+         row == cell.row && col == cell.col ||
+         cell.baseInfo != null && row == cell.baseInfo.x && col == cell.baseInfo.y);
    }
 
    setSpanCellStyle(style: any, cell: CalcTableCell, r: number, c: number) {
