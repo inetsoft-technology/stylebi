@@ -115,23 +115,46 @@ class ChartDateComparisonDynamicMeasureTest {
       addRuns(0);
 
       if(saved) {
-         ChartVSAssembly restored = new ChartVSAssembly(sheet.vs(), CHART);
-         StringWriter buffer = new StringWriter();
-         PrintWriter writer = new PrintWriter(buffer);
-         chart().writeXML(writer);
-         writer.flush();
-         restored.parseXML(
-            Tool.parseXML(new StringReader(buffer.toString())).getDocumentElement());
-         restored.getChartInfo().setDateComparisonInfo(dc());
-         sheet.vs().removeAssembly(CHART);
-         sheet.vs().addAssembly(restored);
-         sheet.box().resetDataMap(CHART);
+         saveAndOpen();
       }
 
       assertEquals("27 | 9", view());
 
       pick("Pick", "Profit");
       assertEquals("-4000 | -0.5714", view());
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "\n", "\r\n", "  \n", "\n\n\t\r\n ", " " })
+   void aSavedExpressionKeepsItsRunsWhateverItEndsWith(String end) throws Exception {
+      input("Pick", "Amount");
+      input("Agg", "Average");
+      open("Sum(=Pick.selectedObject" + end + ")", "Sum(Profit)");
+      addRuns(0);
+      assertEquals("27 | 9", view());
+      saveAndOpen();
+      assertEquals("27 | 9", view());
+
+      measure(1).setFormulaValue("=Agg.selectedObject" + end);
+      sheet.box().resetDataMap(CHART);
+      addRuns(1);
+      assertEquals("-5500 | -0.7857", view());
+      saveAndOpen();
+      assertEquals("-5500 | -0.7857", view());
+   }
+
+   private void saveAndOpen() throws Exception {
+      ChartVSAssembly restored = new ChartVSAssembly(sheet.vs(), CHART);
+      StringWriter buffer = new StringWriter();
+      PrintWriter writer = new PrintWriter(buffer);
+      chart().writeXML(writer);
+      writer.flush();
+      restored.parseXML(
+         Tool.parseXML(new StringReader(buffer.toString())).getDocumentElement());
+      restored.getChartInfo().setDateComparisonInfo(dc());
+      sheet.vs().removeAssembly(CHART);
+      sheet.vs().addAssembly(restored);
+      sheet.box().resetDataMap(CHART);
    }
 
    @ParameterizedTest

@@ -106,7 +106,7 @@ public final class RichTitleSeriesSync {
             continue;
          }
 
-         String column = ref.getColumnValue();
+         String column = SeriesNames.savedText(ref.getColumnValue());
          names.put(naming.apply(ref), column);
          all.put(naming.apply(ref), column);
       }

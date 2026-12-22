@@ -200,6 +200,17 @@ class RichTitleSeriesSyncTest {
       assertEquals(DateComparisonExpressions.changeValue("Sum(Sales)"), value(newInfo, 2));
    }
 
+   // the chart was opened from its file, and the author ended the expression with a line
+   @Test
+   void aFormulaChangePairsTheSavedAndTheEditedText() {
+      ChartVSAssemblyInfo newInfo = info(calls("Average(=a\nb)"),
+                                         agg("=a\r\nb\r\n", "Sum", null));
+
+      RichTitleSeriesSync.sync(info(null, agg("=a\nb", "Average", null)), newInfo);
+
+      assertEquals(DateComparisonExpressions.changeValue("Sum(=a\nb)"), value(newInfo, 0));
+   }
+
    @Test
    void renameBindingColKeepsAnInputAsTheAggregate() {
       ChartVSAssembly assembly = new ChartVSAssembly();

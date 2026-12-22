@@ -23,6 +23,7 @@ import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.Tool;
 
 import java.util.*;
 import java.util.function.UnaryOperator;
@@ -70,22 +71,21 @@ public final class SeriesNames {
     *         calculator. Null for any other measure.
     */
    public static String dynamicName(VSAggregateRef ref) {
-      // an XML parser reads each line break as one \n
-      return dynamicName(ref, part -> part.replace("\r\n", "\n").replace('\r', '\n'));
+      return dynamicName(ref, UnaryOperator.identity());
    }
 
    /**
     * @param text changes the text of each part of the binding.
     */
    public static String dynamicName(VSAggregateRef ref, UnaryOperator<String> text) {
-      String formula = ref.getFormulaValue();
-      String column = ref.getColumnValue();
+      String formula = savedText(ref.getFormulaValue());
+      String column = savedText(ref.getColumnValue());
       boolean dynamic = isDynamic(formula);
       AggregateFormula aggregate = dynamic ? null : AggregateFormula.getFormula(formula);
       String second = dynamic || aggregate != null && aggregate.isTwoColumns() ?
-         ref.getSecondaryColumnValue() : null;
-      String n = dynamic && !"1".equals(ref.getNValue()) ||
-         aggregate != null && aggregate.hasN() ? ref.getNValue() : null;
+         savedText(ref.getSecondaryColumnValue()) : null;
+      String n = savedText(ref.getNValue());
+      n = dynamic && !"1".equals(n) || aggregate != null && aggregate.hasN() ? n : null;
 
       if(column == null ||
          !dynamic && !isDynamic(column) && !isDynamic(second) && !isDynamic(n))
@@ -104,6 +104,31 @@ public final class SeriesNames {
       }
 
       return (dynamic ? text.apply(formula) : aggregate.getFormulaName()) + "(" + name + ")";
+   }
+
+   /**
+    * @return the text of a binding in the form that saving and opening it doesn't change.
+    */
+   public static String savedText(String value) {
+      if(value == null) {
+         return null;
+      }
+
+      // the writer makes a space of what XML can't hold, the parser reads each line break as one
+      // \n, and the reader drops those around the text
+      String text = Tool.replaceXMLIllegalChars(value).replace("\r\n", "\n").replace('\r', '\n');
+      int start = 0;
+      int end = text.length();
+
+      while(start < end && text.charAt(start) == '\n') {
+         start++;
+      }
+
+      while(end > start && text.charAt(end - 1) == '\n') {
+         end--;
+      }
+
+      return text.substring(start, end);
    }
 
    private static boolean isDynamic(String value) {
