@@ -24,6 +24,7 @@ import inetsoft.report.filter.ColumnMapFilter;
 import inetsoft.report.filter.SortFilter;
 import inetsoft.report.internal.Util;
 import inetsoft.report.lens.DistinctTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -424,11 +425,23 @@ public class BrowseDataController {
          table.resetColumnSelection();
          box.resetDefaultColumnSelection(table.getName());
          AssetQuery query = AssetQuery.createAssetQuery(table, mode, box, false, -1L, true, false);
-         TableLens data = query.getTableLens(vtable);
-         data.moreRows(MAX_ROW_COUNT);
+         TableLens result;
+         TableLens data;
+
+         try {
+            result = query.getTableLens(vtable);
+            result.moreRows(MAX_ROW_COUNT);
+            data = AssetQuery.shuckOffFormat(result);
+         }
+         finally {
+            box.resetDefaultColumnSelection(table.getName());
+         }
+
          data = AssetQuery.shuckOffFormat(data);
-         box.resetDefaultColumnSelection(table.getName());
-         data = AssetQuery.shuckOffFormat(data);
+
+         if(failOnFailedQuery) {
+            checkFailedBrowse(result, data);
+         }
 
          if(data.getColCount() == 1) {
             if(AssetUtil.isCubeTable(table)) {
@@ -463,6 +476,28 @@ public class BrowseDataController {
       return builder
          .values(labels.toArray(new Object[0]))
          .build();
+   }
+
+   /**
+    * Refuses a browse query that failed: the result is then a design-time table holding sample
+    * values, or a table without columns.
+    */
+   void checkFailedBrowse(TableLens result, TableLens data) {
+      String cause = FailedQueryInspector.findFailedQueryCause(result);
+
+      if(cause == null && data.getColCount() > 0) {
+         return;
+      }
+
+      // drop the failure's pending messages, they must not reach a later request
+      UserMessage message = Tool.getUserMessage();
+
+      if((cause == null || cause.isBlank()) && message != null) {
+         cause = message.getMessage();
+      }
+
+      LOG.warn("Failed to browse the values of {} in {}: {}", column.getName(), name, cause);
+      throw new BrowseQueryFailedException();
    }
 
    /**
@@ -876,12 +911,22 @@ public class BrowseDataController {
       this.vsAssemblyName = vsAssemblyName;
    }
 
+   /**
+    * Makes a browse whose query failed throw {@link BrowseQueryFailedException} instead of
+    * listing the design-time sample values of the table substituted for the result.
+    * Off by default.
+    */
+   public void setFailOnFailedQuery(boolean failOnFailedQuery) {
+      this.failOnFailedQuery = failOnFailedQuery;
+   }
+
    private final Logger LOG = LoggerFactory.getLogger(BrowseDataController.class);
    private String name;
    private ColumnRef column;
    private String dataSource;
    private XSourceInfo sinfo;
    private String vsAssemblyName;
+   private boolean failOnFailedQuery;
 
    public static final int MAX_ROW_COUNT = 1000;
 }
