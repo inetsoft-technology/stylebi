@@ -260,8 +260,17 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    }
 
    /**
-    * The page a root row opens: "datasources", "root-page:worksheet" or "root-page:dashboard";
-    * null for every other entry (the Library root stays as it is until its own page exists).
+    * The "Library" root: the component scope's library folder "/". Its children (Table Styles,
+    * Scripts, style folders, styles, scripts) are not roots.
+    */
+   isLibraryRoot(entry: AssetEntry): boolean {
+      return !!entry && entry.scope === AssetConstants.COMPONENT_SCOPE &&
+         entry.type === AssetType.LIBRARY_FOLDER && entry.path === "/";
+   }
+
+   /**
+    * The page a root row opens: "datasources", "root-page:worksheet", "root-page:dashboard" or
+    * "root-page:library"; null for every other entry.
     */
    private rootPageIdOf(entry: AssetEntry): string {
       if(this.isDataSourceRoot(entry)) {
@@ -272,7 +281,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          return rootPageId("worksheet");
       }
 
-      return this.isDashboardRoot(entry) ? rootPageId("dashboard") : null;
+      if(this.isDashboardRoot(entry)) {
+         return rootPageId("dashboard");
+      }
+
+      return this.isLibraryRoot(entry) ? rootPageId("library") : null;
    }
 
    /** A data worksheet leaf. */
@@ -300,7 +313,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) &&
          !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry) &&
-         !this.isDashboardRoot(entry))
+         !this.isDashboardRoot(entry) && !this.isLibraryRoot(entry))
       {
          return;
       }
@@ -336,6 +349,9 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
       else if(this.isDashboardRoot(entry)) {
          this.onOpenRootPage.emit("dashboard");
+      }
+      else if(this.isLibraryRoot(entry)) {
+         this.onOpenRootPage.emit("library");
       }
       else if(this.isDataSourceRoot(entry)) {
          this.datasourcesManager.show({ path: "" });
@@ -1124,12 +1140,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    }
 
    private renameAsset(entry: AssetEntry, name: string, node: TreeNodeModel) {
-      for(let tab of this.opendTabs) {
-         if(tab.type == "script" && !tab.asset.id.includes("Script Function")) {
-            const index = tab.asset.id.indexOf("^" + tab.asset.label + "^");
-            tab.asset.id = tab.asset.id.slice(0, index+1) + "Script Function/" + tab.asset.id.slice(index+1);
-         }
-      }
+      this.assetOperations.rewriteScriptTabIds(this.operationsContext);
 
       const oldName = node.label;
       this.assetOperations.renameAsset(entry, name, this.operationsContext, {

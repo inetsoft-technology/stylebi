@@ -337,4 +337,73 @@ describe("AssetOperationsService", () => {
          expect(answered).toHaveBeenCalled();
       });
    });
+
+   describe("the Library rows of step 4 (T7)", () => {
+      function scriptTab(path: string, label: string): ComposerTabModel {
+         return new ComposerTabModel(<any> "script",
+            <any> { id: "16^1048576^__NULL__^" + path + "^host-org", label });
+      }
+
+      it("F4 should rewrite the id of a script tab that lacks the folder, once", () => {
+         const bare = scriptTab("f1", "f1");
+         const done = scriptTab("Script Function/f2", "f2");
+         const other = new ComposerTabModel(<any> "worksheet", <any> { id: "1^2^__NULL__^f1^host-org", label: "f1" });
+         tabs = [bare, done, other];
+
+         service.rewriteScriptTabIds(ctx);
+         service.rewriteScriptTabIds(ctx);
+
+         expect(bare.asset.id).toBe("16^1048576^__NULL__^Script Function/f1^host-org");
+         expect(done.asset.id).toBe("16^1048576^__NULL__^Script Function/f2^host-org");
+         expect(other.asset.id).toBe("1^2^__NULL__^f1^host-org");
+      });
+
+      it("F4 should not fail when the context lists no tabs", () => {
+         expect(() => service.rewriteScriptTabIds({ ...ctx, openTabs: () => null })).not.toThrow();
+      });
+
+      it("F1 should refuse an open style with the common text and an open script with its own", () => {
+         const style: AssetEntry = { ...entry(AssetType.WORKSHEET, "Table Style/Blue/s1"),
+            scope: 16, type: <AssetType> "TABLE_STYLE",
+            identifier: "16^524288^__NULL__^Table Style/Blue/s1^host-org" };
+         tabs = [new ComposerTabModel(<any> "tableStyle", <any> { id: style.identifier, label: "s1" })];
+         expect(service.renameRefusal(style, ctx)).toBe("_#(js:common.tree.renameForbidden)");
+
+         const script: AssetEntry = { ...style, type: <AssetType> "SCRIPT",
+            path: "Script Function/f1", identifier: "16^1048576^__NULL__^Script Function/f1^host-org" };
+         tabs = [scriptTab("Script Function/f1", "f1")];
+         expect(service.renameRefusal(script, ctx)).toBe("_#(js:repository.tree.renameForbidden)");
+         tabs = [];
+         expect(service.renameRefusal(script, ctx)).toBeNull();
+      });
+
+      it("F2 should find the open styles of the folder Blue and not those of Blue2", () => {
+         const folder: AssetEntry = { ...entry(AssetType.FOLDER, "Table Style/Blue", true), scope: 16,
+            type: <AssetType> "TABLE_STYLE_FOLDER",
+            identifier: "16^524289^__NULL__^Table Style/Blue^host-org" };
+         const inside = new ComposerTabModel(<any> "tableStyle",
+            <any> { id: "16^524288^__NULL__^Table Style/Blue/s1^host-org", label: "s1" });
+         const beside = new ComposerTabModel(<any> "tableStyle",
+            <any> { id: "16^524288^__NULL__^Table Style/Blue2/s2^host-org", label: "s2" });
+         tabs = [inside, beside];
+
+         expect(service.containsOpenedLibraryAssets(folder, ctx)).toEqual([inside]);
+         expect(service.isAssetOpened(folder, ctx)).toBe(true);
+         tabs = [beside];
+         expect(service.isAssetOpened(folder, ctx)).toBe(false);
+      });
+
+      it("E5 should send the new folder under the parent as listed, with its properties", () => {
+         const parent: AssetEntry = { ...entry(AssetType.FOLDER, "Table Style/Blue", true), scope: 16,
+            type: <AssetType> "TABLE_STYLE_FOLDER", properties: { folder: "Blue" },
+            identifier: "16^524289^__NULL__^Table Style/Blue^host-org" };
+
+         service.sendAddFolderEvent(parent, "Inner", ctx);
+
+         const event = model.sendModel.mock.calls[0][1];
+         expect(event.name).toBe("Inner");
+         expect(event.parent.properties).toEqual({ folder: "Blue" });
+         expect(event.parent.identifier).toBe(parent.identifier);
+      });
+   });
 });

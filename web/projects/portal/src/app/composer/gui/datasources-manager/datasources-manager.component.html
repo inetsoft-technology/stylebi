@@ -82,6 +82,25 @@
   </span>
 </ng-template>
 
+<ng-template #libraryPanel let-row>
+  <div class="dsm-panel-head">
+    <i [class]="typeIcon(row) + ' dsm-panel-icon'" aria-hidden="true"></i>
+    <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{row.info.name}}</h3>
+  </div>
+  <div class="dsm-section-label">_#(DETAILS)</div>
+  <dl class="dsm-details">
+    <div class="dsm-detail"><dt>_#(Name)</dt><dd>{{row.info.name}}</dd></div>
+    <div class="dsm-detail"><dt>_#(Kind)</dt><dd>{{kindLabelOf(row)}}</dd></div>
+    @if(row.folder) {
+      <div class="dsm-detail"><dt>_#(Items)</dt><dd>{{itemsLabelOf(row)}}</dd></div>
+    }
+  </dl>
+  <div class="dsm-panel-buttons">
+    <button type="button" class="btn btn-default dsm-btn dsm-panel-open"
+            (click)="activate(row)">_#(Open)</button>
+  </div>
+</ng-template>
+
 <div #page class="dsm" [class.dsm--narrow]="narrow" [class.dsm--inline]="inline"
      role="region" [attr.aria-label]="rootPage ? texts.title : '_#(Data Sources)'">
   <header class="dsm-header">
@@ -90,6 +109,29 @@
       <p class="dsm-subtitle">{{rootPage ? texts.subtitle : "_#(Connect, test and organize the data sources your worksheets and dashboards use.)"}}</p>
     </div>
     <div class="dsm-toolbar" role="toolbar" [attr.aria-label]="rootPage ? texts.title : '_#(Data Sources)'">
+      @if(library) {
+        <button type="button" class="btn btn-default dsm-btn dsm-refresh"
+                [attr.aria-disabled]="refreshing" (click)="refresh()">
+          <i [class]="(refreshing ? 'loading-icon--spin' : 'refresh-icon') + ' dsm-btn-icon'" aria-hidden="true"></i><span>_#(Refresh)</span>
+        </button>
+        @if(toolbar?.newFolder) {
+          <button type="button" class="btn btn-default dsm-btn dsm-new-folder" (click)="newFolder()">
+            <i class="folder-add-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(New Folder)</span>
+          </button>
+        }
+        @if(toolbar?.newLabel; as newLabel) {
+          <button type="button" class="btn btn-primary dsm-btn dsm-new-source" (click)="newDataSource()">
+            <i class="add-icon dsm-btn-icon" aria-hidden="true"></i><span>{{newLabel}}</span>
+          </button>
+        }
+        @if(!inline) {
+          <button #detailsButton type="button" class="btn btn-default dsm-btn dsm-details"
+                  [attr.aria-expanded]="overlayOpen" (click)="openOverlay('button', true)">
+            <i class="info-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(Details)</span>
+          </button>
+        }
+      }
+      @else {
       <span class="dsm-tipwrap" (keydown)="dismissTip($event)" (mouseleave)="restoreTip($event)"
             (focusout)="restoreTip($event)">
         <button type="button" class="btn btn-primary dsm-btn dsm-new-source"
@@ -138,6 +180,7 @@
           <i class="info-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(Details)</span>
         </button>
       }
+      }
     </div>
   </header>
 
@@ -174,9 +217,11 @@
             <span id="dsm-tip-folder-actions" role="tooltip" class="dsm-tip">_#(Folder actions)</span>
           </span>
         }
+        @if(searchShown) {
         <input type="search" class="dsm-search" [attr.placeholder]="rootPage ? texts.searchLabel : '_#(Search data sources)'"
                [attr.aria-label]="rootPage ? texts.searchLabel : '_#(Search data sources)'" [value]="searchText"
                (input)="onSearchInput($any($event.target).value)" (keydown)="onSearchKey($event)"/>
+        }
       </div>
 
       @if(searchNote; as note) {
@@ -190,7 +235,7 @@
         </div>
       }
 
-      @if(topSelectedRows.length >= 1) {
+      @if(selectable && topSelectedRows.length >= 1) {
         <div class="dsm-bulkbar" role="toolbar" aria-label="_#(Selected)">
           <span class="dsm-bulk-count">{{selectedCountText}}</span>
           @if(canMove) {
@@ -247,7 +292,9 @@
             @case('noSources') {
               <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
               <span class="dsm-state-title">{{rootPage ? texts.noItemsTitle : "_#(No data sources yet)"}}</span>
+              @if(!rootPage || texts.noItemsLine) {
               <span class="dsm-state-line">{{rootPage ? texts.noItemsLine : "_#(Connect a database or file to start building worksheets.)"}}</span>
+              }
               @if(profile.emptyButton !== false) {
               <button type="button" class="btn btn-default dsm-btn dsm-empty-new" (click)="newDataSource()">{{rootPage ? texts.newLabel : "_#(New data source)"}}</button>
               }
@@ -255,7 +302,9 @@
             @case('noAccess') {
               <i [class]="pageIcon + ' dsm-state-icon'" aria-hidden="true"></i>
               <span class="dsm-state-title">{{rootPage ? texts.noAccessTitle : "_#(No data sources you can access)"}}</span>
+              @if(!rootPage || texts.noAccessLine) {
               <span class="dsm-state-line">{{rootPage ? texts.noAccessLine : "_#(Ask an administrator for access.)"}}</span>
+              }
             }
             @case('search') {
               <span class="dsm-state-title">_#(No search results found.)</span>
@@ -377,6 +426,9 @@
                       @if(countText(row); as count) {
                         <span class="dsm-count" aria-hidden="true">{{count}}</span>
                       }
+                      @if(rowCount(row); as libraryCount) {
+                        <span class="dsm-count dsm-library-count">{{libraryCount}}</span>
+                      }
                       @if(row.pinned) {
                         <span class="dsm-count dsm-private-note">_#(Only you)</span>
                       }
@@ -467,7 +519,10 @@
             </div>
           }
           @case('source') {
-            @if(rootPage) {
+            @if(library) {
+              <ng-container *ngTemplateOutlet="libraryPanel; context: {$implicit: panelRow}"></ng-container>
+            }
+            @else if(rootPage) {
               <div class="dsm-panel-head">
                 <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
                 <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>
@@ -566,7 +621,10 @@
             </dl>
           }
           @case('folder') {
-            @if(rootPage) {
+            @if(library) {
+              <ng-container *ngTemplateOutlet="libraryPanel; context: {$implicit: panelRow}"></ng-container>
+            }
+            @else if(rootPage) {
               <div class="dsm-panel-head">
                 <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
                 <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>

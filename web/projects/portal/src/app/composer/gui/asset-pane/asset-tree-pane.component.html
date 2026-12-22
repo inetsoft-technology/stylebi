@@ -19,6 +19,7 @@
             [class.data-sources-open]="focusedPage === 'datasources'"
             [class.root-page-worksheet-open]="focusedPage === 'root-page:worksheet'"
             [class.root-page-dashboard-open]="focusedPage === 'root-page:dashboard'"
+            [class.root-page-library-open]="focusedPage === 'root-page:library'"
             [datasources]="!wizComposer && showDataSources"
             [columns]="!wizComposer && focusedSheet?.type === 'worksheet'"
             [includeModel]="!wizComposer && focusedSheet?.type === 'worksheet'"

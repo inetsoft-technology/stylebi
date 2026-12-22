@@ -310,6 +310,21 @@ export class AssetOperationsService {
 
    }
 
+   /**
+    * A script tab that was opened by Save As carries an id without the "Script Function" folder;
+    * before a rename its id gets the folder, so the open-asset test finds it. (The tree pane
+    * always did this before any rename; a page calls it before it renames a script.)
+    */
+   rewriteScriptTabIds(ctx: AssetOperationsContext): void {
+      for(const tab of ctx.openTabs() || []) {
+         if(tab.type == "script" && !tab.asset.id.includes("Script Function")) {
+            const index = tab.asset.id.indexOf("^" + tab.asset.label + "^");
+            tab.asset.id = tab.asset.id.slice(0, index + 1) + "Script Function/" +
+               tab.asset.id.slice(index + 1);
+         }
+      }
+   }
+
    /** The refusal text for an open asset; null when the asset is not open. */
    renameRefusal(entry: AssetEntry, ctx: AssetOperationsContext): string {
       if(!this.isAssetOpened(entry, ctx)) {
@@ -422,13 +437,15 @@ export class AssetOperationsService {
    // ---- folders ------------------------------------------------------------------------
 
    /** The name dialog of New Folder; `onName` gets the name. */
-   showNewFolderDialog(onName: (name: string) => void): void {
+   showNewFolderDialog(onName: (name: string) => void,
+                       helpLinkKey: string = "CreateNewAssetFolder"): void
+   {
       const dialog = ComponentTool.showDialog(this.modalService, InputNameDialog, onName,
          { backdrop: "static" });
 
       dialog.title = "_#(js:Create New Folder)";
       dialog.label = "_#(js:Folder Name)";
-      dialog.helpLinkKey = "CreateNewAssetFolder";
+      dialog.helpLinkKey = helpLinkKey;
       dialog.validators = [
          FormValidators.required,
          FormValidators.assetEntryBannedCharacters,

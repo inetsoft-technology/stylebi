@@ -323,6 +323,11 @@
                        [createAllowed]="viewsheetPermission !== false"
                        [openTabs]="openedTabs" (tabClose)="onTabClosed($event, true)">
                </dashboard-root-page>
+               <library-root-page
+                       *ngIf="_tab.type === 'rootPage' && _tab.asset.id === 'root-page:library'"
+                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
+                       [openTabs]="openedTabs" (tabClose)="onTabClosed($event, true)">
+               </library-root-page>
                <style-pane #stylePaneComponent
                        *ngIf="_tab.type === 'tableStyle'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"

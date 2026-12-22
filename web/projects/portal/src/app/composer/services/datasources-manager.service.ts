@@ -18,6 +18,7 @@
 import { Injectable } from "@angular/core";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
 import { AssetEntry } from "../../../../../shared/data/asset-entry";
+import { OpenLibraryAssetEvent } from "../data/open-libraryAsset-event";
 import { OpenSheetEvent } from "../data/open-sheet-event";
 
 /** Where the manager should show: a folder, and optionally one row of it to select. */
@@ -53,6 +54,9 @@ export class DatasourcesManagerService {
    private readonly openSheetSubject = new Subject<OpenSheetEvent>();
    private readonly newWorksheetSubject = new Subject<AssetEntry | null>();
    private readonly newViewsheetSubject = new Subject<AssetEntry | null>();
+   private readonly openLibraryAssetSubject = new Subject<OpenLibraryAssetEvent>();
+   private readonly newTableStyleSubject = new Subject<void>();
+   private readonly newScriptSubject = new Subject<void>();
    private pending: DatasourcesTarget | null = null;
 
    /** Open or focus the Data Sources tab, optionally at a folder / row. */
@@ -142,5 +146,32 @@ export class DatasourcesManagerService {
 
    get newViewsheetRequests(): Observable<AssetEntry | null> {
       return this.newViewsheetSubject.asObservable();
+   }
+
+   /** The Library page opens a script or a table style in its editor tab; Composer opens it. */
+   requestOpenLibraryAsset(event: OpenLibraryAssetEvent): void {
+      this.openLibraryAssetSubject.next(event);
+   }
+
+   get openLibraryAssetRequests(): Observable<OpenLibraryAssetEvent> {
+      return this.openLibraryAssetSubject.asObservable();
+   }
+
+   /** The Library page asks for a new table style, as the tree's New Table Style does. */
+   requestNewTableStyle(): void {
+      this.newTableStyleSubject.next();
+   }
+
+   get newTableStyleRequests(): Observable<void> {
+      return this.newTableStyleSubject.asObservable();
+   }
+
+   /** The Library page asks for a new script function, as the tree's New Script Function does. */
+   requestNewScript(): void {
+      this.newScriptSubject.next();
+   }
+
+   get newScriptRequests(): Observable<void> {
+      return this.newScriptSubject.asObservable();
    }
 }

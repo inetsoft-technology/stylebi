@@ -48,6 +48,11 @@ const PRIVATE_DASHBOARD_ROOT = "4^4097^anonymous~;~host-org^/^host-org";
 const DASHBOARD_FOLDER = "1^4097^__NULL__^Examples^host-org";
 const WORKSHEET_FOLDER = "1^1^__NULL__^Examples^host-org";
 const DASHBOARD_ITEM = "1^128^__NULL__^Examples/db1^host-org";
+const TABLE_STYLES_ROW = "16^524289^__NULL__^/Table Style^host-org";
+const SCRIPTS_ROW = "16^1048577^__NULL__^/Script Function^host-org";
+const STYLE_FOLDER = "16^524289^__NULL__^Table Style/Blue^host-org";
+const STYLE_ITEM = "16^524288^__NULL__^Table Style/Blue/s1^host-org";
+const SCRIPT_ITEM = "16^1048576^__NULL__^Script Function/f1^host-org";
 
 describe("AssetTreePane - keyboard on the roots", () => {
    let fixture: ComponentFixture<AssetTreePane>;
@@ -133,9 +138,11 @@ describe("AssetTreePane - keyboard on the roots", () => {
       it.each([
          ["Enter", "Data Worksheet", WORKSHEET_ROOT, "worksheet", "root-page:worksheet"],
          ["Enter", "Dashboard", DASHBOARD_ROOT, "dashboard", "root-page:dashboard"],
+         ["Enter", "Library", LIBRARY_ROOT, "library", "root-page:library"],
          ["Space", "Data Worksheet", WORKSHEET_ROOT, "worksheet", "root-page:worksheet"],
-         ["Space", "Dashboard", DASHBOARD_ROOT, "dashboard", "root-page:dashboard"]
-      ])("should open the page of the %s root row with %s and ask for the focus of its title",
+         ["Space", "Dashboard", DASHBOARD_ROOT, "dashboard", "root-page:dashboard"],
+         ["Space", "Library", LIBRARY_ROOT, "library", "root-page:library"]
+      ])("G1 should open the page of the %s root row with %s and ask for the focus of its title",
          (_key, _name, id, kind, pageId) =>
       {
          const { el } = row(id);
@@ -206,6 +213,30 @@ describe("AssetTreePane - keyboard on the roots", () => {
          expect(focusHeading).toHaveBeenCalledTimes(2);
       });
 
+      it("G2 should not ask for the focus after a click on the Library root", () => {
+         const root: TreeNodeModel = { label: "Library", leaf: false, data: {
+            scope: AssetConstants.COMPONENT_SCOPE, type: AssetType.LIBRARY_FOLDER, path: "/",
+            identifier: LIBRARY_ROOT, properties: {}, folder: true } } as any;
+         comp.onNodesSelected([root]);
+         expect(openRootPage).toHaveBeenCalledWith("library");
+         expect(focusHeading).not.toHaveBeenCalled();
+      });
+
+      it("G6 should act once for an Enter on the already selected Library root", () => {
+         vi.useFakeTimers();
+         const { el } = row(LIBRARY_ROOT);
+         const root: TreeNodeModel = { label: "Library", leaf: false, data: {
+            scope: AssetConstants.COMPONENT_SCOPE, type: AssetType.LIBRARY_FOLDER, path: "/",
+            identifier: LIBRARY_ROOT, properties: {}, folder: true } } as any;
+         (comp as any).selectedNodes = [root];
+         press(el, "keydown", "Enter");
+         // the tree's own click of the Enter, and the timer that covers a missing selection event
+         comp.onNodesSelected([root]);
+         vi.runAllTimers();
+         expect(openRootPage).toHaveBeenCalledTimes(1);
+         expect(focusHeading).toHaveBeenCalledWith("root-page:library");
+      });
+
       it("should not ask for the focus after a click on a root (E4)", () => {
          const root: TreeNodeModel = { label: "Dashboard", leaf: false, data: {
             scope: AssetConstants.GLOBAL_SCOPE, type: AssetType.REPOSITORY_FOLDER, path: "/",
@@ -222,8 +253,12 @@ describe("AssetTreePane - keyboard on the roots", () => {
          ["a worksheet folder", WORKSHEET_FOLDER],
          ["a dashboard", DASHBOARD_ITEM],
          ["the Private Dashboard root", PRIVATE_DASHBOARD_ROOT],
-         ["the Library root (step 4)", LIBRARY_ROOT]
-      ])("should leave Enter, Space, Right and Left on %s alone", (_name, id) => {
+         ["the Table Styles row", TABLE_STYLES_ROW],
+         ["the Scripts row", SCRIPTS_ROW],
+         ["a style folder", STYLE_FOLDER],
+         ["a table style", STYLE_ITEM],
+         ["a script", SCRIPT_ITEM]
+      ])("G4, G7 should leave Enter, Space, Right and Left on %s alone", (_name, id) => {
          const { el, toggled } = row(id, false);
          const space = press(el, "keydown", " ");
          press(el, "keydown", "Enter");
@@ -282,8 +317,9 @@ describe("AssetTreePane - keyboard on the roots", () => {
       it.each([
          ["Data Source", DATA_SOURCE_ROOT],
          ["Data Worksheet", WORKSHEET_ROOT],
-         ["Dashboard", DASHBOARD_ROOT]
-      ])("should expand the %s root with Right and collapse it with Left, one toggle each", (_n, id) => {
+         ["Dashboard", DASHBOARD_ROOT],
+         ["Library", LIBRARY_ROOT]
+      ])("G3 should expand the %s root with Right and collapse it with Left, one toggle each", (_n, id) => {
          const { el, toggled } = row(id, false);
          press(el, "keyup", "ArrowRight");
          expect(toggled).toHaveBeenCalledTimes(1);
@@ -295,6 +331,32 @@ describe("AssetTreePane - keyboard on the roots", () => {
          expect(openRootPage).not.toHaveBeenCalled();
          expect(show).not.toHaveBeenCalled();
          expect(focusHeading).not.toHaveBeenCalled();
+      });
+
+      it("G3 should do nothing for Right on an expanded Library root and Left on a collapsed one", () => {
+         const open = row(LIBRARY_ROOT, true);
+         press(open.el, "keyup", "ArrowRight");
+         expect(open.toggled).not.toHaveBeenCalled();
+         open.el.setAttribute("aria-expanded", "false");
+         press(open.el, "keyup", "ArrowLeft");
+         expect(open.toggled).not.toHaveBeenCalled();
+         expect(openRootPage).not.toHaveBeenCalled();
+         expect(focusHeading).not.toHaveBeenCalled();
+      });
+
+      it("G4 should stop the tree's own handling on the Library root only, not on its rows", () => {
+         const { el } = row(LIBRARY_ROOT, false);
+         press(el, "keyup", "ArrowRight");
+         press(el, "keyup", "ArrowLeft");
+         expect(treeKeyup).not.toHaveBeenCalled();
+
+         for(const id of [TABLE_STYLES_ROW, SCRIPTS_ROW, STYLE_FOLDER]) {
+            const other = row(id, false);
+            press(other.el, "keyup", "ArrowRight");
+            expect(other.toggled).not.toHaveBeenCalled();
+         }
+
+         expect(treeKeyup).toHaveBeenCalledTimes(3);
       });
 
       it("should do nothing for Right on an expanded root and Left on a collapsed root", () => {
@@ -348,12 +410,16 @@ describe("AssetTreePane - keyboard on the roots", () => {
    });
 
    describe("the classic look and the deployed mode (E14)", () => {
-      it.each([["classic", () => document.body.classList.remove("viz-shell")],
-               ["deployed", () => { comp.deployed = true; }]])(
-         "should leave Enter, Space, Right and Left to the tree in the %s look", (_n, setup) =>
+      it.each([
+         ["classic", () => document.body.classList.remove("viz-shell"), DASHBOARD_ROOT],
+         ["deployed", () => { comp.deployed = true; }, DASHBOARD_ROOT],
+         ["classic (Library)", () => document.body.classList.remove("viz-shell"), LIBRARY_ROOT],
+         ["deployed (Library)", () => { comp.deployed = true; }, LIBRARY_ROOT]
+      ])("I1, I2 should leave Enter, Space, Right and Left to the tree in the %s look",
+         (_n, setup, id) =>
       {
          setup();
-         const { el, toggled } = row(DASHBOARD_ROOT, false);
+         const { el, toggled } = row(id, false);
          const space = press(el, "keydown", " ");
          press(el, "keydown", "Enter");
          press(el, "keyup", "ArrowRight");

@@ -118,11 +118,70 @@ describe("AssetTreePane - Data Worksheet and Dashboard roots", () => {
       expect(openRootPage).toHaveBeenCalledWith("worksheet");
    });
 
-   it("should leave a subfolder, the Private roots and the Library root alone", () => {
+   it("should leave a subfolder and the Private root alone", () => {
       comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "Examples")]);
       comp.onNodesSelected([folder(AssetConstants.USER_SCOPE, "/")]);
-      comp.onNodesSelected([folder(AssetConstants.COMPONENT_SCOPE, "/", AssetType.LIBRARY_FOLDER)]);
       expect(openRootPage).not.toHaveBeenCalled();
+   });
+
+   describe("the Library root (step 4, A6, A10)", () => {
+      const library = (path: string, type: AssetType) =>
+         folder(AssetConstants.COMPONENT_SCOPE, path, type);
+
+      it("A10 should open the Library page once when the root is selected, and not expand the tree", () => {
+         const root = library("/", AssetType.LIBRARY_FOLDER);
+         const expand = vi.fn();
+         (comp as any).assetTree = { expandNode: expand, selectNodes: vi.fn() };
+         comp.onNodesSelected([root]);
+         expect(openRootPage.mock.calls).toEqual([["library"]]);
+         expect(expand).not.toHaveBeenCalled();
+         expect(root.expanded).toBeFalsy();
+         expect(show).not.toHaveBeenCalled();
+      });
+
+      it("A10 should leave the Table Styles row, the Scripts row, a style folder, a style and a script alone", () => {
+         comp.onNodesSelected([library("/Table Style", AssetType.TABLE_STYLE_FOLDER)]);
+         comp.onNodesSelected([library("/Script Function", AssetType.SCRIPT_FOLDER)]);
+         comp.onNodesSelected([library("Table Style/Blue", AssetType.TABLE_STYLE_FOLDER)]);
+         comp.onNodesSelected([library("Table Style/Blue/s1", AssetType.TABLE_STYLE)]);
+         comp.onNodesSelected([library("Script Function/f1", AssetType.SCRIPT)]);
+         expect(openRootPage).not.toHaveBeenCalled();
+      });
+
+      it("A10 should not take a Library folder of another scope for the root", () => {
+         comp.onNodesSelected([folder(AssetConstants.GLOBAL_SCOPE, "/", AssetType.LIBRARY_FOLDER)]);
+         expect(openRootPage).not.toHaveBeenCalled();
+      });
+
+      it("A8 should open the page while a worksheet is focused", () => {
+         comp.focusedSheet = { type: "worksheet" } as any;
+         comp.onNodesSelected([library("/", AssetType.LIBRARY_FOLDER)]);
+         expect(openRootPage).toHaveBeenCalledWith("library");
+      });
+
+      it("I1, I2 should do nothing in the classic look and in the deployed mode", () => {
+         const root = library("/", AssetType.LIBRARY_FOLDER);
+         document.body.classList.remove("viz-shell");
+         comp.onNodesSelected([root]);
+         document.body.classList.add("viz-shell");
+         comp.deployed = true;
+         comp.onNodesSelected([root]);
+         expect(openRootPage).not.toHaveBeenCalled();
+      });
+
+      it("A6 should not select the node for a chevron click, so no Library page opens", () => {
+         const toggle = document.createElement("i");
+         const tree = { selectNode: vi.fn() };
+         const treeNode: any = Object.create(TreeNodeComponent.prototype);
+         treeNode.toggleElement = { nativeElement: toggle };
+         treeNode.tree = tree;
+         treeNode.node = { leaf: false };
+         treeNode.nodeSelectable = true;
+         treeNode.selectOnClick = false;
+         treeNode.mousedownSelectNode(<any> { target: toggle, button: 0 });
+         expect(tree.selectNode).not.toHaveBeenCalled();
+         expect(openRootPage).not.toHaveBeenCalled();
+      });
    });
 
    describe("the Dashboard root (step 3, A6-A8)", () => {

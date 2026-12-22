@@ -18,7 +18,7 @@
 import { LibraryAsset } from "./library-asset";
 
 /** The root pages: one workspace tab per top-level root of the Assets tree. */
-export type RootPageKind = "worksheet" | "dashboard";
+export type RootPageKind = "worksheet" | "dashboard" | "library";
 
 export interface RootPageInfo {
    /** The tab and page title. */
@@ -29,7 +29,9 @@ export interface RootPageInfo {
 
 export const ROOT_PAGES: { [kind: string]: RootPageInfo } = {
    worksheet: { label: "_#(js:Data Worksheets)", iconClass: "worksheet-icon" },
-   dashboard: { label: "_#(js:Dashboards)", iconClass: "viewsheet-icon" }
+   dashboard: { label: "_#(js:Dashboards)", iconClass: "viewsheet-icon" },
+   // the Library root row has the plain folder class, so its tab shows the folder icon
+   library: { label: "_#(js:Library)", iconClass: "folder-icon" }
 };
 
 export const ROOT_PAGE_ID_PREFIX = "root-page:";

@@ -54,4 +54,12 @@
     font-weight: 600;
     box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
   }
+
+  // open state: the Library page tab is focused (16^10^ is the Library root; the Table Styles and
+  // Scripts rows (16^524289^, 16^1048577^) and everything below them do not match)
+  ::ng-deep .root-page-library-open .tree-node[data-tree-node-data^="16^10^__NULL__^/^"] {
+    background: var(--inet-primary-soft-color);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+  }
 }
