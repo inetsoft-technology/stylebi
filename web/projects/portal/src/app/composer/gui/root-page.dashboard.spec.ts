@@ -54,7 +54,7 @@ describe("the Dashboard root page tab", () => {
       expect(rootPageKindOf(asset.id)).toBe("dashboard");
       expect(rootPageId("dashboard")).toBe("root-page:dashboard");
       expect(asset.label).toBe("_#(js:Dashboards)");
-      expect(ROOT_PAGES.dashboard.iconClass).toBe("shared-viewsheet-icon");
+      expect(ROOT_PAGES.dashboard.iconClass).toBe("viewsheet-icon");
    });
 
    it("should label the tab and take its icon from the root page", () => {
@@ -63,9 +63,9 @@ describe("the Dashboard root page tab", () => {
       const selector = SheetTabSelectorComponent.prototype as any;
       expect(selector.getTabClass.call({}, model)).toBe("rootPage");
       expect(selector.getLabel.call({}, model)).toBe("_#(js:Dashboards)");
-      expect(selector.rootPageIcon.call({}, model)).toBe("shared-viewsheet-icon");
+      expect(selector.rootPageIcon.call({}, model)).toBe("viewsheet-icon");
       expect(source("tab-selector/sheet-tab-selector.component.html"))
-         .toContain("[class.shared-viewsheet-icon]=\"rootPageIcon(_tab) === 'shared-viewsheet-icon'\"");
+         .toContain("rootPageIcon(_tab) === 'viewsheet-icon'");
    });
 
    it("should find the tab and focus it by id, the worksheet tab staying apart", () => {

@@ -144,6 +144,6 @@ div
                   i.menu-vertical-icon [aria-hidden="true"]
       aside.dsm-panel [aria-label="_#(Details)" role="complementary"]
         div.dsm-panel-empty
-          i.data-source-folder-icon.dsm-state-icon.dsm-state-icon--sm [aria-hidden="true"]
+          i.database-icon.dsm-state-icon.dsm-state-icon--sm [aria-hidden="true"]
           span.dsm-state-title [tabindex="-1"]
           span.dsm-state-line

@@ -139,7 +139,7 @@ describe("SheetTabSelectorComponent - modern look", () => {
          new ComposerTabModel(dataSources.type, dataSources), new ComposerTabModel(editor.type, editor)]);
 
       const icons = Array.from(container.querySelectorAll(".sheet-tab-image"));
-      expect(icons[0].classList).toContain("data-source-folder-icon");
+      expect(icons[0].classList).toContain("database-icon");
       expect(icons[1].classList).toContain("database-icon");
       expect(container.textContent).toContain("_#(js:Data Sources)");
       expect(container.querySelector(".sheet-tab-modified-indicator")).toBeNull();

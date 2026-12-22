@@ -18,6 +18,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { Dimension } from "../data/dimension";
+import { AssetType } from "../../../../../shared/data/asset-type";
 import { GuiTool } from "./gui-tool";
 
 describe("GuiTool.getMiniToolbarHeight", () => {
@@ -249,5 +250,33 @@ describe("GuiTool.getMaxModeSize body cap", () => {
       expect(size.height).toBe(700);
       expect(GuiTool.getChartMaxBox(size, 320, 240)).toEqual(
          {width: 881, height: 660, left: 9, top: 20});
+   });
+});
+
+describe("GuiTool.getTreeNodeIconClass section roots", () => {
+   const node = (type: string, path: string, label: string, properties: any = {}): any =>
+      ({label, type, data: {type, path, properties}});
+
+   it("shows the Data Source root as a database, not a folder", () => {
+      expect(GuiTool.getTreeNodeIconClass(
+         node(AssetType.DATA_SOURCE_FOLDER, "/", "Data Source"), "")).toContain("database-icon");
+   });
+
+   it("keeps a data source sub-folder as a folder", () => {
+      const css = GuiTool.getTreeNodeIconClass(
+         node(AssetType.DATA_SOURCE_FOLDER, "Sales", "Sales"), "");
+      expect(css).toContain("data-source-folder-icon");
+      expect(css).not.toContain("database-icon");
+   });
+
+   it("shows the Data Worksheet and Dashboard roots with the worksheet and dashboard icons", () => {
+      const ws = GuiTool.getTreeNodeIconClass(
+         node(AssetType.FOLDER, "/", "_#(js:Global Worksheet)"), "");
+      const vs = GuiTool.getTreeNodeIconClass(
+         node(AssetType.REPOSITORY_FOLDER, "/", "_#(js:Global Viewsheet)"), "");
+      expect(ws).toContain("worksheet-icon");
+      expect(ws).not.toContain("shared-worksheet-icon");
+      expect(vs).toContain("viewsheet-icon");
+      expect(vs).not.toContain("shared-viewsheet-icon");
    });
 });

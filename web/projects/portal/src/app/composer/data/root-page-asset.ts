@@ -28,8 +28,8 @@ export interface RootPageInfo {
 }
 
 export const ROOT_PAGES: { [kind: string]: RootPageInfo } = {
-   worksheet: { label: "_#(js:Data Worksheets)", iconClass: "shared-worksheet-icon" },
-   dashboard: { label: "_#(js:Dashboards)", iconClass: "shared-viewsheet-icon" }
+   worksheet: { label: "_#(js:Data Worksheets)", iconClass: "worksheet-icon" },
+   dashboard: { label: "_#(js:Dashboards)", iconClass: "viewsheet-icon" }
 };
 
 export const ROOT_PAGE_ID_PREFIX = "root-page:";
