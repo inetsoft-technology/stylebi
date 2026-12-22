@@ -53,11 +53,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class LegendAlignmentTest {
    @Test
    void startPutsTheLegendAtThePlotsLeftEdge() {
-      VGraph today = chart(GraphConstants.TOP, null, false);
+      VGraph today = chart(GraphConstants.TOP, null, false, 500);
       assertTrue(Math.abs(legend(today, 0).getX() - today.getPlotBounds().getX()) > 5,
                  "premise: today's legend is not at the plot's edge");
 
-      VGraph vgraph = chart(GraphConstants.TOP, GraphConstants.LEFT_ALIGNMENT, false);
+      VGraph vgraph = chart(GraphConstants.TOP, GraphConstants.LEFT_ALIGNMENT, false, 500);
       assertEquals(vgraph.getPlotBounds().getX(), legend(vgraph, 0).getX(), 0.5);
    }
 
@@ -79,7 +79,7 @@ class LegendAlignmentTest {
 
    @Test
    void twoLegendsSitSideBySideFromThePlotEdge() {
-      VGraph vgraph = chart(GraphConstants.TOP, GraphConstants.LEFT_ALIGNMENT, true);
+      VGraph vgraph = chart(GraphConstants.TOP, GraphConstants.LEFT_ALIGNMENT, true, 500);
       assertEquals(2, vgraph.getLegendGroup().getLegendCount(), "premise: two legends");
       Rectangle2D plot = vgraph.getPlotBounds();
       Rectangle2D first = legend(vgraph, 0);
@@ -89,6 +89,7 @@ class LegendAlignmentTest {
       assertEquals(first.getMaxX(), second.getX(), 0.5);
       assertTrue(first.getWidth() + second.getWidth() < plot.getWidth(),
                  "each legend takes its content width, not a share of the row");
+      assertContentWidthRow(vgraph);
    }
 
    @Test
@@ -231,7 +232,8 @@ class LegendAlignmentTest {
 
    @Test
    void centreLeavesEqualGapsWhenTheRowCannotCentreOnThePlot() {
-      VGraph v = rowPastTheGroupFromThePlot(GraphConstants.CENTER_ALIGNMENT);
+      VGraph v = rowThatCannotCentreOnThePlot();
+      assertContentWidthRow(v);
       Rectangle2D g = v.getLegendGroup().getBounds();
       assertEquals(rowMinX(v) - g.getX(), g.getMaxX() - rowMaxX(v), 0.5, "equal gaps");
       assertTrue(rowMinX(v) - g.getX() > 1, "a gap on each side");
@@ -311,6 +313,25 @@ class LegendAlignmentTest {
       }
 
       fail("no width gives a row that fits neither way from the plot");
+      return null;
+   }
+
+   // a row that fits the group with a gap to spare but would run past it centred on the plot
+   private static VGraph rowThatCannotCentreOnThePlot() {
+      for(int w = 100; w <= 900; w += 2) {
+         VGraph v = chart(GraphConstants.TOP, GraphConstants.CENTER_ALIGNMENT, true, w);
+         double need = rowNeed(v);
+         Rectangle2D g = v.getLegendGroup().getBounds();
+         double onPlot = v.getPlotBounds().getCenterX() - need / 2;
+
+         if(need <= g.getWidth() - 4 &&
+            (onPlot < g.getX() - 2 || onPlot + need > g.getMaxX() + 2))
+         {
+            return v;
+         }
+      }
+
+      fail("no width gives a row that fits the group but cannot centre on the plot");
       return null;
    }
 
