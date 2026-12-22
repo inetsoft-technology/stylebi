@@ -164,6 +164,46 @@ describe("rich title rule ops", () => {
       expect(showsLeadingDriver(run("text"))).toBe(false);
    });
 
+   function colouredText(): RichTitleRunDraft {
+      const text = run("text");
+      text.driver = "=delta";
+      text.highlights = [{ name: "x", conditions: [], foreground: "tone:bad", background: null,
+                           font: null }];
+      return text;
+   }
+
+   function beside(other: Partial<RichTitleRunDraft>): "text" | "badge" | null {
+      const text = colouredText();
+      const added: RichTitleRunDraft = {
+         ...run("badge"), id: "r2", shape: null, driver: "=delta", ...other
+      };
+      return colourAloneHint(cellOf(text, added), text);
+   }
+
+   it("onlyARunThatShowsTheStateRemovesTheColourHint", () => {
+      const rules = colouredText().highlights;
+
+      expect(beside({ type: "progress" })).toBe("text");
+      expect(beside({ type: "key" })).toBe("text");
+      expect(beside({ type: "symbol", shape: "UP" })).toBe("text");
+      expect(beside({ type: "symbol", shape: "DOT" })).toBe("text");
+      expect(beside({ type: "symbol", shape: "INFO" })).toBe("text");
+      expect(beside({ type: "symbol", shape: "AUTO", driver: "=other" })).toBe("text");
+      expect(beside({ type: "symbol", shape: "AUTO" })).toBeNull();
+
+      expect(beside({})).toBe("text");
+      expect(beside({ showStateWord: true })).toBe("text");
+      expect(beside({ showStateWord: true, highlights: [] })).toBe("text");
+      expect(beside({ showStateWord: true, highlights: rules })).toBeNull();
+      expect(beside({ showStateWord: true, highlights: rules, driver: "=other" })).toBe("text");
+
+      expect(beside({ shape: "UP" })).toBe("text");
+      expect(beside({ shape: "AUTO" })).toBeNull();
+      expect(beside({ shape: "AUTO", leadingDriver: "=other" })).toBe("text");
+      expect(beside({ shape: "AUTO", driver: "=other", leadingDriver: "=delta" })).toBeNull();
+      expect(beside({ shape: "AUTO", driver: "=other" })).toBe("text");
+   });
+
    it("theHintAsksForASecondCue", () => {
       const text = run("text");
       text.driver = "=delta";

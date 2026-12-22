@@ -274,9 +274,23 @@ final class KeyLayout {
    }
 
    List<ResolvedKeyEntry> entries(TitleColumn.Align align) {
+      return entries(align, null);
+   }
+
+   /**
+    * @param vAlign the cell's own vertical alignment, null when it has none. Two lines of room
+    *               that need only one place it by this.
+    */
+   List<ResolvedKeyEntry> entries(TitleColumn.Align align, TitleCell.VAlign vAlign) {
       List<ResolvedKeyEntry> list = new ArrayList<>();
       int ascent = (int) Math.ceil(m.ascent(font));
       int lineTop = 0;
+
+      if(lines == 2 && shown == split && moreText() == null) {
+         lineTop = vAlign == TitleCell.VAlign.CENTER ? lineH / 2 :
+            vAlign == TitleCell.VAlign.END ? lineH : 0;
+      }
+
       int x = lines == 1 ? 0 : lineOffset(lineOneWidth(), align);
 
       for(int i = 0; i < shown; i++) {
@@ -288,10 +302,21 @@ final class KeyLayout {
          KeyEntry entry = entries.get(i);
          String label = i == 0 ? firstLabel : entry.label();
          int textX = x + swatchW[i] + labelGap[i];
+         int swatchX = x;
+         int w = swatchW[i];
          int h = swatchH[i] == 0 ? metrics.size : swatchH[i];
+
+         // lines that both hold entries keep their swatches apart; only the drawing shrinks,
+         // in the same box, so the line breaks don't move
+         if(shown > split && entry.swatch() != null && h > lineH - SWATCH_GAP) {
+            h = Math.max(1, lineH - SWATCH_GAP);
+            w = entry.swatch().width(h);
+            swatchX += (swatchW[i] - w) / 2;
+         }
+
          int top = Math.max(0, Math.min(ascent - Math.round(m.capHeight(font) / 2 + h / 2f),
                                         lineH - h));
-         list.add(new ResolvedKeyEntry(label, textX, x, lineTop + top, swatchW[i], h, lineTop,
+         list.add(new ResolvedKeyEntry(label, textX, swatchX, lineTop + top, w, h, lineTop,
                                        entry.swatch()));
          x = textX + labelW[i] + gap;
       }
@@ -353,6 +378,9 @@ final class KeyLayout {
 
       return x;
    }
+
+   // the least space between the swatches of two lines
+   private static final int SWATCH_GAP = 2;
 
    private TextMeasurer m;
    private Font font;

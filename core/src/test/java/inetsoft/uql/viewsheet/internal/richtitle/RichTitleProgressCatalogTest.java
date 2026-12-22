@@ -74,6 +74,19 @@ class RichTitleProgressCatalogTest {
       }
    }
 
+   // the run list's own key, as "Progress" is shared with the Gantt tooltips and stays as it was
+   @Test
+   void theRunListNamesAProgressBarByItsOwnKey() throws Exception {
+      Map<String, String> words = Map.of(CORE, "Progress", EN, "Progress", FR, "Progression",
+                                         JA, "\u9032\u6357", ZH, "\u8fdb\u5ea6");
+
+      for(String file : FILES) {
+         PropertyResourceBundle bundle = load(file);
+         assertEquals(words.get(file), value(bundle, file, "richTitle.run.progress"), file);
+         assertEquals("Progress", value(bundle, file, "Progress"), file);
+      }
+   }
+
    @Test
    void theSpokenPhraseFormatsWithItsNumber() throws Exception {
       assertEquals("72% of target", format(CORE, Locale.ENGLISH, 72L));
@@ -153,7 +166,8 @@ class RichTitleProgressCatalogTest {
       "Width in pixels",
       "If the value or target is missing, screen readers say",
       "Screen readers say this when the value or the target is missing, or the target is " +
-         "zero or negative. The bar then shows its track only.",
+         "zero or negative. The bar then shows its track only. A blank field is read as a " +
+         "dash.",
       "Driver: the ratio of value to target",
       "Empty: the ratio",
       "Hide when the value or target is missing",

@@ -1888,6 +1888,16 @@ describe("RichTitleRunPane", () => {
          expect(notesUnder("rich-title-progress-null-text")).toEqual([findingText(failed)]);
       });
 
+      it("theMissingTextTooltipSaysWhatABlankFieldDoes", () => {
+         progressRun();
+         const kids = kidsOf("rich-title-target");
+         const input: HTMLInputElement = kids.querySelector("#rich-title-progress-null-text");
+         const label: HTMLElement =
+            kids.querySelector("label[for='rich-title-progress-null-text']");
+         expect(input.title).toContain("A blank field is read as a dash.");
+         expect(label.title).toBe(input.title);
+      });
+
       it("fillIsTheDefaultWidthAndFixedRevealsThePixelBox", () => {
          progressRun();
          const options = Array.from(select("rich-title-bar-width-mode").options);

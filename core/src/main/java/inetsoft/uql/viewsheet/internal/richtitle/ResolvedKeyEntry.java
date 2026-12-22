@@ -67,7 +67,8 @@ public final class ResolvedKeyEntry implements Serializable {
    }
 
    /**
-    * @return the top of the entry's line in the run, 0 on line one.
+    * @return the top of the entry's line in the run: 0 on line one, unless a two-line key that
+    *         needs one line is centred or at the bottom of its cell.
     */
    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
    public int getTop() {

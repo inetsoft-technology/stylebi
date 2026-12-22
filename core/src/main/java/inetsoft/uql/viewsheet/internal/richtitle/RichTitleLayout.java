@@ -1032,7 +1032,7 @@ public final class RichTitleLayout {
 
          for(Seg seg : line.runs) {
             rx += seg.gap;
-            runs.add(seg.resolve(rx, line.ascent, align));
+            runs.add(seg.resolve(rx, line.ascent, align, item.cell.getVAlign()));
             rx += seg.width;
          }
 
@@ -1143,8 +1143,10 @@ public final class RichTitleLayout {
          space = spaceBefore ? (int) Math.ceil(m.width(" ", font)) : 0;
       }
 
-      // a key's lines align inside its box by the given align
-      ResolvedRun resolve(int x, int lineAscent, TitleColumn.Align align) {
+      // a key's lines align inside its box by the given align and the cell's own vAlign
+      ResolvedRun resolve(int x, int lineAscent, TitleColumn.Align align,
+                          TitleCell.VAlign vAlign)
+      {
          if(kind == RunKind.SYMBOL) {
             if(shape == SymbolShape.INFO) {
                return ResolvedRun.info(shape, font, color, x, lineAscent - metrics.lift(shape),
@@ -1167,7 +1169,7 @@ public final class RichTitleLayout {
 
          if(kind == RunKind.KEY) {
             return ResolvedRun.key(font, color, x, lineAscent - ascent, width, height, ascent,
-                                   key.entries(align), key.moreText(), key.moreX(align),
+                                   key.entries(align, vAlign), key.moreText(), key.moreX(align),
                                    key.moreTop(), key.lines());
          }
 

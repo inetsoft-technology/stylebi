@@ -1474,7 +1474,7 @@ describe("RichTitleDialog", () => {
             .not.toBeNull();
          expect(comp.nativeElement.querySelector("rich-title-highlight-pane")).not.toBeNull();
          expect(comp.nativeElement.querySelector("rich-title-cell-pane")).not.toBeNull();
-         expect(text()).toContain("_#(js:Col) 1 · _#(js:Progress) \"\"");
+         expect(text()).toContain("_#(js:Col) 1 · _#(js:richTitle.run.progress) \"\"");
          vi.advanceTimersByTime(400);
          const reqs = pending();
          expect(reqs.length).toBe(1);

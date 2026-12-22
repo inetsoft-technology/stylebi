@@ -147,7 +147,7 @@ export function runLabel(run: RichTitleRunDraft, col: number): string {
    const value = run.value == null ? "" : run.value;
    const v = value.length > 30 ? value.substring(0, 30) + "…" : value;
    const kind = run.type === "badge" ? "_#(js:Badge)" :
-      run.type === "progress" ? "_#(js:Progress)" : "_#(js:Text)";
+      run.type === "progress" ? "_#(js:richTitle.run.progress)" : "_#(js:Text)";
    return `_#(js:Col) ${col + 1} · ${kind} "${v}"`;
 }
 
