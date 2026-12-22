@@ -36,6 +36,8 @@
  *   Group 8 [Risk 1] — getElementAbsoluteTop / getElementAbsoluteLeft: offsetParent chain
  *   Group 9 [Risk 1] — focused setter: sets focusedGroup and focusedAction
  *   Group 10 [Risk 1] — ngOnDestroy: unsubscribes childSubscription to prevent memory leak
+ *   Group 11 [Risk 2] — template rendering: disable-link class and group divider
+ *   Group 12 [Risk 2] — disabled items (Bug #85042): aria-disabled, click does not run the action
  *
  * Confirmed bugs: none
  *
@@ -160,7 +162,7 @@ describe("ActionsContextmenuComponent — onClick", () => {
       const fakeEvent = {} as MouseEvent;
       comp.sourceEvent = fakeEvent;
       const actionFn = vi.fn();
-      comp.onClick({ action: actionFn });
+      comp.onClick({ action: actionFn, enabled: () => true });
       expect(actionFn).toHaveBeenCalledWith(fakeEvent);
    });
 
@@ -169,7 +171,7 @@ describe("ActionsContextmenuComponent — onClick", () => {
       const closed: void[] = [];
       comp.onClose.subscribe(v => closed.push(v));
       comp.sourceEvent = {} as MouseEvent;
-      comp.onClick({ action: vi.fn() });
+      comp.onClick({ action: vi.fn(), enabled: () => true });
       expect(closed).toHaveLength(1);
    });
 });
@@ -442,5 +444,75 @@ describe("ActionsContextmenuComponent — template rendering", () => {
       comp.changeDetectorRef.markForCheck(); // OnPush: direct property set doesn't auto-mark dirty
       fixture.detectChanges();
       expect(fixture.debugElement.queryAll(By.css(".dropdown-divider")).length).toBe(1);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 12: disabled items (Bug #85042) — aria-disabled and ignored clicks
+// ---------------------------------------------------------------------------
+
+describe("ActionsContextmenuComponent — disabled items", () => {
+   async function renderItem(overrides: Partial<AssemblyAction>) {
+      const { comp, fixture } = await renderComp();
+      const closed = vi.fn();
+      comp.onClose.subscribe(closed);
+      comp.actions = [new AssemblyActionGroup([makeAction(overrides)])];
+      comp.changeDetectorRef.markForCheck(); // OnPush: direct property set doesn't auto-mark dirty
+      fixture.detectChanges();
+      const items = (fixture.nativeElement as HTMLElement)
+         .querySelectorAll<HTMLAnchorElement>("a.dropdown-item");
+      expect(items).toHaveLength(1);
+
+      return { item: items[0], closed };
+   }
+
+   it("should mark a disabled item as aria-disabled and add no role", async () => {
+      const { item } = await renderItem({ enabled: () => false });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(item.hasAttribute("role")).toBe(false);
+   });
+
+   it("should not put aria-disabled on an enabled item", async () => {
+      const { item } = await renderItem({ enabled: () => true });
+      expect(item.hasAttribute("aria-disabled")).toBe(false);
+   });
+
+   it("should mark a disabled link item as aria-disabled", async () => {
+      const { item } = await renderItem({
+         action: undefined, link: () => "#target", target: () => "_self", enabled: () => false
+      });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+   });
+
+   it("should not put aria-disabled on an enabled link item", async () => {
+      const { item } = await renderItem({
+         action: undefined, link: () => "#target", target: () => "_self", enabled: () => true
+      });
+      expect(item.hasAttribute("aria-disabled")).toBe(false);
+   });
+
+   it("should not run the action or emit onClose when a disabled item is clicked", async () => {
+      const action = vi.fn();
+      const { item, closed } = await renderItem({ enabled: () => false, action });
+      item.click();
+      expect(action).not.toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
+   });
+
+   // the item is greyed for any falsy enabled(), so the click must be ignored for the same values
+   it("should not run the action when enabled() returns undefined", async () => {
+      const action = vi.fn();
+      const { item } = await renderItem({ enabled: () => undefined, action });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      item.click();
+      expect(action).not.toHaveBeenCalled();
+   });
+
+   it("should run the action and emit onClose when an enabled item is clicked", async () => {
+      const action = vi.fn();
+      const { item, closed } = await renderItem({ enabled: () => true, action });
+      item.click();
+      expect(action).toHaveBeenCalledTimes(1);
+      expect(closed).toHaveBeenCalledTimes(1);
    });
 });
