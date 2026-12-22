@@ -50,12 +50,39 @@ table {
    align-items: center;
 }
 
-.selected {
+// Classic and themed pages fill the highlighted cells over the style's own colours.
+:host-context(body:not(.viz-shell)) .selected,
+:host-context(html.custom-theme) .selected {
    background-color: #8bccf8 !important;
 }
 
-.hover {
+:host-context(body:not(.viz-shell)) .hover,
+:host-context(html.custom-theme) .hover {
    background-color: #dcf396 !important;
+}
+
+// The modern shell rings them instead (Bug #85041): a fill hid a white foreground and was itself
+// about 1.1:1 on the paper. The style's colours stay, under the composer's two-tone overlay pair.
+// .selected comes after .hover so that a hovered selection keeps the thicker ring. Themed pages
+// leave the overlay tokens undeclared, so their box-shadow computes to none.
+:host-context(body.viz-shell) {
+   .hover {
+      box-shadow: inset 0 0 0 1px var(--inet-composer-overlay-stroke),
+                  inset 0 0 0 2px var(--inet-composer-overlay-halo);
+   }
+
+   .selected {
+      box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke),
+                  inset 0 0 0 4px var(--inet-composer-overlay-halo);
+   }
+}
+
+// the dark-default card (_shell-dark.scss) has fills of its own, under light text: no rings there
+:host-context(html.shell-dark body.viz-shell-dark) {
+   .hover,
+   .selected {
+      box-shadow: none;
+   }
 }
 
 .border-row {

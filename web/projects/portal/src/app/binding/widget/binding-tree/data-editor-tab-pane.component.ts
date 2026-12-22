@@ -54,6 +54,14 @@ export class DataEditorTabPane  {
    }
 
    /**
+    * In the Modern look the Format tab is inert while the pane is unavailable, so its dimmed
+    * label is an inactive control (Bug #85041). Classic keeps the click.
+    */
+   get formatTabInactive(): boolean {
+      return this.vizShell && !!this.formatPaneDisabled;
+   }
+
+   /**
     * Moves the focus to the Format tab header, after a keyboard activation of the Text tile
     * switched to it (Bug #83489 C8j). The header is a programmatic focus target (tabindex -1) in
     * the Modern look only, so the Classic markup and tab order are unchanged.
@@ -65,6 +73,10 @@ export class DataEditorTabPane  {
    }
 
    onTabClick(tab: SidebarTab): void {
+      if(tab === SidebarTab.FORMAT_PANE && this.formatTabInactive) {
+         return;
+      }
+
       this.onSwitchTab.emit(this.selectedTab = tab);
    }
 }

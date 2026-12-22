@@ -57,7 +57,7 @@
 }
 
 .field-mc-hint {
-  opacity: 0.5;
+  opacity: var(--inet-shelf-hint-opacity, 0.5);
   flex-grow: 1000;
   align-self: stretch;
   overflow: hidden;
@@ -83,6 +83,13 @@
   height: 20px;
   display: block;
   overflow: hidden;
+}
+
+// Bug #85041: the orange hint. The tokens are declared in the modern light shell only
+// (_shell-contrast.scss); elsewhere the fallbacks are the values it had.
+.field-mc-hint.txt-primary {
+  color: var(--inet-accent-text-color, var(--inet-primary-color));
+  opacity: var(--inet-shelf-accent-hint-opacity, 0.5);
 }
 
 .txt-primary.primary-label {

@@ -455,7 +455,7 @@ main {
     padding: 1px 4px;
     border-radius: 7px;
     background-color: var(--inet-primary-color, #1976d2);
-    color: #fff;
+    color: var(--inet-clear-badge-text, #fff);
     font-size: 10px;
     font-weight: 600;
     line-height: 12px;

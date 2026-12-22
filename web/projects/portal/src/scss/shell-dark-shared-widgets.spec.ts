@@ -620,7 +620,7 @@ describe("console level icons (PR18 Task 4)", () => {
    // each level icon: the light colour it keeps, and the dark alert text role it takes (K1)
    const ICONS: [string, string, string][] = [
       [".message-error-icon", "red", "var(--inet-danger-color-dark)"],
-      [".message-warning-icon", "orange", "var(--inet-warning-color-dark)"],
+      [".message-warning-icon", "var(--inet-console-warning-color, orange)", "var(--inet-warning-color-dark)"],
       [".annotation-icon", "#0076f6", "var(--inet-info-color-dark)"],
    ];
 

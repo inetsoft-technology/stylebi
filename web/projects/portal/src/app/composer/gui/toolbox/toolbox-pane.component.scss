@@ -66,6 +66,13 @@
     color: var(--inet-text-color);
   }
 
+  // Bug #85041: the section head's ring. !important beats the AI assistant bundle's
+  // button:focus-visible outline removal.
+  .toolbox-components__head:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: -2px;
+  }
+
   .toolbox-data-head {
     display: flex;
     align-items: center;

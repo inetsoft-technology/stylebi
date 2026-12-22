@@ -50,7 +50,7 @@
   }
 
   .message-warning-icon {
-    color: orange;
+    color: var(--inet-console-warning-color, orange);
   }
 
   .annotation-icon {
