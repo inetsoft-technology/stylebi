@@ -165,14 +165,14 @@ export class BackupFileComponent implements OnDestroy {
 
             return (type & RepositoryEntryType.FOLDER) != RepositoryEntryType.FOLDER &&
                (type & RepositoryEntryType.TRASHCAN) != RepositoryEntryType.TRASHCAN &&
-               node.data.path.indexOf(Tool.RECYCLE_BIN) != 0 &&
+               !Tool.isRecycleBinPath(node.data.path) &&
                node.data.path.indexOf(Tool.BUILT_IN_ADMIN_REPORTS) != 0;
          });
          this.exportableFolders = this.selectedNodes.filter((node) => {
             return (node.data.type & RepositoryEntryType.FOLDER) == RepositoryEntryType.FOLDER &&
                (node.data.type & RepositoryEntryType.TRASHCAN_FOLDER) != RepositoryEntryType.TRASHCAN_FOLDER &&
                !(node.data.label == Tool.RECYCLE_BIN && node.data.path == "/") &&
-               (node.data.path.indexOf(Tool.RECYCLE_BIN) != 0) &&
+               !Tool.isRecycleBinPath(node.data.path) &&
                node.data.path.indexOf(Tool.BUILT_IN_ADMIN_REPORTS) != 0 &&
                !!node.data.children && node.data.children.length != 0;
          });

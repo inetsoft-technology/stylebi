@@ -22,6 +22,7 @@ import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { of } from "rxjs";
 import { RepositoryEntryType } from "../../../../../../../shared/data/repository-entry-type.enum";
+import { Tool } from "../../../../../../../shared/util/tool";
 import { MessageDialogType } from "../../../../common/util/message-dialog";
 import { ContentRepositoryService } from "./content-repository.service";
 
@@ -116,5 +117,74 @@ describe("ContentRepositoryService delete status", () => {
       expect(retry.request.body.force).toBe(true);
       expect(retry.request.body.permanent).toBe(true);
       retry.flush(null);
+   });
+});
+
+/**
+ * Bug #84873, an ordinary folder whose name merely starts with "Recycle Bin" is not a recycle bin
+ * path; the name must end at a "/" boundary.
+ */
+describe("ContentRepositoryService recycle bin path", () => {
+   let service: ContentRepositoryService;
+   let http: HttpTestingController;
+
+   beforeEach(() => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+         providers: [
+            provideHttpClient(),
+            provideHttpClientTesting(),
+            { provide: MatDialog, useValue: { open: vi.fn() } },
+            { provide: MatSnackBar, useValue: { open: vi.fn() } }
+         ]
+      });
+
+      service = TestBed.inject(ContentRepositoryService);
+      http = TestBed.inject(HttpTestingController);
+   });
+
+   afterEach(() => {
+      http.verify();
+   });
+
+   // path, isRecycleBinPath (root or below), isInRecycleBin (strictly below the root)
+   const cases: [string, boolean, boolean][] = [
+      ["Recycle Binders", false, false],
+      ["Recycle Binders/sub", false, false],
+      ["My Dashboards/Recycle Binders", false, false],
+      ["Q4 Recycle Bin report", false, false],
+      ["Recycle Bin", true, false],
+      ["Recycle Bin/x", true, true],
+      ["Recycle Bin/a/b", true, true],
+      ["My Dashboards/Recycle Bin", true, true],
+      ["My Dashboards/Recycle Bin/x", true, true],
+      ["", false, false],
+      [null, false, false]
+   ];
+
+   it.each(cases)("classifies %s", (path, recycleBinPath, inRecycleBin) => {
+      expect(Tool.isRecycleBinPath(path)).toBe(recycleBinPath);
+      expect(Tool.isInRecycleBin(path)).toBe(inRecycleBin);
+      expect(service.isInRecyleBin(path)).toBe(inRecycleBin);
+   });
+
+   it("does not read a recycle bin entry for a folder named Recycle Binders", () => {
+      const node = <any> { data: {
+         path: "Recycle Binders", label: "Recycle Binders", type: RepositoryEntryType.FOLDER,
+         owner: null
+      } };
+      service.getEditor(node).subscribe();
+
+      http.expectNone(req => req.url.includes("/recycle/node"));
+      http.match(() => true);
+   });
+
+   it("reads a recycle bin entry below the recycle bin", () => {
+      const node = <any> { data: {
+         path: "Recycle Bin/f1", label: "f1", type: RepositoryEntryType.FOLDER, owner: null
+      } };
+      service.getEditor(node).subscribe();
+
+      http.expectOne(req => req.url.includes("/recycle/node")).flush(null);
    });
 });
