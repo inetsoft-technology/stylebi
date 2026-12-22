@@ -114,6 +114,28 @@ class LoadKeyValueTaskReloadTest {
    }
 
    /**
+    * Bug #85027 (gap 1 of the #84859 fix): an engine that holds every key of the distributed map
+    * plus keys of its own is not the cluster's repository either. Think of a users store whose
+    * cluster map is {@code {admin}} and a host engine seeded with its own {@code admin} and its
+    * own users. {@code refuseForeignReload} only looks for map keys missing from the engine, so
+    * the reload goes ahead and replaces the cluster's {@code admin} value and adds the foreign
+    * keys. The map must stay unchanged, as it does when the engine lacks keys.
+    */
+   @Test
+   void reloadFromEngineHoldingExtraKeysLeavesMapUnchanged() {
+      String id = "reload85027Superset";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("admin", "cluster-hash");
+      engine.put(id, "admin", "foreign-hash");
+      engine.put(id, "x", "1");
+      engine.put(id, "y", "2");
+
+      new LoadKeyValueTask<String>(id).run();
+
+      assertEquals(Map.of("admin", "cluster-hash"), new HashMap<>(map));
+   }
+
+   /**
     * An empty map is still loaded from the engine, and a map that only lacks stored keys (an
     * incomplete migration, Bug #74743) is still completed.
     */
