@@ -153,6 +153,9 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    _sheet: Sheet;
    @Input() deployed: boolean = false;
    @Input() homeVisible: boolean = false;
+   @Input() customLogo: boolean = false;
+   // same endpoint as the Portal bar's custom logo
+   readonly logoSrc: string = "../portal/logo";
    @Input() showPaste: boolean;
    @Input() snapToGrid: boolean = false;
    @Input() snapToObjects: boolean = false;
@@ -1466,6 +1469,11 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // Bug #84912: Home leads to the landing page; compact band only, never a deployed or task window
    get homeOnBar(): boolean {
       return this.modernBand && this.homeVisible && !this.deployed;
+   }
+
+   // the product mark leads the compact band, as it leads the Portal bar. Static: Home is its own button.
+   get logoOnBar(): boolean {
+      return this.modernBand && !this.deployed;
    }
 
    get modernBand(): boolean {

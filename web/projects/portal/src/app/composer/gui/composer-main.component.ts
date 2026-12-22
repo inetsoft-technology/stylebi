@@ -325,6 +325,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    // the sheet being saved because the user chose Save on the way Home (Bug #84912)
    private homePendingSheet: Sheet = null;
    @Input() homeVisible: boolean = false;
+   @Input() customLogo: boolean = false;
    @Input() setPrincipalCommand: SetPrincipalCommand;
    @Output() closed = new EventEmitter<string>();
    @ViewChild(SplitPane) splitPane: SplitPane;

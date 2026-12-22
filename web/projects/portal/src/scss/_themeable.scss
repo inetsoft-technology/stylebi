@@ -2409,6 +2409,25 @@ $cbc-dark: "#{$cbc}:where(:root.shell-dark *)";
     min-width: 0;
   }
 
+  // the product mark: static, never a hover or focus target
+  > .band-logo {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    user-select: none;
+    pointer-events: none;
+
+    i {
+      font-size: 36px;
+      line-height: 1;
+    }
+
+    img {
+      height: 28px;
+      width: auto;
+    }
+  }
+
   > .band-shrink,
   > .band-shrink .btn-group,
   > .band-shrink > .dropdown,
