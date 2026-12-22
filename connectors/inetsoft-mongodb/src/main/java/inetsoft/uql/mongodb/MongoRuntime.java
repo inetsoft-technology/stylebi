@@ -31,6 +31,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 @SuppressWarnings("unused")
@@ -46,6 +49,9 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
     */
    @SuppressWarnings("unchecked")
    public Object getQueryResults(Document query, MongoDatabase db, int maxRows) {
+      // Bug #84726: the connector is read-only; refuse before anything is sent to MongoDB
+      requireReadOnlyQuery(query);
+
       // cannot run a command as this will be batched and that isn't supported
       // by the runcommand method
       if(query.get("aggregate") != null) {
@@ -120,6 +126,66 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
 
          return results.get("result");
       }
+   }
+
+   /**
+    * Bug #84726: the connector is read-only. Refuses, before anything reaches MongoDB, a query
+    * that is not a read command or that carries a writing stage. Applied to the final parsed
+    * query (after variable substitution).
+    * <ul>
+    *   <li>Every query document is scanned: a {@code $out} or {@code $merge} key anywhere in it
+    *   (a top-level stage, or inside a {@code $lookup}, {@code $unionWith} or {@code $facet}
+    *   sub-pipeline) is refused.</li>
+    *   <li>{@code getQueryResults} takes the aggregate path whenever {@code aggregate} is set;
+    *   any other command is run through {@code runCommand} by its first key, which must be one
+    *   of {@link #READ_COMMANDS} (compared case-insensitively).</li>
+    *   <li>{@code mapReduce} is only allowed with {@code out: {inline: 1}}.</li>
+    * </ul>
+    *
+    * @throws IllegalArgumentException if the query could write.
+    */
+   static void requireReadOnlyQuery(Document query) {
+      if(query == null || query.isEmpty() || containsWriteStage(query)) {
+         throw new IllegalArgumentException(READ_ONLY_MESSAGE);
+      }
+
+      if(query.get("aggregate") != null) {
+         return;
+      }
+
+      String command = query.keySet().iterator().next().toLowerCase(Locale.ROOT);
+
+      if(!READ_COMMANDS.contains(command)) {
+         throw new IllegalArgumentException(READ_ONLY_MESSAGE);
+      }
+
+      if("mapreduce".equals(command) &&
+         !(query.get("out") instanceof Document &&
+           ((Document) query.get("out")).get("inline") != null))
+      {
+         throw new IllegalArgumentException(READ_ONLY_MESSAGE);
+      }
+   }
+
+   private static boolean containsWriteStage(Object value) {
+      if(value instanceof Map) {
+         for(Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+            if(WRITE_STAGES.contains(String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT)) ||
+               containsWriteStage(entry.getValue()))
+            {
+               return true;
+            }
+         }
+      }
+      else if(value instanceof Iterable) {
+         for(Object item : (Iterable<?>) value) {
+            if(containsWriteStage(item)) {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    public XTableNode runQuery(TabularQuery query, VariableTable params) {
@@ -199,6 +265,12 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
       }
    }
 
+   private static final String READ_ONLY_MESSAGE =
+      "Only read-only queries are allowed (aggregate without $out or $merge, count, distinct, " +
+      "find, group, inline mapReduce); the MongoDB connector is read-only.";
+   private static final Set<String> READ_COMMANDS =
+      Set.of("aggregate", "count", "distinct", "find", "group", "mapreduce");
+   private static final Set<String> WRITE_STAGES = Set.of("$out", "$merge");
    private static final Logger LOG = LoggerFactory.getLogger(MongoRuntime.class.getName());
    private static final ResourceCache<MongoDataSource, com.mongodb.MongoClient> pool =
       new ResourceCache<MongoDataSource, com.mongodb.MongoClient>(100, 60000 * 5) {
