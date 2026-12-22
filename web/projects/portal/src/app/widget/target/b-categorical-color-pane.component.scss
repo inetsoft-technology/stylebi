@@ -56,7 +56,7 @@
 .fill-band-trigger__swatch {
   width: 0.875rem;
   height: 0.875rem;
-  border: 1px solid var(--inet-border-color, #c7c6c1);
+  border: 1px solid var(--inet-border-color, var(--inet-shell-border-strong));
   border-radius: 999px;
   background: transparent;
 }

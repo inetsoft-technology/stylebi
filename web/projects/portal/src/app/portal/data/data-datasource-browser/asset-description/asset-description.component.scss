@@ -37,7 +37,7 @@
   justify-content: space-between;
   gap: 20px;
   padding-bottom: 20px;
-  border-bottom: 1px solid var(--inet-border-color, #d9d4c8);
+  border-bottom: 1px solid var(--inet-shell-border-default);
 }
 
 .asset-hero__copy {
@@ -109,8 +109,8 @@
 .detail-card,
 .block-card,
 .summary-callout {
-  background: var(--inet-cell-bg-color, #fffdfa);
-  border: 1px solid var(--inet-border-color, #d9d4c8);
+  background: var(--inet-shell-surface-default);
+  border: 1px solid var(--inet-shell-border-default);
   border-radius: 8px;
 }
 
@@ -191,7 +191,7 @@
 
 .dependent-asset-item {
   padding: 12px 0;
-  border-top: 1px solid var(--inet-border-color, #d9d4c8);
+  border-top: 1px solid var(--inet-shell-border-default);
 }
 
 .dependent-asset-item:first-of-type {
@@ -219,7 +219,7 @@
   min-width: 0;
   padding: 8px 10px;
   border-radius: 6px;
-  background: var(--inet-panel-bg-color, #f8f5ef);
+  background: var(--inet-shell-surface-subtle);
 }
 
 .field-chip__name {
@@ -240,10 +240,10 @@
 
 .section-empty {
   padding: 14px 16px;
-  border: 1px dashed var(--inet-border-color, #d9d4c8);
+  border: 1px dashed var(--inet-shell-border-default);
   border-radius: 8px;
   color: var(--inet-secondary-text-color, #6e6759);
-  background: var(--inet-cell-bg-color, #fffdfa);
+  background: var(--inet-shell-surface-default);
 }
 
 @media (max-width: 900px) {

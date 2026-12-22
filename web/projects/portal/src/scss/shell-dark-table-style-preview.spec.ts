@@ -125,7 +125,8 @@ function scssString(text: string, name: string): string {
 
 describe("the Table Style preview restores the light content tokens (PR16 Task 1)", () => {
    it("names the preview container as light content", () => {
-      expect(shellDark).toMatch(/^\$content-preview-light:\s*"table-style-preview-pane \.table-container";/m);
+      // the scope lists live in _variables.scss since #84908 (the cool-gate content pin reads them too)
+      expect(variables).toMatch(/^\$content-preview-light:\s*"table-style-preview-pane \.table-container";/m);
    });
 
    it("restores the light tokens in the preview, dark shell only", () => {
@@ -148,7 +149,10 @@ describe("the Table Style preview restores the light content tokens (PR16 Task 1
    it("restores nothing else in the editor", () => {
       const all = selectors(css());
       const preview = all.filter(s => s.includes("table-style-preview-pane"));
-      const others = preview.filter(s => s !== RESTORE_HEAD && !DARK_CARD_SELECTORS.includes(s) && s !== CONTROL_EDGE_PIN);
+      // #84908: the cool-gate content pin names the preview too (literal form, light shell only)
+      const COOL_PIN = /^:where\(:root:where\(:has\(> body\.viz-shell\)\)/;
+      const others = preview.filter(s => s !== RESTORE_HEAD && !DARK_CARD_SELECTORS.includes(s) && s !== CONTROL_EDGE_PIN &&
+         !COOL_PIN.test(s));
 
       expect(others, "only the content restore, the three Task 2b dark-card rules and PR19b's control-edge pin " +
          "may name table-style-preview-pane").toEqual([]);

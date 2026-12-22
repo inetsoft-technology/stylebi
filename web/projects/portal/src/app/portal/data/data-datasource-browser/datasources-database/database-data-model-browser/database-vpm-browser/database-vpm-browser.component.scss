@@ -41,8 +41,8 @@
     justify-content: space-between;
     gap: 16px;
     padding: 18px 20px 16px;
-    border-bottom: 1px solid var(--inet-border-color, #d9d4c8);
-    background: var(--inet-cell-bg-color, #fffdfa);
+    border-bottom: 1px solid var(--inet-shell-border-default);
+    background: var(--inet-shell-surface-default);
   }
 
   .vpm-workspace-heading {
@@ -77,8 +77,8 @@
     display: flex;
     align-items: center;
     padding: 8px 20px;
-    border-bottom: 1px solid var(--inet-border-color, #d9d4c8);
-    background: var(--inet-panel-bg-color, #f8f5ef);
+    border-bottom: 1px solid var(--inet-shell-border-default);
+    background: var(--inet-shell-surface-subtle);
     color: var(--inet-secondary-text-color, #6e6759);
   }
 
@@ -92,8 +92,8 @@
     height: 100%;
     overflow: auto;
     padding: 18px 20px 24px;
-    background: var(--inet-cell-bg-color, #fffdfa);
-    border-left: 1px solid var(--inet-border-color, #d9d4c8);
+    background: var(--inet-shell-surface-default);
+    border-left: 1px solid var(--inet-shell-border-default);
   }
 
   .vpm-detail-pane__header {

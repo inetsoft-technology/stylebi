@@ -209,7 +209,7 @@
     border-top: 0;
     border-bottom: 0;
     // the hairline is the last pixel row of the bar; the 2px active line paints over it
-    box-shadow: inset 0 -1px 0 0 var(--inet-chrome-hairline, var(--inet-default-border-color));
+    box-shadow: inset 0 -1px 0 0 var(--inet-shell-border-default);
 
     > li.nav-item {
       flex: 0 1 auto;

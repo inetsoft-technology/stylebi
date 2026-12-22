@@ -733,7 +733,7 @@ ngb-datepicker-navigation-select.d-block .form-select {
   line-height: 1.5;
   // Remaining literals here control caret clearance and optical balance inside the compact datepicker nav select.
   padding: 0.375rem 2rem 0.375rem 0.75rem;
-  border: 1px solid var(--inet-control-edge-color, var(--inet-border-color, #c7c6c1));
+  border: 1px solid var(--inet-control-edge-color, var(--inet-border-color, var(--inet-shell-border-strong)));
   border-radius: var(--inet-radius-sm);
   color: var(--inet-text-color);
   background-color: var(--inet-input-bg-color, var(--inet-dropdown-bg-color));
@@ -2343,4 +2343,30 @@ body.viz-classic {
   --ck-color-toolbar-border: var(--inet-default-border-color);
   --ck-color-panel-border: var(--inet-default-border-color);
   --ck-color-dropdown-panel-border: var(--inet-default-border-color);
+}
+
+// The modern look's cool neutrals (Bug #84908): Bootstrap writes a few neutrals as compile-time literals
+// that no token reaches. Under the cool gate (_variables.scss) they read the tokens, so the modern light
+// chrome gets the cool values; dashboard content keeps today's through the pin there, and Classic, custom
+// themes and the dark shell keep the literals. The form controls, selects, input-group add-ons and the
+// .table hover and active fills need nothing: later rules in this file already read the control edge
+// and table tokens, and the select's literal is only the fallback where the edge token is off (content,
+// Classic).
+@supports selector(:has(*)) {
+  #{$cool-gate} .dropdown-menu {
+    --bs-dropdown-link-hover-bg: var(--inet-hover-primary-bg-color);
+    --bs-dropdown-link-active-color: var(--inet-text-strong-color);
+  }
+
+  #{$cool-gate} .nav-pills {
+    --bs-nav-pills-link-active-color: var(--inet-text-strong-color);
+  }
+
+  #{$cool-gate} .pagination {
+    --bs-pagination-active-color: var(--inet-text-strong-color);
+  }
+
+  #{$cool-gate} .list-group {
+    --bs-list-group-active-color: var(--inet-text-strong-color);
+  }
 }

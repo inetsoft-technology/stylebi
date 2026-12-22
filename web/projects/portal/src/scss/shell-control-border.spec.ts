@@ -775,16 +775,17 @@ type Cells = Partial<Record<ScopeKey, string | null>>;
 const NONE = null; // the guaranteed-invalid value: unset or initial
 
 // the light and dark control edges and fallbacks
-const EDGE_L = "#888379";
+const EDGE_L = "#808489";   // gated light shell (#84908); Classic/content keep EDGE_L_WARM
 const EDGE_D = "#7E7984";
-const ON_FILL_L = "#5F5E56";
+const ON_FILL_L = "#5A5E63";
 const ON_FILL_D = "#ADA8B4";
-const DIV_L = "#D9D5CC";
+const DIV_L = "#D9D5CC";   // Classic and content hairline
+const DIV_CL = "#E2E5EA";  // gated light-shell hairline (#84908)
 const DIV_D = "#49454F";
 const DIV_C = "#E0E0E0";
 const STRONG_L = "#C8C2B7";
 const STRONG_D = "#5E5A66";
-const MY = "#C7C6C1";
+const MY = "#C8C2B7";
 const CK = "#CCCED1";
 const PRIMARY = "#D97A1A";
 // the dark shell's 1px focus ring (_shell-dark.scss)
@@ -922,13 +923,13 @@ describe("the control-border token in both shells (PR19b)", () => {
 
       const css = rulesOf(globalCss);
       const setters = css.filter(r => /--inet-control-edge-(color|inner|on-fill): (?!initial)/.test(r.body));
-      expect(setters.map(r => r.selector), "rules that set a private token to a value").toEqual([":root:where(:not(.custom-theme))"]);
+      expect(setters.map(r => r.selector), "rules that set a private token to a value").toEqual([":root:where(:not(.custom-theme))", expect.stringMatching(/^:where\(:root:where\(:has\(> body\.viz-shell\)\)/)]);
 
       // 3:1 on the shell surfaces (survey section 11); the light hover is a near-line pass (I6)
       const passes: [string, string, number][] = [
-         [EDGE_L, "#FFFFFF", 3.77], [EDGE_L, "#F1EFEA", 3.28], [EDGE_L, "#F8F7F4", 3.52], [EDGE_L, "#E9E5DD", 3.00],
+         [EDGE_L, "#FFFFFF", 3.76], [EDGE_L, "#F3F5F8", 3.45], [EDGE_L, "#EDEFF3", 3.27], [EDGE_L, "#E3E6EB", 3.01],
          [EDGE_D, "#252428", 3.64], [EDGE_D, "#2D2B30", 3.30], [EDGE_D, "#1C1B1F", 4.04], [EDGE_D, "#141316", 4.37],
-         [ON_FILL_L, "#DFD9CC", 4.64], [ON_FILL_L, "#E8E4DB", 5.14], [ON_FILL_L, "#E2E3E5", 5.08],
+         [ON_FILL_L, "#D6DAE0", 4.65], [ON_FILL_L, "#E3E6EB", 5.22], [ON_FILL_L, "#E2E3E5", 5.08],
          [ON_FILL_D, "#4A4750", 3.91], [ON_FILL_D, "#3E3B42", 4.73], [ON_FILL_D, "#49454F", 4.02],
          [ON_FILL_D, "#0E3B44", 5.23], [ON_FILL_D, "#36343A", 5.29],
       ];
@@ -1081,7 +1082,7 @@ describe("the control-border token in both shells (PR19b)", () => {
       one(".form-switch .form-check-input", "border-color: var(--inet-control-edge-color, var(--inet-default-border-color));");
       one("ngb-datepicker-navigation-select.ngb-dp-navigation-select .form-select, ngb-datepicker-navigation-select " +
          ".form-select, ngb-datepicker-navigation-select.d-block .form-select",
-         "border: 1px solid var(--inet-control-edge-color, var(--inet-border-color, #c7c6c1));");
+         "border: 1px solid var(--inet-control-edge-color, var(--inet-border-color, var(--inet-shell-border-strong)));");
       one(".btn.btn-secondary", "border: 1px solid var(--inet-field-button-edge, var(--inet-button-secondary-border-color));");
       one(".btn.btn-default", "border: 1px solid var(--inet-field-button-edge, var(--inet-default-border-color));");
       expect(css.filter(r => r.body.includes("--inet-default-border-color)") && r.selector === ".form-switch .form-check-input"
@@ -1133,7 +1134,7 @@ describe("the control-border token in both shells (PR19b)", () => {
          ...check("calc input focus", border("calc-input-focus"), { L: PRIMARY, D: PRIMARY }),
          // the framed palette's current colour keeps its ring and the focus keeps the ring
          ...check("framed current colour", shadow("hair-current"),
-            { L: "inset 0 0 0 2px #5F5E56", D: "inset 0 0 0 2px #ADA8B4" }),
+            { L: "inset 0 0 0 2px #5A5E63", D: "inset 0 0 0 2px #ADA8B4" }),
          // a focused cell draws the focus ring, not the hairline
          ...check("framed cell focus", shadow("hair-focus"), { L: "0 0 0 1px #B4610F", D: HAIR_FOCUS_D }),
          // CKEditor's focus edge still wins over the moved rest edge
@@ -1183,7 +1184,7 @@ describe("the control-border token in both shells (PR19b)", () => {
             ...["A-def", "C-def", "D-def", "N-def", "lone-default"].flatMap(id =>
                check(`${id} ${s}`, border(`${id}-${s}`), CLEAR_THEMED)),
             // R3: a detached button (no field in its group, or on its own) keeps the button's own states
-            ...check(`N-sec ${s}`, border(`N-sec-${s}`), { L: DIV_L, D: DIV_D, LC: "#0A3D3B", DC: DIV_D }),
+            ...check(`N-sec ${s}`, border(`N-sec-${s}`), { L: DIV_CL, D: DIV_D, LC: "#0A3D3B", DC: DIV_D }),
             ...["N-def", "lone-default"].flatMap(id =>
                check(`${id} ${s}`, border(`${id}-${s}`), { L: "transparent", D: "transparent", LC: "#105E5A", DC: "transparent" })),
          ]),
@@ -1193,18 +1194,18 @@ describe("the control-border token in both shells (PR19b)", () => {
             check(`${id} disabled`, border(`${id}-disabled`), { L: EDGE_L, D: EDGE_D, DC: EDGE_D })),
          // plain .btn, .btn-outline-secondary and .btn-light in the same group don't move
          ...check("A-plain", border("A-plain"), { L: "transparent", D: "transparent" }),
-         ...check("A-plain hover", border("A-plain-hover"), { L: DIV_L, D: DIV_D }),
+         ...check("A-plain hover", border("A-plain-hover"), { L: DIV_CL, D: DIV_D }),
          ...check("A-outline", border("A-outline"), { L: "#7455A8", D: "#7455A8" }),
-         ...check("A-outline hover", border("A-outline-hover"), { L: DIV_L, D: DIV_D }),
-         ...check("A-light", border("A-light"), { L: DIV_L, D: DIV_D, LC: "#FFF" }),
-         ...check("A-light hover", border("A-light-hover"), { L: DIV_L, D: DIV_D }),
+         ...check("A-outline hover", border("A-outline-hover"), { L: DIV_CL, D: DIV_D }),
+         ...check("A-light", border("A-light"), { L: DIV_CL, D: DIV_D, LC: "#FFF" }),
+         ...check("A-light hover", border("A-light-hover"), { L: DIV_CL, D: DIV_D }),
          // the icon add-on draws from the input token itself (B:696), so it follows the input
          ...check("A-addon", border("A-addon"), { L: EDGE_L, D: EDGE_D, LC: DIV_C }),
          // no field, a deeper field, and dashboard content: unchanged
-         ...check("N-sec", border("N-sec"), { L: DIV_L, D: DIV_D, LC: "#105E5A" }),
-         ...check("N-def", border("N-def"), { L: DIV_L, D: DIV_D, LC: "#105E5A" }),
-         ...check("Deep-sec", border("Deep-sec"), { L: DIV_L, D: DIV_D }),
-         ...check("lone default", border("lone-default"), { L: DIV_L, D: DIV_D, LC: "#105E5A" }),
+         ...check("N-sec", border("N-sec"), { L: DIV_CL, D: DIV_D, LC: "#105E5A" }),
+         ...check("N-def", border("N-def"), { L: DIV_CL, D: DIV_D, LC: "#105E5A" }),
+         ...check("Deep-sec", border("Deep-sec"), { L: DIV_CL, D: DIV_D }),
+         ...check("lone default", border("lone-default"), { L: DIV_CL, D: DIV_D, LC: "#105E5A" }),
          // dark classic content: light classic's (PR19a, K), except the default button at rest, which a dark
          // rule draws with the input token (as before K, when it drew the modern divider)
          ...check("content A-sec", border("c-A-sec"), { L: DIV_L, D: DIV_L, LC: "#105E5A", DC: "#105E5A" }),
@@ -1245,7 +1246,7 @@ describe("the control-border token in both shells (PR19b)", () => {
    it("the Apply split button keeps the divider on both halves; an add-on beside a field takes the edge", () => {
       // dark themed pages: the add-on rule reads the theme's own input token, as before
       const addonThemed = themedAs([DIV_L, "blue", DIV_L], ["red", "blue", DIV_D]);
-      const divider = { L: DIV_L, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
+      const divider = { L: DIV_CL, D: DIV_D, DC: DIV_D, LC: "#105E5A" };
       // dark classic content: the Apply half reads the input token and the collapse half the default border
       // token, both light classic content's value (PR19a, K); light classic draws the classic button's own
       // border, from a rule gated off the dark shell
@@ -1339,9 +1340,9 @@ describe("the control-border token in both shells (PR19b)", () => {
    it("M-A: the swatch inside a colour trigger keeps BASE, the trigger takes the edge", () => {
       expectNone([
          ...check("colour trigger", border("cp-trigger"), { L: EDGE_L, D: EDGE_D, LC: DIV_C, ...INPUT_THEMED }),
-         ...check("colour trigger inner swatch", border("cp-swatch"), { L: DIV_L, D: DIV_D, DC: DIV_D, LC: DIV_C, ...INPUT_THEMED }),
+         ...check("colour trigger inner swatch", border("cp-swatch"), { L: DIV_CL, D: DIV_D, DC: DIV_D, LC: DIV_C, ...INPUT_THEMED }),
          ...check("gradient trigger", border("gcp-trigger"), { L: EDGE_L, D: EDGE_D }),
-         ...check("gradient trigger inner swatch", border("gcp-swatch"), { L: DIV_L, D: DIV_D, DC: DIV_D, LC: DIV_C, ...INPUT_THEMED }),
+         ...check("gradient trigger inner swatch", border("gcp-swatch"), { L: DIV_CL, D: DIV_D, DC: DIV_D, LC: DIV_C, ...INPUT_THEMED }),
          ...check("inner swatch in content", border("c-cp-swatch"), { L: DIV_L, D: DIV_L }),
       ]);
    });
@@ -1351,19 +1352,19 @@ describe("the control-border token in both shells (PR19b)", () => {
          ...check("CKEditor area", border("ck-area"), { L: EDGE_L, D: DIV_D, DC: DIV_D, LC: CK, T1L: CK, T2L: CK }),
          // the classic editor's toolbar frame is its sticky panel's border (ckeditor5.css:1604-1606)
          ...check("CKEditor toolbar frame", border("ck-frame"),
-            { L: DIV_L, D: DIV_D, DC: DIV_D, LC: CK, ...themedAs([CK, CK, CK], [DIV_D, "blue", DIV_D]) }),
+            { L: DIV_CL, D: DIV_D, DC: DIV_D, LC: CK, ...themedAs([CK, CK, CK], [DIV_D, "blue", DIV_D]) }),
          ...check("CKEditor toolbar frame in content", border("c-ck-frame"), { L: CK, D: DIV_D, LC: CK }),
       ]);
    });
 
-   it("the layout pane keeps today's value (A3)", () => {
+   it("the layout pane takes the hairline of the gated light shell and keeps Classic's value (A3, #84908)", () => {
       expectNone([
          ...check("layout input token", token("layout", "--inet-input-border-color"),
-            { L: DIV_L, D: DIV_D, LC: DIV_C, DC: DIV_D, ...INPUT_THEMED }),
+            { L: DIV_CL, D: DIV_D, LC: DIV_C, DC: DIV_D, ...INPUT_THEMED }),
          ...["--inet-control-edge-color", "--inet-control-edge-inner", "--inet-control-edge-on-fill"].flatMap(t =>
             check(`layout ${t}`, token("layout", t), { L: NONE, D: NONE, LC: NONE, DC: NONE })),
-         ...check("layout text input", border("layout-input"), { L: DIV_L, D: DIV_D, LC: DIV_C, DC: DIV_D, ...INPUT_THEMED }),
-         ...check("layout combo trigger", border("layout-combo"), { L: DIV_L, D: DIV_D, LC: DIV_C, DC: DIV_D }),
+         ...check("layout text input", border("layout-input"), { L: DIV_CL, D: DIV_D, LC: DIV_C, DC: DIV_D, ...INPUT_THEMED }),
+         ...check("layout combo trigger", border("layout-combo"), { L: DIV_CL, D: DIV_D, LC: DIV_C, DC: DIV_D }),
       ]);
    });
 

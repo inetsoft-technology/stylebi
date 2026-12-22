@@ -139,6 +139,25 @@
   --inet-viz-mode: modern;
 }
 
+// The cool flip of the two viz tokens that take a neutral directly (Bug #84908). The rest of the flip is
+// the gate in _variables.scss; these two are here because they must come after the :root block above
+// (same specificity, later wins), and because .viz-shell below declares them on <body> with warm literals,
+// which beat anything inherited from <html>: the second rule is for body. Dashboard content keeps the warm
+// values through the content pin (_variables.scss); the other viz state tokens do not derive from a neutral.
+@supports selector(:has(*)) {
+  :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) {
+    --inet-viz-context-bg: #{$cool-ws-highlight-bg};
+    --inet-viz-pinned-divider: var(--inet-shell-border-strong);
+  }
+
+  // body[class~="viz-shell"], not body.viz-shell: assembly-outline-token.spec.ts finds the original viz-shell rule
+  // rule with a selector regex that a rule written body-dot-viz-shell here would break. Same specificity (0,1,1).
+  :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) body[class~="viz-shell"] {
+    --inet-viz-context-bg: #{$cool-ws-highlight-bg};
+    --inet-viz-pinned-divider: var(--inet-shell-border-strong);
+  }
+}
+
 // Modern widget-state palette. DOM overlays only; export-visible state (selection-list selected
 // fill, warning/anomaly conditional formatting, chart brush/dimming) is server-rendered via VSFormat
 // and defined-only here — not yet wired to a server render path. Legacy :root defaults above stay
