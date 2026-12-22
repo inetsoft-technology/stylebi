@@ -164,6 +164,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
       }
 
       renameHighlightDependeds(oname, nname);
+      DateCompareAbleAssemblyInfo.renameShareFrom(getCrosstabInfo(), oname, nname);
    }
 
    private void renameHighlightDependeds(String oname, String nname) {
