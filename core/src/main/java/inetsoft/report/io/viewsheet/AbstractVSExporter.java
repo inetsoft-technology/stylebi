@@ -2322,6 +2322,20 @@ public abstract class AbstractVSExporter implements VSExporter {
             // so this must replace it with substituted copies rather than write through it
             linfo.setFormats(darkOptOutCopy(linfo.getFormats()));
          }
+
+         // a calendar's weekday names, days and months. Its month/year header is seeded with a dark
+         // band of its own, so the header keeps its light ink
+         if(vinfo instanceof CalendarVSAssemblyInfo) {
+            Color surface = cardTint ? cardFill : objFormat == null ? null :
+               VSObjectChromeDefaults.flattenOver(objFormat.getBackground(), null);
+
+            for(TableDataPath path : List.of(CalendarVSAssemblyInfo.CALENDAR_MONTH_PATH,
+                                             CalendarVSAssemblyInfo.CALENDAR_YEAR_PATH))
+            {
+               applyDarkOptOutUnlessDarkFill(
+                  vinfo.getFormatInfo().getFormat(path, false), surface);
+            }
+         }
       }
 
       // swapped once here, so no format reader sees the tint
@@ -2411,6 +2425,22 @@ public abstract class AbstractVSExporter implements VSExporter {
       if(format != null) {
          format.getDefaultFormat().setForegroundValue(
             VSObjectChromeDefaults.legacyCellForegroundValue());
+      }
+   }
+
+   /**
+    * The opt-out for cells whose fill is painted with them: an author's dark fill, on the cells or
+    * on the object under them, keeps the light ink that is readable on it.
+    *
+    * @param surface the opaque colour under the cells, or null for white.
+    */
+   private static void applyDarkOptOutUnlessDarkFill(VSCompositeFormat format, Color surface) {
+      Color fill = format == null ? null :
+         VSObjectChromeDefaults.flattenOver(format.getBackground(), surface);
+      fill = fill == null ? surface : fill;
+
+      if(fill == null || !PageMarkCheck.isDark(fill)) {
+         applyDarkOptOutInPlace(format);
       }
    }
 
