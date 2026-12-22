@@ -190,6 +190,38 @@ class ColorLegendMilestoneShapeTest {
    }
 
    @Test
+   void clearedMilestoneShapeKeepsSquare() {
+      CategoricalColorFrame color = colorFrame();
+      PointElement point = milestone(color);
+      point.setShapeFrame(new StaticShapeFrame(GShape.NIL));
+      EGraph graph = modernGraph();
+      graph.addElement(new IntervalElement());
+      graph.addElement(point);
+
+      LegendItem item = new ColorLegend(color, graph).createLegendItem("a", "a");
+
+      assertFilledSquare(item);
+   }
+
+   @Test
+   void clearedShapeInMeasureKeyedFrameKeepsSquare() {
+      CategoricalColorFrame color = colorFrame();
+      CategoricalShapeFrame shape = new CategoricalShapeFrame();
+      shape.init(new Object[]{ "Start Date", "Milestone Date" },
+                 new GShape[]{ GShape.FILLED_DIAMOND, GShape.NIL });
+      PointElement point = milestone(color);
+      point.setShapeFrame(shape);
+      point.addVar("Milestone Date");
+      EGraph graph = modernGraph();
+      graph.addElement(new IntervalElement());
+      graph.addElement(point);
+      ColorLegend legend = new ColorLegend(color, graph);
+
+      assertFilledSquare(legend.createLegendItem("a", "a"));
+      assertFilledSquare(legend.createLegendItem("Milestone Date", "Milestone Date"));
+   }
+
+   @Test
    void classicChartKeepsSquareForMilestone() {
       // the milestone shape is for a modern chart only; a classic chart (flag off) must look
       // like main, the square swatch, even though the graph has a milestone point
@@ -243,6 +275,14 @@ class ColorLegendMilestoneShapeTest {
       point.setShapeFrame(new StaticShapeFrame(GShape.FILLED_DIAMOND));
       point.setHint(PointElement.HINT_GANTT_MILESTONE, "true");
       return point;
+   }
+
+   private static void assertFilledSquare(LegendItem item) {
+      BufferedImage img = paintSymbol(item);
+
+      assertNotEquals(0, alpha(img, X + 1, Y + 1), "square fills the symbol corner");
+      assertNotEquals(0, alpha(img, X + 1 + item.getSymbolSize() / 2, Y + item.getSymbolSize() / 2),
+                      "square fills the symbol center");
    }
 
    private static BufferedImage paintSymbol(LegendItem item) {
