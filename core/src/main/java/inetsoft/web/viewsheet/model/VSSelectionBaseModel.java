@@ -42,16 +42,16 @@ public abstract class VSSelectionBaseModel<T extends AbstractSelectionVSAssembly
       singleSelection = assemblyInfo.isSingleSelection();
 
       if(dropdown && assemblyInfo.getMaxSize() == null) {
-         // the closed field of a top-level dropdown is a form field, not a title lane
+         // the closed field of a top-level dropdown is the title lane collapsed
          int fieldHeight = assemblyInfo.getDropdownTitleHeight();
          getTitleFormat().setHeight(fieldHeight);
 
          // the closed dropdown's box is its field: a marked one saved at an earlier lane or
-         // control height still draws, in the composer too, at the lane it follows now. A height
-         // no rule writes was typed by the author and stays.
+         // control height still draws, in the composer too, at the lane it follows now. A size
+         // the author set (isUserSize) stays whatever its value, as does a height no rule writes.
          Dimension stored = assemblyInfo.getPixelSize();
 
-         if(assemblyInfo.getVizMark() != null &&
+         if(assemblyInfo.getVizMark() != null && !assemblyInfo.isUserSize() &&
             (stored == null || VSDensityDefaults.isSeededDropdownHeight(stored.height)))
          {
             getObjectFormat().setHeight(fieldHeight);

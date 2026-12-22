@@ -398,6 +398,10 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * lane when set) and stands level with the title of the open lists beside it, at every density
     * and inside a selection container alike. Independent of the current show type, so a dialog
     * can ask it before it writes the new one.
+    * <p>
+    * This is an alias of {@link #getTitleHeight()} on purpose: the closed field is the lane, so
+    * there is no separate dropdown height rule. Do not bring back a control-height branch here;
+    * a change to the lane (density, author lane) must move the closed dropdown with it.
     */
    public int getDropdownTitleHeight() {
       return getTitleHeight();

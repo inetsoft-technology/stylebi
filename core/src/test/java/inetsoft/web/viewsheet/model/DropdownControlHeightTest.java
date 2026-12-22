@@ -126,6 +126,50 @@ class DropdownControlHeightTest {
       assertEquals(32, model.getTitleFormat().getHeight(), 0.01);
    }
 
+   @ParameterizedTest
+   @CsvSource({ "24", "28", "30", "32", "36" })
+   void aUserSizedDropdownKeepsItsBoxAtEverySeededValue(int height) {
+      // C1: a size the author set stays, even when it equals a value a rule writes
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = dropdown(vs, "Sel1", VizMark.MODERN_LIGHT);
+      list.getSelectionListInfo().setPixelSize(new Dimension(120, height));
+      list.getSelectionListInfo().setUserSize(true);
+
+      VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
+
+      assertEquals(height, model.getObjectFormat().getHeight(), 0.01, "an author size stays");
+      assertEquals(32, model.getTitleFormat().getHeight(), 0.01, "the field is still the lane");
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "compact, 28", "compact, 36", "dense, 32", "comfortable, 28" })
+   void aStoredLaneHeightAtAnotherDensityIsRedrawn(String density, int stored) {
+      // C2, C5: the lane branch of isSeededDropdownHeight
+      SreeEnv.setProperty("viewsheet.density", density);
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = dropdown(vs, "Sel1", VizMark.MODERN_LIGHT);
+      list.getSelectionListInfo().setPixelSize(new Dimension(120, stored));
+      int lane = list.getSelectionListInfo().getDropdownTitleHeight();
+
+      VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
+
+      assertEquals(lane, model.getObjectFormat().getHeight(), 0.01);
+   }
+
+   @Test
+   void aNullStoredSizeDrawsTheLane() {
+      // C5: no stored size at all
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = dropdown(vs, "Sel1", VizMark.MODERN_LIGHT);
+      list.getSelectionListInfo().setPixelSize(null);
+
+      VSSelectionListModel model = new VSSelectionListModel(list, runtimeFor(vs));
+
+      assertEquals(32, model.getObjectFormat().getHeight(), 0.01);
+   }
+
    @Test
    void anUnmarkedDropdownKeepsItsStoredBox() {
       Viewsheet vs = new Viewsheet();
