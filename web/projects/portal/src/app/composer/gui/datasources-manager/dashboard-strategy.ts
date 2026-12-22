@@ -360,7 +360,11 @@ export class DashboardStrategy implements RootPageStrategy<DataSourceInfo>, OnDe
 
    /** New dashboard: the new-dashboard dialog of Composer opens with the shown folder. */
    newItem(parentLocation: string): void {
-      this.folderEntry(parentLocation).subscribe(folder => this.service.requestNewViewsheet(folder));
+      this.folderEntry(parentLocation).subscribe({
+         next: folder => this.service.requestNewViewsheet(folder),
+         // the folder cannot be built (the user lookup failed): open with today's default
+         error: () => this.service.requestNewViewsheet(null)
+      });
    }
 
    openEditor(info: DataSourceInfo, _parent: string): void {

@@ -30,6 +30,7 @@ import { AssetEntry } from "../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../shared/data/asset-type";
 import { ROOT_PAGES, RootPageAsset, rootPageId, rootPageKindOf } from "../data/root-page-asset";
 import { Worksheet } from "../data/ws/worksheet";
+import { VsWizardEditModes } from "../../vs-wizard/model/vs-wizard-edit-modes";
 import { ComposerMainComponent } from "./composer-main.component";
 import { ComposerTabModel } from "./composer-tab-model";
 import { SheetTabSelectorComponent } from "./tab-selector/sheet-tab-selector.component";
@@ -154,6 +155,146 @@ describe("the Save As folder of a new sheet", () => {
       const ts = source("composer-main.component.ts");
       expect(ts).toContain("this.wizardFolder = folder ?? null;");
       expect(ts).toContain("vs.saveFolder = vs.newSheet ? this.wizardFolder : null;");
+   });
+});
+
+describe("the Save As dialogs of a new sheet (step 3 review I3)", () => {
+   const flush = () => new Promise<void>(resolve => setTimeout(resolve));
+
+   /** A composer-main stand-in with the members the two Save As methods use. */
+   function host(exists: boolean, result: Promise<any>) {
+      const seen: { folder: AssetEntry, before: boolean }[] = [];
+      const open = vi.fn(() => {
+         seen.push({ folder: self.defaultSaveToFolder, before: self.exists.mock.calls.length > 0 });
+         return { result };
+      });
+      const self: any = {
+         newSheetFolder: null, saveToFolderId: null, defaultFolder: folder("/"),
+         exists: vi.fn().mockReturnValue(of(exists)),
+         modalService: { open }, saveWorksheetDialog: {}, saveViewsheetDialog: {}, wsWizard: true,
+         processSaveWorksheet: vi.fn(), closeTestDriveWorksheet: vi.fn(), gettingStartedService: {},
+         modelService: { getModel: vi.fn().mockReturnValue(of({ any: "model" })) },
+         designSaved: false, closeOnComplete: false
+      };
+      self.assetFolderService = { exists: self.exists };
+      self.withSaveFolder = proto.withSaveFolder;
+      Object.defineProperty(self, "defaultSaveToFolder", {
+         get: Object.getOwnPropertyDescriptor(ComposerMainComponent.prototype, "defaultSaveToFolder").get
+      });
+      return { self, open, seen };
+   }
+
+   function newWorksheet(path: string | null): any {
+      return { id: "1^2^__NULL__^Untitled-1^host-org", newSheet: true,
+         saveFolder: path ? folder(path) : null, runtimeId: "r1" };
+   }
+
+   it("should open the worksheet dialog after the folder check, with the folder proposed, and clear it on commit", async () => {
+      const { self, open, seen } = host(true, Promise.resolve({ name: "x" }));
+      proto.saveWorksheetAs0.call(self, newWorksheet("Examples"), false, false);
+      await flush();
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(seen[0].before).toBe(true);
+      expect(seen[0].folder.path).toBe("Examples");
+      expect(self.newSheetFolder).toBeNull();
+      expect(self.processSaveWorksheet).toHaveBeenCalledTimes(1);
+   });
+
+   it("should clear the carried folder when the worksheet dialog is dismissed", async () => {
+      const { self, open } = host(true, Promise.reject("dismissed"));
+      proto.saveWorksheetAs0.call(self, newWorksheet("Examples"), false, false);
+      await flush();
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(self.newSheetFolder).toBeNull();
+      expect(self.closeTestDriveWorksheet).toHaveBeenCalledTimes(1);
+   });
+
+   it("should propose today's default when the folder was deleted before Save As", async () => {
+      const { self, seen } = host(false, Promise.resolve({ name: "x" }));
+      proto.saveWorksheetAs0.call(self, newWorksheet("Gone"), false, false);
+      await flush();
+      expect(seen[0].folder).toBe(self.defaultFolder);
+   });
+
+   it("should propose today's default for a worksheet opened with no folder, and ask no server", async () => {
+      const { self, seen } = host(true, Promise.resolve({ name: "x" }));
+      proto.saveWorksheetAs0.call(self, newWorksheet(null), false, false);
+      await flush();
+      expect(seen[0].folder).toBe(self.defaultFolder);
+      expect(self.exists).not.toHaveBeenCalled();
+   });
+
+   function newViewsheet(path: string | null): any {
+      return { id: "1^128^__NULL__^Untitled-1^host-org", newSheet: true, saveFolder: path ? folder(path) : null,
+         runtimeId: "r1", onSave: vi.fn(), gettingStarted: false,
+         socketConnection: { sendEvent: vi.fn() } };
+   }
+
+   it("should open the dashboard dialog after the check with the folder, and clear it on commit", async () => {
+      const { self, open, seen } = host(true, Promise.resolve({ name: "x" }));
+      const sheet = newViewsheet("Examples");
+      proto.saveViewsheetAs0.call(self, sheet, false, false);
+      await flush();
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(seen[0].before).toBe(true);
+      expect(seen[0].folder.path).toBe("Examples");
+      expect(self.newSheetFolder).toBeNull();
+      expect(sheet.socketConnection.sendEvent).toHaveBeenCalledTimes(1);
+   });
+
+   it("should clear the carried folder when the dashboard dialog is dismissed", async () => {
+      const { self } = host(true, Promise.reject("dismissed"));
+      const sheet = newViewsheet("Examples");
+      proto.saveViewsheetAs0.call(self, sheet, false, false);
+      await flush();
+      expect(self.newSheetFolder).toBeNull();
+      expect(sheet.socketConnection.sendEvent).not.toHaveBeenCalled();
+   });
+});
+
+describe("the wizard route carries the folder (step 3 review I3, N1)", () => {
+   function wizardHost(): any {
+      const self: any = {
+         wizardFolder: null, wizardModel: {}, wizardEditMode: true, focusedSheet: null,
+         fontService: {}, openEditPane: vi.fn(), focusedViewsheet: null,
+         gettingStartedService: { isCreateDashboard: () => false }
+      };
+      return self;
+   }
+
+   const event = (editMode: any = 2): any => ({ model: { hiddenNewBlock: false, assetId: "a",
+      runtimeId: "r", linkUri: "u", entry: null, objectModel: {}, oinfo: { editMode } } });
+
+   it("should give the sheet created at go-to-full-editor the folder of the new-dashboard dialog, then forget it", () => {
+      const self = wizardHost();
+      self.wizardFolder = folder("Examples");
+      // WIZARD_DASHBOARD is the edit mode of a new dashboard
+      const evt = event(VsWizardEditModes.WIZARD_DASHBOARD);
+      proto.goToFullEditor.call(self, evt);
+      expect(self.focusedSheet.newSheet).toBe(true);
+      expect(self.focusedSheet.saveFolder.path).toBe("Examples");
+      expect(self.wizardFolder).toBeNull();
+   });
+
+   it("should give a sheet that is not a new dashboard no folder", () => {
+      const self = wizardHost();
+      self.wizardFolder = folder("Examples");
+      proto.goToFullEditor.call(self, event(VsWizardEditModes.VIEWSHEET_PANE));
+      expect(self.focusedSheet.saveFolder ?? null).toBeNull();
+   });
+
+   it("should forget the folder when the wizard is cancelled or finished", () => {
+      const self = wizardHost();
+      self.wizardFolder = folder("Examples");
+      proto.closeWizardPane.call(self, undefined);
+      expect(self.wizardFolder).toBeNull();
+      self.wizardFolder = folder("Examples");
+      self.openViewsheet = vi.fn();
+      self.openEditPane = vi.fn();
+      self.sheets = [];
+      proto.closeWizardPane.call(self, { save: true, model: { editMode: VsWizardEditModes.WIZARD_DASHBOARD,
+         assetId: "a", runtimeId: "r", objectModel: {}, oinfo: {} } });
+      expect(self.wizardFolder).toBeNull();
    });
 });
 

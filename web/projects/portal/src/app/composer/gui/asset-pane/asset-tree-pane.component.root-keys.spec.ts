@@ -322,6 +322,20 @@ describe("AssetTreePane - keyboard on the roots", () => {
          expect(treeKeyup).toHaveBeenCalledTimes(1);
       });
 
+      it.each(["altKey", "ctrlKey", "metaKey", "shiftKey"])(
+         "should leave Right and Left with %s to the browser and the tree", (modifier) => {
+         const { el, toggled } = row(DASHBOARD_ROOT, false);
+
+         for(const key of ["ArrowRight", "ArrowLeft"]) {
+            const event = new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true,
+               [modifier]: true });
+            el.dispatchEvent(event);
+         }
+
+         expect(toggled).not.toHaveBeenCalled();
+         expect(treeKeyup).toHaveBeenCalledTimes(2);
+      });
+
       it("should never touch Up and Down", () => {
          const { el, toggled } = row(DASHBOARD_ROOT, false);
          const down = press(el, "keyup", "ArrowDown");

@@ -496,7 +496,9 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
     * and other trees are not touched.
     */
    private readonly onTreeKeyup = (event: KeyboardEvent): void => {
-      if((event.key !== "ArrowRight" && event.key !== "ArrowLeft") || !GuiTool.isVizShell() ||
+      // Alt+arrows are the browser's history, Ctrl, Meta and Shift arrows belong to the platform
+      if((event.key !== "ArrowRight" && event.key !== "ArrowLeft") || event.altKey ||
+         event.ctrlKey || event.metaKey || event.shiftKey || !GuiTool.isVizShell() ||
          this.deployed || Tool.isEventTargetTextEditor(event))
       {
          return;

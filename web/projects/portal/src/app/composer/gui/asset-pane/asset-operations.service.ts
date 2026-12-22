@@ -69,6 +69,12 @@ export interface RenameHooks {
    done?: () => void;
 }
 
+/** The asset type is a dashboard (viewsheet) kind. */
+function isViewsheetKind(type: AssetType): boolean {
+   return type === AssetType.VIEWSHEET || type === AssetType.VIEWSHEET_SNAPSHOT ||
+      type === AssetType.VIEWSHEET_BOOKMARK || type === AssetType.REPOSITORY_FOLDER;
+}
+
 /** An asset path is inside a folder path (or equal), compared on "/" boundaries. */
 export function pathInside(path: string, folder: string): boolean {
    if(!path || !folder) {
@@ -162,6 +168,14 @@ export class AssetOperationsService {
 
       if(!entry.folder && entry.type !== AssetType.FOLDER) {
          return open.scope === entry.scope && open.type === entry.type && open.path === entry.path;
+      }
+
+      // a worksheet folder and a dashboard folder share the scope and the names ("Examples"): a
+      // folder action reaches the open sheets of its own kind only
+      if(isViewsheetKind(open.type) !== (entry.type === AssetType.REPOSITORY_FOLDER) &&
+         (entry.type === AssetType.REPOSITORY_FOLDER || entry.type === AssetType.FOLDER))
+      {
+         return false;
       }
 
       return open.scope === entry.scope && pathInside(open.path, entry.path);

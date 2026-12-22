@@ -331,6 +331,26 @@ describe("WorksheetRootPageComponent", () => {
          expect(request).toHaveBeenCalledTimes(1);
       });
 
+      it("should carry the shown folder to Composer, as the folder the first Save As proposes (step 3 F1)", () => {
+         create();
+         const request = vi.spyOn(manager, "requestNewWorksheet");
+         click(el.querySelector(".dsm-new-source"));
+         const folder = request.mock.calls[0][0];
+         expect(folder.scope).toBe(1);
+         expect(folder.type).toBe(AssetType.FOLDER);
+         expect(folder.path).toBe("/");
+         expect(folder.identifier).toBe("1^1^__NULL__^/");
+      });
+
+      it("should open the new worksheet with no folder when the Private folder's user cannot be read", () => {
+         create();
+         const request = vi.spyOn(manager, "requestNewWorksheet");
+         (<any> component).strategy.newItem("User Worksheet");
+         http.expectOne(r => r.url.endsWith("get-current-user"))
+            .flush("x", { status: 500, statusText: "Server Error" });
+         expect(request).toHaveBeenCalledWith(null);
+      });
+
       it("should disable the buttons with the reason when the folder cannot be written to", () => {
          create(1189, listing({ worksheetAccess: false }));
          expect(el.querySelector(".dsm-new-source").getAttribute("aria-disabled")).toBe("true");

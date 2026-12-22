@@ -3942,6 +3942,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.regionsDisabled = true;
                // open vs pane
                this.openNewViewsheet(model.baseEntry, gettingStarted, undefined, folder);
+               this.wizardFolder = null;
 
                if(this.vsWizard && this.setPrincipalCommand.autoSaveFiles != null &&
                   this.setPrincipalCommand.autoSaveFiles.length > 0) {
@@ -3988,6 +3989,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
 
       // new vs by wizard and finish to open the vs.
+      this.wizardFolder = null;
+
       if(evt.save && evt.model.editMode == VsWizardEditModes.WIZARD_DASHBOARD) {
          this.openViewsheet(evt.model.assetId, false, evt.model.runtimeId, true, evt?.model?.gettingStarted);
 
@@ -4032,6 +4035,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          let vs: Viewsheet = new Viewsheet(this.fontService);
          vs.newSheet = evt.model.oinfo.editMode == VsWizardEditModes.WIZARD_DASHBOARD;
          vs.saveFolder = vs.newSheet ? this.wizardFolder : null;
+         this.wizardFolder = null;
          vs.runtimeId = evt.model.runtimeId;
          vs.id = evt.model.assetId;
          vs.linkUri = evt.model.linkUri;

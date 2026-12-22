@@ -145,7 +145,12 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    path = "";
    chain: DataSourceInfo[] = [];
    isRoot = true;
-   canCreate = false;
+   /** The listing's answer; the creating right of the page (`createAllowed`) is read live. */
+   private listCanCreate = false;
+
+   get canCreate(): boolean {
+      return this.listCanCreate && this.createAllowed;
+   }
    loading = true;
    loadError = false;
    rows: ManagerRow[] = [];
@@ -377,7 +382,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
                return;
             }
 
-            this.canCreate = model.canCreate && this.createAllowed;
+            this.listCanCreate = model.canCreate;
             this.vpmAvailable = !!model.vpmAvailable;
             this.chain = model.chain;
             this.isRoot = model.root;

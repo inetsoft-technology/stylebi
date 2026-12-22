@@ -308,6 +308,30 @@ describe("DashboardRootPageComponent", () => {
       });
    });
 
+   describe("createAllowed is read live (step 3 review)", () => {
+      it("should enable and disable New dashboard when the right changes, without a reload", () => {
+         create();
+         const button = () => el.querySelector<HTMLElement>(".dsm-new-source");
+         expect(button().getAttribute("aria-disabled")).toBe("false");
+         component.createAllowed = false;
+         fixture.detectChanges();
+         expect(button().getAttribute("aria-disabled")).toBe("true");
+         component.createAllowed = true;
+         fixture.detectChanges();
+         expect(button().getAttribute("aria-disabled")).toBe("false");
+      });
+
+      it("should open the new dashboard dialog with no folder when the Private folder's user cannot be read", () => {
+         // no Private row in the listing: its entry is not known, so the user is looked up
+         create([EXAMPLES]);
+         const request = vi.spyOn(manager, "requestNewViewsheet");
+         (<any> component).strategy.newItem("User Viewsheet");
+         http.expectOne(r => r.url.endsWith("get-current-user"))
+            .flush("x", { status: 500, statusText: "Server Error" });
+         expect(request).toHaveBeenCalledWith(null);
+      });
+   });
+
    describe("a folder that is gone (N4)", () => {
       it("should go up to the nearest existing folder with the folder-unavailable message", () => {
          create();
