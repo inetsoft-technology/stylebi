@@ -90,6 +90,20 @@ describe("Select Emails Enter and footer reason (#85258)", () => {
       expect(ok).toHaveBeenCalledTimes(1);
    });
 
+   it("Enter right after typing in Others commits the typed address (flush before debounce)", async () => {
+      const { fixture } = await open();
+      const committed: any[] = [];
+      fixture.componentInstance.onCommit.subscribe(v => committed.push(v));
+      const input = fixture.nativeElement.querySelector("input[formcontrolname='otherEmail']");
+      input.focus();
+      typeOthers(fixture.nativeElement, "a@b.com");
+
+      pressEnter(fixture.nativeElement, input);
+
+      expect(committed).toHaveLength(1);
+      expect(committed[0].emails).toBe("a@b.com");
+   });
+
    it("Enter in the Search box or on a list row does not submit", async () => {
       const { fixture } = await open();
       const ok = vi.spyOn(fixture.componentInstance, "ok").mockImplementation(() => {});
