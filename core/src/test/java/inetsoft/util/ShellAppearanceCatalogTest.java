@@ -100,7 +100,11 @@ class ShellAppearanceCatalogTest {
          assertEndsWithOption(bundle, file, SHELL + "siteSettingNotAllowed", SHELL + "notAllowed");
          assertContains(bundle, file, LOOK_AND_FEEL + "dashboardDarkMode.hint",
                         value(bundle, file, SHELL + "heading"));
-         assertContains(bundle, file, SHELL + "hint", value(bundle, file, "Preferences"));
+
+         String preferences = value(bundle, file, "Preferences");
+         // ja uses the same word for Settings, so the quotes mark it as the dialog's name
+         assertContains(bundle, file, SHELL + "hint",
+                        file.equals(JA) ? "\u300c" + preferences + "\u300d" : preferences);
       }
    }
 
