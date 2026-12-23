@@ -515,6 +515,14 @@ public class ConditionListHandler {
    }
 
    /**
+    * Check if an array of values holds a fractional value of an integral condition.
+    */
+   private static boolean hasFractionalValue(Condition cond, Object[] items) {
+      return Arrays.stream(items)
+         .anyMatch(item -> Condition.getFractionalIntegralValue(cond.getType(), item) != null);
+   }
+
+   /**
     * Get the pattern operand of starting with, contains and like. The operand is spliced into
     * a quoted literal, so a SQL Server Time value must stay the raw placeholder (a CAST would
     * end up in the literal text) (bug #82568).
@@ -746,8 +754,11 @@ public class ConditionListHandler {
 
             // a multi-value variable of Time values arrives as an array that VarSQL expands to
             // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug
-            // #82568)
-            if(item instanceof Object[] && isSqlServerTime((Object[]) item)) {
+            // #82568). Also split an array holding a fractional value on an integral column,
+            // which must not be bound (Bug #84665)
+            if(item instanceof Object[] &&
+               (isSqlServerTime((Object[]) item) || hasFractionalValue(cond, (Object[]) item)))
+            {
                Object[] items = (Object[]) item;
 
                for(int k = 0; k < items.length; k++) {
