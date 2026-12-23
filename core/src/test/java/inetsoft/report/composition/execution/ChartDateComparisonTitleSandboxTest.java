@@ -86,6 +86,51 @@ class ChartDateComparisonTitleSandboxTest {
       assertEquals("-82.5", value(run), "exported again");
    }
 
+   @ParameterizedTest
+   @EnumSource(Entry.class)
+   void aFooterReadsAnAppliedComparisonAtOnce(Entry entry) throws Exception {
+      open(SUM, AVERAGE);
+      TextRun run = run(CHART, "=this.dateComparison.change('" + AVERAGE + "')");
+      footerOnly(CHART);
+      fixture.chart().getChartInfo().clearRuntimeDateComparisonRefs();
+
+      draw(entry, CHART);
+
+      assertEquals("-82.5", value(run));
+      box.getVGraphPair(CHART, true, null, true, 1);
+      assertEquals("-82.5", value(run), "exported");
+   }
+
+   @Test
+   void footersThatReadEachOtherEnd() throws Exception {
+      open(AVERAGE);
+      brushing();
+      TextRun first = run(CHART, "=Chart2.dateComparison.change('" + AVERAGE + "')");
+      TextRun second = run("Chart2", "=Chart1.dateComparison.change('" + AVERAGE + "')");
+      footerOnly(CHART);
+      footerOnly("Chart2");
+
+      for(int i = 0; i < 2; i++) {
+         box.executeView(CHART, true);
+         box.executeView("Chart2", true);
+         assertTrue(box.getVGraphPair(CHART).isPlotted());
+         assertTrue(box.getVGraphPair("Chart2").isPlotted());
+      }
+
+      box.executeView(CHART, true);
+      assertEquals("-102.8571", value(second), "brushed by Chart2");
+      assertNotEquals("missing", value(first));
+   }
+
+   // the rich title of a chart becomes its footer
+   private void footerOnly(String chart) {
+      ChartVSAssemblyInfo info =
+         ((ChartVSAssembly) box.getViewsheet().getAssembly(chart)).getChartInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setFooter(info.getRichTitle());
+      info.setRichTitle(null);
+   }
+
    @Test
    void theTitleFollowsTheSettings() throws Exception {
       open(SUM);

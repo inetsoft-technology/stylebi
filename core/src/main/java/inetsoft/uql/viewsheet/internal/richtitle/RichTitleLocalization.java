@@ -26,6 +26,7 @@ import inetsoft.util.Tool;
 
 import java.io.Serializable;
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * The text-ID children of a rich title, their translation and the Localization pane rows.
@@ -48,6 +49,11 @@ public final class RichTitleLocalization {
     * The text-ID child of the spoken sentence.
     */
    public static final String SPOKEN_SENTENCE = "SpokenSentence";
+
+   /**
+    * What the children of a footer start with, before the child as in a title.
+    */
+   public static final String FOOTER = "Footer.";
 
    /**
     * One Localization pane row.
@@ -299,6 +305,15 @@ public final class RichTitleLocalization {
       return rows;
    }
 
+   /**
+    * @return the Localization pane rows of a chart's footer, in reading order.
+    */
+   public static List<Row> footerRows(RichTitle footer) {
+      String label = Catalog.getCatalog().getString("Footer") + ": ";
+      return rows(footer).stream()
+         .map(row -> new Row(FOOTER + row.child(), label + row.label(), row.seed())).toList();
+   }
+
    private static void addBoxRows(CellBox box, Catalog catalog, List<Row> rows) {
       if(box == null || box.getId() == null || !box.hasRules()) {
          return;
@@ -364,18 +379,33 @@ public final class RichTitleLocalization {
     * Removes the chart's text IDs of run children that no longer have a row.
     */
    public static void prune(Viewsheet vs, String chartName, RichTitle rt) {
+      prune(vs, chartName, children(rt), RichTitleLocalization::isRunChild);
+   }
+
+   /**
+    * Removes the chart's text IDs of footer children that no longer have a row.
+    * @param footer the chart's footer, or null when it has none any more.
+    */
+   public static void pruneFooter(Viewsheet vs, String chartName, RichTitle footer) {
+      Set<String> live = new HashSet<>();
+      footerRows(footer).forEach(row -> live.add(row.child()));
+      prune(vs, chartName, live, child -> child.startsWith(FOOTER));
+   }
+
+   private static void prune(Viewsheet vs, String chartName, Set<String> live,
+                             Predicate<String> owned)
+   {
       if(vs == null) {
          return;
       }
 
       ViewsheetInfo info = vs.getViewsheetInfo();
-      Set<String> live = children(rt);
 
       for(String key : info.getLocalComponents()) {
          String[] parts = Tool.split(key, SEPARATOR, false);
 
          if(parts.length == 2 && Objects.equals(parts[0], chartName) &&
-            isRunChild(parts[1]) && !live.contains(parts[1]))
+            owned.test(parts[1]) && !live.contains(parts[1]))
          {
             info.setLocalID(key, null);
          }
@@ -392,6 +422,15 @@ public final class RichTitleLocalization {
 
       Map<String, String> ids = VSUtil.getLocalMap(vs, name);
       return ids.isEmpty() ? RunTranslator.NONE : child -> wholeID(ids.get(child));
+   }
+
+   /**
+    * @return the translator of the text IDs of the chart's footer; NONE when the chart has no
+    *         text IDs.
+    */
+   public static RunTranslator footerTranslator(Viewsheet vs, String name) {
+      RunTranslator all = translator(vs, name);
+      return all == RunTranslator.NONE ? all : child -> all.translate(FOOTER + child);
    }
 
    // reads the whole ID, so a design text with punctuation translates

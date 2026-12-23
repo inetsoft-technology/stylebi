@@ -151,6 +151,73 @@ class AssetWSDependencyTransformerRichTitleTest {
       assertEquals(call, text(titles.get(1), "./cell/text/value"));
    }
 
+   @Test
+   void aTableRenameIsFollowedByAFooterOnce() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      addChart(vs, "Chart1", "T", null);
+      footer(vs, "Chart1", title("=T['Sales']", "=runQuery('" + WS + ":T')", "=T.length",
+                                 "=T['Sales']", "=T.length"));
+      Element footer = footers(transform(vs, new RenameInfo(
+         "T", "T2", RenameInfo.ASSET | RenameInfo.TABLE, wsId(), "T"))).get(0);
+
+      assertEquals("=T2['Sales']", text(footer, "./cell/text/value"));
+      assertEquals("=runQuery('" + WS + ":T2')", text(footer, "./cell/text/driver"));
+      assertEquals("=T2.length", text(footer, "./altText"));
+      assertEquals("$(T)", text(footer, "./cell/text[2]/value"));
+      assertEquals("Total T", text(footer, "./cell/badge/value"));
+   }
+
+   @Test
+   void aColumnRenameIsFollowedByAFooter() throws Exception {
+      String call = "=this.dateComparison.change('Sum(Sales)')";
+      Viewsheet vs = new Viewsheet();
+
+      for(String name : new String[] { "Chart1", "Chart2" }) {
+         addChart(vs, name, "Chart1".equals(name) ? "T" : "U", null);
+         footer(vs, name, title(call, "=data['Sales']", "=1", "=1",
+                                "=Chart1.dateComparison.change('Sum(Sales)')"));
+         // a rule on a column of the same name as its driver
+         RunHighlightGroup group = new RunHighlightGroup();
+         group.addHighlight("Hot", RichTitleRuleFixtures.rule(
+            "Hot", XSchema.DOUBLE, XCondition.GREATER_THAN, 0.0));
+         ((ChartVSAssembly) vs.getAssembly(name)).getChartInfo().getFooter().getRuns().get(0)
+            .setHighlightGroup(group);
+      }
+
+      List<Element> footers = footers(transform(vs, columnRename("Sales", "Revenue"),
+                                                columnRename("Driver", "Pilot")));
+
+      assertEquals("=this.dateComparison.change('Sum(Revenue)')",
+                   text(footers.get(0), "./cell/text/value"));
+      assertEquals("=data['Revenue']", text(footers.get(0), "./cell/text/driver"));
+      assertEquals("=Chart1.dateComparison.change('Sum(Revenue)')",
+                   text(footers.get(0), "./altText"));
+      assertEquals(call, text(footers.get(1), "./cell/text/value"), "another source");
+
+      RichTitle loaded = new RichTitle();
+      loaded.parseXML(footers.get(0));
+      assertEquals(RichTitleRuleFixtures.rule("Hot", XSchema.DOUBLE, XCondition.GREATER_THAN, 0.0)
+                      .getConditionGroup().getConditionItem(0).getAttribute().getName(),
+                   loaded.getRuns().get(0).getHighlightGroup().getHighlight("Hot")
+                      .getConditionGroup().getConditionItem(0).getAttribute().getName(),
+                   "a rule tests its run, not a column");
+   }
+
+   private static void footer(Viewsheet vs, String chart, RichTitle footer) {
+      ((ChartVSAssembly) vs.getAssembly(chart)).getChartInfo().setFooter(footer);
+   }
+
+   private static List<Element> footers(Document doc) {
+      NodeList list = doc.getElementsByTagName("chartFooter");
+      List<Element> footers = new ArrayList<>();
+
+      for(int i = 0; i < list.getLength(); i++) {
+         footers.add((Element) list.item(i));
+      }
+
+      return footers;
+   }
+
    // a freehand stores its info in its state too, which is the one that is read
    @ParameterizedTest
    @EnumSource(RichTitleTable.class)

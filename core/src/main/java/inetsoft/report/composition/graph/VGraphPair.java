@@ -34,6 +34,7 @@ import inetsoft.graph.scale.Scale;
 import inetsoft.graph.visual.*;
 import inetsoft.report.*;
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.composition.execution.ChartDataTime;
 import inetsoft.report.composition.execution.ChartVSAQuery;
 import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.VSAQuery;
@@ -319,6 +320,11 @@ public class VGraphPair {
                throw e;
             }
             finally {
+               // also without a graph; a cancelled pair's data is stale
+               if(!cancelled) {
+                  ChartDataTime.record(box, cname);
+               }
+
                synchronized(completed) {
                   completed.set(true);
                   completed.notifyAll();
