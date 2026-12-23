@@ -111,6 +111,7 @@ import { VSCalendarModel } from "../../../../vsobjects/model/calendar/vs-calenda
 import { VSChartModel } from "../../../../vsobjects/model/vs-chart-model";
 import { VSLineModel } from "../../../../vsobjects/model/vs-line-model";
 import { VSObjectModel } from "../../../../vsobjects/model/vs-object-model";
+import { revealScrollTop } from "./reveal-scroll";
 import { VSViewsheetModel } from "../../../../vsobjects/model/vs-viewsheet-model";
 import { VSChartService } from "../../../../vsobjects/objects/chart/services/vs-chart.service";
 import { AdhocFilterService } from "../../../../vsobjects/objects/data-tip/adhoc-filter.service";
@@ -1217,6 +1218,11 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
          });
 
          this.aiAssistantDialogService.setViewsheetScriptContext(this.vs);
+
+         if(this.composerObjectService.consumeRevealRequest(this.vs)) {
+            // wait for the new object to be rendered so the scroll area includes it
+            setTimeout(() => this.scrollObjectIntoView(command.model), 0);
+         }
       }
 
       // Update z-indexes
@@ -1239,6 +1245,29 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
 
       // Bug #56350, for non-period calendars with no range set, refresh the range from the data
       VSUtil.refreshCalendarRanges(command.model, this.vs.runtimeId, this.vs.socketConnection);
+   }
+
+   /**
+    * Scroll the canvas by the least amount that shows the whole object. Does nothing when the
+    * object is already visible. An object taller than the view is aligned by its top.
+    */
+   private scrollObjectIntoView(model: VSObjectModel): void {
+      const pane: HTMLElement = this.vsPane?.nativeElement;
+      const format = model?.objectFormat;
+
+      // an object inside a container is positioned relative to it
+      if(!pane || !format || model.container) {
+         return;
+      }
+
+      // the objects are drawn inside a scaled container; the scroll position is in screen pixels
+      const scale = this.vs.scale || 1;
+      const target = revealScrollTop(format.top * scale, (format.top + format.height) * scale,
+                                     pane.scrollTop, pane.clientHeight);
+
+      if(target != null) {
+         pane.scrollTop = target;
+      }
    }
 
    /**

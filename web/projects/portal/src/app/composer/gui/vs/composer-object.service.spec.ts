@@ -34,7 +34,8 @@ describe("AssemblyContextMenuItems tests", () => {
          isVS: vi.fn(),
          isAdhoc: vi.fn(),
          getDefaultTab: vi.fn(),
-         setDefaultTab: vi.fn()
+         setDefaultTab: vi.fn(),
+         objectAdded: vi.fn()
       };
       let lineAnchorService: any = {};
       let debounceService: any = {
@@ -83,5 +84,42 @@ describe("AssemblyContextMenuItems tests", () => {
       composerObjectService.updateLayerMovement(vs, group1);
       expect(group1.objectFormat.bringToFrontEnabled).toBeFalsy();
       expect(group1.objectFormat.sendToBackEnabled).toBeFalsy();
+   });
+
+   describe("reveal of a clicked-in object", () => {
+      const vsWithSocket = () => {
+         const vs: any = new Viewsheet();
+         vs.id = "vs1";
+         vs.socketConnection = { sendEvent: vi.fn() };
+         return vs as Viewsheet;
+      };
+
+      it("should hand out a requested reveal once", () => {
+         const vs = vsWithSocket();
+         composerObjectService.revealNextAddedObject(vs);
+
+         expect(composerObjectService.consumeRevealRequest(vs)).toBe(true);
+         expect(composerObjectService.consumeRevealRequest(vs)).toBe(false);
+      });
+
+      it("should not reveal when nothing was requested", () => {
+         expect(composerObjectService.consumeRevealRequest(vsWithSocket())).toBe(false);
+      });
+
+      it("should drop a request that an unrelated add follows", () => {
+         const vs = vsWithSocket();
+         composerObjectService.revealNextAddedObject(vs);
+         composerObjectService.addNewObject(vs, "dragchart", 10, 10, null);
+
+         expect(composerObjectService.consumeRevealRequest(vs)).toBe(false);
+      });
+
+      it("should keep a request made after its own add", () => {
+         const vs = vsWithSocket();
+         composerObjectService.addNewObject(vs, "dragchart", 10, 10, null);
+         composerObjectService.revealNextAddedObject(vs);
+
+         expect(composerObjectService.consumeRevealRequest(vs)).toBe(true);
+      });
    });
 });
