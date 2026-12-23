@@ -107,19 +107,33 @@ export class MessageDialog implements AfterViewInit {
       return GuiTool.isVizShell();
    }
 
+   // The first option is the primary one. Classic draws it first; the modern look draws it
+   // rightmost, after the others (Cancel, primary). The buttons are in this order in the DOM, so
+   // Tab follows the screen.
+   get displayOptions(): DialogOption[] {
+      return this.vizShell ? [...this.options].reverse() : this.options;
+   }
+
+   // the button of options[index], whatever order the buttons are drawn in
+   private buttonAt(index: number): ElementRef {
+      const buttons = this.buttons.toArray();
+      return buttons[this.vizShell ? buttons.length - 1 - index : index];
+   }
+
    // A destructive confirm opens on its safe button (the last one, Cancel), so Enter cannot delete.
    private focusTarget(): ElementRef {
       // Bug #84351: a caller that names its focus button gets that button
       if(this.focusSymbol) {
          const index = this.options.findIndex(option => option.symbol === this.focusSymbol);
 
-         if(index >= 0 && this.buttons.toArray()[index]) {
-            return this.buttons.toArray()[index];
+         if(index >= 0 && this.buttonAt(index)) {
+            return this.buttonAt(index);
          }
       }
 
+      // the safe button is the last option; the default button is the first option
       return this.vizShell && this.destructive && this.buttons.length > 1 ?
-         this.buttons.last : this.buttons.first;
+         this.buttonAt(this.options.length - 1) : this.buttonAt(0);
    }
 
    // Modern look keyboard model, bound on the blockMouse element in the template (that element
