@@ -20,6 +20,7 @@ import { TipPaneModel } from "./tip-pane-model";
 import { TitlePropPaneModel } from "./title-prop-pane-model";
 import { SizePositionPaneModel } from "./size-position-pane-model";
 import { PaddingPaneModel } from "./padding-pane-model";
+import { RichTitleDraft } from "../dialog/rich-title/rich-title-draft";
 
 export interface ChartGeneralPaneModel {
    generalPropPaneModel: GeneralPropPaneModel;
@@ -27,4 +28,6 @@ export interface ChartGeneralPaneModel {
    titlePropPaneModel: TitlePropPaneModel;
    sizePositionPaneModel: SizePositionPaneModel;
    paddingPaneModel: PaddingPaneModel;
+   footer?: RichTitleDraft | null;
+   footerMarked?: boolean;
 }

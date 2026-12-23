@@ -50,14 +50,18 @@ import inetsoft.uql.viewsheet.graph.aesthetic.ColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
+import inetsoft.uql.viewsheet.internal.richtitle.DataTime;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
+import inetsoft.uql.viewsheet.internal.richtitle.RunTranslator;
 import inetsoft.uql.viewsheet.internal.richtitle.KeyEntries;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesColors;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.slf4j.Logger;
@@ -2079,6 +2083,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                info.titleInfo = (TitleInfo) titleInfo.clone();
             }
 
+            if(footer != null) {
+               info.footer = footer.clone();
+            }
+
             if(tipOptionValue != null) {
                info.tipOptionValue = (DynamicValue2) tipOptionValue.clone();
             }
@@ -2116,6 +2124,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          info.drillCountGuard = false;
          info.drillCountPending = false;
          info.richTitleCache = null;
+         info.footerCache = null;
 
          return info;
       }
@@ -2238,6 +2247,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                             getViewsheet(), getName());
       }
 
+      if(footer != null) {
+         footer.writeXML(writer, TitleFooter.TAG);
+      }
+
       if(tipViewValue != null && tipViewValue.getDValue() != null) {
          writer.print("<tipViewValue>");
          writer.print("<![CDATA[" + tipViewValue.getDValue() + "]]>");
@@ -2356,6 +2369,14 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       super.parseContents(elem, isSiteAdminImport);
 
       titleInfo.parseXML(elem, getLegacyTitleHeight());
+
+      Element fnode = Tool.getChildNodeByTagName(elem, TitleFooter.TAG);
+      footer = null;
+
+      if(fnode != null) {
+         footer = new RichTitle();
+         footer.parseXML(fnode);
+      }
 
       Element anode = Tool.getChildNodeByTagName(elem, "tipViewValue");
       anode = anode == null ? Tool.getChildNodeByTagName(elem, "tipView") : anode;
@@ -2670,6 +2691,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          result = true;
       }
 
+      if(!Tool.equals(footer, ninfo.footer)) {
+         footer = ninfo.footer;
+         result = true;
+      }
+
       if(userBarCornerRadius != ninfo.userBarCornerRadius) {
          userBarCornerRadius = ninfo.userBarCornerRadius;
          result = true;
@@ -2822,6 +2848,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       // ChartDescriptor is set.
       list.addAll(desc.getDynamicValues());
       list.addAll(getTitleDynamicValues());
+      list.addAll(getFooterDynamicValues());
 
       // if rt chart descriptor exists, it's used for graph generation. needs to make sure
       // it's dynamic value is executed. (42014)
@@ -3470,6 +3497,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       titleInfo.resetRuntimeValues();
+
+      if(footer != null) {
+         footer.resetRuntimeValues();
+      }
+
       setDateComparisonRef(null);
    }
 
@@ -3493,6 +3525,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       titleInfo.renameDepended(oname, nname, vs);
+
+      if(footer != null) {
+         DateComparisonExpressions.keepCalls(
+            footer, () -> footer.renameDepended(oname, nname, vs));
+      }
    }
 
    /**
@@ -3703,7 +3740,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @param objectHeight the height the chart is drawn at.
     * @param dark true for the dark look's ink.
     * @return the footnote, or null unless a visible, active rich title asks for one, has an
-    *         info symbol with text, and leaves the plot room under the export title.
+    *         info symbol with text, and leaves the plot room under the export title and above
+    *         the footer.
     */
    public ResolvedFootnote getFootnote(int objectWidth, int objectHeight, boolean dark) {
       RichTitle rt = getRuntimeRichTitle();
@@ -3728,9 +3766,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          notes, font, objectWidth - insets.left - insets.right, maxHeight, dark,
          TextMeasurer.common());
 
-      // no band that would leave the plot no room or reach the title
+      // no band that would leave the plot no room or reach the title; a footer, which the viewer
+      // draws too, stays
       if(fn != null && objectHeight - insets.top - insets.bottom -
-         getTitleHeight(objectWidth, true) - fn.getBand() <= 0)
+         getTitleHeight(objectWidth, true) - getFooterBand(objectWidth, objectHeight, false) -
+         fn.getBand() <= 0)
       {
          return null;
       }
@@ -3767,6 +3807,149 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return insets;
+   }
+
+   /**
+    * Get the footer drawn at the bottom of the chart.
+    * @return the footer, or null when the chart has none.
+    */
+   public RichTitle getFooter() {
+      return footer;
+   }
+
+   /**
+    * Set the footer.
+    * @param footer the footer, or null for none.
+    */
+   public void setFooter(RichTitle footer) {
+      this.footer = footer;
+   }
+
+   /**
+    * Check whether the footer is drawn, which needs a modern marked chart.
+    * @return true if a footer is set and the chart is modern marked.
+    */
+   public boolean isFooterActive() {
+      return footer != null && VizContext.of(this).modern;
+   }
+
+   /**
+    * Get the values to run for the footer. They are part of {@link #getDynamicValues()}.
+    */
+   public List<DynamicValue> getFooterDynamicValues() {
+      return footer == null ? List.of() : footer.getDynamicValues();
+   }
+
+   /**
+    * Resolve the footer of a chart drawn at a given size, inside {@link #getFootnoteInsets()} at
+    * the bottom.
+    * @param objectWidth the width the chart is drawn at.
+    * @param objectHeight the height the chart is drawn at.
+    * @param enlarged true for the size of the enlarged chart.
+    * @param dark true for the dark look's ink, see {@link #isFooterDark}.
+    * @return the footer, or null unless it is active, has something to show, and leaves the plot
+    *         enough room.
+    */
+   public ResolvedRichTitle resolveFooter(int objectWidth, int objectHeight, boolean enlarged,
+                                          boolean dark)
+   {
+      return resolveFooter(objectWidth, objectHeight, enlarged, dark, getDataTime());
+   }
+
+   private ResolvedRichTitle resolveFooter(int objectWidth, int objectHeight, boolean enlarged,
+                                           boolean dark, DataTime time)
+   {
+      if(!isFooterActive()) {
+         return null;
+      }
+
+      dark = isFooterDark(dark);
+      Insets insets = getFootnoteInsets();
+      // the title as the viewer draws it, so an export of the same size decides the same
+      int title = !isTitleVisible() ? 0 :
+         enlarged ? getMaxModeTitleHeight() : getTitleHeight(objectWidth);
+      // the band takes at most a quarter of the chart below its title
+      int maxBand = (objectHeight - insets.top - insets.bottom - title) / 4;
+      return TitleFooter.layout(
+         footer, getRichTitleFormat(), objectWidth - insets.left - insets.right, maxBand, dark,
+         time, getFooterTranslator(), TextMeasurer.common(), getFooterCache());
+   }
+
+   /**
+    * Check if the footer is drawn in the dark look's ink. An opaque background the author gave the
+    * chart decides by itself, with any look.
+    * @param dark true if the chart is drawn in the dark look.
+    */
+   public boolean isFooterDark(boolean dark) {
+      VSCompositeFormat format = getFormat();
+      Color card = format == null || !format.isAuthorBackground() ? null : format.getBackground();
+      return card == null || card.getAlpha() < 255 ? dark : PageMarkCheck.isDark(card);
+   }
+
+   /**
+    * Get the height the footer takes off the plot, which doesn't change with the time it shows.
+    * @param objectWidth the width the chart is drawn at.
+    * @param objectHeight the height the chart is drawn at.
+    * @param enlarged true for the size of the enlarged chart.
+    * @return the footer height plus its gap above, or 0 when no footer is drawn.
+    */
+   public int getFooterBand(int objectWidth, int objectHeight, boolean enlarged) {
+      ResolvedRichTitle resolved =
+         resolveFooter(objectWidth, objectHeight, enlarged, false, DataTime.PENDING);
+      return resolved == null ? 0 : resolved.getLaneHeight() + TitleFooter.GAP;
+   }
+
+   /**
+    * Get the sentence a screen reader says for the footer. Don't read it when the footer is not
+    * drawn at the chart's size, see {@link #resolveFooter}.
+    * @return the spoken footer, or null when the footer is not active or says nothing.
+    */
+   public String getSpokenFooter() {
+      return isFooterActive() ? TitleFooter.spoken(
+         footer, getRichTitleFormat(), getDataTime(), getFooterTranslator()) : null;
+   }
+
+   /**
+    * Get when the data of the chart's last built plot was read, for the footer.
+    * @return the time, or {@link DataTime#PENDING} before any is recorded.
+    */
+   public DataTime getDataTime() {
+      DataTime time = dataTime;
+      return time == null ? DataTime.PENDING : time;
+   }
+
+   /**
+    * Set when the data of the chart's last built plot was read.
+    * @param dataTime the time, or null when it isn't known yet.
+    */
+   public void setDataTime(DataTime dataTime) {
+      this.dataTime = dataTime;
+   }
+
+   private RunTranslator getFooterTranslator() {
+      return RichTitleLocalization.footerTranslator(getViewsheet(), getName());
+   }
+
+   private ResolvedTitleCache getFooterCache() {
+      synchronized(this) {
+         if(footerCache == null) {
+            footerCache = new ResolvedTitleCache();
+         }
+
+         return footerCache;
+      }
+   }
+
+   /**
+    * Get the assemblies the thresholds of the rules of the rich title and the footer read.
+    */
+   @Override
+   public void getRichTitleDependeds(Set<AssemblyRef> set) {
+      RichTitleAssemblyInfo.super.getRichTitleDependeds(set);
+
+      if(footer != null) {
+         RichTitleLane.dependeds(footer, getViewsheet(), set);
+      }
    }
 
    /**
@@ -4671,6 +4854,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private String cubeType = null;
    private DimensionD scalingRatio = new DimensionD(1.0, 1.0);
    private TitleInfo titleInfo = new TitleInfo(DEFAULT_TITLE);
+   private RichTitle footer;
    private final ChartTree chartTree = new ChartTree();
    private DrillFilterInfo drillFilter = new DrillFilterInfo();
    private String comparisonShareFrom;
@@ -4689,6 +4873,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean drillCountPending = false;
    // fitted titles; a clone starts empty
    private transient ResolvedTitleCache richTitleCache;
+   private transient ResolvedTitleCache footerCache;
+   // when the last plot's data was read; not saved, a clone carries it
+   private transient volatile DataTime dataTime;
    // the last plot's series colours; not saved, a clone carries it
    private transient volatile SeriesColors seriesColors;
    private transient volatile KeyEntries keyEntries;

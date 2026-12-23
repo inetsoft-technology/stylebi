@@ -35,6 +35,11 @@ import java.util.Objects;
 public class TextRun extends TitleRun {
    public static final String DEFAULT_NULL_TEXT = "\u2014";
 
+   /**
+    * The source of a run that shows when the component's data was read.
+    */
+   public static final String LAST_UPDATED = "lastUpdated";
+
    public TextRun(String id, String value) {
       setId(id);
       this.value = new DynamicValue2(value, XSchema.STRING);
@@ -107,6 +112,39 @@ public class TextRun extends TitleRun {
    }
 
    /**
+    * @return where the run takes its value from, as stored, or null for its own value.
+    */
+   public String getSource() {
+      return source;
+   }
+
+   /**
+    * Sets where the run takes its value from; null or empty for its own value. A run with a
+    * source shows its no-data text until the value is known.
+    */
+   public void setSource(String source) {
+      this.source = source == null || source.isEmpty() ? null : source;
+
+      if(this.source != null && value.getDValue() != null && value.getDValue().isEmpty()) {
+         value.setDValue(null);
+      }
+   }
+
+   /**
+    * @return true if the run shows when the component's data was read.
+    */
+   public boolean isLastUpdated() {
+      return LAST_UPDATED.equals(source);
+   }
+
+   /**
+    * Shows a value in place of the design one; only used on a runtime copy.
+    */
+   void showValue(Object value) {
+      this.value = scriptedValue(value);
+   }
+
+   /**
     * Writes the attribute of the plus sign, only when set.
     */
    protected void writeSigned(PrintWriter writer) {
@@ -117,6 +155,10 @@ public class TextRun extends TitleRun {
 
    @Override
    protected void writeKindAttributes(PrintWriter writer) {
+      if(source != null) {
+         writer.print(" source=\"" + Tool.escape(source) + "\"");
+      }
+
       if(valueRun) {
          writer.print(" valueRun=\"true\"");
       }
@@ -131,7 +173,11 @@ public class TextRun extends TitleRun {
    @Override
    public List<DynamicValue> getDynamicValues() {
       List<DynamicValue> values = new ArrayList<>();
-      values.add(value);
+
+      if(source == null) {
+         values.add(value);
+      }
+
       values.addAll(super.getDynamicValues());
       return values;
    }
@@ -189,6 +235,7 @@ public class TextRun extends TitleRun {
       setSigned("true".equals(Tool.getAttribute(elem, "signed")));
       String text = Tool.getChildValueByTagName(elem, "value");
       value.setDValue(text == null ? "" : text);
+      setSource(Tool.getAttribute(elem, "source"));
       Element fnode = Tool.getChildNodeByTagName(elem, "XFormatInfo");
 
       if(fnode != null) {
@@ -217,13 +264,13 @@ public class TextRun extends TitleRun {
       return Objects.equals(value.getDValue(), run.value.getDValue()) &&
          Objects.equals(format, run.format) && Objects.equals(nullText, run.nullText) &&
          isValueRun() == run.isValueRun() && isSpaceBefore() == run.isSpaceBefore() &&
-         signed == run.signed;
+         signed == run.signed && Objects.equals(source, run.source);
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(super.hashCode(), value.getDValue(), format, nullText,
-                          isValueRun(), isSpaceBefore(), signed);
+                          isValueRun(), isSpaceBefore(), signed, source);
    }
 
    @Override
@@ -256,4 +303,5 @@ public class TextRun extends TitleRun {
    private DynamicValue2 value;
    private XFormatInfo format;
    private String nullText;
+   private String source;
 }

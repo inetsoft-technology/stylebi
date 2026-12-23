@@ -32,6 +32,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.report.internal.Util;
 import inetsoft.util.MessageException;
@@ -73,6 +74,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
          info.resolveRichTitle(info.getRichTitleLaneWidth((int) getObjectFormat().getWidth())) :
          null;
       this.richTitleSpoken = richTitle != null ? info.getSpokenTitle() : null;
+      resolveFooter(info, false);
 
       this.showValues = info.getChartDescriptor().getPlotDescriptor().isValuesVisible();
       this.empty = info.getTableName() == null;
@@ -105,6 +107,15 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
          box.ifPresent(b -> applyLinkParameters(ref, b));
          this.emptyPlotLinkModel = HyperlinkModel.createHyperlinkModel(ref);
       }
+   }
+
+   // the footer at the size the chart is drawn at, as the plot's height takes it off
+   private void resolveFooter(ChartVSAssemblyInfo info, boolean enlarged) {
+      int width = (int) getObjectFormat().getWidth();
+      int height = (int) getObjectFormat().getHeight();
+      footer = info.resolveFooter(width, height, enlarged, VizContext.of(info).dark);
+      footerSpoken = footer == null ? null : info.getSpokenFooter();
+      footerBand = footer == null ? null : info.getFooterBand(width, height, enlarged);
    }
 
    private boolean containsDynamic(ChartVSAssembly assembly) {
@@ -491,6 +502,28 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       return richTitleSpoken;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public ResolvedRichTitle getFooter() {
+      return footer;
+   }
+
+   /**
+    * @return the sentence a screen reader says for the footer, or null when none is drawn.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public String getFooterSpoken() {
+      return footerSpoken;
+   }
+
+   /**
+    * @return the height the footer takes off the plot, or null when none is drawn.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Integer getFooterBand() {
+      return footerBand;
+   }
+
    public void setInvalid(boolean invalid) {
       this.invalid = invalid;
    }
@@ -757,6 +790,9 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private String title;
    private ResolvedRichTitle richTitle;
    private String richTitleSpoken;
+   private ResolvedRichTitle footer;
+   private String footerSpoken;
+   private Integer footerBand;
    private boolean empty;
    private boolean changedByScript;
    private boolean editedByWizard = true; //Not edited by binding
@@ -824,6 +860,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
             objectFormat.setPositions(new Point(0, 0), maxSize);
             objectFormat.setzIndex(info.getMaxModeZIndex());
             model.maxMode = true;
+            model.resolveFooter(info, true);
 
             // the enlarged chart draws a wider lane, its rows clear of the way back
             if(model.richTitle != null) {

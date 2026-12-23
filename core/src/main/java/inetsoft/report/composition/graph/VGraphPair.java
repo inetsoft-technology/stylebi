@@ -34,6 +34,7 @@ import inetsoft.graph.scale.Scale;
 import inetsoft.graph.visual.*;
 import inetsoft.report.*;
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.composition.execution.ChartDataTime;
 import inetsoft.report.composition.execution.ChartVSAQuery;
 import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.VSAQuery;
@@ -54,6 +55,7 @@ import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.BrushingColor;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.DataTime;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleScript;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
@@ -319,14 +321,44 @@ public class VGraphPair {
                throw e;
             }
             finally {
-               synchronized(completed) {
-                  completed.set(true);
-                  completed.notifyAll();
+               try {
+                  recordDataTime(box, cname);
+               }
+               finally {
+                  synchronized(completed) {
+                     completed.set(true);
+                     completed.notifyAll();
+                  }
                }
             }
          });
 
       //initGraph0(box, cname, maxsize, export, scaleFont);
+   }
+
+   // also without a graph; a chart whose data can't be read keeps the time it was last read
+   private void recordDataTime(ViewsheetSandbox box, String cname) {
+      try {
+         if(dataTime == null) {
+            dataTime = box.getChartDataTime(cname);
+         }
+
+         if(box.getViewsheet().getAssembly(cname) instanceof ChartVSAssembly chart) {
+            ChartDataTime.record(this, chart.getChartInfo());
+         }
+      }
+      // the chart draws without its time
+      catch(RuntimeException ex) {
+         LOG.debug("Failed to find when the data of {} was read", cname, ex);
+      }
+   }
+
+   /**
+    * Get when the data of this graph was read.
+    * @return the time, or null before the data is there.
+    */
+   public DataTime getDataTime() {
+      return dataTime;
    }
 
    /**
@@ -433,6 +465,7 @@ public class VGraphPair {
       DataSet adata = (DataSet) box.getData(cname, true, DataMap.ZOOM, cut);
       dataCut = dataCut || cut[0];
       zoomFailure = adata == null ? box.getDataFailure(cname, DataMap.ZOOM) : null;
+      dataTime = box.getChartDataTime(cname);
 
       if(cancelled) {
          return;
@@ -632,6 +665,7 @@ public class VGraphPair {
                   dataCut = dataCut || rcut[0];
                   zoomFailure = adata == null ?
                      box.getDataFailure(cname, DataMap.ZOOM) : null;
+                  dataTime = box.getChartDataTime(cname);
                   vdata = getVisualDataSet(box, ainfo);
                   VSChartInfo tinfo = ainfo.getVSChartInfo();
 
@@ -3373,6 +3407,7 @@ public class VGraphPair {
    // see getDataFailure()
    private volatile Exception normalFailure;
    private volatile Exception zoomFailure;
+   private volatile DataTime dataTime;
    private boolean cscript = false;
    // set when a legend count changed the saved layout, so initGraph draws once more
    private boolean legendRecount = false;

@@ -35,6 +35,7 @@ import inetsoft.uql.erm.XPartition;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.uql.xmla.Domain;
 import inetsoft.util.*;
 import org.apache.commons.lang3.StringUtils;
@@ -1697,9 +1698,12 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       }
    }
 
+   // a footer is stored as a rich title is
    private static boolean isInRichTitle(Element elem) {
       for(Node node = elem.getParentNode(); node instanceof Element; node = node.getParentNode()) {
-         if("richTitle".equals(((Element) node).getTagName())) {
+         String tag = ((Element) node).getTagName();
+
+         if("richTitle".equals(tag) || TitleFooter.TAG.equals(tag)) {
             return true;
          }
       }

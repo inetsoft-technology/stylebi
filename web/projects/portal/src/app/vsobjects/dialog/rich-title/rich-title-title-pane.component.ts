@@ -33,7 +33,7 @@ export class RichTitleTitlePane {
    @Input() altTextError: string | null = null;
    @Output() changed = new EventEmitter<void>();
 
-   private readonly titleCaps = injectTitleCaps();
+   readonly titleCaps = injectTitleCaps();
 
    get errorText(): string | null {
       return this.altTextError == null ? null : findingText(

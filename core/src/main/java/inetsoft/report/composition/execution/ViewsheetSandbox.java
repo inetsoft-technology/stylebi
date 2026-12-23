@@ -48,6 +48,7 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.DataTime;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleMatch;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
@@ -6386,7 +6387,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          // view might depend on the dynamic values from data
-         List<DynamicValue> dvalues = assembly.getDynamicValues();
+         List<DynamicValue> dvalues = excludeFooter(assembly, assembly.getDynamicValues());
 
          if(assembly instanceof ChartVSAssembly chart &&
             DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle()))
@@ -6416,6 +6417,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             updateRichTitlePresence(assembly, getRichTitle(assembly));
          }
 
+         executeFooter(assembly, true);
          List<DynamicValue> hvalues = assembly.getHyperlinkDynamicValues();
 
          try{
@@ -7775,6 +7777,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          removeItemOfVariableTable(cmd);
          dmap.removeAll(cmd);
          dKeyMap.removeAll(cmd);
+         readTimes.removeAll(cmd);
          tmap.remove(cmd);
          vset.remove(cmd);
          images.remove(cmd);
@@ -7805,6 +7808,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          dmap.rename(oname, nname);
          dKeyMap.rename(oname, nname);
+         readTimes.rename(oname, nname);
 
          Object obj = tmap.remove(oname);
 
@@ -8112,7 +8116,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // may reference 'data', which would trigger the getData() and then
       // updateAssembly()
       if(execDValues.get() != Boolean.TRUE) {
-         List<DynamicValue> values = assembly.getDynamicValues();
+         List<DynamicValue> values = excludeFooter(assembly, assembly.getDynamicValues());
          boolean readsPeriods = chart != null &&
             DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle());
          // a title that reads the periods would ask for them again
@@ -8152,6 +8156,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                updateRichTitlePresence(assembly, rt, true);
             }
          }
+
+         // the view reports what fails
+         executeFooter(assembly, false);
 
          if(out) {
             values = assembly.getOutputDynamicValues();
@@ -8198,6 +8205,95 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       return failure;
+   }
+
+   // the values without those of a chart's footer, which executeFooter() runs
+   private static List<DynamicValue> excludeFooter(VSAssembly assembly,
+                                                   List<DynamicValue> values)
+   {
+      return assembly instanceof ChartVSAssembly chart &&
+         chart.getChartInfo().getFooter() != null ?
+         exclude(values, chart.getChartInfo().getFooterDynamicValues()) : values;
+   }
+
+   /**
+    * Runs the values of a chart's active footer one by one, after the title's, then tests its
+    * rules. A failing value shows as missing and never costs the chart its plot. Only an export
+    * or a scheduled run fails when the data a value reads is lost.
+    * @param report true to log a failing value.
+    */
+   private void executeFooter(VSAssembly assembly, boolean report) throws Exception {
+      if(!(assembly instanceof ChartVSAssembly chart) || !chart.getChartInfo().isFooterActive()) {
+         return;
+      }
+
+      RichTitle footer = chart.getChartInfo().getFooter();
+
+      if(DateComparisonExpressions.uses(footer)) {
+         // a footer that reads the periods would ask for them again
+         if(readingPeriods.get() != null) {
+            return;
+         }
+
+         applyDateComparison(chart);
+      }
+
+      for(DynamicValue value : footer.getDynamicValues()) {
+         try {
+            executeDynamicValues(chart.getName(), List.of(value));
+         }
+         catch(Exception ex) {
+            if(!isMissingFooterValue(ex)) {
+               throw ex;
+            }
+
+            // an export also says so on the document
+            if(ex instanceof ScriptException failure) {
+               skipExportDynamicValueError(chart.getName(), failure);
+            }
+
+            // the scope has logged a script that failed
+            if(report && (isDataLost(ex) || !(ex instanceof ScriptException))) {
+               LOG.warn("Failed to run a value of the footer of {}: {}",
+                        chart.getAbsoluteName(), ex.getMessage());
+            }
+
+            LOG.debug("A value of the footer of {} failed", chart.getAbsoluteName(), ex);
+         }
+      }
+
+      try {
+         matchRichTitle(chart, footer);
+      }
+      catch(Exception ex) {
+         if(!isMissingFooterValue(ex)) {
+            throw ex;
+         }
+
+         footer.clearMatches();
+         LOG.warn("Failed to test the rules of the footer of {}", chart.getAbsoluteName(), ex);
+      }
+   }
+
+   // whether a failed footer value shows as missing, false when the failure must be thrown
+   private boolean isMissingFooterValue(Exception ex) {
+      if(ScriptTimeoutGuard.isStop(ex) || CancelledException.find(ex) != null ||
+         ex instanceof ConfirmException || ex instanceof LockRestoreException)
+      {
+         return false;
+      }
+
+      return !isDataLost(ex) || !isFailedByLostData();
+   }
+
+   private static boolean isDataLost(Exception ex) {
+      return DataUnavailable.find(ex) != null || TableLoadException.find(ex) != null;
+   }
+
+   // whether the output must fail rather than leave out a value whose data is lost
+   private boolean isFailedByLostData() {
+      return exportScriptSkipDepth.get() > 0 || root.exportDepth.get() > 0 ||
+         XSessionManager.isScheduler(getVariableTable());
    }
 
    private static List<DynamicValue> exclude(List<DynamicValue> values,
@@ -8555,7 +8651,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             getVariableTable().put("_FORM_", "true");
          }
 
-         result = query.getData();
+         DataReadTime reads = DataReadTime.begin();
+
+         try {
+            result = query.getData();
+         }
+         finally {
+            reads.endApart();
+         }
+
          cancelled[0] = query.isDataCancelled(result);
          cancelled[1] = cancelled[0] && query.isFetchCancelledByQuery();
 
@@ -8564,6 +8668,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          execTS = System.currentTimeMillis();
+
+         // sample data in place of a failed query and a cut result keep the time before
+         if(!cancelled[0] && !reads.isFailed()) {
+            if(result == null) {
+               readTimes.remove(name, type);
+            }
+            else {
+               readTimes.put(name, reads.get(), type);
+            }
+         }
       }
       finally {
          getVariableTable().remove("_FORM_");
@@ -8571,6 +8685,31 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       return result;
+   }
+
+   /**
+    * Get when the data a chart plots was last read.
+    * @param name the name of the chart, with those of the viewsheets it is embedded in.
+    * @return the older of its brushed and its whole data, or {@link DataTime#NONE}.
+    */
+   public DataTime getChartDataTime(String name) {
+      long time = Stream.of(DataMap.NORMAL, DataMap.ZOOM)
+         .mapToLong(type -> getReadTime(name, type))
+         .filter(read -> read != DataReadTime.NONE).min().orElse(DataReadTime.NONE);
+      return time > DataReadTime.NONE ? DataTime.of(time) : DataTime.NONE;
+   }
+
+   // when the data of an assembly in the data map was read
+   private long getReadTime(String name, int type) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+         return box == null ? DataReadTime.NONE :
+            box.getReadTime(name.substring(index + 1), type);
+      }
+
+      return readTimes.get(name, type) instanceof Long time ? time : DataReadTime.NONE;
    }
 
    /**
@@ -8884,10 +9023,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Clear a failed value of the assembly's rich title, so its run draws as missing, not stale.
+    * Clear a failed value of the assembly's rich title or footer, so its run draws as missing, not
+    * stale.
     * If the value read unavailable data, the data of a chart that the title may have loaded is
     * dropped too, so that the next read fails alike instead of drawing the chart without it. A
-    * title of the view values leaves the data alone, which another read would only query again.
+    * title of the view values leaves the data alone, which another read would only query again,
+    * and so does a footer whose chart draws without the value.
     */
    private void clearRichTitleValue(String name, DynamicValue dval, Exception failure) {
       RichTitleAssemblyInfo host = vs == null ? null :
@@ -8895,13 +9036,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       if(host != null) {
          RichTitle rt = host.getRichTitle();
+         boolean title = rt != null && rt.getDynamicValues().stream().anyMatch(v -> v == dval);
+         boolean footer = !title && host instanceof ChartVSAssemblyInfo chart &&
+            chart.getFooterDynamicValues().stream().anyMatch(v -> v == dval);
 
-         if(rt != null && rt.getDynamicValues().stream().anyMatch(v -> v == dval)) {
+         if(title || footer) {
             dval.setRValue(null);
 
-            if(host.isTitleEvaluatedWithData() &&
-               (DataUnavailable.find(failure) != null ||
-                TableLoadException.find(failure) != null))
+            if(host.isTitleEvaluatedWithData() && isDataLost(failure) &&
+               (title || isFailedByLostData()))
             {
                dmap.removeAll(name);
                dKeyMap.removeAll(name);
@@ -9269,6 +9412,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * Remove cached data that is no longer needed by the sheet.
     */
    public void shrink() {
+      for(String name : readTimes.keys()) {
+         if(!vs.containsAssembly(name)) {
+            readTimes.removeAll(name);
+         }
+      }
+
       for(String name : dmap.keys()) {
          if(!vs.containsAssembly(name)) {
             dmap.removeAll(name);
@@ -9879,6 +10028,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             lens = ((VSDataSet) data).getTable();
          }
       }
+
+      // the data may come from the data map, so its own reads don't tell
+      DataReadTime.add(getReadTime(name, type));
 
       if(vsAssemblyBinding && lens != null) {
          lens = new DataWrapperTableLens(lens);
@@ -11513,6 +11665,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private long selectionTS; // selection timestamp
    private long touchTS = -1; // touch timestamp of data changes
    private long execTS = -1; // last execution time
+   // when the data in the data map was read, kept when a reset or a failure drops the data
+   private final DataMap readTimes = new DataMap();
    private ScheduleInfo scheduleInfo = new ScheduleInfo(true, null);
    private String rid = null; // box id
    private final Object scopeLock = new Object(); // script scope

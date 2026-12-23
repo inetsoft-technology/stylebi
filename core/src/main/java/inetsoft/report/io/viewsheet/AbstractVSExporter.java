@@ -72,6 +72,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.uql.viewsheet.vslayout.LayoutInfo;
 import inetsoft.util.*;
 import inetsoft.util.audit.*;
@@ -1490,6 +1491,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       expandedCharts.clear();
       cappedCharts.clear();
       darkOptOutTitles.clear();
+      darkCards.clear();
       Viewsheet origViewsheet = box.getViewsheet();
       Viewsheet rvsOrigViewsheet = rvs != null ? rvs.getViewsheet() : null;
       box.beginExport();
@@ -1761,6 +1763,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      TextVSAssembly titleObj = null;
                      ResolvedRichTitle rich = null;
                      ResolvedFootnote footnote = null;
+                     int footerBand = 0;
                      info.setScalingRatio(new DimensionD(1.0, 1.0));
                      Point pos = viewsheet.getPixelPosition(info);
                      Dimension size = info.getPixelSize();
@@ -1834,6 +1837,15 @@ public abstract class AbstractVSExporter implements VSExporter {
                                                     richTitleDark(info, name));
                      }
 
+                     // the footer shows when the data of that plot was read, with any title
+                     ChartDataTime.record(pair, info);
+                     ResolvedRichTitle footer = info.resolveFooter(
+                        size.width, size.height, false, footerDark(info, name));
+
+                     if(footer != null) {
+                        footerBand = footer.getLaneHeight() + TitleFooter.GAP;
+                     }
+
                      DataSet data = (DataSet) box.getData(name);
                      boolean imgOnly = exportChartAsImage(chart);
                      data = data == null && pair != null ? pair.getData() : data;
@@ -1850,7 +1862,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      // emit before writeChart so per-region links overlay on top
                      if(emptyPlotLink != null) {
                         int titleHeight = info.isTitleVisible() ? info.getExportTitleHeight() : 0;
-                        int band = footnote == null ? 0 : footnote.getBand();
+                        int band = footerBand + (footnote == null ? 0 : footnote.getBand());
                         // the plot area, so the same padding the graph is laid out and drawn with
                         Insets padding = info.getLayoutPadding();
                         Insets2D border = getBorderOffset(info.getFormat());
@@ -1867,8 +1879,9 @@ public abstract class AbstractVSExporter implements VSExporter {
                         // chart not included in onlyDataComponents. (59989)
                         boolean needSlice = !isMatchLayout() && !isOnlyDataComponents() &&
                            bounds.getWidth() * bounds.getHeight() > EXPORT_SIZE * EXPORT_SIZE;
-                        // an expanded graph can run past the plot, it stops at the footnote
+                        // an expanded graph can run past the plot, it stops at the bands under it
                         chartFootnote = footnote;
+                        chartFooterBand = footerBand;
 
                         try {
                            if(!needSlice) {
@@ -1880,6 +1893,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                         }
                         finally {
                            chartFootnote = null;
+                           chartFooterBand = 0;
                         }
                      }
 
@@ -1893,8 +1907,14 @@ public abstract class AbstractVSExporter implements VSExporter {
                         }
 
                         if(footnote != null) {
-                           writeFootnote(assembly, info, footnote, pos, size);
+                           // above the footer
+                           writeFootnote(assembly, info, footnote, pos,
+                                         new Dimension(size.width, size.height - footerBand));
                         }
+                     }
+
+                     if(footer != null) {
+                        writeFooter(assembly, info, footer, pos, size);
                      }
 
                      break;
@@ -2048,8 +2068,8 @@ public abstract class AbstractVSExporter implements VSExporter {
       Integer sy = ninfo.getPixelOffset().y;
       Integer ex = ninfo.getPixelOffset().x + ninfo.getPixelSize().width;
       Integer ey = ninfo.getPixelOffset().y + ninfo.getPixelSize().height;
-      // the pieces paint the whole box, their graph stops at the info footnote
-      double graphBottom = chartFootnote == null ? Double.NaN : getFootnoteTop(ninfo);
+      // the pieces paint the whole box, their graph stops at the bands under the plot
+      double graphBottom = hasChartBands() ? getChartBandsTop(ninfo) : Double.NaN;
       boolean firstTime = true;
 
       for(int i = 0; i < ys.length; i++) {
@@ -2068,9 +2088,9 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             if(chartsize.width > 0 && chartsize.height > 0) {
                updateAssembly(nassembly, infostart, infosize);
-               img = chartFootnote == null ?
-                  pair.getImage(match, chartstart, chartsize, chart) :
-                  pair.getImage(match, chartstart, chartsize, chart, graphBottom);
+               img = hasChartBands() ?
+                  pair.getImage(match, chartstart, chartsize, chart, graphBottom) :
+                  pair.getImage(match, chartstart, chartsize, chart);
                // here do not need the param for image position and size,
                // the nassembly will handle it
                writeChart(assembly, nassembly, graph, data, img, firstTime, imgOnly);
@@ -2081,17 +2101,21 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * The info footnote drawn under the chart being written.
-    * @return the footnote, or null when the chart has none.
+    * Get the height the info footnote and the footer of the chart being written take off its
+    * plot, with the gaps above them.
     */
-   protected ResolvedFootnote getChartFootnote() {
-      return chartFootnote;
+   protected int getChartBands() {
+      return chartFooterBand + (chartFootnote == null ? 0 : chartFootnote.getBand());
    }
 
-   // the top of the chart's info footnote, from the top of its box
-   private double getFootnoteTop(ChartVSAssemblyInfo info) {
-      return info.getPixelSize().height - info.getFootnoteInsets().bottom -
-         chartFootnote.getHeight();
+   private boolean hasChartBands() {
+      return getChartBands() > 0;
+   }
+
+   // the top of what is drawn under the chart's plot, from the top of its box
+   private double getChartBandsTop(ChartVSAssemblyInfo info) {
+      return info.getPixelSize().height - info.getFootnoteInsets().bottom - getChartBands() +
+         ResolvedFootnote.GAP;
    }
 
    /**
@@ -2288,6 +2312,13 @@ public abstract class AbstractVSExporter implements VSExporter {
       if(!paintsPageBackground() && vinfo != null && vinfo.getFormatInfo() != null
          && VizContext.of(vinfo).dark)
       {
+         Color card = cardTint ? cardFill : objFormat == null ? null :
+            VSObjectChromeDefaults.flattenOver(objFormat.getBackground(), null);
+
+         if(card != null && PageMarkCheck.isDark(card)) {
+            darkCards.add(assembly.getAbsoluteName());
+         }
+
          if(vinfo instanceof TitledVSAssemblyInfo) {
             VSCompositeFormat title = vinfo.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
 
@@ -2350,6 +2381,15 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected boolean richTitleDark(VSAssemblyInfo info, String name) {
       return VizContext.of(info).dark && !darkOptOutTitles.contains(name);
+   }
+
+   /**
+    * Check if a chart's footer is drawn in the dark look's ink. It sits on the chart's card, or on
+    * a page that may have no fill, whatever fill the title has of its own.
+    * @param name the absolute name of the chart.
+    */
+   private boolean footerDark(VSAssemblyInfo info, String name) {
+      return VizContext.of(info).dark && (paintsPageBackground() || darkCards.contains(name));
    }
 
    /**
@@ -2638,6 +2678,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          h += titleHeight;
          // the info footnote's band, with its notes in full, so the graph keeps its height
          h += info.getFootnoteBand(info.getPixelSize().width, Integer.MAX_VALUE);
+         h += info.getFooterBand(info.getPixelSize().width, Integer.MAX_VALUE, false);
          // the graph was laid out with the layout padding, so the page is sized with it too
          Insets padding = info.getLayoutPadding();
 
@@ -3081,10 +3122,10 @@ public abstract class AbstractVSExporter implements VSExporter {
       final Insets2D border = getBorderOffset(info.getFormat());
       chart.paint(g2);
 
-      // a graph that runs past the plot stops at the info footnote; only the bottom is cut
-      if(chartFootnote != null) {
+      // a graph that runs past the plot stops at the bands under it; only the bottom is cut
+      if(hasChartBands()) {
          final double far = 100000;
-         g2.clip(new Rectangle2D.Double(-far, -far, 2 * far, far + getFootnoteTop(info)));
+         g2.clip(new Rectangle2D.Double(-far, -far, 2 * far, far + getChartBandsTop(info)));
       }
 
       // draw at the same offset the graph was laid out with (see ChartVSAssemblyInfo.getLayoutPadding)
@@ -4676,7 +4717,6 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected void writeFootnote(VSAssembly chart, ChartVSAssemblyInfo info,
                                 ResolvedFootnote footnote, Point pos, Dimension size)
    {
-      Insets insets = info.getFootnoteInsets();
       int width = footnote.getWidth();
       int height = footnote.getHeight();
 
@@ -4684,15 +4724,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          return;
       }
 
-      // a box at the band's bounds, placed as the title text box is
-      TextVSAssembly box = new TextVSAssembly();
-      TextVSAssemblyInfo boxInfo = (TextVSAssemblyInfo) box.getInfo();
-      boxInfo.setPixelOffset(new Point(pos.x + insets.left,
-                                       pos.y + size.height - insets.bottom - height));
-      boxInfo.setPixelSize(new Dimension(width, height));
-      boxInfo.setZIndex(info.getZIndex());
-      box.setViewsheet(chart.getViewsheet());
-      prepareAssembly(box);
+      TextVSAssembly box = createBandBox(chart, info, pos, size, width, height);
 
       try {
          drawFootnote(info, box, footnote, footnote.getText());
@@ -4703,6 +4735,51 @@ public abstract class AbstractVSExporter implements VSExporter {
       catch(Exception ex) {
          LOG.error("Failed to write the footnote of {}", info.getAbsoluteName(), ex);
       }
+   }
+
+   /**
+    * Draw a chart's footer at the bottom of the chart's content box.
+    * @param pos the chart's position, as its title text box is placed from.
+    * @param size the chart's size.
+    */
+   protected void writeFooter(VSAssembly chart, ChartVSAssemblyInfo info,
+                              ResolvedRichTitle footer, Point pos, Dimension size)
+   {
+      int width = footer.getWidth();
+      int height = footer.getLaneHeight();
+
+      if(width <= 0 || height <= 0) {
+         return;
+      }
+
+      TextVSAssembly box = createBandBox(chart, info, pos, size, width, height);
+
+      try {
+         drawFooter(info, box, footer, info.getSpokenFooter());
+      }
+      catch(CancellationException | SheetMaxRowsException ex) {
+         throw ex;
+      }
+      // one footer must not stop the export
+      catch(Exception ex) {
+         LOG.error("Failed to write the footer of {}", info.getAbsoluteName(), ex);
+      }
+   }
+
+   // a box at the bottom of the chart's content box, placed as the title text box is
+   private TextVSAssembly createBandBox(VSAssembly chart, ChartVSAssemblyInfo info, Point pos,
+                                        Dimension size, int width, int height)
+   {
+      Insets insets = info.getFootnoteInsets();
+      TextVSAssembly box = new TextVSAssembly();
+      TextVSAssemblyInfo boxInfo = (TextVSAssemblyInfo) box.getInfo();
+      boxInfo.setPixelOffset(new Point(pos.x + insets.left,
+                                       pos.y + size.height - insets.bottom - height));
+      boxInfo.setPixelSize(new Dimension(width, height));
+      boxInfo.setZIndex(info.getZIndex());
+      box.setViewsheet(chart.getViewsheet());
+      prepareAssembly(box);
+      return box;
    }
 
    /**
@@ -4734,6 +4811,18 @@ public abstract class AbstractVSExporter implements VSExporter {
                                                            footnote.getHeight(),
                                                            RICH_TITLE_IMAGE_SCALE);
       writeTitleImage(info, box, img, new Insets(0, 0, 0, 0), alt, true);
+   }
+
+   /**
+    * Draw a chart's footer over its band. The default draws it as the format draws a title. A
+    * failure is handled as for the title.
+    * @param box a text box at the band's bounds.
+    * @param alt the footer's alternative text, or null for none.
+    */
+   protected void drawFooter(ChartVSAssemblyInfo info, TextVSAssembly box,
+                             ResolvedRichTitle footer, String alt)
+   {
+      drawRichTitle(info, box, footer, new Insets(0, 0, 0, 0), alt);
    }
 
    /**
@@ -5411,8 +5500,12 @@ public abstract class AbstractVSExporter implements VSExporter {
    private final Set<String> cappedCharts = new HashSet<>();
    // assemblies whose title ink prepareAssembly put back to near-black in the current sheet
    private final Set<String> darkOptOutTitles = new HashSet<>();
+   // dark assemblies with a dark card in the current sheet, when the page has no fill
+   private final Set<String> darkCards = new HashSet<>();
    // the info footnote drawn under the chart being written, or null
    ResolvedFootnote chartFootnote;
+   // the height the footer takes off the plot of the chart being written, or 0
+   int chartFooterBand;
    private static int fileType = -1;
    // the resolution of a rich title image, relative to its pixel size
    public static final int RICH_TITLE_IMAGE_SCALE = 2;

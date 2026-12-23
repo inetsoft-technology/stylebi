@@ -464,6 +464,8 @@ public class MVAssetQuery extends AssetQuery {
          RuntimeMV rinfo = getRuntimeTable().getRuntimeMV();
          long time = rinfo == null ? 0L : rinfo.getMVLastUpdateTime();
 
+         DataReadTime.add(time > 0 ? time : DataReadTime.UNKNOWN);
+
          if(time > 0) {
             box.recordFetch(getTable().getName(), time, true);
          }

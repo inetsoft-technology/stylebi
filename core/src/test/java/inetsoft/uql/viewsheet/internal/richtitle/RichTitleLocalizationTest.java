@@ -252,6 +252,65 @@ class RichTitleLocalizationTest {
    }
 
    @Test
+   void theTitlesAndTheFootersTextIdsAreApart() {
+      RichTitle title = grid(1, 1);
+      add(title, 0, 0, new TextRun("a", "Revenue"));
+      Viewsheet vs = new Viewsheet();
+      ViewsheetInfo info = vs.getViewsheetInfo();
+
+      for(String key : List.of("Chart1^_^Run.a", "Chart1^_^Run.b", "Chart1^_^Footer.Run.a",
+                               "Chart1^_^Footer.Run.b", "Chart10^_^Footer.Run.b",
+                               "Chart1^_^X Axis Title"))
+      {
+         info.setLocalID(key, "id");
+      }
+
+      RichTitleLocalization.pruneFooter(vs, "Chart1", title);
+      assertEquals(Set.of("Chart1^_^Run.a", "Chart1^_^Run.b", "Chart1^_^Footer.Run.a",
+                          "Chart10^_^Footer.Run.b", "Chart1^_^X Axis Title"),
+                   new HashSet<>(Arrays.asList(info.getLocalComponents())));
+
+      RichTitleLocalization.prune(vs, "Chart1", null);
+      assertEquals(Set.of("Chart1^_^Footer.Run.a", "Chart10^_^Footer.Run.b",
+                          "Chart1^_^X Axis Title"),
+                   new HashSet<>(Arrays.asList(info.getLocalComponents())));
+
+      RichTitleLocalization.pruneFooter(vs, "Chart1", null);
+      assertEquals(Set.of("Chart10^_^Footer.Run.b", "Chart1^_^X Axis Title"),
+                   new HashSet<>(Arrays.asList(info.getLocalComponents())));
+      RichTitleLocalization.pruneFooter(null, "Chart1", null);
+      assertTrue(RichTitleLocalization.footerRows(null).isEmpty());
+   }
+
+   @Test
+   void theFootersTranslatorAsksForTheFootersChildren() {
+      List<String> asked = new ArrayList<>();
+
+      try(var mocked = org.mockito.Mockito.mockStatic(
+         inetsoft.uql.viewsheet.internal.VSUtil.class, org.mockito.Mockito.CALLS_REAL_METHODS))
+      {
+         mocked.when(() -> inetsoft.uql.viewsheet.internal.VSUtil.getLocalMap(
+            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+            .thenReturn(new HashMap<String, String>() {
+               @Override
+               public String get(Object key) {
+                  asked.add((String) key);
+                  return null;
+               }
+
+               @Override
+               public boolean isEmpty() {
+                  return false;
+               }
+            });
+         RichTitleLocalization.footerTranslator(new Viewsheet(), "Chart1").translate("Run.a");
+      }
+
+      assertEquals(List.of("Footer.Run.a"), asked);
+      assertSame(RunTranslator.NONE, RichTitleLocalization.footerTranslator(null, "Chart1"));
+   }
+
+   @Test
    void translatorReadsOnlyItsOwnChart() {
       assertSame(RunTranslator.NONE, RichTitleLocalization.translator(null, "Chart1"));
       Viewsheet vs = new Viewsheet();

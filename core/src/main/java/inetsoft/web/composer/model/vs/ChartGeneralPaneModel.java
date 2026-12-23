@@ -18,6 +18,8 @@
 package inetsoft.web.composer.model.vs;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 
 import java.io.Serializable;
 
@@ -83,6 +85,32 @@ public class ChartGeneralPaneModel implements Serializable {
       this.paddingPaneModel = paddingPaneModel;
    }
 
+   /**
+    * @return the draft of the chart's footer, or null for none.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public RichTitleDraft getFooter() {
+      return footer;
+   }
+
+   public void setFooter(RichTitleDraft footer) {
+      this.footer = footer;
+   }
+
+   /**
+    * @return true if the chart can have a footer; without it the footer is left as it is.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getFooterMarked() {
+      return footerMarked;
+   }
+
+   public void setFooterMarked(Boolean footerMarked) {
+      this.footerMarked = footerMarked;
+   }
+
+   private RichTitleDraft footer;
+   private Boolean footerMarked;
    private GeneralPropPaneModel generalPropPaneModel;
    private TipPaneModel tipPaneModel;
    private SizePositionPaneModel sizePositionPaneModel;

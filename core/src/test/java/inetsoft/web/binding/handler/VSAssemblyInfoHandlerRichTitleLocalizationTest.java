@@ -93,6 +93,25 @@ class VSAssemblyInfoHandlerRichTitleLocalizationTest {
    }
 
    @Test
+   void aFootersRowsFollowTheTitlesAndNeedOnlyTheMark() {
+      ChartVSAssembly rich = chart("Chart1", true, richTitle());
+      rich.getChartInfo().setFooter(richTitle());
+      ChartVSAssembly plain = chart("Chart2", true, null);
+      plain.getChartInfo().setFooter(richTitle());
+      ChartVSAssembly unmarked = chart("Chart3", false, null);
+      unmarked.getChartInfo().setFooter(richTitle());
+
+      assertEquals(List.of("Run.a", "Footer.Run.a"),
+                   new ArrayList<>(handler.getLocalizationRows(rich).keySet()));
+      assertEquals(List.of("Footer.Run.a"),
+                   new ArrayList<>(handler.getLocalizationRows(plain).keySet()));
+      assertEquals("Footer: Title: vs Q2",
+                   handler.getLocalizationRows(plain).get("Footer.Run.a").label());
+      assertTrue(handler.getLocalizationRows(unmarked).isEmpty());
+      assertTrue(Arrays.asList(handler.getLocalizationComponents(plain)).contains("Footer.Run.a"));
+   }
+
+   @Test
    void aRunWithAnEmbeddedVariableHasNoRow() {
       ChartVSAssembly chart = chart("Chart1", true, richTitle());
 

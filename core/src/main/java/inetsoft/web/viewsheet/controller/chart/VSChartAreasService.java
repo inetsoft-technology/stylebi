@@ -28,6 +28,7 @@ import inetsoft.graph.internal.GTool;
 import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.BoundTableNotFoundException;
+import inetsoft.report.composition.execution.ChartDataTime;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.*;
 import inetsoft.report.composition.region.ChartArea;
@@ -92,7 +93,7 @@ public class VSChartAreasService {
          ThreadContext.setLocale(((SRPrincipal) principal).getLocale());
       }
 
-      VSChartModel model;
+      VSChartModel model = null;
       final ViewsheetSandbox box = state.getViewsheetSandbox();
       ChartVSAssemblyInfo info = state.getChartAssemblyInfo();
       String absoluteName = state.getAssembly().getAbsoluteName();
@@ -138,8 +139,8 @@ public class VSChartAreasService {
             // image requests return Retry-After forever and the chart always loading.
             pair = box.getVGraphPair(absoluteName, true, maxSize);
 
-            // the rich title takes the rebuilt plot's series colours
-            if(info.isTitleVisible() && info.isRichTitleActive()) {
+            // the rich title takes the rebuilt plot's series colours, the footer its time
+            if(info.isTitleVisible() && info.isRichTitleActive() || info.isFooterActive()) {
                box.lockRead();
 
                try {
@@ -278,12 +279,16 @@ public class VSChartAreasService {
                .lazyTips(lazyTips ? Boolean.TRUE : null)
                .richTitle(rich ? model.getRichTitle() : null)
                .richTitleSpoken(rich ? model.getRichTitleSpoken() : null)
+               .footer(model.getFooter())
+               .footerSpoken(model.getFooterSpoken())
+               .footerBand(model.getFooterBand())
                .build();
             dispatcher.sendCommand(absoluteName, command);
             CoreLifecycleService.sendDataFreshness(box, dispatcher);
          }
       }
       catch(DynamicColumnNotFoundException de) {
+         VSChartModel failed = model == null ? createFooterModel(state) : model;
          SetChartAreasCommand command = SetChartAreasCommand.builder()
             .invalid(false)
             .verticallyResizable(false)
@@ -299,6 +304,9 @@ public class VSChartAreasService {
             .changedByScript(false)
             .completed(true)
             .noData(true)
+            .footer(failed == null ? null : failed.getFooter())
+            .footerSpoken(failed == null ? null : failed.getFooterSpoken())
+            .footerBand(failed == null ? null : failed.getFooterBand())
             .build();
          dispatcher.sendCommand(absoluteName, command);
       }
@@ -307,6 +315,7 @@ public class VSChartAreasService {
             return null;
          }
 
+         VSChartModel failed = model == null ? createFooterModel(state) : model;
          SetChartAreasCommand command = SetChartAreasCommand.builder()
             .invalid(true)
             .verticallyResizable(false)
@@ -322,6 +331,9 @@ public class VSChartAreasService {
             .changedByScript(false)
             .completed(true)
             .noData(false)
+            .footer(failed == null ? null : failed.getFooter())
+            .footerSpoken(failed == null ? null : failed.getFooterSpoken())
+            .footerBand(failed == null ? null : failed.getFooterBand())
             .build();
          dispatcher.sendCommand(absoluteName, command);
 
@@ -362,12 +374,35 @@ public class VSChartAreasService {
       return null;
    }
 
-   // records a finished plot's series colours first, so the model's rich title takes them
+   // the footer of a chart that failed, which stays under the error
+   private static VSChartModel createFooterModel(VSChartControllerService.VSChartStateInfo state) {
+      if(!state.getChartAssemblyInfo().isFooterActive()) {
+         return null;
+      }
+
+      ViewsheetSandbox box = state.getViewsheetSandbox();
+      box.lockRead();
+
+      try {
+         return createModel(state, null);
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to create the footer of a failed chart", ex);
+         return null;
+      }
+      finally {
+         box.unlockRead();
+      }
+   }
+
+   // records a finished plot's series colours and data time first, so the model's rich title and
+   // footer take them
    private static VSChartModel createModel(VSChartControllerService.VSChartStateInfo state,
                                            VGraphPair pair)
    {
       if(pair != null && pair.isCompleted()) {
          ChartSeriesTable.record(pair, state.getChartAssemblyInfo());
+         ChartDataTime.record(pair, state.getChartAssemblyInfo());
       }
 
       return new VSChartModel.VSChartModelFactory().createModel(

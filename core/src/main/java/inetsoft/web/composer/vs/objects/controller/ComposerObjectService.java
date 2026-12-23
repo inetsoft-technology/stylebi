@@ -812,6 +812,42 @@ public class ComposerObjectService {
       return null;
    }
 
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   @ClusterWriteMethod
+   public Void changeChartFooter(@ClusterProxyKey String vsId, ChangeChartFooterEvent event,
+                                 Principal principal, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      RuntimeViewsheet rvs = engine.getViewsheet(vsId, principal);
+      VSAssembly assembly = rvs.getViewsheet().getAssembly(event.getName());
+
+      if(!(RichTitleAssemblyInfo.of(assembly) instanceof ChartVSAssemblyInfo info) ||
+         !info.getRichTitleContext().modern)
+      {
+         return null;
+      }
+
+      RichTitle footer = RichTitleDrafts.toFooter(event.getDraft());
+
+      if(footer == null && info.getFooter() == null) {
+         return null;
+      }
+
+      info.setFooter(footer);
+      RichTitleLocalization.pruneFooter(info.getViewsheet(), info.getName(), footer);
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+      // the cached plot was drawn with the old footer's height
+      if(box != null) {
+         box.clearGraph(assembly.getAbsoluteName());
+      }
+
+      // the new values have no runtime value until run, nor the runs a match
+      RichTitleEvaluation.evaluate(box, assembly, info.getFooterDynamicValues(), footer);
+      coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
+      return null;
+   }
+
    // the assembly's script writes to the new title before it is sent
    private void runTitleScript(ViewsheetSandbox box, VSAssembly assembly, RichTitle title,
                                CommandDispatcher dispatcher)

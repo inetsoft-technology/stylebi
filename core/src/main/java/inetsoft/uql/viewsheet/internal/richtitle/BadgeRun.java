@@ -154,6 +154,13 @@ public class BadgeRun extends TextRun {
    }
 
    /**
+    * Ignored; a badge always shows its own value.
+    */
+   @Override
+   public void setSource(String source) {
+   }
+
+   /**
     * @return false; a badge keeps its own automatic gap.
     */
    @Override

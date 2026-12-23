@@ -624,7 +624,20 @@ public class RichTitleDraft implements Serializable {
          this.track = track;
       }
 
+      /**
+       * @return where a footer's text run takes its value from, or null for its own value.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public String getSource() {
+         return source;
+      }
+
+      public void setSource(String source) {
+         this.source = source;
+      }
+
       private String type = "text";
+      private String source;
       private boolean valueRun;
       private boolean spaceBefore;
       private boolean signed;

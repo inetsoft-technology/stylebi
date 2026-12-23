@@ -43,6 +43,10 @@ export interface VSChartModel extends VSObjectModel, ChartModel {
    title: string;
    richTitle?: RichTitleModel;
    richTitleSpoken?: string;
+   // absent for a chart that draws no footer; the band is the height it takes off the plot
+   footer?: RichTitleModel;
+   footerSpoken?: string;
+   footerBand?: number;
    titleVisible: boolean;
    titleSelected: boolean;
    multiSelect?: boolean;

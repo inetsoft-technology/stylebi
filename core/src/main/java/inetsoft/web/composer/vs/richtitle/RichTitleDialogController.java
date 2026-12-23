@@ -48,6 +48,20 @@ public class RichTitleDialogController {
 
    /**
     * @param runtimeId the encoded runtime id of the viewsheet.
+    * @return what the dialog opens on for the chart's footer, or null unless the assembly is a
+    *         marked chart.
+    */
+   @GetMapping("/api/composer/vs/rich-title/footer-model/{objectId}/**")
+   public RichTitleDialogModel getFooterModel(@PathVariable("objectId") String objectId,
+                                              @RemainingPath String runtimeId,
+                                              Principal principal)
+      throws Exception
+   {
+      return serviceProxy.getFooterModel(Tool.byteDecode(runtimeId), objectId, principal);
+   }
+
+   /**
+    * @param runtimeId the encoded runtime id of the viewsheet.
     * @return the resolved draft, or null unless the assembly is a marked chart.
     */
    @PostMapping("/api/composer/vs/rich-title/preview/{objectId}/**")

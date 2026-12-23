@@ -28,6 +28,7 @@ import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLTool;
 import org.w3c.dom.*;
@@ -137,7 +138,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       renameVSCalcTableCellAssetNamedGroup(doc, info);
 
       if(info.isTable() || info.isColumn()) {
-         NodeList titles = getChildNodes(doc, ".//assemblyInfo/titleInfo/richTitle");
+         NodeList titles = getChildNodes(
+            doc, ".//assemblyInfo/titleInfo/richTitle | .//assemblyInfo/" + TitleFooter.TAG);
 
          for(int i = 0; i < titles.getLength(); i++) {
             renameRichTitle((Element) titles.item(i), info, false);
@@ -145,10 +147,16 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       }
    }
 
-   // rewrites the = expressions of a rich title, and its series keys and compared measures when
-   // asked
+   // rewrites the = expressions of a rich title or a footer, and its series keys and compared
+   // measures when asked
    private void renameRichTitle(Element richTitle, RenameInfo info, boolean series) {
-      Element chart = (Element) richTitle.getParentNode().getParentNode();
+      Element chart = (Element) richTitle.getParentNode();
+
+      // a footer is a child of the chart, a title of the chart's title info
+      if(!TitleFooter.TAG.equals(richTitle.getTagName())) {
+         chart = (Element) chart.getParentNode();
+      }
+
       String name = Tool.getChildValueByTagName(chart, "name");
 
       for(String path : RICH_TITLE_SCRIPTS) {
@@ -250,7 +258,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       if(info.isTable() || info.isColumn()) {
          // a freehand table is read from the info in its state
          NodeList titles = getChildNodes(assembly, "./assemblyInfo/titleInfo/richTitle |" +
-            "./state_calctable/assemblyInfo/titleInfo/richTitle");
+            "./state_calctable/assemblyInfo/titleInfo/richTitle | ./assemblyInfo/" +
+            TitleFooter.TAG);
          boolean series = info.isColumn() &&
             DependencyTool.isSameVSSource(assembly, info, isAllAggs);
 

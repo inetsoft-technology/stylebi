@@ -23,16 +23,19 @@ import { ScriptPaneTreeModel, loadingScriptTreeModel }
    from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { ModelService } from "../../../widget/services/model.service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
+import { ChangeChartFooterEvent } from "../../event/change-chart-footer-event";
 import { ChangeRichTitleEvent } from "../../event/change-rich-title-event";
-import { CHART_TITLE, RichTitleCapabilities } from "./rich-title-capabilities";
+import { CHART_FOOTER, CHART_TITLE, RichTitleCapabilities } from "./rich-title-capabilities";
 import {
    RichTitleDialogModel, RichTitleLegendSymbolEdits, RichTitlePreviewOverrides
 } from "./rich-title-draft";
 import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.component";
 
 const MODEL_URI = "../api/composer/vs/rich-title/model/";
+const FOOTER_MODEL_URI = "../api/composer/vs/rich-title/footer-model/";
 const SCRIPT_TREE_URI = "../api/vsscriptable/scriptTree";
 const CHANGE_URI = "/events/composer/viewsheet/objects/changeRichTitle";
+const CHANGE_FOOTER_URI = "/events/composer/viewsheet/objects/changeChartFooter";
 
 export interface RichTitleLauncherDeps {
    modelService: ModelService;
@@ -62,13 +65,20 @@ export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitle
       return;
    }
 
-   const uri = MODEL_URI + Tool.encodeURIPath(args.objectId) + "/" +
+   const uri = (args.capabilities?.footer ? FOOTER_MODEL_URI : MODEL_URI) + Tool.encodeURIPath(args.objectId) + "/" +
       Tool.byteEncode(args.runtimeId);
    deps.modelService.getModel<RichTitleDialogModel>(uri).subscribe(model => {
       if(model) {
          open(deps, args, model, onResult, true);
       }
    });
+}
+
+/** Opens the same dialog for the chart's footer; a result without a draft removes the footer. */
+export function openChartFooterDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
+                                      onResult: (r: RichTitleDialogResult) => void): void
+{
+   openRichTitleDialog(deps, { ...args, capabilities: CHART_FOOTER }, onResult);
 }
 
 function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
@@ -105,4 +115,10 @@ export function sendRichTitle(viewsheetClient: ViewsheetClientService, objectNam
       CHANGE_URI,
       new ChangeRichTitleEvent(objectName, r.draft, r.toPlain, !!r.hideColorLegend,
                                r.legendSymbols ?? null));
+}
+
+export function sendChartFooter(viewsheetClient: ViewsheetClientService, objectName: string,
+                                r: RichTitleDialogResult): void
+{
+   viewsheetClient.sendEvent(CHANGE_FOOTER_URI, new ChangeChartFooterEvent(objectName, r.draft));
 }

@@ -1415,6 +1415,35 @@ describe("ChartActions", () => {
       expect(make(VSWizardPreviewContextProviderFactory(), true, true).visible()).toBe(false);
    });
 
+   it("shows the footer for a marked chart in the composer, whatever is selected", () => {
+      const make = (ctx: ContextProvider, vizModern: boolean, titleSelected = false) => {
+         const model = createModel();
+         model.titleSelected = titleSelected;
+         model.vizModern = vizModern;
+         return new ChartActions(model, popService, ctx);
+      };
+      const find = (actions: ChartActions) => actions.menuActions
+         .reduce((all, g) => all.concat(g.actions), []).find(a => a.id() === "chart footer");
+
+      expect(find(make(composerContext, true)).label()).toEqual("_#(js:chartFooter.menu)");
+      expect(find(make(composerContext, true)).visible()).toBe(true);
+      expect(find(make(composerContext, true, true)).visible()).toBe(true);
+      expect(find(make(composerContext, false)).visible()).toBe(false);
+      expect(find(make(viewerContext, true)).visible()).toBe(false);
+      expect(find(make(ViewerContextProviderFactory(true), true)).visible()).toBe(false);
+      expect(find(make(BindingContextProviderFactory(true), true)).visible()).toBe(false);
+      expect(find(make(VSWizardContextProviderFactory(), true)).visible()).toBe(false);
+      expect(find(make(VSWizardPreviewContextProviderFactory(), true)).visible()).toBe(false);
+
+      const annotated = make(composerContext, true);
+      vi.spyOn(<any> annotated, "annotationsSelected", "get").mockReturnValue(true);
+      expect(find(annotated).visible()).toBe(false);
+
+      const ids = make(composerContext, true).menuActions
+         .reduce((all, g) => all.concat(g.actions), []).map(a => a.id());
+      expect(ids.indexOf("chart footer")).toBe(ids.indexOf("chart rich-title") + 1);
+   });
+
    //Bug #17710，#18532 should not show filter when click text measure
    it("should not show filter item when click text measure", () => {
       const model = createModel();

@@ -339,6 +339,7 @@ public class JoinQuery extends AssetQuery {
          final List<String> infos = XUtil.QUERY_INFOS.get();
          final List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
          final Thread currentThread = Thread.currentThread();
+         final DataReadTime reads = DataReadTime.current();
 
          // @by Bug #77248: user messages raised by a sub-query on a pool thread
          // stay in that thread's USER_MESSAGE_LOCAL. Drain them per task and
@@ -374,6 +375,7 @@ public class JoinQuery extends AssetQuery {
                // calling thread still needs. On a fresh pool thread prev is null,
                // so this is equivalent to the previous clear-to-null behavior.
                final AssetQuerySandbox prevBox = WSExecution.getAssetQuerySandbox();
+               final DataReadTime prevReads = DataReadTime.use(reads);
 
                try {
                   WSExecution.setAssetQuerySandbox(box);
@@ -402,6 +404,7 @@ public class JoinQuery extends AssetQuery {
                }
                finally {
                   WSExecution.setAssetQuerySandbox(prevBox);
+                  DataReadTime.restore(prevReads);
 
                   // the serial path runs on the calling thread, where the
                   // messages already are, so only drain a pool thread
