@@ -30,6 +30,7 @@ import inetsoft.uql.asset.AbstractAssetEngine;
 import inetsoft.uql.asset.sync.RenameInfo;
 import inetsoft.uql.asset.sync.RenameTransformHandler;
 import inetsoft.util.*;
+import inetsoft.util.script.ScriptCodeScanner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -372,7 +373,7 @@ public class LibManager implements AutoCloseable {
 
       final boolean[] code = new boolean[text.length()];
       final int[] depth = new int[text.length()];
-      scanCode(text, code, depth);
+      ScriptCodeScanner.scan(text, code, depth, null);
 
       final String declarator = "(?:\\bfunction(?:\\s*\\*\\s*|\\s+)|\\b(?:var|let|const)\\s+)";
       final Matcher decl = Pattern.compile(
@@ -414,7 +415,7 @@ public class LibManager implements AutoCloseable {
       }
 
       final boolean[] code = new boolean[text.length()];
-      scanCode(text, code, new int[text.length()]);
+      ScriptCodeScanner.scan(text, code, new int[text.length()], null);
       return renameReferences(oldName, newName, text, code);
    }
 
@@ -438,115 +439,6 @@ public class LibManager implements AutoCloseable {
       }
 
       return result.append(text, last, text.length()).toString();
-   }
-
-   /**
-    * Classify each character of script text as code or not (string literal, template text, comment,
-    * regex literal), and record the brace depth at each code character.
-    */
-   private static void scanCode(String text, boolean[] code, int[] depth) {
-      final int n = text.length();
-      final java.util.ArrayDeque<Integer> templates = new java.util.ArrayDeque<>();
-      int braces = 0;
-      char prev = ';'; // last significant code character, to tell a regex literal from a division
-      int i = 0;
-
-      while(i < n) {
-         final char c = text.charAt(i);
-         final char next = i + 1 < n ? text.charAt(i + 1) : ' ';
-
-         if(c == '/' && next == '/') {
-            while(i < n && text.charAt(i) != '\n') {
-               i++;
-            }
-         }
-         else if(c == '/' && next == '*') {
-            final int end = text.indexOf("*/", i + 2);
-            i = end < 0 ? n : end + 2;
-         }
-         else if(c == '\'' || c == '"') {
-            i++;
-
-            while(i < n && text.charAt(i) != c && text.charAt(i) != '\n') {
-               i += text.charAt(i) == '\\' ? 2 : 1;
-            }
-
-            i++;
-            prev = 'a';
-         }
-         else if(c == '`' || (c == '}' && !templates.isEmpty() && templates.peek() == braces - 1)) {
-            if(c == '}') {
-               templates.pop();
-               braces--;
-            }
-
-            i++;
-            prev = 'a';
-
-            while(i < n) {
-               final char t = text.charAt(i);
-
-               if(t == '\\') {
-                  i += 2;
-               }
-               else if(t == '`') {
-                  i++;
-                  break;
-               }
-               else if(t == '$' && i + 1 < n && text.charAt(i + 1) == '{') {
-                  templates.push(braces);
-                  braces++;
-                  i += 2;
-                  prev = '{';
-                  break;
-               }
-               else {
-                  i++;
-               }
-            }
-         }
-         else if(c == '/' && "(,=:[!&|?{};".indexOf(prev) >= 0) {
-            boolean inClass = false;
-            i++;
-
-            while(i < n && (inClass || text.charAt(i) != '/') && text.charAt(i) != '\n') {
-               final char r = text.charAt(i);
-
-               if(r == '\\') {
-                  i++;
-               }
-               else if(r == '[') {
-                  inClass = true;
-               }
-               else if(r == ']') {
-                  inClass = false;
-               }
-
-               i++;
-            }
-
-            i++;
-            prev = 'a';
-         }
-         else {
-            code[i] = true;
-
-            if(c == '{') {
-               braces++;
-            }
-            else if(c == '}') {
-               braces--;
-            }
-
-            depth[i] = braces;
-
-            if(!Character.isWhitespace(c)) {
-               prev = c;
-            }
-
-            i++;
-         }
-      }
    }
 
    /**

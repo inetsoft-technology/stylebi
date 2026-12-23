@@ -21,7 +21,6 @@ import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
-import inetsoft.report.internal.Util;
 import inetsoft.report.io.viewsheet.CoordinateHelper;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.*;
@@ -2145,11 +2144,11 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       info.renameDepended(oname, nname, getViewsheet());
 
       if(vinfo.getOnInit() != null) {
-         vinfo.setOnInit(Util.renameScriptDepended(oname, nname, vinfo.getOnInit()));
+         vinfo.setOnInit(ComponentScriptRenamer.rename(oname, nname, vinfo.getOnInit(), this));
       }
 
       if(vinfo.getOnLoad() != null) {
-         vinfo.setOnLoad(Util.renameScriptDepended(oname, nname, vinfo.getOnLoad()));
+         vinfo.setOnLoad(ComponentScriptRenamer.rename(oname, nname, vinfo.getOnLoad(), this));
       }
    }
 

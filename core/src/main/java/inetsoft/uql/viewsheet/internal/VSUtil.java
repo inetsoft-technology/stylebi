@@ -263,7 +263,7 @@ public final class VSUtil {
       }
       else if(isScriptValue(val)) {
          String script = val.substring(1);
-         dval.setDValue("=" + Util.renameScriptDepended(oname, nname, script));
+         dval.setDValue("=" + ComponentScriptRenamer.rename(oname, nname, script, vs));
       }
    }
 
@@ -367,7 +367,9 @@ public final class VSUtil {
    /**
     * Rename the highlight dependeds.
     */
-   public static void renameHighlightDependeds(String oname, String nname, HighlightGroup group) {
+   public static void renameHighlightDependeds(String oname, String nname, HighlightGroup group,
+                                               Viewsheet vs)
+   {
       if(group == null) {
          return;
       }
@@ -386,7 +388,7 @@ public final class VSUtil {
             XCondition condition = list.getXCondition(j);
 
             if(condition instanceof Condition) {
-               renameConditionDependeds(oname, nname, (Condition) condition);
+               renameConditionDependeds(oname, nname, (Condition) condition, vs);
             }
          }
       }
@@ -449,7 +451,9 @@ public final class VSUtil {
    /**
     * Get the condition dependeds.
     */
-   public static void renameConditionDependeds(String oname, String nname, Condition cond) {
+   public static void renameConditionDependeds(String oname, String nname, Condition cond,
+                                               Viewsheet vs)
+   {
       for(int i = 0; i < cond.getValueCount(); i++) {
          Object val = cond.getValue(i);
          String name = null;
@@ -475,7 +479,7 @@ public final class VSUtil {
          else if(val instanceof ExpressionValue) {
             ExpressionValue expVal = (ExpressionValue) val;
             String expression = expVal.getExpression();
-            expVal.setExpression(Util.renameScriptDepended(oname, nname, expression));
+            expVal.setExpression(ComponentScriptRenamer.rename(oname, nname, expression, vs));
          }
       }
    }

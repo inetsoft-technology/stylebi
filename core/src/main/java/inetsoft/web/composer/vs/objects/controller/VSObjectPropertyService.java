@@ -956,13 +956,16 @@ public class VSObjectPropertyService {
          }
 
          for(CalculateRef calc : sourceCalcs) {
-            syncCalcField(oAssemblyName, nAssemblyName, calc);
+            syncCalcField(oAssemblyName, nAssemblyName, calc, vs);
          }
       }
    }
 
-   private void syncCalcField(String oAssemblyName, String nAssemblyName, CalculateRef calc) {
-      if(!(calc.getDataRef() instanceof ExpressionRef)) {
+   private void syncCalcField(String oAssemblyName, String nAssemblyName, CalculateRef calc,
+                              Viewsheet vs)
+   {
+      // a sql expression is not a script
+      if(calc.isSQL() || !(calc.getDataRef() instanceof ExpressionRef)) {
          return;
       }
 
@@ -970,8 +973,8 @@ public class VSObjectPropertyService {
       String expression = exp.getExpression();
 
       if(expression != null) {
-         expression = Tool.replaceAll(expression, oAssemblyName + ".", nAssemblyName + ".");
-         exp.setExpression(expression);
+         exp.setExpression(
+            ComponentScriptRenamer.rename(oAssemblyName, nAssemblyName, expression, vs));
       }
    }
 
