@@ -171,10 +171,18 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
       }
 
       this.discarded = true;
+      this.http.post(REMOVE_TASKS_URI, [this.getRemoveTaskModel()]).subscribe({
+         // a failed removal leaves the placeholder, as before this fix; it is not reported here
+         // because the editor is already gone
+         error: (error) => console.warn("Failed to remove the unsaved new task", error)
+      });
+   }
+
+   private getRemoveTaskModel(): ScheduleTaskModel {
       const idx = this.model.name.indexOf(":");
       const owner: IdentityId = idx > -1 ?
          {name: this.model.name.substring(0, idx), orgID: null} : {name: "", orgID: ""};
-      const taskModel = <ScheduleTaskModel> {
+      return <ScheduleTaskModel> {
          name: this.model.name,
          label: this.model.label,
          description: "",
@@ -184,7 +192,6 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
          removable: true,
          enabled: true
       };
-      this.http.post(REMOVE_TASKS_URI, [taskModel]).subscribe({error: () => {}});
    }
 
    selectTab(tab: "condition" | "action" | "options"): void {
@@ -327,6 +334,18 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
 
    saveSuccess() {
       this.savedOnce = true;
+
+      // Bug #85245, the saved task is no longer a new one: a reload, Back or a bookmark of this
+      // address must not open it as a placeholder that Close would remove.
+      if(this.newTask && this.router && this.route) {
+         this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: {newTask: null},
+            queryParamsHandling: "merge",
+            replaceUrl: true
+         });
+      }
+
       this.notifications.success(SAVE_TASK_MESSAGE);
       // The baseline must be an independent copy: the panes edit this.model in place, so an
       // alias would make every later edit invisible to scheduleSaveGuard (Bug #79750).
@@ -343,18 +362,7 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
          "_#(js:portal.schedule.cancel.confirm)").then(
          (result: string) => {
             if(result === "ok") {
-               const idx = this.model.name.indexOf(":");
-               const owner: IdentityId = idx > -1 ? {name: this.model.name.substring(0, idx), orgID: null} : {name: "", orgID: ""};
-               const taskModel = <ScheduleTaskModel> {
-                  name: this.model.name,
-                  label: this.model.label,
-                  description: "",
-                  owner: owner,
-                  schedule: "",
-                  editable: true,
-                  removable: true,
-                  enabled: true
-               };
+               const taskModel = this.getRemoveTaskModel();
                this.http.post(REMOVE_TASKS_URI, [taskModel]).subscribe(
                   () => {
                      this.originalModel = this.model;
