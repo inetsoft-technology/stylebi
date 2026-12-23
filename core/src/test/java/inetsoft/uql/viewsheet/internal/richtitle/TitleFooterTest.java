@@ -31,6 +31,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.time.ZonedDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.TimeZone;
 
 import static inetsoft.uql.viewsheet.internal.richtitle.FooterFixtures.*;
@@ -294,6 +295,93 @@ class TitleFooterTest {
             cell.getLines().forEach(line -> assertTrue(line.getWidth() <= 200));
          }
       }
+   }
+
+   // the end side is cut to the room there is, whatever it holds
+   @Test
+   void anEndTextWiderThanTheFooterIsCutWithinIt() {
+      String source = "Source: subscriptions, events and sessions of the billing service, by month";
+      RichTitle one = texts("Start");
+      add(one, 0, 1, new TextRun("e1", source));
+      RichTitle two = twoRows();
+      ((TextRun) two.getRun("r2")).setValue(source);
+      RichTitle symbol = texts("Start");
+      add(symbol, 0, 1, new TextRun("e1", source));
+      add(symbol, 0, 1, new SymbolRun("e2", SymbolShape.UP));
+      RichTitle timed = texts("Start");
+      add(timed, 0, 1, new TextRun("e1", source + ", updated "));
+      add(timed, 0, 1, time("e2"));
+      RichTitle alone = empty(1);
+      add(alone, 0, 1, new TextRun("e1", "Source: sessions"));
+      RichTitle wraps = texts("Start");
+      add(wraps, 0, 1, new TextRun("e1", source));
+      wraps.getCells().forEach(cell -> cell.setMaxLines(2));
+      RichTitle columns = texts("Start");
+      columns.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      columns.getCells().add(new TitleCell(0, 2));
+      add(columns, 0, 1, new TextRun("e1", source));
+      add(columns, 0, 2, new TextRun("e2", source));
+
+      for(RichTitle footer : new RichTitle[] { one, two, symbol, timed, alone, wraps, columns }) {
+         int full = layout(footer, 5000, 1000, TIME).getLaneHeight();
+
+         for(int width = 1; width <= 900; width++) {
+            ResolvedRichTitle resolved = layout(footer, width, 1000, TIME);
+            assertTrue(resolved.getLaneHeight() == full ||
+                       footer == wraps && resolved.getLaneHeight() == 2 * full, "" + width);
+            assertEquals(resolved.getLaneHeight(),
+                         layout(footer, width, 1000, DataTime.PENDING).getLaneHeight());
+            int end = 0;
+
+            for(ResolvedCell cell : resolved.getCells()) {
+               for(ResolvedLine line : cell.getLines()) {
+                  if(line.getRuns().isEmpty()) {
+                     continue;
+                  }
+
+                  int x = cell.getX() + line.getX();
+                  assertTrue(x >= 0 && x + line.getWidth() <= width, "past the end at " + width);
+                  assertTrue(line.getWidth() <= cell.getWidth(), "past its cell at " + width);
+                  assertTrue(cell.getCol() == 0 || x >= end, "over the start at " + width);
+                  end = cell.getCol() == 0 ? x + line.getWidth() : 0;
+               }
+            }
+         }
+      }
+
+      for(int width : new int[] { 60, 100, 320 }) {
+         String text = drawn(layout(one, width, 1000, TIME));
+         assertTrue(text.matches("\\|?Source.*\u2026") || width == 60 && text.endsWith("\u2026"),
+                    width + ": " + text);
+         ResolvedCell cell = last(layout(one, width, 1000, TIME));
+         ResolvedLine line = cell.getLines().get(0);
+         assertTrue(width - cell.getX() - line.getX() - line.getWidth() < 1, "ends at the inset");
+         List<ResolvedRun> runs = last(layout(symbol, width, 1000, TIME)).getLines().get(0)
+            .getRuns();
+         assertEquals(SymbolShape.UP, runs.get(runs.size() - 1).getShape(), "the symbol stays");
+         assertTrue(runs.get(0).getText().endsWith("\u2026"));
+      }
+
+      assertEquals("Start|" + source, drawn(layout(one, 900, 1000, TIME)));
+   }
+
+   @Test
+   void theStartSideGivesWayFirst() {
+      RichTitle footer = texts("Trial-to-Paid Rate");
+      add(footer, 0, 1, new TextRun("e1", "Source: sessions"));
+      // 90, a gap of 16 and 80
+      assertEquals("Trial-to-Paid Rate|Source: sessions", drawn(layout(footer, 186, 100, TIME)));
+      assertEquals("Trial-to-Paid Ra\u2026|Source: sessions",
+                   drawn(layout(footer, 185, 100, TIME)));
+      ResolvedRichTitle narrow = layout(footer, 96, 100, TIME);
+      assertEquals("Source: sessions", drawn(narrow).replace("|", ""), "no room for the start");
+      assertEquals("Source: sessi\u2026", drawn(layout(footer, 90, 100, TIME)).replace("|", ""));
+      // the start doesn't come back where the end has no room left either
+      assertEquals("", drawn(layout(footer, 16, 100, TIME)).replace("|", ""));
+   }
+
+   private static ResolvedCell last(ResolvedRichTitle footer) {
+      return footer.getCells().get(footer.getCells().size() - 1);
    }
 
    @Test

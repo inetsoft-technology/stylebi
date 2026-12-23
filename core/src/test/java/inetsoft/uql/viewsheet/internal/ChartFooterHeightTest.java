@@ -22,17 +22,18 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.XFormatInfo;
-import inetsoft.uql.viewsheet.ChartVSAssembly;
-import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -306,6 +307,113 @@ class ChartFooterHeightTest {
 
       assertEquals(Tone.MUTED.ink(false), ink(info, false));
       assertEquals(Tone.MUTED.ink(true), ink(info, true));
+   }
+
+   // mark, the author's background, its alpha, the ink's look
+   @ParameterizedTest
+   @CsvSource({
+      "MODERN_LIGHT, #222222, 100, true", "MODERN_LIGHT, #000000, 100, true",
+      "MODERN_LIGHT, #ffffff, 100, false", "MODERN_LIGHT, #ffe9a8, 100, false",
+      "MODERN_DARK, #ffffff, 100, false", "MODERN_DARK, #ffe9a8, 100, false",
+      "MODERN_DARK, #222222, 100, true", "MODERN_LIGHT, #222222, 60, false",
+      "MODERN_DARK, #ffffff, 60, true", "MODERN_LIGHT, , 100, false", "MODERN_DARK, , 100, true"
+   })
+   void theInkCanBeReadOnTheAuthorsBackground(VizMark mark, String background, int alpha,
+                                              boolean dark)
+   {
+      for(boolean css : new boolean[] { false, true }) {
+         ChartVSAssemblyInfo info = chart(Title.PLAIN).getChartInfo();
+         info.setVizMark(mark);
+         VizModernizeUtil.reseedAfterRestore(info);
+         info.setDataTime(DataTime.NONE);
+         RichTitle footer = FooterFixtures.texts("Source ");
+         FooterFixtures.add(footer, 0, 0, FooterFixtures.time("r2"));
+         FooterFixtures.add(footer, 0, 0, new SymbolRun("r3", SymbolShape.DOT));
+         TextRun own = new TextRun("r4", "own");
+         own.setForeground(RunColor.fixed(Color.ORANGE));
+         FooterFixtures.add(footer, 0, 1, own);
+         info.setFooter(footer);
+         int band = info.getFooterBand(600, 400, false);
+         VSCompositeFormat format = info.getFormat();
+
+         if(background != null && css) {
+            format.setCSSFormat(new VSCSSFormat() {
+               @Override
+               public boolean isBackgroundValueDefined() {
+                  return true;
+               }
+
+               @Override
+               public String getBackgroundValue() {
+                  return (Color.decode(background).getRGB() & 0xFFFFFF) + "";
+               }
+            });
+         }
+         else if(background != null) {
+            format.getUserDefinedFormat().setBackgroundValue(background);
+         }
+
+         if(alpha < 100) {
+            format.getUserDefinedFormat().setAlphaValue(alpha);
+         }
+
+         boolean look = mark == VizMark.MODERN_DARK;
+
+         for(boolean enlarged : new boolean[] { false, true }) {
+            List<ResolvedCell> cells =
+               info.resolveFooter(600, 400, enlarged, look).getCells();
+            List<ResolvedRun> runs = cells.get(0).getLines().get(0).getRuns();
+            assertEquals("Source \u2014|own", FooterFixtures.drawn(
+               info.resolveFooter(600, 400, enlarged, look)), "premise: a missing time");
+            assertTrue(runs.stream().anyMatch(run -> run.getPath() != null), "premise: a symbol");
+
+            for(ResolvedRun run : runs) {
+               assertEquals(Tone.MUTED.ink(dark), run.getAwtColor(), "css " + css);
+
+               if(background != null && alpha == 100) {
+                  double contrast = contrast(run.getAwtColor(), Color.decode(background));
+                  assertTrue(contrast >= 4.5, run.getAwtColor() + " " + contrast);
+               }
+            }
+
+            assertEquals(Color.ORANGE, cells.get(1).getLines().get(0).getRuns().get(0)
+               .getAwtColor(), "the author's own colour");
+         }
+
+         assertEquals(band, info.getFooterBand(600, 400, false));
+      }
+   }
+
+   // as an export writes it in place of the tint
+   @Test
+   void anOpaqueDefaultCardIsNotTheAuthors() {
+      ChartVSAssemblyInfo info = chart(Title.PLAIN).getChartInfo();
+      info.setFooter(FooterFixtures.texts("Source"));
+      info.getFormat().getDefaultFormat().setBackgroundValue("#ffffff");
+      info.getFormat().getDefaultFormat().setAlphaValue(100);
+      assertEquals(255, info.getFormat().getBackground().getAlpha(), "premise");
+
+      assertEquals(Tone.MUTED.ink(true), ink(info, true));
+      assertEquals(Tone.MUTED.ink(false), ink(info, false));
+   }
+
+   private static double contrast(Color a, Color b) {
+      double x = luminance(a) + 0.05;
+      double y = luminance(b) + 0.05;
+      return Math.max(x, y) / Math.min(x, y);
+   }
+
+   private static double luminance(Color color) {
+      double[] weights = { 0.2126, 0.7152, 0.0722 };
+      float[] parts = color.getRGBColorComponents(null);
+      double sum = 0;
+
+      for(int i = 0; i < 3; i++) {
+         sum += weights[i] * (parts[i] <= 0.04045 ? parts[i] / 12.92 :
+            Math.pow((parts[i] + 0.055) / 1.055, 2.4));
+      }
+
+      return sum;
    }
 
    private static Color ink(ChartVSAssemblyInfo info, boolean dark) {

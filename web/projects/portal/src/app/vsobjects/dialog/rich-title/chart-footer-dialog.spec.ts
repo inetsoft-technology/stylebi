@@ -465,6 +465,10 @@ describe("the footer's strings", () => {
       let dir = dirname(fileURLToPath(import.meta.url));
 
       while(!existsSync(join(dir, "community-examples"))) {
+         if(dirname(dir) === dir) {
+            throw new Error("no folder of the catalogs above the spec");
+         }
+
          dir = dirname(dir);
       }
 

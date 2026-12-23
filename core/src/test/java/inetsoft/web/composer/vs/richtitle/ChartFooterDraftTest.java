@@ -63,6 +63,23 @@ class ChartFooterDraftTest {
       assertTrue(TitleFooter.isTimed(RichTitleDrafts.toFooter(posted(draft))));
    }
 
+   // a title has no time to show
+   @Test
+   void aTitleTakesNoSource() throws Exception {
+      for(String source : new String[] { "lastUpdated", "nextRefresh" }) {
+         RichTitle footer = FooterFixtures.updated();
+         ((TextRun) footer.getRun("r2")).setSource(source);
+         RichTitleDraft draft = posted(RichTitleDrafts.fromFooter(footer));
+         RichTitle title = RichTitleDrafts.toRichTitle(draft);
+
+         assertEquals(3, title.getRuns().size(), "the runs stay");
+         title.getRuns().forEach(run -> assertNull(((TextRun) run).getSource()));
+         ((TextRun) footer.getRun("r2")).setSource(null);
+         assertEquals(footer, title, "nothing else is lost");
+         assertEquals(source, ((TextRun) RichTitleDrafts.toFooter(draft).getRun("r2")).getSource());
+      }
+   }
+
    @Test
    void onlyARunWithASourceSendsOne() throws Exception {
       String json = MAPPER.writeValueAsString(

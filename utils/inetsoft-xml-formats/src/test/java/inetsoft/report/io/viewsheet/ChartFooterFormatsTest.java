@@ -122,6 +122,34 @@ class ChartFooterFormatsTest {
    }
 
    @ParameterizedTest
+   @ValueSource(ints = { 120, 320 })
+   void aLongEndTextIsCutWithinThePadding(int width) throws Exception {
+      info.setPixelSize(new Dimension(width, 400));
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#e0f0e8");
+      info.getFormat().getUserDefinedFormat().setAlphaValue(100);
+      RichTitle footer = FooterFixtures.texts("Start");
+      FooterFixtures.add(footer, 0, 1, new TextRun(
+         "r2", "Source: subscriptions, events and sessions of the billing service, by month"));
+      info.setFooter(footer);
+      Insets insets = info.getFootnoteInsets();
+      Rectangle drawn = difference(png(true, true), png(true, false));
+
+      assertTrue(drawn.width > width / 2, "premise: " + drawn);
+      assertTrue(drawn.x >= MARGIN + insets.left &&
+                    drawn.x + drawn.width <= MARGIN + width - insets.right, drawn + "");
+
+      List<String> slide = texts((XSLFGroupShape) slides(true, "Current View").get(0).getShapes()
+         .stream().filter(s -> s instanceof XSLFGroupShape).reduce((a, b) -> b).orElseThrow());
+      String last = slide.get(slide.size() - 1);
+      assertTrue(last.startsWith("Source") && last.endsWith("\u2026"), last);
+      // the page writes the ellipsis apart
+      String letters = last.substring(0, last.length() - 1);
+      List<String> written = new PdfContent(pdf()).texts().stream().map(PdfContent.Text::text)
+         .filter(text -> text.startsWith("Source")).toList();
+      assertEquals(List.of(letters), written);
+   }
+
+   @ParameterizedTest
    @ValueSource(booleans = { true, false })
    void aSlideHasTheFooterAsOneGroupOfEditableText(boolean match) throws Exception {
       kind(match ? "bar" : "sliced");
@@ -187,9 +215,12 @@ class ChartFooterFormatsTest {
 
    // a sheet has no fill of its own, so only the chart's card can be dark behind the footer
    @ParameterizedTest
-   @CsvSource({ ",false", "#101010,true", "#fafafa,false" })
-   void aWorkbooksFooterHasTheInkOfTheCardItIsOn(String card, boolean dark) throws Exception {
-      info.setVizMark(VizMark.MODERN_DARK);
+   @CsvSource({ "MODERN_DARK,,false", "MODERN_DARK,#101010,true", "MODERN_DARK,#fafafa,false",
+                "MODERN_LIGHT,,false", "MODERN_LIGHT,#222222,true", "MODERN_LIGHT,#ffffff,false" })
+   void aWorkbooksFooterHasTheInkOfTheCardItIsOn(VizMark mark, String card, boolean dark)
+      throws Exception
+   {
+      info.setVizMark(mark);
       info.setTitleVisibleValue(true);
       info.getFormat().getUserDefinedFormat().setBackgroundValue(card);
       VSCompositeFormat title =

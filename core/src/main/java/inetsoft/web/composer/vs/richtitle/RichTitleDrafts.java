@@ -336,10 +336,22 @@ public final class RichTitleDrafts {
    }
 
    /**
-    * Converts a draft. Negative sizes become 0, and a draft past the size bounds loses its
-    * excess columns, rows, cells and runs.
+    * Converts a title's draft. Negative sizes become 0, and a draft past the size bounds loses its
+    * excess columns, rows, cells and runs. Only a footer has runs with a source.
     */
    public static RichTitle toRichTitle(RichTitleDraft draft) {
+      RichTitle title = convert(draft);
+
+      for(TitleRun run : title.getRuns()) {
+         if(run instanceof TextRun text) {
+            text.setSource(null);
+         }
+      }
+
+      return title;
+   }
+
+   private static RichTitle convert(RichTitleDraft draft) {
       RichTitle title = new RichTitle();
 
       if(draft == null) {
@@ -578,7 +590,7 @@ public final class RichTitleDrafts {
     * @return the footer, or null when it would show nothing.
     */
    public static RichTitle toFooter(RichTitleDraft draft) {
-      RichTitle footer = toRichTitle(draft);
+      RichTitle footer = convert(draft);
       limitFooter(footer);
       return footer.getRuns().stream().allMatch(RichTitleDrafts::isBlank) ? null : footer;
    }

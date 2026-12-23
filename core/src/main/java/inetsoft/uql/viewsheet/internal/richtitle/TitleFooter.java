@@ -197,7 +197,8 @@ public final class TitleFooter {
          footer, format, dark, SeriesColors.NONE, KeyEntries.NONE, true, tr);
       return cache.get(
          footer, content, null, width, 0, height, dark, 0,
-         () -> RichTitleResolver.resolve(footer, content, null, width, 0, height, dark, m));
+         () -> RichTitleResolver.resolve(footer, content, null, width, 0, height, dark, 0, true,
+                                         m));
    }
 
    /**

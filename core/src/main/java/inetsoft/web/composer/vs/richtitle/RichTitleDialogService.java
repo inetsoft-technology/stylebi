@@ -371,7 +371,7 @@ public class RichTitleDialogService {
       }
 
       DataTime time = copy.getDataTime();
-      boolean dark = copy.getRichTitleContext().dark;
+      boolean dark = copy.isFooterDark(copy.getRichTitleContext().dark);
       Dimension size = copy.getPixelSize();
       Insets insets = copy.getFootnoteInsets();
       int width = size.width - insets.left - insets.right;

@@ -160,6 +160,26 @@ class ChartFooterDialogTest {
       assertFalse(json(preview).contains("dropped"), "written only when true");
    }
 
+   // also when it is too small for the chart
+   @Test
+   void thePreviewHasTheInkOfTheAuthorsBackground() throws Exception {
+      info().getFormat().getUserDefinedFormat().setBackgroundValue("#222222");
+      RichTitlePreviewRequest request = request(FooterFixtures.texts("Source"));
+      String ink = "#" + Integer.toHexString(Tone.MUTED.ink(true).getRGB() & 0xffffff);
+
+      for(int height : new int[] { 400, 60 }) {
+         request.setHeight(height);
+         RichTitlePreviewModel preview = dialog.preview(id(), CHART, request, null);
+
+         assertEquals(height == 60, preview.isDropped(), "premise");
+         assertEquals(ink, preview.getTitle().getCells().get(0).getLines().get(0).getRuns()
+            .get(0).getColor());
+         assertEquals(ink, preview.getTitleInk());
+         assertEquals("#222222", preview.getBackground());
+         assertTrue(preview.isDark(), "the tones to choose from");
+      }
+   }
+
    @Test
    void theUnsavedSizeAndTitleDecideWhetherItFits() throws Exception {
       RichTitlePreviewRequest request = request(FooterFixtures.texts("Source: Billing"));

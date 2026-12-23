@@ -159,6 +159,11 @@ class ChartFooterPrintTest {
       assertEquals(Tone.MUTED.ink(true), ink(print(dark)));
       assertEquals(Tone.MUTED.ink(false), ink(print(light)));
 
+      light.getChartInfo().getFormat().getUserDefinedFormat().setBackgroundValue("#222222");
+      assertEquals(Tone.MUTED.ink(true), ink(print(light)), "the author's own card");
+      dark.getChartInfo().getFormat().getUserDefinedFormat().setBackgroundValue("#ffffff");
+      assertEquals(Tone.MUTED.ink(false), ink(print(dark)));
+
       ChartVSAssembly classic = chart(Title.HIDDEN, FooterFixtures.texts("Source"));
       classic.getChartInfo().setVizMark(null);
       assertNull(print(classic).footer());

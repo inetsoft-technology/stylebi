@@ -190,6 +190,13 @@ class VSChartModelFooterTest {
       ChartVSAssembly enlarged = chart(VizMark.MODERN_DARK, FooterFixtures.texts("Source"));
       info(enlarged).setMaxSize(new Dimension(1000, 700));
       assertEquals(dark, ink(enlarged));
+
+      // the author's own background decides, not the look
+      ChartVSAssembly own = chart(VizMark.MODERN_LIGHT, FooterFixtures.texts("Source"));
+      info(own).getFormat().getUserDefinedFormat().setBackgroundValue("#222222");
+      assertEquals(dark, ink(own));
+      info(own).setMaxSize(new Dimension(1000, 700));
+      assertEquals(dark, ink(own));
    }
 
    @Test

@@ -67,15 +67,26 @@ public final class RichTitleLayout {
                                           int width, TextMeasurer m, boolean dark, int lead,
                                           int reach)
    {
+      return layout(rt, content, width, m, dark, lead, reach, false);
+   }
+
+   /**
+    * @param bounded true to cut Auto columns to the width; otherwise they keep their content's,
+    *                also past the end of a narrower lane.
+    */
+   static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content, int width,
+                                   TextMeasurer m, boolean dark, int lead, int reach,
+                                   boolean bounded)
+   {
       boolean[] leadRows = new boolean[rt.getRows().size()];
-      Pass pass = pass(rt, content, width, m, lead, leadRows);
+      Pass pass = pass(rt, content, width, m, lead, leadRows, bounded);
 
       // one row at a time from the top, since a row starts lower as the rows above it grow
       for(int r = lead > 0 ? pass.nextLeadRow(leadRows, reach) : -1; r >= 0;
           r = pass.nextLeadRow(leadRows, reach))
       {
          leadRows[r] = true;
-         pass = pass(rt, content, width, m, lead, leadRows);
+         pass = pass(rt, content, width, m, lead, leadRows, bounded);
       }
 
       List<ResolvedCell> cells = new ArrayList<>();
@@ -98,7 +109,7 @@ public final class RichTitleLayout {
     * Lays out the cells once, the rows flagged in leadRows beside the lead.
     */
    private static Pass pass(RichTitle rt, Map<String, RunContent> content, int width,
-                            TextMeasurer m, int lead, boolean[] leadRows)
+                            TextMeasurer m, int lead, boolean[] leadRows, boolean bounded)
    {
       int nc = rt.getColumns().size();
       int nr = rt.getRows().size();
@@ -182,6 +193,10 @@ public final class RichTitleLayout {
 
          items.remove(drop);
          shortened = true;
+      }
+
+      if(bounded) {
+         bound(rt, auto, width);
       }
 
       Grid grid = grid(rt, auto, width, lead);
@@ -328,6 +343,24 @@ public final class RichTitleLayout {
       }
 
       return auto;
+   }
+
+   // takes what the columns need past the width off the Auto ones, the last first
+   private static void bound(RichTitle rt, int[] auto, int width) {
+      int over = -COLUMN_GAP - width;
+
+      for(int c = 0; c < auto.length; c++) {
+         if(auto[c] > 0 || rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
+            over += auto[c] + COLUMN_GAP;
+         }
+      }
+
+      for(int c = auto.length - 1; c >= 0 && over > 0; c--) {
+         // a column without a width would leave the grid
+         int less = Math.min(over, Math.max(0, auto[c] - 1));
+         auto[c] -= less;
+         over -= less;
+      }
    }
 
    private static Grid grid(RichTitle rt, int[] auto, int width, int lead) {

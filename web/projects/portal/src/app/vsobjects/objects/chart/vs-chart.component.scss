@@ -374,6 +374,7 @@ input[type=range]:focus-visible::-moz-range-thumb {
 
 .chart-footer {
   position: absolute;
+  overflow: hidden;
 }
 
 .drill-tip {

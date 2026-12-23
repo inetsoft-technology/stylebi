@@ -1320,7 +1320,8 @@ describe("VSChart Tests", () => {
          const fixture = TestBed.createComponent(VSChart);
          fixture.componentInstance.model = model;
          fixture.detectChanges();
-         return { chart: fixture.componentInstance, el: <HTMLElement> fixture.nativeElement };
+         return { chart: fixture.componentInstance, el: <HTMLElement> fixture.nativeElement,
+                  fixture };
       };
 
       const footers = (el: HTMLElement) =>
@@ -1337,6 +1338,21 @@ describe("VSChart Tests", () => {
          expect(footer.style.width).toBe("565px");
          expect(footer.style.height).toBe("28px");
          expect(footer.style.zIndex).toBe("6");
+      });
+
+      it("draws nothing outside its box", () => {
+         const { el, fixture } = render(chartModel(true));
+         document.body.appendChild(el);
+
+         try {
+            const style = getComputedStyle(footers(el)[0]);
+            expect(style.position).toBe("absolute");
+            expect(style.overflow).toBe("hidden");
+         }
+         finally {
+            fixture.destroy();
+            el.remove();
+         }
       });
 
       it("ends the plot's container a gap above it", () => {

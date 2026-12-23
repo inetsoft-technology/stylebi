@@ -3846,7 +3846,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @param objectWidth the width the chart is drawn at.
     * @param objectHeight the height the chart is drawn at.
     * @param enlarged true for the size of the enlarged chart.
-    * @param dark true for the dark look's ink.
+    * @param dark true for the dark look's ink, see {@link #isFooterDark}.
     * @return the footer, or null unless it is active, has something to show, and leaves the plot
     *         enough room.
     */
@@ -3863,6 +3863,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          return null;
       }
 
+      dark = isFooterDark(dark);
       Insets insets = getFootnoteInsets();
       // the title as the viewer draws it, so an export of the same size decides the same
       int title = !isTitleVisible() ? 0 :
@@ -3872,6 +3873,17 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       return TitleFooter.layout(
          footer, getRichTitleFormat(), objectWidth - insets.left - insets.right, maxBand, dark,
          time, getFooterTranslator(), TextMeasurer.common(), getFooterCache());
+   }
+
+   /**
+    * Check if the footer is drawn in the dark look's ink. An opaque background the author gave the
+    * chart decides by itself, with any look.
+    * @param dark true if the chart is drawn in the dark look.
+    */
+   public boolean isFooterDark(boolean dark) {
+      VSCompositeFormat format = getFormat();
+      Color card = format == null || !format.isAuthorBackground() ? null : format.getBackground();
+      return card == null || card.getAlpha() < 255 ? dark : PageMarkCheck.isDark(card);
    }
 
    /**
