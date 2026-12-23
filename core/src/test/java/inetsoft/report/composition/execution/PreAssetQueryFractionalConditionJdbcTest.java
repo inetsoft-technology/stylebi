@@ -217,6 +217,31 @@ class PreAssetQueryFractionalConditionJdbcTest {
                            vars, -1).rows);
    }
 
+   /**
+    * A null in the array stays a null parameter, as in an array without a fraction. It must
+    * not drop the condition, and "not in" with a null keeps no row either way.
+    */
+   @Test
+   void multiValueVariableOneOfWithNull() throws Exception {
+      // control: no fraction, the array is bound as a whole
+      assertOneOf(1, 0, 5.0, null);
+      assertOneOf(0, 0, 4.5, null);
+      assertOneOf(1, 0, null, 4.5, 5.0);
+   }
+
+   private static void assertOneOf(int rows, int negatedRows, Object... values)
+      throws Exception
+   {
+      VariableTable vars = new VariableTable();
+      vars.put("v", values);
+      String label = Arrays.toString(values);
+
+      assertEquals(rows, run(condition(XCondition.ONE_OF, false, false, variable()),
+                             vars, -1).rows, label);
+      assertEquals(negatedRows, run(condition(XCondition.ONE_OF, false, true, variable()),
+                                    vars, -1).rows, "not " + label);
+   }
+
    /** An asset saved before Bug #71789 holds the VARCHAR default sql type on its columns. */
    @Test
    void columnWithDefaultVarcharSqlType() throws Exception {

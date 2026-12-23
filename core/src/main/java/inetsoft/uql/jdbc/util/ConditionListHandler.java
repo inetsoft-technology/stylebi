@@ -756,9 +756,10 @@ public class ConditionListHandler {
             // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug
             // #82568). Also split an array holding a fractional value on an integral column,
             // which must not be bound (Bug #84665)
-            if(item instanceof Object[] &&
-               (isSqlServerTime((Object[]) item) || hasFractionalValue(cond, (Object[]) item)))
-            {
+            boolean fraction = item instanceof Object[] &&
+               hasFractionalValue(cond, (Object[]) item);
+
+            if(fraction || item instanceof Object[] && isSqlServerTime((Object[]) item)) {
                Object[] items = (Object[]) item;
 
                for(int k = 0; k < items.length; k++) {
@@ -766,7 +767,15 @@ public class ConditionListHandler {
                      value.append(',');
                   }
 
-                  value.append(getExpression(cond, items[k], vars));
+                  // a variable that is null would drop the whole condition (XUtil.isNullParam),
+                  // so write a null element as a SQL null, which compares as the bound one does.
+                  // NULLIF because a bare NULL in an IN list fails on Derby
+                  if(fraction && items[k] == null) {
+                     value.append("nullif(1,1)");
+                  }
+                  else {
+                     value.append(getExpression(cond, items[k], vars));
+                  }
                }
             }
             else {
