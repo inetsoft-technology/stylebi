@@ -101,6 +101,13 @@
     transition: background-color 120ms ease, color 120ms ease;
   }
 
+  // the row hover is the list hover, one step lighter than the selected fill in the cool light shell; the
+  // global .hover-bg-primary:hover (the neutral hover) would equal the selected fill there. The :not chain
+  // repeats the global rule's so this one outranks it.
+  .hover-bg-primary.folder-list-item:not([disabled]):not(.bg-selected):not(.bg-node-selected):hover {
+    background-color: var(--inet-list-hover-bg-color);
+  }
+
   .folder-list-item.bg-selected {
     background-color: var(--inet-list-selected-bg-color);
   }
