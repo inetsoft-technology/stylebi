@@ -114,7 +114,7 @@ drops the backgrounds and darkens light text by default (Chrome), which stays re
 **Implementation phases, not release phases:** phase 1 is the portal, phase 2 is the composer. Both
 are complete; PR22 exposes the setting and its lock in EM and offers the Preferences row to every
 named user (see Rollout). Defaults are unchanged: light, and users may choose. Gate M and the
-before-release check are still owed (see Status).
+before-release check are done (see Status).
 
 `viz-shell-dark` on `<body>` switches viz tokens only (org "Dark Mode for New Dashboards"). Shell dark is
 separate: it darkens the shell chrome, the portal's and the composer's, and leaves dashboards to
@@ -512,10 +512,12 @@ Preferences, defaults unchanged (see Rollout).
   login page follows the site default, not the user's organization.
 - Known limit: The workspace chooser, also for a signed-in user, and the signup and error pages for
   a visitor who isn't signed in behave the same way.
-- Follow-ups: each PR's Known limits in its body, and the light-only rows of Draft 1 (unfiled).
+- Follow-ups: each PR's Known limits in its body; the light-only rows of Draft 1 are Bug #85041.
+  The follow-ups filed at the end are #85031-#85051, #85231, #85233 and #85234.
 - Done in PR22: the EM control for the setting and the lock, and the rollout gate's removal.
-- Still owed: gate M on PR22's own build at its HEAD (the release note is re-checked there) and the
-  before-release check.
+- Done: gate M, run on the epic after PR22 merged (2d11fade9e; it also covers #84908), and the
+  multi-tenant org-scope check (#85018, 2026-12-23). The before-release check is signed: M4, the
+  release note against the build, at dea9a91110 (2026-12-23).
 - Build order: PR19b, then PR19a. The letters are names, not sequence. PR20 (the server pages and
   the cookie) follows PR19a, PR21 (the Preferences Appearance and the lock) follows PR20, and PR22
   (the EM control and the release) follows PR21.
@@ -590,8 +592,8 @@ Checks to run in the Phase 10 pass:
   either shell and for any mark: they keep the annotation's own fill, white by default)
 - shell dark, checked at the end of each phase and again before release: every converted screen is
   readable, with no light text on hard-coded light surfaces, and no flash of light before first
-  paint; at release, no portal or composer screen is left unconverted (gate M on PR22's build and the
-  before-release check, both owed)
+  paint; at release, no portal or composer screen is left unconverted (gate M and the
+  before-release check, both done)
 
 Existing coverage: per-resolver unit tests set `viewsheet.darkMode`. The only manual dark script is
 Group F of `docs/superpowers/plans/2026-08-24-palette-revert-manual-tests.md` (palette and revert),
