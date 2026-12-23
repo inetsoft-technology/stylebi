@@ -76,11 +76,10 @@ public class HTMLTableHelper extends HTMLTableDataHelper {
 
       Rectangle2D bounds = vHelper.getBounds(info);
       initRowColumns(info, bounds, lens);
+      initTitle(info);
       fixShrinkTableBounds(info, bounds);
       VSCompositeFormat fmt = info.getFormat();
       StringBuffer table = new StringBuffer("");
-      int titleH = !((TitledVSAssemblyInfo) info).isTitleVisible() ? 0 :
-         ((TitledVSAssemblyInfo) info).getTitleHeight();
       table.append("<div style='");
       table.append(";z-index:");
       table.append(info.getZIndex());
@@ -92,8 +91,8 @@ public class HTMLTableHelper extends HTMLTableDataHelper {
          table.append(getGridBoxStart(bounds));
       }
 
-      table.append(vHelper.getTitle(info));
-      appendTableData(table, info, getGridHeight(bounds) - titleH, getGridWidth(bounds), lens);
+      table.append(getTitle(info, bounds));
+      appendTableData(table, info, getGridHeight(bounds) - titleHeight, getGridWidth(bounds), lens);
       table.append(hasCardInset() ? "</div></div>" : "</div>");
 
       try {

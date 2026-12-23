@@ -576,8 +576,13 @@ public class HTMLVSExporter extends AbstractVSExporter {
    protected void writeTable(TableVSAssembly assembly, VSTableLens lens) {
       HTMLTableHelper thelper = new HTMLTableHelper(
          helper, assembly.getViewsheet(), assembly);
-      thelper.setCardInset(getTableCardInset(assembly.getTableDataVSAssemblyInfo()));
+      initTableHelper(thelper, assembly.getTableDataVSAssemblyInfo());
       thelper.write(writer, assembly, lens);
+   }
+
+   private void initTableHelper(HTMLTableDataHelper thelper, TableDataVSAssemblyInfo info) {
+      thelper.setCardInset(getTableCardInset(info));
+      thelper.setTitle(this::getTableTitleHeight, richTitleDark(info, info.getAbsoluteName()));
    }
 
    /**
@@ -587,7 +592,7 @@ public class HTMLVSExporter extends AbstractVSExporter {
    protected void writeCrosstab(CrosstabVSAssembly assembly, VSTableLens lens) {
       HTMLCrosstabHelper thelper = new HTMLCrosstabHelper(
          helper, assembly.getViewsheet(), assembly);
-      thelper.setCardInset(getTableCardInset(assembly.getTableDataVSAssemblyInfo()));
+      initTableHelper(thelper, assembly.getTableDataVSAssemblyInfo());
       thelper.write(writer, assembly, lens);
    }
 
@@ -598,7 +603,7 @@ public class HTMLVSExporter extends AbstractVSExporter {
    protected void writeCalcTable(CalcTableVSAssembly assembly, VSTableLens lens) {
       HTMLCrosstabHelper thelper = new HTMLCrosstabHelper(
          helper, assembly.getViewsheet(), assembly);
-      thelper.setCardInset(getTableCardInset(assembly.getTableDataVSAssemblyInfo()));
+      initTableHelper(thelper, assembly.getTableDataVSAssemblyInfo());
       thelper.write(writer, assembly, lens);
    }
 

@@ -20,6 +20,7 @@ package inetsoft.uql.viewsheet.internal;
 import inetsoft.report.*;
 import inetsoft.report.composition.RegionTableLens;
 import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.internal.ReportGenerator;
 import inetsoft.report.internal.SectionElementDef;
 import inetsoft.report.internal.TableElementDef;
 import inetsoft.report.lens.DefaultTableLens;
@@ -30,6 +31,7 @@ import java.awt.*;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 
 /**
@@ -52,7 +54,7 @@ final class PrintLayoutConverterFixture {
 
       Field field = VsToReportConverter.class.getDeclaredField("report");
       field.setAccessible(true);
-      TabularSheet report = (TabularSheet) field.get(converter);
+      report = (TabularSheet) field.get(converter);
       section = new SectionElementDef(report);
       report.addElement(0, 0, section);
    }
@@ -74,6 +76,26 @@ final class PrintLayoutConverterFixture {
       }
 
       return format.getUserDefinedFormat();
+   }
+
+   /** Print a header and this many data rows. */
+   PrintLayoutConverterFixture rows(int count) {
+      data = new Object[count + 1][3];
+
+      for(int r = 0; r <= count; r++) {
+         for(int c = 0; c < 3; c++) {
+            data[r][c] = (r == 0 ? "h" : "r" + r + "c") + c;
+         }
+      }
+
+      return this;
+   }
+
+   PrintLayoutConverterFixture scaleFont(float scale) throws Exception {
+      Field field = VsToReportConverter.class.getDeclaredField("scalefont");
+      field.setAccessible(true);
+      field.set(converter, scale);
+      return this;
    }
 
    void setColumnWidths(int width) {
@@ -112,6 +134,27 @@ final class PrintLayoutConverterFixture {
          .filter(e -> e instanceof TableElementDef).findFirst().orElseThrow();
    }
 
+   /** Run addTable, and print it on US Letter pages with 0.5in margins. */
+   List<StylePage> print() throws Exception {
+      addTable();
+      report.setPageSize(new Size(8.5, 11));
+      report.setMargin(new Margin(0.5, 0.5, 0.5, 0.5));
+      // as the converter sets up its sections
+      section.setSpacing(-1);
+      section.getSection().getSectionHeader()[0].setVisible(false);
+      section.getSection().getSectionFooter()[0].setVisible(false);
+      Dimension size = info.getLayoutSize();
+      band().setHeight((info.getLayoutPosition().y + size.height) / 72f);
+      List<StylePage> pages = new ArrayList<>();
+      Enumeration<?> generated = ReportGenerator.generate(report);
+
+      while(generated.hasMoreElements()) {
+         pages.add((StylePage) generated.nextElement());
+      }
+
+      return pages;
+   }
+
    Rectangle bounds(ReportElement element) {
       SectionBand band = band();
       return band.getBounds(band.getElementIndex(element));
@@ -123,7 +166,7 @@ final class PrintLayoutConverterFixture {
 
    private VSTableLens lens() {
       if(lens == null) {
-         VSTableLens base = new VSTableLens(new DefaultTableLens(XTableUtil.getDefaultData()));
+         VSTableLens base = new VSTableLens(new DefaultTableLens(data));
          base.initTableGrid(info);
          lens = new RegionTableLens(base, base.getRowCount(), base.getColCount());
       }
@@ -142,6 +185,8 @@ final class PrintLayoutConverterFixture {
    final Viewsheet vs = new Viewsheet();
    final TableVSAssembly table = new TableVSAssembly(vs, "Table1");
    final TableVSAssemblyInfo info;
+   private final TabularSheet report;
    private final SectionElementDef section;
+   private Object[][] data = XTableUtil.getDefaultData();
    private VSTableLens lens;
 }

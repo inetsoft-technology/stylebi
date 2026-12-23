@@ -1106,7 +1106,9 @@ public class VsToReportConverter {
     * the default row height so we don't undercount.
     */
    private int computePrintLayoutTableHeight(TableDataVSAssemblyInfo info, VSTableLens lens) {
-      int height = info.isTitleVisible() ? Math.round(info.getTitleHeight() * scalefont) : 0;
+      int layoutWidth = info.getLayoutSize() != null ?
+         info.getLayoutSize().width : info.getPixelSize().width;
+      int height = info.isTitleVisible() ? getTableTitleHeight(info, layoutWidth) : 0;
       int[] rowHeights = calculateRowHeights(info, lens);
 
       for(int i = 0; i < rowHeights.length; i++) {
@@ -1476,9 +1478,11 @@ public class VsToReportConverter {
    {
       Rectangle bounds = getPixelBounds(assembly);
       VSAssemblyInfo info = (VSAssemblyInfo) assembly.getInfo();
+      ResolvedRichTitle rich = info instanceof TableDataVSAssemblyInfo tinfo ?
+         getTableRichTitle(tinfo, bounds.width) : null;
       final int titleH = getTitleHeight(assembly, onlyTitle);
       Rectangle titlebounds = new Rectangle(bounds.x, bounds.y, bounds.width, titleH);
-      DefaultTextLens textlens = new DefaultTextLens(title);
+      DefaultTextLens textlens = new DefaultTextLens(rich != null ? "" : title);
       TextBoxElementDef textbox = new TextBoxElementDef(report, textlens);
 
       VSCompositeFormat objfmt = info.getFormat();
@@ -1521,6 +1525,12 @@ public class VsToReportConverter {
       }
 
       addElement0(titlebounds, textbox, sectionName);
+
+      if(rich != null) {
+         addRichTitlePainter((RichTitleAssemblyInfo) info, rich, titlebounds,
+                             textbox.getZIndex() + 1, sectionName);
+      }
+
       // minus 1 to make sure title and content have no blank space.
       int y = bounds.y + titleH - 1;
 
@@ -1532,7 +1542,10 @@ public class VsToReportConverter {
       VSAssemblyInfo info = (VSAssemblyInfo) assembly.getInfo();
       int titleH = Math.round(AssetUtil.defh * scalefont);
 
-      if(info instanceof TitledVSAssemblyInfo) {
+      if(info instanceof TableDataVSAssemblyInfo tinfo) {
+         titleH = getTableTitleHeight(tinfo, bounds.width);
+      }
+      else if(info instanceof TitledVSAssemblyInfo) {
          TitledVSAssemblyInfo tinfo = (TitledVSAssemblyInfo) info;
          titleH = Math.round(tinfo.getTitleHeight() * scalefont);
       }
@@ -1543,6 +1556,34 @@ public class VsToReportConverter {
       titleH = Math.min(titleH, bounds.height - contentGap);
 
       return titleH;
+   }
+
+   // not capped by the table's height
+   private int getTableTitleHeight(TableDataVSAssemblyInfo info, int layoutWidth) {
+      // the fonts are scaled already, an author's height isn't
+      if(info.isTitleVisible() && info.isRichTitleAutoHeight()) {
+         return getTableRichTitle(info, layoutWidth).getLaneHeight();
+      }
+
+      return Math.round(info.getTitleHeight() * scalefont);
+   }
+
+   /**
+    * Lay out a table's visible rich title at the width of its printed title box.
+    * @return null for a plain title.
+    */
+   private ResolvedRichTitle getTableRichTitle(TableDataVSAssemblyInfo info, int layoutWidth) {
+      if(!info.isRichTitleActive()) {
+         return null;
+      }
+
+      Insets inset = getCardInset(info);
+      Insets insets = info.getRichTitleInsets();
+      int cardLeft = isZero(inset) ? 0 : getCardBorderWidths(info).left + inset.left;
+      int width = Math.max(0, layoutWidth - cardLeft - inset.right);
+
+      return info.resolveRichTitle(
+         width - insets.left - insets.right, VizContext.of(info).dark, true);
    }
 
    private Rectangle subtractHiddenTitleFromBounds(VSAssembly assembly, boolean onlyTitle) {
@@ -1569,6 +1610,13 @@ public class VsToReportConverter {
       int laneH = info.isTitleVisible() ? titleH : 0;
       Insets bw = getCardBorderWidths(info);
       int laneY = bw.top + inset.top;
+
+      // a rich title ends inside the card
+      if(info.isTitleVisible() && info.isRichTitleActive()) {
+         titleH = Math.max(0, Math.min(titleH, bounds.height - laneY - inset.bottom));
+         laneH = titleH;
+      }
+
       // the one line where the lane ends and the table begins. Shared rather than computed
       // twice: if the table started lower the side borders would break, and if the lane
       // reached further down the two fills would overlap and a translucent card would read
@@ -1615,8 +1663,9 @@ public class VsToReportConverter {
                              String sectionName, Color cardBackground)
    {
       TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) assembly.getInfo();
-      TextBoxElementDef textbox =
-         new TextBoxElementDef(report, new DefaultTextLens(info.getTitle()));
+      ResolvedRichTitle rich = getTableRichTitle(info, getPixelBounds(assembly).width);
+      TextBoxElementDef textbox = new TextBoxElementDef(
+         report, new DefaultTextLens(rich != null ? "" : info.getTitle()));
       FormatInfo finfo = info.getFormatInfo();
       VSCompositeFormat detailfmt = finfo == null ? null :
          finfo.getFormat(new TableDataPath(-1, TableDataPath.TITLE), false);
@@ -1632,6 +1681,24 @@ public class VsToReportConverter {
       setBoxBorders(textbox, own == null ? new Insets(0, 0, 0, 0) : (Insets) own.clone());
       textbox.setZIndex(assembly.getZIndex());
       addElement0(titleBounds, textbox, sectionName);
+
+      if(rich != null) {
+         addRichTitlePainter(info, rich, titleBounds, textbox.getZIndex() + 1, sectionName);
+      }
+   }
+
+   // draw a rich title over its title box, inset by the title border and padding
+   private void addRichTitlePainter(RichTitleAssemblyInfo info, ResolvedRichTitle rich,
+                                    Rectangle titleBounds, int zIndex, String sectionName)
+   {
+      Insets insets = info.getRichTitleInsets();
+      Rectangle content = new Rectangle(titleBounds.x + insets.left, titleBounds.y + insets.top,
+                                        titleBounds.width - insets.left - insets.right,
+                                        titleBounds.height - insets.top - insets.bottom);
+      PainterElementDef painter = new PainterElementDef(
+         report, new RichTitlePainter(rich, info.getSpokenTitle()));
+      painter.setZIndex(zIndex);
+      addElement0(content, painter, sectionName);
    }
 
    // an empty frame also clears the box's overall border, as applyFormat does
@@ -1692,16 +1759,13 @@ public class VsToReportConverter {
     */
    void addChartTitle(ChartVSAssemblyInfo cinfo, Rectangle tbounds, String sectionName) {
       TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
-      Rectangle content = null;
       ResolvedRichTitle rich = null;
 
       if(cinfo.isRichTitleActive()) {
          // the lane inset by the title border and padding
          Insets insets = cinfo.getRichTitleInsets();
-         content = new Rectangle(tbounds.x + insets.left, tbounds.y + insets.top,
-                                 tbounds.width - insets.left - insets.right,
-                                 tbounds.height - insets.top - insets.bottom);
-         rich = cinfo.resolveRichTitle(content.width, VizContext.of(cinfo).dark, true);
+         rich = cinfo.resolveRichTitle(tbounds.width - insets.left - insets.right,
+                                       VizContext.of(cinfo).dark, true);
       }
 
       String title = rich != null ? "" : cinfo.getTitle();
@@ -1722,10 +1786,7 @@ public class VsToReportConverter {
       }
 
       if(rich != null) {
-         PainterElementDef painter = new PainterElementDef(
-            report, new RichTitlePainter(rich, cinfo.getSpokenTitle()));
-         painter.setZIndex(def.getZIndex() + 1);
-         addElement0(content, painter, sectionName);
+         addRichTitlePainter(cinfo, rich, tbounds, def.getZIndex() + 1, sectionName);
       }
    }
 
