@@ -29,12 +29,9 @@
                 (ngModelChange)="selectionAll($event)">
             </th>
             @for (header of tableHeaders; track header.name) {
-              <th class="table-header align-middle" sortColumn #sort="sortColumn" tabindex="0"
-                [attr.aria-sort]="sortType === header.name ? sort.direction : 'none'"
+              <th class="table-header align-middle" sortColumn
                 [sortKey]="header.name" [data]="models" [sortType]="sortType"
-                (sortTypeChanged)="changeSortType($event)"
-                (keydown.enter)="activateHeader($event)"
-                (keydown.space)="activateHeader($event)">{{header.label}}</th>
+                (sortTypeChanged)="changeSortType($event)">{{header.label}}</th>
             }
           </tr>
         </thead>

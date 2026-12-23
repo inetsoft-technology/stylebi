@@ -125,3 +125,50 @@ describe("ScheduleTaskListComponent - keyboard (#84938)", () => {
       expect(open).toHaveBeenCalledTimes(1);
    });
 });
+
+describe("ScheduleTaskListComponent - sortable headers (#85255)", () => {
+   beforeEach(() => resetMocks());
+   afterEach(() => vi.restoreAllMocks());
+   afterEach(() => lastRenderedFixture?.destroy());
+
+   async function render() {
+      const {comp, fixture} = await renderScheduleTaskList();
+      comp.initTaskList(makeTaskList([
+         makeTask({name: "B", label: "b task", owner: {name: "u", orgID: "o"}}),
+         makeTask({name: "A", label: "a task", owner: {name: "u", orgID: "o"}})],
+         {showOwners: true}));
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      const headers = Array.from(root.querySelectorAll<HTMLElement>("thead th[sortColumn]"));
+      return {comp, fixture, root, headers};
+   }
+
+   it("makes every sortable header a Tab stop with aria-sort none", async () => {
+      const {headers} = await render();
+
+      expect(headers).toHaveLength(6);
+      expect(headers.every(h => h.getAttribute("tabindex") === "0")).toBe(true);
+      expect(headers.every(h => h.getAttribute("aria-sort") === "none")).toBe(true);
+   });
+
+   it("sorts on Enter and Space, reverses on the second press, one aria-sort at a time", async () => {
+      const {comp, fixture, headers} = await render();
+      const press = (el: HTMLElement, key: string) => {
+         const e = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true});
+         el.dispatchEvent(e);
+         fixture.detectChanges();
+         return e;
+      };
+
+      expect(press(headers[0], "Enter").defaultPrevented).toBe(true);
+      expect(comp.tasks.map(t => t.label)).toEqual(["a task", "b task"]);
+      expect(press(headers[0], " ").defaultPrevented).toBe(true);
+      expect(comp.tasks.map(t => t.label)).toEqual(["b task", "a task"]);
+      expect(headers.map(h => h.getAttribute("aria-sort")))
+         .toEqual(["descending", "none", "none", "none", "none", "none"]);
+
+      press(headers[2], "Enter");
+      expect(headers.filter(h => h.getAttribute("aria-sort") !== "none")).toHaveLength(1);
+      expect(headers[2].getAttribute("aria-sort")).toBe("ascending");
+   });
+});
