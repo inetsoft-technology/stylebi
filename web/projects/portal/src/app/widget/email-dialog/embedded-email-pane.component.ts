@@ -297,7 +297,8 @@ export class EmbeddedEmailPane implements OnInit, OnDestroy {
    addDisable() {
       return !!!this.selectedNodes || this.selectedNodes.length == 0 ||
          this.selectedNodes.some((node) => (node.type == IdentityType.USERS + "" ||
-            node.type == IdentityType.GROUPS + "") && node.children.length == 0);
+            node.type == IdentityType.GROUPS + "") &&
+            (!node.children || node.children.length == 0));
    }
 
    findIdentityIndex(identities: IdentityModel[], identity: IdentityModel): number {
