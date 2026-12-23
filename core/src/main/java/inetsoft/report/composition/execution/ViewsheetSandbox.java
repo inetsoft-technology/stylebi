@@ -7777,6 +7777,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          removeItemOfVariableTable(cmd);
          dmap.removeAll(cmd);
          dKeyMap.removeAll(cmd);
+         readTimes.removeAll(cmd);
          tmap.remove(cmd);
          vset.remove(cmd);
          images.remove(cmd);
@@ -7807,6 +7808,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          dmap.rename(oname, nname);
          dKeyMap.rename(oname, nname);
+         readTimes.rename(oname, nname);
 
          Object obj = tmap.remove(oname);
 
@@ -8246,9 +8248,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
 
             // an export also says so on the document
-            if(!(ex instanceof ScriptException failure &&
-               skipExportDynamicValueError(chart.getName(), failure)) && report)
-            {
+            if(ex instanceof ScriptException failure) {
+               skipExportDynamicValueError(chart.getName(), failure);
+            }
+
+            // the scope has logged a script that failed
+            if(report && (isDataLost(ex) || !(ex instanceof ScriptException))) {
                LOG.warn("Failed to run a value of the footer of {}: {}",
                         chart.getAbsoluteName(), ex.getMessage());
             }
@@ -8257,16 +8262,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
 
-      matchRichTitle(chart, footer);
+      try {
+         matchRichTitle(chart, footer);
+      }
+      catch(Exception ex) {
+         if(!isMissingFooterValue(ex)) {
+            throw ex;
+         }
+
+         footer.clearMatches();
+         LOG.warn("Failed to test the rules of the footer of {}", chart.getAbsoluteName(), ex);
+      }
    }
 
    // whether a failed footer value shows as missing, false when the failure must be thrown
    private boolean isMissingFooterValue(Exception ex) {
-      if(ScriptTimeoutGuard.isStop(ex) || CancelledException.find(ex) != null) {
+      if(ScriptTimeoutGuard.isStop(ex) || CancelledException.find(ex) != null ||
+         ex instanceof ConfirmException || ex instanceof LockRestoreException)
+      {
          return false;
       }
 
-      return isDataLost(ex) ? !isFailedByLostData() : ex instanceof ScriptException;
+      return !isDataLost(ex) || !isFailedByLostData();
    }
 
    private static boolean isDataLost(Exception ex) {
@@ -8634,7 +8651,15 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             getVariableTable().put("_FORM_", "true");
          }
 
-         result = query.getData();
+         DataReadTime reads = DataReadTime.begin();
+
+         try {
+            result = query.getData();
+         }
+         finally {
+            reads.endApart();
+         }
+
          cancelled[0] = query.isDataCancelled(result);
          cancelled[1] = cancelled[0] && query.isFetchCancelledByQuery();
 
@@ -8644,11 +8669,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          execTS = System.currentTimeMillis();
 
-         // the plot draws both, and reads a cut one again
-         if(assembly instanceof ChartVSAssembly && !cancelled[0] &&
-            (type == DataMap.NORMAL || type == DataMap.ZOOM))
-         {
-            chartTimes.put(name + "^" + type, ChartDataTime.read(assembly, wbox));
+         // sample data in place of a failed query and a cut result keep the time before
+         if(!cancelled[0] && !reads.isFailed()) {
+            if(result == null) {
+               readTimes.remove(name, type);
+            }
+            else {
+               readTimes.put(name, reads.get(), type);
+            }
          }
       }
       finally {
@@ -8660,16 +8688,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Get when the data of a chart's plot was read. What is read later for the chart or its
-    * tables, but not plotted, doesn't change it.
-    * @param name the name of a chart of this viewsheet.
+    * Get when the data a chart plots was last read.
+    * @param name the name of the chart, with those of the viewsheets it is embedded in.
     * @return the older of its brushed and its whole data, or {@link DataTime#NONE}.
     */
    public DataTime getChartDataTime(String name) {
-      return Stream.of(DataMap.NORMAL, DataMap.ZOOM)
-         .map(type -> chartTimes.get(name + "^" + type))
-         .filter(time -> time != null && time.millis() != null)
-         .min(Comparator.comparingLong(DataTime::millis)).orElse(DataTime.NONE);
+      long time = Stream.of(DataMap.NORMAL, DataMap.ZOOM)
+         .mapToLong(type -> getReadTime(name, type))
+         .filter(read -> read != DataReadTime.NONE).min().orElse(DataReadTime.NONE);
+      return time > DataReadTime.NONE ? DataTime.of(time) : DataTime.NONE;
+   }
+
+   // when the data of an assembly in the data map was read
+   private long getReadTime(String name, int type) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+         return box == null ? DataReadTime.NONE :
+            box.getReadTime(name.substring(index + 1), type);
+      }
+
+      return readTimes.get(name, type) instanceof Long time ? time : DataReadTime.NONE;
    }
 
    /**
@@ -9372,6 +9412,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * Remove cached data that is no longer needed by the sheet.
     */
    public void shrink() {
+      for(String name : readTimes.keys()) {
+         if(!vs.containsAssembly(name)) {
+            readTimes.removeAll(name);
+         }
+      }
+
       for(String name : dmap.keys()) {
          if(!vs.containsAssembly(name)) {
             dmap.removeAll(name);
@@ -9982,6 +10028,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             lens = ((VSDataSet) data).getTable();
          }
       }
+
+      // the data may come from the data map, so its own reads don't tell
+      DataReadTime.add(getReadTime(name, type));
 
       if(vsAssemblyBinding && lens != null) {
          lens = new DataWrapperTableLens(lens);
@@ -11616,7 +11665,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private long selectionTS; // selection timestamp
    private long touchTS = -1; // touch timestamp of data changes
    private long execTS = -1; // last execution time
-   private final Map<String, DataTime> chartTimes = new ConcurrentHashMap<>();
+   // when the data in the data map was read, kept when a reset or a failure drops the data
+   private final DataMap readTimes = new DataMap();
    private ScheduleInfo scheduleInfo = new ScheduleInfo(true, null);
    private String rid = null; // box id
    private final Object scopeLock = new Object(); // script scope

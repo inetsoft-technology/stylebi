@@ -879,6 +879,19 @@ public class TableFilter2 extends AbstractTableLens
       this.mvTime = mvTime;
    }
 
+   /**
+    * Get when the oldest data this result is made of was read from its source. It travels with
+    * the result and its copies.
+    * @return the time, {@link DataReadTime#NONE} or {@link DataReadTime#UNKNOWN}.
+    */
+   public long getReadTime() {
+      return readTime;
+   }
+
+   public void setReadTime(long readTime) {
+      this.readTime = readTime;
+   }
+
    private static final Logger LOG =
       LoggerFactory.getLogger(TableFilter2.class);
    private TableLens table;
@@ -887,6 +900,7 @@ public class TableFilter2 extends AbstractTableLens
    private String mv;
    private long ts = System.currentTimeMillis();
    private long mvTime = 0L;
+   private long readTime = DataReadTime.NONE;
    private transient boolean embedded = false;
    private boolean cancelled = false;
    private transient Reader reader;

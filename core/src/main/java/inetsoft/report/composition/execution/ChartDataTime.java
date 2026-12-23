@@ -17,14 +17,10 @@
  */
 package inetsoft.report.composition.execution;
 
-import inetsoft.uql.viewsheet.ChartVSAssembly;
-import inetsoft.uql.viewsheet.VSAssembly;
-import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.DataTime;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Tells a chart when the data it draws was read, for the time in its footer.
@@ -36,51 +32,16 @@ public final class ChartDataTime {
    /**
     * Record on a chart when the data of its plot was read. Only a chart whose footer shows the
     * time gets one. It never reads data.
-    * @param box the sandbox of the chart's viewsheet or of one it is embedded in.
+    * @param pair the chart's plot; a cancelled one or one without its data yet is ignored.
     * @param info the chart, or null.
     */
-   public static void record(ViewsheetSandbox box, ChartVSAssemblyInfo info) {
-      if(box == null || info == null || !info.isFooterActive() ||
-         !TitleFooter.isTimed(info.getFooter()))
+   public static void record(VGraphPair pair, ChartVSAssemblyInfo info) {
+      DataTime time = pair == null || pair.isCancelled() ? null : pair.getDataTime();
+
+      if(time != null && info != null && info.isFooterActive() &&
+         TitleFooter.isTimed(info.getFooter()))
       {
-         return;
-      }
-
-      Viewsheet vs = info.getViewsheet();
-
-      if(vs != null && vs != box.getViewsheet() && vs.isEmbedded()) {
-         box = box.getSandbox(vs.getAbsoluteName());
-      }
-
-      info.setDataTime(box == null ? DataTime.NONE : box.getChartDataTime(info.getName()));
-   }
-
-   /**
-    * Record as {@link #record(ViewsheetSandbox, ChartVSAssemblyInfo)} on a chart found by name.
-    * @param name the name of the chart in the sandbox's viewsheet.
-    */
-   public static void record(ViewsheetSandbox box, String name) {
-      Viewsheet vs = box == null ? null : box.getViewsheet();
-
-      if(vs != null && vs.getAssembly(name) instanceof ChartVSAssembly chart) {
-         record(box, chart.getChartInfo());
+         info.setDataTime(time);
       }
    }
-
-   /**
-    * Look up when the data just fetched for an assembly was read, which can be before the fetch.
-    */
-   static DataTime read(VSAssembly assembly, AssetQuerySandbox wbox) {
-      try {
-         DataFreshnessTracker.Fetch fetch = DataFreshnessTracker.of(assembly, wbox);
-         return fetch == null ? DataTime.NONE : DataTime.of(fetch.time());
-      }
-      // the chart draws without its time
-      catch(RuntimeException ex) {
-         LOG.warn("Failed to find when the data of {} was read", assembly.getAbsoluteName(), ex);
-         return DataTime.NONE;
-      }
-   }
-
-   private static final Logger LOG = LoggerFactory.getLogger(ChartDataTime.class);
 }

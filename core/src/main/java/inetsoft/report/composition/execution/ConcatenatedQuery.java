@@ -141,6 +141,7 @@ public class ConcatenatedQuery extends AssetQuery {
          TableAssemblyOperator lastOp = null;
          List<Future<TableLens>> results = new ArrayList<>();
          final Thread currentThread = Thread.currentThread();
+         final DataReadTime reads = DataReadTime.current();
          final List<String> infos = XUtil.QUERY_INFOS.get();
          final List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
 
@@ -178,6 +179,7 @@ public class ConcatenatedQuery extends AssetQuery {
                // calling thread still needs. On a fresh pool thread prev is null,
                // so this is equivalent to the previous clear-to-null behavior.
                final AssetQuerySandbox prevBox = WSExecution.getAssetQuerySandbox();
+               final DataReadTime prevReads = DataReadTime.use(reads);
 
                try {
                   WSExecution.setAssetQuerySandbox(box);
@@ -206,6 +208,7 @@ public class ConcatenatedQuery extends AssetQuery {
                }
                finally {
                   WSExecution.setAssetQuerySandbox(prevBox);
+                  DataReadTime.restore(prevReads);
 
                   // the serial path runs on the calling thread, where the
                   // messages already are, so only drain a pool thread

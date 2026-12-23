@@ -948,6 +948,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
             if(data != null && (data.getColCount() == ncol || pub && ainfo.isCrosstab()) &&
                AssetDataCache.getLoadException(data) == null)
             {
+               DataReadTime.add(readTimes.getOrDefault(name + "^" + mode, DataReadTime.NONE));
                return data;
             }
 
@@ -1436,7 +1437,16 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
          XUtil.copyDBCredentials((XPrincipal) getUser(), vars2);
          Object omaxrows = vars2.get(XQuery.HINT_MAX_ROWS);
          vars2.put(XQuery.HINT_PREVIEW, isLiveMode(mode) + "");
-         base = cacheNormalizer.transformTableLens(query.getTableLens(vars2));
+         DataReadTime reads = DataReadTime.begin();
+
+         try {
+            base = cacheNormalizer.transformTableLens(query.getTableLens(vars2));
+         }
+         finally {
+            reads.end();
+         }
+
+         readTimes.put(name + "^" + mode, reads.get());
 
          // no data if the query was cancelled (e.g. stopped by the user)
          // base is null when the query failed in RUNTIME_MODE (the cause is left in
@@ -2588,6 +2598,8 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    private Map<TableEntry, TableLens> tmap; // data map, TableEntry -> TableLens
    // fetch records, table name -> when its data was fetched (bug #83868)
    private final Map<String, DataFreshnessTracker.Fetch> fetchRecords = new ConcurrentHashMap<>();
+   // when the data in the table cache was read, by table and mode
+   private final Map<String, Long> readTimes = new ConcurrentHashMap<>();
    // the same by viewsheet assembly name, the last data the assembly was given
    private final Map<String, DataFreshnessTracker.Fetch> assemblyFetchRecords =
       new ConcurrentHashMap<>();

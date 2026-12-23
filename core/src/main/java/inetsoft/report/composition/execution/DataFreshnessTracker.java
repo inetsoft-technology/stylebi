@@ -107,6 +107,7 @@ public final class DataFreshnessTracker {
          return list;
       }
 
+      Worksheet ws = wbox.getWorksheet();
       Set<String> names = new LinkedHashSet<>();
       Set<Fetch> fetches = new LinkedHashSet<>();
 
@@ -127,56 +128,17 @@ public final class DataFreshnessTracker {
                fetches.add(own);
             }
 
-            addTables(assembly, wbox, names);
+            String table = assembly.getTableName();
+
+            if(table != null && !table.isEmpty()) {
+               addTables(ws, wbox, table, names);
+            }
          }
          catch(Exception ex) {
             LOG.debug("Failed to collect the fetch time of {}", obj, ex);
          }
       }
 
-      addFetches(names, wbox, fetches);
-      list.addAll(fetches);
-      return list;
-   }
-
-   /**
-    * Finds the fetch behind the data of one assembly: the oldest of its own and those of its
-    * source table and the worksheet tables that one depends on, or its own when a materialized
-    * view gave it.
-    *
-    * @return the fetch, or null when the data has none: no source, or only embedded data.
-    */
-   public static Fetch of(VSAssembly assembly, AssetQuerySandbox wbox) {
-      String table = assembly == null || wbox == null ? null : assembly.getTableName();
-
-      if(table == null || table.isEmpty()) {
-         return null;
-      }
-
-      Fetch own = wbox.getAssemblyFetchRecord(assembly.getName());
-
-      // a view's data doesn't run the source tables
-      if(own != null && own.mv()) {
-         return own;
-      }
-
-      Worksheet ws = wbox.getWorksheet();
-      Set<Fetch> fetches = new LinkedHashSet<>();
-
-      // a record from before the assembly was bound to embedded data is not this data's
-      if(own != null && !(ws != null && ws.getAssembly(table) instanceof TableAssembly source &&
-         !hasQuery(source)))
-      {
-         fetches.add(own);
-      }
-
-      Set<String> names = new LinkedHashSet<>();
-      addTables(assembly, wbox, names);
-      addFetches(names, wbox, fetches);
-      return fetches.stream().min(Comparator.comparingLong(Fetch::time)).orElse(null);
-   }
-
-   private static void addFetches(Set<String> names, AssetQuerySandbox wbox, Set<Fetch> fetches) {
       for(String name : names) {
          Fetch fetch = wbox.getFetchRecord(name);
 
@@ -184,14 +146,9 @@ public final class DataFreshnessTracker {
             fetches.add(fetch);
          }
       }
-   }
 
-   private static void addTables(VSAssembly assembly, AssetQuerySandbox wbox, Set<String> names) {
-      String table = assembly.getTableName();
-
-      if(table != null && !table.isEmpty()) {
-         addTables(wbox.getWorksheet(), wbox, table, names);
-      }
+      list.addAll(fetches);
+      return list;
    }
 
    private static void addTables(Worksheet ws, AssetQuerySandbox wbox, String table,

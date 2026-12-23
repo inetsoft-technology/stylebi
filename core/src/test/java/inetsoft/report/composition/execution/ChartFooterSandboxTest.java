@@ -240,6 +240,58 @@ class ChartFooterSandboxTest {
       }
    }
 
+   @Test
+   void anyOtherFailureIsMissingButAQuestionToTheUserIsNot() throws Exception {
+      footer("x", "=4");
+      failWith(new IllegalStateException("bad"));
+      box().resetDataMap(CHART);
+      assertNotNull(box().getData(CHART));
+      assertEquals("\u20144", text());
+
+      for(RuntimeException end : new RuntimeException[] {
+         new inetsoft.uql.asset.ConfirmException("sure?"),
+         new inetsoft.util.LockRestoreException("lost") })
+      {
+         footer("x");
+         failWith(end);
+         box().resetDataMap(CHART);
+         assertSame(end, assertThrows(RuntimeException.class, () -> box().getData(CHART)));
+      }
+   }
+
+   @Test
+   void aFailedScriptIsLoggedByItsScopeAloneAndLostDataOnceAView() throws Exception {
+      ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+         org.slf4j.LoggerFactory.getLogger(ViewsheetSandbox.class);
+      ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+         new ch.qos.logback.core.read.ListAppender<>();
+      log.start();
+      logger.addAppender(log);
+
+      try {
+         footer("=noSuchThing.value");
+         box().updateAssembly(CHART);
+         box().executeView(CHART, true);
+         assertEquals(0, warnings(log));
+
+         footer("x");
+         failWith(lost()[0]);
+         box().updateAssembly(CHART);
+         box().executeView(CHART, true);
+         assertEquals(1, warnings(log));
+      }
+      finally {
+         logger.detachAppender(log);
+      }
+   }
+
+   private static long warnings(
+      ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log)
+   {
+      return log.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN &&
+         e.getFormattedMessage().contains("footer")).count();
+   }
+
    // data loaded before the value failed would draw the chart without it
    @Test
    void afterLostDataEveryLaterReadOfAScheduledRunFails() throws Exception {
@@ -334,18 +386,6 @@ class ChartFooterSandboxTest {
       box().clearGraph(CHART);
       box().getVGraphPair(CHART);
       assertEquals(DataTime.PENDING, info().getDataTime(), "no run asks for it");
-   }
-
-   @Test
-   void aBrushedChartShowsTheOlderOfItsTwoReads() {
-      java.util.Map<String, DataTime> times = java.util.Map.of(
-         CHART + "^" + DataMap.NORMAL, DataTime.of(2000), CHART + "^" + DataMap.ZOOM,
-         DataTime.of(1000), "Chart2^" + DataMap.NORMAL, DataTime.NONE);
-      ReflectionTestUtils.setField(box(), "chartTimes", new java.util.HashMap<>(times));
-
-      assertEquals(DataTime.of(1000), box().getChartDataTime(CHART));
-      assertEquals(DataTime.NONE, box().getChartDataTime("Chart2"));
-      assertEquals(DataTime.NONE, box().getChartDataTime("Chart3"));
    }
 
    @Test

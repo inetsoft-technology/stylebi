@@ -959,8 +959,16 @@ public abstract class AssetQuery extends PreAssetQuery {
    public TableLens getTableLens(VariableTable vars) throws Exception {
       try(SlotClaim.Build ignored = openScriptBuild()) {
          fetchTime = 0L;
-         TableLens lens = GroupedThread.runWithRecordContext(this::getLogRecord,
-                                                             () -> this.doGetTableLens(vars));
+         DataReadTime reads = DataReadTime.begin();
+         TableLens lens;
+
+         try {
+            lens = GroupedThread.runWithRecordContext(this::getLogRecord,
+                                                      () -> this.doGetTableLens(vars));
+         }
+         finally {
+            reads.end();
+         }
 
          // bug #83868: remember when the data of this table was fetched
          if(lens != null && fetchTime > 0 && box != null &&
@@ -1065,10 +1073,16 @@ public abstract class AssetQuery extends PreAssetQuery {
             try {
                WSExecution.setAssetQuerySandbox(box);
                long errorCount = CoreTool.getErrorMessageCount();
+
+               if(DataReadTime.isSource(getTable())) {
+                  DataReadTime.add(System.currentTimeMillis());
+               }
+
                base = getRuntimeTableLens(vars);
 
                if(base == null) {
                   if(AssetQuerySandbox.isLiveMode(mode)) {
+                     DataReadTime.addFailure();
                      base = getDesignTableLens(vars, true);
                   }
 
@@ -1121,6 +1135,7 @@ public abstract class AssetQuery extends PreAssetQuery {
                      expressionException = exc;
                   }
 
+                  DataReadTime.addFailure();
                   base = getDesignTableLens(vars, true);
                   setFailedQueryMessage(base, expressionException);
                }
@@ -1158,6 +1173,7 @@ public abstract class AssetQuery extends PreAssetQuery {
                   }
 
                   LOG.warn("Failed to get table data: " + ex.getMessage(), ex);
+                  DataReadTime.addFailure();
                   base = getDesignTableLens(vars, true);
                   setFailedQueryMessage(base, ex);
                }
@@ -1173,6 +1189,10 @@ public abstract class AssetQuery extends PreAssetQuery {
          else {
             fixColumnSelection(base, vars);
             fetchTime = getFetchTime(base);
+
+            if(base instanceof TableFilter2 cached) {
+               DataReadTime.add(cached.getReadTime());
+            }
          }
       }
 

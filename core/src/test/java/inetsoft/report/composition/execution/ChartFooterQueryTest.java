@@ -103,6 +103,7 @@ class ChartFooterQueryTest {
          new IdentityID(XPrincipal.SYSTEM, OrganizationManager.getInstance().getCurrentOrgID()),
          null, false));
       AssetDataCache.getCache().clearCache();
+      sessionManager.clearCache();
    }
 
    @AfterEach
