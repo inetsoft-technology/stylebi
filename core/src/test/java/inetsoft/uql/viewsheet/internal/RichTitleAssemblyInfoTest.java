@@ -45,12 +45,18 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class RichTitleAssemblyInfoTest {
    @Test
-   void onlyAChartIsAHost() {
+   void onlyChartsAndTablesAreHosts() {
       Viewsheet vs = new Viewsheet();
 
       for(VSAssembly assembly : List.of(
          new TableVSAssembly(vs, "a"), new EmbeddedTableVSAssembly(vs, "b"),
-         new CrosstabVSAssembly(vs, "c"), new CalcTableVSAssembly(vs, "d"),
+         new CrosstabVSAssembly(vs, "c"), new CalcTableVSAssembly(vs, "d")))
+      {
+         assertSame(assembly.getVSAssemblyInfo(), RichTitleAssemblyInfo.of(assembly));
+         assertFalse(RichTitleAssemblyInfo.of(assembly).isTitleEvaluatedWithData());
+      }
+
+      for(VSAssembly assembly : List.of(
          new TextVSAssembly(vs, "e"), new SelectionListVSAssembly(vs, "f"), vs))
       {
          assertNull(RichTitleAssemblyInfo.of(assembly), assembly.getClass().getName());

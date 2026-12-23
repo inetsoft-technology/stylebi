@@ -31,7 +31,7 @@ import java.awt.Color;
 import java.util.*;
 
 /**
- * A table that can show a rich title, which no table of the product can.
+ * A table that is a host of its own, whatever the tables of the product do.
  */
 public final class RichTitleTestHost {
    private RichTitleTestHost() {
