@@ -18,7 +18,6 @@
 import { Tool } from "../../../../../shared/util/tool";
 import { StyleConstants } from "./style-constants";
 import { LineStyle } from "../data/line-style";
-import { NetTool } from "./net-tool";
 
 /**
  * Utility class that provides library methods rendering charts of
@@ -114,7 +113,7 @@ import { NetTool } from "./net-tool";
          return "assets/shapes/" + shape;
       }
 
-      return "../api/composer/imageShape/" + Tool.byteEncode(shape) + "?" + NetTool.xsrfToken();
+      return "../api/composer/imageShape/" + Tool.byteEncode(shape);
    }
 
    /**

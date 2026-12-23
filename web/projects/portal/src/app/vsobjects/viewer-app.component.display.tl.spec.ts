@@ -35,6 +35,7 @@
  *   Group 11 — viewer-root CSS class: overflow-hide / mobile-viewer-root
  */
 
+import { of } from "rxjs";
 import { By } from "@angular/platform-browser";
 import { installZoomMenuCss, mountInFixedDropdown, zoomItemLayoutFailures } from "../../scss/zoom-menu.test-helpers";
 import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
@@ -254,6 +255,54 @@ describe("ViewerAppComponent — cancelled overlay", () => {
       const el = fixture.nativeElement as HTMLElement;
       expect(el.querySelector(".viewer-container")).not.toBeNull();
       expect(el.querySelector(".cancelled-sheet-overlay")).toBeNull();
+   });
+});
+
+describe("ViewerAppComponent — cancelled parameters dialog (Bug #85219)", () => {
+   const params = (): any => ({
+      name: "p1", values: [], type: "string", label: "p1", style: 1, choiceQuery: null,
+      valueLabels: [], hidden: false, multipleSelect: false, usedInOneOf: false
+   });
+
+   it("should show a message and an Enter parameters button after the dialog is cancelled", async () => {
+      const { comp, fixture } = await renderComponent();
+      const dialogs = (comp as any).dialogService;
+      const open = vi.spyOn(dialogs, "open")
+         .mockReturnValue({ closed: of(null), close: vi.fn(), result: Promise.reject("cancel") } as any);
+      comp.vsObjects.splice(0, comp.vsObjects.length);
+
+      comp.processCollectParametersCommand({
+         variables: [params()], disabledVariables: [], disableParameterSheet: false, isOpenSheet: true
+      } as any);
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector(".viewer-parameters-pending-message")).not.toBeNull();
+      const button = el.querySelector(".viewer-parameters-pending-button") as HTMLButtonElement;
+      expect(button).not.toBeNull();
+
+      open.mockClear();
+      button.click();
+      expect(open).toHaveBeenCalledTimes(1);
+   });
+
+   it("should not show the prompt before the dialog is cancelled or once objects exist", async () => {
+      const { comp, fixture } = await renderComponent();
+      const el = fixture.nativeElement as HTMLElement;
+      comp.vsObjects.splice(0, comp.vsObjects.length);
+      fixture.detectChanges();
+      expect(el.querySelector(".viewer-parameters-pending-button")).toBeNull();
+
+      comp.pendingParameters = {variables: [], disabledVariables: [], openVS: false};
+      fixture.detectChanges();
+      expect(el.querySelector(".viewer-parameters-pending-button")).not.toBeNull();
+
+      comp.vsObjects.push({} as any);
+      fixture.detectChanges();
+      expect(el.querySelector(".viewer-parameters-pending-button")).toBeNull();
+      comp.vsObjects.splice(0, comp.vsObjects.length);
    });
 });
 

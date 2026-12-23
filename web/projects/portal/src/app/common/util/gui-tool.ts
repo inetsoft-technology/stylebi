@@ -577,9 +577,11 @@ export class GuiTool {
    static openBrowserTab(url: string,
                                   params?: HttpParams,
                                   target: string = "_blank",
-                                  appendToken: boolean = true): void {
+                                  appendToken: boolean = false): void {
       url = GuiTool.appendParams(url, params);
 
+      // window.open is always a GET, which the server never checks for a CSRF token, so the
+      // token stays out of the URL (history, access logs, Referer) unless a caller asks.
       if(appendToken && url.indexOf(NetTool.PARAMETER_NAME) < 0) {
          url += url.indexOf("?") < 0 ? "?" : "&";
          url += NetTool.xsrfToken();

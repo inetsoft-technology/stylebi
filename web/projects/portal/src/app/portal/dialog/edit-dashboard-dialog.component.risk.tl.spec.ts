@@ -213,7 +213,8 @@ describe("EditDashboardDialog - risk", () => {
             expect(messageSpy).toHaveBeenCalledWith(
                expect.anything(),
                "_#(js:Error)",
-               "_#(js:viewer.nameValid)",
+               // Bug: a rename onto an existing name used the "Name is required!" text
+               "_#(js:viewer.dashboard.nameValid)",
             ),
          );
       });

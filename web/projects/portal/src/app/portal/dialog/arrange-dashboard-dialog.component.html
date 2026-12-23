@@ -51,7 +51,7 @@
             @for (dashboard of model.dashboards; track dashboard.name; let i = $index) {
               <tr>
                 <td class="align-middle">
-                  {{dashboard.label}}
+                  <span class="arrange-dashboard-label" [attr.title]="dashboard.label">{{dashboard.label}}</span>
                 </td>
                 <td class="align-middle">
                   <input type="checkbox" class="form-check-input" [(ngModel)]="dashboard.enabled"

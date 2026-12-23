@@ -23,12 +23,12 @@
   <ng-template wDialogContent>
     @if (dashboard) {
       <div class="mt-2">
-        <form ngNoForm class="container-fluid">
+        <form ngNoForm class="container-fluid" (submit)="$event.preventDefault()">
           @if (nameControl) {
             <div class="shell-form-group shell-form-row one-col-form-flex">
               <div class="form-floating col">
                 <input class="form-control dashboard_name_id" type="text" trim [formControl]="nameControl"
-                  placeholder="_#(Pin Name)"
+                  placeholder="_#(Pin Name)" maxlength="100"
                   defaultFocus [autoSelect]="false" aria-required="true"
                   [class.is-invalid]="!nameControl.valid && nameControl.dirty">
                 <label>_#(Pin Name)</label>
