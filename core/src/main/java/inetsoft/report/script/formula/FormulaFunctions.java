@@ -1719,13 +1719,15 @@ public class FormulaFunctions {
          opt.getOption(sort2 ? "sort2" : "sort",
                        sort2 ? opt.getOption("sort", "asc") : "asc");
       boolean sortOthersLast = opt.getBoolean("sortotherslast", false);
+      // generated group cells sort strings without trimming them (Bug #83528)
+      boolean untrimmed = opt.getBoolean(UNTRIMMED_SORT, false);
 
       if(comp0 != null) {
          Arrays.sort(arr, comp0);
       }
       else if(!sort.equals("false")) {
          String date = opt.getOption("date", null);
-         DefaultComparer comp = new MixedComparator(sortOthersLast, restCollides);
+         DefaultComparer comp = new MixedComparator(sortOthersLast, restCollides, untrimmed);
 
          if("monthname".equals(date)) {
             comp = DatePartComparer.getMonthNameComparer();
@@ -2803,6 +2805,15 @@ public class FormulaFunctions {
          this.restCollides = restCollides;
       }
 
+      /**
+       * @param untrimmed true to compare two strings as they are (Bug #83528); an others label
+       * is still recognized by its trimmed value.
+       */
+      public MixedComparator(boolean sortOthersLast, boolean restCollides, boolean untrimmed) {
+         this(sortOthersLast, restCollides);
+         this.untrimmed = untrimmed;
+      }
+
       @Override
       public int compare(Object v1, Object v2) {
          // the automatic others row, as opposed to a named group called "Others"
@@ -2810,23 +2821,24 @@ public class FormulaFunctions {
          boolean rest2 = isRestKey(v2);
          boolean named1 = restCollides && LOTHERS.equals(v1);
          boolean named2 = restCollides && LOTHERS.equals(v2);
+         // the trimmed value recognizes an others label ("Others " of a top n, the key of the
+         // automatic row) and is what a string is compared with unless untrimmed is set
+         Object t1 = rest1 ? LOTHERS : trimString(v1);
+         Object t2 = rest2 ? LOTHERS : trimString(v2);
+         boolean label1 = Tool.equals(LOTHERS, t1);
+         boolean label2 = Tool.equals(LOTHERS, t2);
+         boolean other1 = !named1 && label1;
+         boolean other2 = !named2 && label2;
+         // generated group cells compare two strings as they are, as a crosstab does (Bug #83528)
+         boolean exact = untrimmed && v1 instanceof String && v2 instanceof String;
 
-         if(rest1) {
-            v1 = LOTHERS;
-         }
-         else if(v1 instanceof String) {
-            v1 = ((String) v1).trim();
+         if(!exact || label1) {
+            v1 = t1;
          }
 
-         if(rest2) {
-            v2 = LOTHERS;
+         if(!exact || label2) {
+            v2 = t2;
          }
-         else if(v2 instanceof String) {
-            v2 = ((String) v2).trim();
-         }
-
-         boolean other1 = !named1 && Tool.equals(LOTHERS, v1);
-         boolean other2 = !named2 && Tool.equals(LOTHERS, v2);
 
          if(other1 != other2 && sortOthersLast) {
             return other1 ? 1 : -1;
@@ -2847,11 +2859,19 @@ public class FormulaFunctions {
             return rest1 ? 1 : -1;
          }
 
+         // case variants still tie here and keep the data order; any case tie-break for the
+         // untrimmed sort belongs here, inside the exact branch only (Bug #83010)
+
          return res;
+      }
+
+      private static Object trimString(Object val) {
+         return val instanceof String ? ((String) val).trim() : val;
       }
 
       private boolean sortOthersLast = false;
       private boolean restCollides = false;
+      private boolean untrimmed = false;
    }
 
    private static final Logger LOG =
@@ -2862,13 +2882,19 @@ public class FormulaFunctions {
    private static final String LOTHERS = Catalog.getCatalog().getString("Others");
    // the key of the automatic others row when a named group is called like the others label
    // (Bug #82484). Differs from the label and from the top n others ("Others ") only by
-   // ASCII whitespace, so the code that trims the label still recognizes it.
+   // ASCII whitespace, so the comparator, which trims a value to recognize an others label,
+   // still recognizes it.
    private static final String REST_KEY = LOTHERS + "  ";
    /**
     * The toList()/mapList() option that lists a null and an empty string as one blank group.
     * Written by LayoutTool for the group cells it generates (Bug #82990).
     */
    public static final String MERGE_BLANK = "mergeblank";
+   /**
+    * The toList()/mapList() option that sorts strings as they are, without trimming them, as a
+    * crosstab does. Written by LayoutTool for the group cells it generates (Bug #83528).
+    */
+   public static final String UNTRIMMED_SORT = "untrimmedsort";
    // the option set to true in a formula's option string, e.g. 'sort=asc,mergeblank=true'
    private static final java.util.regex.Pattern MERGE_BLANK_PATTERN =
       java.util.regex.Pattern.compile("['\",]\\s*" + MERGE_BLANK + "\\s*=\\s*true\\b");

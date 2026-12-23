@@ -30,8 +30,8 @@ import java.util.List;
 public interface ManagedFolderPolicy {
    /**
     * Determines if a repository folder path is one of the managed folders, or inside one. Such a
-    * folder is not registered in the replet registry, so it is removed directly from the asset
-    * repository.
+    * folder may or may not be registered in the replet registry, so it is removed through
+    * {@link RepositoryFolderRemover} instead of the recycle bin.
     *
     * @param path the path of the repository folder.
     *
@@ -57,7 +57,9 @@ public interface ManagedFolderPolicy {
    List<String> getRootFolders();
 
    /**
-    * Gets the label of a root folder of the content repository tree.
+    * Gets the label of a managed folder in the repository trees (the content repository tree
+    * of the Enterprise Manager and the repository tree of the portal). The label replaces the
+    * display name of the folder node only; its path and identifier are unchanged.
     *
     * @param path the path of the folder.
     *
@@ -115,6 +117,19 @@ public interface ManagedFolderPolicy {
     * @return {@code true} if the resource is a session working copy.
     */
    boolean isSessionWorkingCopyPath(ResourceType type, String path);
+
+   /**
+    * Determines if an asset belongs to a user's session and is never shared with other
+    * organizations, so the read access that exposing the default organization's viewsheets to all
+    * organizations grants does not apply to it.
+    *
+    * @param entry the asset.
+    *
+    * @return {@code true} if the asset is private to a session.
+    */
+   default boolean isSessionPrivateAsset(AssetEntry entry) {
+      return false;
+   }
 
    /**
     * Determines if a tree that lists the repository leaves an entry out because it is a working

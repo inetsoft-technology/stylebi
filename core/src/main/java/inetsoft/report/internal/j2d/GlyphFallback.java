@@ -17,10 +17,13 @@
  */
 package inetsoft.report.internal.j2d;
 
+import inetsoft.report.pdf.PDFDevice;
+
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.font.FontRenderContext;
+import java.awt.font.GlyphVector;
 import java.awt.font.TextAttribute;
 import java.awt.font.TextLayout;
 import java.text.AttributedString;
@@ -35,19 +38,32 @@ import java.util.function.IntPredicate;
  * platform's font configuration. The characters the font cannot display are therefore drawn in
  * the logical Dialog font of the same style and size, and everything else keeps the original font.
  *
- * <p>Text width is still measured with the original font, so a fallback glyph of a different
- * width can overlap or leave a small gap. At least one installed font must contain the glyphs
- * for the platform's Dialog fallback to find.</p>
+ * <p>A PDF printer cannot draw an attributed string, so there the text is split into runs
+ * (Bug #84195): the runs the font displays keep their text operators, the runs it does not are
+ * drawn as glyph outlines of the fallback font, and each run advances x by its own width. The
+ * outline runs have no text layer. {@link #runs} and {@link #advance(List, FontRenderContext)}
+ * give the layout code the same split, so the width it measures is the width that is drawn.</p>
+ *
+ * <p>At least one installed font must contain the glyphs for the platform's Dialog fallback to
+ * find.</p>
  */
 public final class GlyphFallback {
    private GlyphFallback() {
    }
 
    /**
-    * Draws {@code str}; text the font can fully display takes the plain {@code drawString} path. If
-    * the graphics cannot draw attributed text, the plain string is drawn instead.
+    * A stretch of text drawn in one font. {@code fallback} is true for text the base font cannot
+    * display, which is drawn in the fallback font.
     */
-   static void drawString(Graphics2D g, String str, float x, float y) {
+   public record Run(String text, Font font, boolean fallback) {
+   }
+
+   /**
+    * Draws {@code str}; text the font can fully display takes the plain {@code drawString} path. A
+    * PDF printer draws the text the font cannot display as outlines of the fallback font. Other
+    * graphics draw an attributed string; if they cannot, the plain string is drawn instead.
+    */
+   public static void drawString(Graphics2D g, String str, float x, float y) {
       Font font = g.getFont();
 
       if(str == null || str.isEmpty() || font == null || font.canDisplayUpTo(str) == -1) {
@@ -55,13 +71,39 @@ public final class GlyphFallback {
          return;
       }
 
+      if(g instanceof PDFDevice) {
+         drawString(g, str, x, y, displays(font));
+         return;
+      }
+
       try {
          g.drawString(attributed(str, font, font::canDisplay).getIterator(), x, y);
       }
       catch(RuntimeException ex) {
-         // some Graphics2D implementations (e.g. the PDF printers) do not support drawing an
-         // AttributedCharacterIterator; a degraded glyph box is better than a failed export
+         // some Graphics2D implementations do not support drawing an AttributedCharacterIterator;
+         // a degraded glyph box is better than a failed export
          g.drawString(str, x, y);
+      }
+   }
+
+   /**
+    * Draws {@code str} run by run on a graphics that cannot draw attributed text (a PDF printer):
+    * the runs {@code canDisplay} accepts as text in {@code g}'s font, the others as outlines of
+    * the fallback font.
+    */
+   static void drawString(Graphics2D g, String str, float x, float y, IntPredicate canDisplay) {
+      Font font = g.getFont();
+      float cx = x;
+
+      for(Run run : runs(str, font, fallbackFont(font), canDisplay)) {
+         if(run.fallback()) {
+            g.drawGlyphVector(run.font().createGlyphVector(FRC, run.text()), cx, y);
+         }
+         else {
+            g.drawString(run.text(), cx, y);
+         }
+
+         cx += advance(run, FRC);
       }
    }
 
@@ -86,11 +128,84 @@ public final class GlyphFallback {
          .getAdvance();
    }
 
+   /** True if {@code font} cannot display some of {@code str}, so {@link #runs} splits it. */
+   public static boolean needsFallback(String str, Font font) {
+      if(str == null || str.isEmpty() || font == null || font.canDisplayUpTo(str) == -1) {
+         return false;
+      }
+
+      return !missingRuns(str, displays(font)).isEmpty();
+   }
+
+   /** The text split into the runs drawn in {@code font} and in its logical fallback font. */
+   public static List<Run> runs(String str, Font font) {
+      if(font.canDisplayUpTo(str) == -1) {
+         return List.of(new Run(str, font, false));
+      }
+
+      return runs(str, font, fallbackFont(font), displays(font));
+   }
+
+   /** The text split into the runs {@code canDisplay} accepts (in {@code font}) and rejects. */
+   public static List<Run> runs(String str, Font font, Font fallback, IntPredicate canDisplay) {
+      List<Run> runs = new ArrayList<>();
+      int from = 0;
+
+      for(int[] missing : missingRuns(str, canDisplay)) {
+         if(missing[0] > from) {
+            runs.add(new Run(str.substring(from, missing[0]), font, false));
+         }
+
+         runs.add(new Run(str.substring(missing[0], missing[1]), fallback, true));
+         from = missing[1];
+      }
+
+      if(from < str.length() || runs.isEmpty()) {
+         runs.add(new Run(str.substring(from), font, false));
+      }
+
+      return runs;
+   }
+
+   /** The advance width of the runs as drawn. */
+   public static float advance(List<Run> runs, FontRenderContext frc) {
+      float width = 0;
+
+      for(Run run : runs) {
+         width += advance(run, frc);
+      }
+
+      return width;
+   }
+
+   private static float advance(Run run, FontRenderContext frc) {
+      if(run.text().isEmpty()) {
+         return 0;
+      }
+
+      GlyphVector gv = run.font().createGlyphVector(frc, run.text());
+      return (float) gv.getGlyphPosition(gv.getNumGlyphs()).getX();
+   }
+
+   /**
+    * The code points {@code font} displays. Control characters and the bidi marks the PDF printer
+    * drops are never drawn, so they are no reason to leave the font.
+    */
+   private static IntPredicate displays(Font font) {
+      return cp -> font.canDisplay(cp) || Character.isISOControl(cp) || cp == 0x200E || cp == 0x200F;
+   }
+
+   /** The logical Dialog font of the same style and size. */
+   private static Font fallbackFont(Font font) {
+      return new Font(Font.DIALOG, font.getStyle() & (Font.BOLD | Font.ITALIC), 1)
+         .deriveFont(font.getSize2D());
+   }
+
    /** The text with the undisplayable runs set in the logical fallback font. */
    static AttributedString attributed(String str, Font font, IntPredicate canDisplay) {
       AttributedString result = new AttributedString(str);
       result.addAttribute(TextAttribute.FONT, font);
-      Font fallback = new Font(Font.DIALOG, font.getStyle(), font.getSize());
+      Font fallback = fallbackFont(font);
 
       for(int[] run : missingRuns(str, canDisplay)) {
          result.addAttribute(TextAttribute.FONT, fallback, run[0], run[1]);
@@ -127,4 +242,7 @@ public final class GlyphFallback {
 
       return runs;
    }
+
+   /** The render context text is measured and laid out with: no transform, fractional metrics. */
+   private static final FontRenderContext FRC = new FontRenderContext(null, false, true);
 }

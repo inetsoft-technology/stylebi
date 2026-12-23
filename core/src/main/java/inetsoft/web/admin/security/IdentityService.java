@@ -184,6 +184,8 @@ public class IdentityService {
          ActionRecord.OBJECT_TYPE_USERPERMISSION);
       StringBuilder objectName = new StringBuilder();
       List<IdentityID> deleteUserIDs = new ArrayList<>();
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      String batchId = IdentityLifecycleSupport.newBatchId(observer);
 
       try {
          for(IdentityModel identityModel : models) {
@@ -239,6 +241,8 @@ public class IdentityService {
             IdentityInfoRecord identityInfoRecord =
                SUtil.getIdentityInfoRecord(
                   identityId, type, IdentityInfoRecord.ACTION_TYPE_DELETE, null, state);
+            IdentityLifecycleSupport.PendingDelete lifecycle = null;
+            Throwable failure = null;
 
             try {
                objectName.append(identityId != null ? identityId.getName() : null).append(" ");
@@ -256,6 +260,9 @@ public class IdentityService {
                   warnings.add(catalog.getString("em.security.delself"));
                   continue;
                }
+
+               lifecycle = IdentityLifecycleSupport.beginDelete(
+                  observer, provider, identityId, type, batchId);
 
                if(type == Identity.USER) {
                   logoutSession(identityId);
@@ -282,11 +289,20 @@ public class IdentityService {
                }
             }
             catch(Exception ex) {
+               failure = ex;
                actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
                LOG.warn("Failed to delete identity: {}", identityId, ex);
                warnings.add("Failed to delete identity " + identityId + ".");
             }
+            catch(Error error) {
+               failure = error;
+               throw error;
+            }
             finally {
+               // decided from the provider, not from the exception: the loop swallows every one
+               IdentityLifecycleSupport.settleDelete(
+                  observer, provider, lifecycle, false, failure);
+
                if(identityInfoRecord != null &&
                   !actionRecord.getActionStatus().equals(ActionRecord.ACTION_STATUS_FAILURE))
                {
@@ -680,9 +696,13 @@ public class IdentityService {
             User user = eprovider.getUser(identityId);
             String userOrgId = user != null ? user.getOrganizationID() :
                identityId.orgID != null ? identityId.orgID : Organization.getDefaultOrganizationID();
+            // Bug #83638, read before the user is removed: removing the user makes the
+            // authorization provider strip its grants, which hides that it was the only grantee
+            List<RemovedResource> userOnlyResources = findUserOnlyResources(identityId);
             removeIdentity(eprovider, identity, userOrgId, () -> eprovider.removeUser(identityId));
             //delete user identityId inside of permissions
             updateIdentityPermissions(type, identityId, null, identityId.orgID, identityId.orgID,true);
+            removeUserOnlyResources(userOnlyResources);
             removeUserScopedAssets(identity);
             UserEnv.removeUser(identityId);
             AutoSaveUtils.deleteUserAutoSaveFiles(identityId);
@@ -696,23 +716,40 @@ public class IdentityService {
          }
          else if(!identityId.equals(oID)) {
             String orgId = identityId.orgID;
-            // recorded before the user is saved, so that every dashboard create refused once the
-            // old name is gone finds the record (Bug #78101)
-            OrganizationManager.runInOrgScope(getUserDashboardsOrgID(oID), () -> {
-               dmanager.runLocked(() -> dmanager.addRenamedUser(oID, identityId));
-               return null;
-            });
+            IdentityLifecycleObserver observer = lifecycleObserver();
+            IdentityLifecycleSupport.PendingRename lifecycle =
+               IdentityLifecycleSupport.beginUserRename(observer, eprovider, oID, identityId);
+            Exception failure = null;
 
-            renameIdentity(eprovider, identityId, type, () -> eprovider.setUser(oID, (User) identity),
-               () -> {
-                  smanager.identityRenamed(oID, identity);
-                  //rep.renameUser(oID, identityId);
-                  renameUserDashboards(oid, nid, dashboards);
-                  updateUserAutoSaveFiles(oID, identityId);
-                  // update user identityId inside of permissions. The provider's change listener
-                  // renames the grantees too, but not the permissions keyed by the user's resources
-                  updateIdentityPermissions(type, oID, identityId, orgId, orgId, true);
+            try {
+               // recorded before the user is saved, so that every dashboard create refused once
+               // the old name is gone finds the record (Bug #78101)
+               OrganizationManager.runInOrgScope(getUserDashboardsOrgID(oID), () -> {
+                  dmanager.runLocked(() -> dmanager.addRenamedUser(oID, identityId));
+                  return null;
                });
+
+               renameIdentity(eprovider, identityId, type,
+                  () -> eprovider.setUser(oID, (User) identity),
+                  () -> {
+                     smanager.identityRenamed(oID, identity);
+                     //rep.renameUser(oID, identityId);
+                     renameUserDashboards(oid, nid, dashboards);
+                     updateUserAutoSaveFiles(oID, identityId);
+                     // update user identityId inside of permissions. The provider's change
+                     // listener renames the grantees too, but not the permissions keyed by the
+                     // user's resources
+                     updateIdentityPermissions(type, oID, identityId, orgId, orgId, true);
+                  });
+            }
+            catch(Exception ex) {
+               failure = ex;
+               throw ex;
+            }
+            finally {
+               IdentityLifecycleSupport.settleUserRename(
+                  observer, eprovider, lifecycle, oID, identityId, failure);
+            }
          }
          else {
             eprovider.setUser(oID, (User) identity);
@@ -1229,8 +1266,32 @@ public class IdentityService {
     *
     * @return {@code true} if the member was removed from the provider.
     */
+   private static void noteFailure(Throwable[] failure, Throwable ex) {
+      if(failure == null) {
+         return;
+      }
+
+      if(failure[0] == null) {
+         failure[0] = ex;
+      }
+      else if(failure[0] != ex) {
+         failure[0].addSuppressed(ex);
+      }
+   }
+
    private boolean removeDroppedMember(EditableAuthenticationProvider eprovider, IdentityID id,
                                        int type, String orgID)
+   {
+      return removeDroppedMember(eprovider, id, type, orgID, null);
+   }
+
+   /**
+    * @param failure receives the exceptions that this method swallows (the first one, the later
+    *                ones as suppressed), so that the caller can tell a timed-out write, which may
+    *                still land, from a plain failure. May be {@code null}.
+    */
+   private boolean removeDroppedMember(EditableAuthenticationProvider eprovider, IdentityID id,
+                                       int type, String orgID, Throwable[] failure)
    {
       try {
          OrganizationManager.runInOrgScope(orgID, () -> {
@@ -1239,6 +1300,7 @@ public class IdentityService {
          });
       }
       catch(Exception ex) {
+         noteFailure(failure, ex);
          LOG.warn("Failed to clean up the removed organization member: {}", id, ex);
          Tool.addUserMessage(Catalog.getCatalog(ThreadContext.getContextPrincipal())
                                 .getString("em.security.orgMemberCleanupFailed", id.getName()));
@@ -1247,6 +1309,8 @@ public class IdentityService {
          // tasks. Remove it again and, if that succeeds, run the cleanup that was skipped
          String memberOrgId = null;
          boolean removed = false;
+         List<RemovedResource> userOnlyResources = type == Identity.USER ?
+            findUserOnlyResources(id) : List.of();
 
          try {
             if(type == Identity.USER) {
@@ -1278,6 +1342,7 @@ public class IdentityService {
             }
          }
          catch(Exception removeEx) {
+            noteFailure(failure, removeEx);
             LOG.warn("Failed to remove the organization member: {}", id, removeEx);
             return false;
          }
@@ -1289,7 +1354,7 @@ public class IdentityService {
          try {
             OrganizationManager.runInOrgScope(orgID, () -> {
                if(removedHere) {
-                  cleanUpDroppedMember(id, type, cleanupOrgId);
+                  cleanUpDroppedMember(id, type, cleanupOrgId, userOnlyResources);
                }
                // Bug #77964, the member was already gone, so the delete failed after the removal
                // or the removal completed after it failed. Its permissions are cleaned up only if
@@ -1337,7 +1402,9 @@ public class IdentityService {
     * with the same name was administered by the old grantee. Each step is guarded, so one failure
     * does not skip the rest.
     */
-   private void cleanUpDroppedMember(IdentityID id, int type, String orgId) {
+   private void cleanUpDroppedMember(IdentityID id, int type, String orgId,
+                                     List<RemovedResource> userOnlyResources)
+   {
       Identity identity = new DefaultIdentity(id, type);
       cleanUpRemovedIdentity(identity, orgId);
       // like the delete, a user's permissions are updated under the organization of its id
@@ -1345,6 +1412,7 @@ public class IdentityService {
       runCleanupStep("permissions", id,
                      () -> updateIdentityPermissions(type, id, null, permissionOrgId,
                                                      permissionOrgId, true));
+      runCleanupStep("user-only resources", id, () -> removeUserOnlyResources(userOnlyResources));
 
       if(type == Identity.USER) {
          runCleanupStep("user-scoped assets", id, () -> removeUserScopedAssets(identity));
@@ -1404,6 +1472,8 @@ public class IdentityService {
       // when a site admin updates another organization (REST, shell), otherwise every kept member
       // is "moved" to its own id, i.e. written and removed
       boolean orgIdChange = !Tool.equals(oldOrgID, identity.getId());
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      String batchId = IdentityLifecycleSupport.newBatchId(observer);
 
       AuthorizationChain authoc = ((AuthorizationChain) securityProvider.getAuthorizationProvider());
       List<IdentityID> droppedUsers = new ArrayList<>();
@@ -1477,7 +1547,28 @@ public class IdentityService {
                continue;
             }
 
-            if(removeDroppedMember(eprovider, oldID, Identity.USER, oldOrgID)) {
+            // an id change reports its dropped users with the id change, not one by one
+            IdentityLifecycleSupport.PendingDelete lifecycle = orgIdChange ? null :
+               IdentityLifecycleSupport.beginDelete(
+                  observer, eprovider, oldID, Identity.USER, batchId);
+            boolean removed = false;
+            // removeDroppedMember() swallows its exceptions, it hands them over here: a timed-out
+            // removal may still land and must not be aborted
+            Throwable[] failure = { null };
+
+            try {
+               removed = removeDroppedMember(eprovider, oldID, Identity.USER, oldOrgID, failure);
+            }
+            catch(RuntimeException ex) {
+               noteFailure(failure, ex);
+               throw ex;
+            }
+            finally {
+               IdentityLifecycleSupport.settleDelete(
+                  observer, eprovider, lifecycle, removed, failure[0]);
+            }
+
+            if(removed) {
                droppedUsers.add(oldID);
             }
          }
@@ -3758,6 +3849,8 @@ public class IdentityService {
       boolean completed = false;
       // Bug #79875, recorded before the first write of an id change, see OrgOperationJournal
       OrgOperationJournal.Entry[] journalEntry = { null };
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      IdentityLifecycleObserver.Handle[] lifecycle = { null };
 
       try {
          if(guarded) {
@@ -3774,6 +3867,9 @@ public class IdentityService {
                   OrgOperationJournal.Type.RENAME, fromOrgID, model.id(), toJson(model),
                   getRenameTargets(fromOrg, model.id()), eprovider.getProviderName(),
                   toJson(new RenameDecision(names, principal != null ? principal.getName() : null)));
+               lifecycle[0] = IdentityLifecycleSupport.beginOrganizationRename(
+                  observer, eprovider, fromOrgID, model.id(), journalEntry[0].getOpId(), names,
+                  principal != null ? IdentityID.getIdentityIDFromKey(principal.getName()) : null);
             }
          });
          completed = true;
@@ -3784,7 +3880,15 @@ public class IdentityService {
             // a failed change stays recorded, the next create or edit of an organization
             // completes it
             if(completed) {
-               OrgOperationJournal.getInstance().complete(journalEntry[0].getOpId());
+               // the commit does not depend on the journal: it runs even if complete() throws, the
+               // entry is then rolled forward later and the commit is idempotent
+               try {
+                  OrgOperationJournal.getInstance().complete(journalEntry[0].getOpId());
+               }
+               finally {
+                  IdentityLifecycleSupport.commitOrganizationRename(
+                     observer, eprovider, lifecycle[0], model.id());
+               }
             }
             else {
                OrgOperationJournal.getInstance().markFailed(journalEntry[0].getOpId());
@@ -3890,6 +3994,11 @@ public class IdentityService {
                   principal != null ? principal.getName() : null);
       }
 
+      // announced again for every run: the event id is derived from the journal id, so an
+      // observer that holds the record of the change keeps it
+      IdentityLifecycleObserver observer = lifecycleObserver();
+      IdentityLifecycleObserver.Handle lifecycle = IdentityLifecycleSupport.beginResumedRename(
+         observer, fromId, toId, entry.getOpId());
       Organization fromOrg = eprovider.getOrganization(fromId);
       LOG.info("Resuming the id change of organization {} to {} ({}): old organization {}, new " +
                "organization {}, before: {}", fromId, toId, entry.getOpId(),
@@ -3922,6 +4031,10 @@ public class IdentityService {
       if(currentOrgId != null && !Tool.equals(currentOrgId, fromId)) {
          OrganizationManager.getInstance().setCurrentOrgID(currentOrgId);
       }
+
+      // both branches are covered, even when the run completed: that does not imply that the
+      // old organization is gone
+      IdentityLifecycleSupport.commitOrganizationRename(observer, eprovider, lifecycle, toId);
 
       LOG.info("Resumed the id change of organization {} to {} ({}): new organization {}, " +
                "after: {}", fromId, toId, entry.getOpId(),
@@ -4135,7 +4248,8 @@ public class IdentityService {
    // set while the recovery resumes an id change
    private static final ThreadLocal<OrgOperationJournal.Entry> RESUMING = new ThreadLocal<>();
 
-   private Identity setOrganizationInfo0(FSOrganization oldOrg, EditOrganizationPaneModel model,
+   // package-private so that a test can run setOrganizationInfo() without the real engine
+   Identity setOrganizationInfo0(FSOrganization oldOrg, EditOrganizationPaneModel model,
                                          EditableAuthenticationProvider eprovider,
                                          Principal principal,
                                          Consumer<List<String>> beforeIdChange)
@@ -4928,6 +5042,118 @@ public class IdentityService {
       }
    }
 
+   /**
+    * Bug #83638, removes the resources found by {@link #findUserOnlyResources}, after the user
+    * was removed and {@link #updateIdentityPermissions} ran. A resource whose permission is
+    * already gone was removed by it, for an authorization provider that does not strip the
+    * grants of a removed user itself.
+    */
+   private void removeUserOnlyResources(List<RemovedResource> resources) {
+      for(RemovedResource resource : resources) {
+         try {
+            if(resource.provider().getPermission(resource.type(), resource.path(),
+                                                 resource.orgId()) == null)
+            {
+               continue;
+            }
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to read the permission of {} {}", resource.type(), resource.path(), e);
+         }
+
+         // the user is already removed, so one failing resource must not stop the rest
+         try {
+            removeSelfResource(resource);
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to remove the resource {} of the deleted user", resource.path(), e);
+         }
+      }
+   }
+
+   /**
+    * Bug #83638, finds the resources that a user to delete alone was granted, and that are
+    * removed with the user: the resources of a self organization user, and the session working
+    * copies. It must run before the user is removed from the authentication provider, because
+    * the authorization provider then strips the user from every permission, and the blank
+    * permission that is left no longer shows who it belonged to.
+    */
+   private List<RemovedResource> findUserOnlyResources(IdentityID user) {
+      List<RemovedResource> resources = new ArrayList<>();
+
+      try {
+         boolean selfOrg = Tool.equals(user.getOrgID(), Organization.getSelfOrganizationID());
+
+         for(AuthorizationProvider aprovider :
+            securityEngine.getAuthorizationChain().get().getProviders())
+         {
+            List<Tuple4<ResourceType, String, String, Permission>> permissions;
+
+            try {
+               permissions = aprovider.getPermissions();
+            }
+            catch(UnsupportedOperationException e) {
+               continue;
+            }
+
+            for(Tuple4<ResourceType, String, String, Permission> entry : permissions) {
+               String resourceOrgID = entry.getSecond();
+               String path = entry.getThird();
+               Permission permission = entry.getForth();
+
+               if(permission == null || resourceOrgID == null || Tool.isEmptyString(path) ||
+                  !Tool.equals(resourceOrgID, user.getOrgID()) ||
+                  !selfOrg &&
+                     !ManagedFolderPolicy.get().isSessionWorkingCopyPath(entry.getFirst(), path))
+               {
+                  continue;
+               }
+
+               if(isOnlyGrantee(permission, user)) {
+                  resources.add(new RemovedResource(aprovider, entry.getFirst(), path,
+                                                    resourceOrgID));
+               }
+            }
+         }
+      }
+      catch(RuntimeException e) {
+         LOG.warn("Failed to find the resources that only the deleted user {} was granted, " +
+                  "they may be kept", user, e);
+      }
+
+      return resources;
+   }
+
+   /**
+    * Determines if removing the user from a permission leaves it blank, and the permission is
+    * not blank now.
+    */
+   private boolean isOnlyGrantee(Permission permission, IdentityID user) {
+      boolean granted = false;
+
+      for(ResourceAction action : ResourceAction.values()) {
+         for(Permission.PermissionIdentity grant : permission.getAllUserGrants(action)) {
+            if(Tool.equals(grant.getName(), user.name) &&
+               Tool.equals(grant.getOrganizationID(), user.orgID))
+            {
+               granted = true;
+            }
+            else {
+               return false;
+            }
+         }
+
+         if(!permission.getGrants(action, Identity.ROLE, null).isEmpty() ||
+            !permission.getGrants(action, Identity.GROUP, null).isEmpty() ||
+            !permission.getGrants(action, Identity.ORGANIZATION, null).isEmpty())
+         {
+            return false;
+         }
+      }
+
+      return granted;
+   }
+
    private record RemovedResource(AuthorizationProvider provider, ResourceType type, String path,
                                   String orgId)
    {
@@ -5709,6 +5935,13 @@ public class IdentityService {
    private final SecurityEngine securityEngine;
    private final SecurityProvider securityProvider;
    private final IdentityThemeService themeService;
+   /**
+    * Gets the observer that is told about the removals and renames of users and organizations.
+    */
+   IdentityLifecycleObserver lifecycleObserver() {
+      return IdentityLifecycleObserver.get();
+   }
+
    private final Logger LOG = LoggerFactory.getLogger(IdentityService.class);
    // the organization of a global identity in a permission grant, as Permission stores it
    private static final String GLOBAL_ORG_KEY = "__GLOBAL__";

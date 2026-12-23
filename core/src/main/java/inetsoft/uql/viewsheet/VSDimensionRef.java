@@ -1168,65 +1168,65 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
 
       if(rankingOptValue.getDValue() != null) {
          writer.print("<rankingOptValue>");
-         writer.print("<![CDATA[" + rankingOptValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(rankingOptValue.getDValue()) + "]]>");
          writer.println("</rankingOptValue>");
       }
 
       if(rankingOptValue.getRuntimeValue(true) != null) {
          writer.print("<rankingOptRValue>");
-         writer.print("<![CDATA[" + rankingOptValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(rankingOptValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</rankingOptRValue>");
       }
 
       if(rankingNValue.getDValue() != null) {
          writer.print("<rankingNValue>");
-         writer.print("<![CDATA[" + rankingNValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(rankingNValue.getDValue()) + "]]>");
          writer.println("</rankingNValue>");
       }
 
       if(rankingNValue.getRuntimeValue(true) != null) {
          writer.print("<rankingNRValue>");
-         writer.print("<![CDATA[" + rankingNValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(rankingNValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</rankingNRValue>");
       }
 
       if(rankingColValue.getDValue() != null) {
          writer.print("<rankingColValue>");
-         writer.print("<![CDATA[" + rankingColValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(rankingColValue.getDValue()) + "]]>");
          writer.println("</rankingColValue>");
       }
 
       if(rankingColValue.getRuntimeValue(true) != null) {
          writer.print("<rankingColRValue>");
-         writer.print("<![CDATA[" + rankingColValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(rankingColValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</rankingColRValue>");
       }
 
       if(sortByColValue.getDValue() != null) {
          writer.print("<sortByColValue>");
-         writer.print("<![CDATA[" + sortByColValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(sortByColValue.getDValue()) + "]]>");
          writer.println("</sortByColValue>");
       }
 
       if(sortByColValue.getRuntimeValue(true) != null) {
          writer.print("<sortByColRValue>");
-         writer.print("<![CDATA[" + sortByColValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(sortByColValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</sortByColRValue>");
       }
 
       if(dlevelValue.getDValue() != null) {
          writer.print("<dlevelValue>");
-         writer.print("<![CDATA[" + dlevelValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(dlevelValue.getDValue()) + "]]>");
          writer.println("</dlevelValue>");
       }
 
       if(dlevelValue.getRuntimeValue(true) != null) {
          writer.print("<dlevelRValue>");
-         writer.print("<![CDATA[" + dlevelValue.getRuntimeValue(true) + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(dlevelValue.getRuntimeValue(true))) + "]]>");
          writer.println("</dlevelRValue>");
       }
 
@@ -1238,26 +1238,26 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
 
       if(subVisibleValue.getDValue() != null) {
          writer.print("<subVisibleValue>");
-         writer.print("<![CDATA[" + subVisibleValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(subVisibleValue.getDValue()) + "]]>");
          writer.println("</subVisibleValue>");
       }
 
       if(subVisibleValue.getRuntimeValue(true) != null) {
          writer.print("<subVisibleRValue>");
-         writer.print("<![CDATA[" + subVisibleValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(subVisibleValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</subVisibleRValue>");
       }
 
       if(othersValue.getDValue() != null) {
          writer.print("<othersValue>");
-         writer.print("<![CDATA[" + othersValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(othersValue.getDValue()) + "]]>");
          writer.println("</othersValue>");
       }
 
       if(othersValue.getRuntimeValue(true) != null) {
          writer.print("<othersRValue>");
-         writer.print("<![CDATA[" + othersValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(othersValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</othersRValue>");
       }
@@ -1467,7 +1467,13 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
 
             if(col.getDataRef() instanceof AttributeRef) {
                AttributeRef aref = (AttributeRef) col.getDataRef();
-               setCaption(aref.getCaption());
+               String ccaption = aref.getCaption();
+
+               // follow the column's caption, but a column without one must not erase
+               // a caption set on this ref (e.g. the field title of a chart binding)
+               if(ccaption != null && !ccaption.isEmpty()) {
+                  setCaption(ccaption);
+               }
             }
          }
 

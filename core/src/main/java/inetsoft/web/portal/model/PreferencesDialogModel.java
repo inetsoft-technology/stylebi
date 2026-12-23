@@ -34,11 +34,15 @@ public class PreferencesDialogModel {
       this.changePasswordAvailable = changePasswordAvailable;
    }
 
-   public boolean isHistoryBarEnabled() {
+   /**
+    * Determines if the history bar is enabled. When the model is saved, <tt>null</tt> means that
+    * the stored setting is not changed.
+    */
+   public Boolean isHistoryBarEnabled() {
       return historyBarEnabled;
    }
 
-   public void setHistoryBarEnabled(boolean historyBarEnabled) {
+   public void setHistoryBarEnabled(Boolean historyBarEnabled) {
       this.historyBarEnabled = historyBarEnabled;
    }
 
@@ -52,6 +56,6 @@ public class PreferencesDialogModel {
 
    private String email;
    private boolean changePasswordAvailable;
-   private boolean historyBarEnabled;
+   private Boolean historyBarEnabled;
    private boolean disable = false;
 }

@@ -33,6 +33,25 @@ import java.util.Objects;
  */
 public class SelectionSet extends ObjectOpenHashSet<Object> {
    /**
+    * Get the value text of a selection item. It is the data string of the object, except for a
+    * whole-number Float outside the int range: Float.toString rounds it (2147483648f is
+    * 2.1474836E9), the text then parses to a double that no longer equals {@link #normalize}
+    * of the datum (its exact widening), and the click on the item is dropped (83883). Its exact
+    * plain decimal is used instead, as for the same value held as a double.
+    * @param obj the specified object.
+    * @return the value text, null for a null object.
+    */
+   public static String getItemValue(Object obj) {
+      if(obj instanceof Float f && Float.isFinite(f) && f.floatValue() == Math.rint(f) &&
+         Math.abs(f) >= Integer.MAX_VALUE)
+      {
+         return new java.math.BigDecimal(f.doubleValue()).toPlainString();
+      }
+
+      return obj == null ? null : Tool.getDataString(obj);
+   }
+
+   /**
     * Normalize an object.
     * @param obj the specified object.
     * return the normalized result.
@@ -89,7 +108,8 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
-    * Check if the value is a whole number above 2^53 that a double cannot hold, which is kept
+    * Check if the value is a whole number above 2^53, or a fraction with 16 or more integer
+    * digits (84769), that a double cannot hold, which is kept
     * as an exact key and must not be converted to the type of the other values (83027).
     */
    public static boolean isExactLargeIntegral(Object obj) {
@@ -97,7 +117,8 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
-    * Check if two normalized values are the same key. A whole number above 2^53 that a double
+    * Check if two normalized values are the same key. A large number (see
+    * {@link #isExactLargeIntegral}) that a double
     * cannot hold is compared exactly, so it is not the same as its neighbour Double (83027);
     * other values are compared as Tool.equals does.
     */
@@ -112,7 +133,8 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
-    * Get the exact key of a Long/BigInteger/BigDecimal whole number that a double cannot hold.
+    * Get the exact key of a Long/BigInteger/BigDecimal whole number or fraction that a
+    * double cannot hold.
     * @return a stripped BigDecimal for such a value, or null if the value normalizes as before.
     */
    private static Object normalizeLargeIntegral(Object obj) {
@@ -136,11 +158,9 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
          return null;
       }
 
+      // a fraction (9007199254740991.5) is a key of its own when a double does not hold it
+      // exactly (84769)
       BigDecimal stripped = big.stripTrailingZeros();
-
-      if(stripped.scale() > 0) {
-         return null;
-      }
 
       double dval = big.doubleValue();
 

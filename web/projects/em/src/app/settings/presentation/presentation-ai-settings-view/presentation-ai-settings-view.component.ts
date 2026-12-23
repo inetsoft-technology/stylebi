@@ -23,7 +23,7 @@ import { PresentationSettingsType } from "../presentation-settings-view/presenta
 import { PresentationAISettingsModel } from "./presentation-ai-settings-model";
 import { MatInput } from "@angular/material/input";
 import { MatFormField, MatLabel, MatHint } from "@angular/material/form-field";
-import { FormsModule } from "@angular/forms";
+import { FormsModule, ReactiveFormsModule, UntypedFormControl } from "@angular/forms";
 import { MatCheckbox } from "@angular/material/checkbox";
 import { MatCard, MatCardTitle, MatCardContent } from "@angular/material/card";
 
@@ -40,11 +40,29 @@ import { MatCard, MatCardTitle, MatCardContent } from "@angular/material/card";
 @Component({
     selector: "em-presentation-ai-settings-view",
     templateUrl: "./presentation-ai-settings-view.component.html",
-    imports: [MatCard, MatCardTitle, MatCardContent, MatCheckbox, FormsModule, MatFormField, MatLabel, MatInput, MatHint]
+    styleUrls: ["./presentation-ai-settings-view.component.scss"],
+    imports: [MatCard, MatCardTitle, MatCardContent, MatCheckbox, FormsModule, ReactiveFormsModule, MatFormField, MatLabel, MatInput, MatHint]
 })
 export class PresentationAISettingsViewComponent {
-   @Input() model: PresentationAISettingsModel;
    @Output() modelChanged = new EventEmitter<PresentationSettingsChanges>();
+   passwordControl = new UntypedFormControl("");
+   private _model: PresentationAISettingsModel;
+   private initialPassword = "";
+
+   /**
+    * The page reloads the model after every save, so setting a model re-initialises the
+    * password fields from it and no typed password outlives the model it was typed against.
+    */
+   @Input()
+   get model(): PresentationAISettingsModel {
+      return this._model;
+   }
+
+   set model(model: PresentationAISettingsModel) {
+      this._model = model;
+      this.initialPassword = model?.wizEventsRedisPassword ?? "";
+      this.passwordControl.reset(this.initialPassword);
+   }
 
    /**
     * Whether to show the wiz settings. Only a server with the wiz service reads and writes them,
@@ -55,11 +73,61 @@ export class PresentationAISettingsViewComponent {
       return !!this.model && "wizServiceUrl" in this.model;
    }
 
+   /**
+    * Whether to show the identity events Redis settings. A server that does not know them does
+    * not send the URL key and the page shows nothing of them.
+    */
+   get wizEventsVisible(): boolean {
+      return this.wizSettingsVisible && "wizEventsRedisUrl" in this.model;
+   }
+
+   /** Whether a stored password will be removed: it was stored and the field is now empty. */
+   get passwordRemoved(): boolean {
+      return !!this.model?.wizEventsRedisPasswordSet && !this.passwordControl.value;
+   }
+
+   /** Whether a URL is set while no password is stored or entered. */
+   get passwordMissing(): boolean {
+      return !!this.model?.wizEventsRedisUrl?.trim() && !this.passwordControl.value &&
+         !this.passwordRemoved;
+   }
+
+   /**
+    * Selects the untouched placeholder when the field gets the focus, so that the first keystroke
+    * replaces all of it instead of editing the placeholder into a new password.
+    */
+   selectPlaceholder(event: Event): void {
+      if(this.initialPassword !== "" && this.passwordControl.value === this.initialPassword) {
+         (event.target as HTMLInputElement).select();
+      }
+   }
+
    emitModel(): void {
+      if(this.wizEventsVisible) {
+         this.applyPassword();
+      }
+
       this.modelChanged.emit({
          model: this.model,
          modelType: PresentationSettingsType.AI_SETTINGS_MODEL,
          valid: true
       });
+   }
+
+   /**
+    * Writes the password field into the model. An untouched password goes back as it came (the
+    * server treats the placeholder as "keep"), a typed one is sent, and an emptied field clears
+    * a stored password.
+    */
+   private applyPassword(): void {
+      const password: string = this.passwordControl.value ?? "";
+      this.model.wizEventsRedisPassword = password;
+
+      if(password === "" && this.model.wizEventsRedisPasswordSet) {
+         this.model.wizEventsRedisPasswordClear = true;
+      }
+      else {
+         delete this.model.wizEventsRedisPasswordClear;
+      }
    }
 }

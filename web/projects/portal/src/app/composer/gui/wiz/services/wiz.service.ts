@@ -26,8 +26,8 @@ export class WizService {
       // always did; a viewer learns it from the viewsheet info and sends it then.
       availability.available$.pipe(filter(available => available), take(1)).subscribe(() => {
          this.http.get<{enabled: boolean}>("../api/wiz/pairing/feature").subscribe({
-            next: (res) => this.sheetAgentPairingEnabled = res.enabled,
-            error: () => this.sheetAgentPairingEnabled = false,
+            next: (res) => this.sheetAgentPairingEnabled = availability.pairingEnabled = res.enabled,
+            error: () => this.sheetAgentPairingEnabled = availability.pairingEnabled = false,
          });
       });
    }

@@ -43,6 +43,24 @@ class SQLHelperNullsSortHighTest {
    }
 
    @Test
+   void derbySortsNullHigh() {
+      // Bug #83671
+      assertTrue(SQLHelper.getSQLHelper("derby").isNullsSortHigh());
+      assertTrue(SQLHelper.getSQLHelper("derby embedded").isNullsSortHigh());
+      assertTrue(SQLHelper.getSQLHelper("cloudscape").isNullsSortHigh());
+   }
+
+   @Test
+   void clickhouseSortsNullAlwaysLast() {
+      // Bug #83671: NULLS LAST in both directions is not "high"
+      SQLHelper helper = SQLHelper.getSQLHelper("clickhouse");
+      assertTrue(helper.isNullsSortAlwaysLast());
+      assertFalse(helper.isNullsSortHigh());
+      assertFalse(SQLHelper.getSQLHelper("db2").isNullsSortAlwaysLast());
+      assertFalse(SQLHelper.getSQLHelper("mysql").isNullsSortAlwaysLast());
+   }
+
+   @Test
    void otherDialectsKeepNullLowest() {
       assertFalse(SQLHelper.getSQLHelper("mysql").isNullsSortHigh());
       assertFalse(SQLHelper.getSQLHelper("sql server").isNullsSortHigh());

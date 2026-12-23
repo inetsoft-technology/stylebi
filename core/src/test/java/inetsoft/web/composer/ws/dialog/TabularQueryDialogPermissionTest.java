@@ -36,6 +36,7 @@ import inetsoft.util.log.LogManager;
 import inetsoft.web.composer.ComposerControllerErrorHandler;
 import inetsoft.web.composer.model.ws.*;
 import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
+import inetsoft.web.notifications.NotificationService;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
@@ -99,7 +100,7 @@ class TabularQueryDialogPermissionTest {
       securityEngine = mock(SecurityEngine.class);
       serviceProxy = mock(TabularQueryDialogServiceProxy.class);
       controller = new TabularQueryDialogController(
-         serviceProxy, mock(FileSystemService.class), securityEngine);
+         serviceProxy, mock(FileSystemService.class), securityEngine, mock(NotificationService.class));
       request = mock(HttpServletRequest.class);
       HttpSession session = mock(HttpSession.class);
       when(request.getSession()).thenReturn(session);

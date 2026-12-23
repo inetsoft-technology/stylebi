@@ -107,6 +107,8 @@ class ManagedFolderPolicyDefaultTest {
       assertFalse(policy.isSessionRootFolder(folder));
       assertFalse(policy.isSessionRootFolder(root));
       assertFalse(policy.isSessionRootFolder(null));
+      assertFalse(policy.isSessionPrivateAsset(folder));
+      assertFalse(policy.isSessionPrivateAsset(null));
 
       for(ResourceType type : new ResourceType[] { ResourceType.REPORT, ResourceType.ASSET,
                                                    ResourceType.SCRIPT, null })

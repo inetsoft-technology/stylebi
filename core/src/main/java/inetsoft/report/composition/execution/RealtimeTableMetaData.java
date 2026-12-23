@@ -225,28 +225,10 @@ public class RealtimeTableMetaData extends TableMetaData {
          Map<ColumnMetaData[], List<Object>> ranges = new HashMap<>();
          // a selected string also selects the items that differ from it only by case, as the
          // condition that filters the table treats them as equal (83527). The tree path check in
-         // find() compares the exact strings, so the columns of a tree path stay exact.
+         // find() is folded the same way, so the columns of a multi-level tree path are folded
+         // like any other (83760, 83879).
          boolean foldCase = caseInsensitiveSelection && !cube && !Tool.isCaseSensitive();
-         Set<ColumnMetaData> exactCols = new HashSet<>();
-
-         if(foldCase) {
-            for(String key : selections.keySet()) {
-               if(key.startsWith(SelectionVSAssembly.SELECTION_PATH) &&
-                  selections.get(key).size() > 0)
-               {
-                  String[] cols = VSUtil.parseSelectionKey(
-                     key.substring(SelectionVSAssembly.SELECTION_PATH.length()));
-
-                  for(String pcol : cols) {
-                     ColumnMetaData pmeta = colmap.get(pcol);
-
-                     if(pmeta != null) {
-                        exactCols.add(pmeta);
-                     }
-                  }
-               }
-            }
-         }
+         Map<ColumnMetaData[], FoldedPaths> foldedPaths = foldCase ? new HashMap<>() : null;
 
          // create a bitmap array, with one bitmap per column selection. The
          // selected value positions are marked as 1.
@@ -274,6 +256,10 @@ public class RealtimeTableMetaData extends TableMetaData {
 
                   if(idxs != null) {
                      pathselection.put(idxs, paths);
+
+                     if(foldCase) {
+                        foldedPaths.put(idxs, new FoldedPaths(paths));
+                     }
                   }
                }
 
@@ -347,7 +333,7 @@ public class RealtimeTableMetaData extends TableMetaData {
                      bitmaps[idx].set(vidx);
                   }
 
-                  if(foldCase && !exactCols.contains(cmeta)) {
+                  if(foldCase) {
                      int[] equivalents = cmeta.getCaseInsensitiveIndexes(val);
 
                      if(equivalents != null) {
@@ -373,7 +359,7 @@ public class RealtimeTableMetaData extends TableMetaData {
 
             for(int k = 0; k < fragment.length && r < tcnt; r++, k++) {
                RowTuple tuple = (RowTuple) fragment[k];
-               int[] vidx = tuple.find(bitmaps, pathselection, rangeFilters, tcols);
+               int[] vidx = tuple.find(bitmaps, pathselection, foldedPaths, rangeFilters, tcols);
 
                if(vidx != null) {
                   RowKey key = new RowKey(vidx);
@@ -1078,6 +1064,96 @@ public class RealtimeTableMetaData extends TableMetaData {
    }
 
    /**
+    * The selected paths of a tree folded by case, to check a row as the condition that filters
+    * the table does (83879). The strings are folded character by character, so the blanks of
+    * ' abc' and 'abc ' are kept, and a custom sree.collator is not applied.
+    */
+   private static final class FoldedPaths {
+      FoldedPaths(Set<Object> paths) {
+         for(Object obj : paths) {
+            String path = fold(String.valueOf(obj));
+            this.paths.add(path);
+
+            // the marker (folded like the path) of the selected children of a parent. The parents that differ only by
+            // case are counted apart, as the child selection of one of them does not restrict
+            // the children of the others.
+            if(path.endsWith(MARKER)) {
+               markers.merge(path.substring(0, path.length() - MARKER.length()), 1, Integer::sum);
+            }
+            else {
+               nodes.merge(path, 1, Integer::sum);
+            }
+         }
+      }
+
+      /**
+       * Check the path check of a level for a row.
+       * @param cols the columns of the path up to the level.
+       */
+      boolean accept(RowTuple row, ColumnMetaData[] cols) {
+         ColumnMetaData[] parentCols = Arrays.copyOf(cols, cols.length - 1);
+         // the marker key is the raw parent path, as stored by the tree selection
+         Integer mcnt = markers.get(row.getPath(parentCols, false, this));
+
+         if(mcnt == null || paths.contains(row.getPath(cols, false, this))) {
+            return true;
+         }
+
+         // a parent that has no child selected accepts all its children
+         return mcnt < nodes.getOrDefault(row.getPath(parentCols, false, this), 0);
+      }
+
+      /**
+       * Get the folded data string of a value of a column.
+       */
+      String getString(ColumnMetaData col, int vidx) {
+         String[] strs = cache.get(col);
+
+         if(strs == null || vidx >= strs.length) {
+            strs = new String[Math.max(col.getValues().size(), vidx + 1)];
+            cache.put(col, strs);
+         }
+
+         String str = strs[vidx];
+
+         if(str == null) {
+            str = fold(Tool.getDataString(col.getValue(vidx), true, true));
+            strs[vidx] = str;
+         }
+
+         return str;
+      }
+
+      /**
+       * Fold a string as CoreTool.compare does for the case insensitive rule.
+       */
+      private static String fold(String str) {
+         StringBuilder buf = null;
+
+         for(int i = 0; i < str.length(); i++) {
+            char ch = str.charAt(i);
+            char folded = Character.toLowerCase(Character.toUpperCase(ch));
+
+            if(folded != ch && buf == null) {
+               buf = new StringBuilder(str.length()).append(str, 0, i);
+            }
+
+            if(buf != null) {
+               buf.append(folded);
+            }
+         }
+
+         return buf == null ? str : buf.toString();
+      }
+
+      private static final String MARKER = fold("/CHILD_SELECTION_EXISTS");
+      private final Set<String> paths = new HashSet<>();
+      private final Map<String, Integer> markers = new HashMap<>();
+      private final Map<String, Integer> nodes = new HashMap<>();
+      private final Map<ColumnMetaData, String[]> cache = new HashMap<>();
+   }
+
+   /**
     * This class captures a distinct row.
     */
    private static final class RowTuple implements Serializable {
@@ -1137,6 +1213,8 @@ public class RealtimeTableMetaData extends TableMetaData {
        * column value index.
        * @param bitmaps a bitmap marks the selected items for each column.
        * @param pathselection tree path selection.
+       * @param foldedPaths the tree path selection folded by case, or null to compare the
+       * exact strings.
        * @param ranges the range conditions, one filter per range selection key.
        * @param tcols the target columns.
        * @return value indexes of target column, or null if the row doesn't
@@ -1144,6 +1222,7 @@ public class RealtimeTableMetaData extends TableMetaData {
        */
       public int[] find(BitSet[] bitmaps,
                         Map<ColumnMetaData[], Set<Object>> pathselection,
+                        Map<ColumnMetaData[], FoldedPaths> foldedPaths,
                         RangeFilter[] ranges,
                         int[] tcols)
       {
@@ -1159,13 +1238,20 @@ public class RealtimeTableMetaData extends TableMetaData {
 
             // Can start at level 2. Level 1 selection is taken care of by regular selection set
             // elsewhere.
+            FoldedPaths folded = foldedPaths == null ? null : foldedPaths.get(cols);
+
             for(int i = 2; i <= cols.length; i++) {
                final ColumnMetaData[] subPathCols = Arrays.copyOfRange(cols, 0, i);
-               // Use encode to get the correct parent path and
-               // avoid getting the wrong parent path due to "/" in the value.
-               String epstr = getPath(subPathCols, true);
-               int lastdash = epstr.lastIndexOf('/');
-               String dstr = epstr.substring(0, lastdash + 1) + "CHILD_SELECTION_EXISTS";
+               if(folded != null) {
+                  if(!folded.accept(this, subPathCols)) {
+                     return null;
+                  }
+
+                  continue;
+               }
+
+               // the marker key is the raw parent path, as stored by the tree selection
+               String dstr = getPath(Arrays.copyOf(subPathCols, i - 1), false) + "/CHILD_SELECTION_EXISTS";
 
                if(paths.contains(dstr) && !paths.contains(getPath(subPathCols, false))) {
                   return null;
@@ -1197,6 +1283,16 @@ public class RealtimeTableMetaData extends TableMetaData {
        * Get the path of the specified columns.
        */
       private String getPath(ColumnMetaData[] cols, boolean encode) {
+         return getPath(cols, encode, null);
+      }
+
+      /**
+       * Get the path of the specified columns.
+       * @param folded the folded strings of the values, or null to use the exact strings.
+       */
+      private String getPath(ColumnMetaData[] cols, boolean encode, FoldedPaths folded) {
+         // a null item is spelled __null__ (CoreTool.FAKE_NULL), as the selection tree writes
+         // it in the selected paths, so it matches that node and never a text value "null"
          StringBuilder buf = new StringBuilder();
 
          for(int i = 0; i < cols.length; i++) {
@@ -1204,8 +1300,10 @@ public class RealtimeTableMetaData extends TableMetaData {
                buf.append("/");
             }
 
-            Object val = cols[i].getValue(tuple[cols[i].getIndex()]);
-            String dataString = Tool.getDataString(val);
+            int vidx = tuple[cols[i].getIndex()];
+            String dataString = folded == null ?
+               Tool.getDataString(cols[i].getValue(vidx), true, true) :
+               folded.getString(cols[i], vidx);
             buf.append(encode ? Tool.byteEncode(dataString) : dataString);
          }
 

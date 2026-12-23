@@ -500,7 +500,21 @@ public class RepositoryObjectService {
                break;
             case RepositoryEntry.FOLDER:
             case RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER:
-               if(RecycleUtils.isInRecycleBin(node.path())) {
+               if(isManagedFolder(node, registry)) {
+                  // Bug #84225, a managed folder created by an extension is in the asset
+                  // repository only and not in the replet registry, whose rename and remove find
+                  // nothing to change for it, so it is removed from the asset repository
+                  // directly, as the Composer does, and the policy removes what belongs to it.
+                  // A managed path that is registered (created in EM) is in both stores, and
+                  // the asset repository refuses to remove it, so it takes the registry path.
+                  AssetRepository assetRepository = AssetUtil.getAssetRepository(false);
+                  AssetEntry managedFolder = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                     AssetEntry.Type.REPOSITORY_FOLDER, node.path(), null);
+                  assetRepository.removeFolder(managedFolder, principal, true);
+                  ManagedFolderPolicy.get().afterFolderRemoved(
+                     assetRepository, node.path(), principal);
+               }
+               else if(RecycleUtils.isInRecycleBin(node.path())) {
                   removeFolder(node, registry);
                }
                else if(permanent) {
@@ -1755,6 +1769,13 @@ public class RepositoryObjectService {
                "em.common.security.no.permission", src));
          }
       }
+   }
+
+   private static boolean isManagedFolder(TreeNodeInfo node, RepletRegistry registry) {
+      return node.owner() == null && node.path() != null &&
+         !RecycleUtils.isInRecycleBin(node.path()) &&
+         ManagedFolderPolicy.get().isManagedFolder(node.path()) &&
+         (registry == null || !registry.isFolder(node.path()));
    }
 
    private String getActionRecordType(int repositoryType) {

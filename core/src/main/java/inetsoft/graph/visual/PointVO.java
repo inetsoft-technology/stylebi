@@ -157,15 +157,22 @@ public class PointVO extends ElementVO {
       // optimization, only create new graphics for pdf, more efficient for pdf and less
       // efficient for svg
       boolean createG = g instanceof PDFDevice;
-      Graphics2D g2 = createG ? (Graphics2D) g.create() : g;
 
       if(outline != null) {
          Shape shape = getShape(shp, pos, radius, elem.getSizeFrame() != null);
-         g.setStroke(new BasicStroke(2));
-         g.setColor(outline);
-         g.draw(shape);
-         g.setStroke(new BasicStroke(1));
+
+         // a cleared shape draws nothing, so it has no outline
+         if(shape != null) {
+            g.setStroke(new BasicStroke(2));
+            g.setColor(outline);
+            g.draw(shape);
+            g.setStroke(new BasicStroke(1));
+         }
       }
+
+      // create only after the outline is drawn on g: g must not be used while g2 is open, or
+      // g2.dispose() reverts g's pdf state behind its cached color and stroke (Bug #85062)
+      Graphics2D g2 = createG ? (Graphics2D) g.create() : g;
 
       if(shp.isFill()) {
          if(alpha != 1) {

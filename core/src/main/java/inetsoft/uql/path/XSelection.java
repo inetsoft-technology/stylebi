@@ -36,6 +36,8 @@ import org.slf4j.LoggerFactory;
 import java.io.StringReader;
 import java.text.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -1002,7 +1004,7 @@ public class XSelection implements java.io.Serializable, java.lang.Cloneable {
                      }
                   }
                   else if(errors[col] < 1000) {
-                     val = fmts[col].parseObject(str);
+                     val = fmts[col].parseObject(normalizeFraction(str, fmts[col]));
                   }
                }
                catch(Exception e) {
@@ -1690,6 +1692,46 @@ public class XSelection implements java.io.Serializable, java.lang.Cloneable {
 
    private Map<String, Boolean> fixedFmtMap = new HashMap<>();
    protected transient BidiMap<String, String> pathAliases = new BidiMap<>();
+
+   /**
+    * Rewrites the seconds fraction of a date-time string to exactly three digits when the format
+    * reads milliseconds ("ss.SSS"). SimpleDateFormat reads the digits of an S field as a number of
+    * milliseconds, so ".5" would be 5 ms and ".123456" would be 123456 ms. A fraction is a decimal
+    * (ISO 8601), so it is truncated or padded to milliseconds, and a missing fraction is read as
+    * ".000" so that whole-second rows of a fractional column still parse.
+    */
+   static String normalizeFraction(String str, Format fmt) {
+      if(!(fmt instanceof SimpleDateFormat) ||
+         !MILLIS_FORMAT.matcher(((SimpleDateFormat) fmt).toPattern()).find())
+      {
+         return str;
+      }
+
+      // the seconds are the last ":dd:dd" (an earlier one can be a colon separated date)
+      Matcher m = SECONDS_FRACTION.matcher(str);
+      int start = -1;
+      int end = -1;
+      String seconds = null;
+      String fraction = null;
+
+      while(m.find()) {
+         start = m.start();
+         end = m.end();
+         seconds = m.group(1);
+         fraction = m.group(2);
+      }
+
+      if(seconds == null) {
+         return str;
+      }
+
+      fraction = ((fraction == null ? "" : fraction) + "000").substring(0, 3);
+      return str.substring(0, start) + seconds + "." + fraction + str.substring(end);
+   }
+
+   private static final Pattern MILLIS_FORMAT = Pattern.compile("mm:ss\\.SSS(?!S)");
+   private static final Pattern SECONDS_FRACTION = Pattern.compile(
+      "(:[0-9]{2}:[0-9]{2})(?:\\.([0-9]{1,9})(?![0-9])|(?![0-9]|\\.[0-9]))");
 
    private static final Logger LOG =
       LoggerFactory.getLogger(XSelection.class);

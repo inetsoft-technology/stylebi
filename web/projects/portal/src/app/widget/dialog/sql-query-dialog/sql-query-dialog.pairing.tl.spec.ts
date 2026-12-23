@@ -83,7 +83,7 @@ function dialogModel(overrides: Partial<SqlQueryDialogModel> = {}): SqlQueryDial
 
 /** `wizService` false renders what a server without the wiz service shows (wiz migration D34). */
 async function renderDialog(model: SqlQueryDialogModel, agentPairing: SqlAgentPairing | null,
-                            wizService: boolean = true)
+                            wizService: boolean = true, pairingEnabled: boolean = true)
 {
    const controller: any = {
       dataSource: "ds1", subQuery: false, sqlConditionProvider: {},
@@ -98,7 +98,7 @@ async function renderDialog(model: SqlQueryDialogModel, agentPairing: SqlAgentPa
       providers: [
          provideHttpClient(), provideHttpClientTesting(),
          { provide: ModelService, useValue: { getModel: vi.fn(() => of([])), sendModel: vi.fn() } },
-         ...(wizService ? [provideWizAvailable()] : [])
+         ...(wizService ? [provideWizAvailable(pairingEnabled)] : [])
       ],
       componentInputs: { controller, initTableName: "SQL Query1", tables: [], agentPairing }
    });
@@ -122,6 +122,12 @@ describe("SQL query dialog - Connect to Claude pairing (bug #80459)", () => {
 
       it("shows no button on a server without the wiz service (D34)", async () => {
          await renderDialog(dialogModel(), pairing(makeSocket()), false);
+
+         expect(connectButtons()).toHaveLength(0);
+      });
+
+      it("shows no button while agent pairing is off (bug #85240)", async () => {
+         await renderDialog(dialogModel(), pairing(makeSocket()), true, false);
 
          expect(connectButtons()).toHaveLength(0);
       });
@@ -262,6 +268,13 @@ describe("SQL query dialog - Connect to Claude pairing (bug #80459)", () => {
 
       it("shows the SQL String tab but no button on a server without the wiz service (D34)", async () => {
          await renderDialog(advanced(), pairing(makeSocket()), false);
+
+         expect(screen.queryByText("_#(SQL String)")).toBeTruthy();
+         expect(connectButtons()).toHaveLength(0);
+      });
+
+      it("shows the SQL String tab but no button while agent pairing is off (bug #85240)", async () => {
+         await renderDialog(advanced(), pairing(makeSocket()), true, false);
 
          expect(screen.queryByText("_#(SQL String)")).toBeTruthy();
          expect(connectButtons()).toHaveLength(0);

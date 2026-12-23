@@ -3657,6 +3657,8 @@ public abstract class GraphGenerator {
                point.setSizeFrame(new StaticSizeFrame(1));
             }
 
+            point.setShapeFrame(new StaticShapeFrame(GShape.FILLED_CIRCLE));
+
             if(desc.getPlotDescriptor().isPointLine()) {
                String markerShape = desc.getPlotDescriptor().getMarkerShape();
                int markerSize = desc.getPlotDescriptor().getMarkerSize();
@@ -4655,7 +4657,7 @@ public abstract class GraphGenerator {
       if(GraphTypeUtil.supportsFrame(info, chartType2, getShapeFrame(elem), elem,
                                      desc.getPlotDescriptor()) &&
          (elem.getShapeFrame() == null ||
-          GraphTypes.isGantt(chartType) && !(elem instanceof PointElement)))
+          GraphTypes.isGantt(chartType) && !isDefaultGanttMilestone(elem)))
       {
          fixShapeFrame(getShapeFrame(elem), elem);
       }
@@ -5173,6 +5175,16 @@ public abstract class GraphGenerator {
       }
 
       return 1;
+   }
+
+   /**
+    * Check if this is a Gantt milestone with no shape of its own and no field bound to the shape,
+    * which keeps the diamond it is created with.
+    */
+   private boolean isDefaultGanttMilestone(GraphElement elem) {
+      return elem instanceof PointElement && info instanceof GanttChartInfo &&
+         ((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef milestone &&
+         milestone.getShapeFrame() == null && getShapeFrame(elem).getField() == null;
    }
 
    /**

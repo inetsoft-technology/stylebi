@@ -251,6 +251,53 @@ public final class SubMVQuery implements XTransferable, Cloneable {
       if(conds != null) {
          cond = (XFilterNode) conds.get(blockIndex);
       }
+
+      if(foldMaps != null) {
+         fold = blockIndex >= 0 && blockIndex < foldMaps.size() ? foldMaps.get(blockIndex) : null;
+      }
+   }
+
+   /**
+    * Set the case folding map of each block (see {@link #createFoldMap}), like the per block
+    * conditions. The map of the block is picked by {@link #setBlockIndex}.
+    */
+   public void setFoldMaps(List<int[][]> foldMaps) {
+      this.foldMaps = foldMaps;
+   }
+
+   /**
+    * Get the case folding map of the block of this query: for each group, the
+    * (index, representative index) pairs of the dictionary of the block, or null.
+    */
+   public int[][] getFoldMap() {
+      return fold;
+   }
+
+   /**
+    * Create the case folding map of one block (Bug #84772).
+    *
+    * @param dicts      the dictionary of each group in the block, null if not a dictionary.
+    * @param foldGroups true for the groups whose case variants are one group.
+    *
+    * @return the (index, representative index) pairs for each group (null for a group that
+    * doesn't fold or has no case variants), or null if no group has any.
+    */
+   public static int[][] createFoldMap(XDimDictionary[] dicts, boolean[] foldGroups) {
+      if(dicts == null || foldGroups == null) {
+         return null;
+      }
+
+      int[][] map = new int[dicts.length][];
+      boolean found = false;
+
+      for(int i = 0; i < dicts.length && i < foldGroups.length; i++) {
+         if(foldGroups[i] && dicts[i] != null) {
+            map[i] = dicts[i].getCaseFoldMap();
+            found = found || map[i] != null;
+         }
+      }
+
+      return found ? map : null;
    }
 
    /**
@@ -294,6 +341,7 @@ public final class SubMVQuery implements XTransferable, Cloneable {
          subquery.detail = detail;
          subquery.order = order;
          subquery.cols = cols;
+         subquery.fold = fold;
          return subquery;
       }
       catch(Exception ex) {
@@ -356,6 +404,32 @@ public final class SubMVQuery implements XTransferable, Cloneable {
             cond = new XBinaryCondition();
             cond.parseXML(node);
          }
+      }
+
+      fold = null;
+      list = Tool.getChildNodesByTagName(root, "fold");
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element elem = (Element) list.item(i);
+         int g = Integer.parseInt(Tool.getAttribute(elem, "g"));
+         String text = Tool.getValue(elem);
+
+         if(g < 0 || g >= dataRefCount || text == null || text.isEmpty()) {
+            continue;
+         }
+
+         String[] items = text.split(",");
+         int[] pairs = new int[items.length];
+
+         for(int j = 0; j < items.length; j++) {
+            pairs[j] = Integer.parseInt(items[j]);
+         }
+
+         if(fold == null) {
+            fold = new int[dataRefCount][];
+         }
+
+         fold[g] = pairs;
       }
    }
 
@@ -420,6 +494,22 @@ public final class SubMVQuery implements XTransferable, Cloneable {
          cond.writeXML(writer);
       }
 
+      for(int g = 0; fold != null && g < fold.length; g++) {
+         if(fold[g] != null) {
+            writer.print("<fold g=\"" + g + "\">");
+
+            for(int j = 0; j < fold[g].length; j++) {
+               if(j > 0) {
+                  writer.print(',');
+               }
+
+               writer.print(fold[g][j]);
+            }
+
+            writer.println("</fold>");
+         }
+      }
+
       writer.println("</s>");
       writer.flush();
    }
@@ -466,4 +556,6 @@ public final class SubMVQuery implements XTransferable, Cloneable {
    private Integer timezoneOffset; // timezone offset of server
    private transient String[] cols;
    private transient List<XNode> conds;
+   private transient List<int[][]> foldMaps;
+   private int[][] fold; // case folding map of the block (setBlockIndex)
 }

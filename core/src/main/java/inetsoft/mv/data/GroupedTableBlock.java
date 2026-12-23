@@ -203,6 +203,7 @@ public final class GroupedTableBlock extends SubTableBlock {
       infos = donly ? null : new FormulaInfo[mcnt];
       order = query.order;
       headers = getHeaders(query);
+      initFold(query.getFoldMap());
       String[] aggregates = query.getAggregateColumns();
 
       for(int i = 0; i < headers.length; i++) {
@@ -234,6 +235,59 @@ public final class GroupedTableBlock extends SubTableBlock {
    }
 
    /**
+    * Split the case folding map of the block (SubMVQuery.getFoldMap) into the sorted indexes
+    * to replace and their representatives, for a binary search per row.
+    */
+   private void initFold(int[][] map) {
+      foldFrom = null;
+      foldTo = null;
+
+      for(int g = 0; map != null && g < map.length && g < dcnt; g++) {
+         if(map[g] == null || map[g].length < 2) {
+            continue;
+         }
+
+         if(foldFrom == null) {
+            foldFrom = new long[dcnt][];
+            foldTo = new long[dcnt][];
+         }
+
+         int n = map[g].length / 2;
+         foldFrom[g] = new long[n];
+         foldTo[g] = new long[n];
+
+         for(int i = 0; i < n; i++) {
+            foldFrom[g][i] = map[g][i * 2];
+            foldTo[g][i] = map[g][i * 2 + 1];
+         }
+      }
+   }
+
+   /**
+    * Replace the dictionary index of a string value by the index of the representative of its
+    * case folding class, so the case variants are one group when strings compare case
+    * insensitively (Bug #84772). Grouping them here, not on the server, lets every sub formula
+    * (e.g. distinct count) see all rows of the group.
+    */
+   private void fold(MVRow row) {
+      if(foldFrom == null) {
+         return;
+      }
+
+      long[] groups = row.getGroups();
+
+      for(int g = 0; g < foldFrom.length; g++) {
+         if(foldFrom[g] != null) {
+            int idx = Arrays.binarySearch(foldFrom[g], groups[g]);
+
+            if(idx >= 0) {
+               groups[g] = foldTo[g][idx];
+            }
+         }
+      }
+   }
+
+   /**
     * Set which groups hold <code>Double.doubleToLongBits</code> keys (double, float, time,
     * date and timestamp columns), so that they are sorted by numeric value.
     */
@@ -246,6 +300,7 @@ public final class GroupedTableBlock extends SubTableBlock {
     */
    @Override
    public void addRow(MVRow row) {
+      fold(row);
       row.hash = 0;
       RowMap.Entry node = map.put(row);
       MVRow group = node.row;
@@ -266,6 +321,7 @@ public final class GroupedTableBlock extends SubTableBlock {
     */
    @Override
    public void addDRow(MVRow row) {
+      fold(row);
       row.hash = 0;
       RowMap.Entry node = map.put(row);
       MVRow group = node.row;
@@ -599,4 +655,7 @@ public final class GroupedTableBlock extends SubTableBlock {
    private boolean[] orders;
    private boolean[] bitKeys;
    private boolean donly;
+   // case folding map of the block: sorted indexes and their representatives, per group
+   private long[][] foldFrom;
+   private long[][] foldTo;
 }

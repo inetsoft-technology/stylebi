@@ -214,6 +214,121 @@ class UserTextCdataRoundTripTest {
       assertFalse(back.getAssembly("Text2").getVSAssemblyInfo().isVisible());
    }
 
+   /**
+    * Bug #85074: the N of an aggregate (Nth Largest), the N / ranking column / sort-by of a
+    * dimension and the other dynamic values of a binding were written without escaping.
+    */
+   @Test
+   void viewsheetChartBindingNExpressions() throws Exception {
+      final String n = "var a = [1, 5]; var b = [1]; a[b[0]]>1 ? 1 : 2";
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      ChartVSAssemblyInfo chinfo = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      VSChartDimensionRef dim = new VSChartDimensionRef();
+      dim.setGroupColumnValue("d");
+      dim.setRankingOptionValue("=" + n);
+      dim.setRankingNValue("=" + n);
+      dim.setRankingColValue("rc" + TEXT);
+      dim.setSortByColValue("sb" + TEXT);
+      VSChartAggregateRef agg = new VSChartAggregateRef();
+      agg.setColumnValue("m");
+      agg.setNValue("=" + n);
+      agg.setPercentageOptionValue("=" + n);
+      chinfo.getVSChartInfo().addXField(dim);
+      chinfo.getVSChartInfo().addYField(agg);
+      vs.addAssembly(chart);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85074c"), vs);
+
+      ChartVSAssemblyInfo chback =
+         (ChartVSAssemblyInfo) back.getAssembly("Chart1").getVSAssemblyInfo();
+      VSDimensionRef dback = (VSDimensionRef) chback.getVSChartInfo().getXField(0);
+      assertEquals("=" + n, dback.getRankingOptionValue());
+      assertEquals("=" + n, dback.getRankingNValue());
+      assertEquals("rc" + TEXT, dback.getRankingColValue());
+      assertEquals("sb" + TEXT, dback.getSortByColValue());
+      VSAggregateRef aback = (VSAggregateRef) chback.getVSChartInfo().getYField(0);
+      assertEquals("=" + n, aback.getNValue());
+      assertEquals("=" + n, aback.getPercentageOptionValue());
+   }
+
+   @Test
+   void viewsheetTextScalarBindingNExpression() throws Exception {
+      final String n = "=a[b[0]]>1 ? 1 : 2";
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly text = new TextVSAssembly(vs, "Text1");
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setTableName("Query1");
+      binding.setColumnValue("c" + TEXT);
+      binding.setColumn2Value("c2" + TEXT);
+      binding.setAggregateValue("Nth Largest");
+      binding.setNValue(n);
+      ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).setScalarBindingInfo(binding);
+      vs.addAssembly(text);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85074t"), vs);
+
+      ScalarBindingInfo bback = ((TextVSAssemblyInfo) back.getAssembly("Text1")
+         .getVSAssemblyInfo()).getScalarBindingInfo();
+      assertEquals(n, bback.getNValue());
+      assertEquals("c" + TEXT, bback.getColumnValue());
+      assertEquals("c2" + TEXT, bback.getColumn2Value());
+   }
+
+   @Test
+   void viewsheetSliderRangeExpressions() throws Exception {
+      final String js = "=a[b[0]]>1 ? 1 : 2";
+      Viewsheet vs = new Viewsheet();
+      SliderVSAssembly slider = new SliderVSAssembly(vs, "Slider1");
+      SliderVSAssemblyInfo sinfo = (SliderVSAssemblyInfo) slider.getVSAssemblyInfo();
+      sinfo.setMaxValue(js + "+1");
+      sinfo.setMinValue(js + "+2");
+      sinfo.setIncrementValue(js + "+3");
+      vs.addAssembly(slider);
+      GaugeVSAssembly gauge = new GaugeVSAssembly(vs, "Gauge1");
+      GaugeVSAssemblyInfo ginfo = (GaugeVSAssemblyInfo) gauge.getVSAssemblyInfo();
+      ginfo.setMaxValue(js + "+1");
+      ginfo.setMinValue(js + "+2");
+      ginfo.setMajorIncValue(js + "+3");
+      ginfo.setMinorIncValue(js + "+4");
+      ginfo.setTargetValue(js + "+5");
+      vs.addAssembly(gauge);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85074s"), vs);
+
+      SliderVSAssemblyInfo sback = (SliderVSAssemblyInfo) back.getAssembly("Slider1")
+         .getVSAssemblyInfo();
+      assertEquals(js + "+1", sback.getMaxValue());
+      assertEquals(js + "+2", sback.getMinValue());
+      assertEquals(js + "+3", sback.getIncrementValue());
+      GaugeVSAssemblyInfo gback = (GaugeVSAssemblyInfo) back.getAssembly("Gauge1")
+         .getVSAssemblyInfo();
+      assertEquals(js + "+1", gback.getMaxValue());
+      assertEquals(js + "+2", gback.getMinValue());
+      assertEquals(js + "+3", gback.getMajorIncValue());
+      assertEquals(js + "+4", gback.getMinorIncValue());
+      assertEquals(js + "+5", gback.getTargetValue());
+   }
+
+   @Test
+   void viewsheetInputBindingColumnAndRow() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextInputVSAssembly input = new TextInputVSAssembly(vs, "TextInput1");
+      TextInputVSAssemblyInfo info = (TextInputVSAssemblyInfo) input.getVSAssemblyInfo();
+      info.setTableName("T]]>1");
+      info.setColumnValue("c" + TEXT);
+      info.setRowValue("r" + TEXT);
+      vs.addAssembly(input);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85074i"), vs);
+
+      TextInputVSAssemblyInfo iback = (TextInputVSAssemblyInfo) back.getAssembly("TextInput1")
+         .getVSAssemblyInfo();
+      assertEquals("T]]>1", iback.getTableName());
+      assertEquals("c" + TEXT, iback.getColumnValue());
+      assertEquals("r" + TEXT, iback.getRowValue());
+   }
+
    @Test
    void worksheetColumnAliasCaptionDescriptionAndView() throws Exception {
       Worksheet ws = new Worksheet();

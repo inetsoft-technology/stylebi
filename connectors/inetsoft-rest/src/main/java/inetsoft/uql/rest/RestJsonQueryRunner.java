@@ -22,6 +22,7 @@ import com.jayway.jsonpath.PathNotFoundException;
 import com.jayway.jsonpath.spi.json.JsonProvider;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XTableNode;
+import inetsoft.uql.tabular.SandboxSampleableQuery;
 import inetsoft.uql.rest.json.*;
 import inetsoft.uql.rest.json.lookup.*;
 import inetsoft.uql.util.*;
@@ -141,8 +142,11 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                 return;
             }
 
+            // no sample from a sandbox-sampleable query (GraphQL) makes the external service
+            // sample the built table instead, keyed by column name; keep that for wrapped records
             final JsonRowSampler.Result result =
-                JsonRowSampler.sample(selectedData, Math.min(requested, ceiling));
+                JsonRowSampler.sample(selectedData, Math.min(requested, ceiling),
+                                      !(query instanceof SandboxSampleableQuery));
             query.setSampleRows(result.getRows(), result.isTruncated());
         }
         catch(Exception ex) {

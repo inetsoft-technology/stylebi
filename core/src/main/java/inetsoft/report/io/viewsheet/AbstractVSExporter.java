@@ -331,7 +331,10 @@ public abstract class AbstractVSExporter implements VSExporter {
             VSAssembly assembly = (VSAssembly) assemblies[i];
 
             if(needExport(assembly)) {
-               if(assembly instanceof TableDataVSAssembly || assembly instanceof ChartVSAssembly) {
+               // fitCharts: a chart keeps its assembly size (Bug #84880)
+               if(assembly instanceof TableDataVSAssembly ||
+                  assembly instanceof ChartVSAssembly && !fitCharts)
+               {
                   expandable.add(assembly);
                }
                else if(isExpandSelections() &&
@@ -357,7 +360,9 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             VGraphPair pair = getPreparedGraphPair(box, assembly);
 
-            if(ExportUtil.needExpandChart(pair)) {
+            // fitCharts: a chart is never expanded, even when it needs expanding to be readable
+            // (Bug #84880)
+            if(!fitCharts && ExportUtil.needExpandChart(pair)) {
                expandChart((ChartVSAssembly) assembly, box, true);
                expandChart((ChartVSAssembly) assembly, box, false);
             }
@@ -580,7 +585,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      boolean vscrollable =
                         GraphUtil.isVScrollable(pair.getRealSizeVGraph(), info.getVSChartInfo());
 
-                     if(isMatchLayout() && !ExportUtil.needExpandChart(pair) &&
+                     if((fitCharts || isMatchLayout() && !ExportUtil.needExpandChart(pair)) &&
                         (hscrollable || vscrollable))
                      {
                         AnnotationVSUtil.adjustAnnotationPosition(box.getViewsheet(), ainfo, pair);
@@ -933,6 +938,24 @@ public abstract class AbstractVSExporter implements VSExporter {
          pixelsize = new Dimension(pixelsize.width, info.getPixelSize().height);
          obj.setPixelSize(pixelsize);
       }
+   }
+
+   /**
+    * Set whether a chart is fitted into its assembly region (all the rows/columns of a chart that
+    * scrolls on the page are squeezed into the region, like the print layout export) instead of
+    * being expanded to its full content size. Off by default. It applies with and without match
+    * layout, so a chart is not expanded when the export is forced to match layout either.
+    * @param fitCharts <tt>true</tt> to fit the charts into their assemblies.
+    */
+   public void setFitCharts(boolean fitCharts) {
+      this.fitCharts = fitCharts;
+   }
+
+   /**
+    * Check if the charts are fitted into their assembly regions.
+    */
+   public boolean isFitCharts() {
+      return fitCharts;
    }
 
    /**
@@ -1786,7 +1809,9 @@ public abstract class AbstractVSExporter implements VSExporter {
                         }
                      }
 
-                     VGraphPair pair = box.getVGraphPair(name, true, null, true, 1);
+                     // fitCharts: no expanded graph is needed, the real size graph is written
+                     // (Bug #84880)
+                     VGraphPair pair = box.getVGraphPair(name, true, null, true, 1, fitCharts);
                      DataSet data = (DataSet) box.getData(name);
                      boolean imgOnly = exportChartAsImage(chart);
                      data = data == null && pair != null ? pair.getData() : data;
@@ -1940,7 +1965,9 @@ public abstract class AbstractVSExporter implements VSExporter {
       // if the expanded size is capped, the real size graph would squeeze all the
       // rows/columns into the capped size, write the expanded graph (clipped) at its
       // natural size instead. (77978)
-      return isMatchLayout() ||
+      // fitCharts: the real size graph is laid out at the assembly size, all the rows/columns
+      // squeezed into the region, same as the print layout export (Bug #84880)
+      return fitCharts || isMatchLayout() ||
          expandedCharts.contains(name) && !cappedCharts.contains(name);
    }
 
@@ -4854,6 +4881,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected int index;
    protected int maxRows = 0;
    protected boolean onlyDataComponents;
+   // fit the charts into their assembly regions instead of expanding them
+   private boolean fitCharts;
    // charts expanded to the full chart size in the current sheet
    private final Set<String> expandedCharts = new HashSet<>();
    // expanded charts whose expanded size is capped (10000px) in the current sheet

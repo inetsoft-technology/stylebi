@@ -22,7 +22,7 @@
 # up a JDK release as soon as Adoptium publishes its binaries, and keeps the OS independent of the
 # JDK vendor. Its entrypoint script (USE_SYSTEM_CA_CERTS) is left out because Jib sets the
 # StyleBI image's entrypoint.
-FROM ubuntu:noble-20261110.1
+FROM ubuntu:noble-20261120.1
 
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH=$JAVA_HOME/bin:$PATH
@@ -106,10 +106,13 @@ ENV JAVA_OPTS='-server $JAVA_MEMORY_OPTS $JAVA_GC_OPTS $JAVA_CODECACHE_OPTS $JAV
 ENV JAVA_CLASSPATH=''
 
 # fonts-noto-cjk supplies Han/Kana/Hangul glyphs; without it server-side rendering (PDF/image export,
-# chart text) draws Chinese/Japanese/Korean text as empty boxes (#82840).
+# chart text) draws Chinese/Japanese/Korean text as empty boxes (#82840). fonts-symbola is an outline
+# font for emoji and symbols (the bitmap-only fonts-noto-color-emoji cannot be drawn into a PDF); the
+# JDK's Dialog font picks both up as fallback fonts (#84195).
 RUN apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-dejavu \
-  fonts-liberation2 fonts-croscore fonts-freefont-ttf fonts-roboto fonts-noto-cjk gettext-base fontconfig \
+  fonts-liberation2 fonts-croscore fonts-freefont-ttf fonts-roboto fonts-noto-cjk fonts-symbola \
+  gettext-base fontconfig \
   && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
   && rm -rf /var/cache/apt/* \
   && rm -rf /var/lib/apt/lists/* \

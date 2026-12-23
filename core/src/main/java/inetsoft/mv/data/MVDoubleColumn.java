@@ -19,6 +19,7 @@ package inetsoft.mv.data;
 
 import inetsoft.mv.fs.BlockFile;
 import inetsoft.mv.util.SeekableInputStream;
+import inetsoft.util.Tool;
 import inetsoft.util.swap.XSwapUtil;
 import inetsoft.util.swap.XSwapper;
 import org.slf4j.Logger;
@@ -42,6 +43,41 @@ public class MVDoubleColumn extends MVDecimalColumn {
                          BlockFile file, int size, boolean newbuf)
    {
       super(channel, fpos, file, size, newbuf);
+   }
+
+   /**
+    * Check whether the values of this column were built from Float cells (a REAL column
+    * declared as Double in the worksheet). Such a column holds the shortest decimal double of
+    * each float (Bug #83426), so a condition value is mapped the same way (Bug #83759).
+    */
+   public boolean isFloatOrigin() {
+      return floatOrigin;
+   }
+
+   /**
+    * Mark this column as built from Float cells.
+    */
+   public void setFloatOrigin(boolean floatOrigin) {
+      this.floatOrigin = floatOrigin;
+   }
+
+   /**
+    * A column built from Float cells stores the shortest decimal double of the float, so the
+    * condition value is narrowed to the nearest float and mapped the same way, for '=', IN,
+    * range and NOT conditions. A whole value above 2^24 (123456792) then matches the stored
+    * 123456790.0, as it does for a Float typed condition and as it does without a MV
+    * (Bug #83759). Other columns, including the columns of MVs built before this flag existed,
+    * compare the exact value. The null marker, NaN and infinity are kept as is.
+    */
+   @Override
+   protected double getComparisonValue(double val) {
+      if(!floatOrigin || val == Tool.NULL_DOUBLE || Double.isNaN(val) || Double.isInfinite(val)) {
+         return val;
+      }
+
+      float fval = (float) val;
+
+      return Float.isInfinite(fval) ? val : Double.parseDouble(Float.toString(fval));
    }
 
    /**
@@ -74,9 +110,9 @@ public class MVDoubleColumn extends MVDecimalColumn {
          double from = (from0 == Integer.MIN_VALUE)
             // make sure NULL is not in range
             ? -Double.MAX_VALUE + Double.MAX_VALUE / 10000000
-            : Double.longBitsToDouble(from0);
+            : getComparisonValue(Double.longBitsToDouble(from0));
          double to = (to0 == Integer.MIN_VALUE) ? Double.MAX_VALUE
-            : Double.longBitsToDouble(to0);
+            : getComparisonValue(Double.longBitsToDouble(to0));
          BitSet rows = new BitSet();
          int rcnt = getRowCount();
 
@@ -305,6 +341,7 @@ public class MVDoubleColumn extends MVDecimalColumn {
       private double[] arr;
    }
 
+   private volatile boolean floatOrigin;
    private Object HEADER = new Object();
    private static final Logger LOG = LoggerFactory.getLogger(MVDoubleColumn.class);
 }

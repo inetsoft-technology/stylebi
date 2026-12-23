@@ -17,6 +17,7 @@
  */
 package inetsoft.sree.security;
 
+import inetsoft.sree.ClientInfo;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -58,5 +59,28 @@ class PrincipalClassifierDefaultTest {
          assertFalse(classifier.isServicePrincipal(principal), String.valueOf(principal));
          assertFalse(classifier.isDelegatedSession(principal), String.valueOf(principal));
       }
+   }
+
+   /**
+    * Bug #84090: without an extension, two sessions of one user are not interchangeable,
+    * whatever properties either principal carries and in whichever order they are given.
+    */
+   @Test
+   void noSessionMayShareARuntimeWithTheOwnerOfAnotherSession() {
+      PrincipalClassifier classifier = PrincipalClassifier.get();
+      SRPrincipal owner = new SRPrincipal(
+         new ClientInfo(new IdentityID("alice", "host-org"), "127.0.0.1", "s1"),
+         new IdentityID[0], 0L);
+      SRPrincipal requester = new SRPrincipal(
+         new ClientInfo(new IdentityID("alice", "host-org"), "127.0.0.1", "s2"),
+         new IdentityID[0], 0L);
+      owner.setProperty("service", "true");
+      requester.setProperty("delegated", "true");
+
+      assertFalse(classifier.mayShareRuntimeWithOwner(owner, requester));
+      assertFalse(classifier.mayShareRuntimeWithOwner(requester, owner));
+      assertFalse(classifier.mayShareRuntimeWithOwner(owner, owner));
+      assertFalse(classifier.mayShareRuntimeWithOwner(null, requester));
+      assertFalse(classifier.mayShareRuntimeWithOwner(owner, null));
    }
 }

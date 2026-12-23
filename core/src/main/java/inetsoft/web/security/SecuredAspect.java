@@ -123,6 +123,9 @@ public class SecuredAspect {
          }
       }
 
+      // the caller's own value, before getDataSourceResourceName maps it to a registry name
+      String permissionPath = path;
+
       // without a request, only an explicit @PermissionUser principal is used, a missing one
       // leaves the user null and the permission check denies access
       if(user == null && request != null) {
@@ -213,8 +216,29 @@ public class SecuredAspect {
       }
 
       if(!check) {
-         throw new java.lang.SecurityException(
-            "Unauthorized access to resource \"" + uri + "\" by user " + user);
+         String message = "Unauthorized access to resource \"" + uri + "\" by user " + user;
+         SecuredAccessDeniedException denied = null;
+
+         // detail only when unambiguous: one permission, checked against the caller's path
+         if(secured.value().length == 1 && secured.value()[0].resource().isEmpty() &&
+            permissionPath != null)
+         {
+            RequiredPermission permission = secured.value()[0];
+            ResourceType type = permission.resourceType();
+
+            if(type != ResourceType.REPORT && type != ResourceType.VIEWSHEET &&
+               type != ResourceType.WORKSHEET)
+            {
+               ResourceAction action = firstDeniedAction(type, path, permission.actions(), user);
+
+               if(action != null) {
+                  denied = new SecuredAccessDeniedException(
+                     message, type, action, permissionPath);
+               }
+            }
+         }
+
+         throw denied != null ? denied : new SecuredAccessDeniedException(message);
       }
 
       return joinPoint.proceed();
@@ -237,14 +261,6 @@ public class SecuredAspect {
       try {
          AnalyticRepository repository = SUtil.getRepletRepository();
 
-         // Redmine #82431: the engine approves every service-tagged principal, so a data source
-         // check made with the request principal of a plugin user never refused anything
-         if(type == ResourceType.DATA_SOURCE || type == ResourceType.DATA_SOURCE_FOLDER ||
-            type == ResourceType.DATA_MODEL_FOLDER)
-         {
-            user = user;
-         }
-
          for(ResourceAction action : actions) {
             if(!repository.checkPermission(user, type, resource, action)) {
                result = false;
@@ -257,6 +273,29 @@ public class SecuredAspect {
       }
 
       return result;
+   }
+
+   /**
+    * Gets the first action the user is refused, or null when none is or the check cannot be
+    * evaluated.
+    */
+   private ResourceAction firstDeniedAction(ResourceType type, String resource,
+                                            ResourceAction[] actions, Principal user)
+   {
+      try {
+         AnalyticRepository repository = SUtil.getRepletRepository();
+
+         for(ResourceAction action : actions) {
+            if(!repository.checkPermission(user, type, resource, action)) {
+               return action;
+            }
+         }
+      }
+      catch(Exception ignore) {
+         // the detail is optional
+      }
+
+      return null;
    }
 
    private boolean checkAssetPermission(AssetEntry entry, ResourceAction[] actions,

@@ -160,6 +160,11 @@ export class OpenViewsheetEvent implements ViewsheetEvent {
    public embed: boolean;
 
    /**
+    * Open the embedded chart without its title bar. Runtime copy only, never saved.
+    */
+   public embedHideChartTitle: boolean = false;
+
+   /**
     * wiz crated sheet.
     */
    public wizSheet: boolean = false;

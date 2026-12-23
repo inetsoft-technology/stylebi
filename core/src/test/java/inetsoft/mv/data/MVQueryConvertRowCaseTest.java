@@ -44,6 +44,10 @@ import static org.mockito.Mockito.when;
  * default case insensitive compare, {@link MVQuery#add} must re-sort the converted rows so that
  * the merge (which assumes {@link MVRow2.RowComparator} order) produces case insensitive
  * ordered, non-duplicated groups across several blocks.
+ *
+ * <p>Bug #84772: values that differ only by case are one group when strings compare case
+ * insensitively (the sub level groups them under one dictionary index per block, the merge
+ * joins them across blocks and keeps the case sensitive smallest spelling).
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
@@ -55,12 +59,12 @@ class MVQueryConvertRowCaseTest {
    @Test
    void mergedGroupsAreCaseInsensitiveOrdered() throws Exception {
       withCaseSensitive(false, () -> {
-         // blocks overlap on "Fast Transportation" and "NY"; "a"/"A" are separate groups (A first)
+         // blocks overlap on "Fast Transportation" and "NY"; "a"/"A" are one group, shown as "A"
          List<String> merged = run(
             new String[][] {
                { "NY", "Northwest", "FL", "Fast Transportation", "a" },
                { "NV", "NY", "Fast Transportation", "A", "FISGA" } });
-         assertEquals(Arrays.asList("A", "a", "Fast Transportation", "FISGA", "FL", "Northwest",
+         assertEquals(Arrays.asList("A", "Fast Transportation", "FISGA", "FL", "Northwest",
                                     "NV", "NY"), merged);
       });
    }
@@ -68,9 +72,10 @@ class MVQueryConvertRowCaseTest {
    @Test
    void nullGroupStaysFirstAndOnlyOnce() throws Exception {
       withCaseSensitive(false, () -> {
+         // "b"/"B" fold inside the first block, "C"/"c" across the blocks
          List<String> merged = run(
             new String[][] { { null, "b", "B", "C" }, { "c", null, "a" } });
-         assertEquals(Arrays.asList(null, "a", "B", "b", "C", "c"), merged);
+         assertEquals(Arrays.asList(null, "a", "B", "C"), merged);
       });
    }
 
@@ -176,16 +181,29 @@ class MVQueryConvertRowCaseTest {
 
       MVQuery query = new MVQuery(mv, new GroupRef[] { group }, new boolean[] { true },
                                   new AggregateRef[0], new AggregateRef[0], null);
+      // the fold flag the builder computes for a string group of an unknown source
+      boolean[] fold = MVQueryBuilder.getFoldGroups(Tool.isCaseSensitive(), null,
+                                                    new boolean[] { true }, i -> true);
+      query.setFoldGroups(fold);
 
       for(int b = 0; b < blocks.length; b++) {
          XDimDictionary dict = dicts.get(b);
+         // the sub level groups the case variants of a block under one index
+         int[][] foldMap = SubMVQuery.createFoldMap(new XDimDictionary[] { dict }, fold);
+         Set<Integer> folded = new HashSet<>();
+
+         for(int i = 0; foldMap != null && foldMap[0] != null && i < foldMap[0].length; i += 2) {
+            folded.add(foldMap[0][i]);
+         }
 
          // sub block rows in dictionary index order
          XSwappableObjectList<MVRow> rows = new XSwappableObjectList<>(MVRow.class);
          int size = dict.size();
 
          for(int i = 0; i < size; i++) {
-            rows.add(new MVRow(new long[] { i }, new double[0]));
+            if(!folded.contains(i)) {
+               rows.add(new MVRow(new long[] { i }, new double[0]));
+            }
          }
 
          rows.complete();

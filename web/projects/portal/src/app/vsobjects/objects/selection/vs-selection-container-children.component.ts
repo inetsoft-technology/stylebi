@@ -269,9 +269,7 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
       this.placeholderDragElementModel.visible = true;
 
       // remove the default 'ghost' image when dragging
-      const elem = new Image();
-      document.body.appendChild(elem);
-      GuiTool.setDragImage(event, elem, this.zone, this.domService);
+      GuiTool.setDragImage(event, null, this.zone, this.domService);
 
       this.childDragModel = <SelectionContainerChildDragModel> {
          dragging: true,

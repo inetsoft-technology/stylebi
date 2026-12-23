@@ -160,6 +160,15 @@ public class GraphDefault {
     * Check if the element binding requires inPlot.
     */
    public static boolean isInPlot(PlotDescriptor plot, GraphElement elem, EGraph graph) {
+      // a network and a circular network are centred and shrunk to fit only when in plot.
+      // the option is hidden for them, so a saved false cannot be seen or changed by the user,
+      // and it is ignored. (84973)
+      if(elem instanceof RelationElement relation &&
+         relation.getAlgorithm() != RelationElement.Algorithm.COMPACT_TREE)
+      {
+         return true;
+      }
+
       if(!plot.isInPlot()) {
          return false;
       }

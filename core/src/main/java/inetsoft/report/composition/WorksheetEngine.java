@@ -596,6 +596,19 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
           PrincipalClassifier.get().isDelegatedSession(p));
    }
 
+   /**
+    * Whether a principal may act on a runtime sheet owned by a different session, given the
+    * owner as well: the cases of {@link #mayActForOwner(Principal)}, plus the case that
+    * {@link PrincipalClassifier#mayShareRuntimeWithOwner} recognizes, where the owner and the
+    * requester are two credentials of the same logical user (a runtime opened with one
+    * credential and referred to by a request authenticated with another). The classifier
+    * decides, and the community default never allows it.
+    */
+   private static boolean mayActForOwner(Principal user, Principal owner) {
+      return mayActForOwner(user) ||
+         PrincipalClassifier.get().mayShareRuntimeWithOwner(owner, user);
+   }
+
    public final RuntimeSheet getSheet(String id, Principal user, boolean touch) {
       if(!isLocal(id)) {
          LOG.error("Getting sheet from non-owner: {}", id, new Exception("Stack trace"));
@@ -610,7 +623,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       }
 
       if(rs.getUser() != null && user != null && !rs.matches(user)) {
-         if(!mayActForOwner(user)) {
+         if(!mayActForOwner(user, rs.getUser())) {
             throw new InvalidUserException(
                catalog.getString("common.invalidUser", user, rs.getUser()),
                LogLevel.INFO, false, rs.getUser());
@@ -894,7 +907,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
          boolean isSchedulerSheet = rsheet.getEntry() != null &&
             "true".equals(rsheet.getEntry().getProperty("_scheduler_"));
 
-         if(!isSchedulerSheet && !mayActForOwner(user)) {
+         if(!isSchedulerSheet && !mayActForOwner(user, rsheet.getUser())) {
             throw new InvalidUserException(Catalog.getCatalog().
                getString("common.invalidUser", user, rsheet.getUser()),
                                            rsheet.getUser());
@@ -1202,26 +1215,110 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
       List<RenameDependencyInfo> renameDependencyInfos = renameInfoMap.get(rid);
 
       if(renameDependencyInfos != null) {
-         for(RenameDependencyInfo dinfo : renameDependencyInfos) {
-            dinfo.setRecursive(false);
+         applyRenames(renameDependencyInfos);
+         renameInfoMap.remove(rid);
+      }
+   }
 
-            // 1. Should not add task, we only rename dependency for current vs, only one case. And
-            // we should refresh viewsheet after rename dependency. So we must do the refresh
-            // after rename dependency.
-            // 2. The place should only fix current vs, there is no need to update dependency key.
-            // For the key is updated when the rename action. The rename action will call update
-            // all dependency(no opened) to update and update key. The only action there should do
-            // is to update current vs data.
-            dinfo.setUpdateStorage(false);
+   @Override
+   public boolean applyDataSourceRenames(String rid) {
+      List<RenameDependencyInfo> pending = renameInfoMap.get(rid);
 
-            if(dinfo.getAssetObjects() != null &&
-               dinfo.getAssetObjects()[0] instanceof AssetEntry)
-            {
-               RenameTransformHandler.getTransformHandler().addTransformTask(dinfo, true);
+      if(pending == null) {
+         return false;
+      }
+
+      List<RenameDependencyInfo> dataSourceRenames = new ArrayList<>();
+
+      for(RenameDependencyInfo dinfo : pending) {
+         RenameDependencyInfo filtered = new RenameDependencyInfo();
+
+         for(AssetObject asset : dinfo.getAssetObjects()) {
+            List<RenameInfo> infos = dinfo.getRenameInfo(asset).stream()
+               .filter(info -> info.isDataSource() || info.isDataSourceFolder())
+               .toList();
+
+            if(!infos.isEmpty()) {
+               filtered.setRenameInfo(asset, new ArrayList<>(infos));
             }
          }
 
-         renameInfoMap.remove(rid);
+         if(filtered.getAssetObjects().length > 0) {
+            dataSourceRenames.add(filtered);
+         }
+      }
+
+      if(dataSourceRenames.isEmpty()) {
+         return false;
+      }
+
+      applyRenames(dataSourceRenames);
+      return true;
+   }
+
+   /**
+    * Rewrites the stored copies of the assets named by pending renames and records their
+    * dependencies again.
+    */
+   private void applyRenames(List<RenameDependencyInfo> renameDependencyInfos) {
+      Set<AssetEntry> renamed = new LinkedHashSet<>();
+      long start = System.currentTimeMillis();
+
+      for(RenameDependencyInfo dinfo : renameDependencyInfos) {
+         dinfo.setRecursive(false);
+
+         // 1. Should not add task, we only rename dependency for current vs, only one case. And
+         // we should refresh viewsheet after rename dependency. So we must do the refresh
+         // after rename dependency.
+         // 2. The place should only fix current vs, there is no need to update dependency key.
+         // For the key is updated when the rename action. The rename action will call update
+         // all dependency(no opened) to update and update key. The only action there should do
+         // is to update current vs data.
+         dinfo.setUpdateStorage(false);
+
+         if(dinfo.getAssetObjects() != null && dinfo.getAssetObjects().length > 0 &&
+            dinfo.getAssetObjects()[0] instanceof AssetEntry)
+         {
+            RenameTransformHandler.getTransformHandler().addTransformTask(dinfo, true);
+
+            for(AssetObject asset : dinfo.getAssetObjects()) {
+               if(asset instanceof AssetEntry assetEntry) {
+                  renamed.add(assetEntry);
+               }
+            }
+         }
+      }
+
+      // the transform task waits this long for a rewrite before leaving it in the background
+      if(!renamed.isEmpty() && System.currentTimeMillis() - start >= 50_000L) {
+         LOG.warn("The rename of {} may still be running, its dependency records may be " +
+                     "incomplete until it is saved again", renamed);
+      }
+
+      renamed.forEach(this::recordDependencies);
+   }
+
+   /**
+    * Records the dependencies of a stored sheet after its references were renamed. A save that
+    * precedes the rename writes the old names, whose records can't be added because the old
+    * source no longer exists, and the rewrite itself doesn't touch the records.
+    */
+   private void recordDependencies(AssetEntry entry) {
+      if(!(entry.isWorksheet() || entry.isViewsheet()) ||
+         entry.getScope() == AssetRepository.TEMPORARY_SCOPE)
+      {
+         return;
+      }
+
+      try {
+         AssetRepository repository = getAssetRepository();
+         repository.clearCache(entry);
+         AbstractSheet sheet =
+            repository.getSheet(entry, null, false, AssetContent.ALL, false);
+         DependencyHandler.getInstance().updateSheetDependencies(sheet, null, entry);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to record the dependencies of {} after a rename", entry, e);
       }
    }
 

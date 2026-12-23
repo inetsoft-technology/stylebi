@@ -400,6 +400,28 @@ describe("VSSelectionContainerChildren - drag helpers", () => {
       }));
    });
 
+   // Bug #84914: Chrome ignores an Image that has no source and draws its default ghost instead.
+   it("should hide the default drag ghost with an image that has a source", async () => {
+      const model = makeVsObject({
+         childObjects: [makeSelectionChild("ChildA")],
+      });
+      const { comp } = await renderComponent({ model });
+      vi.mocked(GuiTool.setDragImage).mockRestore();
+      vi.spyOn(GuiTool, "isSafari").mockReturnValue(false);
+      const bodyImages = document.querySelectorAll("body > img").length;
+      const setDragImage = vi.fn();
+      const dataTransfer = { getData: vi.fn(() => ""), setData: vi.fn(), setDragImage };
+
+      comp.onDragStart({ pageX: 140, pageY: 90, dataTransfer } as any, 0, false);
+
+      expect(setDragImage).toHaveBeenCalledTimes(1);
+      const [image, x, y] = setDragImage.mock.calls[0];
+      expect(image).toBeInstanceOf(Image);
+      expect(image.src).toMatch(/^data:image\//);
+      expect([x, y]).toEqual([0, 0]);
+      expect(document.querySelectorAll("body > img").length).toBe(bodyImages);
+   });
+
    it("should move the placeholder while dragging and reset it on drag end", async () => {
       const { comp, placeholderDragElementModel } = await renderComponent();
       comp.childDragModel = {

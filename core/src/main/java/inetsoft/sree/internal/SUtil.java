@@ -2584,7 +2584,7 @@ public class SUtil {
          XAsset dependedAsset = dependency.getDependedXAsset();
 
          if(!list.contains(dependency) &&
-            !dependedAsset.getPath().startsWith(RecycleUtils.RECYCLE_BIN_FOLDER))
+            !RecycleUtils.isInRecycleBin(dependedAsset.getPath()))
          {
             list.add(dependency);
             getXAssetDependencies(dependedAsset, list);

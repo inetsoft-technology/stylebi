@@ -174,6 +174,42 @@ class RecycleUtilsScheduledTaskTest {
       assertFalse(repository.containsEntry(vs));
    }
 
+   // Bug #84476: a name that merely contains the text "Recycle Bin" is not in the bin, so the
+   // guard still applies to it
+   @Test
+   void dashboardWithRecycleBinInItsNameIsStillGuarded() throws Exception {
+      AssetEntry named = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Bug77599/Q4 Recycle Bin report", null);
+      useDashboard(named);
+
+      MessageException ex = assertThrows(MessageException.class,
+                                         () -> RecycleUtils.checkScheduledTasks(named));
+      assertTrue(ex.getMessage().contains(TASK), ex.getMessage());
+
+      // an entry really in the bin is not checked
+      assertDoesNotThrow(() -> RecycleUtils.checkScheduledTasks(new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Recycle Bin/x", null)));
+   }
+
+   // Bug #84476: renaming to such a name keeps the task action and points it at the new
+   // path; only a rename into the real bin drops it
+   @Test
+   void renameToNameContainingRecycleBinKeepsTheAction() throws Exception {
+      AssetEntry named = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Bug77599/Q4 Recycle Bin report", null);
+
+      ScheduleManager.getScheduleManager().renameSheetInSchedule(vs, named);
+
+      assertEquals(1, storedTask().getActionCount());
+      assertEquals(named.toIdentifier(),
+                   ((ViewsheetAction) storedTask().getAction(0)).getViewsheet());
+
+      AssetEntry bin = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                      "Recycle Bin/abc", null);
+      ScheduleManager.getScheduleManager().renameSheetInSchedule(named, bin);
+      assertEquals(0, storedTask().getActionCount());
+   }
+
    private ScheduleTask storedTask() {
       return ScheduleManager.getScheduleManager().getScheduleTask(task.getTaskId());
    }

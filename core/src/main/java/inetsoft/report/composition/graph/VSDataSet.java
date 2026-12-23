@@ -883,11 +883,29 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
    public VSFieldValue[][] getFieldValues(int row, String[] headers, String[] headers2,
                                           boolean expothers, boolean hier)
    {
+      return getFieldValues(row, headers, headers2, expothers, hier, null);
+   }
+
+   /**
+    * Get the field values for drill to detail condition.
+    * @param hier true if this chart dimensions are hierarchical (e.g. treemap)
+    * @param treeFields the fields of the clicked node and its ancestors if hier, null for all
+    * the fields. The node covers every row that has the same values in these fields.
+    */
+   public VSFieldValue[][] getFieldValues(int row, String[] headers, String[] headers2,
+                                          boolean expothers, boolean hier,
+                                          Set<String> treeFields)
+   {
       if(row >= getRowCount()) {
          return new VSFieldValue[0][];
       }
 
       List<VSFieldValue[]> list = new ArrayList<>();
+      // the header of each entry of list that is expanded from Others, otherwise null
+      List<String> othersCols = new ArrayList<>();
+      // the header of each entry of list, and if the clicked node covers it
+      List<String> listCols = new ArrayList<>();
+      List<Boolean> inNode = new ArrayList<>();
       int max = 0;
       SubColumns subcols = getSubColumns(row);
 
@@ -918,6 +936,9 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
          if(isOthers(headers[j], val + "") && expothers) {
             VSFieldValue[] ofvals = getOthersFieldValues(headers[j], row, hier);
             list.add(ofvals);
+            othersCols.add(headers[j]);
+            listCols.add(headers[j]);
+            inNode.add(!hier || treeFields == null || treeFields.contains(headers[j]));
             max = Math.max(max, ofvals.length);
          }
          else {
@@ -927,7 +948,58 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
 
             VSFieldValue pair = getFieldValue(headers[j], row);
             list.add(new VSFieldValue[] {pair});
+            othersCols.add(null);
+            listCols.add(headers[j]);
+            inNode.add(!hier || treeFields == null || treeFields.contains(headers[j]));
             max = Math.max(max, 1);
+         }
+      }
+
+      // bug #83878, an Others row is the base rows it aggregates, not the independent Others
+      // members of its dimensions. A hierarchical node covers all the rows of its ancestors.
+      boolean othersInNode = false;
+
+      for(int i = 0; i < othersCols.size(); i++) {
+         othersInNode = othersInNode || othersCols.get(i) != null && inNode.get(i);
+      }
+
+      if(othersInNode) {
+         List<Integer> rows = new ArrayList<>();
+
+         if(!hier) {
+            rows.add(row);
+         }
+         else {
+            for(int i = 0; i < getRowCount(); i++) {
+               boolean match = true;
+
+               for(int k = 0; k < listCols.size() && match; k++) {
+                  int cidx = indexOfHeader(listCols.get(k));
+                  match = !inNode.get(k) || Tool.equals(getData(cidx, row), getData(cidx, i));
+               }
+
+               if(match) {
+                  rows.add(i);
+               }
+            }
+         }
+
+         List<String> cols = new ArrayList<>();
+         List<Boolean> fromBase = new ArrayList<>();
+         List<VSFieldValue> literals = new ArrayList<>();
+
+         for(int i = 0; i < listCols.size(); i++) {
+            if(inNode.get(i)) {
+               cols.add(listCols.get(i));
+               fromBase.add(othersCols.get(i) != null);
+               literals.add(othersCols.get(i) != null ? null : list.get(i)[0]);
+            }
+         }
+
+         VSFieldValue[][] correlated = getBasePoints(rows, cols, fromBase, literals, false, -1);
+
+         if(correlated != null) {
+            return correlated;
          }
       }
 
@@ -955,6 +1027,271 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       }
 
       return arr;
+   }
+
+   /**
+    * Get the points of the "Others" rows of this data set: one point for each distinct
+    * combination of the values in the base rows that the rows aggregate. The values of the
+    * columns that are not from the base rows are the literal ones.
+    *
+    * @param rows the rows of this data set that the mark covers.
+    * @param cols the headers of the point.
+    * @param fromBase true to get the value of the column from the base rows.
+    * @param literals the value of the column if it is not from the base rows.
+    * @param withOuter true to also add the group columns of the summary that are outer to the
+    * Others columns, because the Others of a column are defined inside each outer group.
+    * @return the points, or null if the base rows are not available for every row.
+    */
+   private VSFieldValue[][] getBasePoints(List<Integer> rows, List<String> cols,
+                                          List<Boolean> fromBase, List<VSFieldValue> literals,
+                                          boolean withOuter, int scopeRow)
+   {
+      if(rows.isEmpty()) {
+         return null;
+      }
+
+      List<XTable> summaryTbls = new ArrayList<>();
+      Util.listNestedTable(data, SummaryFilter.class, summaryTbls);
+
+      for(XTable sub : summaryTbls) {
+         SummaryFilter summary = (SummaryFilter) sub;
+         int[] gidxs = new int[summary.getGroupValueCount()];
+
+         // the group values of a row identify the row in the summary
+         for(int k = 0; k < gidxs.length; k++) {
+            gidxs[k] = indexOfHeader(Tool.getDataString(summary.getObject(0, k)));
+
+            if(gidxs[k] < 0) {
+               // the row can't be identified, use the other way
+               return null;
+            }
+         }
+
+         BitSet included = new BitSet();
+         // the outer group columns that the label doesn't carry, the clicked label of the axis
+         // (its INDEX row) is the Others inside the outer groups of that row only
+         List<Integer> scopeCols = new ArrayList<>();
+
+         if(withOuter && scopeRow >= 0 && scopeRow < getRowCount()) {
+            int outerEnd = -1;
+
+            for(int k = 0; k < gidxs.length; k++) {
+               int pos = cols.indexOf(Tool.getDataString(summary.getObject(0, k)));
+
+               if(pos >= 0 && fromBase.get(pos)) {
+                  outerEnd = k;
+               }
+            }
+
+            for(int k = 0; k < outerEnd; k++) {
+               if(!cols.contains(Tool.getDataString(summary.getObject(0, k)))) {
+                  scopeCols.add(gidxs[k]);
+               }
+            }
+         }
+
+         for(int row : rows) {
+            boolean inScope = true;
+
+            for(int cidx : scopeCols) {
+               inScope = inScope && Tool.equals(getData(cidx, row), getData(cidx, scopeRow));
+            }
+
+            if(!inScope) {
+               continue;
+            }
+
+            Object[] groupVals = new Object[gidxs.length];
+
+            for(int k = 0; k < gidxs.length; k++) {
+               groupVals[k] = getData(gidxs[k], row);
+            }
+
+            BitSet bits = summary.getOthersBaseRows(groupVals);
+
+            if(bits == null) {
+               included = null;
+               break;
+            }
+
+            for(int r = bits.nextSetBit(0); r >= 0; r = bits.nextSetBit(r + 1)) {
+               included.set(r);
+            }
+         }
+
+         if(included == null) {
+            continue;
+         }
+
+         TableLens base = summary.getTable();
+         List<String> pcols = cols;
+         List<Boolean> pfromBase = fromBase;
+         List<VSFieldValue> pliterals = literals;
+
+         if(withOuter) {
+            // bug #84131, a legend (or an axis label without its ancestors) selects the Others of
+            // a column by that column only. The Others of a column is the Others inside each outer
+            // group, so the outer group columns are part of the point. Without them the (G, V) of
+            // the base rows collapse to the V values of all the groups.
+            int outerEnd = -1;
+
+            for(int k = 0; k < gidxs.length; k++) {
+               int pos = cols.indexOf(Tool.getDataString(summary.getObject(0, k)));
+
+               if(pos >= 0 && fromBase.get(pos)) {
+                  outerEnd = k;
+               }
+            }
+
+            pcols = new ArrayList<>(cols);
+            pfromBase = new ArrayList<>(fromBase);
+            pliterals = new ArrayList<>(literals);
+
+            for(int k = 0; k < outerEnd; k++) {
+               String name = Tool.getDataString(summary.getObject(0, k));
+
+               if(!pcols.contains(name)) {
+                  pcols.add(name);
+                  pfromBase.add(true);
+                  pliterals.add(null);
+               }
+            }
+         }
+
+         int[] bidx = new int[pcols.size()];
+
+         for(int i = 0; i < bidx.length; i++) {
+            bidx[i] = pfromBase.get(i) ? Util.findColumn(base, pcols.get(i)) : -1;
+
+            if(pfromBase.get(i) && bidx[i] < 0) {
+               return null;
+            }
+         }
+
+         // distinct combinations, in the order of the base rows
+         Set<List<VSFieldValue>> pts = new LinkedHashSet<>();
+
+         for(int r = included.nextSetBit(0); r >= 0; r = included.nextSetBit(r + 1)) {
+            List<VSFieldValue> pt = new ArrayList<>();
+
+            for(int i = 0; i < bidx.length; i++) {
+               if(bidx[i] < 0) {
+                  pt.add(pliterals.get(i));
+                  continue;
+               }
+
+               Object val = base.getObject(r, bidx[i]);
+               VSFieldValue pair = new VSFieldValue(pcols.get(i), Tool.getDataString(val));
+               // bug #83745, '' is a value distinct from NULL, as in getFieldValue()
+               pair.setNullValueIsObjectNull(val == null);
+               pair.setStringData(val instanceof String);
+               // bug #83008, the text of a float cell is the exact float, not the double
+               pair.setFloatData(val instanceof Float);
+               pt.add(pair);
+            }
+
+            pts.add(pt);
+         }
+
+         return pts.isEmpty() ? null :
+            pts.stream().map(pt -> pt.toArray(new VSFieldValue[0])).toArray(VSFieldValue[][]::new);
+      }
+
+      return null;
+   }
+
+   /**
+    * Get the points of the selection of axis labels, when one of them is "Others". A label is
+    * the rows of this data set that have the value in the column; the points are the base rows
+    * of the "Others" rows among them, exactly what the labels sum.
+    *
+    * @param cols the columns of the labels (all the ancestors of an inner label).
+    * @param values the label of each column, null for the null label.
+    * @return the points, or null if the old way must be used: no "Others" label, a label this
+    * can't match (date, cube, DC merge), or the base rows are not known.
+    */
+   public VSFieldValue[][] getOthersLabelPoints(List<String> cols, List<String> values) {
+      return getOthersLabelPoints(cols, values, -1);
+   }
+
+   /**
+    * @param row the INDEX row of the clicked label, or -1. A label without its outer labels is
+    * the Others inside the outer groups of that row only (bug #84131).
+    */
+   public VSFieldValue[][] getOthersLabelPoints(List<String> cols, List<String> values,
+                                                int row)
+   {
+      int scopeRow = row;
+      String others = Catalog.getCatalog().getString("Others");
+      boolean hasOthers = false;
+      List<Integer> cidxs = new ArrayList<>();
+      List<Boolean> isOthers = new ArrayList<>();
+      List<VSFieldValue> literals = new ArrayList<>();
+
+      for(int i = 0; i < cols.size(); i++) {
+         String col = cols.get(i);
+         int cidx = indexOfHeader(col);
+         Integer cube = cubeOption.get(col);
+         boolean othersLabel = isOthers(col, values.get(i));
+
+         if(cidx < 0 || isCalcColumn(col) || cube != null && (cube & DataRef.CUBE) != 0) {
+            return null;
+         }
+
+         hasOthers = hasOthers || othersLabel;
+         cidxs.add(cidx);
+         isOthers.add(othersLabel);
+
+         if(othersLabel) {
+            literals.add(null);
+         }
+         else {
+            VSDataRef ref = getDataRef(col);
+
+            if(DateRangeRef.isDateTime(doption[cidx]) || ref instanceof VSDimensionRef &&
+               ((VSDimensionRef) ref).getDcMergeGroup() != null)
+            {
+               return null;
+            }
+
+            VSFieldValue field = getFieldValue(col, values.get(i));
+
+            if(field == null) {
+               return null;
+            }
+
+            literals.add(field);
+         }
+      }
+
+      if(!hasOthers) {
+         return null;
+      }
+
+      List<Integer> rows = new ArrayList<>();
+
+      for(int r = 0; r < getRowCount(); r++) {
+         boolean match = true;
+
+         for(int i = 0; i < cols.size() && match; i++) {
+            Object val = getData(cidxs.get(i), r);
+            String text = values.get(i);
+
+            if(isOthers.get(i)) {
+               match = others.equals(val);
+            }
+            else {
+               match = text == null ? val == null :
+                  val != null && (Tool.equals(val, text) || text.equals(val.toString()));
+            }
+         }
+
+         if(match) {
+            rows.add(r);
+         }
+      }
+
+      return getBasePoints(rows, cols, isOthers, literals, true, scopeRow);
    }
 
    /**
@@ -1095,6 +1432,8 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
                if(!all.contains(val)) {
                   String text = Tool.getDataString(val);
                   VSFieldValue pair = new VSFieldValue(col, text);
+                  // bug #83745, '' is a value distinct from NULL, as in getFieldValue()
+                  pair.setNullValueIsObjectNull(val == null);
                   pair.setStringData(val instanceof String);
                   // bug #83008, the text of a float cell is the exact float, not the double
                   pair.setFloatData(val instanceof Float);

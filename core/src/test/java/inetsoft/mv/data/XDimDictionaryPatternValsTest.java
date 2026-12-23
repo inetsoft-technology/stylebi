@@ -101,6 +101,157 @@ class XDimDictionaryPatternValsTest {
       });
    }
 
+   // Bug #83416. =, IN (and via isNot <>, NOT IN) follow the effective case sensitivity like LIKE.
+   @Test
+   void equalsFoldsCaseWhenCaseInsensitive() {
+      withGlobalCaseSensitive(false, () -> {
+         assertEquals(List.of("ABC", "abc"), eq("=", "abc", null));
+         assertEquals(List.of("ABC", "abc"), eq("=", "ABC", null));
+         // trailing and leading blanks stay significant
+         assertEquals(List.of("abc "), eq("=", "abc ", null));
+         assertEquals(List.of(" abc"), eq("=", " abc", null));
+         assertEquals(List.of("ABC", "abc"), eq("=", "aBc", "false"));
+      });
+   }
+
+   @Test
+   void equalsStaysExactWhenCaseSensitive() {
+      withGlobalCaseSensitive(false, () -> {
+         assertEquals(List.of("abc"), eq("=", "abc", "true"));
+         assertEquals(List.of("ABC"), eq("=", "ABC", "true"));
+      });
+      withGlobalCaseSensitive(true, () -> {
+         assertEquals(List.of("abc"), eq("=", "abc", null));
+         assertEquals(List.of("abc"), eq("IN", new Object[] {"abc"}, null));
+         // attribute overrides the global setting
+         assertEquals(List.of("ABC", "abc"), eq("=", "abc", "false"));
+      });
+   }
+
+   @Test
+   void inFoldsCaseAndMergesValues() {
+      withGlobalCaseSensitive(false, () -> {
+         assertEquals(List.of("ABC", "abc", "abc "),
+                      eq("IN", new Object[] {"ABC", "abc ", "abc"}, null));
+         assertEquals(List.of("ABC", "abc", "other"),
+                      eq("IN", new Object[] {"aBC", "OTHER"}, null));
+         assertEquals(List.of("abc"), eq("IN", new Object[] {"abc"}, "true"));
+      });
+   }
+
+   @Test
+   void absentValueKeepsMinusOne() {
+      withGlobalCaseSensitive(false, () -> {
+         XBinaryCondition cond = fixCond("=", "nothing", null, true);
+         assertEquals("=", cond.getOp());
+         assertEquals("-1", cond.getExpression2().getValue());
+
+         cond = fixCond("IN", new Object[] {"nothing", "none"}, null, true);
+         assertEquals("IN", cond.getOp());
+         assertArrayEquals(new Object[] {"-1"}, (Object[]) cond.getExpression2().getValue());
+      });
+   }
+
+   @Test
+   void emptyAndNullGoThroughNullIndex() {
+      withGlobalCaseSensitive(false, () -> {
+         XBinaryCondition cond = fixCond("=", "", null, true);
+         assertEquals("=", cond.getOp());
+         assertEquals("0", cond.getExpression2().getValue());
+
+         // mixed list: null index plus folded matches
+         cond = fixCond("IN", new Object[] {"", "ABC"}, null, true);
+         assertEquals(List.of("0", "2", "3"), indexList(cond));
+
+         // no null slot in the dictionary
+         cond = fixCond("=", "", null, false);
+         assertEquals("-1", cond.getExpression2().getValue());
+      });
+   }
+
+   @Test
+   void notFormsKeepIsNotAndFoldedList() {
+      withGlobalCaseSensitive(false, () -> {
+         for(String op : new String[] {"=", "IN"}) {
+            XBinaryCondition cond = new XBinaryCondition(
+               new XExpression("col", XExpression.FIELD),
+               new XExpression("=".equals(op) ? "abc" : new Object[] {"abc"},
+                               XExpression.VALUE), op);
+            cond.setIsNot(true);
+            eqDictionary(true).fixFilter(cond);
+            assertTrue(cond.isIsNot());
+            assertEquals("IN", cond.getOp());
+            assertEquals(2, ((Object[]) cond.getExpression2().getValue()).length);
+         }
+      });
+   }
+
+   private static List<String> eq(String op, Object value, String attr) {
+      XDimDictionary dict = eqDictionary(true);
+      XBinaryCondition cond = fixCond(op, value, attr, dict);
+      List<String> result = new ArrayList<>();
+
+      for(String idx : indexList(cond)) {
+         result.add(dict.getValue(Integer.parseInt(idx)).toString());
+      }
+
+      result.sort(null);
+      return result;
+   }
+
+   private static List<String> indexList(XBinaryCondition cond) {
+      Object val = cond.getExpression2().getValue();
+      List<String> result = new ArrayList<>();
+
+      if(val instanceof Object[]) {
+         for(Object o : (Object[]) val) {
+            result.add((String) o);
+         }
+      }
+      else {
+         result.add((String) val);
+      }
+
+      return result;
+   }
+
+   private static XBinaryCondition fixCond(String op, Object value, String attr, boolean withNull) {
+      return fixCond(op, value, attr, eqDictionary(withNull));
+   }
+
+   private static XBinaryCondition fixCond(String op, Object value, String attr,
+                                           XDimDictionary dict)
+   {
+      XBinaryCondition cond = new XBinaryCondition(
+         new XExpression("col", XExpression.FIELD),
+         new XExpression(value, XExpression.VALUE), op);
+
+      if(attr != null) {
+         cond.setAttribute(MVConditionListHandler.LIKE_CASE_SENSITIVE, attr);
+      }
+
+      dict.fixFilter(cond);
+      return cond;
+   }
+
+   // sorted: [null], " abc", "ABC", "abc", "abc ", "other"
+   private static XDimDictionary eqDictionary(boolean withNull) {
+      XDimDictionary dict = new XDimDictionary();
+      dict.setDataType(String.class);
+
+      for(String value : new String[] {"abc", "abc", "ABC", "abc ", " abc", "other"}) {
+         dict.addValue(value);
+      }
+
+      if(withNull) {
+         dict.addValue(null);
+         dict.addValue("");
+      }
+
+      dict.complete();
+      return dict;
+   }
+
    private static List<String> fixValues(String op, String pattern, String attr) {
       XDimDictionary dict = new XDimDictionary();
       dict.setDataType(String.class);

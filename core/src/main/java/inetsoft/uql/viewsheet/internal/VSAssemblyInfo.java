@@ -18,7 +18,6 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.*;
-import inetsoft.report.internal.Util;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.uql.ColumnSelection;
@@ -552,7 +551,8 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
       }
 
       if(getScript() != null) {
-         setScript(Util.renameScriptDepended(oname, nname, getScript()));
+         setScript(ComponentScriptRenamer.rename(oname, nname, getScript(), vs,
+                                                 this instanceof TabVSAssemblyInfo));
       }
    }
 

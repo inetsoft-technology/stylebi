@@ -35,4 +35,9 @@ public class DefaultPrincipalClassifier implements PrincipalClassifier {
    public boolean isDelegatedSession(Principal principal) {
       return false;
    }
+
+   @Override
+   public boolean mayShareRuntimeWithOwner(Principal owner, Principal requester) {
+      return false;
+   }
 }

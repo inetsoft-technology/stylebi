@@ -213,6 +213,15 @@ class DatabaseAuthenticationProviderUnitTest {
       verify(p).getEmails(new IdentityID("Alice", "OrgA"));
    }
 
+   // Bug #85154: the database provider has no disabled flag, so a stored user is active
+   @Test
+   void getUser_storedUser_isActive() {
+      User user = stubbedProvider(false).getUser(new IdentityID("Alice", "OrgA"));
+
+      assertNotNull(user);
+      assertTrue(user.isActive());
+   }
+
    @Test
    void getOrganization_caseInsensitive_returnsStoredCaseId() {
       DatabaseAuthenticationProvider p = stubbedProvider(false);

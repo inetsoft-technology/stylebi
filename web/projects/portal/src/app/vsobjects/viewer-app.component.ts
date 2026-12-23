@@ -374,6 +374,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @Input() vsObjects: VSObjectModel[] = [];
    @Input() clientId: string;
    @Input() securityEnabled: boolean;
+   // hides chart menu items that open properties dialogs; read once at init
+   @Input() hideEditActions: boolean = false;
    @Input() principal: string;
    @Input() toolbarPermissions: string[];
    @Input() designLastModified: number = -1;
@@ -622,6 +624,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngOnInit(): void {
       this.actionFactory.securityEnabled = this.securityEnabled;
+      this.actionFactory.hideEditActions = this.hideEditActions;
       this.vsInfo = new ViewsheetInfo(this.vsObjects, null, false, this.runtimeId, this.getOrgId());
       this.scaleToScreen = !!this.viewDataService?.data?.scaleToScreen;
       this.fitToWidth = !!this.viewDataService?.data?.fitToWidth;
@@ -1040,6 +1043,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    onViewerRootResizeEvent() {
       this.updateScrollViewport();
 
+      this.refreshIfViewerRootResized();
+
+      if(this.viewerRoot) {
+         this.zone.run(() => {
+            this.viewerResizeService.fireResized(
+               this.viewerRoot.nativeElement.offsetWidth,
+               this.viewerRoot.nativeElement.offsetHeight);
+         });
+      }
+   }
+
+   private refreshIfViewerRootResized(): void {
       // need to check if viewer root has changed size, binding to window resize is not
       // enough as the viewer root can be resized by other methods
       if(this._active && this.scaleToScreen && this.viewerRoot && this.appSize &&
@@ -1048,14 +1063,6 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          (!!this.vsObjects && this.vsObjects.length > 0))
       {
          this.onViewerRootResize();
-      }
-
-      if(this.viewerRoot) {
-         this.zone.run(() => {
-            this.viewerResizeService.fireResized(
-               this.viewerRoot.nativeElement.offsetWidth,
-               this.viewerRoot.nativeElement.offsetHeight);
-         });
       }
    }
 
@@ -2471,6 +2478,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       // Bug #56350, for non-period calendars with no range set, refresh the range from the data
       VSUtil.refreshCalendarRanges(command.model, this.runtimeId, this.viewsheetClient);
+
+      // Bug #84110, the assembly component (vs-table, vs-chart, ...) is created by the next
+      // change detection, but the assembly's own commands (LoadTableDataCommand,
+      // SetChartAreasCommand, ...) reach it only through the subscription it makes when it is
+      // created, and the server sends them right after this one. The embed viewer is bootstrapped
+      // without zone based change detection (unlike the portal), so nothing would create the
+      // component before they arrive and the data would be lost.
+      if(this.embedViewer) {
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    // noinspection JSUnusedGlobalSymbols
@@ -2493,6 +2510,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             this.calculateAllAssemblyBounds();
 
             this.resyncSelectedActions();
+
+            // Bug #84226, the server sends LoadTableDataCommand (new column widths) before this
+            // refresh, and the table applies it in a setTimeout(0) onto the model it holds then.
+            // The refresh replaces the model and copies the old column widths into the new one, so
+            // the new model must be attached before that timer fires. The portal gets a change
+            // detection from the zone in between, the zoneless embed viewer does not.
+            if(this.embedViewer) {
+               this.changeDetectorRef.detectChanges();
+            }
 
             break;
          }
@@ -2799,6 +2825,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             this.loadingStateChanged(false);
             this.changeDetectorRef.detectChanges();
          }
+
+         // a root size change while the open was in flight is dropped by the resize sensor
+         // (scaleToScreen and the objects are not known yet) and the sensor only fires on
+         // change, so re-check now that the open has finished
+         this.refreshIfViewerRootResized();
       }
    }
 

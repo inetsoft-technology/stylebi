@@ -395,6 +395,34 @@ public class Condition extends AbstractCondition {
       return val;
    }
 
+   /**
+    * Get the Double of a finite number with a fractional part (a number or a numeric string)
+    * that is compared with an integral column (integer, long, short, byte). Converting such a
+    * value to the column type silently truncates it (4.5 becomes 4, so "&gt;= 4.5" would act
+    * as "&gt;= 4"), so every place that converts a condition value to the column type up front
+    * keeps this value instead, as {@link #getComparisonValue(int)} does for a stored string.
+    * @param type the data type of the condition.
+    * @param value the condition value.
+    * @return the fractional value, or null if the type is not integral or the value is not a
+    * finite number with a fractional part.
+    */
+   public static Double getFractionalIntegralValue(String type, Object value) {
+      if(!isIntegralType(type)) {
+         return null;
+      }
+
+      if(value instanceof String) {
+         return getFractionalValue((String) value);
+      }
+
+      if(value instanceof Number) {
+         double dval = ((Number) value).doubleValue();
+         return Double.isFinite(dval) && dval != Math.rint(dval) ? dval : null;
+      }
+
+      return null;
+   }
+
    private static boolean isIntegralType(String type) {
       return XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
          XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type);
@@ -880,6 +908,15 @@ public class Condition extends AbstractCondition {
          return value != null && isNegated();
       }
 
+      // Bug #84844: CoreTool.compare orders -0.0 before 0.0 (Double.compare), so "< 0" matched
+      // -0.0 and "= 0" did not. The comparison operators treat -0.0 as 0, as sql does. The
+      // condition values are normalized the same way where they are compared (positiveZero).
+      if(op == ONE_OF || op == LESS_THAN || op == GREATER_THAN || op == EQUAL_TO ||
+         op == BETWEEN)
+      {
+         value = positiveZero(value, null);
+      }
+
       if(op == ONE_OF) {
          // in sync with sql
          if(value == null) {
@@ -912,12 +949,12 @@ public class Condition extends AbstractCondition {
                      }
 
                      hasFloat = hasFloat || isFloatValue(v);
-                     currentSortedValues.add(normalizeValue(v, value));
+                     currentSortedValues.add(positiveZero(normalizeValue(v, value), value));
                   }
                }
                else if(!isNonNumericOneOfValue(obj)) {
                   hasFloat = hasFloat || isFloatValue(obj);
-                  currentSortedValues.add(normalizeValue(obj, value));
+                  currentSortedValues.add(positiveZero(normalizeValue(obj, value), value));
                }
             }
 
@@ -978,7 +1015,7 @@ public class Condition extends AbstractCondition {
          else {
             if(values.size() > 0) {
                Object obj = values.get(0);
-               obj = normalizeValue(obj, value);
+               obj = positiveZero(normalizeValue(obj, value), value);
 
                // in sync with sql
                if(obj == null) {
@@ -1010,7 +1047,7 @@ public class Condition extends AbstractCondition {
          else {
             if(values.size() > 0) {
                Object obj = values.get(0);
-               obj = normalizeValue(obj, value);
+               obj = positiveZero(normalizeValue(obj, value), value);
 
                // in sync with sql
                if(obj == null) {
@@ -1025,7 +1062,7 @@ public class Condition extends AbstractCondition {
       else if(op == EQUAL_TO) {
          if(values.size() > 0) {
             Object obj = values.get(0);
-            obj = normalizeValue(obj, value);
+            obj = positiveZero(normalizeValue(obj, value), value);
 
             // in sync with sql
             if(obj == null && isIgnoreNullValue()) {
@@ -1043,9 +1080,9 @@ public class Condition extends AbstractCondition {
 
          if(values.size() > 1) {
             Object obj1 = values.get(0);
-            obj1 = normalizeValue(obj1, value);
+            obj1 = positiveZero(normalizeValue(obj1, value), value);
             Object obj2 = values.get(1);
-            obj2 = normalizeValue(obj2, value);
+            obj2 = positiveZero(normalizeValue(obj2, value), value);
 
             // in sync with sql
             if(obj1 == null || obj2 == null) {
@@ -1958,7 +1995,7 @@ public class Condition extends AbstractCondition {
          Object kind = valueKind(value);
 
          for(Object val : values) {
-            Object obj = normalizeValue(val, value);
+            Object obj = positiveZero(normalizeValue(val, value), value);
 
             if(obj == null) {
                ext.sawNull = true;
@@ -2006,7 +2043,7 @@ public class Condition extends AbstractCondition {
       boolean sawNull = false;
 
       for(Object val : values) {
-         Object obj = normalizeValue(val, value);
+         Object obj = positiveZero(normalizeValue(val, value), value);
 
          if(obj == null) {
             sawNull = true;
@@ -2034,6 +2071,47 @@ public class Condition extends AbstractCondition {
 
       return obj.getClass();
    }
+
+   /**
+    * Get 0.0 for a negative zero, so the comparison operators of a condition treat -0.0 as 0
+    * (bug #84844). CoreTool.compare (Double.compare) orders -0.0 before 0.0, which is kept for
+    * sorting and grouping. A numeric text that is a negative zero ("-0", "-0.0") is 0.0 when it
+    * is compared with a number, as CoreTool.compare would parse it. Any other value, NaN and
+    * infinity included, is returned as is.
+    * @param obj the value or the normalized condition value.
+    * @param target the value the condition value is compared with, null for the value itself.
+    */
+   private static Object positiveZero(Object obj, Object target) {
+      if(obj instanceof Double) {
+         boolean negZero = Double.doubleToRawLongBits((Double) obj) == NEGATIVE_ZERO_BITS;
+         return negZero ? (Object) 0.0d : obj;
+      }
+
+      if(obj instanceof Float) {
+         boolean negZero = Float.floatToRawIntBits((Float) obj) == NEGATIVE_ZERO_FLOAT_BITS;
+         return negZero ? (Object) 0.0f : obj;
+      }
+
+      if(obj instanceof String && target instanceof Number) {
+         String str = ((String) obj).trim();
+
+         if(str.startsWith("-") && NumberUtils.isCreatable(str)) {
+            try {
+               if(Double.doubleToRawLongBits(Double.parseDouble(str)) == NEGATIVE_ZERO_BITS) {
+                  return 0.0d;
+               }
+            }
+            catch(NumberFormatException ex) {
+               // not a decimal text (e.g. hex), compared as before
+            }
+         }
+      }
+
+      return obj;
+   }
+
+   private static final long NEGATIVE_ZERO_BITS = Double.doubleToRawLongBits(-0.0d);
+   private static final int NEGATIVE_ZERO_FLOAT_BITS = Float.floatToRawIntBits(-0.0f);
 
    /**
     * Convert numeric-looking string elements to Double in place.
@@ -2127,6 +2205,15 @@ public class Condition extends AbstractCondition {
             // blank, kept as text
          }
       }
+      // bug #83898: a Double item that is the text of a Float (0.1) is the value of a Float (REAL)
+      // cell (0.1f), whose exact widening 0.10000000149011612 is not 0.1; other doubles are kept
+      else if(value instanceof Double && target instanceof Float) {
+         Float narrowed = narrowToFloat((Double) value);
+
+         if(narrowed != null) {
+            value = narrowed;
+         }
+      }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
          value = toDecimalDouble((Float) value);
       }
@@ -2139,6 +2226,54 @@ public class Condition extends AbstractCondition {
       }
 
       return value;
+   }
+
+   /**
+    * The Float a Double condition value is the text of, null if it is not one. The result
+    * depends on the value only, so it is kept per value (not per cell, not per operator).
+    */
+   private Float narrowToFloat(Double value) {
+      Map<Double, Object> cache = floatNarrow;
+
+      if(cache == null) {
+         synchronized(this) {
+            cache = floatNarrow;
+
+            if(cache == null) {
+               cache = new java.util.concurrent.ConcurrentHashMap<>();
+               floatNarrow = cache;
+            }
+         }
+      }
+
+      Object narrowed = cache.get(value);
+
+      if(narrowed == null) {
+         if(cache.size() > 1000) {
+            cache.clear();
+         }
+
+         narrowed = isFloatText(value) ? (Object) Float.valueOf(value.floatValue()) : NOT_FLOAT_TEXT;
+         cache.put(value, narrowed);
+      }
+
+      return narrowed instanceof Float ? (Float) narrowed : null;
+   }
+
+   private static final Object NOT_FLOAT_TEXT = new Object();
+   private transient volatile Map<Double, Object> floatNarrow;
+
+   /**
+    * Check if a double is exactly the decimal text of a float (0.1 for 0.1f), so it can be
+    * read as that float. A double that a float cannot hold (0.30000001, 16777217) is not.
+    */
+   private static boolean isFloatText(double d) {
+      if(!Double.isFinite(d)) {
+         return false;
+      }
+
+      float f = (float) d;
+      return Double.isFinite(f) && Double.valueOf(Float.toString(f)).equals(d);
    }
 
    /**
@@ -2202,7 +2337,9 @@ public class Condition extends AbstractCondition {
    public void writeContents(PrintWriter writer) {
       for(int j = 0; j < getValueCount(); j++) {
          Object val = getValue(j);
-         writeConditionValue(writer, val);
+         // getValue() truncates a fractional string on an integral column (Bug #84665)
+         Double fractional = getFractionalIntegralValue(getType(), values.get(j));
+         writeConditionValue(writer, fractional != null && val instanceof Number ? fractional : val);
       }
    }
 
@@ -2392,6 +2529,13 @@ public class Condition extends AbstractCondition {
          return exact;
       }
 
+      // getObject() truncates a fraction on an integral column (Bug #84665)
+      Double fractional = getFractionalIntegralValue(getType(), val);
+
+      if(fractional != null) {
+         return fractional;
+      }
+
       return getObject(getType(), (val == null ? "" : val));
    }
 
@@ -2420,7 +2564,10 @@ public class Condition extends AbstractCondition {
 
          Object num = parseDoubleValue(val.trim());
 
-         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
+         // a decimal keeps the text of a fraction, as before (84769 only changes the double type)
+         return XSchema.DECIMAL.equals(type) &&
+            (!(num instanceof BigDecimal) || ((BigDecimal) num).stripTrailingZeros().scale() > 0)
+            ? null : num;
       }
       catch(NumberFormatException ex) {
          return null;
@@ -2627,10 +2774,10 @@ public class Condition extends AbstractCondition {
       // bug #82976: text with '.', 'e' or 'E' is a double rendering (e.g. an in-memory Sum of a
       // BIGINT), so keep the double instead of an exact value that no double can equal
       if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0 &&
-         isPlainInteger(str))
+         isPlainInteger(stripZeroFraction(str)))
       {
          try {
-            BigDecimal bd = new BigDecimal(str.trim());
+            BigDecimal bd = new BigDecimal(stripZeroFraction(str).trim());
 
             // a value a double holds exactly (e.g. 2^60) is kept exact too: as a Double it is
             // written to SQL by its shortest rendering (1152921504606847000) and matches no row
@@ -2643,7 +2790,55 @@ public class Condition extends AbstractCondition {
          }
       }
 
+      // bug #84769: plain decimal text of a fraction with 16 or more integer digits that a double
+      // does not hold exactly (9007199254740991.5) is kept exact, so it selects its own rows. Text
+      // of a double rendering always has an exponent in that range, so it never reaches here.
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 1.0E15 && isPlainDecimal(str)) {
+         try {
+            BigDecimal bd = new BigDecimal(str.trim());
+
+            if(bd.precision() - bd.scale() >= 16 && bd.stripTrailingZeros().scale() > 0 &&
+               new BigDecimal(dval).compareTo(bd) != 0)
+            {
+               return bd;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain decimal literal, keep the double
+         }
+      }
+
       return dval;
+   }
+
+   private static boolean isPlainDecimal(String str) {
+      String s = str.trim();
+      int dot = s.indexOf('.');
+
+      return dot > 0 && dot < s.length() - 1 && isPlainInteger(s.substring(0, dot)) &&
+         s.charAt(dot + 1) != '-' && s.charAt(dot + 1) != '+' &&
+         isPlainInteger(s.substring(dot + 1));
+   }
+
+   /**
+    * Bug #83027: the text of a whole value of a decimal column with a scale is written with a
+    * zero fraction (9007199254740993.00); it is the whole number, not a double rendering.
+    */
+   private static String stripZeroFraction(String str) {
+      String s = str.trim();
+      int dot = s.indexOf('.');
+
+      if(dot <= 0 || dot == s.length() - 1) {
+         return str;
+      }
+
+      for(int i = dot + 1; i < s.length(); i++) {
+         if(s.charAt(i) != '0') {
+            return str;
+         }
+      }
+
+      return s.substring(0, dot);
    }
 
    private static boolean isPlainInteger(String str) {

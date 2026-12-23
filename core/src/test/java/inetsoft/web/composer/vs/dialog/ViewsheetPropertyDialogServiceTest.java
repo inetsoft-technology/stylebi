@@ -421,6 +421,94 @@ public class ViewsheetPropertyDialogServiceTest {
       }
    }
 
+   // the read side leaves the pane out for a user who is not shown the Localization tab
+   @Test
+   public void aWriteWithoutTheLocalizationPaneKeepsTheTextIds() throws Exception {
+      ViewsheetInfo info = stubWritableViewsheet();
+      info.setLocalID("Text1", "text.one");
+      info.setLocalID("Chart1^_^Title", "chart.title");
+
+      ViewsheetPropertyDialogModel model = writeModel(null);
+      model.vsOptionsPane().setDesc("changed description");
+
+      service.setViewsheetInfo("Viewsheet1", model, null, commandDispatcher, null, null);
+
+      assertEquals("changed description", info.getDescription());
+      assertEquals(Map.of("Text1", "text.one", "Chart1^_^Title", "chart.title"), localIds(info));
+   }
+
+   @Test
+   public void anEmptyLocalizationPaneClearsTheTextIds() throws Exception {
+      ViewsheetInfo info = stubWritableViewsheet();
+      info.setLocalID("Text1", "text.one");
+      info.setLocalID("Chart1^_^Title", "chart.title");
+
+      service.setViewsheetInfo("Viewsheet1", writeModel(localizationPane()), null,
+                               commandDispatcher, null, null);
+
+      assertEquals(Map.of(), localIds(info));
+   }
+
+   @Test
+   public void aLocalizationPaneReplacesTheTextIds() throws Exception {
+      ViewsheetInfo info = stubWritableViewsheet();
+      info.setLocalID("Text1", "text.one");
+      info.setLocalID("Text2", "text.two");
+
+      service.setViewsheetInfo(
+         "Viewsheet1",
+         writeModel(localizationPane("Text1", "text.one.renamed", "Text3", "text.three")),
+         null, commandDispatcher, null, null);
+
+      assertEquals(Map.of("Text1", "text.one.renamed", "Text3", "text.three"), localIds(info));
+   }
+
+   private ViewsheetInfo stubWritableViewsheet() throws Exception {
+      when(viewsheetService.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      when(rvs.getViewsheet()).thenReturn(viewsheet);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(viewsheetSandbox));
+      ViewsheetInfo info = new ViewsheetInfo();
+      when(viewsheet.getViewsheetInfo()).thenReturn(info);
+      when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
+      return info;
+   }
+
+   private static ViewsheetPropertyDialogModel writeModel(LocalizationPaneModel localizationPane) {
+      ViewsheetPropertyDialogModel model =
+         ViewsheetPropertyDialogModel.builder().localizationPane(localizationPane).build();
+      model.vsOptionsPane().getViewsheetParametersDialogModel().setDisabledParameters(new String[0]);
+      model.filtersPane().setSharedFilters(new ArrayList<>());
+      model.filtersPane().setFilters(new ArrayList<>());
+      model.screensPane().setDevices(new ArrayList<>());
+      return model;
+   }
+
+   // pairs of component name and text id
+   private static LocalizationPaneModel localizationPane(String... nameAndTextIds) {
+      List<LocalizationComponent> localized = new ArrayList<>();
+
+      for(int i = 0; i < nameAndTextIds.length; i += 2) {
+         LocalizationComponent component = new LocalizationComponent();
+         component.setName(nameAndTextIds[i]);
+         component.setTextId(nameAndTextIds[i + 1]);
+         localized.add(component);
+      }
+
+      LocalizationPaneModel pane = new LocalizationPaneModel();
+      pane.setLocalized(localized);
+      return pane;
+   }
+
+   private static Map<String, String> localIds(ViewsheetInfo info) {
+      Map<String, String> ids = new HashMap<>();
+
+      for(String component : info.getLocalComponents()) {
+         ids.put(component, info.getLocalID(component));
+      }
+
+      return ids;
+   }
+
    @Mock ViewsheetService viewsheetService;
    @Mock ViewsheetSettingsService viewsheetSettingsService;
    @Mock CoreLifecycleService coreLifecycleService;

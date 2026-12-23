@@ -96,3 +96,45 @@ describe("EmbedCrosstabComponent.dispatchLoaded", () => {
       expect(listener).not.toHaveBeenCalled();
    });
 });
+
+/**
+ * Bug #84538: the host page hides the assembly's own title through the hide-chart-title
+ * attribute. It travels in a dedicated open-event field, never in the open parameters: any
+ * parameter makes the server open the sheet in viewer mode.
+ */
+describe("EmbedCrosstabComponent hide-chart-title", () => {
+   const openBodyFor = (hide?: string | boolean) => {
+      const sendEvent = vi.fn();
+      const component: any = Object.create(EmbedCrosstabComponent.prototype);
+      component.assetId = "1^128^__NULL__^a";
+      component.assemblyName = "Crosstab1";
+      component.queryParams = {};
+      component.appSize = { width: 540, height: 300 };
+      component.setAppSize = () => {};
+      component.viewsheetClient = { sendEvent };
+      component._hideChartTitle = false;
+
+      if(hide !== undefined) {
+         component.hideChartTitle = hide;
+      }
+
+      component.openViewsheet0();
+      expect(sendEvent).toHaveBeenCalledTimes(1);
+      return sendEvent.mock.calls[0][1];
+   };
+
+   it("asks the server to hide the title when the attribute is \"true\"", () => {
+      for(const value of ["true", true]) {
+         const event = openBodyFor(value);
+         expect(event.embedHideChartTitle).toBe(true);
+         expect(event.embed).toBe(true);
+         expect(Object.keys(event.parameters ?? {}).length).toBe(0);
+      }
+   });
+
+   it("keeps the title by default and for any other attribute value", () => {
+      expect(openBodyFor().embedHideChartTitle).toBe(false);
+      expect(openBodyFor("false").embedHideChartTitle).toBe(false);
+      expect(openBodyFor(false).embedHideChartTitle).toBe(false);
+   });
+});

@@ -360,37 +360,103 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       ConditionList oldConds = conds.clone();
       ConditionList newConds = new ConditionList();
 
-      boolean onlyAndJunction = true;
       boolean mergeSuccess = true;
+      boolean allAnd = true;
+      int minLevel = Integer.MAX_VALUE;
 
       for(int i = 1; i < conds.getSize(); i += 2) {
+         minLevel = Math.min(minLevel, conds.getItem(i).getLevel());
+
          if(conds.getJunction(i) == JunctionOperator.OR) {
+            allAnd = false;
+         }
+      }
+
+      // The list can be separated if the junctions of its top level are all AND. An OR
+      // nested inside a group (e.g. the range of a composite slider) does not matter, the
+      // group is kept or removed as a whole. Bug #83806.
+      boolean onlyAndJunction = true;
+
+      for(int i = 1; i < conds.getSize(); i += 2) {
+         if(conds.getItem(i).getLevel() == minLevel &&
+            conds.getJunction(i) == JunctionOperator.OR)
+         {
             onlyAndJunction = false;
             break;
          }
       }
 
-      //Only separates the condition list if it has no OR junctions
+      // Only separates the condition list if it has no top level OR junctions
       if(onlyAndJunction) {
          SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
+         List<int[]> groups = new ArrayList<>();
+         int groupStart = 0;
 
-         for(int i = 0; i < conds.getSize(); i += 2) {
-            ConditionItem item = conds.getConditionItem(i);
+         // a group is the items between two top level junctions; if every junction is
+         // an AND each item is its own group
+         for(int i = 1; i <= conds.getSize(); i += 2) {
+            if(i == conds.getSize() ||
+               allAnd || conds.getItem(i).getLevel() == minLevel)
+            {
+               groups.add(new int[] { groupStart, i - 1 });
+               groupStart = i + 1;
+            }
+         }
 
-            if(!isConditionItemMergeable(item, sqlHelper)) {
+         // from the last group so the indexes of the other groups stay valid
+         List<List<HierarchyItem>> removed = new ArrayList<>();
+
+         for(int g = groups.size() - 1; g >= 0; g--) {
+            int from = groups.get(g)[0];
+            int to = groups.get(g)[1];
+            boolean mergeable = true;
+
+            for(int i = from; i <= to; i += 2) {
+               if(!isConditionItemMergeable(conds.getConditionItem(i), sqlHelper)) {
+                  mergeable = false;
+                  break;
+               }
+            }
+
+            if(mergeable) {
+               continue;
+            }
+
+            List<HierarchyItem> items = new ArrayList<>();
+
+            for(int i = from; i <= to; i++) {
+               items.add(conds.getItem(i));
+            }
+
+            removed.add(0, items);
+
+            // remove the group and the top level junction next to it
+            int rmFrom = from;
+            int rmTo = to;
+
+            if(to + 1 < conds.getSize()) {
+               rmTo = to + 1;
+            }
+            else if(from > 0) {
+               rmFrom = from - 1;
+            }
+
+            for(int i = rmTo; i >= rmFrom; i--) {
                conds.remove(i);
+            }
+         }
 
-               if(i >= 0) {
-                  conds.remove(i);
-               }
+         for(List<HierarchyItem> items : removed) {
+            if(newConds.getSize() != 0) {
+               newConds.append(new JunctionOperator());
+            }
 
-               if(newConds.getSize() != 0) {
-                  newConds.append(new JunctionOperator());
-               }
+            if(items.size() == 1) {
+               ((ConditionItem) items.get(0)).setLevel(0);
+            }
 
-               item.setLevel(0);
+            for(HierarchyItem item : items) {
                newConds.append(item);
-               i -= 2;
             }
          }
 
@@ -492,7 +558,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       Condition cond0 = (Condition) xcond;
 
       // Bug #82975, compared in memory with the order of the slider ticks, not by the db
-      if(cond0.isMemoryOnly()) {
+      if(cond0.isMemoryOnly() && !ignoreMemoryOnly) {
          return false;
       }
 
@@ -915,6 +981,16 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                                            UniformSQL nsql, VariableTable vars)
    {
       return handler.createXFilterNode(conds, nsql, vars);
+   }
+
+   /**
+    * Check if part of the user sort is left to the in-memory sort after the merge, because the
+    * aggregate info cannot be merged into the SQL (Bug #83671). The table's own sort info
+    * is cleared when only the group columns are merged into the ORDER BY, so it does not show
+    * this part.
+    */
+   boolean hasInMemorySort() {
+      return sinfo != null && !sinfo.isEmpty();
    }
 
    /**
@@ -1976,6 +2052,72 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * it cannot be traced (the same as a column that is not an expression).
     */
    private ColumnRef getMirroredExpression(ColumnRef column) {
+      return traceMirroredColumn(column, false);
+   }
+
+   /**
+    * Check if a column of the table of this query is the output of an aggregate of the table
+    * it mirrors (through any mirror/join/concatenation nesting). The sql type of such a column
+    * is not that of a database column (Bug #82976).
+    */
+   private boolean isMirroredAggregate(ColumnRef column) {
+      return getMirroredAggregate(column) != null;
+   }
+
+   /**
+    * Get the aggregate whose output a column of the table of this query is (see
+    * isMirroredAggregate), or null if it is not the output of an aggregate.
+    */
+   private AggregateRef getMirroredAggregate(ColumnRef column) {
+      AggregateRef[] aggregate = new AggregateRef[1];
+      traceMirroredColumn(column, true, aggregate);
+      return aggregate[0];
+   }
+
+   /**
+    * Bug #82976: the sql type of the output of an aggregate that keeps the type of its column
+    * (MAX, MIN) of a character column. The database returns text there (PostgreSQL has no
+    * operator between text and double precision), so a number compared with it is bound as
+    * the text it is, as for the column itself. VARCHAR for any character type, the type the
+    * condition values are converted for. -1 for any other aggregate, which yields a number.
+    */
+   private int getCharacterAggregateSqlType(AggregateRef aggregate) {
+      AggregateFormula formula = aggregate == null ? null : aggregate.getFormula();
+
+      if(!AggregateFormula.MAX.equals(formula) && !AggregateFormula.MIN.equals(formula)) {
+         return -1;
+      }
+
+      DataRef base = getBaseAttribute(aggregate.getDataRef());
+
+      if(!(base instanceof AttributeRef attr) || !attr.isSqlTypeSet()) {
+         return -1;
+      }
+
+      return switch(attr.getSqlType()) {
+         case java.sql.Types.CHAR, java.sql.Types.VARCHAR, java.sql.Types.LONGVARCHAR,
+            java.sql.Types.NCHAR, java.sql.Types.NVARCHAR, java.sql.Types.LONGNVARCHAR ->
+            java.sql.Types.VARCHAR;
+         default -> -1;
+      };
+   }
+
+   /**
+    * Check if a condition compares for equality (= and one of, or their negation), the only
+    * operations whose number is bound as text on a text column (see ConditionListHandler).
+    */
+   private static boolean isTextComparable(Condition cond) {
+      return cond != null && (cond.getOperation() == XCondition.EQUAL_TO ||
+         cond.getOperation() == XCondition.ONE_OF);
+   }
+
+   private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate) {
+      return traceMirroredColumn(column, aggregate, null);
+   }
+
+   private ColumnRef traceMirroredColumn(ColumnRef column, boolean aggregate,
+                                         AggregateRef[] aggregateOut)
+   {
       TableAssembly table = getTable();
 
       for(int depth = 0; column != null && depth < 32; depth++) {
@@ -2012,7 +2154,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         ColumnSelection cols = source.getColumnSelection(false);
+         ColumnSelection cols = source.getColumnSelection(aggregate && source.isAggregate());
          DataRef found = cols.getAttribute(attr.getAttribute());
 
          if(found == null) {
@@ -2035,7 +2177,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             return null;
          }
 
-         if(getBaseAttribute(scol).isExpression()) {
+         AggregateRef sagg = aggregate && source.isAggregate() ?
+            source.getAggregateInfo().getAggregate(scol) : null;
+
+         if(aggregate ? sagg != null : getBaseAttribute(scol).isExpression()) {
+            if(aggregateOut != null) {
+               aggregateOut[0] = sagg;
+            }
+
             return scol;
          }
 
@@ -2314,7 +2463,96 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          dref = findColumn(dref);
       }
 
-      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType());
+      // the source type, a column relabelled Double can still be BIGINT in the database
+      // (Bug #83756)
+      int sqlType = getIntegralSourceSqlType(dref);
+
+      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType(),
+                                     sqlType);
+   }
+
+   /**
+    * Get the java.sql.Types a column is built on, for the widening of a pushed aggregate. The
+    * declared type of a column is only a label, so a column relabelled Double can still be an
+    * integer in the database (Bug #83756). Besides the sql type of a physical column, an
+    * expression column is resolved from the columns it contains or from a top level cast.
+    * @return the sql type if known (an integral type, or <tt>Types.DECIMAL</tt> for any
+    * known non-integral source), <tt>AggregateRef.UNKNOWN_SQL_TYPE</tt> if the source cannot
+    * be resolved (a free sql column, a mirror, a viewsheet table), <tt>Types.NULL</tt> if
+    * there is no column.
+    */
+   private int getIntegralSourceSqlType(DataRef dref) {
+      if(dref == null) {
+         return java.sql.Types.NULL;
+      }
+
+      if(dref instanceof ColumnRef && ((ColumnRef) dref).isSqlTypeSet()) {
+         return knownSqlType(((ColumnRef) dref).getSqlType());
+      }
+
+      if(dref instanceof AttributeRef && ((AttributeRef) dref).isSqlTypeSet()) {
+         return knownSqlType(((AttributeRef) dref).getSqlType());
+      }
+
+      DataRef base = getBaseAttribute(dref);
+
+      if(base instanceof AttributeRef) {
+         AttributeRef attr = (AttributeRef) base;
+         return attr.isSqlTypeSet() ? knownSqlType(attr.getSqlType()) :
+            AggregateRef.UNKNOWN_SQL_TYPE;
+      }
+
+      if(base == null || !base.isExpression()) {
+         return AggregateRef.UNKNOWN_SQL_TYPE;
+      }
+
+      if(base instanceof ExpressionRef) {
+         String expr = ((ExpressionRef) base).getExpression();
+         int cast = AggregateRef.getCastIntegralSqlType(expr);
+
+         if(cast != java.sql.Types.NULL) {
+            return cast;
+         }
+
+         if(AggregateRef.isNonIntegralCast(expr)) {
+            return java.sql.Types.DECIMAL;
+         }
+      }
+
+      List<AttributeRef> attrs = getContainedAttributes(dref);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return AggregateRef.UNKNOWN_SQL_TYPE;
+      }
+
+      int result = java.sql.Types.NULL;
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet()) {
+            return AggregateRef.UNKNOWN_SQL_TYPE;
+         }
+
+         if(!AggregateRef.isIntegralSqlType(attr.getSqlType())) {
+            return java.sql.Types.DECIMAL;
+         }
+
+         // the widest member decides, an integer member can overflow an integer sum
+         if(result == java.sql.Types.NULL || attr.getSqlType() == java.sql.Types.BIGINT) {
+            result = attr.getSqlType();
+         }
+      }
+
+      return result;
+   }
+
+   private static int knownSqlType(int type) {
+      if(AggregateRef.isIntegralSqlType(type)) {
+         return type;
+      }
+
+      // a type of NULL or OTHER carries no information
+      return type == java.sql.Types.NULL || type == java.sql.Types.OTHER ?
+         AggregateRef.UNKNOWN_SQL_TYPE : java.sql.Types.DECIMAL;
    }
 
    /**
@@ -3527,6 +3765,168 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if the query would be fully mergeable if its memory only conditions (e.g. the
+    * range of a string range slider, bug #82975) were not there. The result is not cached.
+    * Bug #84130.
+    * @param sub true if is a sub query.
+    */
+   boolean isQueryMergeableExceptMemoryOnly(boolean sub) throws Exception {
+      ignoreMemoryOnly = true;
+
+      try {
+         return isQueryMergeable0(sub);
+      }
+      finally {
+         ignoreMemoryOnly = false;
+      }
+   }
+
+   /**
+    * Check if conditions of a mirror above this query can be added to the pre conditions of
+    * this query (see {@link #absorbConditions}), or of a query below it, so that they are
+    * applied by the database while the memory only conditions stay in memory. Only the
+    * queries that merge their where clause by group (see {@link #mergeWhere}) can.
+    * Bug #84130.
+    * @param conds the conditions on the columns of this query.
+    */
+   boolean canAbsorbConditions(ConditionList conds) throws Exception {
+      return false;
+   }
+
+   /**
+    * Check if this query, which can be merged into SQL only if its memory only conditions
+    * are not counted, can add conditions to its where clause. It must not change the rows
+    * the conditions are applied to, and the database must be able to apply every condition.
+    * Bug #84130.
+    * @param conds the conditions on the columns of this query.
+    */
+   final boolean canAbsorbConditionsInWhere(ConditionList conds) throws Exception {
+      return !isQueryMergeable(true) && isQueryMergeableExceptMemoryOnly(true) &&
+         isWhereFoldable() && isConditionListFoldable(conds);
+   }
+
+   /**
+    * Check if a where condition added to this query is applied to the same rows as a
+    * condition applied on the result of the query, i.e. the query has no aggregate, post
+    * condition, ranking, distinct or max rows. Bug #84130.
+    */
+   boolean isWhereFoldable() throws Exception {
+      TableAssembly table = getTable();
+      ConditionListWrapper post = getPostConditionList();
+      ConditionList postList = post == null ? null : post.getConditionList();
+
+      return !table.isAggregate() && table.getAggregateInfo().isEmpty() &&
+         (getPostAggregateInfo() == null || getPostAggregateInfo().isEmpty()) &&
+         (postList == null || postList.isEmpty()) && getRankingConditionList().isEmpty() &&
+         !table.isDistinct() && table.getMaxRows() <= 0 && table.getMaxDisplayRows() <= 0;
+   }
+
+   /**
+    * Check if every condition of a list can be merged into the where clause of the query
+    * on its own, the way {@link #mergeWhere} decides for each group. Bug #84130.
+    * @param conds the conditions on the columns of this query.
+    */
+   boolean isConditionListFoldable(ConditionList conds) throws Exception {
+      if(conds.isEmpty()) {
+         return true;
+      }
+
+      SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         if(!isConditionItemMergeable(conds.getConditionItem(i), sqlHelper)) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Add conditions of a mirror of this query to the pre conditions of this query, as one
+    * group joined with AND, so that mergeWhere pushes the mergeable groups to the database
+    * even when other groups of the list can only be applied in memory. Bug #84130.
+    * @param conds the conditions on the columns of this query, not changed.
+    */
+   void absorbConditions(ConditionList conds) throws Exception {
+      foldPreConditions(conds);
+   }
+
+   /**
+    * Remember conditions that were added to this query (not to its table assembly), so the data
+    * cache key of the query differs from the key of the query without them: the data of the
+    * same table assembly, cached unfiltered, must not be served for it. Bug #84130.
+    */
+   final void addAbsorbedKey(ConditionList conds) {
+      String key = getConditionKey(conds);
+      absorbedKey = absorbedKey == null ? key : absorbedKey + " && " + key;
+   }
+
+   final String getAbsorbedKey() {
+      return absorbedKey;
+   }
+
+   /**
+    * A key of the full content of a condition list: the attribute, operation, negation and every
+    * value of each condition, the junctions and the levels. Not the display string, which cuts
+    * long value lists and depends on the locale.
+    */
+   static String getConditionKey(ConditionList conds) {
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         HierarchyItem item = conds.getItem(i);
+         sb.append('{').append(item.getLevel()).append(':');
+
+         if(item instanceof JunctionOperator) {
+            sb.append('J').append(((JunctionOperator) item).getJunction());
+         }
+         else if(item instanceof ConditionItem) {
+            ConditionItem citem = (ConditionItem) item;
+            DataRef ref = citem.getAttribute();
+            appendKey(sb, ref == null ? null : ref.getName());
+            XCondition xcond = citem.getXCondition();
+
+            if(xcond instanceof Condition) {
+               Condition cond = (Condition) xcond;
+               appendKey(sb, cond.getType());
+               sb.append(cond.getOperation()).append(cond.isNegated() ? '!' : '=')
+                  .append(cond.isEqual() ? 'e' : 'n')
+                  .append(cond.isStrictMatchNull() ? 's' : 'l')
+                  .append(cond.isCaseSensitive() ? 'c' : 'i')
+                  .append(cond.isMemoryOnly() ? 'm' : 'd').append('[');
+
+               for(Object value : cond.getValues()) {
+                  appendKey(sb, value instanceof Date ? "D" + ((Date) value).getTime() :
+                            value == null ? null : value.getClass().getName() + "=" + value);
+               }
+
+               sb.append(']');
+            }
+            else if(xcond != null) {
+               appendKey(sb, xcond.getClass().getName() + xcond);
+            }
+         }
+
+         sb.append('}');
+      }
+
+      return sb.toString();
+   }
+
+   private static void appendKey(StringBuilder sb, String str) {
+      sb.append(str == null ? -1 : str.length()).append(':').append(str);
+   }
+
+   private void foldPreConditions(ConditionList conds) {
+      addAbsorbedKey(conds);
+      List<ConditionList> list = new ArrayList<>();
+      list.add(getPreConditionList().clone());
+      list.add(conds.clone());
+      preconds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
+   }
+
+   /**
     * Validate the query.
     */
    protected void validate() {
@@ -3728,7 +4128,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          Condition cond0 = (Condition) xcond;
 
          // Bug #82975, kept in step with isConditionItemMergeable
-         if(cond0.isMemoryOnly()) {
+         if(cond0.isMemoryOnly() && !ignoreMemoryOnly) {
             return false;
          }
 
@@ -4908,7 +5308,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          val = Condition.getDateObject(type, val);
       }
       else if(val != null) {
-         val = Condition.getObject(type, val.toString());
+         Double fractional = Condition.getFractionalIntegralValue(type, val);
+         val = fractional != null ? fractional : Condition.getObject(type, val.toString());
       }
 
       return val;
@@ -4993,7 +5394,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          if(!isPlan()) {
-            return super.getExpression(val, vars, forCondition);
+            // not the 3-argument overload, which would skip the check of a fractional value
+            // on an integral column (Bug #84665)
+            return super.getExpression(cond, val, vars, forCondition);
          }
 
          if(val instanceof DataRef) {
@@ -5224,6 +5627,27 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
             field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
             field.setCompareAsDouble(true);
+         }
+         // The output of an aggregate is not a database column either: its sqlType is the
+         // VARCHAR default, so leave it unset and keep a numeric value numeric (Bug #82976).
+         // Bug #83922: the database's decimal of an aggregate (e.g. an AVG with 38 digits) is
+         // stored as a double, which is the value of the selection item, so compare it with the
+         // aggregate in double space, as in memory (Oracle, DB2, Derby and H2 compare in decimal
+         // space otherwise and never match)
+         else if(isMirroredAggregate(column)) {
+            int aggSqlType = isTextComparable(cond) ?
+               getCharacterAggregateSqlType(getMirroredAggregate(column)) : -1;
+
+            // MAX/MIN of a character column is text, bind a number as its text for = and one of
+            // (Bug #82976); a range keeps comparing in double space, text order is wrong there
+            if(aggSqlType != -1) {
+               field.setSqlType(aggSqlType);
+            }
+            else {
+               // sqlType stays unset
+               field.setCompareAsDouble(true);
+               field.setAggregateOutput(true);
+            }
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
@@ -5605,6 +6029,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          if(isRealAggregate(aggregate)) {
             field.setSqlType(java.sql.Types.REAL);
          }
+         // MAX/MIN of a character column is text, bind a number as its text (Bug #82976)
+         else if(isTextComparable(cond) && getCharacterAggregateSqlType(aggregate) != -1) {
+            field.setSqlType(getCharacterAggregateSqlType(aggregate));
+         }
 
          XFilterNode node = createItemNode(item, cond, field, vars);
 
@@ -5795,6 +6223,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
    private boolean mergeable; // query mergeable flag
    private boolean merged; // query merged flag
+   // true while checking the query as if its memory only conditions were not there (84130)
+   private boolean ignoreMemoryOnly;
+   private String absorbedKey; // conditions absorbed from the mirrors above (84130)
    private transient IdentityHashMap<UniformSQL, SQLHelper> sqlHelperCache;
    private transient Boolean sqlite;
    private Map<DataRef, ColumnRef> colmap = new HashMap<>(); // optimization

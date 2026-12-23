@@ -18,7 +18,7 @@
 package inetsoft.storage;
 
 import com.github.benmanes.caffeine.cache.*;
-import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.*;
 import inetsoft.util.ConfigurationContext;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -49,6 +49,7 @@ public class KeyValueStorageManager implements AutoCloseable {
    @Autowired
    public KeyValueStorageManager(KeyValueEngine keyValueEngine, Cluster cluster) {
       this.cluster = cluster;
+      cluster.addMessageListener(refusedLoadListener);
    }
 
    public static KeyValueStorageManager getInstance() {
@@ -103,6 +104,7 @@ public class KeyValueStorageManager implements AutoCloseable {
    @Override
    @PreDestroy
    public void close() {
+      cluster.removeMessageListener(refusedLoadListener);
       markShutdown();
       storages.asMap().values().forEach(s -> {
          try {
@@ -128,6 +130,21 @@ public class KeyValueStorageManager implements AutoCloseable {
    }
 
    /**
+    * Logs a reload refused by a {@link LoadKeyValueTask}, so that the warning is not only in the
+    * log of the node that ran the task.
+    */
+   private void logRefusedLoad(MessageEvent event) {
+      if(event.getMessage() instanceof RefusedLoadMessage message) {
+         LOG.warn(
+            "Node {} did not reload key-value storage '{}': the distributed map had {} entries, " +
+            "{} of which are not in the key-value engine of that node ({} entries). The node may " +
+            "not be using this cluster's repository.",
+            message.getNode(), message.getStoreId(), message.getMapSize(),
+            message.getMissingCount(), message.getEngineSize());
+      }
+   }
+
+   /**
     * Gets or creates the storage for the given ID, retrying if the cached instance has been
     * closed externally (e.g., by {@code BlobStorage.close()}).
     */
@@ -148,6 +165,7 @@ public class KeyValueStorageManager implements AutoCloseable {
    }
 
    private final Cluster cluster;
+   private final MessageListener refusedLoadListener = this::logRefusedLoad;
    private static final int MAX_SIZE = 50;
 
    private final Cache<String, KeyValueStorage<?>> storages = Caffeine.newBuilder()

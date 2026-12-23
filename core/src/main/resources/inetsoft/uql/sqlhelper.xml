@@ -44,12 +44,15 @@
    </helper>
    <helper type="derby" class="inetsoft.uql.jdbc.DerbyHelper">
      <maxidentifier>128</maxidentifier>
+     <nullsorder>high</nullsorder>
    </helper>
    <helper type="derby embedded" class="inetsoft.uql.jdbc.DerbyHelper">
      <maxidentifier>128</maxidentifier>
+     <nullsorder>high</nullsorder>
    </helper>
    <helper type="cloudscape" class="inetsoft.uql.jdbc.DerbyHelper">
      <maxidentifier>128</maxidentifier>
+     <nullsorder>high</nullsorder>
    </helper>
    <helper type="ingres" class="inetsoft.uql.jdbc.IngresHelper">
      <maxidentifier>32</maxidentifier>
@@ -96,6 +99,7 @@
   </helper>
   <helper type="clickhouse" class="inetsoft.uql.jdbc.ClickhouseHelper">
     <maxidentifier>128</maxidentifier>
+    <nullsorder>last</nullsorder>
   </helper>
 
   <!--row limit-->

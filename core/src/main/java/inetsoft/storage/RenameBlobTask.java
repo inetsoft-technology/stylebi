@@ -48,12 +48,13 @@ public class RenameBlobTask<T extends Serializable>
    @Override
    public BlobReference<T> call() throws Exception {
       Blob<T> oldBlob = getEngine().remove(getId(), oldPath);
-      getMap().remove(oldPath);
 
       if(oldBlob == null) {
+         // leave the distributed map entry, this engine may not be the one that holds the blob
          throw new FileNotFoundException(oldPath);
       }
 
+      getMap().remove(oldPath);
       Blob<T> newBlob = new Blob<>(
          newPath, oldBlob.getDigest(), oldBlob.getLength(), Instant.now(), oldBlob.getMetadata());
       getEngine().put(getId(), newPath, newBlob);

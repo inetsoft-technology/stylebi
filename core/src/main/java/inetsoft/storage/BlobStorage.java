@@ -33,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
@@ -178,7 +179,17 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
             throw new IOException("Cannot open input stream for directory blob: " + path);
          }
 
-         input = getInputStream(blob);
+         // Bug #83863, a concurrent replace may remove the file of the old digest after the
+         // blob was read, so retry with the new blob if the digest has changed
+         for(int attempt = 1;; attempt++) {
+            try {
+               input = getInputStream(blob);
+               break;
+            }
+            catch(NoSuchFileException e) {
+               blob = reloadAfterMissingFile(path, blob, attempt, e);
+            }
+         }
       }
       catch(IOException e) {
          lock.unlock();
@@ -227,7 +238,16 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
             throw new IOException("Cannot open read channel for directory blob: " + path);
          }
 
-         channel = getReadChannel(blob);
+         // Bug #83863, see getInputStream(String)
+         for(int attempt = 1;; attempt++) {
+            try {
+               channel = getReadChannel(blob);
+               break;
+            }
+            catch(NoSuchFileException e) {
+               blob = reloadAfterMissingFile(path, blob, attempt, e);
+            }
+         }
       }
       catch(IOException e) {
          lock.unlock();
@@ -799,6 +819,34 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
       return new CachedBlobStorage<>(id, cacheDir, storage, blobCache, cluster, preload);
    }
 
+   /**
+    * Re-reads the blob after the file of its digest was not found. The file is removed without
+    * holding the path lock when a concurrent write replaces the blob, so the file is only
+    * considered missing if the blob still has the same digest.
+    *
+    * @param path    the path to the blob.
+    * @param blob    the blob whose file was not found.
+    * @param attempt the number of the attempt that failed.
+    * @param error   the exception to rethrow if the blob did not change.
+    *
+    * @return the blob that replaced the specified blob.
+    *
+    * @throws IOException if the blob did not change or no more attempts are allowed.
+    */
+   private Blob<T> reloadAfterMissingFile(String path, Blob<T> blob, int attempt,
+                                          NoSuchFileException error) throws IOException
+   {
+      Blob<T> latest = getBlob(path);
+
+      if(attempt >= MAX_READ_ATTEMPTS || latest.getDigest() == null ||
+         Objects.equals(latest.getDigest(), blob.getDigest()))
+      {
+         throw error;
+      }
+
+      return latest;
+   }
+
    private Blob<T> getBlob(String path) throws FileNotFoundException {
       Blob<T> blob = storage.get(path);
 
@@ -809,6 +857,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
       return blob;
    }
 
+   private static final int MAX_READ_ATTEMPTS = 3;
    private final String id;
    private final KeyValueStorage<Blob<T>> storage;
    private final Cluster cluster;
@@ -960,8 +1009,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
 
       @Override
       protected void validate(Map<String, Blob<T>> map) throws Exception {
-         String orgID = SUtil.getOrganizationId(
-            this.getId(), () -> getServiceBean(SecurityEngine.class));
+         String orgID = getOrganizationId();
 
          if(orgID != null) {
             initIndexedStorage(map, orgID);
@@ -988,20 +1036,44 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
             Objects.equals(current.getLastModified(), stored.getLastModified());
       }
 
+      @Override
+      protected Set<String> getSuppliedKeys() {
+         String orgID = getOrganizationId();
+
+         if(orgID == null) {
+            return Collections.emptySet();
+         }
+
+         Set<String> keys = new HashSet<>();
+
+         for(AssetEntry.Type type : ROOT_FOLDER_TYPES) {
+            keys.add(getRootKey(type, orgID));
+         }
+
+         return keys;
+      }
+
+      private String getOrganizationId() {
+         return SUtil.getOrganizationId(
+            this.getId(), () -> getServiceBean(SecurityEngine.class));
+      }
+
       private void initIndexedStorage(Map<String, Blob<T>> map, String orgID) {
-         initializeRoot(AssetEntry.Type.REPOSITORY_FOLDER, map, orgID);
-         initializeRoot(AssetEntry.Type.FOLDER, map, orgID);
-         initializeRoot(AssetEntry.Type.SCHEDULE_TASK_FOLDER, map, orgID);
-         initializeRoot(AssetEntry.Type.MV_DEF_FOLDER, map, orgID);
+         for(AssetEntry.Type type : ROOT_FOLDER_TYPES) {
+            initializeRoot(type, map, orgID);
+         }
+      }
+
+      private static String getRootKey(AssetEntry.Type type, String orgID) {
+         return new AssetEntry(
+            AssetRepository.GLOBAL_SCOPE, type, "/", null, orgID).toIdentifier();
       }
 
       private void initializeRoot(AssetEntry.Type type, Map<String, Blob<T>> map, String orgID) {
-         AssetEntry rootAsset = new AssetEntry(
-            AssetRepository.GLOBAL_SCOPE, type, "/", null, orgID);
+         String key = getRootKey(type, orgID);
 
-         if(!map.containsKey(rootAsset.toIdentifier())) {
+         if(!map.containsKey(key)) {
             AssetFolder value = new AssetFolder();
-            String key = rootAsset.toIdentifier();
             BlobIndexedStorage.Metadata metadata = new BlobIndexedStorage.Metadata();
             metadata.setClassName(value.getClass().getName());
             metadata.setIdentifier(key);
@@ -1011,6 +1083,11 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
             map.put(key, blob);
          }
       }
+
+      private static final AssetEntry.Type[] ROOT_FOLDER_TYPES = {
+         AssetEntry.Type.REPOSITORY_FOLDER, AssetEntry.Type.FOLDER,
+         AssetEntry.Type.SCHEDULE_TASK_FOLDER, AssetEntry.Type.MV_DEF_FOLDER
+      };
    }
 
    protected static final class BlobLock {

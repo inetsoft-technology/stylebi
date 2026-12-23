@@ -381,7 +381,7 @@ public class ActionPermissionService {
 
          if(catalog.getString("Dashboard").equals(name)) {
             builder.addFilteredChildren(ActionTreeNode.builder()
-                                           .label(name)
+                                           .label(catalog.getString("Pinboard"))
                                            .resource("*")
                                            .folder(false)
                                            .grant(false)
@@ -455,7 +455,8 @@ public class ActionPermissionService {
 
       for(String permission : permissions.getPermissionNames()) {
          builder.addFilteredChildren(ActionTreeNode.builder()
-                                        .label(permission)
+                                        .label(getExtensionPermissionLabel(
+                                           catalog, permissions, permission))
                                         .resource(permission)
                                         .folder(false)
                                         .grant(permissions.isDefaultAllow(permission))
@@ -465,6 +466,23 @@ public class ActionPermissionService {
       }
 
       return builder.build();
+   }
+
+   /**
+    * Gets the label of an extension permission leaf: its translated display name followed by the
+    * permission name, which scripts and the API use. A permission with no display name shows the
+    * permission name alone.
+    */
+   private String getExtensionPermissionLabel(Catalog catalog, ExtensionPermissionCatalog permissions,
+                                              String permission)
+   {
+      String name = permissions.getPermissionLabel(permission);
+
+      if(name == null || name.isEmpty() || name.equals(permission)) {
+         return permission;
+      }
+
+      return catalog.getString(name) + " (" + permission + ")";
    }
 
    private ActionTreeNode getScheduleOptionsNode(Principal principal, Catalog catalog) {

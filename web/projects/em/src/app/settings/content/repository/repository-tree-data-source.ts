@@ -121,7 +121,7 @@ export class RepositoryTreeDataSource
             return "data-source-folder-icon";
          default:
             if((this.data.type & RepositoryEntryType.FOLDER) === RepositoryEntryType.FOLDER) {
-               if(this.data.path.indexOf(Tool.RECYCLE_BIN) != -1) {
+               if(Tool.isRecycleBinPath(this.data.path)) {
                   return "folder-icon";
                }
 
@@ -527,7 +527,7 @@ export class RepositoryTreeDataSource
       if(!states.newDashboardDisabled) {
          items.push({
             name: "new-dashboard",
-            label: "_#(js:New Dashboard)",
+            label: "_#(js:New Pin)",
             disabled: () => false
          });
       }
@@ -640,7 +640,7 @@ export class RepositoryTreeDataSource
          (type & RepositoryEntryType.VPM) === RepositoryEntryType.VPM ||
          (type & RepositoryEntryType.AUTO_SAVE_VS) === RepositoryEntryType.AUTO_SAVE_VS ||
          (type & RepositoryEntryType.AUTO_SAVE_WS) === RepositoryEntryType.AUTO_SAVE_WS ||
-         (path && (path.indexOf(Tool.RECYCLE_BIN) == 0 || path.indexOf(Tool.MY_REPORTS_RECYCLE_BIN) == 0)) ||
+         Tool.isRecycleBinPath(path) ||
          this.isExtendedModel(node) ||
          (path && path.indexOf(Tool.TRASHCAN_FOLDER) == 0 && type == RepositoryEntryType.TRASHCAN);
 
@@ -649,7 +649,7 @@ export class RepositoryTreeDataSource
          (type & RepositoryEntryType.TRASHCAN_FOLDER) === RepositoryEntryType.TRASHCAN_FOLDER ||
          (type & RepositoryEntryType.TRASHCAN) === RepositoryEntryType.TRASHCAN ||
          (type & RepositoryEntryType.CUBE) === RepositoryEntryType.CUBE ||
-         (path && (path.indexOf(Tool.RECYCLE_BIN) == 0 || path.indexOf(Tool.MY_REPORTS_RECYCLE_BIN) == 0)) ||
+         Tool.isRecycleBinPath(path) ||
          builtIn || isAdditionalSource;
 
       const newDashboardDisabled = readOnly ||
@@ -662,7 +662,7 @@ export class RepositoryTreeDataSource
       let newFolderDisabled = true;
 
       const isRecycle = (type === RepositoryEntryType.RECYCLEBIN_FOLDER && path === "") ||
-         (!!path && path.indexOf(Tool.RECYCLE_BIN) != -1);
+         Tool.isRecycleBinPath(path);
 
       if((type & RepositoryEntryType.FOLDER) !== 0) {
          const isRootNode = level === 0;
@@ -692,7 +692,7 @@ export class RepositoryTreeDataSource
 
       let materializeDisabled = true;
 
-      if(!!path && path.indexOf(Tool.RECYCLE_BIN) < 0 && path !== "My Dashboards"  &&
+      if(!!path && !Tool.isRecycleBinPath(path) && path !== "My Dashboards"  &&
          path != "My Portal Dashboards" &&
          path != "Users' Dashboards" && path != "Built-in Admin Reports" &&
          path != "Schedule Tasks" && path != "My Schedule Tasks") {

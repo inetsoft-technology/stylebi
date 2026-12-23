@@ -2579,7 +2579,10 @@ public class CoreTool {
          locale = Locale.getDefault();
       }
 
-      String key = locale + "_" + isDmyOrder;
+      // the config captures the default time zone when it is built, so the zone is part of the
+      // key; otherwise a later change of the default zone keeps parsing in the first one
+      TimeZone tz = TimeZone.getDefault();
+      String key = locale + "_" + isDmyOrder + "_" + tz.getID();
       IDateTimeConfig config = localeToConfig.get(key);
 
       if(config != null) {
@@ -2587,7 +2590,6 @@ public class CoreTool {
       }
 
       DateTimeConfigBuilder builder = DateTimeConfigBuilder.newInstance();
-      TimeZone tz = TimeZone.getDefault();
       builder.addTzMap("Z", "UTC");
       builder.addTimeZone(tz.getID(), tz);
       builder.setLocale(locale);
@@ -3137,7 +3139,9 @@ public class CoreTool {
     */
    public static void drawGlyph(Graphics2D g, String str, double x, double y) {
       if(g instanceof PDFDevice) {
-         g.drawString(str, (float) x, (float) -y);
+         // a PDF printer cannot draw the fallback outline of a shape, so the text the font lacks
+         // is drawn as fallback outlines run by run (Bug #84195)
+         GlyphFallback.drawString(g, str, (float) x, (float) -y);
          g.dispose();
          return;
       }

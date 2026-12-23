@@ -598,12 +598,12 @@ public class ChartTypeFilter {
    }
 
    /**
-    * Check if the chart groups a ranked non-date dimension before an unranked dimension.
+    * Check if the chart groups a ranked dimension, date or not, before an unranked dimension.
     * The order mirrors the query grouping order (AbstractChartInfo.getRTFields): x/y (y first
     * when y holds the measure), then group/path fields, then aesthetic fields. The viewsheet
     * top-N is applied within each value of the dimensions grouped before the ranked one
     * (AssetQuery.getRankingTableLens), so an unranked dimension after the ranked one is not a
-    * group for its ranking. A ranked date dimension keeps its existing outer placement.
+    * group for its ranking.
     */
    protected boolean ranksOutsideGroup(VSChartInfo info) {
       List<ChartRef> dims = new ArrayList<>();
@@ -644,7 +644,7 @@ public class ChartTypeFilter {
       for(ChartRef dim : dims) {
          boolean ranked = ChartRecommenderUtil.isRanked(dim, entries);
 
-         if(ranked && !isDateRef(dim)) {
+         if(ranked) {
             rankedSeen = true;
          }
          else if(!ranked && rankedSeen) {
@@ -656,14 +656,13 @@ public class ChartTypeFilter {
    }
 
    /**
-    * Check if any selected non-date dimension carries a ranking that cuts its values (a ranked
-    * date dimension keeps its outer placement, see ranksOutsideGroup). The result is the
-    * same for every filter of one recommendation, so the per-group tier is applied uniformly.
+    * Check if any selected dimension, date or not, carries a ranking that cuts its values. The
+    * result is the same for every filter of one recommendation, so the per-group tier is
+    * applied uniformly.
     */
    private boolean hasRankedEntry() {
       if(hasRankedEntry == null) {
          hasRankedEntry = entries != null && Arrays.stream(entries)
-            .filter(e -> !XSchema.isDateType(e.getProperty("dtype")))
             .anyMatch(ChartRecommenderUtil::isRankedEntry);
       }
 

@@ -91,6 +91,10 @@ public class PortalIntegrationViewSettingsService {
             if("Report".equals(tab.getName())) {
                label = catalog.getString("Repository");
             }
+            else if("Dashboard".equals(tab.getName())) {
+               // Bug #84488, the tab is called Pinboard; its name stays Dashboard
+               label = catalog.getString("Pinboard");
+            }
             else {
                label = catalog.getString(tab.getName());
             }

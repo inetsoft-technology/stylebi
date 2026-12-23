@@ -297,7 +297,7 @@ public abstract class OutputVSAssembly extends AbstractVSAssembly
       super.renameDepended(oname, nname);
 
       VSUtil.renameHighlightDependeds(oname, nname,
-         getOutputVSAssemblyInfo().getHighlightGroup());
+         getOutputVSAssemblyInfo().getHighlightGroup(), getViewsheet());
    }
 
    /**

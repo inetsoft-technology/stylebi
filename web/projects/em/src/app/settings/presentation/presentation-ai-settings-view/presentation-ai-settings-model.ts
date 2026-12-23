@@ -19,6 +19,13 @@ export interface PresentationAISettingsModel {
    aiAssistantVisible: boolean;
    wizPortalVisible?: boolean;
    wizServiceUrl?: string;
+   wizEventsRedisUrl?: string;
+   wizEventsRedisUser?: string;
+   wizEventsRedisPassword?: string;
+   wizEventsRedisPasswordSet?: boolean;
+   wizEventsRedisPasswordClear?: boolean;
+   wizEventsRedisAllowPlaintext?: boolean;
+   wizEventsRedisCaFile?: string;
    chatAppInternalUrl?: string;
    chatAppServerUrl?: string;
    chatAppTitle?: string;

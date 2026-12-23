@@ -407,12 +407,13 @@ public class ScheduleTaskActionService {
    }
 
    private boolean isViewsheetTreeEntry(String key) {
-      if(key == null || key.contains(RecycleUtils.RECYCLE_BIN_FOLDER)) {
+      if(key == null) {
          return false;
       }
 
       AssetEntry entry = AssetEntry.createAssetEntry(key);
-      return entry != null && (entry.isViewsheet() || entry.isRepositoryFolder()) &&
+      return entry != null && !RecycleUtils.isInRecycleBin(entry.getPath()) &&
+         (entry.isViewsheet() || entry.isRepositoryFolder()) &&
          !ManagedFolderPolicy.get().isHiddenWorkingCopy(entry, false);
    }
 

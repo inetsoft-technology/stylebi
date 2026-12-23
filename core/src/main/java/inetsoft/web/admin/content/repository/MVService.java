@@ -34,6 +34,7 @@ import inetsoft.uql.util.Identity;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.content.repository.model.*;
 import inetsoft.web.admin.model.NameLabelTuple;
 import org.slf4j.Logger;
@@ -46,7 +47,6 @@ import java.text.DecimalFormat;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static inetsoft.web.RecycleUtils.RECYCLE_BIN_FOLDER;
 import static inetsoft.web.admin.schedule.ScheduleCycleService.getCyclePermissionID;
 
 @Service
@@ -328,7 +328,7 @@ public class MVService {
                AssetEntry entry = AssetEntry.createAssetEntry(sheetId);
                return entry == null ? "" : entry.getPath();
             })
-            .anyMatch(sheetPath -> sheetPath.startsWith(RECYCLE_BIN_FOLDER)))
+            .anyMatch(RecycleUtils::isInRecycleBin))
          {
             continue;
          }
@@ -569,7 +569,7 @@ public class MVService {
          : null;
       return Arrays.stream(data.getRegisteredSheets())
          .map(id -> AssetEntry.createAssetEntry(id).getPath())
-         .filter(path -> (!path.startsWith(RECYCLE_BIN_FOLDER)))
+         .filter(path -> !RecycleUtils.isInRecycleBin(path))
          .map(path -> parentVsIdsStr != null ? parentVsIdsStr + " -> " + Tool.buildString("\"", path, "\"")  : path)
          .collect(Collectors.joining(","));
    }
