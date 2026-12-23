@@ -109,6 +109,14 @@
             </div>
           </div>
         }
+        @if (emailLightExportVisible) {
+          <div class="option-row left-padding">
+            <mat-checkbox formControlName="emailLightExport"
+              aria-describedby="email-light-export-hint"
+              (change)="fireDeliveryChanged()">_#(viewer.export.lightColors)</mat-checkbox>
+            <span class="option-reason" id="email-light-export-hint">_#(viewer.schedule.lightColors.hint)</span>
+          </div>
+        }
         <mat-checkbox class="left-padding"
           formControlName="bundledAsZip"
         (change)="togglePasswordForm(true)">_#(Bundled as zip)</mat-checkbox>

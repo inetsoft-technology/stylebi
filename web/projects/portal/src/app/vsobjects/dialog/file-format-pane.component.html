@@ -92,6 +92,21 @@
             </div>
           </fieldset>
         }
+        @if (lightExportVisible) {
+          <div class="file-format-pane__section">
+            <div class="file-format-pane__grid">
+              <div class="form-check">
+                <input type="checkbox" name="lightExport" class="form-check-input" id="lightExport"
+                  [attr.aria-describedby]="lightExportHintId"
+                  [(ngModel)]="model.lightExport">
+                <label class="form-check-label" for="lightExport">
+                  _#(viewer.export.lightColors)
+                </label>
+              </div>
+              <span class="file-format-pane__reason" [id]="lightExportHintId">_#(viewer.export.lightColors.hint)</span>
+            </div>
+          </div>
+        }
         <fieldset class="file-format-pane__section">
           <legend>
             <span>_#(Content)</span>
@@ -265,6 +280,19 @@
               }
             </div>
           </fieldset>
+        }
+        @if (lightExportVisible) {
+          <div class="container-fluid shell-form-row--field">
+            <div class="form-check">
+              <input type="checkbox" name="lightExport" class="form-check-input" id="lightExport"
+                [attr.aria-describedby]="lightExportHintId"
+                [(ngModel)]="model.lightExport">
+              <label class="form-check-label" for="lightExport">
+                _#(viewer.export.lightColors)
+              </label>
+            </div>
+            <div class="form-text" [id]="lightExportHintId">_#(viewer.export.lightColors.hint)</div>
+          </div>
         }
         <fieldset class="float-title container-fluid shell-form-row--field pb-1 file-format-pane__fieldset file-format-pane__section">
           <legend>_#(Content)</legend>

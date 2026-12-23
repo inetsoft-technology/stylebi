@@ -425,6 +425,23 @@
                     </div>
                   </div>
                 }
+                @if (emailLightExportVisible) {
+                  <div class="action-accordion__option-group">
+                    <div class="action-accordion__option-row">
+                      <div class="form-check flex-shrink-0">
+                        <input type="checkbox" class="form-check-input"
+                          id="emailLightExport"
+                          aria-describedby="emailLightExportHint"
+                          [ngModelOptions]="{standalone: true}"
+                          [(ngModel)]="action.emailLightExport">
+                        <label class="form-check-label" for="emailLightExport">
+                          _#(viewer.export.lightColors)
+                        </label>
+                      </div>
+                      <span class="action-accordion__option-reason" id="emailLightExportHint">_#(viewer.schedule.lightColors.hint)</span>
+                    </div>
+                  </div>
+                }
                 <div class="action-accordion__row row">
                   <div class="col form-floating">
                     <input type="text" class="form-control" id="attachmentName"

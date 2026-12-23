@@ -1969,6 +1969,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                         url += "&organizationId=" + createAssetEntry(this.assetId).organization;
                      }
 
+                     if(format.formatType == FileFormatType.EXPORT_TYPE_PDF &&
+                        format.darkContent && format.lightExport)
+                     {
+                        url += "&lightExport=true";
+                     }
+
                      if(format.formatType == FileFormatType.EXPORT_TYPE_CSV &&
                         !!format.csvConfig)
                      {

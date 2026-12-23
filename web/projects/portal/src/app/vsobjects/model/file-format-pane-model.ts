@@ -31,6 +31,10 @@ export interface FileFormatPaneModel {
    hasPrintLayout?: boolean;
    onlyDataComponents: boolean;
    exportAllTabbedTables?: boolean;
+   // the choice, per export; used for PDF only
+   lightExport?: boolean;
+   // set by the server: the dashboard, or one embedded in it, has dark mode content
+   darkContent?: boolean;
    csvConfig?: CSVConfigModel;
    tableDataAssemblies?: string[];
 }
