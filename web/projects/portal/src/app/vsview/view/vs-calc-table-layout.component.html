@@ -31,6 +31,7 @@
               outOfZone (onMousedown)="clickCell($event, cell)">
               <div class="table-cell-div">
                 <calc-table-cell [cell]="cell" [spanCell]="getSpanCell(r, c)"
+                  [selectedTextColor]="getSelectedTextColor(cell)"
                   [assemblyName]="getAssemblyName()"
                   [columnWidth]="tableModel.tableColumns[c].width"
                   [rowHeight]="row.height" [rowIndex]="r" [columnIndex]="c"
