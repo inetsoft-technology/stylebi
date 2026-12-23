@@ -355,6 +355,18 @@ export class EmbeddedEmailPane implements OnInit, OnDestroy {
       this.addressChange();
    }
 
+   /**
+    * Commit the current text of the Others box without waiting for the debounce, so a caller
+    * that reads the address right after typing (the dialog's OK) never loses it.
+    */
+   flushOtherEmail(): void {
+      const value: string = this.emailForm?.controls["otherEmail"]?.value ?? "";
+
+      if(value !== this.otherEmail) {
+         this.updateOtherEmail(value);
+      }
+   }
+
    changeEmail(index: number, email: string): void {
       this.addedEmails[index] = !!email ? email : "";
       this.addressChange();
