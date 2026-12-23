@@ -327,3 +327,12 @@ $composer-tab-gutter-border: 1px;
   }
 
 }
+
+// The handle sits at the middle of the rail. With a dashboard open the editor has a 68px status and tab strip
+// at the bottom of the rail (the panel tabs moved to the top, so the left side has no matching strip), which
+// leaves the middle of the rail 34px below the middle of the canvas. Lift the handle by half of it.
+:host-context(body.viz-shell):host-context(html:not(.custom-theme)) {
+  .composer-body.viewsheet-in-view:not(.viewsheet-preview) .collapse-pane-button {
+    top: calc(50% - 50px - 34px);
+  }
+}

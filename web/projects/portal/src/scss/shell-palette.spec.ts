@@ -2189,10 +2189,18 @@ describe("left panels (Bug #84646)", () => {
       expect(lc(valueOf(oneRule(sel).body, "background-color"))).toBe("var(--inet-shell-surface-default)");
       // the rule does not match a hovered handle, so .collapse-pane-button:hover keeps winning
       expect(sel).toContain(":not(:hover)");
-      // the Composer and Schedule handles are not touched
+      // the Schedule handle is not touched; only the Repository and the Composer handles are gated
       expect(rulesOf(compiledGlobal()).filter(r => r.selectors.some(s => s.includes("collapse-pane-button")
          && s.includes("body.viz-shell")))
-         .flatMap(r => r.selectors).every(s => s.includes("p-repository-desktop-view"))).toBe(true);
+         .flatMap(r => r.selectors).every(s => s.includes("p-repository-desktop-view") || s.includes(".composer-body"))).toBe(true);
+   }, 60000);
+
+   it("C5b: the Composer rail is the left panel's surface, with a sheet in view and for the handle", () => {
+      const gutter = oneRule(`${GATE84646} .composer-body:is(.viewsheet-in-view, .library-in-view) .gutter-horizontal`);
+      const handle = oneRule(`${GATE84646} .composer-body .collapse-pane-button:not(:hover)`);
+
+      expect(lc(valueOf(gutter.body, "background-color"))).toBe("var(--inet-composer-side-panel-bg-color)");
+      expect(lc(valueOf(handle.body, "background-color"))).toBe("var(--inet-composer-side-panel-bg-color)");
    }, 60000);
 
    it("C1e: in dark the Composer search row takes the toolbar token, over .bg-white3 (:where(.shell-dark) .composer-body .search-box)", () => {
