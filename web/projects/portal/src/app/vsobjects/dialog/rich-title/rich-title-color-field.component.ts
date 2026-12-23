@@ -18,6 +18,7 @@
 import { Component, EventEmitter, HostBinding, Input, Output } from "@angular/core";
 import { ColorEditor } from "../../../widget/color-picker/color-editor.component";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { injectTitleCaps } from "./rich-title-capabilities";
 import { RichTitleCellDraft, RichTitleSeriesOption, RichTitleTone } from "./rich-title-draft";
 import { SERIES_PREFIX } from "./rich-title-draft-ops";
 
@@ -178,6 +179,7 @@ export class RichTitleColorField {
    // what the null choice draws, as #rrggbb
    @Input() inherited: string | null = null;
    @Output() colorChange = new EventEmitter<string | null>();
+   private readonly titleCaps = injectTitleCaps();
    seriesOpen = false;
    readonly listId = "rich-title-series-list-" + (++nextListId);
    private groupsOf: RichTitleSeriesOption[] = null;
@@ -187,8 +189,10 @@ export class RichTitleColorField {
       return !!this.color && this.color.startsWith("#");
    }
 
+   // where series don't apply, a stored one draws like no colour and shows as none
    get isSeries(): boolean {
-      return !!this.color && this.color.startsWith(SERIES_PREFIX);
+      return this.titleCaps().seriesColours && !!this.color &&
+         this.color.startsWith(SERIES_PREFIX);
    }
 
    get isNull(): boolean {
@@ -196,7 +200,7 @@ export class RichTitleColorField {
    }
 
    get hasSeriesList(): boolean {
-      return !!this.series && this.series.length > 0;
+      return this.titleCaps().seriesColours && !!this.series && this.series.length > 0;
    }
 
    // a bound colour shows even when the chart lists no series

@@ -25,9 +25,15 @@
           <li
             class="breadcrumb-item"
             [class.active]="isLast">
-            <span [class.action-style]="!isLast"
-              (click)="isLast || openFolder(folder.data.path)">{{getFolderName(folder)}}
-            </span>
+            @if (vizShell && !isLast) {
+              <!-- Modern look: an ancestor is a real button, reachable by Tab, Enter and Space -->
+              <button type="button" class="action-style breadcrumb-link"
+                (click)="openFolder(folder.data.path)">{{getFolderName(folder)}}</button>
+            } @else {
+              <span [class.action-style]="!isLast"
+                (click)="isLast || openFolder(folder.data.path)">{{getFolderName(folder)}}
+              </span>
+            }
           </li>
         }
       }
@@ -37,45 +43,98 @@
     </ol>
   </nav>
   @if (!!browserView) {
-    <div class="files-browser">
+  @if (vizShell) {
+    <div class="files-browser files-browser--listbox">
       @if (!browserView.root) {
         @let currentFolderNameVal = currentFolderName();
-        <div
-          class="list-group-item list-group-item-action px-1"
+        <button type="button" class="list-group-item list-group-item-action px-1 files-browser__up"
+          [attr.aria-label]="'_#(Parent Folder)' + ': ' + parentFolderName()"
           (click)="openParentFolder()">
-          <span class="cursor-pointer text-nowrap">
-            <i class="upward-icon"></i>
+          <span class="text-nowrap">
+            <i class="upward-icon" aria-hidden="true"></i>
             {{currentFolderNameVal}}
           </span>
-        </div>
+        </button>
       }
-      @for (folder of browserView.folderList; track $index) {
-        <div class="list-group-item list-group-item-action px-1"
-          [class.active]="!multiSelect && isItemSelected(folder)"
-          (dblclick)="openFolder(folder.data.path)"
-          (click)="selectFolder(folder)">
-          <div class="truncate-parent justify-content-between files-browser__row">
-            <div class="truncate-text d-flex align-items-center">
-              @if (multiSelect && folderSelectable) {
-                <input type="checkbox" class="form-check-input truncate-addon"
-                  [checked]="isItemSelected(folder)"
-                  (click)="selectFolder(folder); $event.stopPropagation()">
+      <div class="files-browser__list" role="listbox" listboxNav aria-label="_#(Folders)"
+        [attr.aria-multiselectable]="multiSelect ? true : null">
+        @for (folder of browserView.folderList; track folder.data.path; let first = $first) {
+          <div class="list-group-item list-group-item-action px-1"
+            role="option"
+            [attr.aria-selected]="isItemSelected(folder)"
+            [attr.aria-label]="getFolderName(folder)"
+            [tabindex]="rowTabIndex(folder, first)"
+            [class.active]="!multiSelect && isItemSelected(folder)"
+            (dblclick)="openFolder(folder.data.path)"
+            (click)="selectFolder(folder)"
+            (keydown.arrowright)="openFolderByKey(folder, $event)"
+            (keydown.arrowleft)="openParentByKey($event)"
+            (keydown.backspace)="openParentByKey($event)">
+            <div class="truncate-parent justify-content-between files-browser__row">
+              <div class="truncate-text d-flex align-items-center">
+                @if (multiSelect && folderSelectable) {
+                  <input type="checkbox" class="form-check-input truncate-addon" tabindex="-1"
+                    [checked]="isItemSelected(folder)"
+                    (click)="selectFolder(folder); $event.stopPropagation()">
+                }
+                <span class="truncate-text ps-1">
+                  <div class="d-flex align-items-center">
+                    <i class="{{folderIcon}}" aria-hidden="true"></i>
+                    <span class="px-1"> {{getFolderName(folder)}} </span>
+                  </div>
+                </span>
+              </div>
+              @if (!folder.leaf) {
+                <i class="forward-icon cursor-pointer truncate-addon" aria-hidden="true"
+                  (click)="openFolder(folder.data.path); $event.stopPropagation()">
+                </i>
               }
-              <span class="truncate-text ps-1">
-                <div class="d-flex align-items-center">
-                  <i class="{{folderIcon}}"></i>
-                  <span class="px-1"> {{getFolderName(folder)}} </span>
-                </div>
-              </span>
             </div>
-            @if (!folder.leaf) {
-              <i class="forward-icon cursor-pointer truncate-addon"
-                (click)="openFolder(folder.data.path); $event.stopPropagation()">
-              </i>
-            }
           </div>
-        </div>
-      }
+        }
+      </div>
     </div>
+  } @else {
+      <div class="files-browser">
+        @if (!browserView.root) {
+          @let currentFolderNameVal = currentFolderName();
+          <div
+            class="list-group-item list-group-item-action px-1"
+            (click)="openParentFolder()">
+            <span class="cursor-pointer text-nowrap">
+              <i class="upward-icon"></i>
+              {{currentFolderNameVal}}
+            </span>
+          </div>
+        }
+        @for (folder of browserView.folderList; track $index) {
+          <div class="list-group-item list-group-item-action px-1"
+            [class.active]="!multiSelect && isItemSelected(folder)"
+            (dblclick)="openFolder(folder.data.path)"
+            (click)="selectFolder(folder)">
+            <div class="truncate-parent justify-content-between files-browser__row">
+              <div class="truncate-text d-flex align-items-center">
+                @if (multiSelect && folderSelectable) {
+                  <input type="checkbox" class="form-check-input truncate-addon"
+                    [checked]="isItemSelected(folder)"
+                    (click)="selectFolder(folder); $event.stopPropagation()">
+                }
+                <span class="truncate-text ps-1">
+                  <div class="d-flex align-items-center">
+                    <i class="{{folderIcon}}"></i>
+                    <span class="px-1"> {{getFolderName(folder)}} </span>
+                  </div>
+                </span>
+              </div>
+              @if (!folder.leaf) {
+                <i class="forward-icon cursor-pointer truncate-addon"
+                  (click)="openFolder(folder.data.path); $event.stopPropagation()">
+                </i>
+              }
+            </div>
+          </div>
+        }
+      </div>
+  }
   }
 </div>

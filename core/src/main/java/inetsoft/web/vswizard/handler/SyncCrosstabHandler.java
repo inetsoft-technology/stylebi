@@ -20,6 +20,7 @@ package inetsoft.web.vswizard.handler;
 import inetsoft.uql.XCube;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -43,6 +44,7 @@ public class SyncCrosstabHandler extends SyncAssemblyHandler{
       targetInfo.setPrimary(sourceInfo.isPrimary());
       targetInfo.setVisibleValue(sourceInfo.getVisibleValue());
       targetInfo.setTableStyleValue(sourceInfo.getTableStyle());
+      syncRichTitle(sourceInfo, targetInfo);
 
       // advanced
       VSCrosstabInfo sourceCrosstabInfo = sourceInfo.getVSCrosstabInfo();
@@ -72,6 +74,18 @@ public class SyncCrosstabHandler extends SyncAssemblyHandler{
       }
 
       targetInfo.setXCube((VSCube) ((VSCube) cube).clone());
+   }
+
+   // a plain title is not copied
+   private void syncRichTitle(CrosstabVSAssemblyInfo source, CrosstabVSAssemblyInfo target) {
+      RichTitle title = source.getRichTitle();
+
+      if(title != null) {
+         target.setRichTitle(title.clone());
+         target.setTitleVisibleValue(source.getTitleVisibleValue());
+         target.setTitleHeightValue(source.getTitleHeightValue());
+         target.setUserTitleHeight(source.isUserTitleHeight());
+      }
    }
 
    private void syncHighlight(CrosstabVSAssembly source, CrosstabVSAssembly target) {

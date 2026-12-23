@@ -17,8 +17,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { RichTitleModel } from "../../model/rich-title-model";
-import { InfoBox, infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft }
-   from "./rich-title-info";
+import { NavigationKeys } from "../navigation-keys";
+import { focusInfoButton, InfoBox, infoButtonBoxes, infoButtonCount, richLaneToolbarWidth,
+         richTitleContentLeft } from "./rich-title-info";
 
 function text(x: number): any {
    return { text: "Revenue", x, top: 0, width: 50, height: 14, ascent: 11, cssFont: "", color: "" };
@@ -109,5 +110,65 @@ describe("rich title info buttons", () => {
                                           padding: { left: 6 } })).toBe(8);
       expect(richTitleContentLeft(<any> { border: { left: null } })).toBe(0);
       expect(richTitleContentLeft(null)).toBe(0);
+   });
+});
+
+describe("infoButtonCount", () => {
+   const two = title([cell(0, 0, 0, 0, [line(0, 0, 120, 24, [info(0, 5), info(60, 5)])])]);
+
+   it("counts the buttons of a chart and of every table", () => {
+      for(const objectType of ["VSChart", "VSTable", "VSCrosstab", "VSCalcTable"]) {
+         expect(infoButtonCount(<any> { objectType, richTitle: two })).toBe(2);
+      }
+   });
+
+   it("is 0 without an object, a rich title or a button", () => {
+      expect(infoButtonCount(null)).toBe(0);
+      expect(infoButtonCount(undefined)).toBe(0);
+      expect(infoButtonCount(<any> { objectType: "VSTable" })).toBe(0);
+      expect(infoButtonCount(<any> { objectType: "VSTable", richTitle: title([]) })).toBe(0);
+   });
+});
+
+describe("focusInfoButton", () => {
+   let root: HTMLElement;
+   let buttons: HTMLElement[];
+   const send = (name: string, key: NavigationKeys, index: number) =>
+      focusInfoButton(root, "Table1", { focused: name ? <any> { absoluteName: name } : null, key, index });
+
+   beforeEach(() => {
+      root = document.createElement("div");
+      root.innerHTML = `<button class="rich-title-info"></button>` +
+         `<button class="rich-title-info"></button><button></button>`;
+      document.body.appendChild(root);
+      buttons = Array.from(root.querySelectorAll("button"));
+   });
+
+   afterEach(() => root.remove());
+
+   it("focuses the button of the index and ignores any other key", () => {
+      send("Table1", NavigationKeys.TAB, 1);
+      expect(document.activeElement).toBe(buttons[1]);
+      send("Table1", NavigationKeys.SHIFT_TAB, 0);
+      expect(document.activeElement).toBe(buttons[0]);
+      send("Table1", NavigationKeys.DOWN, 1);
+      send("Table1", NavigationKeys.TAB, 5);
+      expect(document.activeElement).toBe(buttons[0]);
+   });
+
+   it("lets go of its own button only", () => {
+      send("Table1", NavigationKeys.TAB, 0);
+      send(null, NavigationKeys.TAB, -1);
+      expect(document.activeElement).toBe(document.body);
+
+      buttons[2].focus();
+      send("List1", NavigationKeys.TAB, -1);
+      expect(document.activeElement).toBe(buttons[2]);
+   });
+
+   it("copes with no container and no event", () => {
+      expect(() => focusInfoButton(null, "Table1",
+                                   { focused: null, key: NavigationKeys.TAB, index: -1 })).not.toThrow();
+      expect(() => focusInfoButton(root, "Table1", null)).not.toThrow();
    });
 });

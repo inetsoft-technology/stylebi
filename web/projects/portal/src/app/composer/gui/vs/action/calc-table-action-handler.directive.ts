@@ -37,6 +37,7 @@ import { VSSortingDialogModel } from "../../../data/vs/vs-sorting-dialog-model";
 import { VSSortingDialog } from "../../../dialog/vs/vs-sorting-dialog.component";
 import { CheckCycleDependencyService } from "../../check-cycle-dependency.service";
 import { AbstractActionHandler } from "./abstract-action-handler";
+import { openTableRichTitle } from "./open-table-rich-title";
 import { ContextProvider } from "../../../../vsobjects/context-provider.service";
 
 const CALC_TABLE_PROPERTY_URI: string = "composer/vs/calc-table-property-dialog-model/";
@@ -99,6 +100,9 @@ export class CalcTableActionHandlerDirective extends AbstractActionHandler imple
          break;
       case "calc-table sorting":
          this.showSortingDialog();
+         break;
+      case "calc-table rich-title":
+         openTableRichTitle(this._viewsheet, this.model, this.modelService, this.modalService);
          break;
       case "calc-table hyperlink":
          this.showHyperlinkDialog();

@@ -6400,7 +6400,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             executeDynamicValues(name, dvalues);
          }
 
-         executeViewDynamicValues(name, assembly);
+         ScriptException titleFailure = runViewDynamicValues(name, assembly);
+
+         if(titleFailure != null) {
+            // costs the assembly neither its links nor its script
+            recordViewFailure(titleFailure);
+         }
 
          if(titleHost != null) {
             // a title of the view values is matched with them
@@ -6564,19 +6569,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
       catch(ScriptException e) {
-         List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
-
-         if(exs != null) {
-            exs.add(e);
-         }
-         else {
-            exs = new ArrayList<>();
-            exs.add(e);
-            WorksheetService.ASSET_EXCEPTIONS.set(exs);
-         }
+         recordViewFailure(e);
       }
       finally {
          vset.add(name);
+      }
+   }
+
+   private static void recordViewFailure(ScriptException failure) {
+      List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
+
+      if(exs != null) {
+         exs.add(failure);
+      }
+      else {
+         exs = new ArrayList<>();
+         exs.add(failure);
+         WorksheetService.ASSET_EXCEPTIONS.set(exs);
       }
    }
 
@@ -8604,22 +8613,33 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param assembly the assembly.
     */
    public void executeViewDynamicValues(String name, VSAssembly assembly) throws Exception {
+      ScriptException titleFailure = runViewDynamicValues(name, assembly);
+
+      if(titleFailure != null) {
+         throw titleFailure;
+      }
+   }
+
+   /**
+    * Runs the view dynamic values of an assembly as {@link #executeViewDynamicValues} does.
+    * @return the first failure of a rich title's values, or null; any other failure is thrown.
+    */
+   private ScriptException runViewDynamicValues(String name, VSAssembly assembly)
+      throws Exception
+   {
       List<DynamicValue> values = assembly.getViewDynamicValues(true);
       RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
 
       if(host == null || host.isTitleEvaluatedWithData() || host.getRichTitle() == null) {
          executeViewDynamicValues(name, assembly, values);
-         return;
+         return null;
       }
 
       List<DynamicValue> titleValues = host.getTitleDynamicValues();
       executeViewDynamicValues(name, assembly, exclude(values, titleValues));
       ScriptException titleFailure = runTitleValues(name, titleValues);
       matchRichTitle(assembly, getRichTitle(assembly));
-
-      if(titleFailure != null) {
-         throw titleFailure;
-      }
+      return titleFailure;
    }
 
    private void executeViewDynamicValues(String name, VSAssembly assembly,

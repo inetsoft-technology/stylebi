@@ -63,9 +63,9 @@
         [attr.title]="atCap ? capTitle : null" (click)="add()">+ _#(js:Add)</button>
     </span>
     <span class="rich-title-cap"
-      title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)">
+      [title]="thresholdsTitle">
       <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
-        title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)"
+        [title]="thresholdsTitle"
         (click)="editConditions()">_#(js:Edit conditions)…</button>
     </span>
   </div>

@@ -72,6 +72,7 @@ export class CrosstabActions extends BaseTableActions<VSCrosstabModel> {
          },
       ]));
       groups.push(new AssemblyActionGroup([
+         this.richTitleAction("crosstab"),
          {
             id: () => "crosstab hyperlink",
             label: () => "_#(js:Hyperlink)...",

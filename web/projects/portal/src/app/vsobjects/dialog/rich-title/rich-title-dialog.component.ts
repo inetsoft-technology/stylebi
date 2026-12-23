@@ -16,8 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   afterNextRender, Component, EventEmitter, HostListener, Injector, Input, OnDestroy, OnInit,
-   Output, ViewChild
+   afterNextRender, Component, EventEmitter, HostListener, inject, Injector, Input, OnDestroy,
+   OnInit, Output, ViewChild
 } from "@angular/core";
 import { HttpClient, HttpHeaders } from "@angular/common/http";
 import { FormsModule } from "@angular/forms";
@@ -36,6 +36,7 @@ import {
    RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
    RichTitleRunType, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
+import { RichTitleCapabilities, RichTitleHost } from "./rich-title-capabilities";
 import { hasClientNotes, missingFontText, shownFindings } from "./rich-title-checks";
 import {
    addColumn, addKey, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
@@ -73,6 +74,7 @@ export type RichTitleSelection =
    selector: "rich-title-dialog",
    templateUrl: "rich-title-dialog.component.html",
    styleUrls: ["rich-title-warning-line.scss", "rich-title-dialog.component.scss"],
+   providers: [RichTitleHost],
    imports: [
       FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleHighlightPane,
       RichTitleCellPane, RichTitleRowPane, RichTitleTitlePane, RichTitleComparisonMenu
@@ -87,7 +89,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() draft: RichTitleDraft;
    @Input() rich: boolean = false;
    @Input() scriptSetsTitle: boolean = false;
-   // the run names the chart's own script uses
+   // the run names the object's own script uses
    @Input() scriptRunNames: string[] = [];
    @Input() runtimeId: string;
    @Input() objectId: string;
@@ -100,6 +102,17 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() legendSymbols: RichTitleLegendSymbolEdits | null = null;
    @Output() onCommit = new EventEmitter<RichTitleDialogResult>();
    @Output() onCancel = new EventEmitter<void>();
+
+   private readonly host = inject(RichTitleHost);
+
+   // what the object's title offers, a chart's unless set
+   @Input() set caps(caps: RichTitleCapabilities) {
+      this.host.caps = caps;
+   }
+
+   get caps(): RichTitleCapabilities {
+      return this.host.caps;
+   }
 
    tones: RichTitleTone[] = [];
    textValues: RichTitleTextValue[] = [];
@@ -142,21 +155,25 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
       }).pipe(catchError(() => of([] as RichTitleTone[])))
          .subscribe(tones => this.tones = tones || []));
-      this.subscription.add(this.http.get<RichTitleTextValue[]>(this.chartUri(TEXT_VALUES_URI), {
+      this.subscription.add(this.http.get<RichTitleTextValue[]>(this.objectUri(TEXT_VALUES_URI), {
          headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
       }).pipe(catchError(() => of([] as RichTitleTextValue[])))
          .subscribe(values => this.textValues = values || []));
-      this.subscription.add(this.http.get<RichTitleComparison>(this.chartUri(COMPARISON_URI), {
-         headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
-      }).pipe(catchError(() => of(null as RichTitleComparison)))
-         .subscribe(comparison => {
-            this.comparison = comparison;
-            this.comparisonLoaded = true;
-         }));
+
+      if(this.caps.comparison) {
+         this.subscription.add(this.http.get<RichTitleComparison>(this.objectUri(COMPARISON_URI), {
+            headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+         }).pipe(catchError(() => of(null as RichTitleComparison)))
+            .subscribe(comparison => {
+               this.comparison = comparison;
+               this.comparisonLoaded = true;
+            }));
+      }
+
       this.edited();
    }
 
-   private chartUri(uri: string): string {
+   private objectUri(uri: string): string {
       return uri + Tool.encodeURIPath(this.objectId) + "/" +
          Tool.byteEncode(this.runtimeId);
    }
@@ -235,7 +252,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          openedPlain: !this.rich
       };
 
-      if(this.legendSymbols) {
+      if(this.caps.legends && this.legendSymbols) {
          request.legendSymbols = JSON.parse(JSON.stringify(this.legendSymbols));
       }
 
@@ -243,7 +260,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
       return this.http.post<RichTitlePreviewModel>(this.previewUri(), request, { headers })
          .pipe(
-            // no model, e.g. the chart is no longer marked, fails like an error
+            // no model, e.g. the object is no longer marked, fails like an error
             map(model => ({
                model, error: model ? null as string : "_#(js:The preview is not available.)"
             })),
@@ -260,7 +277,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    private previewUri(): string {
-      return this.chartUri(PREVIEW_URI);
+      return this.objectUri(PREVIEW_URI);
    }
 
    edited(): void {
@@ -280,7 +297,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    get scriptRunNamesNote(): string | null {
       const names = unknownRunNames(this.draft, this.scriptRunNames);
       return names.length === 0 ? null :
-         Tool.formatCatalogString("_#(js:richTitle.scriptRunNames)",
+         Tool.formatCatalogString(this.caps.texts.scriptRunNames,
                                   [names.map(name => '"' + name + '"').join(", ")]);
    }
 
@@ -601,7 +618,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    // a shown legend size outside the range blocks OK until the author edits it
    get symbolSizeBlocked(): boolean {
-      const stored = this.preview?.legendSymbols;
+      const stored = this.caps.legends ? this.preview?.legendSymbols : null;
 
       if(!stored || !hasKey(this.draft) || this.preview.keyEmpty || !(stored.legends?.length > 0)) {
          return false;
@@ -627,11 +644,11 @@ export class RichTitleDialog implements OnInit, OnDestroy {
             flatText: this.preview?.flatText ?? null
          };
 
-         if(this.hideColorLegend) {
+         if(this.caps.legends && this.hideColorLegend) {
             result.hideColorLegend = true;
          }
 
-         if(this.legendSymbols && hasKey(this.draft)) {
+         if(this.caps.legends && this.legendSymbols && hasKey(this.draft)) {
             result.legendSymbols = this.legendSymbols;
          }
 

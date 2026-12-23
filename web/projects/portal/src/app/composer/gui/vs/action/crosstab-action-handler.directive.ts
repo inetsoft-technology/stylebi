@@ -34,6 +34,7 @@ import { ModelService } from "../../../../widget/services/model.service";
 import { DialogService } from "../../../../widget/slide-out/dialog-service.service";
 import { Viewsheet } from "../../../data/vs/viewsheet";
 import { AbstractActionHandler } from "./abstract-action-handler";
+import { openTableRichTitle } from "./open-table-rich-title";
 import { SourceInfoType } from "../../../../binding/data/source-info-type";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { ContextProvider } from "../../../../vsobjects/context-provider.service";
@@ -95,6 +96,9 @@ export class CrosstabActionHandlerDirective extends AbstractActionHandler implem
 
    private handleEvent(event: AssemblyActionEvent<VSCrosstabModel>): void {
       switch(event.id) {
+      case "crosstab rich-title":
+         openTableRichTitle(this._viewsheet, this.model, this.modelService, this.modalService);
+         break;
       case "crosstab hyperlink":
          this.showHyperlinkDialog();
          break;

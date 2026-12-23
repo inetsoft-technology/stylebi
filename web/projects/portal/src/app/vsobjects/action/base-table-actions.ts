@@ -86,6 +86,20 @@ export abstract class BaseTableActions<T extends BaseTableModel> extends Abstrac
       return false;
    }
 
+   /**
+    * The entry that edits a modern table's title, shown while the title is selected.
+    */
+   protected richTitleAction(prefix: "table" | "crosstab" | "calc-table"): AssemblyAction {
+      return {
+         id: () => prefix + " rich-title",
+         label: () => "_#(js:Rich Title)...",
+         icon: () => "text-size-icon",
+         enabled: () => true,
+         visible: () => !!this.composer && !this.contextProvider.vsWizard &&
+            !this.vsWizardPreview && !!this.model?.titleSelected && !!this.model?.vizModern
+      };
+   }
+
    protected get sortIcon(): string {
       let icon: string;
       const sortValue: number = this.model.sortInfo ? this.model.sortInfo.sortValue : 0;

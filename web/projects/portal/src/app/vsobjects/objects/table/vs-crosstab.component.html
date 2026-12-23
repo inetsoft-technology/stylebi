@@ -89,6 +89,9 @@
             class="table-title"
             [titleLift]="titleLift"
             [titleContent]="model.title"
+            [richTitle]="model.richTitle"
+            [richTitleSpoken]="model.richTitleSpoken"
+            [richTitleHidden]="model.richTitleHidden"
             [titleFormat]="model.titleFormat"
             [selected]="selected"
             [formatPainterMode]="vsInfo?.formatPainterMode"
@@ -97,6 +100,7 @@
             [titleWidth]="contentWidth"
             (selectTitle)="selectTitle($event)"
             (changeTitle)="changeTableTitle($event)"
+            (editRichTitle)="openRichTitle()"
             (titleResizeMove)="titleResizeMove($event)"
             (titleResizeEnd)="titleResizeEnd()">
           </vs-title>
@@ -348,8 +352,7 @@
           [touchScrollEnabled]="selected"
           [style.top.px]="rtTableHeight"
           [style.left.px]="isFullHorizontalWrapper ? -scrollX : null"
-           [style.height.px]="isBinding ? contentHeight - rtTableHeight :
-                              contentHeight - rtTableHeight - (model.titleVisible ? model.titleFormat.height : 0) + 1"
+          [style.height.px]="getLBTableHeight(contentHeight)"
           [style.width.px]="lbTableWidth">
           <table #leftBottomTable>
             <tbody>

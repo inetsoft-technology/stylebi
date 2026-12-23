@@ -1382,12 +1382,6 @@ public class VSAssemblyInfoHandler {
                                    "Secondary X Axis Title", "Secondary Y Axis Title",
                                    "Color Legend Axis Title", "Shape Legend Axis Title",
                                    "Size Legend Axis Title"};
-         String[] rich = getLocalizationRows(assembly).keySet().toArray(new String[0]);
-
-         if(rich.length > 0) {
-            childNodes = Stream.concat(Arrays.stream(childNodes), Arrays.stream(rich))
-               .toArray(String[]::new);
-         }
       }
       else if(type == Viewsheet.CROSSTAB_ASSET) {
          CrosstabVSAssembly crossTab = (CrosstabVSAssembly) assembly;
@@ -1474,6 +1468,13 @@ public class VSAssemblyInfoHandler {
          type == Viewsheet.CURRENTSELECTION_ASSET)
       {
          childNodes = new String[]{"Title"};
+      }
+
+      String[] rich = getLocalizationRows(assembly).keySet().toArray(new String[0]);
+
+      if(childNodes != null && rich.length > 0) {
+         childNodes = Stream.concat(Arrays.stream(childNodes), Arrays.stream(rich))
+            .toArray(String[]::new);
       }
 
       return childNodes;

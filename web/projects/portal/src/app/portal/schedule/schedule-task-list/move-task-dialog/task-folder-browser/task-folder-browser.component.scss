@@ -76,3 +76,64 @@
   gap: 12px;
 }
 
+
+// Modern look only: the folder list is a listbox (one tab stop), the up row and the breadcrumb
+// ancestors are real buttons. Classic keeps its markup and styles above untouched.
+:host-context(.viz-shell) {
+  .breadcrumb-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    border-radius: var(--inet-radius-sm);
+  }
+
+  .files-browser__up {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+
+  // the global :focus reset removes the outline, so the ring is drawn here for every control of the list
+  .files-browser__up:focus-visible,
+  .breadcrumb-link:focus-visible,
+  .files-browser__list [role=option]:focus-visible {
+    outline: 2px solid var(--inet-primary-color) !important; // beats the global `*:focus { outline: 0 }` reset
+    outline-offset: -2px;
+  }
+
+  // the selected row: the 3px accent bar and weight 600 (same as the task list and tree rows), so the
+  // selection is not carried by the fill alone
+  .files-browser__list [role=option][aria-selected=true] {
+    position: relative;
+    font-weight: 600;
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: 1px;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 2px;
+      background: var(--inet-primary-color);
+      pointer-events: none;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  :host-context(.viz-shell) {
+    .files-browser__up:focus-visible,
+    .breadcrumb-link:focus-visible,
+    .files-browser__list [role=option]:focus-visible {
+      outline-color: Highlight !important; // beats the rule above, which uses a theme colour forced-colors drops
+    }
+
+    .files-browser__list [role=option][aria-selected=true]::before {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+  }
+}

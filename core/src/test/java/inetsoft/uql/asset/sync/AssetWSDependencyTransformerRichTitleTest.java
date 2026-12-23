@@ -17,15 +17,19 @@
  */
 package inetsoft.uql.asset.sync;
 
+import inetsoft.report.composition.execution.RichTitleTable;
 import inetsoft.storage.KeyValueStorageManager;
 import inetsoft.test.*;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XCondition;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
+import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
@@ -33,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -51,8 +56,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Worksheet table and column renames rewrite the {@code =} expressions stored in a chart's rich
- * title, and a column rename moves the series keys of a chart bound to that column's table.
+ * Worksheet table and column renames rewrite the {@code =} expressions stored in a chart's or a
+ * table's rich title, and a column rename moves the series keys of a chart bound to that column's
+ * table.
  * Runs real {@link Viewsheet#writeXML} and the real {@link DependencyTransformer#transformAsset}.
  */
 @ExtendWith(SpringExtension.class)
@@ -143,6 +149,98 @@ class AssetWSDependencyTransformerRichTitleTest {
       assertEquals("='Sum(Sales)'", text(own, "./cell/symbol/tooltip"));
       assertEquals("=this.dateComparison.change('Sum(Revenue)')", text(own, "./altText"));
       assertEquals(call, text(titles.get(1), "./cell/text/value"));
+   }
+
+   // a freehand stores its info in its state too, which is the one that is read
+   @ParameterizedTest
+   @EnumSource(RichTitleTable.class)
+   void aColumnRenameIsFollowedByEveryTable(RichTitleTable kind) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      addTable(vs, kind, "Table1", "T", rich());
+      // reads its own source's column of the same name
+      addTable(vs, kind, "Table2", "U", rich());
+      Document doc = transform(vs, columnRename("Sales", "Revenue"));
+
+      assertEquals(kind == RichTitleTable.FREEHAND ? 4 : 2, richTitles(doc).size(), "premise");
+
+      for(Element rich : richTitles(doc)) {
+         assertRenamed(rich, "=T['Revenue']", "=data['Revenue']");
+      }
+
+      for(String name : new String[] { "Table1", "Table2" }) {
+         assertRenamed(loadedTitle(doc, name), "=T['Revenue']", "=data['Revenue']");
+      }
+   }
+
+   @ParameterizedTest
+   @EnumSource(RichTitleTable.class)
+   void aTableRenameIsFollowedByEveryTable(RichTitleTable kind) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      addTable(vs, kind, "Table1", "T", rich());
+      Document doc = transform(vs, new RenameInfo("T", "T2", RenameInfo.ASSET | RenameInfo.TABLE,
+                                                  wsId(), "T"));
+
+      for(Element rich : richTitles(doc)) {
+         assertRenamed(rich, "=T2['Sales']", "=data['Sales']");
+      }
+
+      assertRenamed(loadedTitle(doc, "Table1"), "=T2['Sales']", "=data['Sales']");
+   }
+
+   // a bookmark of a freehand has its state only
+   @Test
+   void aRenameIsFollowedInAFreehandsBookmark() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      addTable(vs, RichTitleTable.FREEHAND, "Table1", "T", rich());
+      StringWriter state = new StringWriter();
+      PrintWriter writer = new PrintWriter(state);
+      ((VSAssembly) vs.getAssembly("Table1")).writeState(writer, true);
+      writer.flush();
+      Element assembly = Tool.parseXML(new StringReader(state.toString())).getDocumentElement();
+
+      new AssetWSDependencyTransformer(null)
+         .renameVSColumns(assembly, columnRename("Sales", "Revenue"), false, true);
+
+      NodeList titles = assembly.getElementsByTagName("richTitle");
+      assertEquals(1, titles.getLength(), "premise");
+      assertRenamed((Element) titles.item(0), "=T['Revenue']", "=data['Revenue']");
+   }
+
+   @Test
+   void aFreehandsPlainTitleAndScriptStayInItsStateAsBefore() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      addTable(vs, RichTitleTable.FREEHAND, "Table1", "T", null);
+      TableDataVSAssemblyInfo info =
+         ((TableDataVSAssembly) vs.getAssembly("Table1")).getTableDataVSAssemblyInfo();
+      info.setTitleValue("=data['Sales']");
+      info.setScript("var a = data['Sales'];");
+      Document doc = transform(vs, columnRename("Sales", "Revenue"));
+      Element state = (Element) doc.getElementsByTagName("state_calctable").item(0);
+
+      assertEquals("=data['Sales']", text(state, "./assemblyInfo/titleInfo/titleValue"));
+      assertEquals("var a = data['Sales'];", text(state, "./assemblyInfo/script"));
+   }
+
+   private static RichTitle rich() {
+      return title("=T['Sales']", "=data['Sales']", "=1", "Tip", "=data['Sales']");
+   }
+
+   private static void assertRenamed(Element rich, String value, String driver) throws Exception {
+      assertEquals(value, text(rich, "./cell/text/value"));
+      assertEquals(driver, text(rich, "./cell/text/driver"));
+      assertEquals(driver, text(rich, "./altText"));
+   }
+
+   // the title the table shows when the sheet is opened again, written once more
+   private static Element loadedTitle(Document doc, String name) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.parseXML((Element) Tool.getChildNodeByTagName(doc.getDocumentElement(), "assembly"));
+      StringWriter xml = new StringWriter();
+      PrintWriter writer = new PrintWriter(xml);
+      ((TableDataVSAssembly) vs.getAssembly(name)).getTableDataVSAssemblyInfo().getRichTitle()
+         .writeXML(writer);
+      writer.flush();
+      return Tool.parseXML(new StringReader(xml.toString())).getDocumentElement();
    }
 
    @ParameterizedTest
@@ -268,6 +366,18 @@ class AssetWSDependencyTransformerRichTitleTest {
       info.setTitleValue("T title");
       info.setRichTitle(title);
       vs.addAssembly(chart);
+   }
+
+   private static void addTable(Viewsheet vs, RichTitleTable kind, String name, String table,
+                                RichTitle title)
+   {
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(new ColumnRef(new AttributeRef(null, "Region")));
+      columns.addAttribute(new ColumnRef(new AttributeRef(null, "Sales")));
+      TableDataVSAssembly assembly =
+         kind.create(vs, name, new SourceInfo(SourceInfo.ASSET, null, table), columns);
+      assembly.getTableDataVSAssemblyInfo().setRichTitle(title);
+      vs.addAssembly(assembly);
    }
 
    private static String wsId() {

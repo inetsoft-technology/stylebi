@@ -123,6 +123,13 @@ public class CalcTablePropertyDialogService {
       titlePropPaneModel.setVisible(calcTableAssemblyInfo.getTitleVisibleValue());
       titlePropPaneModel.setTitle(calcTableAssemblyInfo.getTitleValue());
 
+      // a classic table offers no rich title
+      if(calcTableAssemblyInfo.getRichTitleContext().modern ||
+         calcTableAssemblyInfo.getRichTitle() != null)
+      {
+         ChartPropertyDialogService.fillRichTitle(calcTableAssemblyInfo, titlePropPaneModel);
+      }
+
       generalPropPaneModel.setShowEnabledGroup(true);
       generalPropPaneModel.setEnabled(calcTableAssemblyInfo.getEnabledValue());
 
@@ -395,7 +402,7 @@ public class CalcTablePropertyDialogService {
       int oldTrailerRows = calcTableAssemblyInfo.getTrailerRowCount();
 
       calcTableAssemblyInfo.setTitleVisibleValue(titlePropPaneModel.isVisible());
-      calcTableAssemblyInfo.setTitleValue(titlePropPaneModel.getTitle());
+      ChartPropertyDialogService.applyRichTitle(calcTableAssemblyInfo, titlePropPaneModel);
 
       calcTableAssemblyInfo.setEnabledValue(generalPropPaneModel.getEnabled());
 

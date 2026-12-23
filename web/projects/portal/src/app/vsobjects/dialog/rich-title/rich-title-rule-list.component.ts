@@ -26,6 +26,7 @@ import { ComponentTool } from "../../../common/util/component-tool";
 import { ConditionPipe } from "../../../widget/condition/condition.pipe";
 import { JunctionOperatorPipe } from "../../../widget/condition/junction-operator.pipe";
 import { AddHighlightDialog } from "../../../widget/highlight/add-highlight-dialog.component";
+import { injectTitleCaps } from "./rich-title-capabilities";
 import { RichTitleRuleDraft, RichTitleTone } from "./rich-title-draft";
 import {
    addRule, deleteRule, driverField, moveRule, renameRule, RICH_TITLE_RULE_CAP, ruleDisplayName,
@@ -86,8 +87,13 @@ export class RichTitleRuleList {
    private chosen: RichTitleRuleDraft = null;
    private readonly conditionPipe = new ConditionPipe();
    private readonly junctionPipe = new JunctionOperatorPipe();
+   private readonly titleCaps = injectTitleCaps();
 
    constructor(private modalService: NgbModal) {
+   }
+
+   get thresholdsTitle(): string {
+      return this.titleCaps().texts.thresholds;
    }
 
    get rules(): RichTitleRuleDraft[] {

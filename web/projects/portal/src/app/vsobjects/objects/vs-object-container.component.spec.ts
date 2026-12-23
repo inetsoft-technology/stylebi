@@ -16,6 +16,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { EventEmitter } from "@angular/core";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { AssemblyActionEvent } from "../../common/action/assembly-action-event";
 import { DateTipHelper } from "./data-tip/date-tip-helper";
 import { makeComponent, makeDataTipService, makeObjectFormat, makeVSObject, makeVsInfo }
@@ -550,6 +553,63 @@ describe("VSObjectContainer corner kebab", () => {
          clearComp.setPillWidth(clear, 150);
          expect(clearComp.getAnchoredToolbarWidth(clear)).toBe(lane);
          expect(clearComp.getRevealShift(clear)).toBe(0);
+      });
+   });
+
+   describe.each(["VSTable", "VSCrosstab", "VSCalcTable"])("rich title lane of a %s", (objectType) => {
+      const richTable = (richTitle: any, overrides: any = {}): any => cornerObject({
+         absoluteName: "Table1", objectType, titleVisible: true, titleFormat: { height: 60 },
+         richTitle, ...overrides,
+      });
+
+      it("marks the lane as rich, and a plain one not", () => {
+         const obj = richTable({ rowHeights: [40, 16], offsetY: 10, cells: [] });
+         expect(viewerComponent(obj).hasRichTitleLane(obj)).toBe(true);
+
+         const plain = richTable(undefined);
+         expect(viewerComponent(plain).hasRichTitleLane(plain)).toBe(false);
+      });
+
+      it("gets the viewer's Tab steps for its info buttons", () => {
+         const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)),
+                                        "vs-object-container.component.html"), "utf-8");
+         const tag = { VSTable: "vs-table", VSCrosstab: "vs-crosstab", VSCalcTable: "vs-calctable" };
+         const open = new RegExp(`<${tag[objectType]}\\s[^<]*>`).exec(html);
+
+         expect(open[0]).toContain('[keyNavigation]="keyNavigation"');
+      });
+
+      it("raises the strip as much as the title", () => {
+         const top = (richTitle: any) => {
+            const obj = richTable(richTitle);
+            return viewerComponent(obj).getToolbarTop(obj, 0);
+         };
+
+         // centred on row 1, (40 - 26) / 2
+         expect(top({ rowHeights: [40, 16], offsetY: 10, cells: [] })).toBe(40 + 12 + 7 - 6);
+         expect(top({ rowHeights: [40, 16], offsetY: 2, cells: [] })).toBe(40 + 12 + 7 - 2);
+         expect(top({ rowHeights: [40, 16], offsetY: 0, cells: [] })).toBe(40 + 12 + 7);
+         // a plain title in the same lane, (60 - 26) / 2
+         expect(top(undefined)).toBe(40 + 12 + 17 - 6);
+      });
+
+      it("ends the strip left of an info button, on the shrunk card", () => {
+         const richTitle = {
+            offsetY: 0, rowHeights: [24],
+            cells: [{ row: 0, x: 150, y: 0, lines: [{ x: 0, top: 0, width: 80, height: 24, runs: [{
+               text: "", x: 5, top: 5, width: 14, height: 14, ascent: 11, cssFont: "", color: "",
+               kind: "symbol", path: "M0 0", tooltip: "About revenue" }] }] }]
+         };
+         const obj = richTable(richTitle, { realWidth: 240 });
+         const comp = viewerComponent(obj);
+         const lane = 240 - 10 - 6;
+
+         expect(comp.getAnchoredToolbarWidth(obj)).toBe(lane);
+
+         comp.setPillWidth(obj, 60);
+
+         expect(comp.getAnchoredToolbarWidth(obj)).toBe(150 - 4);
+         expect(comp.getRevealShift(obj)).toBe(0);
       });
    });
 

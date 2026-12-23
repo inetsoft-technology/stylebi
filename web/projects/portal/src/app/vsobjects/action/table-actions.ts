@@ -55,6 +55,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          },
       ]));
       groups.push(new AssemblyActionGroup([
+         this.richTitleAction("table"),
          {
             id: () => "table hyperlink",
             label: () => "_#(js:Hyperlink)...",

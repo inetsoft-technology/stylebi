@@ -121,6 +121,9 @@
           <vs-title
             [titleContent]="model.title"
             [titleLift]="titleLift"
+            [richTitle]="model.richTitle"
+            [richTitleSpoken]="model.richTitleSpoken"
+            [richTitleHidden]="model.richTitleHidden"
             [titleFormat]="model.titleFormat"
             [selected]="selected"
             [formatPainterMode]="vsInfo?.formatPainterMode"
@@ -129,6 +132,7 @@
             [titleWidth]="contentWidth"
             (selectTitle)="selectTitle($event)"
             (changeTitle)="changeTableTitle($event)"
+            (editRichTitle)="openRichTitle()"
             (titleResizeMove)="titleResizeMove($event)"
             (titleResizeEnd)="titleResizeEnd()">
           </vs-title>
