@@ -79,6 +79,8 @@ export class TaskOptionsPane implements OnInit {
       if(this.form) {
          this.form.get("start").setValue(this.startDate);
          this.form.get("stop").setValue(this.endDate);
+         // no stored zone: show the local one rather than a blank (display only, the model is untouched)
+         this.form.get("timeZone").setValue(value.timeZone || this.localTimeZoneId, {emitEvent: false});
       }
    }
    @Input() oldTaskName: string;
@@ -369,7 +371,7 @@ export class TaskOptionsPane implements OnInit {
       this.form = new UntypedFormGroup({
          "start": new UntypedFormControl(this.startDate, []),
          "stop": new UntypedFormControl(this.endDate, []),
-         "timeZone": new UntypedFormControl(this._model.timeZone)
+         "timeZone": new UntypedFormControl(this._model.timeZone || this.localTimeZoneId)
       }, FormValidators.dateSmallerThan("start", "stop"));
 
       this.form.get("start").valueChanges.subscribe((date) => {
