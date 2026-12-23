@@ -205,6 +205,19 @@ public interface WorksheetService {
    void renameDep(String rid);
 
    /**
+    * Applies only the pending renames of data sources and data source folders to the stored
+    * copy of an open sheet. A user may decline other pending renames, but the old name of a
+    * moved data source no longer exists, so a sheet saved with it can't be read.
+    *
+    * <p>The pending renames are kept, so a caller clears them once its save has completed.
+    *
+    * @param rid the runtime id of the sheet.
+    *
+    * @return {@code true} if a data source rename was pending and has been applied.
+    */
+   boolean applyDataSourceRenames(String rid);
+
+   /**
     * roll back the dependence modify, start at the next level
     */
    void rollbackRenameDep(String rid);

@@ -246,8 +246,20 @@ public class SaveWorksheetService extends WorksheetControllerService {
          // Send a command to reopen the vs.
          commandDispatcher.sendCommand(new ReopenSheetCommand(entry.toIdentifier()));
       }
-      else if(isSave) {
-         worksheetService.clearRenameDep(rws.getID());
+      // the pending rename is kept when nothing was written, so that a confirmed retry still
+      // applies it
+      else if(success) {
+         // a data source rename can't be declined, the old name no longer exists. Applied to
+         // the write of the pre-save check too, which the user may not follow with a save.
+         boolean renamed = worksheetService.applyDataSourceRenames(rws.getID());
+
+         if(isSave) {
+            if(renamed && !event.isClose()) {
+               commandDispatcher.sendCommand(new ReopenSheetCommand(entry.toIdentifier()));
+            }
+
+            worksheetService.clearRenameDep(rws.getID());
+         }
       }
 
       return success;
