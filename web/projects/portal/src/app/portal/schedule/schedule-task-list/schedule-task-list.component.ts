@@ -1094,6 +1094,10 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
          .filter(task => task != null);
    }
 
+   getSelectTaskLabel(task: ScheduleTaskModel): string {
+      return Tool.formatCatalogString("_#(js:Select {0})", [task.label]);
+   }
+
    isToggleTasksEnabledDisabled(task: ScheduleTaskModel): boolean {
       return !(task.editable && task.removable && task.canDelete);
    }

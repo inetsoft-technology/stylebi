@@ -29,7 +29,8 @@
           _#(Refresh Status)
         </button>
         @if (schedulerHealth?.detailMessage) {
-          <div class="schedule-task-list-header__status-message">
+          <div class="schedule-task-list-header__status-message"
+                 [attr.title]="schedulerHealth.detailMessage">
             {{ schedulerHealth.detailMessage }}
           </div>
         }
@@ -62,12 +63,14 @@
               _#(Show as List)
             </button>
           </div>
-          <span class="collapse-pane-button icon-size-small" aria-hidden="true"
-                (click)="changeShowType(!showTasksAsList)">
+          <button type="button" class="collapse-pane-button icon-size-small"
+                  [attr.aria-label]="showTasksAsList ? '_#(Show as Tree)' : '_#(Show as List)'"
+                  [attr.aria-expanded]="!showTasksAsList"
+                  (click)="changeShowType(!showTasksAsList)">
             <i aria-hidden="true"
                [class.chevron-circle-arrow-left-icon]="!showTasksAsList"
                [class.chevron-circle-arrow-right-icon]="showTasksAsList"></i>
-          </span>
+          </button>
           @if (rootNode && !showTasksAsList) {
             <tree #tree
               [root]="rootNode"
@@ -94,6 +97,7 @@
                   <tr class="task-row">
                     <th class="select-container">
                       <input type="checkbox" class="form-check-input align-middle" [ngModel]="selectAllChecked"
+                        aria-label="_#(Select All)"
                         (change)="selectAll($event.target.checked)"/>
                     </th>
                     <th class="tasks-container" sortColumn [sortKey]="'label'" [data]="tasks" [sortType]="sortType"
@@ -121,6 +125,7 @@
                       (dragenter)="$event.preventDefault()">
                       <td class="select-container">
                         <input type="checkbox" class="form-check-input align-middle" [checked]="selectedItems.includes(task.name)"
+                          [attr.aria-label]="getSelectTaskLabel(task)"
                           (change)="selectTask(task)"/>
                       </td>
                       <td class="tasks-container" [class.disabled-task]="!task.enabled">{{ task.label }}</td>
@@ -129,9 +134,9 @@
                       }
                       <td class="description-container">{{ task.description }}</td>
                       @if (task.status && task.status.errorMessage) {
-                        <td class="status-container" (click)="openError(task)"
-                          >
-                          <span class="href-style href-underline">{{ task.status ? task.status.lastRunStatus : "" }}</span>
+                        <td class="status-container">
+                          <button type="button" class="status-error-link href-style href-underline"
+                                  (click)="openError(task)">{{ task.status ? task.status.lastRunStatus : "" }}</button>
                         </td>
                       } @else {
                         <td class="status-container">{{ task.status ? task.status.lastRunStatus : "" }}</td>
@@ -139,21 +144,28 @@
                       <td class="run-time-container">{{ task.status ? getDateLabel(task.status.lastRunEnd) : "" }}</td>
                       <td class="schedule-container">{{ task.schedule }}</td>
                       <td class="actiones-container">
-                        <span class="btn icon-hover-bg schedule-button p-0 icon-size-medium edit-icon"
+                        <button type="button"
+                          class="btn icon-hover-bg schedule-button p-0 icon-size-medium edit-icon"
                           [class.disable-actions-fade]="!task.editable || !task.canDelete"
-                        (click)="editTask(task)" title="_#(Edit)"></span>
-                        <span class="btn icon-hover-bg schedule-button p-0 icon-size-medium arrow-right-circle-outline-icon"
+                          [attr.aria-disabled]="(!task.editable || !task.canDelete) ? true : null"
+                          (click)="editTask(task)" title="_#(Edit)" aria-label="_#(Edit)"></button>
+                        <button type="button"
+                          class="btn icon-hover-bg schedule-button p-0 icon-size-medium arrow-right-circle-outline-icon"
                           (click)="runTask(task)"
-                        title="_#(Run Now)"></span>
-                        <span class="btn icon-hover-bg schedule-button p-0 icon-size-medium stop-icon"
+                          title="_#(Run Now)" aria-label="_#(Run Now)"></button>
+                        <button type="button"
+                          class="btn icon-hover-bg schedule-button p-0 icon-size-medium stop-icon"
                           (click)="stopTask(task)"
-                        title="_#(Stop Now)"></span>
-                        <span class="btn icon-hover-bg schedule-button p-0 icon-size-medium"
+                          title="_#(Stop Now)" aria-label="_#(Stop Now)"></button>
+                        <button type="button"
+                          class="btn icon-hover-bg schedule-button p-0 icon-size-medium"
                           [class.disable-actions-fade]="isToggleTasksEnabledDisabled(task)"
+                          [attr.aria-disabled]="isToggleTasksEnabledDisabled(task) ? true : null"
                           [class.cancel-icon]="task.enabled"
                           [class.submit-icon]="!task.enabled"
-                          (click)="disableTask(task)"
-                        [title]="task.enabled ? '_#(Disable)' : '_#(Enable)'"></span>
+                          (click)="isToggleTasksEnabledDisabled(task) ? null : disableTask(task)"
+                          [title]="task.enabled ? '_#(Disable)' : '_#(Enable)'"
+                          [attr.aria-label]="task.enabled ? '_#(Disable)' : '_#(Enable)'"></button>
                       </td>
                     </tr>
                   }

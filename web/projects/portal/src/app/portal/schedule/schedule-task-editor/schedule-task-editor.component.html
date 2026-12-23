@@ -24,7 +24,7 @@
             [attr.disabled]="model.internalTask ? '' : null"
             [class.is-invalid]="!form.controls['name'].valid"
             formControlName="name"/>
-          <label>_#(Name)</label>
+          <label for="taskName">_#(Name)</label>
           @if (form && !!form.controls['name'] &&
             form.controls['name'].errors &&
             form.controls['name'].errors['required']) {
@@ -47,20 +47,27 @@
     <ul role="tablist" class="nav nav-tabs justify-content-start schedule-task-editor-shell__tabs">
       <li class="nav-item">
         <a class="nav-link schedule-task-editor-shell__tab-link" [class.active]="selectedTab === 'condition'" role="tab"
-          (click)="selectedTab = 'condition'; resetConditionListView();">
+          data-tab="condition" [attr.aria-selected]="selectedTab === 'condition'"
+          [attr.tabindex]="selectedTab === 'condition' ? 0 : -1"
+          (click)="selectTab('condition')" (keydown)="onTabKeydown($event, 'condition')">
           _#(Condition)
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link schedule-task-editor-shell__tab-link" [class.active]="selectedTab === 'action'" role="tab"
-          [class.disabled]="model.internalTask"
-          (click)="!model.internalTask ? (selectedTab = 'action') : null">
+          data-tab="action" [class.disabled]="model.internalTask"
+          [attr.aria-selected]="selectedTab === 'action'"
+          [attr.aria-disabled]="model.internalTask ? true : null"
+          [attr.tabindex]="selectedTab === 'action' && !model.internalTask ? 0 : -1"
+          (click)="selectTab('action')" (keydown)="onTabKeydown($event, 'action')">
           _#(Action)
         </a>
       </li>
       <li class="nav-item">
         <a class="nav-link schedule-task-editor-shell__tab-link" [class.active]="selectedTab === 'options'" role="tab"
-          (click)="selectedTab = 'options'">
+          data-tab="options" [attr.aria-selected]="selectedTab === 'options'"
+          [attr.tabindex]="selectedTab === 'options' ? 0 : -1"
+          (click)="selectTab('options')" (keydown)="onTabKeydown($event, 'options')">
           _#(Options)
         </a>
       </li>

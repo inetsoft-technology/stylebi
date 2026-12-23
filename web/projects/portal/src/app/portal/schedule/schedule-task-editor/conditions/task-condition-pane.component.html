@@ -18,8 +18,10 @@
 <div *ngIf="!listView" class="condition-edit-view">
   <ul class="condition-edit-view__type-nav nav nav-pills mb-1">
     <li class="nav-item" *ngFor="let option of enabledOptions">
-      <span class="href-style nav-link condition-edit-view__type-link" (click)="changeConditionType(option)"
-            [class.selected]="selectedOption == option.value">{{ option.label }}</span>
+      <button type="button" class="href-style nav-link condition-edit-view__type-link"
+              [attr.aria-pressed]="selectedOption == option.value"
+              (click)="changeConditionType(option)"
+              [class.selected]="selectedOption == option.value">{{ option.label }}</button>
     </li>
   </ul>
 
