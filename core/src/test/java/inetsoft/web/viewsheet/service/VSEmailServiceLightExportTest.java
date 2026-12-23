@@ -141,10 +141,10 @@ class VSEmailServiceLightExportTest {
 
       assertNull(exportError.get());
       assertFalse(export.isAlive(), "the export did not end");
-      assertTrue(waited.get(), "the email did not wait for the export");
       assertEquals(0, emailInExport.getCount(), "the email exported the current view");
-      assertSame(original, box.getViewsheet());
+      assertSame(original, box.getViewsheet(), "the viewer was left with the export's copy");
       assertSame(original, rvs.getViewsheet());
+      assertTrue(waited.get(), "the email did not wait for the export");
    }
 
    // every place that exports the current view, or copies the live viewsheet for a bookmark
