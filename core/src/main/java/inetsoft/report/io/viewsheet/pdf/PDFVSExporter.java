@@ -232,34 +232,24 @@ public class PDFVSExporter extends AbstractVSExporter {
    }
 
    /**
-    * Exports the print layout from a light copy of the sheet. The as designed export below works
-    * on the sheet itself. The reports are painted in write(), from the tables and graphs they
-    * already hold, so the sheet can be put back here.
+    * Exports the print layout from a light copy of the sheet, in a private view of its sandbox. The
+    * as designed export below works on the sheet itself.
     */
    private void exportLightPrintLayout(ViewsheetSandbox box, ViewsheetSandbox layoutBox)
       throws Exception
    {
       synchronized(getExportLock()) {
-         Viewsheet original = box.getViewsheet();
-         Viewsheet copy = original.clone();
-         VizModernizeUtil.applyLightForExport(copy);
-         copy.setLightExportOriginal(original);
+         ViewsheetSandbox view = box.createExportView(VizModernizeUtil::applyLightForExport);
+         ViewsheetSandbox layoutView = layoutBox == box ? view :
+            view.getSandbox(layoutBox.getViewsheet().getAbsoluteName());
+         Viewsheet viewsheet = layoutView.getViewsheet();
 
          try {
-            // also points the sandboxes of embedded sheets, such as layoutBox, to the copy
-            box.setViewsheet(copy, false);
-            box.clearRenderedOutput();
-            Viewsheet viewsheet = layoutBox.getViewsheet();
-            exportPrintLayout(box, viewsheet, layoutBox,
+            exportPrintLayout(view, viewsheet, layoutView,
                               viewsheet.getLayoutInfo().getPrintLayout());
          }
          finally {
-            // see AbstractVSExporter.export0
-            if(box.getViewsheet() == copy) {
-               box.setViewsheet(original, false);
-            }
-
-            box.clearRenderedOutput();
+            view.clearExportSkippedScript();
          }
       }
    }

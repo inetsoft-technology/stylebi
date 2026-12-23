@@ -1818,7 +1818,7 @@ public class VSBindingService {
       ViewsheetService engine = viewsheetService;
       RuntimeViewsheet rvs = engine.getViewsheet(Tool.byteDecode(vsId), principal);
       AssetEntry entry = rvs.getEntry();
-      Viewsheet vs = RuntimeViewsheet.getLiveViewsheet(rvs).cloneForBindingEditor();
+      Viewsheet vs = rvs.getViewsheet().cloneForBindingEditor();
       final Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
       String originalOrg = OrganizationContextHolder.getCurrentOrgId();

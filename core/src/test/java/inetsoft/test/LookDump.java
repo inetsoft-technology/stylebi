@@ -18,9 +18,12 @@
 package inetsoft.test;
 
 import inetsoft.report.TableDataPath;
+import inetsoft.report.composition.execution.DataMap;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.lang.ref.Reference;
@@ -58,6 +61,15 @@ public final class LookDump {
       return paths.stream()
          .filter(path -> !Objects.equals(first.get(path), second.get(path)))
          .map(path -> path + ": " + first.get(path) + " / " + second.get(path)).toList();
+   }
+
+   /** Drops what a sandbox and its embedded ones have drawn, so that they draw it again. */
+   public static void forgetDrawn(ViewsheetSandbox root) {
+      for(ViewsheetSandbox box : root.getSandboxes()) {
+         ((Map<?, ?>) ReflectionTestUtils.getField(box, "pairs")).clear();
+         DataMap data = (DataMap) ReflectionTestUtils.getField(box, "dmap");
+         data.keys().forEach(name -> data.remove(name, DataMap.VSTABLE));
+      }
    }
 
    private static final class Walk {

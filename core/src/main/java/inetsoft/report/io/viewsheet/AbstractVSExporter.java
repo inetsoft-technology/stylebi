@@ -1477,7 +1477,15 @@ public abstract class AbstractVSExporter implements VSExporter {
       synchronized(getExportLock()) {
          // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            export0(box, sheet, index, helper, cloneVs);
+            if(light) {
+               // drawn from a private view of the sandbox, which nobody else reads or changes. The
+               // colours go in before CSS and scripts run, which then win over them
+               export0(box.createExportView(VizModernizeUtil::applyLightForExport), box, sheet, index,
+                       helper, false);
+            }
+            else {
+               export0(box, box, sheet, index, helper, cloneVs);
+            }
          }
          finally {
             box.clearExportSkippedScript();
@@ -1485,7 +1493,11 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
    }
 
-   private void export0(ViewsheetSandbox box, String sheet, int index,
+   /**
+    * @param box the sandbox to draw from.
+    * @param source the sandbox the caller exports, the same or the one that box is a view of.
+    */
+   private void export0(ViewsheetSandbox box, ViewsheetSandbox source, String sheet, int index,
                         XPortalHelper helper, boolean cloneVs)
       throws Exception
    {
@@ -1505,23 +1517,12 @@ public abstract class AbstractVSExporter implements VSExporter {
          Viewsheet viewsheet = box.getViewsheet();
          LogUtil.PerformanceLogEntry logEntry = new LogUtil.PerformanceLogEntry();
 
-         if(cloneVs || light) {
+         if(cloneVs) {
             viewsheet = viewsheet.clone();
-         }
-
-         if(light) {
-            // before the copy is attached, and before CSS and scripts, which then win over it
-            VizModernizeUtil.applyLightForExport(viewsheet);
-            viewsheet.setLightExportOriginal(origViewsheet);
          }
 
          exported = viewsheet;
          box.setViewsheet(viewsheet, false);
-
-         if(light) {
-            clearRenderedOutput(box);
-         }
-
          this.viewsheet = viewsheet;
          LayoutInfo layoutInfo = viewsheet.getLayoutInfo();
 
@@ -1530,24 +1531,17 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(rvs != null && viewsheet.getAssemblies() != null) {
-            rvs.showExportCopy(viewsheet);
-
-            for(Assembly assembly : viewsheet.getAssemblies()) {
-               if(!(assembly instanceof VSAssembly)) {
-                  continue;
-               }
-
-               AnnotationVSUtil.refreshAllAnnotations(rvs, (VSAssembly) assembly, null, null);
+            if(light) {
+               refreshLightAnnotations(box, source);
             }
+            else {
+               rvs.showExportCopy(viewsheet);
+               refreshAnnotations(viewsheet);
 
-            // Nothing below reads the runtime viewsheet. A bookmark is drawn from its own sandbox,
-            // so give the viewer its sheet back before the drawing: a refresh in the meantime would
-            // reload the content of this copy, dark again, and the viewer would show the bookmark
-            if(rvs.getViewsheetSandbox().filter(rbox -> rbox == box).isEmpty()) {
-               rvs.hideExportCopy();
-
-               if(light) {
-                  clearRenderedOutput(box);
+               // Nothing below reads the runtime viewsheet. A bookmark is drawn from its own sandbox,
+               // so give the viewer its sheet back before the drawing
+               if(rvs.getViewsheetSandbox().filter(rbox -> rbox == source).isEmpty()) {
+                  rvs.hideExportCopy();
                }
             }
          }
@@ -2004,20 +1998,13 @@ public abstract class AbstractVSExporter implements VSExporter {
       finally {
          box.endExport();
 
-         try {
-            if(rvs != null) {
-               rvs.hideExportCopy();
-            }
-
-            // a refresh or a bookmark may have replaced the copy, which then is out of use
-            if(exported != null && box.getViewsheet() == exported) {
-               box.setViewsheet(origViewsheet, false);
-            }
+         if(rvs != null) {
+            rvs.hideExportCopy();
          }
-         finally {
-            if(light) {
-               clearRenderedOutput(box);
-            }
+
+         // a refresh or a bookmark may have replaced the copy, which then is out of use
+         if(exported != null && box.getViewsheet() == exported) {
+            box.setViewsheet(origViewsheet, false);
          }
 
          fixFileError();
@@ -2033,17 +2020,28 @@ public abstract class AbstractVSExporter implements VSExporter {
       return rvs == null ? this : RuntimeViewsheet.getExportLock(rvs);
    }
 
-   /**
-    * Forget what was drawn before the look of the sheet changed. A bookmark's export also shows its
-    * sheet to the runtime viewsheet, whose sandbox is another one.
-    */
-   private void clearRenderedOutput(ViewsheetSandbox box) {
-      box.clearRenderedOutput();
-
-      if(rvs != null) {
-         rvs.getViewsheetSandbox().filter(rbox -> rbox != box)
-            .ifPresent(ViewsheetSandbox::clearRenderedOutput);
+   private void refreshAnnotations(Viewsheet viewsheet) throws Exception {
+      for(Assembly assembly : viewsheet.getAssemblies()) {
+         if(assembly instanceof VSAssembly) {
+            AnnotationVSUtil.refreshAllAnnotations(rvs, (VSAssembly) assembly, null, null);
+         }
       }
+   }
+
+   /**
+    * Place the annotations as an export as designed does, from the data of the runtime viewsheet's
+    * sandbox, but without showing the light copy to other requests.
+    */
+   private void refreshLightAnnotations(ViewsheetSandbox box, ViewsheetSandbox source)
+      throws Exception
+   {
+      ViewsheetSandbox live = rvs.getViewsheetSandbox().orElse(null);
+      ViewsheetSandbox view =
+         live == null || live == source ? box : live.createExportView(box.getViewsheet());
+      rvs.runWithExportView(view, () -> {
+         refreshAnnotations(box.getViewsheet());
+         return null;
+      });
    }
 
    @Override

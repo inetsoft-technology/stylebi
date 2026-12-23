@@ -175,10 +175,142 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       this.user = user;
       this.rid = boxRid != null ? boxRid : XSessionService.getService().createSessionID(XSessionService.VIEWSHEET, null);
       this.parentVsIds = parentVsIds;
+      this.thisLock = new UpgradableReadWriteLock(JavaScriptEngine::isScriptThread);
       setViewsheet(vs, true);
 
       if(reset) {
          reset(new ChangedAssemblyList());
+      }
+   }
+
+   /**
+    * Constructor of an export view, see {@link #createExportView(Viewsheet)}.
+    */
+   private ViewsheetSandbox(ViewsheetSandbox source, ViewsheetSandbox root, Viewsheet vs) {
+      this.root = root == null ? this : root;
+      this.vs = vs;
+      // shared
+      this.vmode = source.vmode;
+      this.entry = source.entry;
+      this.wbox = source.wbox;
+      this.thisLock = source.thisLock;
+      this.user = source.user;
+      this.rid = source.rid;
+      this.oid = source.oid;
+      this.parentVsIds = source.parentVsIds;
+      this.pviewsheet = source.pviewsheet;
+      this.scheduleInfo = source.scheduleInfo;
+      this.openedBookmark = source.openedBookmark;
+      this.binding = source.binding;
+      this.isSafariOniOS = source.isSafariOniOS;
+      this.ifiltering = source.ifiltering;
+      this.mvDisabled = source.mvDisabled;
+      this.lastOnInit = source.lastOnInit;
+      this.onLoadExeced = source.onLoadExeced;
+      this.parametersApplied = source.parametersApplied;
+      this.parametersAppliedAssemblies.addAll(source.parametersAppliedAssemblies);
+      this.selectionTS = source.selectionTS;
+      this.touchTS = source.touchTS;
+      this.execTS = source.execTS;
+      this.cancelTs = source.cancelTs;
+      this.normalColumns = new ConcurrentHashMap<>(source.normalColumns);
+      this.nolimit = new HashSet<>(source.nolimit);
+      // the data so far, from here on each has its own
+      this.dmap = source.dmap.copyData();
+      this.dKeyMap = source.dKeyMap.copyData();
+      this.fmap = new ConcurrentHashMap<>(source.fmap);
+      this.fgens = new ConcurrentHashMap<>(source.fgens);
+      this.scriptChangedFormSet = copyOf(source.scriptChangedFormSet);
+      this.vset = copyOf(source.vset);
+
+      synchronized(source.tmap) {
+         this.tmap = Collections.synchronizedMap(new HashMap<>(source.tmap));
+      }
+
+      synchronized(source.inheritedVars) {
+         this.inheritedVars.putAll(source.inheritedVars);
+      }
+
+      this.limitMessages = source.limitMessages == null ? null :
+         new ConcurrentHashMap<>(source.limitMessages);
+      this.limitInfos = source.limitInfos == null ? null :
+         new ConcurrentHashMap<>(source.limitInfos);
+
+      try {
+         this.myvars.addAll(source.myvars);
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to copy the variables of {}", getSheetName(), ex);
+      }
+
+      // what is drawn, and the queries that can be cancelled
+      this.images = new HashMap<>();
+      this.painters = new HashMap<>();
+      this.pairs = new SoftHashMap<>(0);
+      this.qmgrs = new ConcurrentHashMap<>();
+      this.flyoverLocks = new ConcurrentHashMap<>();
+      this.flyoverRequests = new ConcurrentHashMap<>();
+      this.flyoverRunning = new ConcurrentHashMap<>();
+      this.flyoverCancelled = ConcurrentHashMap.newKeySet();
+      this.metarep = new TableMetaDataRepository();
+      this.bmap = new ConcurrentHashMap<>();
+      vs.addActionListener(this);
+      vs.addActionListener(metarep);
+      this.scope = this.initScope = source.getScope().copyFor(this);
+
+      if(root == null) {
+         for(Map.Entry<String, ViewsheetSandbox> child : source.root.bmap.entrySet()) {
+            if(vs.getAssembly(child.getKey()) instanceof Viewsheet embedded) {
+               bmap.put(child.getKey(), new ViewsheetSandbox(child.getValue(), this, embedded));
+            }
+         }
+      }
+   }
+
+   private static Set<String> copyOf(Set<String> names) {
+      synchronized(names) {
+         return Collections.synchronizedSet(new HashSet<>(names));
+      }
+   }
+
+   /**
+    * Create a private view of this sandbox for an export that draws a changed copy of its viewsheet
+    * (#85033). It shares the worksheet sandbox, the variables and the lock, and starts with the data
+    * and the form table edits of this one. Its viewsheet, its script scope and everything drawn
+    * (view tables, graphs, images) are its own, so a request that runs meanwhile neither sees the
+    * copy nor changes what the export draws.
+    *
+    * <p>Drop it after use, don't dispose it: the data belongs to this sandbox too.
+    *
+    * @param copy a clone of this sandbox's viewsheet.
+    */
+   public ViewsheetSandbox createExportView(Viewsheet copy) {
+      lockRead();
+
+      try {
+         return new ViewsheetSandbox(this, null, copy);
+      }
+      finally {
+         unlockRead();
+      }
+   }
+
+   /**
+    * Create a private view on a clone of this sandbox's viewsheet, made while no refresh is changing
+    * it.
+    *
+    * @param change changes the clone before anything reads it.
+    */
+   public ViewsheetSandbox createExportView(Consumer<Viewsheet> change) {
+      lockRead();
+
+      try {
+         Viewsheet copy = vs.clone();
+         change.accept(copy);
+         return createExportView(copy);
+      }
+      finally {
+         unlockRead();
       }
    }
 
@@ -7964,33 +8096,6 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Forget what was drawn from the current formats (graphs, view tables, images and painters),
-    * here and in every embedded sandbox, so that it is drawn again on the next request. Query data,
-    * form edits and script state stay. Graphs being built are not cancelled, see removeGraph.
-    */
-   public void clearRenderedOutput() {
-      for(ViewsheetSandbox box : getSandboxes()) {
-         for(String name : new ArrayList<>(box.pairs.keySet())) {
-            box.pairs.remove(name);
-         }
-
-         for(String name : box.dmap.keys()) {
-            box.dmap.remove(name, DataMap.VSTABLE);
-            box.dKeyMap.remove(name, DataMap.VSTABLE);
-         }
-
-         // as getImage and getPainter, one after the other
-         synchronized(box.images) {
-            box.images.clear();
-         }
-
-         synchronized(box.painters) {
-            box.painters.clear();
-         }
-      }
-   }
-
-   /**
     * Clear a cached graph if chart descriptor changed.
     */
    public void clearGraphIfChanged(String name, ChartDescriptor cdesc) {
@@ -11563,8 +11668,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    // AssetQuerySandbox's engine lock before its own monitor (#5506, #76918).
    // isScriptThread() is true inside any engine's exec (viewsheet, worksheet or report), a
    // deliberately conservative predicate: it also covers cross-sandbox/embedded scripts.
-   private final UpgradableReadWriteLock thisLock =
-      new UpgradableReadWriteLock(JavaScriptEngine::isScriptThread);
+   private final UpgradableReadWriteLock thisLock;
    private Object pviewsheet = new PViewsheetScriptable();
    private Map<String, String> limitMessages; //record the asselby limit message.
    private Map<String, LimitInfo> limitInfos; //record which limit cut the assembly's rows.

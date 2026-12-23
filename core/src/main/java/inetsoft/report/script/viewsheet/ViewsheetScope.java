@@ -929,6 +929,42 @@ public class ViewsheetScope implements Cloneable, DynamicScope {
    }
 
    /**
+    * Make a copy of this scope for another sandbox of the same viewsheet. It has the variables that
+    * scripts have set so far, and its own objects for the assemblies of that sandbox.
+    */
+   public ViewsheetScope copyFor(ViewsheetSandbox box) {
+      try {
+         ViewsheetScope copy = (ViewsheetScope) super.clone();
+         copy.box = box;
+         copy.vmap = Collections.synchronizedMap(new HashMap<>(vmap));
+
+         synchronized(propmap) {
+            copy.propmap = Collections.synchronizedMap(new HashMap<>(propmap));
+         }
+
+         copy.oldAssemblies = new Vector<>();
+         copy.oldScriptable = null;
+         copy.addProperties();
+         copy.addFunctions();
+         // the shared environment has the original under this name
+         copy.propmap.put("viewsheet", copy);
+
+         for(Map.Entry<String, Object> entry : new HashMap<>(copy.propmap).entrySet()) {
+            if(entry.getValue() instanceof VSAScriptable scriptable &&
+               propmap.get(entry.getKey()) instanceof VSAScriptable original)
+            {
+               scriptable.copyProperties(original);
+            }
+         }
+
+         return copy;
+      }
+      catch(CloneNotSupportedException ex) {
+         throw new IllegalStateException("ViewsheetScope is Cloneable", ex);
+      }
+   }
+
+   /**
     * Execute the script.
     * @param statement the specified script statement.
     */

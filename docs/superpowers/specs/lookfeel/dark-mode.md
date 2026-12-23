@@ -84,9 +84,10 @@ every other format ignores the choice (`VSExporter.setLightExport`, `supportsLig
 
 How it works:
 
-- The exporter clones the viewsheet, gives the clone the light look with
-  `VizModernizeUtil.applyLightForExport`, swaps it into the sandbox, and swaps the original back in a
-  `finally` block. The print layout path, which otherwise works on the sheet itself, does the same.
+- The exporter draws a clone with the light look (`VizModernizeUtil.applyLightForExport`) from a private
+  view of the sandbox (`ViewsheetSandbox.createExportView`), on the canvas and through a print layout.
+  The view shares the data, the variables, the form edits and the lock. Its viewsheet, its script scope
+  and everything drawn are its own. The viewer's sheet, sandbox and caches are not touched.
 - Only `MODERN_DARK` infos change, each judged by its own mark, in embedded viewsheets at any depth
   and in the texts of a print layout's header and footer. Unmarked and light content is untouched.
 - Only default colours are written (`VSAssemblyInfo.reseedColors`). Sizes, paddings, positions, legend
@@ -106,18 +107,15 @@ What a change to seeding or export must keep:
    other parts. `reseedColors` moves those copies too.
 4. The clone of a chart shares its runtime axes, and the runtime fields of candle, Gantt and relation
    charts, with the live chart. They are copied before anything is written.
-5. The sandbox's cached graphs and view tables do not record the mark. A light export drops them when
-   the clone goes in and again when the original is back (`ViewsheetSandbox.clearRenderedOutput`), in
-   the viewer's sandbox too when a bookmark is exported.
-6. Exports and emails of one runtime viewsheet take its export lock (`RuntimeViewsheet.getExportLock`)
-   while they replace its sheet, before its monitor and before a sandbox lock. Code that holds a sandbox
-   lock must never wait for it. Whatever must not start from the light copy (bookmarks, checkpoints, the
-   saved state) reads the sheet that the copy replaced, without waiting.
+5. The light copy must stay out of the runtime viewsheet and its sandbox. Their cached graphs and view
+   tables do not record the mark, a refresh replaces their sheet, and whatever a user saves, bookmarks or
+   edits meanwhile is taken from them. State that only a sandbox field holds must also be copied in the
+   export view's constructor.
+6. Exports and emails of one runtime viewsheet take its export lock (`RuntimeViewsheet.getExportLock`),
+   before its monitor and before a sandbox lock. Exports as designed replace its sheet by a copy while
+   they hold it. Code that holds a sandbox lock must never wait for it.
 7. Running a chart's script gives each field a runtime axis made from the axis as drawn, and no render
    writes its default label colour again. `applyLightForExport` moves it.
-
-Known limit: a viewer request for the same open dashboard while its light export runs can get a light
-image until that component refreshes.
 
 The viewer's Print button is a server PDF export
 (`/export/viewsheet/<id>?match=true&current=true&previewPrintLayout=true`), so it follows the stamp

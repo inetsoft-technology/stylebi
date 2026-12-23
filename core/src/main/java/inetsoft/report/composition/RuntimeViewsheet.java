@@ -57,6 +57,7 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
@@ -595,24 +596,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
    @Override
    public int addCheckpoint(AbstractSheet sheet) {
-      sheet = withoutLightExport(sheet);
       ((Viewsheet) sheet).prepareCheckpoint();
       return super.addCheckpoint(sheet);
-   }
-
-   @Override
-   public int replaceCheckpoint(AbstractSheet sheet) {
-      return super.replaceCheckpoint(withoutLightExport(sheet));
-   }
-
-   /**
-    * A request that ran during a light export of the current view took its checkpoint from the
-    * light copy. Undo must not bring that look back, so store the viewsheet it is a copy of.
-    */
-   private AbstractSheet withoutLightExport(AbstractSheet sheet) {
-      Viewsheet original = sheet instanceof Viewsheet vsheet && vsheet.isLightExportCopy() ?
-         getOriginalSheet() : null;
-      return original == null ? sheet : original.prepareCheckpoint();
    }
 
    /**
@@ -620,7 +605,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * @return the asset query sandbox.
     */
    public Optional<ViewsheetSandbox> getViewsheetSandbox() {
-      return Optional.ofNullable(box);
+      ViewsheetSandbox view = exportView.get();
+      return Optional.ofNullable(view == null ? box : view);
    }
 
    /**
@@ -719,7 +705,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * Get the viewsheet definition.
     */
    public Viewsheet getViewsheet() {
-      return vs;
+      ViewsheetSandbox view = exportView.get();
+      return view == null ? vs : view.getViewsheet();
    }
 
    @Override
@@ -818,13 +805,24 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
-    * Get the viewsheet to store, or to edit elsewhere and set back later. While a light export runs,
-    * {@link #getViewsheet()} is its light copy, which would make the dashboard light for good
-    * (#85033). An edit made to that copy is lost when the export ends, so it is left out here too.
+    * Run a task that sees a private viewsheet and sandbox instead of the ones of this runtime. Only
+    * this thread does, and only until the task ends.
     */
-   public static Viewsheet getLiveViewsheet(RuntimeViewsheet rvs) {
-      Viewsheet vs = rvs.getViewsheet();
-      return vs != null && vs.isLightExportCopy() ? rvs.getOriginalSheet() : vs;
+   public void runWithExportView(ViewsheetSandbox view, Callable<Void> task) throws Exception {
+      ViewsheetSandbox previous = exportView.get();
+      exportView.set(view);
+
+      try {
+         task.call();
+      }
+      finally {
+         if(previous == null) {
+            exportView.remove();
+         }
+         else {
+            exportView.set(previous);
+         }
+      }
    }
 
    /**
@@ -2662,7 +2660,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * Restore the tip assemboy binding table.
     */
    public Viewsheet restoreViewsheet() {
-      Viewsheet viewsheet = getLiveViewsheet(this).clone();
+      Viewsheet viewsheet = (Viewsheet) vs.clone();
       Assembly[] arr = viewsheet.getAssemblies();
 
       for(Assembly assembly : arr) {
@@ -3309,7 +3307,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
       // the runtime item list of list inputs is rebuilt on restore, do not serialize it, it
       // can hold every distinct value of a bound column (Bug #82546)
       String originalVsXml = ListInputVSAssemblyInfo.skipRuntimeList(() -> saveXml(originalVs));
-      // not the copy a running export shows, which may have other colours (#85033)
+      // not the copy a running export shows (#85033)
       Viewsheet vs = getOriginalSheet();
       String vsXml = ListInputVSAssemblyInfo.skipRuntimeList(() -> saveXml(vs));
 
@@ -3453,6 +3451,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // guards vs with exportOriginal, no other lock is taken under it
    private final transient Object sheetLock = new Object();
    private final transient Object exportLock = new Object();
+   // see runWithExportView
+   private final transient ThreadLocal<ViewsheetSandbox> exportView = new ThreadLocal<>();
    private Viewsheet originalVs;
    private VariableTable vars; // viewsheet parameter values if any
    private boolean viewer; // viewer flag

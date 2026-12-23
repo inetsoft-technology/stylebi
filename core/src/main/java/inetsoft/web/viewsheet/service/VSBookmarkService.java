@@ -358,8 +358,7 @@ public class VSBookmarkService implements ApplicationListener<ProcessBookmarkEve
       AssetEntry vsEntry = vs.getRuntimeEntry();
       String id = rvs.getOriginalID();
       RuntimeViewsheet rvs0 = id == null ? rvs : viewsheetService.getViewsheet(id, principal);
-      // this one is stored, so never the light copy of a running export
-      Viewsheet vs0 = RuntimeViewsheet.getLiveViewsheet(rvs0);
+      Viewsheet vs0 = rvs0.getViewsheet();
       Viewsheet ovs = vs.clone();
       AssetEntry vsEntry0 = rvs0.getEntry();
 

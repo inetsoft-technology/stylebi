@@ -208,7 +208,7 @@ class PDFVSExporterLightExportTest {
       }
 
       box.resetAll(new ChangedAssemblyList());
-      box.clearRenderedOutput();
+      LookDump.forgetDrawn(box);
       // what the viewer shows
       Color seriesColor = viewerSeriesColor(series);
       String designed = pdf(false, box);
@@ -399,7 +399,7 @@ class PDFVSExporterLightExportTest {
       }
 
       box.resetAll(new ChangedAssemblyList());
-      box.clearRenderedOutput();
+      LookDump.forgetDrawn(box);
       return pdf(false, box);
    }
 
