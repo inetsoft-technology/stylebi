@@ -538,6 +538,13 @@
     inset: -5px -3px;
   }
 
+  // with the User column the Actions cell (15%) is a few pixels narrower than the four buttons plus their hit
+  // areas; the cell's ellipsis then replaced the last icon with "...". Clip instead; the buttons still fit.
+  // !important beats the cell rule `... .table > tbody td { text-overflow: ellipsis }` set on the same grid above
+  .schedule-task-list-table__grid > tbody td.actiones-container {
+    text-overflow: clip !important;
+  }
+
   @media (pointer: coarse) {
     .schedule-button::after {
       inset: -8px -2px;
