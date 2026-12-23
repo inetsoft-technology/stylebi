@@ -248,7 +248,9 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       renameVSAndAssemblyScript(assembly, info);
 
       if(info.isTable() || info.isColumn()) {
-         NodeList titles = getChildNodes(assembly, "./assemblyInfo/titleInfo/richTitle");
+         // a freehand table is read from the info in its state
+         NodeList titles = getChildNodes(assembly, "./assemblyInfo/titleInfo/richTitle |" +
+            "./state_calctable/assemblyInfo/titleInfo/richTitle");
          boolean series = info.isColumn() &&
             DependencyTool.isSameVSSource(assembly, info, isAllAggs);
 
