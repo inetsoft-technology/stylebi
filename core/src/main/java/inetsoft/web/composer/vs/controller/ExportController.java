@@ -83,33 +83,6 @@ public class ExportController {
       return serviceProxy.checkExporting(Tool.byteDecode(runtimeId), principal);
    }
 
-   /**
-    * Exports as designed. Not a request handler, for Java callers only.
-    */
-   @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-   public void exportViewsheet(String path, String organizationId, Optional<Integer> formatParam,
-                               Optional<Boolean> matchParam,
-                               Optional<Boolean> expandSelectionsParam,
-                               Optional<Boolean> currentParam,
-                               Optional<Boolean> previewPrintLayoutParam,
-                               Optional<Boolean> printParam, Optional<String> bookmarksParam,
-                               Optional<String> outtypeParam,
-                               Optional<Boolean> onlyDataComponentsParam,
-                               Optional<String> delimiterParam, Optional<String> quoteParam,
-                               Optional<Boolean> keepHeaderParam,
-                               Optional<Boolean> tabDelimitedParam, Optional<String> tablesParam,
-                               Optional<Boolean> exportAllTabbedTablesParam,
-                               HttpServletResponse response, HttpServletRequest request,
-                               Principal principal)
-      throws Exception
-   {
-      exportViewsheet(path, organizationId, formatParam, matchParam, expandSelectionsParam,
-                      currentParam, previewPrintLayoutParam, printParam, bookmarksParam,
-                      outtypeParam, onlyDataComponentsParam, delimiterParam, quoteParam,
-                      keepHeaderParam, tabDelimitedParam, tablesParam,
-                      exportAllTabbedTablesParam, Optional.empty(), response, request, principal);
-   }
-
    @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
    @GetMapping("/export/viewsheet/**")
    @SwitchOrg

@@ -272,7 +272,7 @@ public class VSEmailService {
                         int vmode = Viewsheet.SHEET_RUNTIME_MODE;
 
                         ViewsheetSandbox sandbox = createSandbox(
-                           getBookmarkViewsheet(rvs, bookmarks[i]), vmode, principal,
+                           rvs.getOriginalBookmark(bookmarks[i]), vmode, principal,
                            rvs.getEntry(), box.get().getVariableTable());
 
                         try {
@@ -579,7 +579,7 @@ public class VSEmailService {
          if(prepareStates) {
             for(int i = 0; bookmarks != null && i < bookmarks.length; i++) {
                createdBoxes.add(createSandbox(
-                  getBookmarkViewsheet(rvs, bookmarks[i]), vmode, principal,
+                  rvs.getOriginalBookmark(bookmarks[i]), vmode, principal,
                   rvs.getEntry(), box.get().getVariableTable()));
             }
 
@@ -611,7 +611,7 @@ public class VSEmailService {
             }
             else {
                sandbox = createSandbox(
-                  getBookmarkViewsheet(rvs, bookmarks[i]), vmode, principal,
+                  rvs.getOriginalBookmark(bookmarks[i]), vmode, principal,
                   rvs.getEntry(), box.get().getVariableTable());
                createdBoxes.add(sandbox);
             }
@@ -628,16 +628,6 @@ public class VSEmailService {
       }
 
       output.close();
-   }
-
-   /**
-    * Get the viewsheet of a bookmark. It starts from a copy of the live viewsheet, so it waits
-    * for a running export of the current view to put the original back.
-    */
-   private static Viewsheet getBookmarkViewsheet(RuntimeViewsheet rvs, String bookmark) {
-      synchronized(rvs) {
-         return rvs.getOriginalBookmark(bookmark);
-      }
    }
 
    protected Mailer createMailer() {

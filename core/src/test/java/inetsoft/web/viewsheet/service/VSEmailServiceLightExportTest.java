@@ -147,10 +147,11 @@ class VSEmailServiceLightExportTest {
       assertTrue(waited.get(), "the email did not wait for the export");
    }
 
-   // every place that exports the current view, or copies the live viewsheet for a bookmark
+   // every place that exports the current view; getOriginalBookmark waits by itself, so that no
+   // bookmark is loaded under the monitor
    @ParameterizedTest
    @CsvSource({ "false,PDF", "true,PDF", "false,PNG" })
-   void theLiveSheetIsReadOnlyUnderTheMonitor(boolean prepareStates, String format,
+   void theCurrentViewIsExportedUnderTheMonitor(boolean prepareStates, String format,
                                               @TempDir Path dir)
       throws Exception
    {
@@ -180,7 +181,7 @@ class VSEmailServiceLightExportTest {
             true, true, "b1", "b2");
 
       List<String> expected = new ArrayList<>(List.of(
-         "bookmark true", "bookmark true", "current true", "bookmark export false",
+         "bookmark false", "bookmark false", "current true", "bookmark export false",
          "bookmark export false"));
 
       if(prepareStates) {
