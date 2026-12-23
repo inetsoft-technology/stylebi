@@ -4084,6 +4084,13 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Copy the design time title visible value of another chart, an expression as it is.
+    */
+   public void copyTitleVisibleValue(ChartVSAssemblyInfo from) {
+      titleInfo.copyTitleVisibleValue(from.titleInfo);
+   }
+
+   /**
     * Get the run time title height.
     * @return the title height of assembly.
     */

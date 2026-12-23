@@ -17,11 +17,14 @@
  */
 package inetsoft.web.binding.handler;
 
+import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.graph.SeriesNames;
 import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.vswizard.model.VSWizardOriginalModel;
+import inetsoft.web.vswizard.model.recommender.VSTemporaryInfo;
 
 import java.util.*;
 import java.util.function.Function;
@@ -43,6 +46,19 @@ public final class RichTitleSeriesSync {
     */
    public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
       sync(oldInfo, newInfo, newInfo == null ? null : newInfo.getName());
+   }
+
+   /**
+    * As {@link #sync(ChartVSAssemblyInfo, ChartVSAssemblyInfo)}, for a chart of a runtime sheet,
+    * which may be the wizard's temporary copy of another one.
+    */
+   public static void sync(RuntimeViewsheet rvs, ChartVSAssemblyInfo oldInfo,
+                           ChartVSAssemblyInfo newInfo)
+   {
+      VSTemporaryInfo wizard = newInfo.isWizardTemporary() ? rvs.getVSTemporaryInfo() : null;
+      VSWizardOriginalModel original = wizard == null ? null : wizard.getOriginalModel();
+      String name = original == null ? null : original.getOriginalName();
+      sync(oldInfo, newInfo, name == null ? newInfo.getName() : name);
    }
 
    /**

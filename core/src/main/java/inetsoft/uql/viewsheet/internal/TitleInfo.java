@@ -145,6 +145,13 @@ public class TitleInfo implements AssetObject {
    }
 
    /**
+    * Copy the design time title visible value, an expression as it is.
+    */
+   void copyTitleVisibleValue(TitleInfo from) {
+      titleVisible.setDValue(from.titleVisible.getDValue());
+   }
+
+   /**
     * Get the run time title height value.
     * @return run time title height value.
     */

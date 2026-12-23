@@ -229,7 +229,7 @@ public class SyncChartHandler extends SyncAssemblyHandler {
       // follow the new binding, as an edit in the full editor does
       ChartAutoTitle.syncRichTitle(from, target);
       RichTitleSeriesSync.sync(from, target, from.getName());
-      target.setTitleVisibleValue(from.getTitleVisibleValue());
+      target.copyTitleVisibleValue(from);
 
       if(from.isUserTitleHeight()) {
          target.setTitleHeightValue(from.getTitleHeightValue());

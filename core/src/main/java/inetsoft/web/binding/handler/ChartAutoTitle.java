@@ -50,11 +50,14 @@ public final class ChartAutoTitle {
     * @param newInfo the info of the chart after the change; its title is updated.
     */
    public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
-      // the wizard titles its chart from the description the user types; a classic (unmarked)
-      // chart keeps the title main gives it (Epic #74519 invariant 1)
-      if(oldInfo == null || newInfo == null || newInfo.isWizardTemporary() ||
-         !VizContext.of(newInfo).modern)
-      {
+      // a classic (unmarked) chart keeps the title main gives it (Epic #74519 invariant 1)
+      if(oldInfo == null || newInfo == null || !VizContext.of(newInfo).modern) {
+         return;
+      }
+
+      // the wizard titles its chart from the description the user types
+      if(newInfo.isWizardTemporary()) {
+         syncRichTitle(oldInfo, newInfo);
          return;
       }
 

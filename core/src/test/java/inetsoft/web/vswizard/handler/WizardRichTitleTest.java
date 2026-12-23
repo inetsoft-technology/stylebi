@@ -18,6 +18,7 @@
 package inetsoft.web.vswizard.handler;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.test.*;
 import inetsoft.uql.XCondition;
@@ -26,8 +27,11 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
-import inetsoft.web.binding.handler.ChartAutoTitle;
-import inetsoft.web.binding.handler.VSChartDataHandler;
+import inetsoft.util.Tool;
+import inetsoft.web.binding.controller.ChangeChartRefService;
+import inetsoft.web.binding.event.ChangeChartRefEvent;
+import inetsoft.web.binding.handler.*;
+import inetsoft.web.binding.model.ChartBindingModel;
 import inetsoft.web.binding.service.VSBindingService;
 import inetsoft.web.graph.handler.ChartRegionHandler;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
@@ -35,8 +39,9 @@ import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.vswizard.controller.VSCloseObjectWizardService;
+import inetsoft.web.vswizard.controller.VSWizardObjectService;
 import inetsoft.web.vswizard.event.CloseObjectWizardEvent;
-import inetsoft.web.vswizard.model.VSWizardEditModes;
+import inetsoft.web.vswizard.event.UpdateWizardObjectEvent;
 import inetsoft.web.vswizard.model.VSWizardOriginalModel;
 import inetsoft.web.vswizard.model.recommender.*;
 import inetsoft.web.vswizard.recommender.WizardRecommenderUtil;
@@ -53,16 +58,16 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
 import java.awt.Point;
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.io.*;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * A chart edited in the wizard keeps its rich title: in the preview, after Done and after a
- * switch to the full editor.
+ * A chart edited in the wizard keeps its rich title: in the preview, after Done and through the
+ * full editor.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -85,10 +90,15 @@ class WizardRichTitleTest {
          viewsheetService, mock(VSChartDataHandler.class), mock(CoreLifecycleService.class), null,
          null, null, temporaryInfoService, null, null);
       WizardViewsheetService wizardService = mock(WizardViewsheetService.class);
+      VSWizardObjectHandler objectHandler = new VSWizardObjectHandler(
+         syncHandler, viewsheetService, mock(CoreLifecycleService.class), handler, wizardService,
+         temporaryInfoService);
+      objectService = new VSWizardObjectService(
+         null, viewsheetService, mock(WizardVSObjectService.class), objectHandler,
+         mock(CoreLifecycleService.class), null, handler, wizardService, temporaryInfoService,
+         null, null);
       closeService = new VSCloseObjectWizardService(
-         chartHandler, viewsheetService,
-         new VSWizardObjectHandler(syncHandler, viewsheetService, mock(CoreLifecycleService.class),
-                                   handler, wizardService, temporaryInfoService),
+         chartHandler, viewsheetService, objectHandler,
          mock(WizardVSObjectService.class), handler, wizardService, objectModelService,
          temporaryInfoService);
 
@@ -116,7 +126,7 @@ class WizardRichTitleTest {
       assertEquals(expected, preview().getRichTitle());
       assertTrue(preview().isRichTitleActive());
 
-      close(true, null);
+      close(true);
 
       assertNotSame(stored, info().getRichTitle());
       assertEquals(changed, measure(info()).getFullName(), "premise: the new binding is saved");
@@ -130,7 +140,7 @@ class WizardRichTitleTest {
    void theSeriesColoursAndTheComparedMeasureFollowTheNewMeasure() throws Exception {
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       RichTitle title = info().getRichTitle();
       assertEquals(SeriesKey.measure(changed), title.getRun("r2").getSeries());
@@ -147,7 +157,7 @@ class WizardRichTitleTest {
       change(cinfo -> cinfo.removeYFields());
       assertEquals(SeriesKey.measure(measure), preview().getRichTitle().getRun("r2").getSeries());
       change(MAX);
-      close(true, null);
+      close(true);
 
       assertEquals(SeriesKey.measure(changed), info().getRichTitle().getRun("r2").getSeries());
    }
@@ -174,7 +184,7 @@ class WizardRichTitleTest {
    void theLegendAndTheRulesStay() throws Exception {
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       RichTitle title = info().getRichTitle();
       assertEquals(3, title.getRows().size());
@@ -192,7 +202,7 @@ class WizardRichTitleTest {
 
       change(cinfo -> cinfo.setChartType(type));
       assertEquals(before, preview().getRichTitle());
-      close(true, null);
+      close(true);
 
       assertEquals(type, info().getVSChartInfo().getChartType(), "premise: the new type");
       assertEquals(before, info().getRichTitle());
@@ -205,7 +215,7 @@ class WizardRichTitleTest {
       open();
       change(MAX);
       assertEquals(77, preview().getTitleHeightValue());
-      close(true, null);
+      close(true);
 
       assertEquals(77, info().getTitleHeightValue());
       assertTrue(info().isUserTitleHeight());
@@ -216,7 +226,7 @@ class WizardRichTitleTest {
       assertFalse(info().isUserTitleHeight(), "premise");
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       assertFalse(info().isUserTitleHeight());
    }
@@ -230,7 +240,7 @@ class WizardRichTitleTest {
       open();
       change(MAX);
       assertEquals(visible, preview().getTitleVisibleValue());
-      close(true, null);
+      close(true);
 
       assertEquals(visible, info().getTitleVisibleValue());
       assertNotNull(info().getRichTitle());
@@ -243,7 +253,7 @@ class WizardRichTitleTest {
       ids.setLocalID(CHART + "^_^Run.r2", "wizRun");
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       assertEquals("wizTitle", VSUtil.getLocalMap(rvs().getViewsheet(), CHART).get("Title"));
       assertEquals("wizRun", VSUtil.getLocalMap(rvs().getViewsheet(), CHART).get("Run.r2"));
@@ -251,14 +261,75 @@ class WizardRichTitleTest {
       assertNotNull(info().getRichTitle().getRun("r2"));
    }
 
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void anEditInTheFullEditorAfterTheWizardIsFollowed(boolean changedInWizard) throws Exception {
+      ((TextRun) info().getRichTitle().getRun("title"))
+         .setValue(ChartAutoTitle.titleFor(info().getVSChartInfo()));
+      open();
+
+      if(changedInWizard) {
+         change(MAX);
+      }
+
+      editInFullEditor(cinfo -> measure(cinfo).setFormulaValue("Min"));
+      finishFullEditor();
+
+      String min = "Min" + measure.substring(3);
+      assertEquals(min, measure(info()).getFullName(), "premise: the editor's binding is saved");
+      assertEquals(CHART, info().getName());
+      assertFalse(info().isWizardTemporary());
+      assertNull(WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet()));
+      RichTitle title = info().getRichTitle();
+      assertEquals(ChartAutoTitle.titleFor(info().getVSChartInfo()), text(title, "title"));
+      assertTrue(text(title, "title").contains(min), text(title, "title"));
+      assertEquals(SeriesKey.measure(min), title.getRun("r2").getSeries());
+      assertEquals(SeriesKey.value(min, FIELD, "USA East"), title.getRun("r3").getSeries());
+      assertEquals(DateComparisonExpressions.changeValue(min), text(title, "r4"));
+      assertEquals("=" + CHART + ".dateComparison.change('" + min + "')", text(title, "r5"));
+      assertEquals("Plain", info().getTitleValue());
+   }
+
    @Test
-   void theSwitchToTheFullEditorKeepsTheTitle() throws Exception {
-      RichTitle expected = moved(info().getRichTitle());
+   void aVisibilityExpressionStays() throws Exception {
+      String xml = xml().replace("titleVisibleValue=\"true\"", "titleVisibleValue=\"$(shown)\"");
+      info().parseXML(Tool.parseXML(new StringReader(xml)).getDocumentElement());
+      assertTrue(xml().contains("titleVisibleValue=\"$(shown)\""), "premise");
       open();
       change(MAX);
-      close(true, VSWizardEditModes.FULL_EDITOR);
+      close(true);
 
-      assertEquals(expected, info().getRichTitle());
+      assertTrue(xml().contains("titleVisibleValue=\"$(shown)\""), xml());
+   }
+
+   @Test
+   void doneWorksOutTheValuesAndTheRules() throws Exception {
+      TextRun run = new TextRun("r7", "=200 * 2");
+      run.setHighlightGroup((RunHighlightGroup)
+         info().getRichTitle().getRun("r3").getHighlightGroup().clone());
+      info().getRichTitle().getCells().get(0).getRuns().add(run);
+      open();
+      change(MAX);
+      close(true);
+
+      assertNull(run.getMatchName(), "premise: the original was not worked out");
+      TextRun kept = (TextRun) info().getRichTitle().getRun("r7");
+      assertEquals(400.0, ((Number) kept.getValue().getRuntimeValue(true)).doubleValue());
+      assertEquals("Hot", kept.getMatchName());
+   }
+
+   @Test
+   void aSyncWithoutAWizardCopiesTheTitle() {
+      ChartVSAssembly target = new ChartVSAssembly(rvs().getViewsheet(), "Rebuilt");
+      target.initDefaultFormat();
+      VSChartInfo cinfo = info().getVSChartInfo().clone();
+      MAX.apply(cinfo);
+      target.setVSChartInfo(cinfo);
+
+      new SyncInfoHandler(new SyncChartHandler(new ChartRegionHandler()), new SyncTableHandler(),
+                          new SyncCrosstabHandler()).syncConfigs(null, chart(), target);
+
+      assertEquals(moved(info().getRichTitle()), target.getChartInfo().getRichTitle());
    }
 
    @Test
@@ -267,7 +338,7 @@ class WizardRichTitleTest {
       RichTitle before = stored.clone();
       open();
       change(MAX);
-      close(false, null);
+      close(false);
 
       assertSame(stored, info().getRichTitle());
       assertEquals(before, stored);
@@ -278,7 +349,7 @@ class WizardRichTitleTest {
    void doneWithoutAChangeLeavesTheTitle() throws Exception {
       RichTitle before = info().getRichTitle().clone();
       open();
-      close(true, null);
+      close(true);
 
       assertEquals(before, info().getRichTitle());
    }
@@ -289,7 +360,7 @@ class WizardRichTitleTest {
       ((TextRun) info().getRichTitle().getRun("title")).setValue(auto);
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       String followed = ChartAutoTitle.titleFor(info().getVSChartInfo());
       assertNotEquals(auto, followed, "premise: the binding names the title");
@@ -308,7 +379,7 @@ class WizardRichTitleTest {
       info().setTitleVisible(false);
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       assertNull(info().getRichTitle());
       assertEquals(auto, info().getTitleValue());
@@ -325,7 +396,7 @@ class WizardRichTitleTest {
       rvs().getViewsheet().getVSAssemblyInfo().setVizMark(null);
       open();
       change(MAX);
-      close(true, null);
+      close(true);
 
       assertNull(info().getVizMark(), "premise: a classic chart");
       assertFalse(info().isRichTitleActive());
@@ -374,10 +445,40 @@ class WizardRichTitleTest {
                       "premise: another chart is previewed");
    }
 
-   private void close(boolean save, String editMode) throws Exception {
+   private void close(boolean save) throws Exception {
       CloseObjectWizardEvent event = new CloseObjectWizardEvent();
-      event.setEditMode(editMode);
       closeService.closeHandle(composer.getRuntimeId(), save, event, null, null, dispatcher);
+   }
+
+   // a binding edit in the full editor, which has the wizard's chart open
+   private void editInFullEditor(Change change) throws Exception {
+      VSBindingService binding = mock(VSBindingService.class);
+      when(binding.updateAssembly(any(), any(), any())).thenAnswer(call -> {
+         ChartVSAssembly clone = call.getArgument(1);
+         change.apply(clone.getVSChartInfo());
+         return clone;
+      });
+      ChangeChartRefEvent event = new ChangeChartRefEvent();
+      event.setName(WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet()).getName());
+      event.setModel(new ChartBindingModel());
+
+      CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
+      when(lifecycle.createList(anyBoolean(), any(), any(), any()))
+         .thenReturn(new ChangedAssemblyList());
+
+      new ChangeChartRefService(
+         binding, lifecycle, mock(VSAssemblyInfoHandler.class),
+         mock(VSChartHandler.class), mock(VSChartDataHandler.class), viewsheetService)
+         .changeChartRef(composer.getRuntimeId(), event, null, dispatcher, null);
+   }
+
+   // Done in the full editor
+   private void finishFullEditor() throws Exception {
+      UpdateWizardObjectEvent event = new UpdateWizardObjectEvent();
+      event.setAssemblyName(
+         WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet()).getName());
+      objectService.updateObjectByTempAssembly(
+         composer.getRuntimeId(), event, null, dispatcher, null);
    }
 
    private interface Change {
@@ -495,6 +596,7 @@ class WizardRichTitleTest {
    private VSWizardTemporaryInfoService temporaryInfoService;
    private VSWizardBindingHandler handler;
    private VSCloseObjectWizardService closeService;
+   private VSWizardObjectService objectService;
    private String measure;
    private String changed;
 

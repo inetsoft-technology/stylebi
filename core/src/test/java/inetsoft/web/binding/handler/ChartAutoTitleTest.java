@@ -229,14 +229,15 @@ class ChartAutoTitleTest {
    }
 
    @Test
-   void unmarkedAndWizardChartsAreSkipped() {
+   void aWizardChartsRunFollowsAndAnUnmarkedOneIsSkipped() {
       TextRun wizardRun = new TextRun("r1", DEFAULT);
       ChartVSAssemblyInfo woinfo = info(DEFAULT, binding(refs(), refs()));
       ChartVSAssemblyInfo wninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
       when(wninfo.isWizardTemporary()).thenReturn(true);
       when(wninfo.getRichTitle()).thenReturn(richTitle(wizardRun));
       ChartAutoTitle.sync(woinfo, wninfo);
-      assertEquals(DEFAULT, wizardRun.getValue().getDValue());
+      assertEquals("Sum(DISC) by CAT", wizardRun.getValue().getDValue());
+      verify(wninfo, never()).setTitleValue(anyString());
 
       TextRun classicRun = new TextRun("r1", DEFAULT);
       ChartVSAssemblyInfo coinfo = info(DEFAULT, binding(refs(), refs()));
