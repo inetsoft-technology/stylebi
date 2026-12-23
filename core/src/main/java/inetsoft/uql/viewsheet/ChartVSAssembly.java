@@ -364,6 +364,7 @@ public class ChartVSAssembly extends DataVSAssembly
       }
 
       renameHighlightDependeds(oname, nname);
+      DateCompareAbleAssemblyInfo.renameShareFrom(getChartInfo(), oname, nname);
    }
 
    private void renameHighlightDependeds(String oname, String nname) {
