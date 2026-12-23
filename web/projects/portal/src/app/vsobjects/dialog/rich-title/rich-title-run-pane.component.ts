@@ -324,7 +324,8 @@ export class RichTitleRunPane {
    }
 
    get showsLegendSymbols(): boolean {
-      return this.titleCaps().legends && this.isKey && !this.keyEmpty && this.legendSymbols?.legends.length > 0;
+      return this.titleCaps().legends && this.isKey && !this.keyEmpty &&
+         this.legendSymbols?.legends.length > 0;
    }
 
    get shownSymbolSize(): number {

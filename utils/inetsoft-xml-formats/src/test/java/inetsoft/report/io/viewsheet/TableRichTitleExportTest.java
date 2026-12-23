@@ -109,11 +109,19 @@ class TableRichTitleExportTest {
 
       return switch(format) {
          case FileFormatInfo.EXPORT_TYPE_EXCEL, FileFormatInfo.EXPORT_TYPE_POWERPOINT -> unzip(bytes);
-         case FileFormatInfo.EXPORT_TYPE_PDF -> new String(bytes, StandardCharsets.ISO_8859_1)
-            .replaceAll("/(CreationDate|ModDate) ?\\([^)]*\\)", "").replaceAll("/ID ?\\[[^]]*]", "");
+         case FileFormatInfo.EXPORT_TYPE_PDF -> undated(bytes);
          case FileFormatInfo.EXPORT_TYPE_PNG -> Arrays.toString(bytes);
          default -> new String(bytes, StandardCharsets.UTF_8);
       };
+   }
+
+   // without the dates, plain or hex strings, and the random ID
+   private static String undated(byte[] bytes) {
+      String pdf = new String(bytes, StandardCharsets.ISO_8859_1)
+         .replaceAll("/(CreationDate|ModDate)\\s*(\\([^)]*\\)|<[0-9A-Fa-f\\s]*>)", "")
+         .replaceAll("/ID\\s*\\[[^]]*]", "");
+      assertFalse(pdf.contains("/CreationDate"), "premise: the date is taken out");
+      return pdf;
    }
 
    // every part but the document's own dates
