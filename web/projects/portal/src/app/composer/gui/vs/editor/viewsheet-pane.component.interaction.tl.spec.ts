@@ -865,7 +865,7 @@ describe("VSPane — processAddVSObjectCommand", () => {
          objectFormat: { zIndex: 1, left: 10, top: 2000, width: 300, height: 200 },
       });
 
-      const scrollTopAfterAdd = async (reveal: boolean) => {
+      const scrollTopAfterAdd = async (reveal: boolean, scale: number = 1, model = tallChart()) => {
          vi.useFakeTimers();
 
          try {
@@ -876,9 +876,10 @@ describe("VSPane — processAddVSObjectCommand", () => {
             Object.defineProperty(pane, "clientHeight", { value: 600, configurable: true });
             pane.scrollTop = 0;
             comp.vs.vsObjects = [];
+            comp.vs.scale = scale;
 
             mocks.dispatchCommand("AddVSObjectCommand",
-                                  { name: "Chart1", model: tallChart(), parent: null });
+                                  { name: "Chart1", model, parent: null });
             vi.runAllTimers();
 
             return pane.scrollTop;
@@ -891,6 +892,22 @@ describe("VSPane — processAddVSObjectCommand", () => {
       it("should scroll to the new object when a reveal was requested", async () => {
          // bottom edge 2200 + 10 margin - view height 600
          expect(await scrollTopAfterAdd(true)).toBe(1610);
+      });
+
+      it("should scroll by the zoomed position of the object when zoomed out", async () => {
+         // bottom edge 2200 * 0.5 + 10 margin - view height 600
+         expect(await scrollTopAfterAdd(true, 0.5)).toBe(510);
+      });
+
+      it("should scroll by the zoomed position of the object when zoomed in", async () => {
+         // bottom edge 2200 * 2 + 10 margin - view height 600
+         expect(await scrollTopAfterAdd(true, 2)).toBe(3810);
+      });
+
+      it("should not scroll for an object inside a container", async () => {
+         const inContainer = { ...tallChart(), container: "Tab1" };
+
+         expect(await scrollTopAfterAdd(true, 1, inContainer)).toBe(0);
       });
 
       it("should leave the scroll position alone for an add without a request", async () => {

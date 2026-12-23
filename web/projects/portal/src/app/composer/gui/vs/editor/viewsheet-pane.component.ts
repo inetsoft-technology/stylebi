@@ -1255,11 +1255,14 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       const pane: HTMLElement = this.vsPane?.nativeElement;
       const format = model?.objectFormat;
 
-      if(!pane || !format) {
+      // an object inside a container is positioned relative to it
+      if(!pane || !format || model.container) {
          return;
       }
 
-      const target = revealScrollTop(format.top, format.top + format.height,
+      // the objects are drawn inside a scaled container; the scroll position is in screen pixels
+      const scale = this.vs.scale || 1;
+      const target = revealScrollTop(format.top * scale, (format.top + format.height) * scale,
                                      pane.scrollTop, pane.clientHeight);
 
       if(target != null) {
