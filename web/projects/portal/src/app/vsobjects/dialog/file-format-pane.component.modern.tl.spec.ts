@@ -25,7 +25,9 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { UntypedFormGroup } from "@angular/forms";
 import { fireEvent, render } from "@testing-library/angular";
+import userEvent from "@testing-library/user-event";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { CSVConfigModel } from "../../../../../shared/schedule/model/csv-config-model";
 import { ComponentTool } from "../../common/util/component-tool";
 import { FileFormatPane } from "./file-format-pane.component";
 import { FileFormatType } from "../model/file-format-type";
@@ -464,5 +466,106 @@ describe("FileFormatPane modern - nothingToExport", () => {
       expect(FileFormatPane.nothingToExport(m({ selectedBookmarks: ["b1"] }))).toBe(false);
       expect(FileFormatPane.nothingToExport(m({ formatType: FileFormatType.EXPORT_TYPE_SNAPSHOT }))).toBe(false);
       expect(FileFormatPane.nothingToExport(m({ formatType: FileFormatType.EXPORT_TYPE_HTML }))).toBe(false);
+   });
+});
+
+// #85033: "Use light colors", offered for the PDF of a dashboard with dark content
+describe("FileFormatPane modern - #85033 light colors", () => {
+   const LIGHT_TYPES = ["Excel", "PowerPoint", "PDF", "HTML", "PNG", "CSV", "Snapshot"]
+      .map(t => ({ label: t, value: t }));
+   const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>("#lightExport");
+   const pdfModel = (overrides: Partial<FileFormatPaneModel> = {}) =>
+      paneModel({ formatType: FileFormatType.EXPORT_TYPE_PDF, darkContent: true, ...overrides });
+
+   async function renderLight(model: FileFormatPaneModel, email: boolean = false) {
+      const { fixture } = await render(FileFormatPane, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [{ provide: NgbModal, useValue: {} }],
+         componentInputs: {
+            model, exportTypes: LIGHT_TYPES, email, parentForm: new UntypedFormGroup({})
+         },
+      });
+      const settle = async () => {
+         fixture.detectChanges();
+         await fixture.whenStable();
+         fixture.detectChanges();
+      };
+      await settle();
+      return { el: fixture.nativeElement as HTMLElement, comp: fixture.componentInstance, settle };
+   }
+
+   it.each([["Export", false], ["Email", true]])(
+      "A11/A14: %s dialog, PDF with dark content: shown and off by default", async (_name, email) => {
+         const { el } = await renderLight(pdfModel(), email as boolean);
+         expect(box(el)).not.toBeNull();
+         expect(box(el).checked).toBe(false);
+      });
+
+   it.each([["Export", false], ["Email", true]])(
+      "A15: %s dialog, PDF without dark content: hidden", async (_name, email) => {
+         const { el } = await renderLight(pdfModel({ darkContent: false }), email as boolean);
+         expect(box(el)).toBeNull();
+         expect(el.textContent).not.toContain("viewer.export.lightColors");
+      });
+
+   it("A15: hidden when the server sends no darkContent", async () => {
+      const { el } = await renderLight(pdfModel({ darkContent: undefined }));
+      expect(box(el)).toBeNull();
+   });
+
+   it.each([
+      ["Excel", FileFormatType.EXPORT_TYPE_EXCEL],
+      ["PowerPoint", FileFormatType.EXPORT_TYPE_POWERPOINT],
+      ["HTML", FileFormatType.EXPORT_TYPE_HTML],
+      ["PNG", FileFormatType.EXPORT_TYPE_PNG],
+      ["CSV", FileFormatType.EXPORT_TYPE_CSV],
+      ["Snapshot", FileFormatType.EXPORT_TYPE_SNAPSHOT],
+   ])("A15: hidden for %s with dark content", async (_name, formatType) => {
+      const { el, comp } = await renderLight(pdfModel({ formatType,
+         csvConfig: { delimiter: ",", quote: null, keepHeader: true, tabDelimited: false } as CSVConfigModel }));
+      expect(comp.model.formatType).toBe(formatType);
+      expect(box(el)).toBeNull();
+   });
+
+   it("A15: shown for a PDF with a print layout, where the Data Size section is hidden", async () => {
+      const { el } = await renderLight(pdfModel({ hasPrintLayout: true }));
+      expect(el.querySelector("#match")).toBeNull();
+      expect(box(el)).not.toBeNull();
+   });
+
+   it("A11: the choice is kept when the format is switched away and back", async () => {
+      const { el, comp, settle } = await renderLight(pdfModel());
+      fireEvent.click(box(el));
+      expect(comp.model.lightExport).toBe(true);
+
+      comp.changeFormatType(FileFormatType.EXPORT_TYPE_EXCEL);
+      await settle();
+      expect(box(el)).toBeNull();
+
+      comp.changeFormatType(FileFormatType.EXPORT_TYPE_PDF);
+      await settle();
+      expect(box(el).checked).toBe(true);
+      expect(comp.model.lightExport).toBe(true);
+   });
+
+   it("A11: reachable and toggled by keyboard, labelled, and the hint is visible text", async () => {
+      const user = userEvent.setup();
+      const { el, comp } = await renderLight(pdfModel());
+
+      for(let i = 0; i < 20 && document.activeElement != box(el); i++) {
+         await user.tab();
+      }
+
+      expect(document.activeElement).toBe(box(el));
+      await user.keyboard(" ");
+      expect(comp.model.lightExport).toBe(true);
+
+      expect(box(el).labels.length).toBe(1);
+      expect(box(el).labels[0].textContent.trim()).toBe("_#(viewer.export.lightColors)");
+      await user.click(box(el).labels[0]);
+      expect(comp.model.lightExport).toBe(false);
+
+      const hint = el.querySelector("#" + box(el).getAttribute("aria-describedby"));
+      expect(hint.textContent.trim()).toBe("_#(viewer.export.lightColors.hint)");
    });
 });

@@ -520,3 +520,87 @@ describe("ActionAccordion — Highlights (Alert) card visibility", () => {
       expect(screen.queryByText("Assembly2", { exact: false })).not.toBeNull();
    });
 });
+
+// ── Group 12: light colors (#85033) ──────────────────────────────────────────
+
+describe("ActionAccordion — #85033 light colors", () => {
+   const FORMATS = ["Excel", "PowerPoint", "PDF", "HTML", "PNG", "CSV"].map(t => ({ type: t, label: t }));
+   const box = () => document.querySelector<HTMLInputElement>("#emailLightExport");
+   const lightAction = (overrides = {}) =>
+      makeAction({ deliverEmailsEnabled: true, format: "PDF", to: "a@example.com", ...overrides });
+   const model = (overrides = {}) => makeModel({ vsMailFormats: FORMATS, mailFormats: FORMATS, ...overrides });
+
+   async function renderLight(opts: Parameters<typeof renderActionAccordion>[0]) {
+      const result = await renderActionAccordion({ model: model(), ...opts });
+      const settle = async () => {
+         result.fixture.detectChanges();
+         await result.fixture.whenStable();
+         result.fixture.detectChanges();
+      };
+      await settle();
+      return { ...result, settle };
+   }
+
+   it("A12/A15: always shown for the PDF email of a dashboard, off for a task without the setting", async () => {
+      await renderLight({ action: lightAction() });
+      expect(box().checked).toBe(false);
+      expect(box().labels[0].textContent.trim()).toBe("_#(viewer.export.lightColors)");
+      expect(document.getElementById(box().getAttribute("aria-describedby")).textContent.trim())
+         .toBe("_#(viewer.schedule.lightColors.hint)");
+   });
+
+   it.each(["Excel", "PowerPoint", "HTML", "PNG", "CSV"])("A15: hidden for %s", async (format) => {
+      await renderLight({ action: lightAction({ format, emailLightExport: true }) });
+      expect(document.getElementById("format")).not.toBeNull();
+      expect(box()).toBeNull();
+   });
+
+   it("A15: hidden for the PDF of a report", async () => {
+      await renderLight({ action: lightAction({ actionType: "ReportAction" }) });
+      expect(document.getElementById("format")).not.toBeNull();
+      expect(box()).toBeNull();
+   });
+
+   it("A10: shown with a print layout, where the data size options are hidden", async () => {
+      await renderLight({ action: lightAction(), hasPrintLayout: true });
+      expect(document.getElementById("match")).toBeNull();
+      expect(box()).not.toBeNull();
+   });
+
+   it("N5: the Save to Disk form alone shows no option", async () => {
+      await renderLight({
+         action: lightAction({ deliverEmailsEnabled: false, saveToServerEnabled: true,
+            emailLightExport: true, saveFormats: ["9"], filePaths: ["a.pdf"] }),
+         model: model({ vsSaveFileFormats: [{ type: "9", label: "PDF" }] }),
+      });
+      expect(document.getElementById("match2") ?? document.getElementById("expandSelections2"))
+         .not.toBeNull();
+      expect(document.body.textContent).not.toContain("viewer.export.lightColors");
+   });
+
+   it("A12: a stored choice is loaded, kept by an unrelated edit and a format change, and can be cleared", async () => {
+      const { comp, settle } = await renderLight({ action: lightAction({ emailLightExport: true }) });
+      expect(box().checked).toBe(true);
+
+      comp.action.subject = "changed";
+      comp.updateFormatValue("Excel");
+      await settle();
+      expect(box()).toBeNull();
+      expect(comp.action.emailLightExport).toBe(true);
+
+      comp.updateFormatValue("PDF");
+      await settle();
+      expect(box().checked).toBe(true);
+
+      box().click();
+      expect(comp.action.emailLightExport).toBe(false);
+   });
+
+   it("A12: the choice is written to the action that is saved, and nowhere else", async () => {
+      const action = lightAction();
+      await renderLight({ action });
+      const before = JSON.parse(JSON.stringify(action));
+      box().click();
+      expect(JSON.parse(JSON.stringify(action))).toEqual({ ...before, emailLightExport: true });
+   });
+});

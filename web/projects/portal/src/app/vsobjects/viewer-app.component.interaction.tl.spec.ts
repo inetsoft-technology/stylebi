@@ -64,8 +64,14 @@
  */
 
 import { waitFor } from "@testing-library/angular";
+import { of } from "rxjs";
 
 import { KeepAwakeService } from "../common/services/keep-awake.service";
+import { GuiTool } from "../common/util/gui-tool";
+import { DownloadService } from "../../../../shared/download/download.service";
+import { ExportDialogModel } from "./model/export-dialog-model";
+import { FileFormatPaneModel } from "./model/file-format-pane-model";
+import { FileFormatType } from "./model/file-format-type";
 import { ZoomOptions } from "./model/layout/zoom-options";
 import {
    VS_CLIENT_MOCK,
@@ -73,6 +79,7 @@ import {
    SCALE_SERVICE_MOCK,
    SELECTION_MOBILE_SERVICE_MOCK,
    DIALOG_SERVICE_MOCK,
+   MODEL_SERVICE_MOCK,
    HYPERLINK_SERVICE_MOCK,
    CROSS_ORG_ASSET_ID,
    resetMocks,
@@ -1276,5 +1283,74 @@ describe("ViewerAppComponent — root resize during the open", () => {
       flushDebounce(comp);
 
       expect(refreshEvents()).toHaveLength(0);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 28 — #85033: the light option in the export URL; the Print URL is unchanged
+// ---------------------------------------------------------------------------
+
+describe("ViewerAppComponent — #85033 lightExport request parameter", () => {
+   afterEach(() => vi.restoreAllMocks());
+
+   async function exportUrl(overrides: Partial<FileFormatPaneModel>): Promise<string> {
+      const { comp, fixture } = await renderComponent();
+      const model: ExportDialogModel = {
+         fileFormatPaneModel: {
+            formatType: FileFormatType.EXPORT_TYPE_PDF, matchLayout: true, expandSelections: false,
+            includeCurrent: true, linkVisible: false, sendLink: false, selectedBookmarks: [],
+            allBookmarks: [], allBookmarkLabels: [], expandEnabled: true, onlyDataComponents: false,
+            exportAllTabbedTables: false, ...overrides,
+         },
+      };
+      comp.runtimeId = "rt-1";
+      vi.spyOn(comp as any, "checkExportStatus").mockImplementation(() => {});
+      const openTab = vi.spyOn(GuiTool, "openBrowserTab").mockImplementation(() => null);
+      const download = fixture.debugElement.injector.get(DownloadService).download as any;
+      MODEL_SERVICE_MOCK.getModel.mockReturnValue(of(model));
+      DIALOG_SERVICE_MOCK.open.mockReturnValue({ result: Promise.resolve(model) });
+
+      comp.exportViewsheet();
+      await waitFor(() =>
+         expect(openTab.mock.calls.length + download.mock.calls.length).toBe(1));
+      return (openTab.mock.calls[0] ?? download.mock.calls[0])[0] as string;
+   }
+
+   it("A11: PDF, dark content and light chosen sends lightExport=true", async () => {
+      const url = await exportUrl({ darkContent: true, lightExport: true });
+      expect(url).toContain("?format=" + FileFormatType.EXPORT_TYPE_PDF + "&");
+      expect(url.match(/&lightExport=true(?=&|$)/g)).toHaveLength(1);
+   });
+
+   it.each([
+      ["light not chosen", { darkContent: true, lightExport: false }],
+      ["no dark content", { darkContent: false, lightExport: true }],
+      ["neither property", {}],
+   ])("A11: PDF, %s: the parameter is absent", async (_name, overrides) => {
+      expect(await exportUrl(overrides)).not.toContain("lightExport");
+   });
+
+   it.each([
+      ["Excel", FileFormatType.EXPORT_TYPE_EXCEL],
+      ["PowerPoint", FileFormatType.EXPORT_TYPE_POWERPOINT],
+      ["HTML", FileFormatType.EXPORT_TYPE_HTML],
+      ["PNG", FileFormatType.EXPORT_TYPE_PNG],
+      ["CSV", FileFormatType.EXPORT_TYPE_CSV],
+      ["Snapshot", FileFormatType.EXPORT_TYPE_SNAPSHOT],
+   ])("A11/N2: %s never sends it, even with light left on", async (_name, formatType) => {
+      expect(await exportUrl({ formatType, darkContent: true, lightExport: true }))
+         .not.toContain("lightExport");
+   });
+
+   it("N5: the Print URL is unchanged", async () => {
+      const { comp } = await renderComponent();
+      comp.runtimeId = "rt-1";
+      const openTab = vi.spyOn(GuiTool, "openBrowserTab").mockImplementation(() => null);
+
+      comp.printViewsheet();
+
+      expect(openTab).toHaveBeenCalledTimes(1);
+      expect(openTab.mock.calls[0]).toEqual(
+         ["//../export/viewsheet/rt-1?match=true&current=true&previewPrintLayout=true"]);
    });
 });
