@@ -104,6 +104,13 @@ public class CrosstabPropertyDialogService {
       titlePropPaneModel.setVisible(crosstabAssemblyInfo.getTitleVisibleValue());
       titlePropPaneModel.setTitle(crosstabAssemblyInfo.getTitleValue());
 
+      // a classic table offers no rich title
+      if(crosstabAssemblyInfo.getRichTitleContext().modern ||
+         crosstabAssemblyInfo.getRichTitle() != null)
+      {
+         ChartPropertyDialogService.fillRichTitle(crosstabAssemblyInfo, titlePropPaneModel);
+      }
+
       generalPropPaneModel.setShowEnabledGroup(true);
       generalPropPaneModel.setEnabled(crosstabAssemblyInfo.getEnabledValue());
 
@@ -308,7 +315,7 @@ public class CrosstabPropertyDialogService {
       }
 
       assemblyInfo.setTitleVisibleValue(titlePropPaneModel.isVisible());
-      assemblyInfo.setTitleValue(titlePropPaneModel.getTitle());
+      ChartPropertyDialogService.applyRichTitle(assemblyInfo, titlePropPaneModel);
       assemblyInfo.setEnabledValue(generalPropPaneModel.getEnabled());
       assemblyInfo.setPrimary(basicGeneralPaneModel.isPrimary());
       assemblyInfo.setVisibleValue(basicGeneralPaneModel.getVisible());
