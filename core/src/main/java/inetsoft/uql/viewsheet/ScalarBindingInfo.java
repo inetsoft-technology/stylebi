@@ -318,11 +318,11 @@ public class ScalarBindingInfo extends BindingInfo {
       writer.print("<scale>" + scale + "</scale>");
 
       writer.print("<aggregateValue>");
-      writer.print("<![CDATA[" + aggregateValue.getDValue() + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(aggregateValue.getDValue()) + "]]>");
       writer.println("</aggregateValue>");
 
       writer.print("<columnValue>");
-      writer.print("<![CDATA[" + columnValue.getDValue() + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(columnValue.getDValue()) + "]]>");
       writer.println("</columnValue>");
 
       writer.print("<columnType>");
@@ -330,18 +330,18 @@ public class ScalarBindingInfo extends BindingInfo {
       writer.println("</columnType>");
 
       writer.print("<column2Value>");
-      writer.print("<![CDATA[" + column2Value.getDValue() + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(column2Value.getDValue()) + "]]>");
       writer.println("</column2Value>");
 
       writer.print("<nValue>");
-      writer.print("<![CDATA[" + nValue.getDValue() + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(nValue.getDValue()) + "]]>");
       writer.println("</nValue>");
 
       String view = toView();
 
       if(view != null) {
          writer.print("<view>");
-         writer.print("<![CDATA[" + view + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(view) + "]]>");
          writer.println("</view>");
       }
    }
