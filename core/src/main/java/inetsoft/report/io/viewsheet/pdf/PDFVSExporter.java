@@ -956,7 +956,7 @@ public class PDFVSExporter extends AbstractVSExporter {
    }
 
    @Override
-   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
       drawTitle(new RichTitlePainter(rich, alt, new PDFTitlePen()), box, insets, alt);

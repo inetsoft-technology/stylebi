@@ -270,7 +270,7 @@ public class HTMLVSExporter extends AbstractVSExporter {
 
    // the title and footnote sit above the title text box, which takes the chart's z-index
    @Override
-   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
       writer.write(HTMLRichTitle.title(

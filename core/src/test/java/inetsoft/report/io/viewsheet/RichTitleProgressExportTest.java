@@ -502,16 +502,16 @@ class RichTitleProgressExportTest {
       }
 
       @Override
-      protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+      protected void writeRichTitle(TextVSAssembly titleObj, RichTitleAssemblyInfo info,
                                     ResolvedRichTitle rich)
       {
          this.rich = rich;
-         richChart = info;
+         richChart = (ChartVSAssemblyInfo) info;
          super.writeRichTitle(titleObj, info, rich);
       }
 
       @Override
-      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+      protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                    ResolvedRichTitle rich, Insets insets, String alt)
       {
          Rectangle2D bounds = getTitleImageBounds(getHelper(), box, insets);
@@ -549,7 +549,7 @@ class RichTitleProgressExportTest {
       }
 
       @Override
-      protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+      protected void writeRichTitle(TextVSAssembly titleObj, RichTitleAssemblyInfo info,
                                     ResolvedRichTitle rich)
       {
          this.rich = rich;
@@ -557,7 +557,7 @@ class RichTitleProgressExportTest {
       }
 
       @Override
-      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
+      protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly titleObj,
                                      BufferedImage img, Insets insets, String alt,
                                      boolean footnote)
       {

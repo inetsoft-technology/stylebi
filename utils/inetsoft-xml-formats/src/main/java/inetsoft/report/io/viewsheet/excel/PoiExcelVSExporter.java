@@ -2042,7 +2042,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
    }
 
    @Override
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
                                   BufferedImage img, Insets insets, String alt,
                                   boolean footnote)
    {

@@ -2347,10 +2347,10 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Whether a chart's rich title tones resolve dark: the chart's look, unless its title ink went
-    * back to near-black.
+    * Whether an assembly's rich title tones resolve dark: the assembly's look, unless its title
+    * ink went back to near-black.
     */
-   protected boolean richTitleDark(ChartVSAssemblyInfo info, String name) {
+   protected boolean richTitleDark(VSAssemblyInfo info, String name) {
       return VizContext.of(info).dark && !darkOptOutTitles.contains(name);
    }
 
@@ -3337,6 +3337,36 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       return totalHeight;
+   }
+
+   /**
+    * Get the height an expanded table keeps for its title, 0 when hidden. A rich title is
+    * measured at the width the columns expand to, and not cut, as the card grows with it.
+    */
+   protected int getExpandedTitleHeight(TableDataVSAssembly obj, VSTableLens lens) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) obj.getVSAssemblyInfo();
+
+      if(!info.isTitleVisible()) {
+         return 0;
+      }
+
+      if(!info.isRichTitleActive()) {
+         return info.getTitleHeight();
+      }
+
+      int width = getExpandWidth(obj, lens, info.getPixelSize().width,
+                                 getExpandTableWidth(obj, lens));
+
+      if(info.isShrink()) {
+         Insets inset = getTableCardInset(info);
+         // the columns as the table's helper lays them out
+         int[] columns = ExcelVSUtil.calculateColumnWidths(
+            obj.getViewsheet(), info, lens, true, isMatchLayout(), false,
+            inset.left + inset.right);
+         width = TableTitles.getCardWidth(info, columns, width);
+      }
+
+      return getRichTitleHeight(info, width, Integer.MAX_VALUE);
    }
 
    /**
@@ -4538,10 +4568,10 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Draw a chart's rich title over the content box of its title lane.
+    * Draw a rich title over the content box of its title lane.
     * @param titleObj the title text box, already written with empty text.
     */
-   protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+   protected void writeRichTitle(TextVSAssembly titleObj, RichTitleAssemblyInfo info,
                                  ResolvedRichTitle rich)
    {
       Insets insets = info.getRichTitleInsets();
@@ -4563,6 +4593,51 @@ public abstract class AbstractVSExporter implements VSExporter {
       catch(Exception ex) {
          LOG.error("Failed to write the rich title of {}", info.getAbsoluteName(), ex);
       }
+   }
+
+   /**
+    * Get the height this format gives a table's title.
+    * @param columnWidths the widths of the drawn columns, or null when they aren't known.
+    * @return the height, 0 when the title is hidden.
+    */
+   protected int getTableTitleHeight(TableDataVSAssemblyInfo info, int[] columnWidths) {
+      return TableTitles.getHeight(info, columnWidths, getTableCardInset(info), this);
+   }
+
+   /**
+    * Get the text this format writes in the title cell of a table with a rich title.
+    * @return the text, or null where the title is drawn over the empty cell.
+    */
+   protected String getTableTitleText(TableDataVSAssemblyInfo info) {
+      return null;
+   }
+
+   /**
+    * Draw a table's rich title over its title cell, already written with empty text.
+    * @param cardWidth the width of the table's card.
+    * @param height the height of the title cell.
+    * @param cardInset the inset the format draws the grid in.
+    */
+   void writeTableTitle(VSAssembly table, TableDataVSAssemblyInfo info, int cardWidth, int height,
+                        Insets cardInset)
+   {
+      ResolvedRichTitle rich = info.resolveRichTitle(
+         info.getRichTitleLaneWidth(cardWidth), richTitleDark(info, info.getAbsoluteName()), true);
+
+      if(rich == null || height <= 0) {
+         return;
+      }
+
+      // a box at the title cell's bounds; it is never written itself
+      Point pos = info.getPixelOffset();
+      TextVSAssembly box = new TextVSAssembly();
+      TextVSAssemblyInfo boxInfo = (TextVSAssemblyInfo) box.getInfo();
+      boxInfo.setPixelOffset(new Point(pos.x + cardInset.left, pos.y + cardInset.top));
+      boxInfo.setPixelSize(new Dimension(
+         Math.max(0, cardWidth - cardInset.left - cardInset.right), height));
+      boxInfo.setZIndex(info.getZIndex());
+      box.setViewsheet(table.getViewsheet());
+      writeRichTitle(box, info, rich);
    }
 
    /**
@@ -4609,7 +4684,7 @@ public abstract class AbstractVSExporter implements VSExporter {
     * @param insets the title border and padding, in pixels.
     * @param alt the title's alternative text, or null for none.
     */
-   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
       int height = rich.getLaneHeight() - insets.top - insets.bottom;
@@ -4634,14 +4709,14 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Write a chart's rich title image over the title text box, inset by the title border and
+    * Write a rich title image over the title text box, inset by the title border and
     * padding. Draws through the coordinate helper, if any; formats without one override this.
     * @param box the text box the image is drawn over.
     * @param insets the title border and padding, in pixels.
     * @param alt the image's alternative text, or null for none.
     * @param footnote true for the footnote image, false for the title image.
     */
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
                                   BufferedImage img, Insets insets, String alt,
                                   boolean footnote)
    {

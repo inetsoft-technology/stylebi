@@ -61,6 +61,10 @@ public interface RichTitleAssemblyInfo {
 
    String getName();
 
+   String getAbsoluteName();
+
+   int getZIndex();
+
    Viewsheet getViewsheet();
 
    FormatInfo getFormatInfo();
@@ -265,6 +269,16 @@ public interface RichTitleAssemblyInfo {
     */
    default String getSpokenTitle() {
       return isRichTitleActive() ? RichTitleLane.spoken(this, getRuntimeRichTitle()) : null;
+   }
+
+   /**
+    * Get the text of the active rich title with one line per title row, for a format that has
+    * only text.
+    * @return the lines, empty when the rich title is not active or has no text.
+    */
+   default List<String> getRichTitleLines() {
+      return isRichTitleActive() ? RichTitleText.flattenRows(
+         getRuntimeRichTitle(), getRichTitleFormat(), getRunTranslator()) : List.of();
    }
 
    /**

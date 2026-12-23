@@ -270,7 +270,7 @@ class RichTitlePdfExportTest {
       {
          Exporter exporter = new Exporter(LANE) {
             @Override
-            protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+            protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                          ResolvedRichTitle rich, Insets insets, String alt)
             {
                throw stop;

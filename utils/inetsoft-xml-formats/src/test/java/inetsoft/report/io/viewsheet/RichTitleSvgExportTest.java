@@ -24,6 +24,7 @@ import inetsoft.report.io.viewsheet.svg.SVGVSExporter;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RichTitleAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
@@ -99,7 +100,7 @@ class RichTitleSvgExportTest {
       List<String> drawn = new ArrayList<>();
       SVGVSExporter exporter = new SVGVSExporter(new ByteArrayOutputStream()) {
          @Override
-         protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+         protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                       ResolvedRichTitle rich, Insets insets, String alt)
          {
             Graphics2D g = ReflectionTestUtils.invokeMethod(getHelper(), "getGraphics");
@@ -126,7 +127,7 @@ class RichTitleSvgExportTest {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       SVGVSExporter exporter = new SVGVSExporter(out) {
          @Override
-         protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+         protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                       ResolvedRichTitle rich, Insets insets, String alt)
          {
             Rectangle2D lane = getTitleImageBounds(getHelper(), box, insets);
@@ -173,7 +174,7 @@ class RichTitleSvgExportTest {
       List<String> thrown = new ArrayList<>();
       SVGVSExporter exporter = new SVGVSExporter(out) {
          @Override
-         protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+         protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                       ResolvedRichTitle rich, Insets insets, String alt)
          {
             if(fail) {
@@ -226,7 +227,7 @@ class RichTitleSvgExportTest {
 
       export(new PNGVSExporter(new ByteArrayOutputStream()) {
          @Override
-         protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+         protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
                                         BufferedImage img, Insets insets, String alt,
                                         boolean footnote)
          {

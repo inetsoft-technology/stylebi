@@ -1041,7 +1041,7 @@ public class PPTVSExporter extends AbstractVSExporter {
    }
 
    @Override
-   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
       int height = rich.getLaneHeight() - insets.top - insets.bottom;

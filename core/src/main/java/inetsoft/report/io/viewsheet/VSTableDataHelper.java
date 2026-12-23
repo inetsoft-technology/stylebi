@@ -255,6 +255,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
                               int[] columnWidths, int n)
    {
       columnPixelW = calculateColumnWidths(info, lens);
+      richTitleHeight = null;
       columnPixelWidthOffsets = calculateColumnPixelWidthOffsets(columnPixelW);
 
       if(needDistributeWidth()) {
@@ -436,6 +437,27 @@ public abstract class VSTableDataHelper extends ExporterHelper {
                      titleBounds,
                      null, 0, 0, format, Tool.localize(info.getTitle()), null, null,
                      info.getFormat(), new Rectangle(0, 0, 1, 1));
+   }
+
+   /**
+    * Get the height the title is drawn with, 0 for a hidden title. A rich title is measured
+    * once per table, as the cells ask for it too.
+    */
+   protected int getDrawnTitleHeight(TableDataVSAssemblyInfo info) {
+      boolean rich = info.isTitleVisible() && info.isRichTitleActive();
+
+      if(rich && richTitleHeight != null) {
+         return richTitleHeight;
+      }
+
+      int height = TableTitles.getHeight(info, columnPixelW, getCardInset(info), getExporter());
+
+      // the columns set a shrunk table's width
+      if(rich && columnPixelW != null) {
+         richTitleHeight = height;
+      }
+
+      return height;
    }
 
    /**
@@ -1074,6 +1096,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
    protected VSAssembly assembly;
    private Map<String, List<VSAssemblyInfo>> annotationMap = null;
    protected int[] columnPixelW;
+   private Integer richTitleHeight;
    protected int[] rowPixelH;
    private IntList cellHeights = new IntArrayList();
    private Viewsheet vs;
