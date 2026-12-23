@@ -362,6 +362,13 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
       }
    }
 
+   /** True when the selected bookmark is already in the action's bookmark list (Add would be a duplicate). */
+   get selectedBookmarkInList(): boolean {
+      return !!this.selectedBookmark && !!this.action?.bookmarks &&
+         this.action.bookmarks.some(b => b.name == this.selectedBookmark.name &&
+            Tool.isEquals(b.owner, this.selectedBookmark.owner));
+   }
+
    public addBookmark(): void {
       if(this.action.bookmarks.findIndex(b =>
           b.name == this.selectedBookmark.name &&
