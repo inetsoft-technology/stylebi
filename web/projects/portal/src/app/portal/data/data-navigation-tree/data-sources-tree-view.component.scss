@@ -47,8 +47,9 @@
   }
 
   // a tab on a light surface hovers with the neutral fill (shell-design-spec.md "Tabs"), like
-  // .nav-pills; the active tab keeps its look
-  &:not(&--active):hover {
+  // .nav-pills; the active tab keeps its look. Not on a custom-themed page, where every colour is the
+  // theme's.
+  &:not(&--active):where(:not(:root.custom-theme *)):hover {
     background-color: var(--inet-ui-neutral-hover-bg-color);
     color: var(--inet-text-color);
   }

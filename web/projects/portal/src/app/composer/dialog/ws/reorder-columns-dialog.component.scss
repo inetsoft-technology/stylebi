@@ -21,7 +21,8 @@ cdk-virtual-scroll-viewport {
   cursor: default;
 }
 
-// list rows hover with the neutral fill, like .selectable-list; a selected row keeps its fill
-:host ::ng-deep .cdk-virtual-scroll-content-wrapper > div:not(.selected):hover {
+// list rows hover with the neutral fill, like .selectable-list; a selected row keeps its fill. Not on a
+// custom-themed page, where every colour is the theme's.
+:host ::ng-deep .cdk-virtual-scroll-content-wrapper > div:not(.selected):where(:not(:root.custom-theme *)):hover {
   background-color: var(--inet-list-hover-bg-color);
 }

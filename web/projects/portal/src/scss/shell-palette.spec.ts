@@ -1739,7 +1739,7 @@ describe("Portal header band (Bug #84664)", () => {
 
       expect(valueOf(rule.body, "inset")).toBe("0");
       expect(read("app/vsobjects/viewer-app.component.scss")).toMatch(
-         /\.viewer-toolbar-btn\.icon-hover-bg:not\(\[disabled\]\):hover \{\s*background-color: var\(--inet-vs-toolbar-bg-color\);\s*&::before \{\s*content: "";\s*position: absolute;\s*inset: 2px;/);
+         /\.viewer-toolbar-btn\.icon-hover-bg:where\(:not\(:root\.custom-theme \*\)\):not\(\[disabled\]\):hover \{\s*background-color: var\(--inet-vs-toolbar-bg-color\);\s*&::before \{\s*content: "";\s*position: absolute;\s*inset: 2px;/);
    }, 60000);
 
    it("[T34] toolbar glyphs take the text colour, under the toolbar only", () => {

@@ -148,8 +148,10 @@ button.fieldEditIcon {
 
   // an icon button: the neutral chip and a stronger glyph on hover, like the sort and eye buttons
   // beside it (the <i> glyph carries its own icon colour, so it is set on the glyph); a disabled icon
-  // (.icon-disabled, e.g. in the aesthetic Color, Shape and Size panes) stays inert
-  &:hover:not(:has(> i.icon-disabled)) {
+  // (.icon-disabled, e.g. in the aesthetic Color, Shape and Size panes) stays inert. Not on a
+  // custom-themed page, where every colour is the theme's (a <button> still has its own hover fill, from
+  // field-icon-button above).
+  &:where(:not(:root.custom-theme *)):hover:not(:has(> i.icon-disabled)) {
     background-color: var(--inet-ui-neutral-hover-bg-color);
 
     i {
@@ -157,15 +159,22 @@ button.fieldEditIcon {
     }
   }
 
-  // keyboard focus and an open menu: the chip plus the ring, as on every shell icon button
+  // keyboard focus and an open menu: the chip plus the ring, as on every shell icon button (the ring
+  // alone on a custom-themed page)
   &:focus,
   &:focus-visible,
   &:focus-within,
   &.fieldEditIcon--open {
-    background-color: var(--inet-ui-neutral-hover-bg-color);
     border-color: var(--inet-primary-color);
     box-shadow: var(--inet-focus-ring);
     outline: var(--inet-focus-ring-outline);
+  }
+
+  &:where(:not(:root.custom-theme *)):focus,
+  &:where(:not(:root.custom-theme *)):focus-visible,
+  &:where(:not(:root.custom-theme *)):focus-within,
+  &.fieldEditIcon--open:where(:not(:root.custom-theme *)) {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
   }
 }
 

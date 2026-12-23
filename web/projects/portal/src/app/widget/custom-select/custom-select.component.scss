@@ -95,6 +95,12 @@
     font-weight: 600;
   }
 
+  // a custom theme colours a selected item with its own selected fill and text colour, always as a pair
+  &.selected:where(:root.custom-theme *) {
+    background-color: var(--inet-selected-item-bg-color);
+    color: var(--inet-selected-item-text-color);
+  }
+
   &:disabled {
     cursor: default;
   }

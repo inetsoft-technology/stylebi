@@ -155,7 +155,11 @@ div.CodeMirror {
   height: 20px;
   margin-bottom: 2px;
   margin-left: 3px;
-  // a borderless button stays borderless on hover: the neutral fill is the hover
+}
+
+// a borderless button stays borderless on hover: the neutral fill is the hover. A custom-themed page
+// keeps the theme's hover border.
+.popup-editor__button:where(:not(:root.custom-theme *)) {
   --bs-btn-hover-border-color: transparent;
 }
 

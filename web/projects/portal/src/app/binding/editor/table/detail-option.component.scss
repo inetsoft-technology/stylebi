@@ -29,16 +29,21 @@ button {
   cursor: pointer;
 
   // icon buttons: neutral fill and a stronger icon on hover (the glyph is the button's own ::before,
-  // so it takes the button's colour), the 2px ring on keyboard focus
-  &:hover {
+  // so it takes the button's colour), the 2px ring on keyboard focus. No fill or stronger icon on a
+  // custom-themed page, where every colour is the theme's.
+  &:where(:not(:root.custom-theme *)):hover {
     background-color: var(--inet-ui-neutral-hover-bg-color);
     color: var(--inet-hover-text-color);
   }
 
-  // keyboard focus: the hover chip plus the ring, as on every shell icon button
+  // keyboard focus: the hover chip plus the ring, as on every shell icon button (the ring alone on a
+  // custom-themed page)
   &:focus-visible {
     outline: none;
-    background-color: var(--inet-ui-neutral-hover-bg-color);
     box-shadow: var(--inet-focus-ring);
+  }
+
+  &:where(:not(:root.custom-theme *)):focus-visible {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
   }
 }

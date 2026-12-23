@@ -205,8 +205,9 @@ main {
 // The 32px buttons fill the 33px toolbar, so a full-cell fill reads as a square block; like every
 // other shell icon button (.icon-btn-ghost, .toolbar-ghost-actions .btn) the overlay is drawn as a
 // rounded chip inset 2px from the button edges. The button itself keeps the toolbar colour (beating
-// the global .icon-hover-bg neutral fill), and the chip is a pseudo-element, so nothing moves.
-.viewer-toolbar-btn.icon-hover-bg:not([disabled]):hover {
+// the global .icon-hover-bg neutral fill), and the chip is a pseudo-element, so nothing moves. A
+// custom-themed page has no chip: there the button takes the theme's own hover fill (_themeable.scss).
+.viewer-toolbar-btn.icon-hover-bg:where(:not(:root.custom-theme *)):not([disabled]):hover {
   background-color: var(--inet-vs-toolbar-bg-color);
 
   &::before {

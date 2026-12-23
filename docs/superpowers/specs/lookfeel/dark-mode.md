@@ -423,13 +423,15 @@ How it works (Feature #80673):
   read. Intended; the release note tells such sites to check dark or set Light with users not allowed
   to choose. Back burner: whether Custom CSS sites should count as themed.
 - **A custom theme owns every colour** (user ruling 2026-12-21): with a custom theme, all colours are
-  meant to flow from the theme and the dark shell doesn't apply. PR6's hover rules (#8570,
-  `233d8218be`) carry no custom-theme gate, so themed sites get the epic's fixed
-  `--inet-shell-surface-hover` (`_variables.scss:374`, through `--inet-ui-neutral-hover-bg-color`, :616)
-  on the icon-button chip (`.icon-btn-ghost`, `_themeable.scss:1003-1011`), the tab hover
-  (`_bootstrap-override.scss:1807-1812`) and the dialog close chip (:666-671). Back-burner follow-up:
-  gate them off `.custom-theme` and audit every #80673 rule for a missing custom-theme guard. No code
-  change in PR22; the release note names these hovers as applying on themed sites.
+  meant to flow from the theme and the dark shell doesn't apply. Done in Feature #85031: every #80673
+  rule was audited, and those that gave a themed page a new hover, focus or selected colour are gated with
+  `$not-themed` (`_variables.scss:374`), a zero-specificity suffix on the element. Component sheets write
+  it out: the `:where(:root:not(.custom-theme))` prefix does not survive Angular's style scoping, and never
+  matches in an embed. Themed pages keep main's icon-button (`.icon-btn-ghost`, `_themeable.scss:1017-1059`),
+  tab (`_bootstrap-override.scss:1812-1823`) and dialog close (:667-694) hovers, among others. They still
+  get the keyboard ring, the hovered card's border and shadow in the theme's primary colour, and the white
+  circle behind data source logos. Neutral hovers from other issues are not gated, for example the modern
+  dialog tabs (#84399, `_bootstrap-override.scss:1837`).
 
 Status: the portal (phase 1) is converted: token block, chrome and dialogs, `widget/`, third-party
 widgets and the named symptoms (table header hover/sort, calendar day-of-week row, canvas, image

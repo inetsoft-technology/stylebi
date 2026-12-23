@@ -27,8 +27,9 @@
   }
 
   // an icon toggle: neutral fill and a stronger icon on hover (the <i> glyph carries its own icon
-  // colour, so it is set on the glyph); a selected toggle keeps its selected fill
-  &:not(.bg-selected):hover {
+  // colour, so it is set on the glyph); a selected toggle keeps its selected fill. Not on a
+  // custom-themed page, where every colour is the theme's.
+  &:not(.bg-selected):where(:not(:root.custom-theme *)):hover {
     background-color: var(--inet-ui-neutral-hover-bg-color);
 
     i {
@@ -37,13 +38,13 @@
   }
 
   // keyboard focus: the hover chip plus the ring, as on every shell icon button; a selected toggle
-  // keeps its selected fill
+  // keeps its selected fill, and a custom-themed page draws the ring alone
   &:focus-visible {
     outline: none;
     box-shadow: var(--inet-focus-ring);
   }
 
-  &:not(.bg-selected):focus-visible {
+  &:not(.bg-selected):where(:not(:root.custom-theme *)):focus-visible {
     background-color: var(--inet-ui-neutral-hover-bg-color);
   }
 }

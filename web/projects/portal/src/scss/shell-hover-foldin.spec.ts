@@ -31,6 +31,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // a file under web/projects/portal/src
 const read = (relPath: string): string => readFileSync(join(__dirname, "..", relPath), "utf-8");
 
+// the custom-theme gate of a component sheet's hover and focus colours (custom-theme-hovers.spec.ts)
+const GATE = ":where(:not(:root.custom-theme *))";
+
 // the top-level block that opens with `selector {`, up to its closing brace at line start
 const block = (src: string, selector: string): string => {
    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +64,7 @@ describe("binding field option icon", () => {
    const fieldEditIcon = () => block(read("app/binding/editor/fieldmc.component.scss"), ":host-context(.viz-shell) .fieldEditIcon");
 
    it("hovers with the neutral chip and a stronger glyph, like the sort and eye buttons", () => {
-      const hover = fieldEditIcon().match(/&:hover[^{]*\{[\s\S]*?\n {2}\}/);
+      const hover = fieldEditIcon().replaceAll(GATE, "").match(/&:hover[^{]*\{[\s\S]*?\n {2}\}/);
 
       expect(hover).not.toBeNull();
       // a disabled icon (the aesthetic Color/Shape/Size panes) stays inert: no chip, no stronger glyph
@@ -72,11 +75,13 @@ describe("binding field option icon", () => {
 
    it("keeps the chip under the keyboard focus ring and takes the icon-button radius", () => {
       const css = fieldEditIcon();
-      const focus = css.match(/&:focus,[\s\S]*?\{[\s\S]*?\}/);
+      // two rules for the same states: the ring on every page, the chip behind the custom-theme gate
+      const [ring, chip] = [...css.replaceAll(GATE, "").matchAll(/&:focus,([\s\S]*?)\{([\s\S]*?)\}/g)];
 
-      expect(focus).not.toBeNull();
-      expect(focus[0]).toMatch(/background-color:\s*var\(--inet-ui-neutral-hover-bg-color\)/);
-      expect(focus[0]).toMatch(/box-shadow:\s*var\(--inet-focus-ring\)/);
+      expect(chip).toBeDefined();
+      expect(chip[1]).toBe(ring[1]);
+      expect(chip[2]).toMatch(/background-color:\s*var\(--inet-ui-neutral-hover-bg-color\)/);
+      expect(ring[2]).toMatch(/box-shadow:\s*var\(--inet-focus-ring\)/);
       expect(css).toMatch(/border-radius:\s*var\(--inet-radius-lg\)/);
    });
 });
@@ -89,7 +94,7 @@ describe("alignment toggles", () => {
    });
 
    it("keep the selected fill on hover and focus, and the ring on keyboard focus", () => {
-      const css = toggle();
+      const css = toggle().replaceAll(GATE, "");
 
       expect(css).toMatch(/&:not\(\.bg-selected\):hover\s*\{/);
       expect(css).toMatch(/&:not\(\.bg-selected\):focus-visible\s*\{/);
@@ -99,7 +104,7 @@ describe("alignment toggles", () => {
 
 describe("Advanced tab flyover rows", () => {
    it("hover as an inset rounded row inside the padded list box", () => {
-      const css = read("app/vsobjects/dialog/graph/tip-pane.component.scss");
+      const css = read("app/vsobjects/dialog/graph/tip-pane.component.scss").replaceAll(GATE, "");
       const hover = css.match(/^\.flyover-item:has\(\.form-check-input:not\(:disabled\)\):hover\s*\{[^}]*\}/m);
 
       expect(hover).not.toBeNull();
@@ -114,7 +119,7 @@ describe("worksheet detail rows", () => {
 
       expect(themeable).toMatch(/^\.table-data__row:hover\s*\{\s*color:\s*inherit;\s*\}/m);
       expect(themeable).toMatch(
-         /^\.table-data__row:not\(\.highlighted\):hover\s*\{\s*background-color:\s*var\(--inet-ui-neutral-hover-bg-color\);\s*\}/m);
+         /^\.table-data__row:not\(\.highlighted\)#\{\$not-themed\}:hover\s*\{\s*background-color:\s*var\(--inet-ui-neutral-hover-bg-color\);\s*\}/m);
       // the viz hover token is for charts and tables in dashboards, not the composer's own rows
       expect(themeable).not.toMatch(/^\.table-data__row:hover\s*\{[^}]*--inet-viz-hover/m);
    });
