@@ -455,8 +455,24 @@ export class TaskConditionPane implements OnInit, OnChanges {
          .filter((task) => task.name !== this.taskName)
          .map((task) => ({
             value: task.name,
-            label: task.label
+            label: TaskConditionPane.readableTaskLabel(task.label)
          }));
+   }
+
+   /**
+    * The label of a task in the Chained list (Bug #85261): a system task's internal name
+    * "INETSOFT_SYSTEM:__asset file backup__" shows as "asset file backup". The stored value is
+    * the task name and is not changed; other labels are returned as they are.
+    */
+   static readableTaskLabel(label: string): string {
+      if(!label || !label.startsWith("INETSOFT_SYSTEM:")) {
+         return label;
+      }
+
+      const name = label.substring("INETSOFT_SYSTEM:".length);
+      const wrapped = /^__(.+)__$/.exec(name);
+
+      return wrapped ? wrapped[1] : name;
    }
 
    constructor(private http: HttpClient,

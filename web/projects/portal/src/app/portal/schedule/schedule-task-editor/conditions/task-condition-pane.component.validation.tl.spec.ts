@@ -23,6 +23,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TaskConditionPane } from "./task-condition-pane.component";
 import {
    makeModel, makeWeeklyCondition, renderTaskConditionPane, resetMocks
 } from "./task-condition-pane.test-helpers";
@@ -123,5 +124,21 @@ describe("TaskConditionPane - validation display (Bug #85256)", () => {
       comp.form.get("timeZone").disable();
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector(".condition-edit-view__timezone-reason")).toBeNull();
+   });
+});
+
+describe("TaskConditionPane - Chained list names (Bug #85261)", () => {
+   it("shows a system task by its readable name and leaves other labels alone", async () => {
+      const { comp } = await setup(false);
+      comp.allTasks = [
+         { name: "INETSOFT_SYSTEM:__asset file backup__", label: "INETSOFT_SYSTEM:__asset file backup__" },
+         { name: "admin:Report A", label: "Report A" }
+      ];
+      const options = comp.completionTaskSelectOptions;
+      expect(options[0].label).toBe("asset file backup");
+      expect(options[0].value).toBe("INETSOFT_SYSTEM:__asset file backup__");
+      expect(options[1].label).toBe("Report A");
+      expect(TaskConditionPane.readableTaskLabel(null)).toBeNull();
+      expect(TaskConditionPane.readableTaskLabel("__x__ y")).toBe("__x__ y");
    });
 });
