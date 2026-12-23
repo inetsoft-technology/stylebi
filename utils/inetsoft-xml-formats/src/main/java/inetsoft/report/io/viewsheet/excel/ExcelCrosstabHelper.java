@@ -24,6 +24,7 @@ import inetsoft.report.io.viewsheet.VSExporter;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.CalcTableVSAssembly;
 import inetsoft.uql.viewsheet.CrosstabVSAssembly;
+import inetsoft.uql.viewsheet.TableDataVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
@@ -81,6 +82,12 @@ public class ExcelCrosstabHelper extends VSCrosstabHelper {
       for(int i = 0; i < rowPixelH.length; i++) {
          excelRows[i] = (int) Math.ceil(((double)rowPixelH[i]) / AssetUtil.defh);
          excelRows[i] = Math.max(1, excelRows[i]);
+      }
+
+      if(info.isTitleVisible() && info.isRichTitleActive()) {
+         growTitle(info, ((PoiExcelVSExporter) getExporter()).getTitleGrowth(
+            (TableDataVSAssembly) assembly, getDrawnTitleHeight(info), getTitleGridWidth(info),
+            excelRows));
       }
 
       int titleH = getExcelTitleHeight(info);
@@ -141,7 +148,8 @@ public class ExcelCrosstabHelper extends VSCrosstabHelper {
       if(assembly.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info &&
          info.isRichTitleActive())
       {
-         format = ExcelRichTitle.getCellFormat(format, bounds.height);
+         format = ((PoiExcelVSExporter) getExporter()).getRichTitleCellFormat(
+            info, format, getTitleGridWidth(info), bounds.height);
       }
 
       Dimension titleBounds = new Dimension(bounds);

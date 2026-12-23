@@ -22,6 +22,7 @@ import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.io.viewsheet.VSExporter;
 import inetsoft.report.io.viewsheet.VSTableHelper;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.viewsheet.TableDataVSAssembly;
 import inetsoft.uql.viewsheet.TableVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
@@ -89,6 +90,12 @@ public class ExcelTableHelper extends VSTableHelper {
          excelRows[i] = Math.max(1, excelRows[i]);
       }
 
+      if(info.isTitleVisible() && info.isRichTitleActive()) {
+         growTitle(info, ((PoiExcelVSExporter) getExporter()).getTitleGrowth(
+            (TableDataVSAssembly) assembly, getDrawnTitleHeight(info), getTitleGridWidth(info),
+            excelRows));
+      }
+
       int titleH = getExcelTitleHeight(info);
       int viewHeight = info.getPixelSize().height;
       int dataHeight = viewHeight - titleH;
@@ -145,7 +152,8 @@ public class ExcelTableHelper extends VSTableHelper {
       if(assembly.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info &&
          info.isRichTitleActive())
       {
-         format = ExcelRichTitle.getCellFormat(format, bounds.height);
+         format = ((PoiExcelVSExporter) getExporter()).getRichTitleCellFormat(
+            info, format, getTitleGridWidth(info), bounds.height);
       }
 
       boolean shrink = VSUtil.isAssemblyShrink(assembly);

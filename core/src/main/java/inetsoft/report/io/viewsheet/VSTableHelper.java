@@ -274,7 +274,7 @@ public abstract class VSTableHelper extends VSTableDataHelper {
 
       // @by gregm ensure we do not print too many rows because of wrapping.
       int rowCount = exporter.isMatchLayout() ?
-            getVisibleRowCount(info, lens, getCardInset(info), getDrawnTitleHeight(info)) :
+            getVisibleRowCount(info, lens, getCardInset(info), getMeasuredTitleHeight(info)) :
             lens.getRowCount();
       rowCount = Math.min(rowCount, lens.getRowCount());
 

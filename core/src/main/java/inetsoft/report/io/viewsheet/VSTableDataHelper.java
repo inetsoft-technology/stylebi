@@ -256,6 +256,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
    {
       columnPixelW = calculateColumnWidths(info, lens);
       richTitleHeight = null;
+      titleGrowth = 0;
       columnPixelWidthOffsets = calculateColumnPixelWidthOffsets(columnPixelW);
 
       if(needDistributeWidth()) {
@@ -475,6 +476,28 @@ public abstract class VSTableDataHelper extends ExporterHelper {
       }
 
       return height;
+   }
+
+   /**
+    * Draw a rich title higher than measured, in room the rows leave empty.
+    */
+   protected void growTitle(TableDataVSAssemblyInfo info, int growth) {
+      richTitleHeight = getDrawnTitleHeight(info) + growth;
+      titleGrowth = growth;
+   }
+
+   /**
+    * Get the title height that limits the visible rows, without the room they leave empty.
+    */
+   protected int getMeasuredTitleHeight(TableDataVSAssemblyInfo info) {
+      return getDrawnTitleHeight(info) - titleGrowth;
+   }
+
+   /**
+    * Get the width of the drawn columns, which a format without a card draws the title over.
+    */
+   protected int getTitleGridWidth(TableDataVSAssemblyInfo info) {
+      return TableTitles.getGridWidth(info, columnPixelW, info.getPixelSize().width);
    }
 
    /**
@@ -1023,16 +1046,11 @@ public abstract class VSTableDataHelper extends ExporterHelper {
          return;
       }
 
+      if(!isShrunkInBottomTabs(assembly)) {
+         return;
+      }
+
       TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) assembly.getVSAssemblyInfo();
-
-      if(info == null || !info.isShrink() || info.getMaxSize() != null) {
-         return;
-      }
-
-      if(!TabVSAssemblyInfo.isInBottomTabs(assembly)) {
-         return;
-      }
-
       int shift = designHeight - actualRenderedHeight;
 
       if(shift <= 0) {
@@ -1050,6 +1068,15 @@ public abstract class VSTableDataHelper extends ExporterHelper {
       if(layout != null) {
          info.setLayoutPosition(new Point(layout.x, layout.y + shift));
       }
+   }
+
+   /**
+    * Check whether a table is moved down by its free space to end at a bottom tab strip.
+    */
+   public static boolean isShrunkInBottomTabs(TableDataVSAssembly assembly) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      return info != null && info.isShrink() && info.getMaxSize() == null &&
+         TabVSAssemblyInfo.isInBottomTabs(assembly);
    }
 
    private static int computeShrunkRenderedHeight(TableDataVSAssemblyInfo info,
@@ -1117,6 +1144,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
    private Map<String, List<VSAssemblyInfo>> annotationMap = null;
    protected int[] columnPixelW;
    private Integer richTitleHeight;
+   private int titleGrowth;
    protected int[] rowPixelH;
    private IntList cellHeights = new IntArrayList();
    private Viewsheet vs;
