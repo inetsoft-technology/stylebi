@@ -59,6 +59,18 @@
 
     &.disabled {
       pointer-events: none;
+
+      // a disabled item that explains itself (global pin, #85223) must still get the hover,
+      // or its title never shows; editDashboard/deleteDashboard ignore the click
+      &[title] {
+        pointer-events: auto;
+        cursor: default;
+
+        // the shell hover and pressed fill must not light up an item that does nothing
+        &:hover, &:focus, &:active {
+          background-color: unset;
+        }
+      }
     }
   }
 }

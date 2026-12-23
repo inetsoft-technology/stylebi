@@ -39,6 +39,7 @@ import { http, HttpResponse as MswHttpResponse } from "msw";
 import { of } from "rxjs";
 
 import { server } from "@test-mocks/server";
+import { Tool } from "../../../../../shared/util/tool";
 import { ComponentTool } from "../../common/util/component-tool";
 import {
    clearAllMocks,
@@ -93,6 +94,21 @@ describe("Group 1 — deleteDashboard: success with remaining dashboards", () =>
 // ---------------------------------------------------------------------------
 // Group 2 — deleteDashboard: success, no dashboards remain → navigate root
 // ---------------------------------------------------------------------------
+
+describe("Group 1b — deleteDashboard: the confirm names the pin (#85224)", () => {
+   it("should put the pin label into the confirm message", async () => {
+      const confirmSpy = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("cancel");
+      const formatSpy = vi.spyOn(Tool, "formatCatalogString");
+      const { comp } = await renderComp({ currentDashboard: "DB1" });
+
+      comp.deleteDashboard();
+
+      // the catalog is not resolved in tests, so check what is put into the message
+      expect(formatSpy).toHaveBeenCalledWith("_#(js:viewer.dashboard.confirmUnpin)",
+                                             ["Dashboard 1"]);
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+   });
+});
 
 describe("Group 2 — deleteDashboard: success with no dashboards left", () => {
    it("should navigate to /portal/tab/dashboard when no dashboards remain after delete", async () => {

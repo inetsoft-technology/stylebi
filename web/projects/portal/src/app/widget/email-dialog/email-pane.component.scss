@@ -55,6 +55,10 @@
     }
   }
 
+  // Message editor: the editing surface stays white in the dark theme on purpose (see
+  // _shell-dark.scss, ckeditor-wrapper): the content is mailed as HTML and read on white, so a
+  // text colour picked on a dark surface would arrive light on white. The frame, toolbar and
+  // border already use the dark theme tokens.
   // Message editor frame: same corner radius as the inputs.
   .ck.ck-toolbar {
     border-top-left-radius: var(--inet-radius-md);

@@ -362,6 +362,34 @@ describe("EmailDialog - #84150 modern OK reasons", () => {
       expect(fixture.nativeElement.querySelector("file-format-pane")).not.toBeNull();
    });
 
+   it.each([["a missing", ""], ["an invalid", "not-an-address"]])(
+      "#85225: modern shows %s To address once, in the footer, not inline as well",
+      async (_label, toAddress) => {
+         const { comp, fixture } = await renderComponent({
+            modelOverrides: { emailPaneModel: { ...makeModel().emailPaneModel, toAddress } },
+         });
+         comp.form.get("emailForm.toAddress").markAsTouched();
+         fixture.detectChanges();
+
+         expect(okButton(fixture).disabled).toBe(true);
+         expect(reasonOf(fixture).textContent.trim()).toBe("_#(js:Enter a valid To address.)");
+         expect(fixture.nativeElement.querySelectorAll("email-pane .invalid-feedback").length)
+            .toBe(0);
+      });
+
+   it("#85225: Classic keeps the inline To message", async () => {
+      document.body.classList.remove("viz-shell");
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { emailPaneModel: { ...makeModel().emailPaneModel,
+            toAddress: "not-an-address" } },
+      });
+      comp.form.get("emailForm.toAddress").markAsTouched();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelectorAll("email-pane .invalid-feedback").length)
+         .toBeGreaterThan(0);
+   });
+
    it("#84067: one scrolling form, no tabs, Content section below the email fields", async () => {
       const { fixture } = await renderComponent();
       fixture.detectChanges();

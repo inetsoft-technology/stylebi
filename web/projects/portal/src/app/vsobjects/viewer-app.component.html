@@ -156,11 +156,13 @@
           <i class="upload-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
           <span class="visually-hidden">_#(import.excel.previous)</span>
         </button>
-        <button class="viewer-toolbar-btn icon-hover-bg bg-white1" [fixedDropdown]="dropdownMenu"
+        <button type="button" class="viewer-toolbar-btn icon-hover-bg bg-white1"
+                [fixedDropdown]="dropdownMenu"
                 *ngIf="isZoomVisible()"
                 title="_#(viewer.help.report.zoom)" [dropdownPlacement]="'bottom'"
                 (vsToolbarButton)="onToolbarButtonFocus($event)">
-          <i class="zoom-in-icon viewer-toolbar-icon-align"></i>
+          <i class="zoom-in-icon viewer-toolbar-icon-align" aria-hidden="true"></i>
+          <span class="visually-hidden">_#(viewer.help.report.zoom)</span>
         </button>
         <ng-template #dropdownMenu class="dropdown-menu-left">
           <div class="dropdown-pane view-zoom view-zoom-pane zoom-menu">
