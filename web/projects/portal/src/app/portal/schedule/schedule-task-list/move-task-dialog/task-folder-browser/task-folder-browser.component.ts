@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
+import { Component, ElementRef, EventEmitter, Input, OnInit, Output } from "@angular/core";
 import { NgbModal, NgbTooltip } from "@ng-bootstrap/ng-bootstrap";
 import { WorksheetBrowserInfo } from "../../../../data/model/worksheet-browser-info";
 import { Observable } from "rxjs";
@@ -23,13 +23,15 @@ import { ScheduleTaskModel } from "../../../../../../../../shared/schedule/model
 import { TaskFolderBrowserModel } from "../../../model/task-folder-browser-model";
 import { DataSourceInfo } from "../../../../data/model/data-source-info";
 import { TreeNodeModel } from "../../../../../widget/tree/tree-node-model";
+import { ListboxNavDirective } from "../../../../../widget/listbox-nav/listbox-nav.directive";
+import { GuiTool } from "../../../../../common/util/gui-tool";
 
 
 @Component({
     selector: "task-folder-browser",
     templateUrl: "task-folder-browser.component.html",
     styleUrls: ["task-folder-browser.component.scss"],
-    imports: [NgbTooltip]
+    imports: [NgbTooltip, ListboxNavDirective]
 })
 export class TaskFolderBrowserComponent implements OnInit{
    @Input() browserView: TaskFolderBrowserModel;
@@ -49,7 +51,11 @@ export class TaskFolderBrowserComponent implements OnInit{
 
    @Output() selectionChange = new EventEmitter<TreeNodeModel>();
 
-   constructor(private modalService: NgbModal) {
+   constructor(private modalService: NgbModal, private elementRef: ElementRef<HTMLElement>) {
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    ngOnInit(): void {
@@ -59,15 +65,52 @@ export class TaskFolderBrowserComponent implements OnInit{
       }
    }
 
-   openFolder(path: string): void {
+   openFolder(path: string, focusList: boolean = false): void {
       this.openFolderRequest(path).subscribe(
           data => {
              this.browserView = data;
              this.selectedFolders = [];
 
              this.selectionChange.emit(null);
+
+             if(focusList) {
+                // the row that held the focus was replaced: put the focus on the new list
+                setTimeout(() => this.focusFirstRow());
+             }
           }
       );
+   }
+
+   /**
+    * Tab stop of a folder row (modern look): the selected row, else the first. The listbox
+    * directive moves it with the arrow keys.
+    */
+   rowTabIndex(folder: TreeNodeModel, first: boolean): number {
+      return this.selectedFolders.length > 0 ? (this.isItemSelected(folder) ? 0 : -1)
+         : (first ? 0 : -1);
+   }
+
+   /** Right arrow on a focused folder row opens it, when it has children. */
+   openFolderByKey(folder: TreeNodeModel, event: Event): void {
+      if(!folder.leaf) {
+         event.preventDefault();
+         this.openFolder(folder.data.path, true);
+      }
+   }
+
+   /** Left arrow or Backspace on a focused folder row goes up one level. */
+   openParentByKey(event: Event): void {
+      if(!!this.browserView && !this.browserView.root) {
+         event.preventDefault();
+         this.openParentFolder(true);
+      }
+   }
+
+   private focusFirstRow(): void {
+      const rows = this.elementRef.nativeElement
+         .querySelectorAll<HTMLElement>(".files-browser__list [role=option]");
+      const row = Array.from(rows).find(r => r.tabIndex === 0) ?? rows[0];
+      row?.focus();
    }
 
    getFolderName(folder: TreeNodeModel) {
@@ -95,6 +138,12 @@ export class TaskFolderBrowserComponent implements OnInit{
       return name;
    }
 
+   /** Name of the folder the up row leads to. */
+   parentFolderName(): string {
+      const paths = this.browserView?.paths;
+      return paths && paths.length > 1 ? this.getFolderName(paths[paths.length - 2]) : "";
+   }
+
    /**
     * Emit the currently selected items.
     */
@@ -102,9 +151,9 @@ export class TaskFolderBrowserComponent implements OnInit{
       this.selectionChange.emit(this.selectedFolders[0]);
    }
 
-   openParentFolder(): void {
+   openParentFolder(focusList: boolean = false): void {
       const parent: TreeNodeModel = this.browserView.paths[this.browserView.paths.length - 2];
-      this.openFolder(parent.data.path);
+      this.openFolder(parent.data.path, focusList);
    }
 
    /**
