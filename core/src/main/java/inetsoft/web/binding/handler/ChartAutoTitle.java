@@ -82,6 +82,21 @@ public final class ChartAutoTitle {
    }
 
    /**
+    * Keep the runs of a rich title that read the auto title in step with a change of the binding,
+    * as {@link #sync} does, and leave the plain title alone.
+    *
+    * @param oldInfo the info of the chart before the change.
+    * @param newInfo the info of the chart after the change; its rich title is updated.
+    */
+   public static void syncRichTitle(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
+      if(newInfo.getRichTitle() != null && VizContext.of(newInfo).modern) {
+         String title = titleFor(newInfo.getVSChartInfo());
+         syncRuns(newInfo.getRichTitle(), titleFor(oldInfo.getVSChartInfo()),
+                  title == null ? ChartVSAssemblyInfo.DEFAULT_TITLE : title);
+      }
+   }
+
+   /**
     * Move the auto title into the literal runs that still read it.
     */
    private static void syncRuns(RichTitle rich, String previous, String title) {

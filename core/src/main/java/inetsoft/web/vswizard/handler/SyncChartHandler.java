@@ -30,6 +30,8 @@ import inetsoft.uql.viewsheet.internal.DateComparisonUtil;
 import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import inetsoft.util.Tool;
 import inetsoft.web.adhoc.model.chart.ChartFormatConstants;
+import inetsoft.web.binding.handler.ChartAutoTitle;
+import inetsoft.web.binding.handler.RichTitleSeriesSync;
 import inetsoft.web.graph.handler.ChartRegionHandler;
 import inetsoft.web.vswizard.model.VSWizardOriginalModel;
 import inetsoft.web.vswizard.model.recommender.VSTemporaryInfo;
@@ -144,6 +146,8 @@ public class SyncChartHandler extends SyncAssemblyHandler {
          targetAssemblyInfo.setTitleVisibleValue(fromChart.getChartInfo().isTitleVisible());
       }
 
+      syncRichTitle(fromAssemblyInfo, targetAssemblyInfo);
+
       // Tip
       targetAssemblyInfo.setTipOptionValue(fromAssemblyInfo.getTipOptionValue());
       targetAssemblyInfo.setAlphaValue(fromAssemblyInfo.getAlphaValue());
@@ -213,6 +217,24 @@ public class SyncChartHandler extends SyncAssemblyHandler {
       }
 
       targetAssemblyInfo.setScriptEnabled(fromAssemblyInfo.isScriptEnabled());
+   }
+
+   // a chart with a plain title is left as it is
+   private void syncRichTitle(ChartVSAssemblyInfo from, ChartVSAssemblyInfo target) {
+      if(from.getRichTitle() == null) {
+         return;
+      }
+
+      target.setRichTitle(from.getRichTitle().clone());
+      // follow the new binding, as an edit in the full editor does
+      ChartAutoTitle.syncRichTitle(from, target);
+      RichTitleSeriesSync.sync(from, target, from.getName());
+      target.setTitleVisibleValue(from.getTitleVisibleValue());
+
+      if(from.isUserTitleHeight()) {
+         target.setTitleHeightValue(from.getTitleHeightValue());
+         target.setUserTitleHeight(true);
+      }
    }
 
    private void syncPlotProperties(ChartDescriptor odescriptor, ChartDescriptor ndescriptor) {

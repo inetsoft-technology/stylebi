@@ -42,6 +42,16 @@ public final class RichTitleSeriesSync {
     * It is called with the info the chart has now and the info it is about to get.
     */
    public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
+      sync(oldInfo, newInfo, newInfo == null ? null : newInfo.getName());
+   }
+
+   /**
+    * As {@link #sync(ChartVSAssemblyInfo, ChartVSAssemblyInfo)}, for a new info under another name.
+    * @param chart the name the title's date comparison calls know the chart by.
+    */
+   public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo,
+                           String chart)
+   {
       RichTitle title = newInfo == null ? null : newInfo.getRichTitle();
 
       if(oldInfo == null || title == null ||
@@ -62,7 +72,7 @@ public final class RichTitleSeriesSync {
       }
 
       renames.putAll(renames(oldInfo, newInfo, SeriesNames::comparedName));
-      DateComparisonExpressions.renameMeasures(title, newInfo.getName(), renames);
+      DateComparisonExpressions.renameMeasures(title, chart, renames);
    }
 
    // the names of the measures the change removed to those of the ones that took their place
