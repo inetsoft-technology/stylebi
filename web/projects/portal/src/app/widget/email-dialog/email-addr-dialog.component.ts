@@ -113,6 +113,9 @@ export class EmailAddrDialog implements OnChanges, AfterViewInit {
    }
 
    ok(): void {
+      // the Others box commits on a debounce; take its current text before reading addresses
+      this.emailPane?.flushOtherEmail();
+
       // query not changed, don't submit with an empty queryType
       if(this.queryType == null && this.addresses.startsWith("query:")) {
          this.close();
