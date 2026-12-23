@@ -1,11 +1,13 @@
 #!/bin/sh
-# Regression check for #82840 and #84195: the StyleBI base image must ship an outline font for Han
-# (fonts-noto-cjk) and one for emoji and symbols (fonts-symbola), or server-side rendering (PDF/image
-# export, chart text) draws Chinese/Japanese/Korean text and emoji as empty boxes.
-# Usage: check-cjk-fonts.sh                      static check of src/main/docker/Dockerfile
+# Regression check for #82840, #84195 and #84984: the StyleBI image must ship outline fonts for Han
+# (fonts-noto-cjk), for emoji and symbols up to Unicode 9 (fonts-symbola) and for newer emoji (the
+# bundled Noto Emoji), or server-side rendering (PDF/image export, chart text) draws
+# Chinese/Japanese/Korean text and emoji as empty boxes. The first two come from the base image, the
+# last one is added by docker/pom.xml, so a bare base image fails the last check.
+# Usage: check-cjk-fonts.sh                      static check of the Dockerfile, pom.xml and font file
 #        check-cjk-fonts.sh <image>              also run fc-list inside <image>
 #        check-cjk-fonts.sh --container <name>   also run fc-list inside a running container
-# The static check only reads the Dockerfile text, which passes on a stale image; the image or
+# The static check only reads the source files, which passes on a stale image; the image or
 # container check is the one that inspects the installed fonts.
 set -eu
 dir=$(cd "$(dirname "$0")" && pwd)
@@ -17,6 +19,17 @@ for pkg in fonts-noto-cjk fonts-symbola; do
   fi
 done
 echo "OK: Dockerfile installs fonts-noto-cjk and fonts-symbola"
+
+fonts="$dir/../../main/docker/fonts"
+if [ ! -s "$fonts/noto-emoji/NotoEmoji-wght.ttf" ]; then
+  echo "FAIL: $fonts/noto-emoji/NotoEmoji-wght.ttf is missing" >&2
+  exit 1
+fi
+if ! grep -q "<from>.*/src/main/docker/fonts</from>" "$dir/../../../pom.xml"; then
+  echo "FAIL: docker/pom.xml does not copy src/main/docker/fonts into the image" >&2
+  exit 1
+fi
+echo "OK: docker/pom.xml adds the bundled Noto Emoji font"
 
 if [ $# -eq 0 ]; then
   exit 0
@@ -32,9 +45,9 @@ else
   fclist() { docker run --rm --entrypoint fc-list "$target" "$@"; }
 fi
 
-# U+770B is a Han character, U+1F4C8 an emoji. Only outline fonts count: the PDF printer cannot draw
-# a bitmap font such as Noto Color Emoji.
-for check in "770b Han" "1f4c8 emoji"; do
+# U+770B is a Han character, U+1F4C8 an emoji in Unicode 9, U+1F9FE and U+1FAE0 newer emoji (Unicode 11
+# and 14). Only outline fonts count: the PDF printer cannot draw a bitmap font such as Noto Color Emoji.
+for check in "770b Han" "1f4c8 emoji" "1f9fe newer emoji" "1fae0 newer emoji"; do
   cp=${check%% *}
   name=${check#* }
   out=$(fclist ":charset=$cp:outline=True" family)
