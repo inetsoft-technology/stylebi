@@ -23,7 +23,9 @@ import { VSConditionDialogModel } from "../../../../common/data/condition/vs-con
 import { ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { ChartTool } from "../../../../graph/model/chart-tool";
 import { ChartActions } from "../../../../vsobjects/action/chart-actions";
-import { openRichTitleDialog, sendRichTitle } from "../../../../vsobjects/dialog/rich-title/rich-title-launcher";
+import {
+   openChartFooterDialog, openRichTitleDialog, sendChartFooter, sendRichTitle
+} from "../../../../vsobjects/dialog/rich-title/rich-title-launcher";
 import { HyperlinkDialog } from "../../../../vsobjects/dialog/graph/hyperlink-dialog.component";
 import { HighlightDialog } from "../../../../vsobjects/dialog/highlight-dialog.component";
 import { VSConditionDialog } from "../../../../vsobjects/dialog/vs-condition-dialog.component";
@@ -111,6 +113,9 @@ export class ChartActionHandlerDirective extends AbstractActionHandler implement
       case "chart rich-title":
          this.showRichTitleDialog();
          break;
+      case "chart footer":
+         this.showFooterDialog();
+         break;
       case "chart highlight":
          this.showHighlightDialog();
          break;
@@ -127,6 +132,15 @@ export class ChartActionHandlerDirective extends AbstractActionHandler implement
          { runtimeId: this._viewsheet.runtimeId, objectId: name,
            variableValues: VSUtil.getVariableList(this._viewsheet.vsObjects, name) },
          result => sendRichTitle(this.viewsheetClient, name, result));
+   }
+
+   private showFooterDialog(): void {
+      const name = this.model.absoluteName;
+      openChartFooterDialog(
+         { modelService: this.modelService, dialogService: this.modalService },
+         { runtimeId: this._viewsheet.runtimeId, objectId: name,
+           variableValues: VSUtil.getVariableList(this._viewsheet.vsObjects, name) },
+         result => sendChartFooter(this.viewsheetClient, name, result));
    }
 
    private showHyperlinkDialog(emptyPlotArea?: boolean, titleLink?: boolean): void {

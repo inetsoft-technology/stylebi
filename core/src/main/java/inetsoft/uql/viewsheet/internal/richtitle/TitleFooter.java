@@ -48,6 +48,11 @@ public final class TitleFooter {
     */
    public static final String TIME_PATTERN = "yyyy-MM-dd HH:mm z";
 
+   /**
+    * The most rows a footer shows.
+    */
+   public static final int MAX_ROWS = 2;
+
    private TitleFooter() {
    }
 
@@ -125,8 +130,10 @@ public final class TitleFooter {
       return copy;
    }
 
-   // text and the symbols without a tooltip
-   private static boolean isShown(TitleRun run) {
+   /**
+    * @return true if a footer shows the run: text, or a symbol without a tooltip.
+    */
+   public static boolean isShown(TitleRun run) {
       return RichTitleText.isPlainText(run) ||
          run instanceof SymbolRun symbol && symbol.getShape() != SymbolShape.INFO;
    }
@@ -207,7 +214,6 @@ public final class TitleFooter {
 
    // a line of its own height without a mark on it
    private static final String BLANK = "\u00a0";
-   private static final int MAX_ROWS = 2;
    private static final int MIN_SIZE = 9;
    private static final int DEFAULT_SIZE = 11;
 }

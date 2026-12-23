@@ -39,8 +39,9 @@ import {
 import { RichTitleCapabilities, RichTitleHost } from "./rich-title-capabilities";
 import { hasClientNotes, missingFontText, shownFindings } from "./rich-title-checks";
 import {
-   addColumn, addKey, addRow, addRun, canMoveRun, capMessage, deleteColumn, deleteRow,
-   deleteRun, hasKey, isInfoSymbol, legendSymbolSizeOutOfRange, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
+   addColumn, addKey, addLastUpdated, addRow, addRun, canAddLastUpdated, canMoveRun, capMessage,
+   deleteColumn, deleteRow, deleteRun, FOOTER_PLACES, hasKey, isEmptyFooter, isInfoSymbol,
+   legendSymbolSizeOutOfRange, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry,
    rowTargetColumn, ensureRunNames, runNameError, trimRunNames, unknownRunNames
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
@@ -252,6 +253,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          openedPlain: !this.rich
       };
 
+      if(this.caps.footer) {
+         request.footer = true;
+      }
+
       if(this.caps.legends && this.legendSymbols) {
          request.legendSymbols = JSON.parse(JSON.stringify(this.legendSymbols));
       }
@@ -286,7 +291,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    get entries(): RowEntry[] {
-      return rowEntries(this.draft, this.scriptSetsTitle);
+      return rowEntries(this.draft, this.scriptSetsTitle,
+                        this.caps.footer ? FOOTER_PLACES : undefined);
    }
 
    get scriptNote(): boolean {
@@ -318,7 +324,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    get rowsCapMessage(): string {
-      return this.draft.rows.length >= RICH_TITLE_CAPS.rows ? capMessage("rows") : null;
+      return this.draft.rows.length >= this.caps.maxRows ? this.caps.texts.rowCap : null;
    }
 
    get columnsCapMessage(): string {
@@ -409,7 +415,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    addRow(): void {
-      if(addRow(this.draft)) {
+      if(addRow(this.draft, this.caps.maxRows)) {
          this.edited();
       }
    }
@@ -459,6 +465,24 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       if(this.canAddText && this.comparison) {
          this.selectAdded(addComparisonRun(this.draft, this.selected, this.comparison, choice));
       }
+   }
+
+   // the selected row, else the last one
+   private get footerRow(): number {
+      const sel = this.selected;
+      return !sel ? this.draft.rows.length - 1 : "run" in sel ? sel.cell.row : sel.row;
+   }
+
+   get canAddLastUpdated(): boolean {
+      return canAddLastUpdated(this.draft, this.footerRow);
+   }
+
+   addLastUpdated(): void {
+      this.selectAdded(addLastUpdated(this.draft, this.footerRow));
+   }
+
+   removeFooter(): void {
+      this.onCommit.emit({ draft: null, toPlain: false, plainValue: null, flatText: null });
    }
 
    // with nothing selected the key takes a new row
@@ -632,6 +656,12 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          return;
       }
 
+      // a new footer that shows nothing changes nothing
+      if(this.caps.footer && !this.rich && isEmptyFooter(this.draft)) {
+         this.cancel();
+         return;
+      }
+
       // a failed preview leaves the last flat text
       const emit = () => {
          if(this.okBlocked) {
@@ -640,7 +670,9 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
          trimRunNames(this.draft);
          const result: RichTitleDialogResult = {
-            draft: this.draft, toPlain: false, plainValue: null,
+            // a footer that shows nothing is removed
+            draft: this.caps.footer && isEmptyFooter(this.draft) ? null : this.draft,
+            toPlain: false, plainValue: null,
             flatText: this.preview?.flatText ?? null
          };
 

@@ -193,6 +193,13 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
             icon: () => "text-size-icon",
             enabled: () => true,
             visible: () => this.chartRichTitleVisible()
+         },
+         {
+            id: () => "chart footer",
+            label: () => "_#(js:chartFooter.menu)",
+            icon: () => "text-size-icon",
+            enabled: () => true,
+            visible: () => this.chartFooterVisible()
          }
       ]));
       groups.push(new AssemblyActionGroup([
@@ -543,6 +550,11 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
       return this.composer && !this.contextProvider.vsWizard &&
          !this.vsWizardPreview &&
          !!this.model?.titleSelected && !!this.model?.vizModern;
+   }
+
+   private chartFooterVisible(): boolean {
+      return this.composer && !this.contextProvider.vsWizard && !this.vsWizardPreview &&
+         !this.annotationsSelected && !!this.model?.vizModern;
    }
 
    private chartEmptyPlotHyperlinkVisible(): boolean {

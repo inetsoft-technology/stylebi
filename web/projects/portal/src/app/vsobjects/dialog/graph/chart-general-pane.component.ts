@@ -25,9 +25,9 @@ import { PaddingPane } from "../padding-pane.component";
 import { TitlePropPane } from "../title-prop-pane.component";
 import { ModelService } from "../../../widget/services/model.service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
-import { draftFromPlain } from "../rich-title/rich-title-draft-ops";
+import { draftFromPlain, newFooter } from "../rich-title/rich-title-draft-ops";
 import { RichTitleDialogResult } from "../rich-title/rich-title-dialog.component";
-import { openRichTitleDialog } from "../rich-title/rich-title-launcher";
+import { openChartFooterDialog, openRichTitleDialog } from "../rich-title/rich-title-launcher";
 
 import { GeneralPropPane } from "../general-prop-pane.component";
 
@@ -56,6 +56,7 @@ export class ChartGeneralPane {
    @ViewChild(TipPane) tipPane: TipPane;
    @ViewChild(SizePositionPane) sizePositionPane: SizePositionPane;
    openRichTitle = openRichTitleDialog;
+   openFooter = openChartFooterDialog;
 
    constructor(private modelService: ModelService, private dialogService: DialogService) {
    }
@@ -95,6 +96,31 @@ export class ChartGeneralPane {
             legendSymbols: tp.legendSymbols
          },
          r => this.applyRichTitleResult(r));
+   }
+
+   editFooter(): void {
+      const tp = this.model.titlePropPaneModel;
+      const size = this.model.sizePositionPaneModel;
+      const pad = this.model.paddingPaneModel;
+      const follows = size.titleHeightFollowsDensity;
+
+      this.openFooter(
+         {modelService: this.modelService, dialogService: this.dialogService},
+         {
+            runtimeId: this.vsId,
+            objectId: this.assemblyName,
+            variableValues: this.variableValues,
+            seed: {draft: this.model.footer ?? newFooter(), rich: !!this.model.footer},
+            overrides: {
+               width: size.width,
+               height: size.height,
+               padding: {top: pad.top, left: pad.left, bottom: pad.bottom, right: pad.right},
+               titleVisible: tp.visible,
+               userTitleHeight: follows == null ? undefined : !follows,
+               titleHeight: size.titleHeight
+            }
+         },
+         r => this.model.footer = r.draft);
    }
 
    private applyRichTitleResult(r: RichTitleDialogResult): void {

@@ -27,6 +27,12 @@
     [scriptDefinitions]="scriptDefinitions" [assemblyName]="assemblyName"
     (editRichTitle)="editRichTitle()">
   </title-prop-pane>
+  @if (model.footerMarked) {
+    <div class="container-fluid">
+      <button type="button" class="btn btn-default" id="chart-footer-button"
+        (click)="editFooter()">_#(js:chartFooter.menu)</button>
+    </div>
+  }
 }
 <tip-pane [model]="model.tipPaneModel"></tip-pane>
 <padding-pane [model]="model.paddingPaneModel"></padding-pane>

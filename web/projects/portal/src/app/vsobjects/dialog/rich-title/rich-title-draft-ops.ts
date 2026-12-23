@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { FormatInfoModel } from "../../../common/data/format-info-model";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape
 } from "./rich-title-draft";
@@ -27,6 +28,10 @@ export const PROGRESS_DEFAULT_FILL = { light: "#0490ff", dark: "#4fa5ff" };
 export const PROGRESS_BAR = {
    fixedWidth: 96, minWidth: 16, maxWidth: 1000, height: 8, minHeight: 2, maxHeight: 16
 };
+
+export const LAST_UPDATED = "lastUpdated";
+// a footer's columns
+export const FOOTER_PLACES = ["_#(js:richTitle.align.start)", "_#(js:richTitle.align.end)"];
 
 // the default run names, each followed by a number
 const NAME_PREFIX: Record<RichTitleRunType, string> = {
@@ -51,6 +56,14 @@ export function draftFromPlain(value: string): RichTitleDraft {
       }],
       runIdMark: 0
    };
+}
+
+/** The draft of a new footer: a row with an empty run at its start. */
+export function newFooter(): RichTitleDraft {
+   const draft = draftFromPlain("");
+   draft.columns.push({ width: "AUTO", align: "END" });
+   Object.assign(draft.cells[0].runs[0], { id: newRunId(draft), name: null });
+   return draft;
 }
 
 export function newRunId(draft: RichTitleDraft): string {
@@ -135,30 +148,43 @@ function shapeLabel(shape: RichTitleShape | null | undefined): string {
    }
 }
 
-export function runLabel(run: RichTitleRunDraft, col: number): string {
+/** What a run with a source shows, for the dialog. */
+export function sourceLabel(run: RichTitleRunDraft): string {
+   return run.source === LAST_UPDATED ? "_#(js:chartFooter.lastUpdated)" : run.source;
+}
+
+export function runLabel(run: RichTitleRunDraft, col: number, places?: string[]): string {
+   const place = places?.[col] ?? `_#(js:Col) ${col + 1}`;
+
    if(run.type === "symbol") {
-      return `_#(js:Col) ${col + 1} · _#(js:Symbol) ${shapeLabel(run.shape)}`;
+      return `${place} · _#(js:Symbol) ${shapeLabel(run.shape)}`;
    }
 
    if(run.type === "key") {
-      return `_#(js:Col) ${col + 1} · _#(js:Legend)`;
+      return `${place} · _#(js:Legend)`;
+   }
+
+   if(run.source) {
+      return `${place} · ${sourceLabel(run)}`;
    }
 
    const value = run.value == null ? "" : run.value;
    const v = value.length > 30 ? value.substring(0, 30) + "…" : value;
    const kind = run.type === "badge" ? "_#(js:Badge)" :
       run.type === "progress" ? "_#(js:richTitle.run.progress)" : "_#(js:Text)";
-   return `_#(js:Col) ${col + 1} · ${kind} "${v}"`;
+   return `${place} · ${kind} "${v}"`;
 }
 
-export function rowEntries(draft: RichTitleDraft, scriptSetsTitle: boolean = false): RowEntry[] {
+export function rowEntries(draft: RichTitleDraft, scriptSetsTitle: boolean = false,
+                           places?: string[]): RowEntry[]
+{
    const ordered = readingOrder(draft);
 
    return draft.rows.map((_, row) => ({
       row,
       runs: ordered.filter(c => c.row === row)
          .reduce((list, cell) => list.concat(cell.runs.map(run => ({
-            cell, run, label: runLabel(run, cell.col) +
+            cell, run, label: runLabel(run, cell.col, places) +
                (scriptSetsTitle && run.id === "title" && run.type !== "symbol" ?
                   " · _#(js:set by script)" : "")
          }))), [] as RowEntry["runs"])
@@ -191,8 +217,8 @@ export function addColumn(draft: RichTitleDraft): boolean {
    return true;
 }
 
-export function addRow(draft: RichTitleDraft): boolean {
-   if(draft.rows.length >= RICH_TITLE_CAPS.rows) {
+export function addRow(draft: RichTitleDraft, maxRows: number = RICH_TITLE_CAPS.rows): boolean {
+   if(draft.rows.length >= maxRows) {
       return false;
    }
 
@@ -389,6 +415,51 @@ export function addRun(draft: RichTitleDraft,
    ensureRunNames(draft);
    markSpaceBefore(cell, run);
    return run;
+}
+
+/** The end cell of a footer's row, or null while the row has none. */
+function footerEnd(draft: RichTitleDraft, row: number): RichTitleCellDraft | null {
+   return findCell(draft, row, draft.columns.length - 1);
+}
+
+export function canAddLastUpdated(draft: RichTitleDraft, row: number): boolean {
+   return !coveringCell(draft, row, draft.columns.length - 1) &&
+      (footerEnd(draft, row)?.runs.length ?? 0) + 2 <= RICH_TITLE_CAPS.runsPerCell;
+}
+
+/** Adds a word and the update time at the end of a footer's row; returns the time's run. */
+export function addLastUpdated(draft: RichTitleDraft, row: number): RichTitleRunDraft | null {
+   if(!canAddLastUpdated(draft, row)) {
+      return null;
+   }
+
+   const cell = footerEnd(draft, row) ?? createCell(draft, row, draft.columns.length - 1);
+   const word = createRun(draft, "text");
+   // a catalog trims the space
+   word.value = "_#(js:chartFooter.updatedText) ";
+   const time = createRun(draft, "text");
+   time.value = "";
+   time.source = LAST_UPDATED;
+   time.format = <FormatInfoModel> {
+      type: "inetsoft.web.adhoc.model.FormatInfoModel", color: null, backgroundColor: null,
+      font: null, align: null, format: "DateFormat", dateSpec: "Custom",
+      formatSpec: "yyyy-MM-dd HH:mm z"
+   };
+   cell.runs.push(word, time);
+   ensureRunNames(draft);
+   markSpaceBefore(cell, word);
+   return time;
+}
+
+/** True when a footer has a run that shows the update time. */
+export function isTimed(draft: RichTitleDraft): boolean {
+   return draft.cells.some(c => c.runs.some(r => r.source === LAST_UPDATED));
+}
+
+/** True when a footer would show nothing, so it isn't stored. */
+export function isEmptyFooter(draft: RichTitleDraft): boolean {
+   return draft.cells.every(c => c.runs.every(
+      r => r.type === "text" && !r.source && (r.value ?? "").trim() === ""));
 }
 
 export function hasKey(draft: RichTitleDraft): boolean {

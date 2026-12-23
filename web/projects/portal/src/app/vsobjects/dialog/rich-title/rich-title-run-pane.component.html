@@ -64,30 +64,42 @@
 </ng-template>
 <div class="rich-title-run-pane">
   <div class="rich-title-scope"><span class="rich-title-scope-title">_#(js:This run)</span></div>
-  <div class="shell-form-row--field">
-    <div class="form-floating">
-      <input type="text" class="form-control" id="rich-title-name"
-        title="_#(js:richTitle.name.hint)"
-        [class.is-invalid]="!!nameError" [attr.aria-invalid]="!!nameError"
-        aria-describedby="rich-title-name-error"
-        [value]="run.name == null ? '' : run.name"
-        (input)="setName($any($event.target).value)" (blur)="trimName()">
-      <label for="rich-title-name" title="_#(js:richTitle.name.hint)">_#(js:Name)</label>
+  @if (!titleCaps().footer) {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <input type="text" class="form-control" id="rich-title-name"
+          title="_#(js:richTitle.name.hint)"
+          [class.is-invalid]="!!nameError" [attr.aria-invalid]="!!nameError"
+          aria-describedby="rich-title-name-error"
+          [value]="run.name == null ? '' : run.name"
+          (input)="setName($any($event.target).value)" (blur)="trimName()">
+        <label for="rich-title-name" title="_#(js:richTitle.name.hint)">_#(js:Name)</label>
+      </div>
+      <div id="rich-title-name-error" role="alert">
+        @if (nameError) {
+          <span class="invalid-feedback d-block">{{nameError}}</span>
+        }
+      </div>
     </div>
-    <div id="rich-title-name-error" role="alert">
-      @if (nameError) {
-        <span class="invalid-feedback d-block">{{nameError}}</span>
+  }
+  @if (run.source) {
+    <div class="shell-form-row--field" id="chart-footer-source">
+      <div>{{sourceLabel(run)}}</div>
+      @if (isTime) {
+        <div class="rich-title-why small">_#(js:chartFooter.lastUpdatedHint)</div>
       }
     </div>
-  </div>
-  @if (!isKey && !isProgress) {
+  }
+  @if (!isKey && !isProgress && !run.source) {
     <div class="shell-form-row--field">
       <div class="form-floating">
         <select class="form-control" id="rich-title-type"
           (change)="setType($any($event.target).value)">
           <option value="text" [selected]="run.type === 'text'">_#(js:Text)</option>
           <option value="symbol" [selected]="run.type === 'symbol'">_#(js:Symbol)</option>
-          <option value="badge" [selected]="run.type === 'badge'">_#(js:Badge)</option>
+          @if (!titleCaps().footer) {
+            <option value="badge" [selected]="run.type === 'badge'">_#(js:Badge)</option>
+          }
         </select>
         <label for="rich-title-type">_#(js:Type)</label>
       </div>
@@ -146,7 +158,7 @@
         <div class="form-floating">
           <select class="form-control" id="rich-title-size-mode"
             (change)="setSizeMode($any($event.target).value)">
-            <option value="title" [selected]="!run.font">_#(js:Title size)</option>
+            <option value="title" [selected]="!run.font">{{titleCaps().texts.size}}</option>
             <option value="pixels" [selected]="!!run.font">_#(js:Pixels)</option>
           </select>
           <label for="rich-title-size-mode">_#(js:Size)</label>
@@ -166,46 +178,48 @@
     <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-content">
       <div class="rich-title-group-heading" id="rich-title-group-content">_#(js:Content)</div>
       @if (!isKey) {
-        <div class="shell-form-row--field">
-          <div class="form-floating">
-            <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
-              [variables]="variableValues"
-              [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
-              [columnTreeRoot]="scriptTreeModel?.columnTree"
-              [functionTreeRoot]="scriptTreeModel?.functionTree"
-              [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-              [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
-              ariaLabelledby="rich-title-value-label"
-              [value]="run.value" (valueChange)="setValue($event)">
-            </dynamic-combo-box>
-            <label id="rich-title-value-label">_#(js:Value)</label>
-          </div>
-          <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
-          @let note = pointer;
-          @if (note) {
-            <div class="rich-title-field-note rich-title-pointer-note small" role="note">
-              <span class="rich-title-warn-glyph" aria-hidden="true"></span>
-              <span>
-                <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
-                @if (note.kind === 'pointer') {
-                  <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
-                }
-                @if (note.badgeNote) {
-                  <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
-                }
-                @if (note.capped) {
-                  <span class="rich-title-pointer-cap d-block">{{capText}}</span>
-                }
-                @else if (note.action) {
-                  <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
-                    (click)="fixPointer()">{{pointerButton(note)}}</button>
-                }
-              </span>
+        @if (!run.source) {
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
+                [variables]="variableValues"
+                [vsId]="vsId" [assemblyName]="objectId" [isCondition]="true"
+                [columnTreeRoot]="scriptTreeModel?.columnTree"
+                [functionTreeRoot]="scriptTreeModel?.functionTree"
+                [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+                [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+                ariaLabelledby="rich-title-value-label"
+                [value]="run.value" (valueChange)="setValue($event)">
+              </dynamic-combo-box>
+              <label id="rich-title-value-label">_#(js:Value)</label>
             </div>
-          }
-          <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
-          <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
-        </div>
+            <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'VALUE'}"></ng-container>
+            @let note = pointer;
+            @if (note) {
+              <div class="rich-title-field-note rich-title-pointer-note small" role="note">
+                <span class="rich-title-warn-glyph" aria-hidden="true"></span>
+                <span>
+                  <span class="rich-title-pointer-text">{{pointerText(note)}}</span>
+                  @if (note.kind === 'pointer') {
+                    <span class="rich-title-pointer-auto d-block">_#(js:For a direction that follows the data, use an Auto symbol.)</span>
+                  }
+                  @if (note.badgeNote) {
+                    <span class="rich-title-pointer-badge d-block">_#(js:A badge's leading symbol always comes first.)</span>
+                  }
+                  @if (note.capped) {
+                    <span class="rich-title-pointer-cap d-block">{{capText}}</span>
+                  }
+                  @else if (note.action) {
+                    <button type="button" class="btn btn-link btn-sm rich-title-pointer-fix"
+                      (click)="fixPointer()">{{pointerButton(note)}}</button>
+                  }
+                </span>
+              </div>
+            }
+            <ng-container [ngTemplateOutlet]="traps" [ngTemplateOutletContext]="{$implicit: run.value}"></ng-container>
+            <ng-container [ngTemplateOutlet]="links" [ngTemplateOutletContext]="{$implicit: 'value'}"></ng-container>
+          </div>
+        }
         @if (isProgress) {
           <div class="shell-form-row--field">
             <div class="form-floating">
@@ -325,11 +339,13 @@
               }
             </div>
           }
-          <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="rich-title-signed"
-              [checked]="!!run.signed" (change)="setSigned($any($event.target).checked)">
-            <label class="form-check-label" for="rich-title-signed">_#(js:richTitle.signed)</label>
-          </div>
+          @if (!run.source) {
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="rich-title-signed"
+                [checked]="!!run.signed" (change)="setSigned($any($event.target).checked)">
+              <label class="form-check-label" for="rich-title-signed">_#(js:richTitle.signed)</label>
+            </div>
+          }
         }
       }
       @if (!isProgress) {
@@ -337,7 +353,7 @@
           <div class="form-floating">
             <select class="form-control" id="rich-title-font-mode"
               (change)="setFontMode($any($event.target).value)">
-              <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
+              <option value="inherit" [selected]="!run.font">{{titleCaps().texts.font}}</option>
               <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
             </select>
             <label for="rich-title-font-mode">_#(js:Font)</label>
@@ -413,7 +429,7 @@
       }
     </div>
   }
-  @if (!isInfo && !isKey) {
+  @if (!isInfo && !isKey && !run.source) {
     <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-checks">
       <div class="rich-title-group-heading" id="rich-title-group-checks">_#(js:Data checks)</div>
       @if (driverShown) {
@@ -543,7 +559,7 @@
     </div>
   </div>
   <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-place">
-    <div class="rich-title-group-heading" id="rich-title-group-place">_#(js:Place in title)</div>
+    <div class="rich-title-group-heading" id="rich-title-group-place">{{titleCaps().texts.place}}</div>
     <div class="shell-form-row--field">
       <div class="form-floating">
         <select class="form-control" id="rich-title-column"
@@ -556,13 +572,15 @@
         <label for="rich-title-column">_#(js:Column)</label>
       </div>
     </div>
-    <div class="form-check">
-      <input class="form-check-input" type="checkbox" id="rich-title-break"
-        title="_#(js:Puts this run and the runs after it on the next line of the same cell.)"
-        [checked]="run.breakBefore" (change)="setBreakBefore($any($event.target).checked)">
-      <label class="form-check-label" for="rich-title-break"
-        title="_#(js:Puts this run and the runs after it on the next line of the same cell.)">_#(js:Start a new line)</label>
-    </div>
+    @if (!titleCaps().footer) {
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="rich-title-break"
+          title="_#(js:Puts this run and the runs after it on the next line of the same cell.)"
+          [checked]="run.breakBefore" (change)="setBreakBefore($any($event.target).checked)">
+        <label class="form-check-label" for="rich-title-break"
+          title="_#(js:Puts this run and the runs after it on the next line of the same cell.)">_#(js:Start a new line)</label>
+      </div>
+    }
     @if (run.type === 'text') {
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="rich-title-space-before"
@@ -571,18 +589,20 @@
         <label class="form-check-label" for="rich-title-space-before"
           title="_#(js:Puts one space between this run and the text run before it on the same line.)">_#(js:Space before)</label>
       </div>
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="rich-title-value-run"
-          title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"
-          [checked]="!!run.valueRun" [disabled]="!valueRunApplies"
-          [attr.aria-describedby]="valueRunApplies ? null : 'rich-title-value-run-why'"
-          (change)="setValueRun($any($event.target).checked)">
-        <label class="form-check-label" for="rich-title-value-run"
-          title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)">_#(js:Shrink when narrow, never cut off)</label>
-        @if (!valueRunApplies) {
-          <div class="rich-title-why small" id="rich-title-value-run-why">_#(js:Only works in a Fill column.)</div>
-        }
-      </div>
+      @if (!titleCaps().footer) {
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="rich-title-value-run"
+            title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"
+            [checked]="!!run.valueRun" [disabled]="!valueRunApplies"
+            [attr.aria-describedby]="valueRunApplies ? null : 'rich-title-value-run-why'"
+            (change)="setValueRun($any($event.target).checked)">
+          <label class="form-check-label" for="rich-title-value-run"
+            title="_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)">_#(js:Shrink when narrow, never cut off)</label>
+          @if (!valueRunApplies) {
+            <div class="rich-title-why small" id="rich-title-value-run-why">_#(js:Only works in a Fill column.)</div>
+          }
+        </div>
+      }
     }
   </div>
   @if (titleCaps().legends && isKey && keyEmpty) {

@@ -108,7 +108,7 @@ export class RichTitleHighlightPane {
       return driverNowText(this.preview?.driverText);
    }
 
-   private readonly titleCaps = injectTitleCaps();
+   readonly titleCaps = injectTitleCaps();
    readonly findingText = (finding: RichTitleFinding) => findingText(finding, this.titleCaps());
    private readonly ruleKeys = new WeakMap<object, number>();
    private ruleCount = 0;

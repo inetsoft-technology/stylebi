@@ -20,7 +20,7 @@ import { of } from "rxjs";
 import { AssemblyActionEvent } from "../../../../common/action/assembly-action-event";
 import { Tool } from "../../../../../../../shared/util/tool";
 import {
-   CHART_TITLE, TABLE_TITLE
+   CHART_FOOTER, CHART_TITLE, TABLE_TITLE
 } from "../../../../vsobjects/dialog/rich-title/rich-title-capabilities";
 import { CalcTableActionHandlerDirective } from "./calc-table-action-handler.directive";
 import { ChartActionHandlerDirective } from "./chart-action-handler.directive";
@@ -50,7 +50,7 @@ describe("Rich Title... in the composer's action handlers", () => {
       };
       modelService = {
          getModel: vi.fn((uri: string) =>
-            of(uri.indexOf("/rich-title/model/") >= 0 ? { draft, rich: false } : {}))
+            of(uri.indexOf("/rich-title/") >= 0 ? { draft, rich: false } : {}))
       };
       socket = { sendEvent: vi.fn() };
    });
@@ -112,5 +112,28 @@ describe("Rich Title... in the composer's action handlers", () => {
       proto.showRichTitleDialog();
       expect(dialogService.open).toHaveBeenCalledTimes(1);
       expect(instance.caps).toBe(CHART_TITLE);
+   });
+
+   it("opens a chart's footer dialog and sends its result", async () => {
+      const handler = new ChartActionHandlerDirective(
+         modelService, dialogService, socket, { get: vi.fn() } as any, {} as any, context);
+      const model: any = { absoluteName: "Chart 1", vizModern: true };
+      const actions = { onAssemblyActionEvent: new EventEmitter<any>() };
+      handler.model = model;
+      handler.vsInfo = { runtimeId: "rt/1", socketConnection: socket, vsObjects: [] } as any;
+      handler.actions = actions as any;
+      actions.onAssemblyActionEvent.emit(new AssemblyActionEvent("chart footer", model, null));
+
+      expect(modelService.getModel.mock.calls[0][0]).toBe(
+         "../api/composer/vs/rich-title/footer-model/" + Tool.encodeURIPath("Chart 1") + "/" +
+         Tool.byteEncode("rt/1"));
+      expect(instance.caps).toBe(CHART_FOOTER);
+      model.absoluteName = "Renamed";
+      commit({ draft: null, toPlain: false, plainValue: null, flatText: null });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(socket.sendEvent.mock.calls.map((c: any[]) => [c[0], { ...c[1] }])).toEqual(
+         [["/events/composer/viewsheet/objects/changeChartFooter",
+           { name: "Chart 1", draft: null }]]);
    });
 });

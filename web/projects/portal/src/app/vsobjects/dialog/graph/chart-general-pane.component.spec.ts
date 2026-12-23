@@ -15,10 +15,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
 import { ModelService } from "../../../widget/services/model.service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
 import { ChartGeneralPaneModel } from "../../model/chart-general-pane-model";
-import { draftFromPlain } from "../rich-title/rich-title-draft-ops";
+import { draftFromPlain, newFooter } from "../rich-title/rich-title-draft-ops";
 import { RichTitleDialogResult } from "../rich-title/rich-title-dialog.component";
 import { ChartGeneralPane } from "./chart-general-pane.component";
 
@@ -252,5 +254,69 @@ describe("ChartGeneralPane rich title", () => {
       const seed = launcher.open.mock.calls[0][1].seed;
       expect(seed.scriptRunNames).toEqual(["delta"]);
       expect(seed.draft.cells[0].runs[0].name).toBe("title");
+   });
+});
+
+describe("ChartGeneralPane footer", () => {
+   const open = vi.fn();
+   const footerPane = (model: Partial<ChartGeneralPaneModel>) => {
+      const comp = pane({footerMarked: true, ...model});
+      comp.openFooter = open;
+      return comp;
+   };
+
+   beforeEach(() => { open.mockReset(); });
+
+   it("seeds the dialog with a new or the pending footer and the unsaved layout", () => {
+      const comp = footerPane({});
+      comp.editFooter();
+
+      const [, args] = open.mock.calls[0];
+      expect(args.runtimeId).toBe("rt-1");
+      expect(args.objectId).toBe("Chart1");
+      expect(args.seed).toEqual({draft: newFooter(), rich: false});
+      expect(args.overrides).toEqual({
+         width: 640, height: 300, padding: {top: 1, left: 2, bottom: 3, right: 4},
+         titleVisible: true, userTitleHeight: true, titleHeight: 41
+      });
+
+      const footer = newFooter();
+      open.mockImplementation((...a: any[]) => a[2](result({draft: footer})));
+      comp.editFooter();
+      expect(comp.model.footer).toBe(footer);
+      expect(comp.model.titlePropPaneModel.title).toBe("Plain");
+
+      open.mockImplementation((...a: any[]) => a[2](result({draft: null})));
+      comp.editFooter();
+      expect(open.mock.calls[2][1].seed).toEqual({draft: footer, rich: true});
+      expect(comp.model.footer).toBeNull();
+   });
+
+   it("cancel leaves the pending footer", () => {
+      const footer = newFooter();
+      const comp = footerPane({footer});
+      comp.editFooter();
+      expect(comp.model.footer).toBe(footer);
+   });
+
+   it("shows its button only for a marked chart", () => {
+      for(const marked of [true, undefined]) {
+         TestBed.configureTestingModule({
+            imports: [ChartGeneralPane],
+            providers: [{provide: ModelService, useValue: {}}, {provide: DialogService, useValue: {}}]
+         });
+         TestBed.overrideComponent(
+            ChartGeneralPane, {set: {imports: [], schemas: [NO_ERRORS_SCHEMA]}});
+         const fixture = TestBed.createComponent(ChartGeneralPane);
+         fixture.componentInstance.model = pane({footerMarked: marked}).model;
+         fixture.componentInstance.openFooter = open;
+         fixture.detectChanges();
+         const button = fixture.nativeElement.querySelector("#chart-footer-button");
+         expect(!!button).toBe(!!marked);
+         button?.click();
+         TestBed.resetTestingModule();
+      }
+
+      expect(open).toHaveBeenCalledTimes(1);
    });
 });

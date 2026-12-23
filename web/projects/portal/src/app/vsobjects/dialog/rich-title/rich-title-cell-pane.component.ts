@@ -24,7 +24,7 @@ import {
    RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleRunPreview,
    RichTitleTone
 } from "./rich-title-draft";
-import { maxColSpan, maxRowSpan, spansFillColumn } from "./rich-title-draft-ops";
+import { FOOTER_PLACES, isTimed, maxColSpan, maxRowSpan, spansFillColumn } from "./rich-title-draft-ops";
 import { RichTitleBoxHighlightPane } from "./rich-title-box-highlight-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 
@@ -51,7 +51,9 @@ export class RichTitleCellPane {
    @Output() changed = new EventEmitter<void>();
 
    get scopeNote(): string {
-      return `_#(js:row) ${this.cell.row + 1}, _#(js:column) ${this.cell.col + 1} · _#(js:every run in this cell)`;
+      const place = this.titleCaps().footer ? FOOTER_PLACES[this.cell.col] :
+         `_#(js:column) ${this.cell.col + 1}`;
+      return `_#(js:row) ${this.cell.row + 1}, ${place} · _#(js:every run in this cell)`;
    }
 
    get rowSpanMax(): number {
@@ -62,7 +64,7 @@ export class RichTitleCellPane {
       return maxColSpan(this.draft, this.cell);
    }
 
-   private readonly titleCaps = injectTitleCaps();
+   readonly titleCaps = injectTitleCaps();
    readonly legendWrapHint = "_#(js:The legend takes two lines: entries that don't fit line 1 go to line 2, and \"+N more\" ends line 2. The row is always two lines tall. A fixed-height row too short for two lines keeps one.)";
    readonly hideHintToday = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)";
    readonly hideHintLegend = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first. A legend counts as about eight characters wide in this check, so it shows \"+N more\" before any cell drops.)";
@@ -78,6 +80,11 @@ export class RichTitleCellPane {
    }
 
    get canWrap(): boolean {
+      // a footer is never more than two lines, and a time never moves a break
+      if(this.titleCaps().footer && (this.draft.rows.length > 1 || isTimed(this.draft))) {
+         return false;
+      }
+
       return spansFillColumn(this.draft, this.cell) || this.legendOnly;
    }
 

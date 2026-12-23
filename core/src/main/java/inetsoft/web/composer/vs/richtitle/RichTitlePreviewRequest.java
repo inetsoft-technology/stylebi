@@ -100,7 +100,43 @@ public class RichTitlePreviewRequest implements Serializable {
       this.legendSymbols = legendSymbols;
    }
 
+   /**
+    * @return true if the draft is the chart's footer.
+    */
+   public boolean isFooter() {
+      return footer;
+   }
+
+   public void setFooter(boolean footer) {
+      this.footer = footer;
+   }
+
+   /**
+    * @return the chart height to use, or null for the stored one.
+    */
+   public Integer getHeight() {
+      return height;
+   }
+
+   public void setHeight(Integer height) {
+      this.height = height;
+   }
+
+   /**
+    * @return whether the chart shows its title, or null for the stored setting.
+    */
+   public Boolean getTitleVisible() {
+      return titleVisible;
+   }
+
+   public void setTitleVisible(Boolean titleVisible) {
+      this.titleVisible = titleVisible;
+   }
+
    private RichTitleDraft draft;
+   private boolean footer;
+   private Integer height;
+   private Boolean titleVisible;
    private RichTitleLegendSymbolEdits legendSymbols;
    private Integer width;
    private RichTitleDraft.Padding padding;

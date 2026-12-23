@@ -299,6 +299,25 @@ public class ComposerObjectController {
    }
 
    /**
+    * Apply a footer draft to a chart, or remove its footer.
+    *
+    * @param event      the event parameters.
+    * @param principal  a principal identifying the current user.
+    * @param dispatcher the command dispatcher.
+    *
+    * @throws Exception if unable to retrieve/edit object.
+    */
+   @Undoable
+   @LoadingMask
+   @MessageMapping("composer/viewsheet/objects/changeChartFooter")
+   public void changeChartFooter(@Payload ChangeChartFooterEvent event, Principal principal,
+                                 CommandDispatcher dispatcher) throws Exception
+   {
+      composerObjectServiceProxy.changeChartFooter(runtimeViewsheetRef.getRuntimeId(), event,
+                                                   principal, dispatcher);
+   }
+
+   /**
     * Change the lock state of the object.
     *
     * @param event      the event parameters.

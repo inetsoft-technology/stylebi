@@ -54,9 +54,10 @@ import {
    showsLeadingDriver, useDirectionSymbol
 } from "./rich-title-rule-ops";
 import {
-   capMessage, convertRun, coveringCell, insertSeriesDot, isInfoSymbol, isSeriesColor,
-   legendSymbolSizeOutOfRange, moveRunToColumn, PROGRESS_BAR, PROGRESS_DEFAULT_FILL,
-   RICH_TITLE_CAPS, runNameError, showsSeriesDot, spansFillColumn
+   capMessage, convertRun, coveringCell, FOOTER_PLACES, insertSeriesDot, isInfoSymbol,
+   isSeriesColor, LAST_UPDATED, legendSymbolSizeOutOfRange, moveRunToColumn, PROGRESS_BAR,
+   PROGRESS_DEFAULT_FILL,
+   RICH_TITLE_CAPS, runNameError, showsSeriesDot, sourceLabel, spansFillColumn
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
@@ -130,7 +131,18 @@ export class RichTitleRunPane {
    @Input() vsId: string;
    @Input() variableValues: string[] = [];
    @Input() scriptTreeModel: ScriptPaneTreeModel = null;
-   readonly shapes = SHAPES;
+
+   // a footer has no tooltip
+   get shapes(): typeof SHAPES {
+      return this.titleCaps().footer ? LEADING_SHAPES : SHAPES;
+   }
+
+   readonly sourceLabel = sourceLabel;
+
+   get isTime(): boolean {
+      return this.run.source === LAST_UPDATED;
+   }
+
    readonly leadingShapes = LEADING_SHAPES;
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
@@ -161,7 +173,7 @@ export class RichTitleRunPane {
    get tipsHost(): string | null {
       const shown: string[] = [];
 
-      if(this.run.type !== "symbol") {
+      if(this.run.type !== "symbol" && !this.run.source) {
          shown.push("value");
       }
 
@@ -393,8 +405,9 @@ export class RichTitleRunPane {
    }
 
    // Inherit's tooltip
-   get inheritTitle(): string {
-      return "_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)";
+   get inheritTitle(): string | null {
+      return this.titleCaps().footer ? null :
+         "_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)";
    }
 
    // what Inherit draws: muted for an info symbol or a key, else the box's or the title's ink
@@ -701,13 +714,14 @@ export class RichTitleRunPane {
          const target = cover ? null : this.draft.cells.find(
             c => c !== this.cell && c.row === this.cell.row && c.col === index);
          const full = !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+         const name = (this.titleCaps().footer ? FOOTER_PLACES[index] : null) ?? String(index + 1);
 
          return {
             index,
             label: cover ?
-               `${index + 1} (_#(js:Covered by the cell in row) ${cover.row + 1}, ` +
+               `${name} (_#(js:Covered by the cell in row) ${cover.row + 1}, ` +
                   `_#(js:column) ${cover.col + 1})` :
-               full ? `${index + 1} (${capMessage("runs")})` : String(index + 1),
+               full ? `${name} (${capMessage("runs")})` : name,
             disabled: !!cover || full
          };
       });
