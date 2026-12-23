@@ -57,7 +57,7 @@
 }
 <div class="modal-footer">
   @if (embeddedOnly) {
-    <button type="button" class="btn btn-default"
+    <button type="button" class="btn btn-default" [class.me-auto]="vizShell"
     (click)="reset()">_#(Reset)</button>
   }
   @if (vizShell) {

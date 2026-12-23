@@ -105,11 +105,13 @@ describe("Select Emails Enter and footer reason (#85258)", () => {
          .map((b: HTMLElement) => b.textContent.trim());
 
       expect(labels).toEqual(["_#(Reset)", "_#(Cancel)", "_#(OK)"]);
+      expect(fixture.nativeElement.querySelector(".modal-footer button").classList).toContain("me-auto");
    });
 
    it("Classic: no reason line", async () => {
       const { fixture } = await open();
 
       expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
+      expect(fixture.nativeElement.querySelector(".modal-footer button").classList).not.toContain("me-auto");
    });
 });
