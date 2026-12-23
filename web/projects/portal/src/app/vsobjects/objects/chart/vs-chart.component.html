@@ -205,7 +205,8 @@
         [style.width.px]="model.footer.width"
         [style.height.px]="model.footer.laneHeight"
         [style.z-index]="viewer ? zIndex + 1 : 0"
-        (mousedown)="pressFooter()">
+        (mousedown)="pressFooter()"
+        (dblclick)="openFooter()">
       </vs-rich-title>
     }
     <vs-preview-table [assemblyName]="getAssemblyName()" [linkUri]="vsInfo?.linkUri"

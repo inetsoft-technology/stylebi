@@ -366,9 +366,8 @@ public class RichTitleDialogService {
 
       if(timed) {
          // the time is known once the plot's data is read
-         plotGraph(box, objectId, chart);
          copy.setDataTime(DataTime.NONE);
-         ChartDataTime.record(box, copy);
+         ChartDataTime.record(plot(box, objectId, chart), copy);
       }
 
       DataTime time = copy.getDataTime();
@@ -581,6 +580,12 @@ public class RichTitleDialogService {
    private static EGraph plotGraph(ViewsheetSandbox box, String objectId,
                                    ChartVSAssemblyInfo info)
    {
+      VGraphPair pair = plot(box, objectId, info);
+      return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+   }
+
+   // the chart's plot, or null when it can't be built
+   private static VGraphPair plot(ViewsheetSandbox box, String objectId, ChartVSAssemblyInfo info) {
       VGraphPair pair = null;
 
       if(box != null) {
@@ -596,7 +601,7 @@ public class RichTitleDialogService {
          }
       }
 
-      return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+      return pair;
    }
 
    List<ChartKeyLegends.Source> legendSources(EGraph graph) {

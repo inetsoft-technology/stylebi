@@ -114,7 +114,11 @@ public final class DataReadTime {
    void addAll(DataReadTime reads) {
       if(reads != null) {
          addTime(reads.get());
-         failed |= reads.failed;
+
+         // not |=, which could undo what another thread sets meanwhile
+         if(reads.failed) {
+            failed = true;
+         }
       }
    }
 

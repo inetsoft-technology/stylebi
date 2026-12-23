@@ -402,7 +402,7 @@ public class VSChartAreasService {
    {
       if(pair != null && pair.isCompleted()) {
          ChartSeriesTable.record(pair, state.getChartAssemblyInfo());
-         ChartDataTime.record(state.getViewsheetSandbox(), state.getChartAssemblyInfo());
+         ChartDataTime.record(pair, state.getChartAssemblyInfo());
       }
 
       return new VSChartModel.VSChartModelFactory().createModel(

@@ -17,10 +17,12 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.mv.MVAssetQuery;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
@@ -44,6 +46,7 @@ import inetsoft.util.script.graal.pool.PoolConfig;
 import org.apache.derby.jdbc.EmbeddedDataSource;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -56,9 +59,8 @@ import java.sql.Statement;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.Mockito.doAnswer;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * When the data of a chart was read, from real queries on Derby: also of the tables its query reads
@@ -88,6 +90,7 @@ class ChartReadTimeTest {
       XRepository service = (XRepository) ReflectionTestUtils.getField(sessionManager, "service");
       doAnswer(inv -> {
          executions.incrementAndGet();
+         sent = System.currentTimeMillis();
 
          if(failing) {
             throw new MessageException("Query timeout");
@@ -132,7 +135,7 @@ class ChartReadTimeTest {
       CoreTool.clearUserMessage();
       ThreadContext.setPrincipal(oldPrincipal);
       SreeEnv.remove(PoolConfig.ENABLED);
-      AssetDataCache.getCache().clearCache();
+      clearCaches();
    }
 
    // the join is computed here from two queries, which the cache keeps apart from its result
@@ -322,11 +325,11 @@ class ChartReadTimeTest {
    void aSlowQueryIsAsOldAsItsStart() throws Exception {
       box = open(Source.TABLE);
       long before = System.currentTimeMillis();
-      delay = 150;
+      delay = 50;
       long first = draw(box);
       delay = 0;
 
-      assertTrue(first >= before && first < before + 150, first - before + "");
+      assertTrue(first >= before && first <= sent, before + " " + first + " " + sent);
       AssetDataCache.getCache().clearCache();
       second = open(Source.TABLE);
       assertNear(first, draw(second), "its rows are kept with it");
@@ -430,6 +433,53 @@ class ChartReadTimeTest {
       chart.setBrushSelection(null);
       touch(box);
       assertTrue(draw(box) >= first + 120, "without the brush only the new read counts");
+   }
+
+   // as of a view, whose own result isn't kept: only the whole one can tell the next reader
+   @Test
+   void aKeptResultHasTheTimeOfWhatIsNotKept() throws Exception {
+      box = open(Source.TABLE);
+      TableAssembly table = (TableAssembly)
+         box.getViewsheet().getBaseWorksheet().getAssembly("T1");
+      AssetDataCache cache = AssetDataCache.getCache();
+      MVAssetQuery view = mock(MVAssetQuery.class);
+      when(view.getTableLens(any())).thenAnswer(inv -> {
+         DataReadTime.add(1000);
+         return new DefaultTableLens(new Object[][] { { "g", "id" }, { 1, 10 } });
+      });
+      // on this thread, where the static mock works
+      ThreadPool pool = mock(ThreadPool.class);
+      doAnswer(inv -> {
+         ((Runnable) inv.getArgument(0)).run();
+         return null;
+      }).when(pool).add(any());
+      Object oldPool = ReflectionTestUtils.getField(cache, "pool");
+      ReflectionTestUtils.setField(cache, "pool", pool);
+
+      try(MockedStatic<AssetQuery> queries = mockStatic(AssetQuery.class, CALLS_REAL_METHODS)) {
+         queries.when(() -> AssetQuery.createAssetQuery(
+            any(), anyInt(), any(), anyBoolean(), anyLong(), anyBoolean(), anyBoolean()))
+            .thenReturn(view);
+
+         for(int viewer = 1; viewer <= 2; viewer++) {
+            DataReadTime reads = DataReadTime.begin();
+
+            try {
+               assertNotNull(cache.getData(null, table, box.getAssetQuerySandbox(), null,
+                                           AssetQuerySandbox.RUNTIME_MODE, true, -1, null));
+            }
+            finally {
+               reads.endApart();
+            }
+
+            assertEquals(1000, reads.get(), "viewer " + viewer);
+         }
+      }
+      finally {
+         ReflectionTestUtils.setField(cache, "pool", oldPool);
+      }
+
+      verify(view, times(1)).getTableLens(any());
    }
 
    private static void assertNear(long expected, long actual, String message) {
@@ -626,6 +676,7 @@ class ChartReadTimeTest {
    private Principal oldPrincipal;
    private volatile boolean failing;
    private volatile long delay;
+   private volatile long sent;
    private final AtomicInteger executions = new AtomicInteger();
 
    private static final String CHART = "Chart1";

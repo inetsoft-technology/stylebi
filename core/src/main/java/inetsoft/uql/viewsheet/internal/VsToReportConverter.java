@@ -2001,7 +2001,7 @@ public class VsToReportConverter {
       }
 
       // and its footer the time that plot's data was read
-      ChartDataTime.record(box, cinfo);
+      ChartDataTime.record(pair, cinfo);
 
       if (data == null && pair != null) {
          data = pair.getData();

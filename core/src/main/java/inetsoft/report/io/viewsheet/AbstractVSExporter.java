@@ -1838,7 +1838,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      }
 
                      // the footer shows when the data of that plot was read, with any title
-                     ChartDataTime.record(box, info);
+                     ChartDataTime.record(pair, info);
                      ResolvedRichTitle footer = info.resolveFooter(
                         size.width, size.height, false, footerDark(info, name));
 

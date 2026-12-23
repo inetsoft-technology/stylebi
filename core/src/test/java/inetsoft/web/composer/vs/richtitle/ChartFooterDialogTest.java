@@ -64,6 +64,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.Dimension;
 import java.awt.Point;
@@ -224,7 +225,7 @@ class ChartFooterDialogTest {
       assertEquals("Source: Billing|Updated \u2014", FooterFixtures.drawn(none.getTitle()));
 
       ViewsheetSandbox box = spy(box());
-      doReturn(DataTime.of(1_766_400_000_000L)).when(box).getChartDataTime(CHART);
+      ReflectionTestUtils.setField(plot(), "dataTime", DataTime.of(1_766_400_000_000L));
       RuntimeViewsheet rvs = spy(composer.getRuntimeViewsheet());
       doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
       ViewsheetService engine = mock(ViewsheetService.class);

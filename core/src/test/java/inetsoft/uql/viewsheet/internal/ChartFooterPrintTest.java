@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.*;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
@@ -168,11 +169,10 @@ class ChartFooterPrintTest {
    void theTimeIsThatOfThePrintedPlot() throws Exception {
       ChartVSAssembly chart = chart(Title.HIDDEN, FooterFixtures.updated());
       ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VGraphPair pair = mock(VGraphPair.class);
+      when(pair.getDataTime()).thenReturn(DataTime.of(0L));
       when(box.getVGraphPair(any(), anyBoolean(), any(), anyBoolean(), anyDouble(), anyBoolean()))
-         .thenAnswer(inv -> {
-            when(box.getChartDataTime("Chart1")).thenReturn(DataTime.of(0L));
-            return null;
-         });
+         .thenReturn(pair);
       RichTitlePainter painter = (RichTitlePainter) print(chart, box).footer().getPainter();
 
       assertTrue(FooterFixtures.drawn(painter.getTitle()).matches(

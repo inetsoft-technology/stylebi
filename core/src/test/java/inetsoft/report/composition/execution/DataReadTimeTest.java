@@ -36,6 +36,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -126,6 +127,53 @@ class DataReadTimeTest {
          assertEquals(100, reads.get(), "union");
          assertEquals(failing >= 0, reads.isFailed());
       }
+   }
+
+   // two parts end at the same moment, the failed one and one that is fine
+   @Test
+   void aFailureIsNotLostToAPartThatEndsWithIt() throws Exception {
+      DataReadTime fine = DataReadTime.begin();
+      fine.endApart();
+      DataReadTime failed = DataReadTime.begin();
+      DataReadTime.addFailure();
+      failed.endApart();
+      DataReadTime[] wholes = new DataReadTime[ROUNDS];
+
+      for(int i = 0; i < ROUNDS; i++) {
+         wholes[i] = DataReadTime.begin();
+         wholes[i].endApart();
+      }
+
+      AtomicInteger round = new AtomicInteger(-1);
+      AtomicInteger ended = new AtomicInteger();
+      Thread other = new Thread(() -> {
+         for(int i = 0; i < ROUNDS; i++) {
+            while(round.get() < i) {
+               Thread.onSpinWait();
+            }
+
+            wholes[i].addAll(fine);
+            ended.incrementAndGet();
+         }
+      });
+      other.setDaemon(true);
+      other.start();
+      int lost = 0;
+
+      for(int i = 0; i < ROUNDS && other.isAlive(); i++) {
+         round.set(i);
+         wholes[i].addAll(failed);
+
+         while(ended.get() <= i && other.isAlive()) {
+            Thread.onSpinWait();
+         }
+
+         lost += wholes[i].isFailed() ? 0 : 1;
+      }
+
+      other.join(10_000);
+      assertEquals(ROUNDS, ended.get(), "premise: every round ran");
+      assertEquals(0, lost);
    }
 
    @Test
@@ -288,6 +336,8 @@ class DataReadTimeTest {
 
       ReflectionTestUtils.setField(query, "queries", queries);
    }
+
+   private static final int ROUNDS = 100_000;
 
    private static TableAssemblyOperator operator(int operation) {
       TableAssemblyOperator top = new TableAssemblyOperator();

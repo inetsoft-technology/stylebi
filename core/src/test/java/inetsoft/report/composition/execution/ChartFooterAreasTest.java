@@ -120,8 +120,8 @@ class ChartFooterAreasTest {
          info().setTitleVisible(title > 0);
          info().setTitleVisibleValue(title > 0);
          info().setRichTitle(title == 2 ? FooterFixtures.texts("Sales") : null);
-         read(null);
          info().setDataTime(null);
+         box.resetDataMap(CHART);
          box.clearGraph(CHART);
          SetChartAreasCommand none = areas();
          assertEquals("Source: Billing|Updated \u2014", FooterFixtures.drawn(none.footer()),
@@ -142,6 +142,22 @@ class ChartFooterAreasTest {
       }
    }
 
+   // another footer of the same height leaves the plot as it is
+   @Test
+   void aTimeAddedToTheFooterNeedsNoNewPlot() throws Exception {
+      box = sandbox(Kind.BAR);
+      info().setFooter(FooterFixtures.texts("Source"));
+      assertTrue(areas().completed(), "premise");
+      VGraphPair pair = box.getVGraphPair(CHART);
+      read(TIME);
+      info().setFooter(FooterFixtures.updated());
+      SetChartAreasCommand reply = areas();
+
+      assertSame(pair, box.getVGraphPair(CHART), "premise: the same plot");
+      assertTrue(FooterFixtures.drawn(reply.footer()).contains("Updated 2023-11-1"),
+                 FooterFixtures.drawn(reply.footer()));
+   }
+
    // the first plot of the request is cut, and the next one is there already
    @Test
    void theReplyOfARebuiltPlotBringsTheTime() throws Exception {
@@ -150,9 +166,36 @@ class ChartFooterAreasTest {
       assertTrue(areas().completed(), "premise");
       read(TIME);
       info().setDataTime(null);
+      SetChartAreasCommand reply = areasAfter(mock(VGraphPair.class));
+
+      assertTrue(reply.completed(), "premise: the second plot");
+      assertTrue(FooterFixtures.drawn(reply.footer()).contains("Updated 2023-11-1"),
+                 FooterFixtures.drawn(reply.footer()));
+   }
+
+   // its data was read, but the browser keeps the plot before
+   @Test
+   void aCancelledPlotBringsNoTime() throws Exception {
+      box = sandbox(Kind.BAR);
+      info().setFooter(FooterFixtures.updated());
+      assertTrue(areas().completed(), "premise");
+      read(TIME);
+      areas();
+      VGraphPair later = mock(VGraphPair.class);
+      when(later.isCompleted()).thenReturn(true);
+      when(later.isCancelled()).thenReturn(true);
+      when(later.getDataTime()).thenReturn(DataTime.of(TIME + 86_400_000L * 365));
+      SetChartAreasCommand reply = areasAfter(later);
+
+      assertFalse(reply.completed(), "premise: no plot");
+      assertTrue(FooterFixtures.drawn(reply.footer()).contains("Updated 2023-11-1"),
+                 FooterFixtures.drawn(reply.footer()));
+   }
+
+   // the reply of a request that gets this plot first, then the real one
+   private SetChartAreasCommand areasAfter(VGraphPair first) throws Exception {
       ViewsheetSandbox cut = spy(box);
-      doReturn(mock(VGraphPair.class)).doCallRealMethod().when(cut)
-         .getVGraphPair(CHART, true, null);
+      doReturn(first).doCallRealMethod().when(cut).getVGraphPair(CHART, true, null);
       Viewsheet vs = box.getViewsheet();
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheet()).thenReturn(vs);
@@ -167,11 +210,7 @@ class ChartFooterAreasTest {
       ArgumentCaptor<SetChartAreasCommand> sent =
          ArgumentCaptor.forClass(SetChartAreasCommand.class);
       verify(dispatcher).sendCommand(eq(CHART), sent.capture());
-      SetChartAreasCommand reply = sent.getValue();
-
-      assertTrue(reply.completed(), "premise: the second plot");
-      assertTrue(FooterFixtures.drawn(reply.footer()).contains("Updated 2023-11-1"),
-                 FooterFixtures.drawn(reply.footer()));
+      return sent.getValue();
    }
 
    @Test
@@ -307,15 +346,11 @@ class ChartFooterAreasTest {
       return areas.command();
    }
 
-   // when the plotted data was read
-   private void read(Long time) {
-      Map<String, DataTime> times = new HashMap<>();
-
-      if(time != null) {
-         times.put(CHART + "^" + DataMap.NORMAL, DataTime.of(time));
-      }
-
-      ReflectionTestUtils.setField(box, "chartTimes", times);
+   // when the data was read, that of the plot that is there and of the next one
+   private void read(long time) throws Exception {
+      ReflectionTestUtils.setField(box.getVGraphPair(CHART), "dataTime", DataTime.of(time));
+      DataMap times = (DataMap) ReflectionTestUtils.getField(box, "readTimes");
+      times.put(CHART, time, DataMap.NORMAL);
    }
 
    private static ObjectNode json(SetChartAreasCommand reply) {

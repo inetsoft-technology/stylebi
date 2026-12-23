@@ -32,6 +32,7 @@ import { Rectangle } from "../../../common/data/rectangle";
 import { DndService } from "../../../common/dnd/dnd.service";
 import { FullScreenService } from "../../../common/services/full-screen.service";
 import { TestUtils } from "../../../common/test/test-utils";
+import { ComponentTool } from "../../../common/util/component-tool";
 import { GuiTool } from "../../../common/util/gui-tool";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { ChartService } from "../../../graph/services/chart.service";
@@ -49,6 +50,7 @@ import {
    ViewerContextProviderFactory
 } from "../../context-provider.service";
 import { RichTextService } from "../../dialog/rich-text-dialog/rich-text.service";
+import { CHART_FOOTER } from "../../dialog/rich-title/rich-title-capabilities";
 import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { VSChartModel } from "../../model/vs-chart-model";
 import { ShowHyperlinkService } from "../../show-hyperlink.service";
@@ -1446,6 +1448,51 @@ describe("VSChart Tests", () => {
          const plot = plots(el)[0];
          expect(parseFloat(plot.style.top) + parseFloat(plot.style.height))
             .toBe(700 - 7 - 28 - 4);
+      });
+
+      // viewer, composer, preview, binding, vsWizard, vsWizardPreview
+      it.each([
+         ["the composer", [false, true, false, false, false, false], true],
+         ["a classic chart", [false, true, false, false, false, false], false],
+         ["the binding pane", [false, false, false, true, false, false], true],
+         ["the binding pane of the viewer", [true, false, false, true, false, false], true],
+         ["the viewer", [true, false, false, false, false, false], false],
+         ["the preview", [false, false, true, false, false, false], false],
+         ["the wizard", [false, true, false, false, true, false], false],
+         ["the wizard's preview", [false, true, false, false, false, true], false]
+      ])("a double click on it in %s", (name, [viewer, composer, preview, binding, wizard,
+                                              wizardPreview], opens) =>
+      {
+         const { chart, el } = render(chartModel(true));
+         chart.model.vizModern = name !== "a classic chart";
+         (<any> chart).context = new ContextProvider(
+            viewer, composer, preview, binding, false, false, wizard, wizardPreview, false, false,
+            false);
+         const client: any = TestBed.inject(ViewsheetClientService);
+         client.runtimeId = "rvs1";
+         client.sendEvent.mockClear();
+         const model: any = TestBed.inject(ModelService);
+         model.getModel.mockReturnValue(observableOf({ draft: { runs: [] }, rich: true }));
+         const dialog: any = {};
+         const show = vi.spyOn(ComponentTool, "showDialog").mockReturnValue(dialog);
+         footers(el)[0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+
+         expect(show).toHaveBeenCalledTimes(opens ? 1 : 0);
+
+         if(opens) {
+            expect(model.getModel.mock.calls[0][0]).toContain("rich-title/footer-model/Chart1/");
+            expect(dialog.caps).toBe(CHART_FOOTER);
+            expect(dialog.runtimeId).toBe("rvs1");
+            expect(dialog.objectId).toBe("Chart1");
+            const draft: any = { runs: [1] };
+            show.mock.calls[0][2]({ draft });
+            expect(client.sendEvent).toHaveBeenCalledWith(
+               "/events/composer/viewsheet/objects/changeChartFooter",
+               expect.objectContaining({ name: "Chart1", draft }));
+         }
+         else {
+            expect(model.getModel).not.toHaveBeenCalled();
+         }
       });
 
       it("a press on it lets go of the title in the composer, and does nothing in the viewer", () => {
