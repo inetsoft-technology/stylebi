@@ -32,4 +32,5 @@ export interface EmailInfoModel {
    ccAddresses?: string;
    bccAddresses?: string;
    exportAllTabbedTables?: boolean;
+   lightExport?: boolean;
 }

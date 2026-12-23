@@ -724,6 +724,13 @@ export class SimpleScheduleDialog implements OnInit, OnDestroy {
          !(<ViewsheetActionModel> this.model.actionModel).hasPrintLayout);
    }
 
+   // Always offered for a dashboard's PDF: dark content is not checked here, unlike in the Export
+   // and Email dialogs. Also applies to a PDF with a print layout.
+   get lightExportVisible(): boolean {
+      return !this.isReport &&
+         this.model.actionModel.emailInfoModel.formatType == FileFormatType.EXPORT_TYPE_PDF;
+   }
+
    get showMeridian(): boolean {
       return this.model && this.model.twelveHourSystem;
    }

@@ -27,6 +27,7 @@
  *   Group 5 [Risk 2] — removeBookmark: removes correct bookmark by full identity match
  *   Group 6 [Risk 2] — actionModel setter: htmlMessage message conversion replaces only first newline
  *   Group 7 [Risk 2] — notExists validator: dashboard existence gate
+ *   Group 8 — light colors (#85033): load, edit, save
  *
  * Confirmed bugs (it.fails — remove wrapper once fixed):
  *
@@ -527,4 +528,70 @@ describe("ViewsheetActionEditorComponent — notExists validator", () => {
       expect(validator({ value: ""   } as any)).toBeNull();
    });
 
+});
+
+// ---------------------------------------------------------------------------
+// Group 8 — #85033: the light colors choice survives load, edit and save
+// ---------------------------------------------------------------------------
+
+describe("ViewsheetActionEditorComponent — #85033 light colors round trip", () => {
+   const box = (fixture: { nativeElement: HTMLElement }) => fixture.nativeElement
+      .querySelector<HTMLInputElement>("mat-checkbox[formControlName=emailLightExport] input");
+
+   async function renderLight(overrides: Partial<GeneralActionModel> = {}) {
+      setupViewsheetEndpoints(VS_ID_A);
+      const taskModel = {
+         ...makeTaskModel({ [VS_ID_A]: VS_ID_A }),
+         emailDeliveryEnabled: true,
+         saveToDiskEnabled: true,
+         vsMailFormats: [{ type: "Excel", label: "Excel" }, { type: "PDF", label: "PDF" }],
+         vsSaveFileFormats: [{ type: "9", label: "PDF" }],
+      };
+      const { comp, fixture } = await renderEditor(makeActionModel({
+         sheet: VS_ID_A, deliverEmailsEnabled: true, format: "PDF", to: "a@example.com", ...overrides,
+      }), taskModel);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const saved: GeneralActionModel[] = [];
+      comp.modelChanged.subscribe(e => saved.push(e.model as GeneralActionModel));
+      return { comp, fixture, saved };
+   }
+
+   it("A12: a stored choice is shown and is kept when something else is edited", async () => {
+      const { fixture, saved } = await renderLight({ emailLightExport: true });
+      expect(box(fixture).checked).toBe(true);
+
+      const subject = fixture.nativeElement
+         .querySelector("em-delivery-emails input[formControlName=subject]") as HTMLInputElement;
+      subject.value = "changed";
+      subject.dispatchEvent(new Event("input"));
+      subject.dispatchEvent(new Event("change"));
+
+      expect(saved.at(-1).subject).toBe("changed");
+      expect(saved.at(-1).emailLightExport).toBe(true);
+   });
+
+   it("A12: a task without the setting loads as off; a click is saved and loads again", async () => {
+      const { comp, fixture, saved } = await renderLight();
+      expect(box(fixture).checked).toBe(false);
+
+      box(fixture).click();
+      expect(saved.at(-1).emailLightExport).toBe(true);
+
+      comp.actionModel = JSON.parse(JSON.stringify(saved.at(-1)));
+      fixture.detectChanges();
+      expect(box(fixture).checked).toBe(true);
+
+      box(fixture).click();
+      expect(saved.at(-1).emailLightExport).toBe(false);
+   });
+
+   it("N5: the Save to Disk form shows no option", async () => {
+      const { fixture } = await renderLight({
+         deliverEmailsEnabled: false, saveToServerEnabled: true, emailLightExport: true,
+         saveFormats: ["9"], filePaths: ["a.pdf"],
+      });
+      expect(fixture.nativeElement.querySelector("em-server-save")).not.toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain("viewer.export.lightColors");
+   });
 });

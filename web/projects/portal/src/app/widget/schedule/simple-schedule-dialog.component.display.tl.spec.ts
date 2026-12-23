@@ -26,10 +26,22 @@
  *   Group 4   formatChange — isReport vs non-report, onlyDataComponents reset
  *   Group 5   selectConditionType — EVERY_MONTH initializes monthlyDaySelected
  *   Group 6   changeStartTimeModel — enables/disables timeZone control
+ *   Group 7   light colors (#85033) — shown for a dashboard PDF only, kept, committed
  */
 
+import { HttpClient } from "@angular/common/http";
+import { NO_ERRORS_SCHEMA } from "@angular/core";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { render } from "@testing-library/angular";
+import { TimeZoneService } from "../../../../../shared/schedule/time-zone.service";
+import { EmailInfoModel } from "../../vsobjects/model/schedule/email-info-model";
+import { SimpleScheduleDialogModel } from "../../vsobjects/model/schedule/simple-schedule-dialog-model";
+import { SimpleScheduleDialog } from "./simple-schedule-dialog.component";
 import {
    makeComponent,
+   makeHttp,
+   makeModal,
+   makeTimeZoneSvc,
    makeModel,
    makeTimeCondition,
    makeEmailInfo,
@@ -298,5 +310,108 @@ describe("Group 6 — changeStartTimeModel: enables/disables timeZone control", 
       comp.changeStartTimeModel(newData);
 
       expect(comp.startTimeData).toBe(newData);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 7 — #85033: light colors for the PDF of a dashboard
+// ---------------------------------------------------------------------------
+
+describe("Group 7 — #85033 light colors", () => {
+   const TYPES = ["Excel", "PowerPoint", "PDF", "HTML", "PNG", "CSV"].map(t => ({ label: t, value: t }));
+   const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>("#lightExport");
+
+   function lightModel(info: Partial<EmailInfoModel> = {}, action: any = {}) {
+      return makeModel({
+         actionModel: Object.assign(new ActionModel(), {
+            type: "ViewsheetAction",
+            emailInfoModel: makeEmailInfo({ formatType: FileFormatType.EXPORT_TYPE_PDF, ...info }),
+            ...action,
+         }),
+      });
+   }
+
+   async function renderDialog(model: SimpleScheduleDialogModel, isReport: boolean = false) {
+      const { fixture } = await render(SimpleScheduleDialog, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [
+            { provide: HttpClient, useValue: makeHttp() },
+            { provide: NgbModal, useValue: makeModal() },
+            { provide: TimeZoneService, useValue: makeTimeZoneSvc() },
+         ],
+         componentInputs: { model, exportTypes: TYPES, isReport, securityEnabled: true },
+      });
+      const settle = async () => {
+         fixture.detectChanges();
+         await fixture.whenStable();
+         fixture.detectChanges();
+      };
+      await settle();
+      return { comp: fixture.componentInstance, el: fixture.nativeElement as HTMLElement, settle };
+   }
+
+   beforeEach(() => localStorage.clear());
+
+   afterEach(() => {
+      document.body.classList.remove("viz-shell", "viz-classic");
+      localStorage.clear();
+   });
+
+   it.each(["viz-shell", "viz-classic"])(
+      "Q1/A12 (%s): always shown for PDF, off by default, labelled, with a visible hint", async (look) => {
+         document.body.classList.add(look);
+         const { el } = await renderDialog(lightModel());
+
+         expect(box(el).checked).toBe(false);
+         expect(box(el).labels[0].textContent.trim()).toBe("_#(viewer.export.lightColors)");
+         expect(el.querySelector("#" + box(el).getAttribute("aria-describedby")).textContent.trim())
+            .toBe("_#(viewer.schedule.lightColors.hint)");
+      });
+
+   it.each([
+      ["Excel", FileFormatType.EXPORT_TYPE_EXCEL],
+      ["PowerPoint", FileFormatType.EXPORT_TYPE_POWERPOINT],
+      ["HTML", FileFormatType.EXPORT_TYPE_HTML],
+      ["PNG", FileFormatType.EXPORT_TYPE_PNG],
+   ])("A15: hidden for %s", async (_name, formatType) => {
+      const { el, comp } = await renderDialog(lightModel({ formatType }));
+      expect(comp.model.actionModel.emailInfoModel.formatType).toBe(formatType);
+      expect(box(el)).toBeNull();
+   });
+
+   it("A15: hidden for CSV", () => {
+      const { comp } = makeComponent({ model: lightModel(), isReport: false });
+      comp.formatChange(FileFormatType.EXPORT_TYPE_CSV);
+      expect(comp.lightExportVisible).toBe(false);
+   });
+
+   it("A15: hidden for a report", async () => {
+      const { el } = await renderDialog(lightModel({ formatStr: "PDF" }), true);
+      expect(box(el)).toBeNull();
+   });
+
+   it("A10: shown for a PDF with a print layout, where the data size options are hidden", async () => {
+      const { el } = await renderDialog(lightModel({}, { hasPrintLayout: true }));
+      expect(el.querySelector("#match")).toBeNull();
+      expect(box(el)).not.toBeNull();
+   });
+
+   it("A12: the choice survives a format change and is in the committed model", async () => {
+      const { el, comp, settle } = await renderDialog(lightModel());
+      const committed: SimpleScheduleDialogModel[] = [];
+      comp.onCommit.subscribe(m => committed.push(m));
+
+      box(el).click();
+      comp.formatChange(FileFormatType.EXPORT_TYPE_EXCEL);
+      await settle();
+      expect(box(el)).toBeNull();
+      comp.formatChange(FileFormatType.EXPORT_TYPE_PDF);
+      await settle();
+      expect(box(el).checked).toBe(true);
+
+      comp.ok();
+      expect(committed).toHaveLength(1);
+      expect(committed[0].actionModel.emailInfoModel.lightExport).toBe(true);
+      expect(committed[0].actionModel.emailInfoModel.formatType).toBe(FileFormatType.EXPORT_TYPE_PDF);
    });
 });

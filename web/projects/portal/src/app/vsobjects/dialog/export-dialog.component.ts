@@ -149,6 +149,8 @@ export class ExportDialog implements OnInit {
          const tableAssemblies = this.model.fileFormatPaneModel ?
             this.model.fileFormatPaneModel.tableDataAssemblies : null;
          fileModel.hasPrintLayout = this.model.fileFormatPaneModel.hasPrintLayout;
+         // the stored model is shared by all dashboards, so this must be the opened dashboard's own
+         fileModel.darkContent = this.model.fileFormatPaneModel.darkContent;
          this.model.fileFormatPaneModel = fileModel;
          this.model.fileFormatPaneModel.allBookmarks = bookmarks;
          this.model.fileFormatPaneModel.allBookmarkLabels = bookmarkLabels;
@@ -171,6 +173,9 @@ export class ExportDialog implements OnInit {
             }
          }
       }
+
+      // light colors are chosen per export, never remembered
+      this.model.fileFormatPaneModel.lightExport = false;
    }
 
    /**

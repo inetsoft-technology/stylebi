@@ -126,6 +126,22 @@
         </div>
       }
       </div>
+      @if (lightExportVisible) {
+        <div class="row shell-form-row--field" [class.mt-2]="vizShell && dataSizeOptionVisible">
+          <div class="col">
+            <div class="form-check">
+              <input type="checkbox" class="form-check-input" id="lightExport"
+                aria-describedby="schedule-light-export-hint"
+                [ngModelOptions]="{standalone: true}"
+                [(ngModel)]="model.actionModel.emailInfoModel.lightExport">
+              <label class="form-check-label" for="lightExport">
+                _#(viewer.export.lightColors)
+              </label>
+            </div>
+            <div class="form-text dlg-reason" id="schedule-light-export-hint">_#(viewer.schedule.lightColors.hint)</div>
+          </div>
+        </div>
+      }
     </fieldset>
 
     @if (model.emailDeliveryEnabled) {

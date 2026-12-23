@@ -215,6 +215,16 @@ export class FileFormatPane implements OnInit {
       return !this.model.expandEnabled || !!this.model.matchLayout;
    }
 
+   // PDF only, and only when the dashboard has dark content. Does not depend on the Data Size
+   // section, which is hidden for a PDF with a print layout.
+   get lightExportVisible(): boolean {
+      return this.model.formatType == FileFormatType.EXPORT_TYPE_PDF && !!this.model.darkContent;
+   }
+
+   get lightExportHintId(): string {
+      return this.uid + "-light-export-hint";
+   }
+
    get dataSizeReasonId(): string {
       return this.uid + "-data-size-reason";
    }

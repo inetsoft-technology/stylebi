@@ -435,3 +435,70 @@ describe("ExportDialog - #84150 classic (Modern off)", () => {
       expect(fixture.nativeElement.querySelector(".dialog-footer-reason")).toBeNull();
    });
 });
+
+// ---------------------------------------------------------------------------
+// #85033: light colors. The stored model is shared by all dashboards.
+// ---------------------------------------------------------------------------
+
+describe("ExportDialog - #85033 light colors", () => {
+   const box = (fixture: { nativeElement: HTMLElement }) =>
+      fixture.nativeElement.querySelector("#lightExport") as HTMLInputElement;
+   const store = (overrides: Partial<FileFormatPaneModel>) => LocalStorage.setItem("filePaneModel",
+      JSON.stringify({ ...makeModel().fileFormatPaneModel,
+         formatType: FileFormatType.EXPORT_TYPE_PDF, ...overrides }));
+
+   it("A15: a stored model of a dark dashboard does not show the option on a light one", async () => {
+      store({ darkContent: true, lightExport: true });
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { darkContent: false } },
+      });
+
+      expect(comp.model.fileFormatPaneModel.formatType).toBe(FileFormatType.EXPORT_TYPE_PDF);
+      expect(comp.model.fileFormatPaneModel.darkContent).toBe(false);
+      expect(comp.model.fileFormatPaneModel.lightExport).toBe(false);
+      expect(box(fixture)).toBeNull();
+   });
+
+   it.each([["a light dashboard", { darkContent: false }], ["before #85033", {}]])(
+      "A15: a stored model of %s does not hide the option on a dark one", async (_name, stored) => {
+         store(stored);
+         const { comp, fixture } = await renderComponent({
+            modelOverrides: { fileFormatPaneModel: { darkContent: true } },
+         });
+
+         expect(comp.model.fileFormatPaneModel.darkContent).toBe(true);
+         expect(box(fixture)).not.toBeNull();
+      });
+
+   it("A11: the choice is in the committed model", async () => {
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: {
+            darkContent: true, formatType: FileFormatType.EXPORT_TYPE_PDF } },
+      });
+      const commitSpy = vi.fn();
+      comp.onCommit.subscribe(commitSpy);
+      box(fixture).click();
+      comp.ok();
+
+      await waitFor(() => expect(commitSpy).toHaveBeenCalled());
+      expect(commitSpy.mock.calls[0][0].fileFormatPaneModel.lightExport).toBe(true);
+   });
+
+   it("A11: off again on the next open of the same dashboard after a light export", async () => {
+      store({ darkContent: true, lightExport: true });
+      const { comp, fixture } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { darkContent: true } },
+      });
+      await fixture.whenStable();
+
+      expect(comp.model.fileFormatPaneModel.lightExport).toBe(false);
+      expect(box(fixture).checked).toBe(false);
+   });
+
+   it("A11: off on open without a stored model", async () => {
+      const { comp } = await renderComponent({
+         modelOverrides: { fileFormatPaneModel: { darkContent: true, lightExport: true } },
+      });
+      expect(comp.model.fileFormatPaneModel.lightExport).toBe(false);
+   });
+});
