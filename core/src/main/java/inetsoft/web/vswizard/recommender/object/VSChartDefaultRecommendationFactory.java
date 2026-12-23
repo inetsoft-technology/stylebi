@@ -100,7 +100,7 @@ public final class VSChartDefaultRecommendationFactory implements VSChartRecomme
 
       ColumnSelection geoCols = getGeoCols(temp);
       boolean autoOrder = isAutoOrder(rvs);
-      // the temp chart carries the host viewsheet's mark, so a wizard chart is seeded the same
+      // the temp chart carries the mark of the chart to be made, so it is seeded the same
       // ramp the composer would give it
       VizContext ctx = bindingHandler.getTempChartContext(wizardData);
       ChartCombinationUtil.ChartInfosResult result =

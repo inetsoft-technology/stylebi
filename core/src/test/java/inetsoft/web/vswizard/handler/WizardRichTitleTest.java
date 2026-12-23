@@ -22,6 +22,7 @@ import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.test.*;
 import inetsoft.uql.XCondition;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
@@ -42,7 +43,7 @@ import inetsoft.web.vswizard.controller.VSCloseObjectWizardService;
 import inetsoft.web.vswizard.controller.VSWizardObjectService;
 import inetsoft.web.vswizard.event.CloseObjectWizardEvent;
 import inetsoft.web.vswizard.event.UpdateWizardObjectEvent;
-import inetsoft.web.vswizard.model.VSWizardOriginalModel;
+import inetsoft.web.vswizard.model.*;
 import inetsoft.web.vswizard.model.recommender.*;
 import inetsoft.web.vswizard.recommender.WizardRecommenderUtil;
 import inetsoft.web.vswizard.service.*;
@@ -50,7 +51,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -59,7 +60,10 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.awt.Color;
 import java.awt.Point;
 import java.io.*;
+import java.util.*;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -393,7 +397,7 @@ class WizardRichTitleTest {
    void aClassicTargetStoresTheTitleAndShowsItsText() throws Exception {
       String auto = ChartAutoTitle.titleFor(info().getVSChartInfo());
       ((TextRun) info().getRichTitle().getRun("title")).setValue(auto);
-      rvs().getViewsheet().getVSAssemblyInfo().setVizMark(null);
+      info().setVizMark(null);
       open();
       change(MAX);
       close(true);
@@ -406,6 +410,199 @@ class WizardRichTitleTest {
       assertTrue(info().getTitle().startsWith(auto), info().getTitle());
    }
 
+   // ---- the look -----------------------------------------------------------------------------
+
+   @ParameterizedTest
+   @MethodSource("looks")
+   void aChangedChartKeepsItsOwnLook(VizMark mark, VizMark sheet, boolean rich, boolean type)
+      throws Exception
+   {
+      look(mark, sheet);
+
+      if(!rich) {
+         info().setRichTitle(null);
+      }
+
+      VSAssembly twin = chart().copyAssembly("Twin");
+      rvs().getViewsheet().addAssembly(twin);
+      int other = info().getVSChartInfo().getChartType() == GraphTypes.CHART_AREA ?
+         GraphTypes.CHART_BAR : GraphTypes.CHART_AREA;
+      Change change = type ? cinfo -> cinfo.setChartType(other) : MAX;
+      editInFullEditor("Twin", change);
+      List<String> matching = onAMatchingSheet(change);
+      ChartVSAssemblyInfo expected =
+         ((ChartVSAssembly) rvs().getViewsheet().getAssembly("Twin")).getChartInfo();
+      open();
+      assertEquals(mark, preview().getVizMark(), "the original previewed");
+      change(change);
+      assertEquals(mark, preview().getVizMark(), "the preview");
+      assertEquals(rich && mark != null, preview().isRichTitleActive());
+      close(true);
+
+      assertEquals(mark, info().getVizMark());
+      assertEquals(rich && mark != null, info().isRichTitleActive());
+      Map<String, Object> look = seeded(info());
+      seeded(expected).forEach((name, value) -> assertEquals(value, look.get(name), name));
+      assertEquals(matching, stored());
+   }
+
+   // the same change where the sheet has the chart's mark
+   private List<String> onAMatchingSheet(Change change) throws Exception {
+      Viewsheet vs = rvs().getViewsheet();
+      VizMark sheet = vs.getVSAssemblyInfo().getVizMark();
+      ChartVSAssembly original = chart().clone();
+      vs.getVSAssemblyInfo().setVizMark(info().getVizMark());
+      open();
+      change(change);
+      close(true);
+      List<String> stored = stored();
+      vs.getVSAssemblyInfo().setVizMark(sheet);
+      vs.removeAssembly(CHART);
+      vs.addAssembly(original);
+      return stored;
+   }
+
+   private List<String> stored() {
+      return List.of(xml(info().getChartDescriptor()::writeXML),
+                     xml(info().getVSChartInfo()::writeXML),
+                     xml(info().getFormatInfo()::writeXML));
+   }
+
+   static Stream<Arguments> looks() {
+      VizMark[][] marks = {
+         { VizMark.MODERN_LIGHT, null }, { null, VizMark.MODERN_LIGHT },
+         { VizMark.MODERN_LIGHT, VizMark.MODERN_LIGHT }, { null, null },
+         { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }
+      };
+      return Arrays.stream(marks).flatMap(pair -> Stream.of(
+         Arguments.of(pair[0], pair[1], true, false), Arguments.of(pair[0], pair[1], false, false),
+         Arguments.of(pair[0], pair[1], true, true)));
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void theRecommendationIsSeededForTheChartsOwnLook(boolean modern) throws Exception {
+      VizMark mark = modern ? VizMark.MODERN_LIGHT : null;
+      look(mark, modern ? null : VizMark.MODERN_LIGHT);
+      open();
+
+      assertEquals(modern, handler.getTempChartContext(
+         new VSWizardData(null, tempInfo())).modern);
+   }
+
+   // a rule that runs before the formats are seeded
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void aPieIsOrderedForTheChartsOwnLook(boolean modern) throws Exception {
+      look(modern ? VizMark.MODERN_LIGHT : null, modern ? null : VizMark.MODERN_LIGHT);
+      open();
+      change(cinfo -> cinfo.setChartType(GraphTypes.CHART_PIE));
+
+      VSDimensionRef slice = assertInstanceOf(
+         VSDimensionRef.class, preview().getVSChartInfo().getColorField().getDataRef());
+      assertEquals(modern ? XConstants.SORT_VALUE_DESC : XConstants.SORT_ASC, slice.getOrder());
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void aNewChartTakesTheSheetsLook(boolean modern) throws Exception {
+      VizMark mark = modern ? VizMark.MODERN_LIGHT : null;
+      look(modern ? null : VizMark.MODERN_LIGHT, mark);
+      temporaryInfoService.initTemporary(composer.getRuntimeId(), null, new Point(0, 0));
+      tempInfo().getTempChart().setSourceInfo(chart().getSourceInfo());
+      change(MAX);
+
+      assertEquals(mark, preview().getVizMark());
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void aCrosstabInBetweenKeepsTheChartsLook(boolean modern) throws Exception {
+      VizMark mark = modern ? VizMark.MODERN_LIGHT : null;
+      VizMark sheet = modern ? null : VizMark.MODERN_LIGHT;
+      look(mark, sheet);
+      open();
+      VSCrosstabRecommendation recommendation = new VSCrosstabRecommendation();
+      recommendation.setCrosstabInfo(new VSCrosstabInfo());
+      recommend(recommendation);
+      VSAssembly crosstab = WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet());
+      assertInstanceOf(CrosstabVSAssembly.class, crosstab, "premise");
+      assertEquals(sheet, crosstab.getVSAssemblyInfo().getVizMark(), "a new crosstab");
+
+      change(MAX);
+      assertEquals(mark, preview().getVizMark());
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void aChartMadeFromACrosstabTakesTheSheetsLook(boolean modern) throws Exception {
+      VizMark sheet = modern ? VizMark.MODERN_LIGHT : null;
+      look(null, sheet);
+      temporaryInfoService.initTemporary(composer.getRuntimeId(), null, new Point(0, 0));
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(rvs().getViewsheet(), "Cross");
+      crosstab.setVSCrosstabInfo(new VSCrosstabInfo());
+      crosstab.getVSAssemblyInfo().setVizMark(modern ? null : VizMark.MODERN_LIGHT);
+      handler.convertBinding(rvs().getViewsheet(), tempInfo().getTempChart(), crosstab, tempInfo());
+
+      assertEquals(sheet, tempInfo().getTempChart().getVSAssemblyInfo().getVizMark());
+   }
+
+   // the chart as it is created under its mark, on a sheet of another
+   private void look(VizMark mark, VizMark sheet) {
+      rvs().getViewsheet().getVSAssemblyInfo().setVizMark(sheet);
+      info().setVizMark(mark);
+      info().initDefaultFormat();
+   }
+
+   // what the mark seeds
+   private static Map<String, Object> seeded(ChartVSAssemblyInfo info) {
+      PlotDescriptor plot = info.getChartDescriptor().getPlotDescriptor();
+      LegendsDescriptor legends = info.getChartDescriptor().getLegendsDescriptor();
+      LegendDescriptor color = legends.getColorLegendDescriptor();
+      Map<String, Object> look = new LinkedHashMap<>();
+      look.put("bar corners", plot.getBarCornerRadius());
+      look.put("node corners", plot.getNodeCornerRadius());
+      look.put("smooth lines", plot.isSmoothLines());
+      look.put("x grid", plot.getXGridColor());
+      look.put("y grid", plot.getYGridColor());
+      look.put("facet grid", plot.getFacetGridColor());
+      look.put("diagonal", plot.getDiagonalColor());
+      look.put("quadrant", plot.getQuadrantColor());
+      look.put("empty", plot.getEmptyColor());
+      look.put("pareto", plot.getParetoLineColor());
+      look.put("label ink", plot.getTextFormat().getDefaultFormat().getColor());
+      look.put("values", plot.isValuesVisible());
+      look.put("legend border", legends.getBorder());
+      look.put("legend border color", legends.getBorderColor());
+      look.put("legend layout", legends.getLayout());
+      look.put("legend title", color.isTitleVisible());
+      look.put("saved defaults",
+               xml(info.getChartDescriptor()::writeXML).contains("xGridColor=\"^^DEF^^"));
+      VSFormat card = info.getFormat().getDefaultFormat();
+      VSFormat title = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat();
+      look.put("card border", card.getBordersValue());
+      look.put("card border color", card.getBorderColorsValue());
+      look.put("card corners", card.getRoundCornerValue());
+      look.put("card background", card.getBackgroundValue());
+      look.put("card alpha", card.getAlphaValue());
+      look.put("title color", title.getForegroundValue());
+      look.put("title border", title.getBordersValue());
+      look.put("color frame", info.getVSChartInfo().getColorFrame());
+      look.put("shape frame", info.getVSChartInfo().getShapeFrame());
+      look.put("tooltip", info.getVSChartInfo().getTooltipStyle());
+      look.put("padding", info.getPadding());
+      look.put("title height", info.getTitleHeight());
+      return look;
+   }
+
+   private static String xml(Consumer<PrintWriter> source) {
+      StringWriter buffer = new StringWriter();
+      PrintWriter writer = new PrintWriter(buffer);
+      source.accept(writer);
+      writer.flush();
+      return buffer.toString();
+   }
+
    // ---- the wizard ---------------------------------------------------------------------------
 
    // the wizard opens on the chart and previews it as it is
@@ -414,7 +611,9 @@ class WizardRichTitleTest {
       VSTemporaryInfo tempInfo = tempInfo();
       tempInfo.getTempChart().setSourceInfo(chart().getSourceInfo());
       tempInfo.getTempChart().setVSChartInfo(info().getVSChartInfo().clone());
-      tempInfo.getTempChart().setChartDescriptor(info().getChartDescriptor());
+      handler.convertBinding(
+         rvs().getViewsheet(), tempInfo.getTempChart(), chart().clone(), tempInfo);
+      handler.syncChartAssembly(chart(), tempInfo.getTempChart());
       VSWizardOriginalModel original = new VSWizardOriginalModel();
       original.setOriginalName(CHART);
       original.setOriginalType(VSRecommendType.ORIGINAL_TYPE);
@@ -430,9 +629,14 @@ class WizardRichTitleTest {
       VSChartRecommendation recommendation = new VSChartRecommendation();
       recommendation.setChartInfos(List.of(cinfo));
       recommendation.setSelectedIndex(0);
+      recommend(recommendation);
+   }
+
+   private void recommend(VSObjectRecommendation recommendation) throws Exception {
       // the wizard drops the description when it recommends
       tempInfo().setDescription(null);
-      String previous = WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet()).getName();
+      VSAssembly shown = WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet());
+      String previous = shown == null ? "" : shown.getName();
 
       // the temporary names are timestamps
       while(previous.equals(WizardRecommenderUtil.nextPrimaryAssemblyName())) {
@@ -452,6 +656,11 @@ class WizardRichTitleTest {
 
    // a binding edit in the full editor, which has the wizard's chart open
    private void editInFullEditor(Change change) throws Exception {
+      editInFullEditor(
+         WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet()).getName(), change);
+   }
+
+   private void editInFullEditor(String chart, Change change) throws Exception {
       VSBindingService binding = mock(VSBindingService.class);
       when(binding.updateAssembly(any(), any(), any())).thenAnswer(call -> {
          ChartVSAssembly clone = call.getArgument(1);
@@ -459,7 +668,7 @@ class WizardRichTitleTest {
          return clone;
       });
       ChangeChartRefEvent event = new ChangeChartRefEvent();
-      event.setName(WizardRecommenderUtil.getTempAssembly(rvs().getViewsheet()).getName());
+      event.setName(chart);
       event.setModel(new ChartBindingModel());
 
       CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
@@ -550,11 +759,7 @@ class WizardRichTitleTest {
    }
 
    private String xml() {
-      StringWriter buffer = new StringWriter();
-      PrintWriter writer = new PrintWriter(buffer);
-      info().writeXML(writer);
-      writer.flush();
-      return buffer.toString();
+      return xml(info()::writeXML);
    }
 
    private VSTemporaryInfo tempInfo() {
