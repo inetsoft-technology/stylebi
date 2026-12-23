@@ -59,7 +59,9 @@ function makeTreeServiceMock(subject = new BehaviorSubject<TreeNodeModel>(null))
    return { bindingTreeChanged: vi.fn(() => subject.asObservable()) };
 }
 
-const objectService = { addNewObject: vi.fn(), removeObjects: vi.fn() };
+const objectService = {
+   addNewObject: vi.fn(), removeObjects: vi.fn(), revealNextAddedObject: vi.fn()
+};
 
 async function renderComponent(inputs: Partial<ToolboxPane> = {}) {
    return render(ToolboxPane, {
@@ -111,6 +113,7 @@ async function renderWithRealBindingTree(root: TreeNodeModel) {
 beforeEach(() => {
    DOM_SERVICE_MOCK.requestAnimationFrame.mockReset();
    objectService.addNewObject.mockReset();
+   objectService.revealNextAddedObject.mockReset();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -506,6 +509,15 @@ describe("ToolboxPane — pinned component tiles (modern shell)", () => {
          tileAt(container, 0).click();   // Chart
 
          expect(objectService.addNewObject).toHaveBeenCalledWith(vs, "dragchart", 10, 10, null);
+      });
+
+      it("should ask for the added component to be scrolled into view", async () => {
+         const vs = vsOf([{ objectFormat: { top: 0, height: 3000 } }]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+
+         tileAt(container, 0).click();
+
+         expect(objectService.revealNextAddedObject).toHaveBeenCalledWith(vs);
       });
 
       it("should place the component under the lowest object, ignoring objects in a container", async () => {

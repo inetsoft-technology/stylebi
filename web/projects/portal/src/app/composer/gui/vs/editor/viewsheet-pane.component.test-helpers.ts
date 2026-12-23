@@ -150,6 +150,7 @@ export function makeMocks() {
       },
       composerObjectService: {
          updateLayerMovement: vi.fn(),
+         consumeRevealRequest: vi.fn().mockReturnValue(false),
          removeObjectFromList: vi.fn(),
          getObjectDefaultSize: vi.fn().mockReturnValue({ width: 100, height: 50 }),
          getDataSource: vi.fn().mockReturnValue(null),

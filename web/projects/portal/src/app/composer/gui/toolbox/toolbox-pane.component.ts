@@ -248,6 +248,8 @@ export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
 
       const y = bottom > 0 ? bottom + ToolboxPane.ADD_GAP : ToolboxPane.ADD_GAP;
       this.composerObjectService.addNewObject(vs, item.dragName, ToolboxPane.ADD_GAP, y, null);
+      // the object lands below the lowest one, possibly outside the visible part of the canvas
+      this.composerObjectService.revealNextAddedObject(vs);
    }
 
    expandNode(node: TreeNodeModel) {

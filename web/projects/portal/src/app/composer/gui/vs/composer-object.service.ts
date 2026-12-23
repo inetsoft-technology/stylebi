@@ -97,6 +97,8 @@ export interface DependentAssemblies {
 export class ComposerObjectService {
    private keyEventAdapters: KeyEventAdapter[] = [];
    private layoutObjectsKeyEventAdapters: KeyEventAdapter[] = [];
+   // ids of the viewsheets whose next added object should be scrolled into view
+   private revealOnAdd = new Set<string>();
 
    constructor(private modelService: ModelService,
                private modalService: NgbModal,
@@ -306,6 +308,8 @@ export class ComposerObjectService {
          return;
       }
 
+      // a request for a reveal belongs to the add that follows it, never to an earlier one
+      this.revealOnAdd.delete(vs.id);
       let vsEvent: AddNewVSObjectEvent = new AddNewVSObjectEvent(
          DRAG_NAMES_MAP.get(dragName), left, top, forceEditMode);
       vsEvent.entry = entry;
@@ -313,6 +317,22 @@ export class ComposerObjectService {
 
       this.uiContextService.objectAdded(dragName);
       vs.socketConnection.sendEvent(VIEWSHEET_OBJECTS_URI + "addNew", vsEvent);
+   }
+
+   /**
+    * Ask the viewsheet pane to scroll the object added by the add that was just sent into view,
+    * for an add that gives no drop position (a click on a toolbox tile). Call it after
+    * addNewObject.
+    */
+   revealNextAddedObject(vs: Viewsheet): void {
+      this.revealOnAdd.add(vs.id);
+   }
+
+   /**
+    * Whether the object that was just added should be scrolled into view. Clears the request.
+    */
+   consumeRevealRequest(vs: Viewsheet): boolean {
+      return this.revealOnAdd.delete(vs.id);
    }
 
    copyObject(vs: Viewsheet, vsObject: VSObjectModel): void {

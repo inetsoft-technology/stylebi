@@ -858,6 +858,45 @@ describe("VSPane — processAddVSObjectCommand", () => {
 
       expect(mocks.composerObjectService.updateLayerMovement).toHaveBeenCalled();
    });
+
+   describe("scrolling a clicked-in object into view", () => {
+      const tallChart = (): any => ({
+         absoluteName: "Chart1", objectType: "VSChart",
+         objectFormat: { zIndex: 1, left: 10, top: 2000, width: 300, height: 200 },
+      });
+
+      const scrollTopAfterAdd = async (reveal: boolean) => {
+         vi.useFakeTimers();
+
+         try {
+            const mocks = makeMocks();
+            mocks.composerObjectService.consumeRevealRequest.mockReturnValue(reveal);
+            const { comp } = await renderComponent(mocks);
+            const pane: HTMLElement = comp.vsPane.nativeElement;
+            Object.defineProperty(pane, "clientHeight", { value: 600, configurable: true });
+            pane.scrollTop = 0;
+            comp.vs.vsObjects = [];
+
+            mocks.dispatchCommand("AddVSObjectCommand",
+                                  { name: "Chart1", model: tallChart(), parent: null });
+            vi.runAllTimers();
+
+            return pane.scrollTop;
+         }
+         finally {
+            vi.useRealTimers();
+         }
+      };
+
+      it("should scroll to the new object when a reveal was requested", async () => {
+         // bottom edge 2200 + 10 margin - view height 600
+         expect(await scrollTopAfterAdd(true)).toBe(1610);
+      });
+
+      it("should leave the scroll position alone for an add without a request", async () => {
+         expect(await scrollTopAfterAdd(false)).toBe(0);
+      });
+   });
 });
 
 // ---------------------------------------------------------------------------
