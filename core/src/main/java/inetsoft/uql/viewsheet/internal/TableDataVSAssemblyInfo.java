@@ -26,6 +26,8 @@ import inetsoft.uql.asset.SortInfo;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.util.Tool;
 import inetsoft.util.css.CSSDictionary;
 import org.apache.commons.lang3.ArrayUtils;
@@ -46,7 +48,7 @@ import java.util.*;
  * @author InetSoft Technology Corp
  */
 public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
-   implements CompositeVSAssemblyInfo, TipVSAssemblyInfo
+   implements CompositeVSAssemblyInfo, TipVSAssemblyInfo, RichTitleAssemblyInfo
 {
    /**
     * Constructor.
@@ -115,6 +117,12 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
     */
    @Override
    public String getTitle() {
+      RichTitle rich = getRuntimeRichTitle();
+
+      if(rich != null) {
+         return RichTitleLane.flatText(this, rich);
+      }
+
       return titleInfo.getTitle(getFormatInfo().getFormat(TITLEPATH), getViewsheet(), getName());
    }
 
@@ -214,7 +222,56 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
     */
    @Override
    public void setTitle(String value) {
-      titleInfo.setTitle(value);
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich == null) {
+         titleInfo.setTitle(value);
+         return;
+      }
+
+      rich.writeTitleRun(value);
+   }
+
+   @Override
+   public RichTitle getRichTitle() {
+      return titleInfo.getRichTitle();
+   }
+
+   @Override
+   public void setRichTitle(RichTitle richTitle) {
+      titleInfo.setRichTitle(richTitle);
+   }
+
+   @Override
+   public ResolvedTitleCache getRichTitleCache() {
+      synchronized(this) {
+         if(richTitleCache == null) {
+            richTitleCache = new ResolvedTitleCache();
+         }
+
+         return richTitleCache;
+      }
+   }
+
+   /**
+    * Get the values to run for the title, which run with the view values: the rich title's when
+    * one is set, else the plain title's, which is neither drawn nor read while a rich one is.
+    */
+   @Override
+   public List<DynamicValue> getTitleDynamicValues() {
+      RichTitle rich = titleInfo.getRichTitle();
+      return rich != null ? rich.getDynamicValues() : titleInfo.getViewDynamicValues();
+   }
+
+   /**
+    * Get the width of the rich title's content box in a table drawn at a given width.
+    * @return the width less the table's padding, the title border and the title padding.
+    */
+   @Override
+   public int getRichTitleLaneWidth(int objectWidth) {
+      Insets padding = getPadding();
+      int inset = padding == null ? 0 : padding.left + padding.right;
+      return RichTitleAssemblyInfo.super.getRichTitleLaneWidth(objectWidth - inset);
    }
 
    /**
@@ -272,12 +329,64 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the table title height.
+    * Get the table title height. A shown rich title sets it unless the author did.
     * @return the title height of the table assembly.
     */
    @Override
    public int getTitleHeight() {
+      return isRichTitleAutoHeight() ? getTitleHeight(getPixelSize().width) :
+         getPlainTitleHeight();
+   }
+
+   /**
+    * Get the title height when the table is drawn at a given width.
+    * @param objectWidth the width the table is drawn at.
+    */
+   public int getTitleHeight(int objectWidth) {
+      return getTitleHeight(objectWidth, false);
+   }
+
+   /**
+    * Get the title height when the table is drawn at a given width.
+    * @param objectWidth the width the table is drawn at.
+    * @param export true to leave out the info symbols, as an export draws it.
+    */
+   public int getTitleHeight(int objectWidth, boolean export) {
+      // the grid keeps the space of a hidden title, which must not grow with its rows
+      return !isTitleVisible() ? getPlainTitleHeight() :
+         RichTitleLane.height(this, objectWidth, export, 0, this::getPlainTitleHeight);
+   }
+
+   private int getPlainTitleHeight() {
       return VSDensityDefaults.titleHeight(this, titleInfo.getTitleHeight());
+   }
+
+   /**
+    * Get the title height a table of a given size draws: a rich title ends inside the table's
+    * padding.
+    */
+   public int getDrawnTitleHeight(int objectWidth, int objectHeight) {
+      int height = getTitleHeight(objectWidth);
+
+      if(!isTitleVisible() || !isRichTitleActive()) {
+         return height;
+      }
+
+      Insets padding = getPadding();
+      int inset = padding == null ? 0 : padding.top + padding.bottom;
+      return Math.max(0, Math.min(height, objectHeight - inset));
+   }
+
+   /**
+    * Get the width a viewer shrank the table to when it last loaded its rows.
+    * @return the width, or 0 when the table was not loaded shrunk.
+    */
+   public int getDrawnTitleWidth() {
+      return drawnTitleWidth;
+   }
+
+   public void setDrawnTitleWidth(int drawnTitleWidth) {
+      this.drawnTitleWidth = drawnTitleWidth;
    }
 
    /**
@@ -1496,6 +1605,7 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
             info.explicitTableWidth = (DynamicValue2)explicitTableWidth.clone();
          }
 
+         info.richTitleCache = null;
          info.headerRowHeights = headerRowHeights.clone();
          info.dataRowHeight = dataRowHeight;
 
@@ -1665,7 +1775,7 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    @Override
    public List<DynamicValue> getViewDynamicValues(boolean all) {
       List<DynamicValue> list = super.getViewDynamicValues(all);
-      list.addAll(titleInfo.getViewDynamicValues());
+      list.addAll(getTitleDynamicValues());
       return list;
    }
 
@@ -1947,6 +2057,9 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    private DynamicValue flyClickValue;
    private DynamicValue tipClickValue;
    private Dimension maxSize = null;
+   private transient int drawnTitleWidth;
+   // fitted titles; a clone starts empty
+   private transient ResolvedTitleCache richTitleCache;
    private TableHyperlinkAttr hyperlinkAttr;
    private TableHighlightAttr highlightAttr;
    private Map<Integer, Double> colWidths;

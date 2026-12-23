@@ -39,17 +39,17 @@
       <div class="rich-title-preview-error text-danger">{{previewError}}</div>
     }
     @if (preview?.sample) {
-      <div class="rich-title-preview-note">_#(js:This chart's data is a sample in the composer; totals here, and in expressions reading other tables, can differ in the viewer.)</div>
+      <div class="rich-title-preview-note">{{caps.texts.sample}}</div>
     }
     @if (preview?.tooTall) {
       <div class="rich-title-preview-note">{{tooTallNote}}</div>
     }
-    @if (hideColorLegend) {
+    @if (caps.legends && hideColorLegend) {
       <div class="rich-title-preview-note">_#(js:The colour legend will be hidden when you press OK.) <button
         type="button" class="btn btn-link btn-sm p-0 align-baseline" id="rich-title-legend-undo"
         (click)="setHideColorLegend(false)">_#(js:Undo)</button></div>
     }
-    @else if (preview?.legendOffer) {
+    @else if (caps.legends && preview?.legendOffer) {
       <div class="rich-title-preview-note">_#(js:Every colour in the chart is named in the title.) <button
         type="button" class="btn btn-link btn-sm p-0 align-baseline" id="rich-title-hide-legend"
         (click)="setHideColorLegend(true)">_#(js:Hide legend)</button></div>
@@ -64,12 +64,12 @@
       <div class="rich-title-preview-note">{{scriptRunNamesNote}}</div>
     }
     @if (scriptNote) {
-      <div class="rich-title-preview-note">_#(js:This chart's script sets the title, but the title run is gone or is a symbol, so the script's text isn't shown.)</div>
+      <div class="rich-title-preview-note">{{caps.texts.scriptNote}}</div>
     }
     @if (titleFontNote) {
       <div class="rich-title-preview-note">{{titleFontNote}}</div>
     }
-    @if (preview?.footnoteNote) {
+    @if (caps.infoFootnote && preview?.footnoteNote) {
       <div class="rich-title-preview-note">_#(js:Exports add the info text as a footnote.)</div>
     }
   </div>
@@ -164,14 +164,18 @@
             [disabled]="!canAddText"
             (click)="addProgress()">_#(js:+ Progress)</button>
         </span>
-        <span class="rich-title-cap" [attr.title]="keyCapMessage">
-          <button type="button" class="btn btn-default btn-sm"
-            [disabled]="!canAddKey"
-            (click)="addKey()">_#(js:+ Legend)</button>
-        </span>
-        <rich-title-comparison-menu [comparison]="comparison" [loaded]="comparisonLoaded"
-          [canAdd]="canAddText" [capMessage]="textCapMessage" (choose)="addComparison($event)">
-        </rich-title-comparison-menu>
+        @if (caps.legends) {
+          <span class="rich-title-cap" [attr.title]="keyCapMessage">
+            <button type="button" class="btn btn-default btn-sm"
+              [disabled]="!canAddKey"
+              (click)="addKey()">_#(js:+ Legend)</button>
+          </span>
+        }
+        @if (caps.comparison) {
+          <rich-title-comparison-menu [comparison]="comparison" [loaded]="comparisonLoaded"
+            [canAdd]="canAddText" [capMessage]="textCapMessage" (choose)="addComparison($event)">
+          </rich-title-comparison-menu>
+        }
         <span class="rich-title-cap" [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null">
           <button type="button" class="btn btn-default btn-sm"
             [disabled]="!canMove(-1)"

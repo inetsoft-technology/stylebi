@@ -192,7 +192,7 @@ function driverSet(run: RichTitleRunDraft): boolean {
    return !!run.driver && run.driver.trim() !== "";
 }
 
-export function driverUsers(run: RichTitleRunDraft): string[] {
+export function driverUsers(run: RichTitleRunDraft, seriesColours: boolean = true): string[] {
    const users: string[] = [];
 
    if(run.type === "symbol" && run.shape === "AUTO") {
@@ -212,7 +212,7 @@ export function driverUsers(run: RichTitleRunDraft): string[] {
 
    // a series colour is checked on its own, the Driver only when one is set; a bar checks its data
    if(run.hideWhenEmpty && run.type !== "progress" &&
-      (!isSeriesColor(run.foreground) || driverSet(run)))
+      (!(seriesColours && isSeriesColor(run.foreground)) || driverSet(run)))
    {
       users.push("_#(js:Hide when missing)");
    }
@@ -220,12 +220,12 @@ export function driverUsers(run: RichTitleRunDraft): string[] {
    return users;
 }
 
-export function hideLabel(run: RichTitleRunDraft): string {
+export function hideLabel(run: RichTitleRunDraft, seriesColours: boolean = true): string {
    if(run.type === "progress") {
       return "_#(js:Hide when the value or target is missing)";
    }
 
-   const series = isSeriesColor(run.foreground);
+   const series = seriesColours && isSeriesColor(run.foreground);
    const driver = driverSet(run);
 
    if(series) {

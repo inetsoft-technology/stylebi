@@ -98,6 +98,13 @@ public class TableViewPropertyDialogService {
       titlePropPaneModel.setVisible(tableAssemblyInfo.getTitleVisibleValue());
       titlePropPaneModel.setTitle(tableAssemblyInfo.getTitleValue());
 
+      // a classic table offers no rich title
+      if(tableAssemblyInfo.getRichTitleContext().modern ||
+         tableAssemblyInfo.getRichTitle() != null)
+      {
+         ChartPropertyDialogService.fillRichTitle(tableAssemblyInfo, titlePropPaneModel);
+      }
+
       generalPropPaneModel.setShowEnabledGroup(true);
       generalPropPaneModel.setEnabled(tableAssemblyInfo.getEnabledValue());
 
@@ -233,7 +240,7 @@ public class TableViewPropertyDialogService {
       tableAssemblyInfo.setMaxRows(tableViewGeneralPaneModel.getMaxRows());
 
       tableAssemblyInfo.setTitleVisibleValue(titlePropPaneModel.isVisible());
-      tableAssemblyInfo.setTitleValue(titlePropPaneModel.getTitle());
+      ChartPropertyDialogService.applyRichTitle(tableAssemblyInfo, titlePropPaneModel);
 
       tableAssemblyInfo.setEnabledValue(generalPropPaneModel.getEnabled());
 

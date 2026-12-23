@@ -324,10 +324,14 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
          new CrosstabActionHandler(modelService, viewsheetClient, dialogService, contextProvider);
    }
 
+   protected get actionPrefix(): string {
+      return "crosstab";
+   }
+
    protected updateTableHeight(): void {
       const padding = this.getPadding();
       this.tableHeight = this.model.objectFormat.height - padding.top - padding.bottom -
-         this.getHeaderHeight() - this.model.titleFormat.height;
+         this.getHeaderHeight() - this.titleSpace;
    }
 
    protected updateLayout(loadOnDemand: boolean): void {
@@ -405,6 +409,17 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
       }
 
       return false;
+   }
+
+   getLBTableHeight(contentHeight: number): number {
+      const height = contentHeight - this.rtTableHeight;
+
+      if(this.isBinding) {
+         return height;
+      }
+
+      const body = height - (this.model.titleVisible ? this.model.titleFormat.height : 0) + 1;
+      return this.model.richTitle ? Math.max(0, body) : body;
    }
 
    getTranslateY(): number {

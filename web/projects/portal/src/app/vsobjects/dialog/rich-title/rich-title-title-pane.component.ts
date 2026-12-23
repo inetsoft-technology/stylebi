@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Component, EventEmitter, Input, Output } from "@angular/core";
+import { injectTitleCaps } from "./rich-title-capabilities";
 import { findingText } from "./rich-title-checks";
 import { RichTitleDraft } from "./rich-title-draft";
 
@@ -32,9 +33,11 @@ export class RichTitleTitlePane {
    @Input() altTextError: string | null = null;
    @Output() changed = new EventEmitter<void>();
 
+   private readonly titleCaps = injectTitleCaps();
+
    get errorText(): string | null {
       return this.altTextError == null ? null : findingText(
-         { kind: "SCRIPT", field: "VALUE", message: this.altTextError });
+         { kind: "SCRIPT", field: "VALUE", message: this.altTextError }, this.titleCaps(), false);
    }
 
    setAltText(text: string): void {

@@ -240,6 +240,10 @@ export class VSCalcTable extends BaseTable<VSCalcTableModel> implements OnDestro
             zone, tabService, viewerResizeService, adhocFilterService);
    }
 
+   protected get actionPrefix(): string {
+      return "calc-table";
+   }
+
    protected updateTableHeight(): void {
       let titleH = this.model.titleVisible ? this.model.titleFormat.height : 0;
       const padding = this.getPadding();

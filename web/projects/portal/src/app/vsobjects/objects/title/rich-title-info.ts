@@ -15,12 +15,19 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { RichTitleLineModel, RichTitleModel, RichTitleRunModel } from "../../model/rich-title-model";
-import { VSChartModel } from "../../model/vs-chart-model";
 import { VSFormatModel } from "../../model/vs-format-model";
 import { VSObjectModel } from "../../model/vs-object-model";
+import { NavigationKeys } from "../navigation-keys";
 
 const MAX_INFO_BUTTON = 24;
+
+/** An object that can have a rich title: a chart or a table. */
+export interface RichTitled extends VSObjectModel {
+   richTitle?: RichTitleModel;
+   titleFormat?: VSFormatModel;
+}
 
 /** An info button's box in the rich title's content box, and the row of its cell. */
 export interface InfoBox {
@@ -75,10 +82,43 @@ export function infoButtonBoxes(title: RichTitleModel | null): InfoBox[] {
    return boxes.sort((a, b) => a.row - b.row || a.left - b.left);
 }
 
-/** How many info buttons a chart's rich title has, 0 for any other object. */
+/** How many info buttons an object's rich title has, 0 without one. */
 export function infoButtonCount(object: VSObjectModel): number {
-   return object?.objectType === "VSChart" ?
-      infoButtonBoxes((<VSChartModel> object).richTitle).length : 0;
+   return infoButtonBoxes((<RichTitled> object)?.richTitle).length;
+}
+
+/** Accessibility-mode Tab steps through a rich title's info buttons by index. */
+export function focusInfoButton(container: HTMLElement | null | undefined, name: string,
+                                data: FocusObjectEventModel): void
+{
+   if(!data || data.key != NavigationKeys.TAB && data.key != NavigationKeys.SHIFT_TAB) {
+      return;
+   }
+
+   const buttons = container?.querySelectorAll<HTMLElement>("button.rich-title-info");
+
+   // focus left the object: its info button hands focus to the viewer root so the next
+   // Tab stays in the viewer's handler; without a viewer root it just blurs
+   if(data.focused?.absoluteName != name) {
+      const active = document.activeElement;
+
+      if(buttons && Array.from(buttons).some(b => b === active)) {
+         const root = container.closest<HTMLElement>(".viewer-root");
+
+         if(root) {
+            root.focus({ preventScroll: true });
+         }
+         else {
+            (<HTMLElement> active).blur();
+         }
+      }
+
+      return;
+   }
+
+   if(data.index >= 0) {
+      buttons?.[data.index]?.focus();
+   }
 }
 
 /**

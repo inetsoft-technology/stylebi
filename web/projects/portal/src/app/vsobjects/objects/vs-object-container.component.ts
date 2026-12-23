@@ -60,10 +60,10 @@ import { anchoredLaneHeight, CORNER_KEBAB_INSET, isAnchoredChromeSuppressed, isA
          isCornerKebab, laneControlHeight, MiniToolbarService }
    from "./mini-toolbar/mini-toolbar.service";
 import { StripGlyphTone, stripGlyphTone } from "./mini-toolbar/strip-glyph-tone";
-import { titleLaneLift } from "./table/table-content-rect";
+import { tableTitleLift } from "./table/table-content-rect";
 import { NavigationKeys } from "./navigation-keys";
 import { SelectionBaseController } from "./selection/selection-base-controller";
-import { infoButtonBoxes, richLaneToolbarWidth, richTitleContentLeft } from "./title/rich-title-info";
+import { infoButtonBoxes, richLaneToolbarWidth, RichTitled, richTitleContentLeft } from "./title/rich-title-info";
 import { PlaceholderDragElement } from "../../widget/placeholder-drag-element/placeholder-drag-element.component";
 import { MiniToolbar } from "./mini-toolbar/mini-toolbar.component";
 import { MiniToolbarLeadingItem } from "./mini-toolbar/mini-toolbar-leading-item";
@@ -550,7 +550,7 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
 
    // A rich title fills its lane, so the strip keeps the kebab as an ordinary hover action.
    public hasRichTitleLane(object: VSObjectModel): boolean {
-      return this.isToolbarAnchored(object) && (object as VSChartModel).richTitle != null;
+      return this.isToolbarAnchored(object) && (object as RichTitled).richTitle != null;
    }
 
    /**
@@ -904,7 +904,8 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          return 0;
       }
 
-      return titleLaneLift(object.padding, (<any> object).titleVisible);
+      return tableTitleLift(object.padding, (<BaseTableModel> object).titleVisible,
+                            (<BaseTableModel> object).richTitle);
    }
 
    public getToolbarTop(object: VSObjectModel, i: number): number {
@@ -937,12 +938,12 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
          // whatever lane it has.
          // A rich lane centres it on the first row instead, clear of the rows below.
          const band = this.hasRichTitleLane(object) ?
-            ((<VSChartModel> object).richTitle.rowHeights?.[0] ?? 0) : anchoredLaneHeight(object);
+            ((<RichTitled> object).richTitle.rowHeights?.[0] ?? 0) : anchoredLaneHeight(object);
          const slack = band - GuiTool.MINI_TOOLBAR_HEIGHT_MODERN;
          const centring = Math.floor(Math.max(0, slack) / 2);
 
          // a shrunk table in bottom tabs draws its card below objectFormat.top; a table's lane is
-         // lifted with its title (see titleLaneLift)
+         // lifted with its title (see tableTitleLift)
          return object.objectFormat.top + VSObjectContainer.getCardTopShift(object) +
             VSObjectContainer.getLaneInset(object).top + VSObjectContainer.getLaneBorder(object) +
             centring - VSObjectContainer.getTableTitleLift(object);
@@ -1035,10 +1036,10 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       const pill = this.pillWidths.get(object.absoluteName);
 
       if(pill > 0 && this.hasRichTitleLane(object)) {
-         const chart = <VSChartModel> object;
-         const width = richLaneToolbarWidth(lane, pill, infoButtonBoxes(chart.richTitle),
-                                            richTitleContentLeft(chart.titleFormat));
-         return { lane, width, lead: chart.richTitle.lead > 0 };
+         const titled = <RichTitled> object;
+         const width = richLaneToolbarWidth(lane, pill, infoButtonBoxes(titled.richTitle),
+                                            richTitleContentLeft(titled.titleFormat));
+         return { lane, width, lead: titled.richTitle.lead > 0 };
       }
 
       return { lane, width: lane, lead: false };

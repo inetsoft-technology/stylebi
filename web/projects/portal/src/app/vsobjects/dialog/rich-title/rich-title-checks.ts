@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { CHART_TITLE, RichTitleCapabilities } from "./rich-title-capabilities";
 import { RichTitleCellDraft, RichTitleFinding, RichTitleRunDraft } from "./rich-title-draft";
 import { RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 
@@ -289,8 +290,6 @@ export function missingFontText(family: string, title: boolean): string {
    return join(lead, family) + ". " + fallback;
 }
 
-const SCRIPT_FAILURE_EFFECT = "_#(js:Until it's fixed, the chart shows \"Failed to generate graph\" in the viewer and the composer. Exports skip it.)";
-
 /** The findings with something to say; a kind this page doesn't know shows its message. */
 export function shownFindings(findings: RichTitleFinding[] | null | undefined)
    : RichTitleFinding[]
@@ -298,7 +297,16 @@ export function shownFindings(findings: RichTitleFinding[] | null | undefined)
    return (findings || []).filter(f => findingText(f) !== "");
 }
 
-export function findingText(finding: RichTitleFinding): string {
+/**
+ * What a finding says. Where a failure stays in its own run, only a value has a missing text to
+ * show, so a failing Driver, rule or tooltip says just that it failed.
+ *
+ * @param showsMissingText whether the failing field draws its missing text.
+ */
+export function findingText(finding: RichTitleFinding, caps: RichTitleCapabilities = CHART_TITLE,
+                            showsMissingText: boolean = finding.field === "VALUE" &&
+                               !finding.rule): string
+{
    const family = finding.family || "";
 
    switch(finding.kind) {
@@ -317,7 +325,7 @@ export function findingText(finding: RichTitleFinding): string {
       return join(finding.message ?
                      join("_#(js:This expression failed:)", finding.message) :
                      "_#(js:The expression failed.)",
-                  SCRIPT_FAILURE_EFFECT);
+                  caps.failureStopsHost || showsMissingText ? caps.texts.failure : "");
    default:
       return finding.message || "";
    }

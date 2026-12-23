@@ -32,6 +32,7 @@ import { ModelService } from "../../../../widget/services/model.service";
 import { DialogService } from "../../../../widget/slide-out/dialog-service.service";
 import { Viewsheet } from "../../../data/vs/viewsheet";
 import { AbstractActionHandler } from "./abstract-action-handler";
+import { openTableRichTitle } from "./open-table-rich-title";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { SourceInfoType } from "../../../../binding/data/source-info-type";
@@ -93,6 +94,9 @@ export class TableActionHandlerDirective extends AbstractActionHandler implement
 
    private handleEvent(event: AssemblyActionEvent<VSTableModel>): void {
       switch(event.id) {
+      case "table rich-title":
+         openTableRichTitle(this._viewsheet, this.model, this.modelService, this.modalService);
+         break;
       case "table hyperlink":
          this.showHyperlinkDialog();
          break;

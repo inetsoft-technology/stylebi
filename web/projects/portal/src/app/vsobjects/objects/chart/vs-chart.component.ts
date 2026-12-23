@@ -98,10 +98,10 @@ import { VSUtil } from "../../util/vs-util";
 import { AbstractVSObject } from "../abstract-vsobject.component";
 import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
-import { NavigationKeys } from "../navigation-keys";
 import { SelectableObject } from "../selectable-object";
 import { DetailDndInfo } from "../table/detail-dnd-info";
 import { SortInfo } from "../table/sort-info";
+import { focusInfoButton } from "../title/rich-title-info";
 import {
    horizontalPlotResizerFits,
    horizontalPlotResizerShown,
@@ -1492,38 +1492,9 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       this.keyNavigationSubscription = null;
    }
 
-   // accessibility-mode Tab steps through the rich title's info buttons by index
    private focusInfoButton(data: FocusObjectEventModel): void {
-      if(!data || !this.model ||
-         data.key != NavigationKeys.TAB && data.key != NavigationKeys.SHIFT_TAB)
-      {
-         return;
-      }
-
-      const buttons: NodeListOf<HTMLElement> = this.chartContainer?.nativeElement
-         .querySelectorAll("button.rich-title-info");
-
-      // focus left the chart: its info button hands focus to the viewer root so the next
-      // Tab stays in the viewer's handler; without a viewer root it just blurs
-      if(data.focused?.absoluteName != this.model.absoluteName) {
-         const active = document.activeElement;
-
-         if(buttons && Array.from(buttons).some(b => b === active)) {
-            const root = this.chartContainer.nativeElement.closest(".viewer-root");
-
-            if(root) {
-               (<HTMLElement> root).focus({ preventScroll: true });
-            }
-            else {
-               (<HTMLElement> active).blur();
-            }
-         }
-
-         return;
-      }
-
-      if(data.index >= 0) {
-         buttons?.[data.index]?.focus();
+      if(this.model) {
+         focusInfoButton(this.chartContainer?.nativeElement, this.model.absoluteName, data);
       }
    }
 

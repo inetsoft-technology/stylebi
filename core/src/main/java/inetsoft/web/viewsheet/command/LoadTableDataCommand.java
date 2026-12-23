@@ -17,7 +17,9 @@
  */
 package inetsoft.web.viewsheet.command;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.web.composer.model.vs.HyperlinkModel;
 import inetsoft.web.viewsheet.model.ModelPrototype;
 import inetsoft.web.viewsheet.model.table.BaseTableCellModel;
@@ -79,6 +81,18 @@ public abstract class LoadTableDataCommand implements ViewsheetCommand {
    public abstract HyperlinkModel[] rowHyperlinks();
 
    public abstract Map<Integer, ModelPrototype> prototypeCache();
+
+   /**
+    * The rich title of a shrunk table laid out at the width its columns give it, else absent.
+    */
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract ResolvedRichTitle richTitle();
+
+   /** The height of that title's lane. */
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract Integer titleHeight();
 
    public static Map<Integer, ModelPrototype> createPrototypeCache(BaseTableCellModel[][] cellsData) {
       final Map<BaseTableCellModelPrototype, Integer> dataPathToIndex = new HashMap<>();

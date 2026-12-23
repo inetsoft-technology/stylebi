@@ -41,6 +41,8 @@ export class VSTitle implements OnChanges {
    @Input() titleContent: string;
    @Input() richTitle: RichTitleModel;
    @Input() richTitleSpoken: string;
+   /** The title is a rich one that is not shown, so its text is not edited here. */
+   @Input() richTitleHidden: boolean;
    @Input() titleFormat: VSFormatModel;
    @Input() titleWidth: number;
    @Input() titleSelected: boolean;
@@ -73,7 +75,7 @@ export class VSTitle implements OnChanges {
    }
 
    startEditing() {
-      if(this.richTitle) {
+      if(this.richTitle || this.richTitleHidden) {
          if(!this.viewer && !this.preview && !this.binding && !this.vsWizard &&
             !this.vsWizardPreview)
          {

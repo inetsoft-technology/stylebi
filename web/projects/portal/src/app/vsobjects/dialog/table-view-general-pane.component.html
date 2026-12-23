@@ -27,7 +27,8 @@
   <title-prop-pane [model]="model.titlePropPaneModel" [vsId]="vsId"
     [variableValues]="variableValues" [columnTreeRoot]="columnTreeRoot"
     [functionTreeRoot]="functionTreeRoot" [operatorTreeRoot]="operatorTreeRoot"
-    [scriptDefinitions]="scriptDefinitions" [assemblyName]="assemblyName">
+    [scriptDefinitions]="scriptDefinitions" [assemblyName]="assemblyName"
+    (editRichTitle)="editRichTitle()">
   </title-prop-pane>
 }
 @if (model.showMaxRows) {

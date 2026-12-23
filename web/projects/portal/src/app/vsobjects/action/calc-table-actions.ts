@@ -108,6 +108,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
          }
       ]));
       groups.push(new AssemblyActionGroup([
+         this.richTitleAction("calc-table"),
          {
             id: () => "calc-table hyperlink",
             label: () => "_#(js:Hyperlink)...",

@@ -31,10 +31,10 @@ import { VSAssemblyScriptPane } from "../../../widget/dialog/vsassembly-script-p
 import { HierarchyPropertyPane } from "../cube/hierarchy-property-pane.component";
 import { ChartLinePane } from "./chart-line-pane.component";
 import { ChartAdvancedPane } from "./chart-advanced-pane.component";
+import { confirmTitleReplaced } from "../confirm-title-replaced";
 import {
    NgbModal, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet
 } from "@ng-bootstrap/ng-bootstrap";
-import { ComponentTool } from "../../../common/util/component-tool";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
@@ -127,27 +127,8 @@ export class ChartPropertyDialog extends PropertyDialog implements OnInit {
    }
 
    protected closing(isApply: boolean, collapse: boolean = false) {
-      const tp = this.model.chartGeneralPaneModel.titlePropPaneModel;
-
-      if(tp?.richTitleMarked === false && tp.flatTitle != null && tp.title !== tp.flatTitle) {
-         ComponentTool.showConfirmDialog(
-            this.modalService, "_#(js:Confirm)",
-            "_#(js:Replace the rich title with this plain title?)",
-            {"yes": "_#(js:Yes)", "no": "_#(js:No)"})
-            .then(answer => {
-               if(answer === "no") {
-                  tp.title = tp.flatTitle;
-               }
-               else {
-                  tp.flatTitle = null;
-               }
-
-               this.checkAndEmit(isApply, collapse);
-            }, () => {});
-         return;
-      }
-
-      this.checkAndEmit(isApply, collapse);
+      confirmTitleReplaced(this.modalService, this.model.chartGeneralPaneModel.titlePropPaneModel,
+                           () => this.checkAndEmit(isApply, collapse));
    }
 
    private checkAndEmit(isApply: boolean, collapse: boolean): void {

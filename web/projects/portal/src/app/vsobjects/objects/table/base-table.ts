@@ -40,6 +40,7 @@ import { DownloadService } from "../../../../../../shared/download/download.serv
 import { Tool } from "../../../../../../shared/util/tool";
 import { controlName } from "./table-a11y-names";
 import { rovingFocusIn, rovingKeydown, syncRovingStops } from "./table-roving-focus";
+import { AssemblyActionEvent } from "../../../common/action/assembly-action-event";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { FormatInfoModel } from "../../../common/data/format-info-model";
 import { HyperlinkModel } from "../../../common/data/hyperlink-model";
@@ -69,6 +70,7 @@ import { ShowDetailsEvent } from "../../event/table/show-details-event";
 import { VSAnnotationModel } from "../../model/annotation/vs-annotation-model";
 import { BaseTableCellModel } from "../../model/base-table-cell-model";
 import { BaseTableModel } from "../../model/base-table-model";
+import { FocusObjectEventModel } from "../../model/focus-object-event-model";
 import { GuideBounds } from "../../model/layout/guide-bounds";
 import { VSTabModel } from "../../model/vs-tab-model";
 import { ShowHyperlinkService } from "../../show-hyperlink.service";
@@ -78,9 +80,10 @@ import { AbstractVSObject } from "../abstract-vsobject.component";
 import { AdhocFilterService } from "../data-tip/adhoc-filter.service";
 import { DataTipService } from "../data-tip/data-tip.service";
 import { SelectableObject } from "../selectable-object";
+import { focusInfoButton } from "../title/rich-title-info";
 import { DetailDndInfo } from "./detail-dnd-info";
 import { SortInfo } from "./sort-info";
-import { contentHeight, contentWidth, TablePadding, titleLaneLift } from "./table-content-rect";
+import { contentHeight, contentWidth, TablePadding, tableTitleLift } from "./table-content-rect";
 import {
    TableCellResizeDialogComponent,
    TableCellResizeDialogResult
@@ -117,6 +120,15 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    @Input() container: Element;
    @Input() goToWizardVisible: boolean = false;
    @Input() guideType: GuideBounds = GuideBounds.GUIDES_NONE;
+   @Input() set keyNavigation(obs: Observable<FocusObjectEventModel>) {
+      this.keyNavigationSubscription?.unsubscribe();
+      this.keyNavigationSubscription = obs?.subscribe((data) => {
+         if(this.model) {
+            focusInfoButton(this.tableContainer?.nativeElement, this.model.absoluteName, data);
+         }
+      });
+   }
+
    @Input()
    set selected(selected: boolean) {
       // moved to editable object container subscription
@@ -215,13 +227,19 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       if(!this.isBinding && (!this.viewer || this.model.titleVisible)) {
          //wrapper height should subtract wrapper top, which is titleFormat.height - 1
          height -= this.model.titleFormat.height - 1;
+
+         // a rich lane that fills the card leaves no body, not even its shared line
+         if(this.model.richTitle && height <= 1) {
+            height = 0;
+         }
       }
 
       return height;
    }
 
    get tableDataWrapperHeight(): number {
-      return this.tableWrapperHeight - this.getHeaderHeight();
+      const height = this.tableWrapperHeight - this.getHeaderHeight();
+      return this.model.richTitle ? Math.max(0, height) : height;
    }
 
    /**
@@ -231,7 +249,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
     */
    get showEmptyState(): boolean {
       return !!this.model && !!this.model.vizModern && this.viewer && !this.isBinding &&
-         this.model.sourceType != -1 && this.emptyResult;
+         this.model.sourceType != -1 && this.emptyResult &&
+         !(this.model.richTitle && this.tableDataWrapperHeight <= 0);
    }
 
    /**
@@ -273,7 +292,14 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
 
    /** Modern look: the px the title lane is lifted to centre it between the card edge and the grid. */
    get titleLift(): number {
-      return this.model?.vizModern ? titleLaneLift(this.getPadding(), this.model.titleVisible) : 0;
+      return this.model?.vizModern ?
+         tableTitleLift(this.getPadding(), this.model.titleVisible, this.model.richTitle) : 0;
+   }
+
+   /** The px a title lane takes here; a binding pane draws no rich one. */
+   protected get titleSpace(): number {
+      return this.model.richTitle && this.isBinding && !this.vsWizardPreview ? 0 :
+         this.model.titleFormat.height;
    }
 
    /** The height of the strip below the grid that the limit note sits in; 0 when no note shows. */
@@ -292,8 +318,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
 
    /** Modern look only (#84551): the table's accessible name is its title, when one is shown. */
    get tableAriaLabel(): string {
-      return this.a11yControls && this.model.titleVisible && this.model.title ?
-         this.model.title : null;
+      const title = this.model?.richTitle && this.model.richTitleSpoken || this.model?.title;
+      return this.a11yControls && this.model.titleVisible && title ? title : null;
    }
 
    /** Id of the visually hidden size summary the table is described by. */
@@ -448,6 +474,10 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    // whether the last applied load command held no data row; false until the first one is applied
    private emptyResult: boolean = false;
    private oheight: number = null;
+   // the title lane at the last layout, and whether a rich title filled it
+   private oLaneHeight: number = null;
+   private oLaneRich: boolean = false;
+   private keyNavigationSubscription: Subscription;
    public displayColWidths: number[] = [];
 
    constructor(protected viewsheetClient: ViewsheetClientService,
@@ -512,10 +542,32 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       if(!changes || changes.model || changes.modelTS) {
          this.sortColumnVisible = this.isActionVisibleInViewer("Sort Column");
          this.updateDisplayColumnWidth();
-         const reload = this.oheight != null && this.oheight != this.model.objectFormat.height;
+         const resized = this.oheight != null && this.oheight != this.model.objectFormat.height;
+         const reload = this.richLaneShrank() || resized;
          this.updateLayout(reload);
          this.oheight = this.model.objectFormat.height;
       }
+   }
+
+   // whether a rich title's lane got shorter since the last call, so more rows can show
+   private richLaneShrank(): boolean {
+      const height = !this.viewer || this.model.titleVisible ?
+         this.model.titleFormat?.height ?? 0 : 0;
+      const rich = !!this.model.richTitle;
+      const shrank = this.oLaneHeight != null && height < this.oLaneHeight &&
+         (rich || this.oLaneRich);
+      this.oLaneHeight = height;
+      this.oLaneRich = rich;
+      return shrank;
+   }
+
+   /** The first part of the table's action ids. */
+   protected abstract get actionPrefix(): string;
+
+   /** Asks the host for the rich title dialog; a host without a handler does nothing. */
+   openRichTitle(): void {
+      this._actions?.onAssemblyActionEvent.emit(
+         new AssemblyActionEvent(this.actionPrefix + " rich-title", this.model));
    }
 
    openMaxMode(): void {
@@ -563,6 +615,8 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       this.subscriptions.unsubscribe();
       this.scrollTopSubscription.unsubscribe();
       this.scrollLeftSubscription.unsubscribe();
+      this.keyNavigationSubscription?.unsubscribe();
+      this.keyNavigationSubscription = null;
       this.destroyed = true;
    }
 
@@ -1231,7 +1285,26 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       });
    }
 
+   // a late command does not bring back a title the model no longer has, nor a shrunk table's
+   // onto one that is enlarged
+   private takeLoadedTitle(command: LoadTableDataCommand): void {
+      if(!command || !this.model?.richTitle || !this.model.shrink || this.model.maxMode) {
+         return;
+      }
+
+      if(command.richTitle) {
+         this.model.richTitle = command.richTitle;
+      }
+
+      if(command.titleHeight != null && command.titleHeight !== this.model.titleFormat.height) {
+         // a new object, for the title's change detection
+         this.model.titleFormat = { ...this.model.titleFormat, height: command.titleHeight };
+      }
+   }
+
    protected processLoadTableDataCommand0(command: LoadTableDataCommand): void {
+      this.takeLoadedTitle(command);
+
       if(!!command && !!this.model && command.scrollHeight < this.model.scrollHeight &&
          command.scrollHeight < this.scrollY + this.verticalScrollbarHeight)
       {
@@ -1259,6 +1332,7 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       this.model.limitRows = command.limitRows;
       this.updateLayout(false);
       this.updateDisplayColumnWidth();
+      const laneShrank = this.richLaneShrank();
 
       this.subscribeToCellChanges(() => {
          if(this.positionDataAnnotations()) {
@@ -1343,6 +1417,10 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
 
       // we could get load data command from other sources
       this.loading = Math.max(0, this.loading - 1);
+
+      if(laneShrank && this.loading == 0) {
+         this.updateVisibleRows();
+      }
 
       if(this.loading == 0) {
          this.changeDetectorRef.detectChanges();

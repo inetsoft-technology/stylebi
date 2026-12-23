@@ -56,7 +56,7 @@
       [style.justify-content]="titleFormat.justifyContent"
       [style.align-items]="titleFormat.alignItems"
       [style.padding-top.px]="richTitle ? (titleFormat?.padding?.top ?? 0) : titleFormat?.padding?.top"
-      [style.padding-bottom.px]="titleLift ? (titleFormat?.padding?.bottom ?? 0) + 2 * titleLift : titleFormat?.padding?.bottom"
+      [style.padding-bottom.px]="titleLift && !richTitle ? (titleFormat?.padding?.bottom ?? 0) + 2 * titleLift : titleFormat?.padding?.bottom"
       [style.padding-left.px]="richTitle ? (titleFormat?.padding?.left ?? 0) : (insetHeader ? 8 : titleFormat?.padding?.left)"
       [style.padding-right.px]="titleFormat?.padding?.right"
       [class.wrapped]="titleFormat.wrapping.whiteSpace != 'nowrap'"
@@ -64,6 +64,7 @@
       (dblclick)="(!viewer || binding) && !preview && startEditing()">
       @if (richTitle) {
         <vs-rich-title [model]="richTitle" [spoken]="richTitleSpoken" [attr.title]="richTitleTip"
+          [style.margin-top.px]="titleLift ? -titleLift : null"
           [interactive]="(viewer || preview) && !binding"></vs-rich-title>
       }
       @else {

@@ -3407,6 +3407,8 @@ public class VSInputService {
                }
             }
 
+            // sent by the execution when something else in it changed too
+            titled.removeIf(a -> isSent(clist, a.getAssemblyEntry()));
             vsObjectService.execute(rvs, assembly.getName(), linkUri, clist, dispatcher, true);
 
             for(VSAssembly a : titled) {
@@ -3427,6 +3429,12 @@ public class VSInputService {
             }
          }
       }
+   }
+
+   // whether executing the list sends the assembly
+   private static boolean isSent(ChangedAssemblyList clist, AssemblyEntry entry) {
+      return !clist.getProcessedList().contains(entry) &&
+         (clist.getDataList().contains(entry) || clist.getViewList().contains(entry));
    }
 
    private boolean isAssemblyReferenced(InputVSAssembly input, Assembly assembly) {

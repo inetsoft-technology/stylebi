@@ -833,9 +833,12 @@ public class RichTitleDialogService {
 
       RichTitleDraft.Padding padding = request.getPadding();
 
-      if(padding != null && copy instanceof ChartVSAssemblyInfo chart) {
-         chart.setPadding(new Insets(padding.getTop(), padding.getLeft(), padding.getBottom(),
-                                     padding.getRight()));
+      // the lane of a chart and of a table is inside the padding
+      if(padding != null &&
+         (copy instanceof ChartVSAssemblyInfo || copy instanceof TableDataVSAssemblyInfo))
+      {
+         ((VSAssemblyInfo) copy).setPadding(new Insets(
+            padding.getTop(), padding.getLeft(), padding.getBottom(), padding.getRight()));
       }
 
       if(!(copy instanceof TitledVSAssemblyInfo titled)) {

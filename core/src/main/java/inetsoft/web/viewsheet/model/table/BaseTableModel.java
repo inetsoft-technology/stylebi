@@ -17,12 +17,15 @@
  */
 package inetsoft.web.viewsheet.model.table;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.web.viewsheet.model.VSFormatModel;
 import inetsoft.web.viewsheet.model.VSObjectModel;
 
@@ -79,13 +82,10 @@ public abstract class BaseTableModel<T extends TableDataVSAssembly> extends VSOb
       isFlyOnClick = tinfo.isFlyOnClick();
       isTipOnClick = tinfo.isTipOnClick();
 
-      int titleHeight = tinfo.getTitleHeight();
-      titleFormat.setPositions(new Point(0, 0),
-         new Dimension((int) this.getObjectFormat().getWidth(), titleHeight));
       //visibleRows will not include headers
       titleVisible = tinfo.isTitleVisible();
-
       shrink = tinfo.isShrink();
+      setTitleLane(tinfo, rvs);
       explicitTableWidth = tinfo.isExplicitTableWidth();
       dataRowHeightPinned = tinfo.isDataRowHeightPinned();
       headerRowHeightPinned = tinfo.isUserHeaderRowHeight();
@@ -104,8 +104,62 @@ public abstract class BaseTableModel<T extends TableDataVSAssembly> extends VSOb
       }
    }
 
+   // lays the title out at the width the browser draws the table at
+   private void setTitleLane(TableDataVSAssemblyInfo info, RuntimeViewsheet rvs) {
+      int width = (int) getObjectFormat().getWidth();
+      int titleHeight = info.getTitleHeight();
+
+      if(info.isRichTitleActive() && !info.isTitleVisible()) {
+         richTitleHidden = Boolean.TRUE;
+      }
+      else if(info.isRichTitleActive()) {
+         int drawn = isShrunk(info, rvs) ? info.getDrawnTitleWidth() : 0;
+         int drawnWidth = drawn > 0 ? Math.min(width, drawn) : width;
+         titleHeight =
+            info.getDrawnTitleHeight(drawnWidth, (int) getObjectFormat().getHeight());
+         richTitle = info.resolveRichTitle(info.getRichTitleLaneWidth(drawnWidth));
+         richTitleSpoken = info.getSpokenTitle();
+      }
+
+      titleFormat.setPositions(new Point(0, 0), new Dimension(width, titleHeight));
+   }
+
+   /**
+    * Check whether the browser narrows the table to its columns.
+    */
+   public static boolean isShrunk(TableDataVSAssemblyInfo info, RuntimeViewsheet rvs) {
+      return info.isShrink() && info.getMaxSize() == null && (rvs.isViewer() || rvs.isPreview());
+   }
+
    public String getTitle() {
       return title;
+   }
+
+   /**
+    * The rich title laid out at the table's drawn width, or null for a plain or hidden title.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public ResolvedRichTitle getRichTitle() {
+      return richTitle;
+   }
+
+   /**
+    * What a screen reader says for the rich title.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public String getRichTitleSpoken() {
+      return richTitleSpoken;
+   }
+
+   /**
+    * True when a modern table has a rich title that is hidden, else absent.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public Boolean getRichTitleHidden() {
+      return richTitleHidden;
    }
 
    public VSFormatModel getTitleFormat() {
@@ -263,6 +317,9 @@ public abstract class BaseTableModel<T extends TableDataVSAssembly> extends VSOb
    }
 
    private String title;
+   private ResolvedRichTitle richTitle;
+   private String richTitleSpoken;
+   private Boolean richTitleHidden;
    private VSFormatModel titleFormat;
    private boolean titleVisible;
    private boolean hasFlyover;

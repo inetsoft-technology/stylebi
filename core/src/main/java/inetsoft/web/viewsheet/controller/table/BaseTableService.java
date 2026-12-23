@@ -356,7 +356,13 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                .runtimeDataRowCount(tableRowCount - runtimeRowHeaderCount)
                .tableHeaderCells(tableHeaderCells)
                .rowHyperlinks(rowHyperlinks);
-            setLayout((TableDataVSAssembly) vsassembly, lens, command);
+            double[] colWidths = setLayout((TableDataVSAssembly) vsassembly, lens, command);
+
+            // the detail table is drawn elsewhere
+            if(!detail) {
+               setShrunkTitle((TableDataVSAssembly) vsassembly, rvs, colWidths, command);
+            }
+
             command.prototypeCache(LoadTableDataCommand.createPrototypeCache(tableCells));
             dispatcher.sendCommand(name, command.build());
          }
@@ -455,8 +461,41 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
       return headerCount;
    }
 
-   private static void setLayout(TableDataVSAssembly assembly, VSTableLens lens,
-                                 LoadTableDataCommand.Builder builder)
+   // a shrunk table's rich title is laid out at the width the browser sums from the columns
+   private static void setShrunkTitle(TableDataVSAssembly assembly, RuntimeViewsheet rvs,
+                                      double[] colWidths, LoadTableDataCommand.Builder builder)
+   {
+      TableDataVSAssemblyInfo info = assembly.getTableDataVSAssemblyInfo();
+
+      if(!info.isTitleVisible() || !info.isRichTitleActive() ||
+         !BaseTableModel.isShrunk(info, rvs))
+      {
+         return;
+      }
+
+      Insets padding = info.getPadding();
+      Dimension size = info.getLayoutSize();
+
+      // as the table's model takes it
+      if(size == null || size.width == 0 || size.height == 0) {
+         size = assembly.getViewsheet().getPixelSize(info);
+      }
+
+      double inset = padding == null ? 0 : padding.left + padding.right;
+      double width = 0;
+
+      for(double colWidth : colWidths) {
+         width += colWidth;
+      }
+
+      int card = (int) Math.floor(Math.min(width + inset, size.width));
+      info.setDrawnTitleWidth(card);
+      builder.richTitle(info.resolveRichTitle(info.getRichTitleLaneWidth(card)))
+         .titleHeight(info.getDrawnTitleHeight(card, size.height));
+   }
+
+   private static double[] setLayout(TableDataVSAssembly assembly, VSTableLens lens,
+                                     LoadTableDataCommand.Builder builder)
    {
       int colCount = lens.getColCount();
       int headerRowCount = getHeaderRowCount(assembly, lens);
@@ -547,6 +586,7 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
 
       // calculate cell heights and positions before creating the annotations
       calculateCellHeights(lens, colCount, headerRowCount, dataRowCount, info, builder);
+      return colWidths;
    }
 
    private static double getLayoutWidth(TableDataVSAssemblyInfo info, double width, int i,

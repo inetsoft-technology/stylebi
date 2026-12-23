@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
+import { injectTitleCaps } from "./rich-title-capabilities";
 import {
    RichTitleBoxPreview, RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleRunPreview,
    RichTitleTone
@@ -61,11 +62,15 @@ export class RichTitleCellPane {
       return maxColSpan(this.draft, this.cell);
    }
 
-   readonly wrapTitle = "_#(js:Only a cell in a Fill column, or one that holds only a legend, wraps.)";
+   private readonly titleCaps = injectTitleCaps();
    readonly legendWrapHint = "_#(js:The legend takes two lines: entries that don't fit line 1 go to line 2, and \"+N more\" ends line 2. The row is always two lines tall. A fixed-height row too short for two lines keeps one.)";
    readonly hideHintToday = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first.)";
    readonly hideHintLegend = "_#(js:Drops this cell when the title is too narrow for all its columns. The last such cell goes first. A legend counts as about eight characters wide in this check, so it shows \"+N more\" before any cell drops.)";
    readonly wrapHint = "_#(js:A too-long line breaks onto a second line, and the row grows to fit it. A fixed-height row too short for two lines keeps one.)";
+
+   get wrapTitle(): string {
+      return this.titleCaps().texts.wrap;
+   }
 
    get legendOnly(): boolean {
       const runs = this.cell.runs;

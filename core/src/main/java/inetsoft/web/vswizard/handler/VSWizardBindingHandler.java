@@ -842,6 +842,15 @@ public class VSWizardBindingHandler {
       CrosstabVSAssembly assembly =
          new CrosstabVSAssembly(vs, WizardRecommenderUtil.nextPrimaryAssemblyName());
       CrosstabVSAssemblyInfo info = (CrosstabVSAssemblyInfo) assembly.getInfo();
+      VSTemporaryInfo temporaryInfo = temporaryInfoService.getVSTemporaryInfo(rvs);
+
+      // an edited crosstab keeps its own mark, a new one has the sheet's; ahead of the seeding
+      if(temporaryInfo != null &&
+         getOriginalAssembly(temporaryInfo) instanceof CrosstabVSAssembly original)
+      {
+         info.setVizMark(original.getVSAssemblyInfo().getVizMark());
+      }
+
       VSCrosstabInfo cinfo = model.getCrosstabInfo();
       cinfo.updateRuntimeId();
       info.setSourceInfo(source);

@@ -55,7 +55,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * The rich title dialog on an assembly that is not a chart, and on a table, which has none.
+ * The rich title dialog on an assembly that is not a chart, and on a classic table, which has none.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -189,8 +189,9 @@ class RichTitleHostDialogTest {
    }
 
    @Test
-   void aTableHasNoRichTitle() throws Exception {
+   void aClassicTableHasNoRichTitle() throws Exception {
       TableVSAssembly table = table();
+      table.getVSAssemblyInfo().setVizMark(null);
       table.setTitleValue("Orders");
       ChangeRichTitleEvent event = event(title(driven()), false);
       event.setName(table.getName());

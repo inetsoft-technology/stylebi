@@ -18,6 +18,7 @@
 import { HyperlinkModel } from "../../common/data/hyperlink-model";
 import { ViewsheetCommand } from "../../common/viewsheet-client";
 import { BaseTableCellModel } from "../model/base-table-cell-model";
+import { RichTitleModel } from "../model/rich-title-model";
 
 /**
  * Command used to instruct the client to add or update an assembly object.
@@ -65,4 +66,10 @@ export interface LoadTableDataCommand extends ViewsheetCommand {
    limitKind?: string;
    limitRows?: number;
    rowHyperlinks: HyperlinkModel[];
+
+   /**
+    * A shrunk table's rich title laid out at its drawn width, and the lane height it takes
+    */
+   richTitle?: RichTitleModel;
+   titleHeight?: number;
 }

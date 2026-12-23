@@ -36,10 +36,12 @@ import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.util.Tool;
 import inetsoft.util.script.ArrayObject;
 import inetsoft.util.script.JavaScriptEngine;
 import inetsoft.util.script.graal.ScriptArrayScope;
+import inetsoft.util.script.graal.ScriptScope;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import inetsoft.util.swap.DataUnavailable;
 import org.slf4j.Logger;
@@ -84,6 +86,8 @@ public class TableDataVSAScriptable extends DataVSAScriptable implements Composi
          addFunctionProperty(getClass(), "setColumnWidth", int.class, double.class);
          addFunctionProperty(getClass(), "setColumnWidthAll", int.class, double.class);
          addFunctionProperty(getClass(), "setRowHeight", int.class, double.class);
+         addFunctionProperty(getClass(), "titleRun", Object.class);
+         addFunctionProperty(getClass(), "titleCell", Object.class, Object.class);
 
          addProperty("cellFormat", new TableArray2("Format", Format.class, false));
          addProperty("colFormat", new TableColumns2("Format", Format.class));
@@ -456,7 +460,9 @@ public class TableDataVSAScriptable extends DataVSAScriptable implements Composi
       addProperty("wrapping", "isWrapping", "setWrapping", boolean.class, getClass(), this);
 
       addProperty("shrink", "isShrink", "setShrink", boolean.class, info.getClass(), info);
-      addProperty("title", "getTitle", "setTitle", String.class, info.getClass(), info);
+      addProperty("title", "getScriptTitle", "setTitle", String.class, info.getClass(), info);
+      addProperty("titleAltText", "getTitleAltText", "setTitleAltText", Object.class,
+                  getClass(), this);
       addProperty("titleVisible", "isTitleVisible", "setTitleVisible",
                   boolean.class, info.getClass(), info);
       addProperty("tableStyle", "getTableStyle", "setTableStyle", String.class,
@@ -483,6 +489,39 @@ public class TableDataVSAScriptable extends DataVSAScriptable implements Composi
       addProperty("data.size", null);
       addProperty("highlighted", null);
       addProperty("dataConditions", null);
+   }
+
+   /**
+    * Get the script object of a run of the rich title.
+    * @param name the name of the run.
+    * @return the run, or null when no run has the name or the title is plain text.
+    */
+   public ScriptScope titleRun(Object name) {
+      return titleHost.titleRun(name);
+   }
+
+   /**
+    * Get the script object of a cell of the rich title.
+    * @param row the row the cell starts in, from 0.
+    * @param col the column the cell starts in, from 0.
+    * @return the cell, or null when none starts there or the title is plain text.
+    */
+   public ScriptScope titleCell(Object row, Object col) {
+      return titleHost.titleCell(row, col);
+   }
+
+   /**
+    * Get what a screen reader says for the title.
+    */
+   public Object getTitleAltText() {
+      return titleHost.getAltText();
+   }
+
+   /**
+    * Set what a screen reader says for a rich title at runtime; null goes back to the design.
+    */
+   public void setTitleAltText(Object value) {
+      titleHost.setAltText(value);
    }
 
    /**
@@ -1645,6 +1684,30 @@ public class TableDataVSAScriptable extends DataVSAScriptable implements Composi
          || !ViewsheetSandbox.exportRefresh.get());
    }
 
+   private final RichTitleHost titleHost = new RichTitleHost() {
+      @Override
+      protected RichTitle getRichTitle() {
+         return getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info ?
+            info.getRichTitle() : null;
+      }
+
+      @Override
+      protected String getName() {
+         return getAssembly();
+      }
+
+      @Override
+      protected boolean isRichTitleActive() {
+         return getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info &&
+            info.isRichTitleActive();
+      }
+
+      @Override
+      protected String getSpokenTitle() {
+         return getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info ?
+            info.getScriptSpokenTitle() : null;
+      }
+   };
    private static final ThreadLocal<Integer> row = ThreadLocal.withInitial(() -> -1);
    private static final ThreadLocal<Integer> col = ThreadLocal.withInitial(() -> -1);
    private TableArray tarr;

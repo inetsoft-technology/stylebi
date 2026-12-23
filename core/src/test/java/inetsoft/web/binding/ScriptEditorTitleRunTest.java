@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.report.composition.execution.RichTitleTable;
 import inetsoft.report.script.viewsheet.*;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
@@ -31,6 +32,8 @@ import inetsoft.web.portal.controller.database.QueryManagerService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -63,6 +66,35 @@ class ScriptEditorTitleRunTest {
       VSScriptableService service = new VSScriptableService(
          sheets, mock(VSTreeHandler.class), libManagerProvider, mock(QueryManagerService.class));
       root = service.getScriptDefinition("vs1", CHART, null, false, null);
+   }
+
+   @ParameterizedTest
+   @EnumSource(RichTitleTable.class)
+   void aTableOffersTheTitleMembers(RichTitleTable kind) throws Exception {
+      kind.add(chart.chart(), "Orders1", null);
+      ViewsheetService sheets = mock(ViewsheetService.class);
+      when(sheets.getViewsheet(any(), any())).thenReturn(chart.rvs());
+      root = new VSScriptableService(
+         sheets, mock(VSTreeHandler.class), libManagerProvider, mock(QueryManagerService.class))
+         .getScriptDefinition("vs1", "Orders1", null, false, null);
+
+      for(JsonNode owner : List.of(root, root.path("Orders1"),
+                                   root.path("viewsheet").path("Orders1")))
+      {
+         assertEquals("fn(name: string) -> +RichTitleRun", type(owner.path("titleRun")));
+         assertEquals("fn(row: number, col: number) -> +RichTitleCell",
+                      type(owner.path("titleCell")));
+         assertEquals("string", type(owner.path("titleAltText")));
+
+         for(String name : MEMBERS) {
+            assertTrue(owner.path(name).path("!url").asText().endsWith("CommonTitle"), name);
+         }
+
+         assertFalse(owner.has("dateComparison"));
+      }
+
+      assertFalse(members(RUN).isEmpty());
+      assertFalse(members(CELL).isEmpty());
    }
 
    @Test

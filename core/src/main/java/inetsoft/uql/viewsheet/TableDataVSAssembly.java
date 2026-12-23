@@ -175,6 +175,11 @@ public abstract class TableDataVSAssembly extends DataVSAssembly
             getTableDataVSAssemblyInfo().getHighlightAttr().getAllVariables());
       }
 
+      if(getTableDataVSAssemblyInfo().getRichTitle() != null) {
+         Viewsheet.mergeVariables(list,
+            getTableDataVSAssemblyInfo().getRichTitle().getAllVariables());
+      }
+
       UserVariable[] vars = new UserVariable[list.size()];
       list.toArray(vars);
       return vars;
@@ -208,6 +213,8 @@ public abstract class TableDataVSAssembly extends DataVSAssembly
             VSUtil.getHighlightDependeds(group, set, vs);
          }
       }
+
+      getTableDataVSAssemblyInfo().getRichTitleDependeds(set);
    }
 
    /**
