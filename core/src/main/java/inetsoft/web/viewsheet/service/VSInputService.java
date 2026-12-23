@@ -3367,6 +3367,8 @@ public class VSInputService {
                box.get().processChange(assembly.getAbsoluteName(), VSAssembly.INPUT_DATA_CHANGED, clist);
             }
 
+            List<VSAssembly> titled = new ArrayList<>();
+
             for(Assembly a : vs.getAssemblies()) {
                if(isAssemblyReferenced(assembly, a)) {
                   // Bug #71186, execute dynamic values
@@ -3374,8 +3376,18 @@ public class VSInputService {
                      box.get().updateAssembly(a.getAbsoluteName());
                   }
                   // match a rich title's rules before the refresh copies the chart
-                  else if(isRichTitleChart(a)) {
-                     updateRichTitleChart(box.get(), (ChartVSAssembly) a);
+                  else if(isRichTitleWithData(a)) {
+                     updateRichTitle(box.get(), (VSAssembly) a);
+                  }
+                  // a refresh has run the view with its title, else nothing runs it
+                  else if(hasRichTitle(a) && !info.isRefresh()) {
+                     updateRichTitle(box.get(), (VSAssembly) a);
+
+                     // its new title needs no data
+                     if(isReferencedByTitleOnly(assembly, (VSAssembly) a)) {
+                        titled.add((VSAssembly) a);
+                        continue;
+                     }
                   }
 
                   clist.getDataList().add(a.getAssemblyEntry());
@@ -3396,6 +3408,10 @@ public class VSInputService {
             }
 
             vsObjectService.execute(rvs, assembly.getName(), linkUri, clist, dispatcher, true);
+
+            for(VSAssembly a : titled) {
+               coreLifecycleService.refreshVSAssembly(rvs, a, dispatcher);
+            }
 
             if(info.isRefresh()) {
                vsObjectService.layoutViewsheet(rvs, linkUri, dispatcher);
@@ -3437,7 +3453,7 @@ public class VSInputService {
          }
       }
 
-      if(assembly instanceof ChartVSAssembly chart && isRichTitleReferenced(input, chart)) {
+      if(isRichTitleReferenced(input, assembly)) {
          return true;
       }
 
@@ -3449,15 +3465,40 @@ public class VSInputService {
       return false;
    }
 
-   private static boolean isRichTitleChart(Assembly assembly) {
-      return assembly instanceof ChartVSAssembly chart &&
-         chart.getChartInfo().getRichTitle() != null;
+   private static boolean hasRichTitle(Assembly assembly) {
+      RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
+      return host != null && host.getRichTitle() != null;
+   }
+
+   // a rich title whose values run with the data of its assembly
+   private static boolean isRichTitleWithData(Assembly assembly) {
+      return hasRichTitle(assembly) &&
+         RichTitleAssemblyInfo.of(assembly).isTitleEvaluatedWithData();
+   }
+
+   // nothing but the rich title of the assembly reads the input
+   private boolean isReferencedByTitleOnly(InputVSAssembly input, VSAssembly assembly) {
+      VSAssembly copy = (VSAssembly) assembly.clone();
+      RichTitleAssemblyInfo info = RichTitleAssemblyInfo.of(copy);
+      info.setRichTitle(null);
+
+      // the plain title is not drawn while a rich title is set
+      if(info instanceof TitledVSAssemblyInfo plain) {
+         plain.setTitleValue(null);
+      }
+
+      return !isAssemblyReferenced(input, copy);
    }
 
    // a failing title script must not abort the submit, as in the chart's own refresh
-   private static void updateRichTitleChart(ViewsheetSandbox box, ChartVSAssembly chart) {
+   private static void updateRichTitle(ViewsheetSandbox box, VSAssembly assembly) {
       try {
-         box.updateAssembly(chart.getAbsoluteName());
+         if(isRichTitleWithData(assembly)) {
+            box.updateAssembly(assembly.getAbsoluteName());
+         }
+         else {
+            box.executeView(assembly.getAbsoluteName(), true);
+         }
       }
       catch(ConfirmException ex) {
          // ignored, as in the chart's own refresh
@@ -3475,19 +3516,24 @@ public class VSInputService {
 
       // the refresh sends the chart without executing its view; a failed read shows the runs
       try {
-         box.updateRichTitlePresence(chart, chart.getChartInfo().getRichTitle());
+         box.updateRichTitlePresence(
+            assembly, RichTitleAssemblyInfo.of(assembly).getRichTitle());
       }
       catch(ChangeCancelledException ex) {
          // a newer change or query loads the chart, go on with the submit
          LOG.debug("Series presence of {} skipped, cancelled by a newer request",
-                   chart.getAbsoluteName(), ex);
+                   assembly.getAbsoluteName(), ex);
       }
    }
 
    // a threshold of the rich title's rules reads the input
-   private static boolean isRichTitleReferenced(InputVSAssembly input, ChartVSAssembly chart) {
+   private static boolean isRichTitleReferenced(InputVSAssembly input, Assembly assembly) {
+      if(!hasRichTitle(assembly)) {
+         return false;
+      }
+
       Set<AssemblyRef> refs = new HashSet<>();
-      chart.getRichTitleDependeds(refs);
+      RichTitleAssemblyInfo.of(assembly).getRichTitleDependeds(refs);
       AssemblyEntry entry = input.getAssemblyEntry();
       return refs.stream().anyMatch(ref -> entry.equals(ref.getEntry()));
    }

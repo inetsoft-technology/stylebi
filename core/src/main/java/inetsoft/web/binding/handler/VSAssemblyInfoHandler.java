@@ -1353,20 +1353,17 @@ public class VSAssemblyInfoHandler {
    }
 
    /**
-    * Get the Localization rows of a chart's rich title, keyed by child in reading order.
-    * @return the rows of a chart with an active rich title, else empty.
+    * Get the Localization rows of an assembly's rich title, keyed by child in reading order.
+    * @return the rows of an assembly with an active rich title, else empty.
     */
    public Map<String, RichTitleLocalization.Row> getLocalizationRows(Assembly assembly) {
       Map<String, RichTitleLocalization.Row> rows = new LinkedHashMap<>();
 
-      if(assembly instanceof ChartVSAssembly) {
-         ChartVSAssemblyInfo info =
-            (ChartVSAssemblyInfo) ((ChartVSAssembly) assembly).getVSAssemblyInfo();
+      RichTitleAssemblyInfo info = RichTitleAssemblyInfo.of(assembly);
 
-         if(info.isRichTitleActive()) {
-            for(RichTitleLocalization.Row row : RichTitleLocalization.rows(info.getRichTitle())) {
-               rows.put(row.child(), row);
-            }
+      if(info != null && info.isRichTitleActive()) {
+         for(RichTitleLocalization.Row row : RichTitleLocalization.rows(info.getRichTitle())) {
+            rows.put(row.child(), row);
          }
       }
 

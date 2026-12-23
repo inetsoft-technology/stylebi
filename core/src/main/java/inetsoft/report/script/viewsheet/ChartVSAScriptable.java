@@ -546,26 +546,14 @@ public class ChartVSAScriptable extends VSAScriptable
     * Get what a screen reader says for the title.
     */
    public Object getTitleAltText() {
-      return getInfo().getScriptSpokenTitle();
+      return titleHost.getAltText();
    }
 
    /**
     * Set what a screen reader says for a rich title at runtime; null goes back to the design.
     */
    public void setTitleAltText(Object value) {
-      ChartVSAssemblyInfo info = getInfo();
-
-      if(!info.isRichTitleActive()) {
-         titleHost.report("ignores titleAltText, its title is not a rich title");
-         return;
-      }
-
-      Object text = RichTitleValues.toModel(TitleProperty.ALT_TEXT, value, false, titleHost);
-
-      if(text == RichTitleValues.INVALID || !info.getRichTitle().overrideAltText(text)) {
-         titleHost.report("ignores the value " + RichTitleValues.describe(value) +
-                             " of titleAltText");
-      }
+      titleHost.setAltText(value);
    }
 
    // the key of a series by its name, from the binding, which every run of the script sees
@@ -1230,6 +1218,16 @@ public class ChartVSAScriptable extends VSAScriptable
       @Override
       protected String getName() {
          return getAssembly();
+      }
+
+      @Override
+      protected boolean isRichTitleActive() {
+         return getInfo().isRichTitleActive();
+      }
+
+      @Override
+      protected String getSpokenTitle() {
+         return getInfo().getScriptSpokenTitle();
       }
 
       @Override
