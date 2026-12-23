@@ -112,6 +112,19 @@
   text-decoration: none;
 }
 
+:host-context(.viz-shell) .condition-edit-view__type-link:focus-visible {
+  // the global button outline reset hides the ring; the ring token is drawn as outline and shadow
+  outline: var(--inet-focus-ring-outline);
+  box-shadow: var(--inet-focus-ring);
+}
+
+@media (forced-colors: active) {
+  :host-context(.viz-shell) .condition-edit-view__type-link:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+
 .condition-edit-view__card {
   margin: 0;
   border: 1px solid var(--inet-default-border-color);

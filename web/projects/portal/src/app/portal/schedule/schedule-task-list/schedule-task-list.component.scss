@@ -530,15 +530,17 @@
     position: relative;
   }
 
+  // the invisible hit area around the 30px icon: measured 34px high with -3px (the cell clips it), so the
+  // inset is larger to reach the 36px floor, and 44px on a coarse pointer
   .schedule-button::after {
     content: "";
     position: absolute;
-    inset: -3px 0;
+    inset: -5px -3px;
   }
 
   @media (pointer: coarse) {
     .schedule-button::after {
-      inset: -7px -2px;
+      inset: -8px -2px;
     }
   }
 }
