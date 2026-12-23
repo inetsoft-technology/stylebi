@@ -978,8 +978,13 @@ public class PDFVSExporter extends AbstractVSExporter {
       PDFPrinter printer = helper.getPrinter();
       Rectangle2D bounds = getTitleImageBounds(getHelper(), box, insets);
       boolean figure = printer.isAccessible() && alt != null;
-      Shape clip = printer.getClip();
-      printer.setClip(bounds);
+      // a table's title stays in its rounded card, and leaves the printer's clip alone
+      Shape card = helper.getRoundCornerClip();
+      Shape clip = card != null ? null : printer.getClip();
+
+      if(card == null) {
+         printer.setClip(bounds);
+      }
 
       if(figure) {
          printer.startFigure(alt);
@@ -991,6 +996,11 @@ public class PDFVSExporter extends AbstractVSExporter {
       Graphics2D g = (Graphics2D) printer.create();
 
       try {
+         if(card != null) {
+            g.clip(card);
+            g.clip(bounds);
+         }
+
          // an earlier translucent composite must not fade the title
          g.setComposite(AlphaComposite.SrcOver);
          // the bounds may be fractional
@@ -1008,7 +1018,9 @@ public class PDFVSExporter extends AbstractVSExporter {
             printer.endArtifact();
          }
 
-         printer.setClip(clip);
+         if(card == null) {
+            printer.setClip(clip);
+         }
       }
    }
 

@@ -100,6 +100,29 @@ public class SVGCoordinateHelper extends CoordinateHelper {
    }
 
    /**
+    * Draw an image in the bounds, inside any clip already on.
+    */
+   void drawClippedImage(Image image, Rectangle2D bounds) {
+      Graphics2D g = (Graphics2D) svgGraphics.create();
+
+      try {
+         g.clip(bounds);
+         Common.drawImage(g, image, (float) bounds.getX(), (float) bounds.getY(),
+                          (float) bounds.getWidth(), (float) bounds.getHeight(), null);
+      }
+      finally {
+         g.dispose();
+      }
+   }
+
+   /**
+    * Check if drawing is clipped to a rounded-corner rectangle.
+    */
+   boolean isRoundCornerClipped() {
+      return roundCornerClipped;
+   }
+
+   /**
     * Sets the graphics context.
     * @param graphics the graphics.
     */

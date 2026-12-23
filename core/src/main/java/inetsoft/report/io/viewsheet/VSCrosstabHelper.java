@@ -206,8 +206,9 @@ public abstract class VSCrosstabHelper extends VSTableDataHelper {
          return totalHeight;
       }
 
+      int titleHeight = info.isTitleVisible() ? getDrawnTitleHeight(info) : info.getTitleHeight();
       int infoRows = (int) Math.round((double) (info.getPixelSize().height -
-                                                info.getTitleHeight()) / AssetUtil.defh);
+                                                titleHeight) / AssetUtil.defh);
       int infoCols = (int) Math.round((double) info.getPixelSize().width / AssetUtil.defw);
 
       boolean bottom = (span == null) ? irow == infoRows - 1
@@ -314,10 +315,11 @@ public abstract class VSCrosstabHelper extends VSTableDataHelper {
    {
       VSExporter exporter = this.getExporter();
       int rowCount = exporter.isMatchLayout() && info.isShrink() ?
-         VSTableHelper.getVisibleRowCount(info, lens, getCardInset(info)) : lens.getRowCount();
+         VSTableHelper.getVisibleRowCount(
+            info, lens, getCardInset(info), getDrawnTitleHeight(info)) : lens.getRowCount();
       int colCount = columnPixelW.length;
       int anchor_x = info.getPixelOffset().x;
-      int anchor_y = info.getPixelOffset().y + (info.isTitleVisible() ? info.getTitleHeight() : 0);
+      int anchor_y = info.getPixelOffset().y + getDrawnTitleHeight(info);
       colCount = Math.max(colCount, 1);
 
       return new Rectangle(anchor_x, anchor_y, colCount, rowCount);
@@ -347,11 +349,7 @@ public abstract class VSCrosstabHelper extends VSTableDataHelper {
       double height = Math.max(getTablePixelHeight(info),
                                psize.getHeight() - inset.top - inset.bottom);
 
-      if(info.isTitleVisible()) {
-         height -= info.getTitleHeight();
-      }
-
-      return height;
+      return height - getDrawnTitleHeight(info);
    }
 
    /**

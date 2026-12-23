@@ -166,6 +166,33 @@ class TableTitlesTest {
       assertEquals(0, exporter().getExpandedTitleHeight(table, lens(table, 3)));
    }
 
+   // the title wraps in the shrunk card only, so it takes the room of a data row
+   @Test
+   void theRowsOfAShrunkTableAreThoseBelowItsWrappedTitle() {
+      TableVSAssembly table = rich(COMFORTABLE, 40, 40, 40);
+      TableDataVSAssemblyInfo info = table.getTableDataVSAssemblyInfo();
+      info.setShrinkValue(true);
+      int lane = info.getTitleHeight(120 + 32, true);
+      assertTrue(lane > info.getTitleHeight(), "premise: it wraps");
+      HTMLVSExporter exporter = exporter();
+      exporter.setMatchLayout(true);
+      TableVSAssembly twin = table(COMFORTABLE, SIZE, 40, 40, 40);
+      twin.getTableDataVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      twin.getTableDataVSAssemblyInfo().setTitleHeightValue(lane);
+      int[] rows = new int[20];
+
+      // whatever the height, so one of them is at the edge of a row
+      for(int i = 0; i < rows.length; i++) {
+         Dimension size = new Dimension(400, 250 + i);
+         info.setPixelSize(size);
+         twin.getTableDataVSAssemblyInfo().setPixelSize(size);
+         rows[i] = exporter.getRegionRowCount(table, lens(table, 30));
+         assertEquals(exporter.getRegionRowCount(twin, lens(twin, 30)), rows[i], "" + size);
+      }
+
+      assertTrue(rows[19] > rows[0] && rows[0] > 1, "premise: the height matters");
+   }
+
    @Test
    void anExpandedPlainTitleKeepsItsHeight() {
       TableVSAssembly table = table(COMFORTABLE, SIZE);

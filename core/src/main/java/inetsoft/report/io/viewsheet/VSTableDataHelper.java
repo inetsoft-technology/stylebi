@@ -174,7 +174,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
       // rows contains header, but not contains title
       for(int i = 0; i < rows + 1; i++) {
          if(i == 0) {
-            height = info.isTitleVisible() ? info.getTitleHeight() : 0;
+            height = getDrawnTitleHeight(info);
             continue;
          }
 
@@ -428,15 +428,32 @@ public abstract class VSTableDataHelper extends ExporterHelper {
       }
 
       Insets inset = getCardInset(info);
-      Dimension titleBounds = new Dimension(totalColumnWidth, info.getTitleHeight());
+      int height = getDrawnTitleHeight(info);
+      boolean rich = info.isRichTitleActive();
+
+      // a card without room for the lane
+      if(rich && height <= 0) {
+         return;
+      }
+
+      AbstractVSExporter exporter =
+         rich && getExporter() instanceof AbstractVSExporter vsExporter ? vsExporter : null;
+      String text = exporter == null ? Tool.localize(info.getTitle()) :
+         exporter.getTableTitleText(info);
+      Dimension titleBounds = new Dimension(totalColumnWidth, height);
       int viewsheetX =
          (int) (getViewsheetBounds() != null ? getViewsheetBounds().getX() : 0);
       int viewsheetY =
          (int) (getViewsheetBounds() != null ? getViewsheetBounds().getY() : 0);
       writeTitleCell(position.x + inset.left - viewsheetX, position.y + inset.top - viewsheetY,
                      titleBounds,
-                     null, 0, 0, format, Tool.localize(info.getTitle()), null, null,
+                     null, 0, 0, format, text == null ? "" : text, null, null,
                      info.getFormat(), new Rectangle(0, 0, 1, 1));
+
+      if(exporter != null && text == null) {
+         exporter.writeTableTitle(getViewsheet(), info, TableTitles.getCardWidth(info, columnPixelW),
+                                  height, inset);
+      }
    }
 
    /**
@@ -592,7 +609,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
                                         VSTableLens lens)
    {
       Rectangle grid = getGridBounds(info);
-      int titleHeight = info.isTitleVisible() ? info.getTitleHeight() : 0;
+      int titleHeight = getDrawnTitleHeight(info);
       int x = grid.x;
       int y = grid.y + titleHeight;
       int w = 0;
@@ -974,9 +991,10 @@ public abstract class VSTableDataHelper extends ExporterHelper {
     * {@code VsToReportConverter.calculateRowHeights}, so it calls the
     * {@code (TableDataVSAssembly, int, int)} overload instead.
     * @param inset the table card's inset, as the exporter resolves it; never null.
+    * @param titleHeight the height the exporter gives the title, 0 when hidden.
     */
    public static void applyShrunkBottomTabsShift(TableDataVSAssembly assembly,
-                                                 VSTableLens lens, Insets inset)
+                                                 VSTableLens lens, Insets inset, int titleHeight)
    {
       if(assembly == null || lens == null) {
          return;
@@ -989,7 +1007,8 @@ public abstract class VSTableDataHelper extends ExporterHelper {
       }
 
       applyShrunkBottomTabsShift(
-         assembly, info.getPixelSize().height, computeShrunkRenderedHeight(info, lens, inset));
+         assembly, info.getPixelSize().height,
+         computeShrunkRenderedHeight(info, lens, inset, titleHeight));
    }
 
    /**
@@ -1034,7 +1053,8 @@ public abstract class VSTableDataHelper extends ExporterHelper {
    }
 
    private static int computeShrunkRenderedHeight(TableDataVSAssemblyInfo info,
-                                                  VSTableLens lens, Insets inset)
+                                                  VSTableLens lens, Insets inset,
+                                                  int titleHeight)
    {
       int rowCount = lens.getRowCount();
 
@@ -1045,7 +1065,7 @@ public abstract class VSTableDataHelper extends ExporterHelper {
          return info.getPixelSize().height;
       }
 
-      int height = info.isTitleVisible() ? info.getTitleHeight() : 0;
+      int height = titleHeight;
       int[] rowHeights = lens.getRowHeights();
 
       for(int i = 0; i < rowCount; i++) {

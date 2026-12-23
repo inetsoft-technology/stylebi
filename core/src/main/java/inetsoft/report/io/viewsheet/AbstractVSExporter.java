@@ -415,7 +415,8 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             lens.initTableGrid((TableDataVSAssemblyInfo) tableAssembly.getVSAssemblyInfo());
             VSTableDataHelper.applyShrunkBottomTabsShift(
-               tableAssembly, lens, getTableCardInset(tableAssembly.getTableDataVSAssemblyInfo()));
+               tableAssembly, lens, getTableCardInset(tableAssembly.getTableDataVSAssemblyInfo()),
+               getTableTitleHeight(tableAssembly, lens));
          }
          catch(Exception ex) {
             LOG.debug("Failed to apply bottom-tabs shrink shift for {}",
@@ -1288,11 +1289,8 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          Insets inset = getTableCardInset(info);
-         int tableRowsHeight = size.height - headerHeight - inset.top - inset.bottom;
-
-         if(info.isTitleVisible()) {
-            tableRowsHeight -= info.getTitleHeight();
-         }
+         int tableRowsHeight = size.height - headerHeight - inset.top - inset.bottom -
+            getTableTitleHeight(table, vdata);
 
          int displayRowCount = 0;
          // fix bug#77237 The bug#53192 blank-row exemption below is decided by
@@ -3293,7 +3291,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       if(!match) {
-         int total = getTotalHeight(info, table);
+         int total = getTotalHeight(obj, table);
          expandedHeight = Math.max(expandedHeight, total);
       }
 
@@ -3313,7 +3311,8 @@ public abstract class AbstractVSExporter implements VSExporter {
       return (int) lens.getRowHeightWithPadding(Double.isNaN(h) ? AssetUtil.defh : h, r, info);
    }
 
-   private int getTotalHeight(TableDataVSAssemblyInfo info, XTable table) {
+   private int getTotalHeight(TableDataVSAssembly obj, XTable table) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) obj.getVSAssemblyInfo();
       VSTableLens lens = (VSTableLens) table;
       int[] hs = new int[lens.getRowCount()];
       int[] heights = lens.getRowHeights();
@@ -3332,11 +3331,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          totalHeight += lens.getRowHeightWithPadding(h, i, info);
       }
 
-      if(info.isTitleVisible()) {
-         totalHeight += info.getTitleHeight();
-      }
-
-      return totalHeight;
+      return totalHeight + getExpandedTitleHeight(obj, lens);
    }
 
    /**
@@ -3358,15 +3353,31 @@ public abstract class AbstractVSExporter implements VSExporter {
                                  getExpandTableWidth(obj, lens));
 
       if(info.isShrink()) {
-         Insets inset = getTableCardInset(info);
-         // the columns as the table's helper lays them out
-         int[] columns = ExcelVSUtil.calculateColumnWidths(
-            obj.getViewsheet(), info, lens, true, isMatchLayout(), false,
-            inset.left + inset.right);
-         width = TableTitles.getCardWidth(info, columns, width);
+         width = TableTitles.getCardWidth(info, getTableColumnWidths(obj, lens), width);
       }
 
       return getRichTitleHeight(info, width, Integer.MAX_VALUE);
+   }
+
+   /**
+    * Get the height this format gives a table's title before the table is written.
+    * @return the height, 0 when the title is hidden.
+    */
+   private int getTableTitleHeight(TableDataVSAssembly table, VSTableLens lens) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
+      // only a shrunk table's rich title depends on the columns
+      boolean columns = info.isShrink() && info.isTitleVisible() && info.isRichTitleActive();
+      return getTableTitleHeight(info, columns ? getTableColumnWidths(table, lens) : null);
+   }
+
+   /**
+    * Get the pixel widths of the columns, as the table's helper lays them out.
+    */
+   private int[] getTableColumnWidths(TableDataVSAssembly table, VSTableLens lens) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
+      Insets inset = getTableCardInset(info);
+      return ExcelVSUtil.calculateColumnWidths(
+         table.getViewsheet(), info, lens, true, isMatchLayout(), false, inset.left + inset.right);
    }
 
    /**
@@ -4576,7 +4587,7 @@ public abstract class AbstractVSExporter implements VSExporter {
    {
       Insets insets = info.getRichTitleInsets();
       int width = rich.getWidth();
-      int height = rich.getLaneHeight() - insets.top - insets.bottom;
+      int height = getRichTitleContentHeight(titleObj, rich, insets);
 
       // no content box to draw into
       if(width <= 0 || height <= 0) {
@@ -4593,6 +4604,19 @@ public abstract class AbstractVSExporter implements VSExporter {
       catch(Exception ex) {
          LOG.error("Failed to write the rich title of {}", info.getAbsoluteName(), ex);
       }
+   }
+
+   /**
+    * Get the height of a rich title's content box. A table's title cell can be lower than the
+    * lane the title was laid out in.
+    * @param box the title text box.
+    * @param insets the title border and padding, in pixels.
+    */
+   protected static int getRichTitleContentHeight(TextVSAssembly box, ResolvedRichTitle rich,
+                                                  Insets insets)
+   {
+      int height = Math.min(rich.getLaneHeight(), box.getPixelSize().height);
+      return height - insets.top - insets.bottom;
    }
 
    /**
@@ -4614,11 +4638,12 @@ public abstract class AbstractVSExporter implements VSExporter {
 
    /**
     * Draw a table's rich title over its title cell, already written with empty text.
+    * @param vs the table's viewsheet.
     * @param cardWidth the width of the table's card.
     * @param height the height of the title cell.
     * @param cardInset the inset the format draws the grid in.
     */
-   void writeTableTitle(VSAssembly table, TableDataVSAssemblyInfo info, int cardWidth, int height,
+   void writeTableTitle(Viewsheet vs, TableDataVSAssemblyInfo info, int cardWidth, int height,
                         Insets cardInset)
    {
       ResolvedRichTitle rich = info.resolveRichTitle(
@@ -4636,7 +4661,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       boxInfo.setPixelSize(new Dimension(
          Math.max(0, cardWidth - cardInset.left - cardInset.right), height));
       boxInfo.setZIndex(info.getZIndex());
-      box.setViewsheet(table.getViewsheet());
+      box.setViewsheet(vs);
       writeRichTitle(box, info, rich);
    }
 
@@ -4687,7 +4712,7 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
-      int height = rich.getLaneHeight() - insets.top - insets.bottom;
+      int height = getRichTitleContentHeight(box, rich, insets);
       BufferedImage img = RichTitlePainter.toImage(rich, rich.getWidth(), height,
                                                    RICH_TITLE_IMAGE_SCALE);
       writeTitleImage(info, box, img, insets, alt, false);

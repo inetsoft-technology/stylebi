@@ -51,9 +51,9 @@ class TableExportBudgetTest {
       TableVSAssembly shorter = table(NONE, new Dimension(400, 218), 100, 100, 100);
 
       assertEquals(
-         VSTableHelper.getVisibleRowCount(shorter.getTableDataVSAssemblyInfo(), lens(shorter, 30), NONE),
+         VSTableHelper.getVisibleRowCount(shorter.getTableDataVSAssemblyInfo(), lens(shorter, 30), NONE, 20),
          VSTableHelper.getVisibleRowCount(padded.getTableDataVSAssemblyInfo(), lens(padded, 30),
-                                          COMFORTABLE));
+                                          COMFORTABLE, 20));
    }
 
    @Test
