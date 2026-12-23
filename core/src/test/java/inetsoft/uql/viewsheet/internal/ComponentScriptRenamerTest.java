@@ -107,6 +107,49 @@ class ComponentScriptRenamerTest {
                    rename("Total", "My Input", "parameter.Total"));
    }
 
+   @ParameterizedTest
+   @CsvSource(delimiter = '~', quoteCharacter = '^', value = {
+      "Slider1 ~ My Slider ~ field['a'] > $(Slider1) ~ field['a'] > $(My Slider)",
+      "My Slider ~ Total ~ field['a'] > $(My Slider) ~ field['a'] > $(Total)",
+      "Slider1 ~ Total ~ field['a'] = '$(Slider1)' ~ field['a'] = '$(Total)'",
+      "Slider1 ~ Total ~ $(Slider1) + $(Slider10) + Slider1.value ~ " +
+         "$(Total) + $(Slider10) + Total.value"
+   })
+   void renamesVariableOfInput(String oname, String nname, String script, String expected) {
+      vs.addAssembly(new SliderVSAssembly(vs, nname));
+      assertEquals(expected, rename(oname, nname, script));
+   }
+
+   @Test
+   void keepsVariableOfOtherComponent() {
+      vs.addAssembly(new TextVSAssembly(vs, "Total"));
+      assertEquals("'$(Text1)'", rename("Text1", "Total", "'$(Text1)'"));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "Tab1.selectedObject", "viewsheet['Tab1'].selectedObject", "this.Tab1.selectedObject",
+      "Chart1.tipView", "Text2.popComponent", "tipView", "popComponent", "(event.name)"
+   })
+   void renamesCaseOfSwitchOnName(String subject) {
+      vs.addAssembly(new TabVSAssembly(vs, "Tab1"));
+      String script = "switch(" + subject + ") { case 'a': f({}); break; case 'Text1': break; }";
+      String expected = script.replace("'Text1'", "'Total'");
+
+      // parentheses around the subject are not looked through
+      assertEquals(subject.startsWith("(") ? script : expected,
+                   rename("Text1", "Total", script));
+   }
+
+   @Test
+   void renamesCaseOfSwitchInTabScript() {
+      String script = "switch(selectedObject) { case 'Text1': break; }";
+      assertEquals(script.replace("Text1", "Total"),
+                   ComponentScriptRenamer.rename("Text1", "Total", script, vs, true));
+      // selectedObject of another component is data
+      assertEquals(script, rename("Text1", "Total", script));
+   }
+
    @Test
    void renamesSelectedObjectOfTab() {
       vs.addAssembly(new TabVSAssembly(vs, "Tab1"));
@@ -167,6 +210,26 @@ class ComponentScriptRenamerTest {
       assertEquals(expected, other.getVSAssemblyInfo().getScript());
       assertEquals("=Total.value + viewsheet['Total'].value + Text10.value", other.getTextValue());
       assertEquals("Total.value + Text10.value", value.getExpression());
+   }
+
+   @Test
+   void renameAssemblyRewritesSqlConditionVariable() {
+      TextVSAssembly other = new TextVSAssembly(vs, "Other");
+      vs.addAssembly(other);
+      vs.addAssembly(new SliderVSAssembly(vs, "Slider1"));
+
+      ExpressionValue value = new ExpressionValue();
+      value.setType(ExpressionValue.SQL);
+      value.setExpression("$(Slider1)");
+      Condition condition = new Condition();
+      condition.addValue(value);
+      ConditionList conditions = new ConditionList();
+      conditions.append(new ConditionItem(new ExpressionRef(), condition, 0));
+      other.setPreConditionList(conditions);
+
+      vs.renameAssembly("Slider1", "My Slider");
+
+      assertEquals("$(My Slider)", value.getExpression());
    }
 
    @Test

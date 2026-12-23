@@ -30,6 +30,7 @@ import java.util.*;
  * <li>the bare identifier, {@code viewsheet.Name}, {@code this.Name} and the bracket forms</li>
  * <li>{@code parameter.Name} and {@code param.Name}, if the component is an input</li>
  * <li>a string that the script API treats as a component name</li>
+ * <li>the variable {@code $(Name)} of an input, in code or in a string</li>
  * </ul>
  * Longer names, members of other objects, other strings, comments and regex literals are kept.
  */
@@ -76,7 +77,14 @@ public final class ComponentScriptRenamer {
       this.script = script;
       this.vs = vs;
       this.tabScript = tabScript;
-      this.tokens = tokenize(script);
+
+      // $(Name) is substituted as it is written, so the name stays verbatim even if it isn't an
+      // identifier. It is held aside so the rules for script references don't apply to it.
+      if(isInput()) {
+         this.script = script.replace("$(" + oname + ")", VARIABLE);
+      }
+
+      this.tokens = tokenize(this.script);
    }
 
    private String rename() {
@@ -99,7 +107,8 @@ public final class ComponentScriptRenamer {
          }
       }
 
-      return result.append(script, copied, script.length()).toString();
+      return result.append(script, copied, script.length()).toString()
+         .replace(VARIABLE, "$(" + nname + ")");
    }
 
    private void renameIdentifier(int i) {
@@ -154,7 +163,7 @@ public final class ComponentScriptRenamer {
          return true;
       }
 
-      return isComponentPropertyValue(i) || isEventName(i);
+      return isComponentPropertyValue(i) || isEventName(i) || isComponentNameCase(i);
    }
 
    /**
@@ -219,29 +228,53 @@ public final class ComponentScriptRenamer {
     */
    private boolean isEventName(int i) {
       return is(i - 1, COMPARE) && isEventNameProperty(i - 2) ||
-         is(i + 1, COMPARE) && isEventNameProperty(chainEnd(i + 2)) ||
-         is(i - 1, "case") && isInEventNameSwitch(i - 1);
+         is(i + 1, COMPARE) && isEventNameProperty(chainEnd(i + 2));
    }
 
    private boolean isEventNameProperty(int i) {
       return is(i, "name") && is(i - 1, ".", "?.") && is(i - 2, "event") && !isMember(i - 2);
    }
 
-   private boolean isInEventNameSwitch(int caseIndex) {
+   /**
+    * Check if the string at i is a case of a switch on a component name.
+    */
+   private boolean isComponentNameCase(int i) {
+      if(!is(i - 1, "case")) {
+         return false;
+      }
+
       int depth = 0;
 
-      for(int i = caseIndex - 1; i >= 0; i--) {
+      for(i -= 2; i >= 0; i--) {
          if(is(i, "}")) {
             depth++;
          }
          else if(is(i, "{") && depth-- == 0) {
-            // switch ( event . name ) {
-            return is(i - 1, ")") && isEventNameProperty(i - 2) && is(i - 5, "(") &&
-               is(i - 6, "switch");
+            // switch ( subject ) {
+            return is(i - 1, ")") && is(openParenthesis(i - 1) - 1, "switch") &&
+               (isEventNameProperty(i - 2) || isNameProperty(i - 2));
          }
       }
 
       return false;
+   }
+
+   /**
+    * Get the '(' that matches the ')' at i, or -1.
+    */
+   private int openParenthesis(int i) {
+      int depth = 0;
+
+      for(int j = i - 1; j >= 0; j--) {
+         if(is(j, ")")) {
+            depth++;
+         }
+         else if(is(j, "(") && depth-- == 0) {
+            return j;
+         }
+      }
+
+      return -1;
    }
 
    /**
@@ -411,6 +444,7 @@ public final class ComponentScriptRenamer {
    private record Token(String text, int start, int end, boolean string) {
    }
 
+   private static final String VARIABLE = "$$renamedVariable$$";
    private static final String[] COMPARE = { "==", "===", "!=", "!==" };
    private static final String[] ASSIGN_OR_COMPARE = { "=", "==", "===", "!=", "!==" };
    // longer operators first, so that a part of one is not read as '=', '.' or '?'
@@ -426,7 +460,7 @@ public final class ComponentScriptRenamer {
 
    private final String oname;
    private final String nname;
-   private final String script;
+   private String script;
    private final Viewsheet vs;
    private final boolean tabScript;
    private final List<Token> tokens;

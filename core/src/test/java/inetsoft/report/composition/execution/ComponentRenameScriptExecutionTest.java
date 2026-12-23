@@ -45,6 +45,8 @@ class ComponentRenameScriptExecutionTest {
       "Text1 ~ My Total ~ Text1.value + viewsheet.Text1.value + this.Text1.value + viewsheet['Text1'].value",
       "Text1 ~ My Total ~ ^var x = 1\nText1.value^",
       "Text1 ~ Total ~ `${Text1.value}:${viewsheet[`Text1`].value}`",
+      "Text1 ~ Total ~ var r = 'none'; switch(Tab1.selectedObject) { case 'Text1': r = 'hit'; } r",
+      "Text1 ~ Total ~ var r = 'none'; switch(viewsheet['Tab1'].selectedObject) { case 'Text1': r = 'hit'; } r",
       "Slider1 ~ Amount ~ Slider1.selectedObject + parameter.Slider1 + parameter['Slider1'] + viewsheet.parameter.Slider1 + this.parameter['Slider1'] + param.Slider1",
       "Slider1 ~ My Amount ~ Slider1.selectedObject + parameter.Slider1 + parameter['Slider1'] + viewsheet.parameter.Slider1 + this.parameter['Slider1'] + param.Slider1"
    })
@@ -58,6 +60,12 @@ class ComponentRenameScriptExecutionTest {
       VSAssembly other = (VSAssembly) vs.getAssembly("Other");
       other.getVSAssemblyInfo().setScript(script);
       vs.renameAssembly(oname, nname);
+
+      // as the composer does when it renames a child of a tab
+      if("Text1".equals(oname)) {
+         ((TabVSAssembly) vs.getAssembly("Tab1")).setSelectedValue(nname);
+      }
+
       String slider = "Slider1".equals(oname) ? nname : "Slider1";
 
       assertEquals(expected, execute(vs, slider, other.getVSAssemblyInfo().getScript()));
@@ -75,6 +83,10 @@ class ComponentRenameScriptExecutionTest {
       SliderVSAssembly slider = new SliderVSAssembly(vs, "Slider1");
       slider.setSelectedObject(7);
       vs.addAssembly(slider);
+      TabVSAssembly tab = new TabVSAssembly(vs, "Tab1");
+      tab.setAssemblies(new String[] { "Text1", "Text10" });
+      tab.setSelectedValue("Text1");
+      vs.addAssembly(tab);
       return vs;
    }
 
