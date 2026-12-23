@@ -145,6 +145,9 @@ class DateComparisonRealDcNeighborViewsheetTest {
       // clearing DC on Chart2: Chart1 and Chart2 still fine
       ((ChartVSAssemblyInfo) chart2.getVSAssemblyInfo()).setDateComparisonInfo(null);
       box.resetDataMap("Chart2");
+      // the cached VGraphPair holds the live ChartInfo, so without clearGraph it is reused
+      // and the chart is never updated without the DC (product removal paths clear it)
+      box.clearGraph("Chart2");
       box.resetDataMap("Chart1");
       assertDoesNotThrow(() -> box.getVGraphPair("Chart2", true, null));
       assertFalse(chart2.getVSChartInfo().isAppliedDateComparison());
