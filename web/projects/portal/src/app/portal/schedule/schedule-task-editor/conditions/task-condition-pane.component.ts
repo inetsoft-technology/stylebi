@@ -86,6 +86,11 @@ export class TaskConditionPane implements OnInit, OnChanges {
          startTime: "_#(js:Start Time)",
          endTime: "_#(js:End Time)",
          interval: "_#(js:Interval)",
+         weekdays: "_#(js:Weekdays)",
+         months: "_#(js:Months)",
+         dayOfMonth: "_#(js:Day)",
+         weekOfMonth: "_#(js:Week)",
+         dayOfWeek: "_#(js:Day)",
          date: "_#(js:Date)",
          task: "_#(js:Run after)"
       });
@@ -1129,14 +1134,15 @@ export class TaskConditionPane implements OnInit, OnChanges {
    private addDayOfMonthControl(): void {
       const timeCondition: TimeConditionModel = this.condition as TimeConditionModel;
 
+      // the disabled week and weekday selects show their defaults instead of blank
       this.form.controls["weekOfMonth"].setValidators(null);
       this.form.controls["weekOfMonth"]
-         .reset({value: "", disabled: timeCondition.monthlyDaySelected});
+         .reset({value: this.defaultWeekOfMonth, disabled: timeCondition.monthlyDaySelected});
       this.form.controls["weekOfMonth"].updateValueAndValidity();
 
       this.form.controls["dayOfWeek"].setValidators(null);
       this.form.controls["dayOfWeek"]
-         .reset({value: "", disabled: timeCondition.monthlyDaySelected});
+         .reset({value: this.defaultDayOfWeek, disabled: timeCondition.monthlyDaySelected});
       this.form.controls["dayOfWeek"].updateValueAndValidity();
 
       this.form.controls["dayOfMonth"].setValidators(Validators.required);
@@ -1353,12 +1359,17 @@ export class TaskConditionPane implements OnInit, OnChanges {
          hourEnd: 2,
          minuteEnd: 30,
          secondEnd: 0,
-         interval: optionType == this.TimeConditionType.EVERY_DAY ? 1 : null,
+         interval: optionType == this.TimeConditionType.EVERY_DAY ||
+            optionType == this.TimeConditionType.EVERY_WEEK ? 1 : null,
+         hourlyInterval: optionType == this.TimeConditionType.EVERY_HOUR ? 1 : null,
          weekdayOnly: false,
          type: optionType,
          conditionType: "TimeCondition",
-         daysOfWeek: [],
-         monthsOfYear: [],
+         // a new weekly, hourly or monthly condition starts valid: every weekday or month
+         daysOfWeek: optionType == this.TimeConditionType.EVERY_WEEK ||
+            optionType == this.TimeConditionType.EVERY_HOUR ? [1, 2, 3, 4, 5, 6, 7] : [],
+         monthsOfYear: optionType == this.TimeConditionType.EVERY_MONTH ?
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [],
          monthlyDaySelected: true,
          date: new Date().getTime(),
          timeZoneOffset: (<TimeConditionModel> this.condition).timeZoneOffset || this.serverTimeZoneOffset
