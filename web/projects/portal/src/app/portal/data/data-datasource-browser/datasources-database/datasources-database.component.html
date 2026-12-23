@@ -400,6 +400,14 @@
                       [(ngModel)]="database.ansiJoin"/>_#(ANSI Join Syntax)
                     </label>
                   </div>
+                  <div class="form-check form-group">
+                    <label class="form-check-label" title="_#(data.databases.readOnlyConnection.tip)">
+                      <input type="checkbox"
+                        name="readOnly"
+                        class="form-check-input"
+                        [(ngModel)]="database.readOnly"/>_#(Read-Only Connection)
+                    </label>
+                  </div>
                   @if (additionalVisible) {
                     <div class="form-group form-floating">
                       <select name="isolation"

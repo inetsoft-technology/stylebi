@@ -1681,6 +1681,15 @@ public class FormulaTableLens extends AbstractTableLens
             }
          }
 
+         // a double column keeps a whole Long of 2^53 or more (isLargeWhole), so a whole
+         // Double in that range becomes a Long too: the column then holds Doubles below 2^53
+         // and Longs from 2^53 on, which compare exactly with each other (bug #82941). A
+         // genuine double result can't be told apart here, so it becomes a Long of the same
+         // value too
+         if(!forceType && Double.class.equals(types[col]) && result instanceof Double) {
+            result = toLargeWholeLong((Double) result);
+         }
+
          return row[col] = result;
       }
 
@@ -2164,6 +2173,20 @@ public class FormulaTableLens extends AbstractTableLens
    }
 
    private static final BigDecimal MIN_LARGE_WHOLE = BigDecimal.valueOf(1L << 53);
+
+   /**
+    * Return a whole double of 2^53 or more inside the long range as a Long, any other double
+    * unchanged.
+    */
+   static Object toLargeWholeLong(Double val) {
+      double d = val;
+
+      if(Math.abs(d) >= (double) (1L << 53) && d >= -0x1p63 && d < 0x1p63 && d == Math.rint(d)) {
+         return (long) d;
+      }
+
+      return val;
+   }
 
    /**
     * Check if converting a number to an integer type loses the value. The conversion cuts the

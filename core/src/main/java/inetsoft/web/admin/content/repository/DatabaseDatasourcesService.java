@@ -111,7 +111,39 @@ public class DatabaseDatasourcesService {
          .password(jdbcDataSource.getPassword())
          .defaultDB("")
          .build();
-      return databaseSettingsService.testConnection(databaseSettingsModel, principal);
+
+      if(model.getReadOnly() == null) {
+         jdbcDataSource.setReadOnly(
+            isStoredReadOnly(path, model.getOldName(), isAdditionalSource));
+      }
+
+      return jdbcDataSource.isReadOnly() ?
+         databaseSettingsService.testConnection(databaseSettingsModel, jdbcDataSource, principal) :
+         databaseSettingsService.testConnection(databaseSettingsModel, principal);
+   }
+
+   /**
+    * Gets the stored read-only option of the data source or additional connection being edited.
+    */
+   private boolean isStoredReadOnly(String path, String oldName, boolean isAdditionalSource) {
+      if(Tool.isEmptyString(oldName)) {
+         return false;
+      }
+
+      try {
+         XDataSource dataSource =
+            repository.getDataSource(Tool.isEmptyString(path) ? oldName : path);
+
+         if(isAdditionalSource && dataSource instanceof JDBCDataSource parent) {
+            dataSource = parent.getDataSource(oldName);
+         }
+
+         return dataSource instanceof JDBCDataSource jdbc && jdbc.isReadOnly();
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to get the stored data source {}", path, ex);
+         return false;
+      }
    }
 
    ConnectionStatus testDataSourceConnection(String path, DataSourceSettingsModel model,
@@ -596,6 +628,11 @@ public class DatabaseDatasourcesService {
       jdbcDataSource.setTableNameOption(newSrc.getTableNameOption());
       jdbcDataSource.setAnsiJoin(newSrc.isAnsiJoin());
 
+      // a client that doesn't send the option keeps the stored value
+      if(database.getReadOnly() != null) {
+         jdbcDataSource.setReadOnly(database.getReadOnly());
+      }
+
       boolean additionalChange = false;
       // the permission of a saved data source, written at the end of the save
       boolean savePermission = false;
@@ -667,6 +704,7 @@ public class DatabaseDatasourcesService {
 
             if(additionalDataSources != null) {
                Map<String, String> additionalNamePasswordMap = new HashMap<>();
+               Map<String, Boolean> additionalReadOnlyMap = new HashMap<>();
 
                // clear additional ds first
                for(String dataSourceName : jdbcDataSource.getDataSourceNames()) {
@@ -674,6 +712,7 @@ public class DatabaseDatasourcesService {
                   String dsNameWithoutFolder = dataSourceName.contains("/") ?
                      dataSourceName.substring(dataSourceName.indexOf('/') + 1) : dataSourceName;
                   additionalNamePasswordMap.put(dsNameWithoutFolder, source.getPassword());
+                  additionalReadOnlyMap.put(dsNameWithoutFolder, source.isReadOnly());
                   jdbcDataSource.removeDatasource(dataSourceName);
                }
 
@@ -699,6 +738,10 @@ public class DatabaseDatasourcesService {
                      {
                         authentication.setPassword(additionalNamePasswordMap.get(oldName));
                      }
+                  }
+
+                  if(ads.getReadOnly() == null) {
+                     ads.setReadOnly(additionalReadOnlyMap.get(oldName));
                   }
 
                   addAdditionalConnection(jdbcDataSource, ads, secretIdCheck, principal);
@@ -1211,6 +1254,7 @@ public class DatabaseDatasourcesService {
       defaultDef.setNetwork(null);
       defaultDef.setDeletable(true);
       defaultDef.setUnasgn(false);
+      defaultDef.setReadOnly(false);
 
       return DataSourceSettingsModel.builder()
          .dataSource(defaultDef)
@@ -1544,6 +1588,7 @@ public class DatabaseDatasourcesService {
       xds.setTableNameOption(definition.getTableNameOption());
       xds.setDefaultDatabase(definition.isChangeDefaultDB() ? definition.getDefaultDatabase() : null);
       xds.setAnsiJoin(definition.isAnsiJoin());
+      xds.setReadOnly(Boolean.TRUE.equals(definition.getReadOnly()));
       xds.setTransactionIsolation(definition.getTransactionIsolation());
       xds.setCustomEditMode(definition.getInfo().isCustomEditMode());
       xds.setCustom(type.equals(CustomDatabaseType.TYPE));

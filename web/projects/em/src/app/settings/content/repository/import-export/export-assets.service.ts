@@ -181,14 +181,14 @@ export class ExportAssetsService {
 
       return (type & RepositoryEntryType.FOLDER) != RepositoryEntryType.FOLDER &&
          (type & RepositoryEntryType.TRASHCAN) != RepositoryEntryType.TRASHCAN &&
-         (node.path.indexOf(Tool.RECYCLE_BIN) != 0);
+         !Tool.isRecycleBinPath(node.path);
    }
 
    private isExportableFolder(node: RepositoryTreeNode): boolean {
       return (node.type & RepositoryEntryType.FOLDER) == RepositoryEntryType.FOLDER &&
          (node.type & RepositoryEntryType.TRASHCAN_FOLDER) != RepositoryEntryType.TRASHCAN_FOLDER &&
          !(node.label == Tool.RECYCLE_BIN && node.path == "/") &&
-         (node.path.indexOf(Tool.RECYCLE_BIN) != 0) &&
+         !Tool.isRecycleBinPath(node.path) &&
          node.path.indexOf(Tool.BUILT_IN_ADMIN_REPORTS) != 0 &&
          !!node.children && node.children.length != 0;
    }

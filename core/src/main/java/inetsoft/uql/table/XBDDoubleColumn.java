@@ -51,6 +51,13 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
          return bd.doubleValue();
       }
 
+      // bug #84769: the unscaled long of a fraction with 16 or more integer digits is above 2^53
+      // and rounds before the division, the value is converted once. A value with a shorter
+      // integer part (99999999.99999999) keeps its previous conversion.
+      if(scale > 0 && bd.precision() - scale >= 16) {
+         return bd.doubleValue();
+      }
+
       long val = bi.longValue();
 
       if(scale == 0) {
@@ -182,7 +189,8 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
 
    /**
     * Check if a value can be stored as a double without losing digits. Only an integral value
-    * of 2^53 or more (in absolute value) is checked, other values keep the existing (possibly
+    * of 2^53 or more (in absolute value), and a fraction with 16 or more integer digits that a
+    * double does not hold exactly (84769), are checked, other values keep the existing (possibly
     * rounded) conversion.
     * <p>
     * 2^53 itself is not stored as a double either: it is also the rounding of 2^53+1, so a
@@ -194,8 +202,18 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
     */
    private static boolean isDoubleExact(BigDecimal bd) {
       // up to 15 integer digits are always below 2^53
-      if(bd.precision() - bd.scale() <= 15 || bd.stripTrailingZeros().scale() > 0) {
+      if(bd.precision() - bd.scale() <= 15) {
          return true;
+      }
+
+      // bug #84769: a fraction with 16 or more integer digits is stored as a double only if the
+      // double holds it exactly, else 9007199254740991.5, ...992.5 and ...994.5 would merge into
+      // the neighbouring doubles. A fraction with fewer integer digits keeps the conversion.
+      if(bd.stripTrailingZeros().scale() > 0) {
+         double dval = bd.doubleValue();
+
+         // beyond the double range keeps the double form, as SelectionSet does
+         return Double.isInfinite(dval) || new BigDecimal(dval).compareTo(bd) == 0;
       }
 
       return bd.abs().compareTo(MAX_EXACT) < 0;

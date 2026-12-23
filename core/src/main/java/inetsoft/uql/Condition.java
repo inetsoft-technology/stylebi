@@ -908,6 +908,15 @@ public class Condition extends AbstractCondition {
          return value != null && isNegated();
       }
 
+      // Bug #84844: CoreTool.compare orders -0.0 before 0.0 (Double.compare), so "< 0" matched
+      // -0.0 and "= 0" did not. The comparison operators treat -0.0 as 0, as sql does. The
+      // condition values are normalized the same way where they are compared (positiveZero).
+      if(op == ONE_OF || op == LESS_THAN || op == GREATER_THAN || op == EQUAL_TO ||
+         op == BETWEEN)
+      {
+         value = positiveZero(value, null);
+      }
+
       if(op == ONE_OF) {
          // in sync with sql
          if(value == null) {
@@ -940,12 +949,12 @@ public class Condition extends AbstractCondition {
                      }
 
                      hasFloat = hasFloat || isFloatValue(v);
-                     currentSortedValues.add(normalizeValue(v, value));
+                     currentSortedValues.add(positiveZero(normalizeValue(v, value), value));
                   }
                }
                else if(!isNonNumericOneOfValue(obj)) {
                   hasFloat = hasFloat || isFloatValue(obj);
-                  currentSortedValues.add(normalizeValue(obj, value));
+                  currentSortedValues.add(positiveZero(normalizeValue(obj, value), value));
                }
             }
 
@@ -1006,7 +1015,7 @@ public class Condition extends AbstractCondition {
          else {
             if(values.size() > 0) {
                Object obj = values.get(0);
-               obj = normalizeValue(obj, value);
+               obj = positiveZero(normalizeValue(obj, value), value);
 
                // in sync with sql
                if(obj == null) {
@@ -1038,7 +1047,7 @@ public class Condition extends AbstractCondition {
          else {
             if(values.size() > 0) {
                Object obj = values.get(0);
-               obj = normalizeValue(obj, value);
+               obj = positiveZero(normalizeValue(obj, value), value);
 
                // in sync with sql
                if(obj == null) {
@@ -1053,7 +1062,7 @@ public class Condition extends AbstractCondition {
       else if(op == EQUAL_TO) {
          if(values.size() > 0) {
             Object obj = values.get(0);
-            obj = normalizeValue(obj, value);
+            obj = positiveZero(normalizeValue(obj, value), value);
 
             // in sync with sql
             if(obj == null && isIgnoreNullValue()) {
@@ -1071,9 +1080,9 @@ public class Condition extends AbstractCondition {
 
          if(values.size() > 1) {
             Object obj1 = values.get(0);
-            obj1 = normalizeValue(obj1, value);
+            obj1 = positiveZero(normalizeValue(obj1, value), value);
             Object obj2 = values.get(1);
-            obj2 = normalizeValue(obj2, value);
+            obj2 = positiveZero(normalizeValue(obj2, value), value);
 
             // in sync with sql
             if(obj1 == null || obj2 == null) {
@@ -1986,7 +1995,7 @@ public class Condition extends AbstractCondition {
          Object kind = valueKind(value);
 
          for(Object val : values) {
-            Object obj = normalizeValue(val, value);
+            Object obj = positiveZero(normalizeValue(val, value), value);
 
             if(obj == null) {
                ext.sawNull = true;
@@ -2034,7 +2043,7 @@ public class Condition extends AbstractCondition {
       boolean sawNull = false;
 
       for(Object val : values) {
-         Object obj = normalizeValue(val, value);
+         Object obj = positiveZero(normalizeValue(val, value), value);
 
          if(obj == null) {
             sawNull = true;
@@ -2062,6 +2071,47 @@ public class Condition extends AbstractCondition {
 
       return obj.getClass();
    }
+
+   /**
+    * Get 0.0 for a negative zero, so the comparison operators of a condition treat -0.0 as 0
+    * (bug #84844). CoreTool.compare (Double.compare) orders -0.0 before 0.0, which is kept for
+    * sorting and grouping. A numeric text that is a negative zero ("-0", "-0.0") is 0.0 when it
+    * is compared with a number, as CoreTool.compare would parse it. Any other value, NaN and
+    * infinity included, is returned as is.
+    * @param obj the value or the normalized condition value.
+    * @param target the value the condition value is compared with, null for the value itself.
+    */
+   private static Object positiveZero(Object obj, Object target) {
+      if(obj instanceof Double) {
+         boolean negZero = Double.doubleToRawLongBits((Double) obj) == NEGATIVE_ZERO_BITS;
+         return negZero ? (Object) 0.0d : obj;
+      }
+
+      if(obj instanceof Float) {
+         boolean negZero = Float.floatToRawIntBits((Float) obj) == NEGATIVE_ZERO_FLOAT_BITS;
+         return negZero ? (Object) 0.0f : obj;
+      }
+
+      if(obj instanceof String && target instanceof Number) {
+         String str = ((String) obj).trim();
+
+         if(str.startsWith("-") && NumberUtils.isCreatable(str)) {
+            try {
+               if(Double.doubleToRawLongBits(Double.parseDouble(str)) == NEGATIVE_ZERO_BITS) {
+                  return 0.0d;
+               }
+            }
+            catch(NumberFormatException ex) {
+               // not a decimal text (e.g. hex), compared as before
+            }
+         }
+      }
+
+      return obj;
+   }
+
+   private static final long NEGATIVE_ZERO_BITS = Double.doubleToRawLongBits(-0.0d);
+   private static final int NEGATIVE_ZERO_FLOAT_BITS = Float.floatToRawIntBits(-0.0f);
 
    /**
     * Convert numeric-looking string elements to Double in place.
@@ -2505,7 +2555,10 @@ public class Condition extends AbstractCondition {
 
          Object num = parseDoubleValue(val.trim());
 
-         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
+         // a decimal keeps the text of a fraction, as before (84769 only changes the double type)
+         return XSchema.DECIMAL.equals(type) &&
+            (!(num instanceof BigDecimal) || ((BigDecimal) num).stripTrailingZeros().scale() > 0)
+            ? null : num;
       }
       catch(NumberFormatException ex) {
          return null;
@@ -2728,7 +2781,34 @@ public class Condition extends AbstractCondition {
          }
       }
 
+      // bug #84769: plain decimal text of a fraction with 16 or more integer digits that a double
+      // does not hold exactly (9007199254740991.5) is kept exact, so it selects its own rows. Text
+      // of a double rendering always has an exponent in that range, so it never reaches here.
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 1.0E15 && isPlainDecimal(str)) {
+         try {
+            BigDecimal bd = new BigDecimal(str.trim());
+
+            if(bd.precision() - bd.scale() >= 16 && bd.stripTrailingZeros().scale() > 0 &&
+               new BigDecimal(dval).compareTo(bd) != 0)
+            {
+               return bd;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain decimal literal, keep the double
+         }
+      }
+
       return dval;
+   }
+
+   private static boolean isPlainDecimal(String str) {
+      String s = str.trim();
+      int dot = s.indexOf('.');
+
+      return dot > 0 && dot < s.length() - 1 && isPlainInteger(s.substring(0, dot)) &&
+         s.charAt(dot + 1) != '-' && s.charAt(dot + 1) != '+' &&
+         isPlainInteger(s.substring(dot + 1));
    }
 
    /**
