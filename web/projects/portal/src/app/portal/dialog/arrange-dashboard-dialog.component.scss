@@ -19,6 +19,15 @@
   display: block;
 }
 
+// A long pin name stays on one line instead of making its row several lines tall.
+.arrange-dashboard-label {
+  display: block;
+  max-width: 24em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .arrange-dashboard-table-shell {
   overflow: hidden;
   border: 1px solid var(--inet-table-border-color);

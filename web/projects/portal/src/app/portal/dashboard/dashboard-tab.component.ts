@@ -215,11 +215,17 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
             this.dashboardTabState.release(result.name);
             this.updateModel().subscribe((model) => {
                if(model.dashboards.length > 0) {
-                  const dashboardIndex = model.dashboards.findIndex((db) =>
-                     db.name === result.name ||
-                     (!!result.identifier && db.identifier === result.identifier) ||
-                     (!!result.path && db.path === result.path)
-                  );
+                  // several pins may point to the same dashboard, so the name decides first;
+                  // identifier and path are only a fallback
+                  let dashboardIndex = model.dashboards.findIndex((db) => db.name === result.name);
+
+                  if(dashboardIndex < 0) {
+                     dashboardIndex = model.dashboards.findIndex((db) =>
+                        (!!result.identifier && db.identifier === result.identifier) ||
+                        (!!result.path && db.path === result.path)
+                     );
+                  }
+
 
                   if(dashboardIndex >= 0) {
                      this.selectedDashboardIndex = dashboardIndex;

@@ -183,7 +183,7 @@ export class EditDashboardDialog implements OnInit {
                   (duplicate) => {
                      if(duplicate) {
                         ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
-                           "_#(js:viewer.nameValid)");
+                           "_#(js:viewer.dashboard.nameValid)");
                      }
                      else {
                         this.editDashboard(newDashboard);
