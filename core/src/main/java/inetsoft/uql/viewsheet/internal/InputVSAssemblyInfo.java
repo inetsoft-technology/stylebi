@@ -296,19 +296,19 @@ public abstract class InputVSAssemblyInfo extends VSAssemblyInfo {
 
       if(table != null) {
          writer.print("<table>");
-         writer.print("<![CDATA[" + table + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(table) + "]]>");
          writer.println("</table>");
       }
 
       if(columnValue.getDValue() != null) {
          writer.print("<columnValue>");
-         writer.print("<![CDATA[" + columnValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(columnValue.getDValue()) + "]]>");
          writer.println("</columnValue>");
       }
 
       if(rowValue.getDValue() != null) {
-         writer.print("<rowValue>");
-         writer.print("<![CDATA[" + rowValue.getDValue() + "]]>");
+         writer.print("<rowValue" + Tool.cdataDataAttr(rowValue.getDValue()) + ">");
+         writer.print("<![CDATA[" + Tool.cdataData(rowValue.getDValue()) + "]]>");
          writer.println("</rowValue>");
       }
 
@@ -347,7 +347,7 @@ public abstract class InputVSAssemblyInfo extends VSAssemblyInfo {
       Element rnode = Tool.getChildNodeByTagName(elem, "rowValue");
 
       if(rnode != null) {
-         rowValue.setDValue(Tool.getValue(rnode));
+         rowValue.setDValue(Tool.getCDATAData(rnode));
       }
 
       labelInfo.parseXML(elem);
