@@ -50,11 +50,14 @@ public final class ChartAutoTitle {
     * @param newInfo the info of the chart after the change; its title is updated.
     */
    public static void sync(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
-      // the wizard titles its chart from the description the user types; a classic (unmarked)
-      // chart keeps the title main gives it (Epic #74519 invariant 1)
-      if(oldInfo == null || newInfo == null || newInfo.isWizardTemporary() ||
-         !VizContext.of(newInfo).modern)
-      {
+      // a classic (unmarked) chart keeps the title main gives it (Epic #74519 invariant 1)
+      if(oldInfo == null || newInfo == null || !VizContext.of(newInfo).modern) {
+         return;
+      }
+
+      // the wizard titles its chart from the description the user types
+      if(newInfo.isWizardTemporary()) {
+         syncRichTitle(oldInfo, newInfo);
          return;
       }
 
@@ -78,6 +81,21 @@ public final class ChartAutoTitle {
 
       if(!title.equals(current)) {
          newInfo.setTitleValue(title);
+      }
+   }
+
+   /**
+    * Keep the runs of a rich title that read the auto title in step with a change of the binding,
+    * as {@link #sync} does, and leave the plain title alone.
+    *
+    * @param oldInfo the info of the chart before the change.
+    * @param newInfo the info of the chart after the change; its rich title is updated.
+    */
+   public static void syncRichTitle(ChartVSAssemblyInfo oldInfo, ChartVSAssemblyInfo newInfo) {
+      if(newInfo.getRichTitle() != null && VizContext.of(newInfo).modern) {
+         String title = titleFor(newInfo.getVSChartInfo());
+         syncRuns(newInfo.getRichTitle(), titleFor(oldInfo.getVSChartInfo()),
+                  title == null ? ChartVSAssemblyInfo.DEFAULT_TITLE : title);
       }
    }
 

@@ -903,6 +903,8 @@ public class VSWizardBindingHandler {
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getInfo();
 
       VSTemporaryInfo temporaryInfo = temporaryInfoService.getVSTemporaryInfo(rvs);
+      // the mark the recommendation was seeded for, ahead of the seeding below
+      info.setVizMark(temporaryInfo.getTempChart().getVSAssemblyInfo().getVizMark());
       int listSize = list != null ? list.size() : 0;
       VSChartInfo selectedChartInfo;
 
@@ -1353,6 +1355,11 @@ public class VSWizardBindingHandler {
    public void convertBinding(Viewsheet vs, ChartVSAssembly tempChart, VSAssembly assembly,
                               VSTemporaryInfo temporaryInfo)
    {
+      // an edited chart keeps its own mark, a new one has the sheet's
+      if(assembly instanceof ChartVSAssembly) {
+         tempChart.getVSAssemblyInfo().setVizMark(assembly.getVSAssemblyInfo().getVizMark());
+      }
+
       VSChartInfo chartInfo = tempChart.getVSChartInfo();
       chartInfo.removeXFields();
       chartInfo.removeYFields();
@@ -2124,8 +2131,8 @@ public class VSWizardBindingHandler {
    }
 
    /**
-    * The context the wizard's temp chart implies. The assembly is stamped with the host
-    * viewsheet's mark when it is created, but the info it carries has none, so a caller that
+    * The context the wizard's temp chart implies. The assembly has the edited chart's mark, or
+    * the host viewsheet's for a new chart, but the info it carries has none, so a caller that
     * needs the mark has to ask for the assembly rather than getTempChart's info. Absent temp
     * chart reads legacy.
     */
