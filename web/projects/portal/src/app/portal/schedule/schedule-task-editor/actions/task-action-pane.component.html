@@ -24,11 +24,11 @@
             <div class="input-group input-with-actions scheduler-form"
               >
               <input class="form-control" id="dashboardLabel" readonly
-                placeholder="_#(Select a Dashboard)" aria-label="select a Dashboard"
+                placeholder="_#(Select a Dashboard)" aria-label="_#(Select a Dashboard)"
                 [value]="getSheetPath(generalActionModel.sheet) ?? ''"
                 [class.is-invalid]="selectSheetError"/>
               <input class="form-control d-none" id="dashboard" formControlName="dashboard" readonly
-                placeholder="_#(Select a Dashboard)" aria-label="select a Dashboard"
+                placeholder="_#(Select a Dashboard)" aria-label="_#(Select a Dashboard)"
                 [class.is-invalid]="selectSheetError"/>
               <button type="button" class="btn btn-secondary" (click)="showSelectDashboardDialog()">
                 _#(Select)

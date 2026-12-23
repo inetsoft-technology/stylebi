@@ -64,6 +64,7 @@ import { TaskListModel } from "../../../../../../em/src/app/settings/schedule/mo
 import { EditTaskFolderDialog } from "./edit-task-folder-dialog/edit-task-folder-dialog.component";
 import { EditTaskFolderDialogModel } from "../../../../../../em/src/app/settings/schedule/model/edit-task-folder-dialog-model";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { formatScheduleLabel } from "./schedule-label";
 import { DragService } from "../../../widget/services/drag.service";
 import { TreeComponent } from "../../../widget/tree/tree.component";
 import { SplitPane } from "../../../widget/split-pane/split-pane.component";
@@ -331,7 +332,7 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
             }
 
             ComponentTool.showHttpError(
-               "Failed to change the schedule task view", error, this.modal);
+               "_#(js:schedule.page.error.changeViewFailed)", error, this.modal);
          }
       });
    }
@@ -421,11 +422,11 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
       if(error.statusText && error.statusText.toLowerCase() == "forbidden") {
          ComponentTool.showMessageDialog(
             this.modal, "_#(js:Error)",
-            "You have no schedule permission, please contact administrator");
+            "_#(js:schedule.page.error.noSchedulePermission)");
       }
       else {
          ComponentTool.showHttpError(
-            "Failed to load schedule tasks", error, this.modal);
+            "_#(js:schedule.page.error.loadTasksFailed)", error, this.modal);
       }
    }
 
@@ -442,7 +443,7 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
          (model: ScheduleTaskDialogModel) => this.navigateToTaskEditor(model.name, model.taskDefaultTime, true),
          (error) => {
             this.loading = false;
-            ComponentTool.showHttpError("Failed to get schedule task model", error, this.modal);
+            ComponentTool.showHttpError("_#(js:schedule.page.error.getTaskModelFailed)", error, this.modal);
          },
          () => this.loading = false
       );
@@ -648,7 +649,7 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
 
       this.http.get(STOP_TASKS_URI, options).subscribe(
          () => this.loadTasks(),
-         (error) => ComponentTool.showHttpError("Failed to stop selected task", error, this.modal)
+         (error) => ComponentTool.showHttpError("_#(js:schedule.page.error.stopTaskFailed)", error, this.modal)
       );
    }
 
@@ -703,6 +704,12 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
 
    openError(task: ScheduleTaskModel): void {
       const winRef: Window = window.open("", "Error Window");
+
+      if(GuiTool.isVizShell()) {
+         this.writeThemedError(winRef, task);
+         return;
+      }
+
       const div: HTMLDivElement = winRef.document.createElement("div") as HTMLDivElement;
       const title: HTMLTitleElement = winRef.document.createElement("title") as HTMLTitleElement;
 
@@ -711,6 +718,55 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
 
       winRef.document.head.appendChild(title);
       winRef.document.body.appendChild(div);
+   }
+
+   /**
+    * Modern look: the error window takes the page background, text colour and font of the portal
+    * (so it follows the light or dark shell), with a heading and a Close button (Bug #85261).
+    */
+   private writeThemedError(winRef: Window, task: ScheduleTaskModel): void {
+      const doc = winRef.document;
+      const page = window.getComputedStyle(document.body);
+      const heading = "_#(Error) - " + task.label;
+      doc.title = heading;
+      doc.head.replaceChildren();
+      doc.body.replaceChildren();
+      Object.assign(doc.body.style, {
+         margin: "0",
+         padding: "24px",
+         backgroundColor: page.backgroundColor,
+         color: page.color,
+         fontFamily: page.fontFamily,
+         fontSize: page.fontSize
+      });
+
+      const h = doc.createElement("h1");
+      h.textContent = heading;
+      Object.assign(h.style, {fontSize: "18px", fontWeight: "600", margin: "0 0 16px"});
+      const message = doc.createElement("div");
+      message.textContent = task.status.errorMessage;
+      message.style.whiteSpace = "pre-wrap";
+      message.style.marginBottom = "24px";
+      const close = doc.createElement("button");
+      close.type = "button";
+      close.textContent = "_#(Close)";
+      close.addEventListener("click", () => winRef.close());
+      Object.assign(close.style, {
+         font: "inherit", padding: "6px 16px", cursor: "pointer",
+         color: "inherit", backgroundColor: "transparent",
+         border: "1px solid currentColor", borderRadius: "4px"
+      });
+
+      doc.body.append(h, message, close);
+   }
+
+   /**
+    * The Schedule column text without the condition type prefix ("TimeCondition: ...") and with
+    * the user-facing name of a system task in a chained condition (Bug #85261). The full text
+    * stays available as the cell's title.
+    */
+   getScheduleLabel(task: ScheduleTaskModel): string {
+      return formatScheduleLabel(task?.schedule);
    }
 
    public ngAfterContentChecked(): void {

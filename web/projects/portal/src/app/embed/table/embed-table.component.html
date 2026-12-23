@@ -20,6 +20,11 @@
      wInteractContainer
      #viewerRoot tabindex="0"
      [attr.runtime-id]="runtimeId"
+     [class.viz-modern]="vsObject?.vizModern"
+     [class.viz-dark]="vsObject?.vizDark"
+     [class.viz-density-dense]="vsObject?.vizDensity === 'dense'"
+     [class.viz-density-compact]="vsObject?.vizDensity === 'compact'"
+     [class.viz-density-comfortable]="vsObject?.vizDensity === 'comfortable'"
      (mouseenter)="onMouseEnter($event)"
      (resized)="onResize()">
   @if (vsObject && runtimeId && !timeoutError) {
@@ -49,6 +54,11 @@
   @if (isMiniToolbarVisible()) {
     <mini-toolbar
                 [actions]="vsObjectActions"
+                [class.viz-modern]="vsObject.vizModern"
+                [class.viz-dark]="vsObject.vizDark"
+                [class.viz-density-dense]="vsObject.vizDensity === 'dense'"
+                [class.viz-density-compact]="vsObject.vizDensity === 'compact'"
+                [class.viz-density-comfortable]="vsObject.vizDensity === 'comfortable'"
                 [top]="getToolbarTop(vsObject)"
                 [left]="getToolbarLeft(vsObject)"
                 [width]="getToolbarWidth(vsObject)"

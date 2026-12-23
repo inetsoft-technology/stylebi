@@ -163,12 +163,6 @@ export class CreateMVPane implements OnInit {
       return this.loadingKind === "create";
    }
 
-   // Enter and Space on a sortable header sort it, as a click does.
-   activateHeader(event: Event): void {
-      event.preventDefault();
-      (event.currentTarget as HTMLElement).click();
-   }
-
    changeSortType(sortType: any) {
       this.sortType = sortType;
    }

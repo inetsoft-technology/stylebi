@@ -219,8 +219,10 @@ public class SyncChartHandler extends SyncAssemblyHandler {
       targetAssemblyInfo.setScriptEnabled(fromAssemblyInfo.isScriptEnabled());
    }
 
-   // a chart with a plain title is left as it is
+   // the title of a chart with a plain one is left as it is
    private void syncRichTitle(ChartVSAssemblyInfo from, ChartVSAssemblyInfo target) {
+      target.setFooter(from.getFooter() == null ? null : from.getFooter().clone());
+
       if(from.getRichTitle() == null) {
          return;
       }

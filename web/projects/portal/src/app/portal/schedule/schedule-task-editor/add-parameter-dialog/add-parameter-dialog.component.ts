@@ -68,6 +68,8 @@ export class AddParameterDialog implements OnInit {
    model: AddParameterDialogModel;
    title: string;
    currentType: string;
+   /** True once the value was edited through an editor that has no form control of its own. */
+   valueTouched = false;
 
    get typeSelectOptions(): CustomSelectOption<string>[] {
       return (this.dataTypeList || []).map((type) => ({
@@ -183,7 +185,32 @@ export class AddParameterDialog implements OnInit {
       return !!this.form && this.form.valid && this.verifyDynamicValue();
    }
 
-   /** The modern look's footer line: the first reason OK is disabled, or null while it is enabled. */
+   /** The name message of the one inline line, or null: shown only once the field is touched. */
+   get nameErrorMessage(): string {
+      const name = this.form?.controls["name"];
+
+      if(!name || !name.errors || !(name.touched || name.dirty)) {
+         return null;
+      }
+
+      return name.errors["required"] ? "_#(js:parameter.name.emptyValid)" :
+         name.errors["variableSpecialCharacters"] ? "_#(js:parameter.name.characterValid)" : null;
+   }
+
+   /** The value message of the one inline line, or null: shown only once the value is touched. */
+   get valueErrorMessage(): string {
+      if(!this.form || !this.model || this.verifyDynamicValue()) {
+         return null;
+      }
+
+      const value = this.form.controls["value"];
+      return this.valueTouched || value.touched || value.dirty ? this.getErrorMessage() : null;
+   }
+
+   /**
+    * The modern look's footer line: the first reason OK is disabled, or null while it is enabled. A
+    * reason that already shows inline beside its field is not repeated here.
+    */
    get footerReason(): string {
       if(!this.form || !this.model || this.isValid()) {
          return null;
@@ -191,12 +218,19 @@ export class AddParameterDialog implements OnInit {
 
       const nameErrors = this.form.controls["name"].errors;
 
-      if(nameErrors?.required) {
-         return "_#(js:parameter.name.emptyValid)";
+      if(nameErrors?.required || nameErrors?.variableSpecialCharacters) {
+         return this.nameErrorMessage ? this.valueReason() :
+            nameErrors.required ? "_#(js:parameter.name.emptyValid)" :
+               "_#(js:parameter.name.characterValid)";
       }
 
-      if(nameErrors?.variableSpecialCharacters) {
-         return "_#(js:parameter.name.characterValid)";
+      return this.valueReason();
+   }
+
+   private valueReason(): string {
+      // the inline line exists only for the dynamic editor and the array field
+      if(this.valueErrorMessage && (this.model.array || this.isSupportDynamic())) {
+         return null;
       }
 
       return this.getErrorMessage() || "_#(js:parameter.value.emptyValid)";
@@ -210,7 +244,7 @@ export class AddParameterDialog implements OnInit {
          for(let i = 0; i < values.length; i++) {
             if(!this.isValidDataTypeValue(values[i], this.model.type)) {
                ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
-                  "Please make sure your values are correct for the selected data type.");
+                  "_#(js:schedule.page.error.parameterValueType)");
                return false;
             }
          }
@@ -329,6 +363,7 @@ export class AddParameterDialog implements OnInit {
    }
 
    updateDynamicValue() {
+      this.valueTouched = true;
       this.form.controls["value"].setValue(this.model.value.value);
 
       if(this.model.value.type == ValueTypes.EXPRESSION && this.model.value.value != "") {

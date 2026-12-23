@@ -20,7 +20,10 @@ import { of, Subject } from "rxjs";
 import { Tool } from "../../../../../../shared/util/tool";
 import { loadingScriptTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { RichTitleDialogModel } from "./rich-title-draft";
-import { openRichTitleDialog, sendRichTitle } from "./rich-title-launcher";
+import { CHART_FOOTER, CHART_TITLE } from "./rich-title-capabilities";
+import {
+   openChartFooterDialog, openRichTitleDialog, sendChartFooter, sendRichTitle
+} from "./rich-title-launcher";
 
 const draft = () => ({
    columns: [{ width: "AUTO" as const, align: "START" as const }],
@@ -255,6 +258,48 @@ describe("rich title launcher", () => {
       expect(uri).toBe("/events/composer/viewsheet/objects/changeRichTitle");
       expect(JSON.parse(JSON.stringify(event)))
          .toEqual({ name: "Chart1", draft: d, toPlain: false, hideColorLegend: false });
+   });
+
+   it("opens the footer dialog on the footer's own model or on the host's draft", () => {
+      const args = { runtimeId: "a b/c", objectId: "Chart1", variableValues: ["v1"] };
+      openChartFooterDialog({ modelService, dialogService }, args, vi.fn());
+      expect(modelService.getModel.mock.calls[0][0]).toBe(
+         "../api/composer/vs/rich-title/footer-model/Chart1/" + Tool.byteEncode("a b/c"));
+      expect(instance.caps).toBe(CHART_FOOTER);
+      expect(instance.rich).toBe(true);
+      expect(dialogService.open.mock.calls[0][1].objectId).toBe("Chart1");
+
+      const seed: RichTitleDialogModel = { draft: draft(), rich: false };
+      modelService.getModel.mockClear();
+      openChartFooterDialog({ modelService, dialogService }, { ...args, seed }, vi.fn());
+      expect(modelService.getModel.mock.calls.length).toBe(1);
+      expect(instance.caps).toBe(CHART_FOOTER);
+      expect(instance.draft).toBe(seed.draft);
+
+      openRichTitleDialog({ modelService, dialogService }, args, vi.fn());
+      expect(instance.caps).toBe(CHART_TITLE);
+   });
+
+   it("opens no footer dialog when the server returns no model", () => {
+      modelService.getModel = vi.fn(() => of(null));
+      openChartFooterDialog({ modelService, dialogService },
+                            { runtimeId: "rt1", objectId: "Chart1", variableValues: [] }, vi.fn());
+      expect(dialogService.open).not.toHaveBeenCalled();
+   });
+
+   it("sendChartFooter sends the draft, or none to remove the footer", () => {
+      const client: any = { sendEvent: vi.fn() };
+      const d = draft();
+      const result = { draft: d, toPlain: false, plainValue: null as string, flatText: "x" };
+      sendChartFooter(client, "Chart1", result);
+      sendChartFooter(client, "Chart1", { ...result, draft: null });
+
+      expect(client.sendEvent.mock.calls.map((c: any[]) => c[0])).toEqual(
+         Array(2).fill("/events/composer/viewsheet/objects/changeChartFooter"));
+      expect(JSON.parse(JSON.stringify(client.sendEvent.mock.calls[0][1])))
+         .toEqual({ name: "Chart1", draft: d });
+      expect(JSON.parse(JSON.stringify(client.sendEvent.mock.calls[1][1])))
+         .toEqual({ name: "Chart1", draft: null });
    });
 
    it("sendRichTitle sends hideColorLegend", () => {

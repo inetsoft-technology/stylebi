@@ -3473,9 +3473,11 @@ public class VSInputService {
       return false;
    }
 
+   // a rich title, or a chart's footer, which runs with it
    private static boolean hasRichTitle(Assembly assembly) {
       RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
-      return host != null && host.getRichTitle() != null;
+      return host != null && (host.getRichTitle() != null ||
+         host instanceof ChartVSAssemblyInfo chart && chart.getFooter() != null);
    }
 
    // a rich title whose values run with the data of its assembly

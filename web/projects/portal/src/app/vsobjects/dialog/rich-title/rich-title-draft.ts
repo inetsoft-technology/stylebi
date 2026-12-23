@@ -95,6 +95,8 @@ export interface RichTitleRunDraft {
    barWidth?: number;
    barHeight?: number;
    track?: string | null;
+   // where a footer's run takes its value from; left out for its own value
+   source?: string;
    // a plus sign on a rise; left out when off
    signed?: boolean;
 }
@@ -159,6 +161,10 @@ export interface RichTitlePreviewRequest {
    userTitleHeight?: boolean;
    titleHeight?: number;
    openedPlain?: boolean;
+   // the draft is the chart's footer
+   footer?: boolean;
+   height?: number;
+   titleVisible?: boolean;
    legendSymbols?: RichTitleLegendSymbolEdits;
 }
 
@@ -247,8 +253,12 @@ export interface RichTitlePreviewModel {
    footnoteNote?: boolean;
    missingTitleFont?: string;
    altTextError?: string;
+   // the chart is too small for its footer
+   dropped?: boolean;
+   // the footer shows the update time and the data has none
+   noTime?: boolean;
    legendSymbols?: RichTitleLegendSymbols;
 }
 
 export type RichTitlePreviewOverrides =
-   Omit<RichTitlePreviewRequest, "draft" | "openedPlain" | "legendSymbols">;
+   Omit<RichTitlePreviewRequest, "draft" | "openedPlain" | "footer" | "legendSymbols">;

@@ -17,6 +17,7 @@
 -->
 <form [formGroup]="form">
   <div class="task-options-pane">
+    <div class="task-options-pane__card"><div class="task-options-pane__card-body">
     <div class="row shell-form-row--field task-options-pane__row">
       <div class="col">
         <div class="form-check">
@@ -100,7 +101,7 @@
     <div class="row shell-form-row--field task-options-pane__row">
       <div class="col form-floating">
         <div class="input-group btn-group task-options-pane__execute-as-group">
-          <custom-select class="w-auto"
+          <custom-select class="w-auto task-options-pane__execute-as-type"
                            [options]="executeAsTypeSelectOptions"
                            [disabled]="disableExecuteAs()"
                            [(ngModel)]="executeAsType"
@@ -146,6 +147,7 @@
         <label>_#(Description)</label>
       </div>
     </div>
+    </div></div>
     @if (vizShell) {
       <!-- Modern look: the reason line, then Close, Cancel and the primary Save. -->
       <div class="shell-form-group task-options-pane__footer schedule-page-footer">

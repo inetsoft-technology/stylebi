@@ -20,7 +20,8 @@
   [cshid]="'ScheduleDashboardCreationParameters'">
 </modal-header>
 @if (model && form) {
-  @let errorMessage = getErrorMessage();
+  @let nameError = nameErrorMessage;
+  @let valueError = valueErrorMessage;
   <div class="modal-body" [enterSubmit]="enterSubmit" (onEnter)="ok()">
     <form [formGroup]="form">
       <div class="add-parameter-dialog__row row">
@@ -29,7 +30,9 @@
             <div class="input-group">
               <input class="form-control" type="text"
                 [(ngModel)]="model.name" formControlName="name"
-                [class.is-invalid]="!form.controls['name'].valid"/>
+                [class.is-invalid]="vizShell ? !!nameError : !form.controls['name'].valid"
+                [attr.aria-invalid]="vizShell && nameError ? true : null"
+                [attr.aria-describedby]="vizShell && nameError ? 'add-parameter-name-error' : null"/>
               @if (parameterNameSelectOptions.length > 0) {
                 <custom-select class="parameter-name-picker"
                                [options]="parameterNameSelectOptions"
@@ -42,14 +45,21 @@
               }
             </div>
             <label>_#(Parameter Name)</label>
-            @if (form && form.controls['name'].errors
-              && form.controls['name'].errors['required']) {
-              <span class="invalid-feedback">_#(parameter.name.emptyValid)</span>
-            }
-            @if (form && form.controls['name'].errors
-              && form.controls['name'].errors['variableSpecialCharacters']) {
-              <span class="invalid-feedback">_#(parameter.name.characterValid)
-              </span>
+            @if (vizShell) {
+              <!-- Modern look: one line, only once the field is touched. -->
+              @if (nameError) {
+                <span class="invalid-feedback d-block" id="add-parameter-name-error">{{nameError}}</span>
+              }
+            } @else {
+              @if (form && form.controls['name'].errors
+                && form.controls['name'].errors['required']) {
+                <span class="invalid-feedback">_#(parameter.name.emptyValid)</span>
+              }
+              @if (form && form.controls['name'].errors
+                && form.controls['name'].errors['variableSpecialCharacters']) {
+                <span class="invalid-feedback">_#(parameter.name.characterValid)
+                </span>
+              }
             }
           </div>
         </div>
@@ -87,9 +97,13 @@
                 }
                 <label>_#(Value)</label>
               </div>
-              @if (!verifyDynamicValue()) {
+              @if (vizShell) {
+                @if (valueError) {
+                  <span class="invalid-feedback d-block" id="add-parameter-value-error">{{valueError}}</span>
+                }
+              } @else if (!verifyDynamicValue()) {
                 <div class="shell-alert shell-alert--danger mb-0">
-                  {{errorMessage}}
+                  {{getErrorMessage()}}
                 </div>
               }
             </div>
@@ -159,9 +173,13 @@
             <div class="form-floating">
               <input type="text" class="form-control" formControlName="value" [(ngModel)]="model.value.value">
               <label>_#(Value)</label>
-              @if (!verifyDynamicValue()) {
+              @if (vizShell) {
+                @if (valueError) {
+                  <span class="invalid-feedback d-block" id="add-parameter-value-error">{{valueError}}</span>
+                }
+              } @else if (!verifyDynamicValue()) {
                 <div class="shell-alert shell-alert--danger mb-0">
-                  {{errorMessage}}
+                  {{getErrorMessage()}}
                 </div>
               }
             </div>

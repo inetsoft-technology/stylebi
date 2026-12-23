@@ -99,6 +99,21 @@ public abstract class SetChartAreasCommand implements ViewsheetCommand {
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public abstract String richTitleSpoken();
 
+   // resolved with the time the plot's data was read, only for a chart that draws a footer
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract ResolvedRichTitle footer();
+
+   // the sentence a screen reader says for that footer
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract String footerSpoken();
+
+   // the height that footer takes off the plot
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract Integer footerBand();
+
    public static Builder builder() {
       return new Builder();
    }

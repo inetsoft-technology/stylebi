@@ -1353,8 +1353,9 @@ public class VSAssemblyInfoHandler {
    }
 
    /**
-    * Get the Localization rows of an assembly's rich title, keyed by child in reading order.
-    * @return the rows of an assembly with an active rich title, else empty.
+    * Get the Localization rows of an assembly's rich title and footer, keyed by child in reading
+    * order.
+    * @return the rows of an active rich title, then those of an active footer.
     */
    public Map<String, RichTitleLocalization.Row> getLocalizationRows(Assembly assembly) {
       Map<String, RichTitleLocalization.Row> rows = new LinkedHashMap<>();
@@ -1363,6 +1364,12 @@ public class VSAssemblyInfoHandler {
 
       if(info != null && info.isRichTitleActive()) {
          for(RichTitleLocalization.Row row : RichTitleLocalization.rows(info.getRichTitle())) {
+            rows.put(row.child(), row);
+         }
+      }
+
+      if(info instanceof ChartVSAssemblyInfo chart && chart.isFooterActive()) {
+         for(RichTitleLocalization.Row row : RichTitleLocalization.footerRows(chart.getFooter())) {
             rows.put(row.child(), row);
          }
       }

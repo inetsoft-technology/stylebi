@@ -275,6 +275,8 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
 
       TableFilter2 filter = new TableFilter2(data);
       resetMV(table, filter);
+      DataReadTime reads = DataReadTime.current();
+      filter.setReadTime(reads == null ? DataReadTime.NONE : reads.get());
       addCache(key, filter, table);
       return filter.clone();
    }
@@ -994,9 +996,14 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       if(data != null) {
          final String tableName = table == null ? "null" : table.getAbsoluteName();
          LOG.debug("Using cached result set: {} rows: {}", tableName, data.getRowCount());
+
+         if(data instanceof TableFilter2 cached) {
+            DataReadTime.add(cached.getReadTime());
+         }
       }
       else {
          Processor processor = null;
+         DataReadTime reads = DataReadTime.current();
 
          try {
             processor = new Processor(id, table, mode, box, qmgr, limit,
@@ -1039,6 +1046,10 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
             data = processor.getData();
             mvTime = processor.getMVTime();
 
+            if(reads != null) {
+               reads.addAll(processor.getReads());
+            }
+
             if(userMessage == null) {
                userMessage = processor.getUserMessage();
                Tool.addUserMessage(userMessage);
@@ -1055,6 +1066,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
                }
 
                resetMV(table, (TableFilter2) data);
+               ((TableFilter2) data).setReadTime(processor.getReads().get());
 
                if(mvTime > 0) {
                   ((TableFilter2) data).setMVTime(mvTime);
@@ -1267,6 +1279,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
 
          // the query reads the session parameter and property names for its keys and scripts
          PermissionRequestScope.Handle scope = PermissionRequestScope.open();
+         reads = DataReadTime.begin();
 
          try {
             // share same LockHolder for current thread and parent thread
@@ -1309,6 +1322,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
             throwable = new RuntimeException(ex);
          }
          finally {
+            reads.endApart();
             scope.close();
             processorThread.set(false);
             // publish the results before signalling the joined caller, which reads them
@@ -1438,7 +1452,15 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
          return mvTime;
       }
 
+      /**
+       * Get what the query read, for the reader that joined it.
+       */
+      public DataReadTime getReads() {
+         return reads;
+      }
+
       private volatile long mvTime = 0L;
+      private volatile DataReadTime reads;
 
       /**
        * Get the uncaught exception.

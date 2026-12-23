@@ -169,6 +169,10 @@ public class ChartVSAssembly extends DataVSAssembly
          Viewsheet.mergeVariables(list, getChartInfo().getRichTitle().getAllVariables());
       }
 
+      if(getChartInfo().getFooter() != null) {
+         Viewsheet.mergeVariables(list, getChartInfo().getFooter().getAllVariables());
+      }
+
       UserVariable[] vars = new UserVariable[list.size()];
       list.toArray(vars);
       return vars;
@@ -380,7 +384,8 @@ public class ChartVSAssembly extends DataVSAssembly
 
    // the names of the measures bound to inputs or expressions, null for the others
    private List<String> getDynamicMeasures() {
-      return !DateComparisonExpressions.uses(getChartInfo().getRichTitle()) ? List.of() :
+      return !DateComparisonExpressions.uses(getChartInfo().getRichTitle()) &&
+         !DateComparisonExpressions.uses(getChartInfo().getFooter()) ? List.of() :
          SeriesNames.designAggregates(getVSChartInfo()).stream()
             .map(SeriesNames::dynamicName).toList();
    }
@@ -398,6 +403,8 @@ public class ChartVSAssembly extends DataVSAssembly
 
       DateComparisonExpressions.renameMeasures(
          getChartInfo().getRichTitle(), getName(), renames);
+      DateComparisonExpressions.renameMeasures(
+         getChartInfo().getFooter(), getName(), renames);
    }
 
    private void renameHighlightDependeds(String oname, String nname) {
@@ -786,7 +793,7 @@ public class ChartVSAssembly extends DataVSAssembly
    }
 
    /**
-    * Get the assemblies the thresholds of the rich title's rules read.
+    * Get the assemblies the thresholds of the rich title's and the footer's rules read.
     * @param set the set stores the assemblies depended on.
     */
    public void getRichTitleDependeds(Set<AssemblyRef> set) {
@@ -946,6 +953,9 @@ public class ChartVSAssembly extends DataVSAssembly
 
    // a colour-bound word and a compared measure follow a renamed column
    private void renameTitleSeries(String oname, String nname) {
+      // a footer follows no series
+      DateComparisonExpressions.renameColumn(
+         getChartInfo().getFooter(), getName(), oname, nname);
       RichTitle title = getChartInfo().getRichTitle();
 
       if(title == null || nname == null) {

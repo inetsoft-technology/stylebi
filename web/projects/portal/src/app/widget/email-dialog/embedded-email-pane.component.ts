@@ -297,7 +297,8 @@ export class EmbeddedEmailPane implements OnInit, OnDestroy {
    addDisable() {
       return !!!this.selectedNodes || this.selectedNodes.length == 0 ||
          this.selectedNodes.some((node) => (node.type == IdentityType.USERS + "" ||
-            node.type == IdentityType.GROUPS + "") && node.children.length == 0);
+            node.type == IdentityType.GROUPS + "") &&
+            (!node.children || node.children.length == 0));
    }
 
    findIdentityIndex(identities: IdentityModel[], identity: IdentityModel): number {
@@ -352,6 +353,18 @@ export class EmbeddedEmailPane implements OnInit, OnDestroy {
    updateOtherEmail(email: string): void {
       this.otherEmail = email;
       this.addressChange();
+   }
+
+   /**
+    * Commit the current text of the Others box without waiting for the debounce, so a caller
+    * that reads the address right after typing (the dialog's OK) never loses it.
+    */
+   flushOtherEmail(): void {
+      const value: string = this.emailForm?.controls["otherEmail"]?.value ?? "";
+
+      if(value !== this.otherEmail) {
+         this.updateOtherEmail(value);
+      }
    }
 
    changeEmail(index: number, email: string): void {

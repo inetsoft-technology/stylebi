@@ -499,6 +499,7 @@ public class XSessionManager {
 
       DataCacheResult item = getCacheVisitor(XNodeTableLens.class, qvars, ts, query, user);
       boolean useCache = item.usecache;
+      long readTime = System.currentTimeMillis();
 
       String queryId = null;
 
@@ -519,7 +520,7 @@ public class XSessionManager {
          try {
             node = getXNode(qvars, query, user, queries, item);
             HashMap map = fixHintMaxRow(node, query);
-            table = buildXTable(query, node, queryId, item, useCache, qvars);
+            table = buildXTable(query, node, queryId, item, useCache, qvars, readTime);
 
             XNodeTableLens xNodeTableLens =
                (XNodeTableLens) Util.getNestedTable(table, XNodeTableLens.class);
@@ -633,7 +634,7 @@ public class XSessionManager {
 
    private TableLens buildXTable(XQuery query, XNode node, String queryId,
                                       DataCacheResult item, boolean useCache,
-                                      VariableTable qvars)
+                                      VariableTable qvars, long readTime)
       throws Exception
    {
       XNodeTableLens table = null;
@@ -643,6 +644,7 @@ public class XSessionManager {
          table = (XNodeTableLens) item.getCachedData();
 
          if(table != null) {
+            DataReadTime.add(item.getReadTime());
             LOG.debug("Using cached result set: " + query.getName() + " rows: " +
                      table.getRowCount());
          }
@@ -672,7 +674,7 @@ public class XSessionManager {
          }
          else if(useCache) {
             CEntry cacheEntry =
-               new CEntry(table, System.currentTimeMillis());
+               new CEntry(table, System.currentTimeMillis(), readTime);
             addCacheData(item.getCacheKey(), cacheEntry,
                qvars.get("_FORM_"));
          }
@@ -907,14 +909,17 @@ public class XSessionManager {
     * An entry holding information related to a cache.
     */
    private static class CEntry {
-      public CEntry(XNodeTableLens lens, long touchtime) {
+      public CEntry(XNodeTableLens lens, long touchtime, long readTime) {
          this.lens = lens;
          this.touchtime = touchtime;
+         this.readTime = readTime;
          this.type = lens.getClass();
       }
 
       private final XNodeTableLens lens;
       private final long touchtime;
+      // when the query was sent, before its data
+      private final long readTime;
       private final Class<? extends XNodeTableLens> type;
    }
 
@@ -986,6 +991,7 @@ public class XSessionManager {
                // incomplete
                if(!table.isCancelled() && table.isValid()) {
                   this.lens = table;
+                  this.readTime = entry.readTime;
                   return true;
                }
             }
@@ -1004,6 +1010,13 @@ public class XSessionManager {
 
       public Object getCachedData() {
          return lens;
+      }
+
+      /**
+       * Get when the cached data was read.
+       */
+      public long getReadTime() {
+         return readTime;
       }
 
       public JDBCQueryCacheNormalizer getCacheNormalizer() {
@@ -1034,6 +1047,7 @@ public class XSessionManager {
 
       protected String key;
       protected Object lens;
+      private long readTime;
       private final JDBCQueryCacheNormalizer cacheNormalizer;
       private boolean sortedSqlExecuted = false;
    }

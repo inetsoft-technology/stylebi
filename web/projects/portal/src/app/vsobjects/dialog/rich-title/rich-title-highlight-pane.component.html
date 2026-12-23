@@ -85,7 +85,9 @@
     <div class="rich-title-hint">
       <span>_#(js:Only colour shows what this rule means.)</span>
       <button type="button" class="btn btn-link btn-sm" (click)="insertSymbol()">+ _#(js:Up/down symbol)</button>
-      <button type="button" class="btn btn-link btn-sm" (click)="insertBadge()">+ _#(js:State badge)</button>
+      @if (!titleCaps().footer) {
+        <button type="button" class="btn btn-link btn-sm" (click)="insertBadge()">+ _#(js:State badge)</button>
+      }
       @if (capNote) {
         <div class="rich-title-hint-cap text-danger">{{capNote}}</div>
       }

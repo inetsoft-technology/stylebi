@@ -362,6 +362,13 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
       }
    }
 
+   /** True when the selected bookmark is already in the action's bookmark list (Add would be a duplicate). */
+   get selectedBookmarkInList(): boolean {
+      return !!this.selectedBookmark && !!this.action?.bookmarks &&
+         this.action.bookmarks.some(b => b.name == this.selectedBookmark.name &&
+            Tool.isEquals(b.owner, this.selectedBookmark.owner));
+   }
+
    public addBookmark(): void {
       if(this.action.bookmarks.findIndex(b =>
           b.name == this.selectedBookmark.name &&
@@ -713,8 +720,8 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
          let ftpFormat: RegExp = /^ftp:\/\/([^:]+):?([^/]+)?\/(.+)$/;
 
          if(!ftpFormat.test(filePath)) {
-            ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", "The FTP path format is invalid. "
-               + "Please use ftp://<username>:<port>/<filename> .");
+            ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
+               "_#(js:schedule.page.error.ftpPathInvalid)");
             return false;
          }
 
@@ -725,7 +732,7 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
 
       if(filePathRegExp.test(filePath) && !filePath.startsWith("sftp://")) {
          ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
-            "The path contains invalid characters. Please avoid using " + '<>*?"|.');
+            "_#(js:schedule.page.error.pathInvalidChars)");
          return false;
       }
 

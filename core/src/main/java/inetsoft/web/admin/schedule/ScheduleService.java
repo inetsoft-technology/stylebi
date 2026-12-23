@@ -608,11 +608,34 @@ public class ScheduleService {
 
       List<ScheduleTaskModel> filteredList = taskList.tasks().stream()
          .filter(t -> isPortalVisible(t, pId, isAdmin, principal))
+         .map(t -> toPortalModel(t, principal))
          .collect(Collectors.toList());
       return ScheduleTaskList.builder()
          .from(taskList)
          .tasks(filteredList)
          .build();
+   }
+
+   /**
+    * Replaces the stack trace in the status of a failed task with the message a portal user may
+    * see (Bug #85247). The Enterprise Manager keeps the full text.
+    *
+    * @param task      the task model built for a portal user.
+    * @param principal the user the model is built for.
+    *
+    * @return the task model for the portal.
+    */
+   public ScheduleTaskModel toPortalModel(ScheduleTaskModel task, Principal principal) {
+      ScheduleTaskStatusModel status = task.status();
+
+      if(status == null || status.errorMessage() == null) {
+         return task;
+      }
+
+      String fallback = Catalog.getCatalog(principal).getString("em.task.runStatus");
+      String message = PortalTaskErrorMessage.of(status.errorMessage(), fallback);
+      return ImmutableScheduleTaskModel.copyOf(task).withStatus(
+         ImmutableScheduleTaskStatusModel.copyOf(status).withErrorMessage(message));
    }
 
    /**

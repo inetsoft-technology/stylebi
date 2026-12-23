@@ -65,6 +65,16 @@ describe("addDisable — USERS/GROUPS container nodes", () => {
       expect(comp.addDisable()).toBe(true);
    });
 
+   it("#85246: returns true, without throwing, when USERS/GROUPS node has no children array", async () => {
+      const { comp } = await renderEmbeddedEmail();
+
+      for(const type of [IdentityType.USERS, IdentityType.GROUPS]) {
+         comp.selectedNodes = [makeTreeNode({ type: String(type), leaf: false, children: undefined })];
+         expect(() => comp.addDisable()).not.toThrow();
+         expect(comp.addDisable()).toBe(true);
+      }
+   });
+
    it("returns false when USERS node has children", async () => {
       const { comp } = await renderEmbeddedEmail();
       comp.selectedNodes = [

@@ -24,6 +24,7 @@ import inetsoft.graph.LegendSpec;
 import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
+import inetsoft.report.composition.execution.ChartDataTime;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.ChartKeyLegends;
 import inetsoft.report.composition.graph.ChartKeyTable;
@@ -106,6 +107,23 @@ public class RichTitleDialogService {
       String plain = info instanceof TitledVSAssemblyInfo titled ? titled.getTitleValue() : null;
       return new RichTitleDialogModel(RichTitleDrafts.fromPlain(plain), false,
                                       scriptSetsTitle, scriptRunNames);
+   }
+
+   /**
+    * @return the stored footer, else a new one, or null unless the assembly is a marked chart.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public RichTitleDialogModel getFooterModel(@ClusterProxyKey String runtimeId, String objectId,
+                                              Principal principal)
+      throws Exception
+   {
+      return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
+         RichTitleAssemblyInfo info =
+            getMarkedHost(viewsheetService.getViewsheet(runtimeId, principal), objectId);
+         return info instanceof ChartVSAssemblyInfo chart ?
+            new RichTitleDialogModel(RichTitleDrafts.fromFooter(chart.getFooter()),
+                                     chart.getFooter() != null) : null;
+      });
    }
 
    /**
@@ -217,6 +235,11 @@ public class RichTitleDialogService {
          return null;
       }
 
+      if(request != null && request.isFooter()) {
+         return info instanceof ChartVSAssemblyInfo c ?
+            previewFooter(rvs, objectId, c, request, principal) : null;
+      }
+
       // only a chart has a plot, series, legends and a date comparison
       ChartVSAssemblyInfo chart = info instanceof ChartVSAssemblyInfo c ? c : null;
       RichTitleAssemblyInfo copy =
@@ -317,6 +340,72 @@ public class RichTitleDialogService {
       generated.setAltTextValue(null);
       model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr, keys));
       model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
+      return model;
+   }
+
+   /**
+    * Resolves a footer's draft on a copy of the chart. A footer the chart is too small for is laid
+    * out all the same.
+    */
+   private RichTitlePreviewModel previewFooter(RuntimeViewsheet rvs, String objectId,
+                                               ChartVSAssemblyInfo chart,
+                                               RichTitlePreviewRequest request,
+                                               Principal principal)
+   {
+      ChartVSAssemblyInfo copy = (ChartVSAssemblyInfo) chart.clone();
+      RichTitle stored = RichTitleDrafts.toFooter(request.getDraft());
+      RichTitle footer = stored == null ? new RichTitle() : stored;
+      copy.setFooter(footer);
+      applyOverrides(copy, request);
+
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+      VSAssembly assembly = rvs.getViewsheet().getAssembly(objectId);
+      Map<DynamicValue, String> failures = new IdentityHashMap<>();
+      RichTitleEvaluation.evaluate(box, assembly, footer.getDynamicValues(), footer, failures);
+      boolean timed = TitleFooter.isTimed(footer);
+
+      if(timed) {
+         // the time is known once the plot's data is read
+         copy.setDataTime(DataTime.NONE);
+         ChartDataTime.record(plot(box, objectId, chart), copy);
+      }
+
+      DataTime time = copy.getDataTime();
+      boolean dark = copy.isFooterDark(copy.getRichTitleContext().dark);
+      Dimension size = copy.getPixelSize();
+      Insets insets = copy.getFootnoteInsets();
+      int width = size.width - insets.left - insets.right;
+      VSCompositeFormat titleFormat = copy.getRichTitleFormat();
+      VSCompositeFormat format = TitleFooter.format(titleFormat, dark);
+      RunTranslator tr =
+         RichTitleLocalization.footerTranslator(copy.getViewsheet(), copy.getName());
+      ResolvedRichTitle resolved = copy.resolveFooter(size.width, size.height, false, dark);
+      boolean dropped = false;
+
+      if(resolved == null) {
+         resolved = TitleFooter.layout(footer, titleFormat, width, Integer.MAX_VALUE, dark, time,
+                                       tr, TextMeasurer.common(), new ResolvedTitleCache());
+         dropped = resolved != null;
+      }
+
+      RichTitle shown = TitleFooter.runtime(footer, time);
+      RichTitlePreviewModel model = new RichTitlePreviewModel();
+      model.setTitle(resolved);
+      model.setDropped(dropped);
+      model.setNoTime(timed && time.millis() == null);
+      model.setDark(dark);
+      model.setLaneWidth(Math.max(0, width));
+      model.setLaneHeight(resolved == null ? 0 : resolved.getLaneHeight());
+      model.setBackground(RunColor.fixed(getBackground(copy, null)).toAttribute());
+      model.setTitleInk(RunColor.fixed(RichTitleResolver.titleInk(format)).toAttribute());
+      model.setSample(RichTitleSample.isCut(box, objectId));
+      model.setFlatText(RichTitleText.flatten(shown, format, tr));
+      model.setRuns(runPreviews(shown, format, tr));
+      addFindings(model, footer, format, tr, failures, comparisonOff(chart, footer, principal));
+      // the field's placeholder, so without the author's own sentence
+      RichTitle generated = footer.clone();
+      generated.setAltTextValue(null);
+      model.setSpoken(TitleFooter.spoken(generated, titleFormat, time, tr));
       return model;
    }
 
@@ -491,6 +580,12 @@ public class RichTitleDialogService {
    private static EGraph plotGraph(ViewsheetSandbox box, String objectId,
                                    ChartVSAssemblyInfo info)
    {
+      VGraphPair pair = plot(box, objectId, info);
+      return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+   }
+
+   // the chart's plot, or null when it can't be built
+   private static VGraphPair plot(ViewsheetSandbox box, String objectId, ChartVSAssemblyInfo info) {
       VGraphPair pair = null;
 
       if(box != null) {
@@ -506,7 +601,7 @@ public class RichTitleDialogService {
          }
       }
 
-      return pair == null || pair.isCancelled() ? null : pair.getEGraph();
+      return pair;
    }
 
    List<ChartKeyLegends.Source> legendSources(EGraph graph) {
@@ -831,6 +926,11 @@ public class RichTitleDialogService {
             new Dimension(request.getWidth(), copy.getPixelSize().height));
       }
 
+      if(request.getHeight() != null) {
+         ((VSAssemblyInfo) copy).setPixelSize(
+            new Dimension(copy.getPixelSize().width, request.getHeight()));
+      }
+
       RichTitleDraft.Padding padding = request.getPadding();
 
       // the lane of a chart and of a table is inside the padding
@@ -843,6 +943,11 @@ public class RichTitleDialogService {
 
       if(!(copy instanceof TitledVSAssemblyInfo titled)) {
          return;
+      }
+
+      if(request.getTitleVisible() != null) {
+         titled.setTitleVisibleValue(request.getTitleVisible());
+         titled.setTitleVisible(request.getTitleVisible());
       }
 
       if(request.getUserTitleHeight() != null) {

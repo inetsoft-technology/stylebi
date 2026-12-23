@@ -313,6 +313,7 @@ public final class RichTitleDrafts {
       }
       else {
          r.setType("text");
+         r.setSource(run.getSource());
       }
 
       r.setValueRun(run.isValueRun());
@@ -335,10 +336,22 @@ public final class RichTitleDrafts {
    }
 
    /**
-    * Converts a draft. Negative sizes become 0, and a draft past the size bounds loses its
-    * excess columns, rows, cells and runs.
+    * Converts a title's draft. Negative sizes become 0, and a draft past the size bounds loses its
+    * excess columns, rows, cells and runs. Only a footer has runs with a source.
     */
    public static RichTitle toRichTitle(RichTitleDraft draft) {
+      RichTitle title = convert(draft);
+
+      for(TitleRun run : title.getRuns()) {
+         if(run instanceof TextRun text) {
+            text.setSource(null);
+         }
+      }
+
+      return title;
+   }
+
+   private static RichTitle convert(RichTitleDraft draft) {
       RichTitle title = new RichTitle();
 
       if(draft == null) {
@@ -518,6 +531,7 @@ public final class RichTitleDrafts {
       run.setValueRun(r.isValueRun());
       run.setSpaceBefore(r.isSpaceBefore());
       run.setSigned(r.isSigned());
+      run.setSource(r.getSource());
       FormatInfoModel m = r.getFormat();
 
       if(m != null && m.getFormat() != null && !m.getFormat().isEmpty()) {
@@ -551,6 +565,85 @@ public final class RichTitleDrafts {
       cell.getRuns().add(run);
       draft.getCells().add(cell);
       return draft;
+   }
+
+   /**
+    * @param footer a chart's footer, or null for none.
+    * @return the draft of the footer, or of a new one that holds an empty text run.
+    */
+   public static RichTitleDraft fromFooter(RichTitle footer) {
+      RichTitle copy = footer == null ? new RichTitle() : footer.clone();
+
+      if(footer == null) {
+         copy.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+         TitleCell cell = new TitleCell(0, 0);
+         cell.getRuns().add(new TextRun("r1", ""));
+         copy.getCells().add(cell);
+      }
+
+      limitFooter(copy);
+      return fromRichTitle(copy);
+   }
+
+   /**
+    * Converts a draft to a footer, without what a footer can't have.
+    * @return the footer, or null when it would show nothing.
+    */
+   public static RichTitle toFooter(RichTitleDraft draft) {
+      RichTitle footer = convert(draft);
+      limitFooter(footer);
+      return footer.getRuns().stream().allMatch(RichTitleDrafts::isBlank) ? null : footer;
+   }
+
+   private static boolean isBlank(TitleRun run) {
+      String value = run instanceof TextRun text && text.getSource() == null ?
+         text.getValue().getDValue() : null;
+      return value != null && value.isBlank();
+   }
+
+   /**
+    * Leaves a footer at most two rows of text and symbols, at the start and at the end.
+    */
+   private static void limitFooter(RichTitle footer) {
+      // a cut run's id isn't used again
+      footer.setRunIdMark(footer.getEffectiveRunIdMark());
+      footer.getColumns().clear();
+      footer.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      footer.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.END));
+      List<TitleRow> rows = footer.getRows();
+
+      if(rows.size() > TitleFooter.MAX_ROWS) {
+         rows.subList(TitleFooter.MAX_ROWS, rows.size()).clear();
+      }
+
+      footer.getCells().removeIf(cell -> !footer.isInGrid(cell));
+
+      for(TitleCell cell : footer.getCells()) {
+         cell.setRowSpan(Math.min(cell.getRowSpan(), rows.size() - cell.getRow()));
+         cell.setColSpan(Math.min(cell.getColSpan(),
+                                  footer.getColumns().size() - cell.getCol()));
+         cell.setAlign(null);
+         cell.setBox(null);
+         cell.setHideWhenNarrow(false);
+         cell.getRuns().removeIf(run -> !TitleFooter.isShown(run));
+
+         for(TitleRun run : cell.getRuns()) {
+            // scripts can't reach a footer
+            run.setName(null);
+            run.setBreakBefore(false);
+
+            if(run.getSeries() != null) {
+               run.setForeground(null);
+            }
+
+            if("title".equals(run.getId())) {
+               run.setId(null);
+            }
+         }
+      }
+
+      footer.setInfoFootnote(false);
+      footer.repairRunIds();
    }
 
    /**

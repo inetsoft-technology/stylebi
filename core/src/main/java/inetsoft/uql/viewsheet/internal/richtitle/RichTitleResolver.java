@@ -213,12 +213,25 @@ public final class RichTitleResolver {
                                            int authorHeight, boolean dark, int lead,
                                            TextMeasurer m)
    {
+      return resolve(rt, content, insets, laneWidth, minLaneHeight, authorHeight, dark, lead,
+                     false, m);
+   }
+
+   /**
+    * @param bounded true to cut an Auto column to the lane, as a footer has it; a title's keeps
+    *                its content's width.
+    */
+   static ResolvedRichTitle resolve(RichTitle rt, Map<String, RunContent> content,
+                                    Insets insets, int laneWidth, int minLaneHeight,
+                                    int authorHeight, boolean dark, int lead, boolean bounded,
+                                    TextMeasurer m)
+   {
       int top = insets == null ? 0 : insets.top;
       // from the content's top, which a lane taller than its content only moves down; the
       // first row always, since the way back centres on a first row taller than it
       int reach = Math.max(1, LEAD_HEIGHT - top);
       ResolvedRichTitle resolved =
-         RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead, reach);
+         RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead, reach, bounded);
       int bottom = insets == null ? 0 : insets.bottom;
 
       if(authorHeight > 0) {

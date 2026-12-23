@@ -455,8 +455,15 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
    @Override
    public void writeXML(PrintWriter writer) {
+      writeXML(writer, "richTitle");
+   }
+
+   /**
+    * Writes the title as an element of a given name.
+    */
+   public void writeXML(PrintWriter writer, String tag) {
       int mark = getEffectiveRunIdMark();
-      writer.println("<richTitle" +
+      writer.println("<" + tag +
                      (mark > Math.max(highestRunId(getRuns()), highestBoxId()) ? " runIdMark=\"" + mark + "\"" : "") +
                      (infoFootnote ? " infoFootnote=\"true\"" : "") + ">");
 
@@ -479,7 +486,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          writeCell(cell, writer);
       }
 
-      writer.println("</richTitle>");
+      writer.println("</" + tag + ">");
    }
 
    private void writeCell(TitleCell cell, PrintWriter writer) {

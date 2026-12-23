@@ -99,6 +99,11 @@ export class SelectDashboardDialog implements OnInit {
       this.onCancel.emit("cancel");
    }
 
+   // Enter submits only with a selection. Enter on a focused tree leaf selects it (enterClick) and
+   // then reaches this predicate, so it selects and commits in one keystroke, like a double click;
+   // Enter on a folder clears the selection and does nothing. Evaluated on each key press.
+   hasSelection = (): boolean => !!this.selectedEntry;
+
    saveChanges(): void {
       if(this.selectedEntry) {
          this.onCommit.emit(this.selectedEntry);

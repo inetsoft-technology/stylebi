@@ -132,6 +132,33 @@ describe("ActionAccordion — addBookmark duplicate guard", () => {
    });
 });
 
+describe("ActionAccordion — Add bookmark button (#85251)", () => {
+   const addButton = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>(".action-accordion-bookmark-actions-col button"))
+         .find(b => b.textContent.trim() == "_#(Add)");
+
+   it("is disabled while the selected bookmark is already in the list", async () => {
+      const bm = makeBookmark("BM1");
+      const action = makeAction({ bookmarks: [bm] });
+      const { comp, fixture } = await renderActionAccordion({ action, bookmarks: [bm] });
+      comp.selectedBookmark = bm;
+      fixture.detectChanges();
+
+      expect(addButton(fixture.nativeElement).disabled).toBe(true);
+   });
+
+   it("is enabled when the selected bookmark is not in the list", async () => {
+      const bm1 = makeBookmark("BM1");
+      const bm2 = makeBookmark("BM2");
+      const action = makeAction({ bookmarks: [bm1] });
+      const { comp, fixture } = await renderActionAccordion({ action, bookmarks: [bm1, bm2] });
+      comp.selectedBookmark = bm2;
+      fixture.detectChanges();
+
+      expect(addButton(fixture.nativeElement).disabled).toBe(false);
+   });
+});
+
 // ── Group 2: modifyBookmark duplicate guard ───────────────────────────────────
 
 describe("ActionAccordion — modifyBookmark duplicate guard", () => {

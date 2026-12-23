@@ -186,6 +186,35 @@ class PrintTableRichTitleTest {
       assertDoesNotThrow(() -> render(fixture));
    }
 
+   // from a card without any room for the title to one with a little
+   @ParameterizedTest
+   @ValueSource(ints = { 0, 12 })
+   void aCardTooSmallForItsTitleDrawsNoneOfIt(int inset) throws Exception {
+      int drawn = 0;
+      int left = 0;
+
+      for(int height = 1; height <= 80; height++) {
+         PrintLayoutConverterFixture fixture = rich(inset);
+         fixture.info.setTitlePadding(new Insets(4, 3, 4, 3), CompositeValue.Type.USER);
+         fixture.info.setLayoutSize(new Dimension(400, height));
+
+         for(ReportElement element : fixture.addTable()) {
+            if(element instanceof PainterElementDef painter &&
+               painter.getPainter() instanceof RichTitlePainter)
+            {
+               Rectangle bounds = fixture.bounds(element);
+               assertTrue(bounds.width > 0 && bounds.height > 0, height + ": " + bounds);
+               drawn++;
+               left--;
+            }
+         }
+
+         left++;
+      }
+
+      assertTrue(drawn > 0 && left > 0, "premise: both, " + drawn + " " + left);
+   }
+
    @Test
    void aTitleWithoutRoomIsLeftOut() throws Exception {
       for(int width : new int[] { 0, 5, 30 }) {

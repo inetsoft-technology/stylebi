@@ -86,9 +86,69 @@ export class TaskConditionPane implements OnInit, OnChanges {
          startTime: "_#(js:Start Time)",
          endTime: "_#(js:End Time)",
          interval: "_#(js:Interval)",
+         weekdays: "_#(js:Weekdays)",
+         months: "_#(js:Months)",
+         dayOfMonth: "_#(js:Day)",
+         weekOfMonth: "_#(js:Week)",
+         dayOfWeek: "_#(js:Day)",
          date: "_#(js:Date)",
          task: "_#(js:Run after)"
       });
+   }
+
+   /**
+    * Whether a control's error is shown. The modern look waits until the field has been touched
+    * or edited when it is required but empty, so a pane never opens in an error state (Bug
+    * #85256); a bad value shows at once, and Classic shows every error at once, as
+    * before. kinds limits it to the named validator errors.
+    */
+   showFieldError(name: string, kinds?: string[]): boolean {
+      const control = this.form?.controls?.[name];
+
+      if(!control || !control.errors || (kinds && !kinds.some(k => !!control.errors[k]))) {
+         return false;
+      }
+
+      if(!this.vizShell || control.touched || control.dirty) {
+         return true;
+      }
+
+      // a bad value is flagged at once; only a required-but-empty field waits for interaction
+      return Object.keys(control.errors).some(k => !TaskConditionPane.EMPTY_ERRORS.includes(k));
+   }
+
+   /** Validator errors that mean "nothing entered yet" and wait for the field to be touched. */
+   private static readonly EMPTY_ERRORS =
+      ["required", "noCheckboxSelected", "timeIsNull", "validStartTimeData"];
+
+   /** The start-after-end error of the hourly form: a bad value, so shown at once. */
+   showTimeOrderError(): boolean {
+      return !!this.form && !!this.form.getError("timeNotChronological");
+   }
+
+   /** The id of the one-line error under a field. */
+   errorId(name: string): string {
+      return "task-condition-error-" + (name === "weekOfMonth" ? "dayOfWeek" : name);
+   }
+
+   /** aria-invalid of a field in the modern look while its error shows. */
+   invalidAttr(name: string): string | null {
+      return this.vizShell && this.showFieldError(name) ? "true" : null;
+   }
+
+   /** aria-describedby of a field in the modern look while its error shows. */
+   describedBy(name: string): string | null {
+      return this.vizShell && this.showFieldError(name) ? this.errorId(name) : null;
+   }
+
+   /** The modern look's one-line reason why the Time Zone control is disabled, or null. */
+   get timeZoneReason(): string | null {
+      if(!this.vizShell || !this.form?.get("timeZone")?.disabled) {
+         return null;
+      }
+
+      return this.serverTimeZone ? "_#(js:schedule.condition.timeZone.server)"
+         : "_#(js:schedule.condition.timeZone.timeRange)";
    }
 
    /** The modern look's footer line of the Multiple Schedules view. */
@@ -395,8 +455,24 @@ export class TaskConditionPane implements OnInit, OnChanges {
          .filter((task) => task.name !== this.taskName)
          .map((task) => ({
             value: task.name,
-            label: task.label
+            label: TaskConditionPane.readableTaskLabel(task.label)
          }));
+   }
+
+   /**
+    * The label of a task in the Chained list (Bug #85261): a system task's internal name
+    * "INETSOFT_SYSTEM:__asset file backup__" shows as "asset file backup". The stored value is
+    * the task name and is not changed; other labels are returned as they are.
+    */
+   static readableTaskLabel(label: string): string {
+      if(!label || !label.startsWith("INETSOFT_SYSTEM:")) {
+         return label;
+      }
+
+      const name = label.substring("INETSOFT_SYSTEM:".length);
+      const wrapped = /^__(.+)__$/.exec(name);
+
+      return wrapped ? wrapped[1] : name;
    }
 
    constructor(private http: HttpClient,
@@ -458,7 +534,78 @@ export class TaskConditionPane implements OnInit, OnChanges {
    }
 
    get conditionNames(): string[] {
-      return !this.model.conditions ? [] : this.model.conditions.map(a => a.label);
+      return !this.model.conditions ? [] :
+         this.model.conditions.map(a => this.describeCondition(a));
+   }
+
+   /**
+    * A readable sentence for a time condition of the Multiple Schedules list, built from the
+    * edited model so that it is right before the first save, and shows the time, the time zone
+    * and every selected day (Bug #85250). Other conditions keep their label.
+    */
+   describeCondition(condition: ScheduleConditionModel): string {
+      if(!condition || !this.isTimeCondition(condition) ||
+         (condition as TimeConditionModel).type == null)
+      {
+         return condition?.label;
+      }
+
+      const c = condition as TimeConditionModel;
+      const type = c.type;
+      const pad = (n: number) => (n == null ? 0 : n).toString().padStart(2, "0");
+      const time = (h: number, m: number) => `${pad(h)}:${pad(m)}`;
+      const names = (list: number[], base: number, all: string[]) =>
+         (list || []).slice().sort((a, b) => a - b)
+            .map(i => all[i - base]).filter(n => !!n).join(", ");
+      const parts: string[] = [];
+      const option = this.allOptions.find(o => o.value === type);
+      parts.push(option ? option.label : c.label);
+
+      if(type === TimeConditionType.AT) {
+         parts.push(c.date ? new Date(c.date).toLocaleDateString() : "");
+      }
+
+      parts.push(type === TimeConditionType.EVERY_HOUR ?
+         `${time(c.hour, c.minute)} - ${time(c.hourEnd, c.minuteEnd)}` : time(c.hour, c.minute));
+      const zone = c.timeZoneLabel || c.timeZone;
+
+      if(zone) {
+         parts[parts.length - 1] += ` (${zone})`;
+      }
+
+      if(type === TimeConditionType.EVERY_DAY) {
+         if(c.weekdayOnly) {
+            parts.push("_#(js:em.scheduler.timeCondition.weekday)");
+         }
+         else if(c.interval > 0) {
+            parts.push(Tool.formatCatalogString(
+               "_#(js:em.scheduler.timeCondition.daysInterval)", [c.interval]));
+         }
+      }
+      else if(type === TimeConditionType.EVERY_WEEK || type === TimeConditionType.EVERY_HOUR) {
+         parts.push(names(c.daysOfWeek, 1, this.weekdays));
+         const n = type === TimeConditionType.EVERY_WEEK ? c.interval : c.hourlyInterval;
+
+         if(n > 0) {
+            parts.push(Tool.formatCatalogString(type === TimeConditionType.EVERY_WEEK ?
+               "_#(js:em.scheduler.timeCondition.weeksInterval)" :
+               "_#(js:em.scheduler.timeCondition.hourlyInterval)", [n]));
+         }
+      }
+      else if(type === TimeConditionType.EVERY_MONTH) {
+         if(c.monthlyDaySelected) {
+            const i = this.daysOfMonthNum.indexOf(c.dayOfMonth);
+            parts.push(i >= 0 ? this.monthDays[i] : "");
+         }
+         else {
+            parts.push(`${this.monthWeeks[(c.weekOfMonth || 1) - 1] || ""} ` +
+               `${this.weekdays[(c.dayOfWeek || 1) - 1] || ""}`);
+         }
+
+         parts.push(names(c.monthsOfYear, 0, this.months));
+      }
+
+      return parts.filter(p => !!p && !!p.trim()).join(", ");
    }
 
    get formStartTimeData(): StartTimeData {
@@ -1129,14 +1276,15 @@ export class TaskConditionPane implements OnInit, OnChanges {
    private addDayOfMonthControl(): void {
       const timeCondition: TimeConditionModel = this.condition as TimeConditionModel;
 
+      // the disabled week and weekday selects show their defaults instead of blank
       this.form.controls["weekOfMonth"].setValidators(null);
       this.form.controls["weekOfMonth"]
-         .reset({value: "", disabled: timeCondition.monthlyDaySelected});
+         .reset({value: this.defaultWeekOfMonth, disabled: timeCondition.monthlyDaySelected});
       this.form.controls["weekOfMonth"].updateValueAndValidity();
 
       this.form.controls["dayOfWeek"].setValidators(null);
       this.form.controls["dayOfWeek"]
-         .reset({value: "", disabled: timeCondition.monthlyDaySelected});
+         .reset({value: this.defaultDayOfWeek, disabled: timeCondition.monthlyDaySelected});
       this.form.controls["dayOfWeek"].updateValueAndValidity();
 
       this.form.controls["dayOfMonth"].setValidators(Validators.required);
@@ -1174,6 +1322,8 @@ export class TaskConditionPane implements OnInit, OnChanges {
             .reset(this.isPresent(timeCondition.daysOfWeek, i + 1));
       }
 
+      // Select All and Deselect All are a user action, so an error may show
+      this.form.controls["weekdays"].markAsTouched();
       this.form.controls["weekdays"].updateValueAndValidity();
    }
 
@@ -1187,6 +1337,8 @@ export class TaskConditionPane implements OnInit, OnChanges {
             .reset(this.isPresent(timeCondition.monthsOfYear, i));
       }
 
+      // Select All and Deselect All are a user action, so an error may show
+      this.form.controls["months"].markAsTouched();
       this.form.controls["months"].updateValueAndValidity();
    }
 
@@ -1353,12 +1505,17 @@ export class TaskConditionPane implements OnInit, OnChanges {
          hourEnd: 2,
          minuteEnd: 30,
          secondEnd: 0,
-         interval: optionType == this.TimeConditionType.EVERY_DAY ? 1 : null,
+         interval: optionType == this.TimeConditionType.EVERY_DAY ||
+            optionType == this.TimeConditionType.EVERY_WEEK ? 1 : null,
+         hourlyInterval: optionType == this.TimeConditionType.EVERY_HOUR ? 1 : null,
          weekdayOnly: false,
          type: optionType,
          conditionType: "TimeCondition",
-         daysOfWeek: [],
-         monthsOfYear: [],
+         // a new weekly, hourly or monthly condition starts valid: every weekday or month
+         daysOfWeek: optionType == this.TimeConditionType.EVERY_WEEK ||
+            optionType == this.TimeConditionType.EVERY_HOUR ? [1, 2, 3, 4, 5, 6, 7] : [],
+         monthsOfYear: optionType == this.TimeConditionType.EVERY_MONTH ?
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [],
          monthlyDaySelected: true,
          date: new Date().getTime(),
          timeZoneOffset: (<TimeConditionModel> this.condition).timeZoneOffset || this.serverTimeZoneOffset

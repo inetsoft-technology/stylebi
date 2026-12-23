@@ -17,7 +17,7 @@
  */
 import {
    Directive,
-   ElementRef, EventEmitter,
+   ElementRef, EventEmitter, HostBinding, HostListener,
    Input, OnChanges,
    OnInit, Output,
    Renderer2, SimpleChanges
@@ -36,6 +36,30 @@ export class SortColumnDirective implements OnInit, OnChanges {
    @Output() sortTypeChanged: EventEmitter<any> = new EventEmitter();
    private toggleSort: boolean = false;
    private sortActive: boolean = false;
+
+   // A sortable header is a Tab stop and carries its sort state (Bug #85255).
+   @HostBinding("attr.tabindex") readonly tabindex = 0;
+
+   @HostBinding("attr.aria-sort") get ariaSort(): "ascending" | "descending" | "none" {
+      return this.direction;
+   }
+
+   /**
+    * Enter and Space sort the column, as a click does. Space does not scroll the page.
+    */
+   @HostListener("keydown", ["$event"])
+   onKeydown(event: KeyboardEvent): void {
+      if(event.target !== this.el.nativeElement || event.altKey || event.ctrlKey ||
+         event.metaKey)
+      {
+         return;
+      }
+
+      if(event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+         event.preventDefault();
+         this.el.nativeElement.click();
+      }
+   }
 
    constructor(private el: ElementRef, private renderer: Renderer2) {
    }

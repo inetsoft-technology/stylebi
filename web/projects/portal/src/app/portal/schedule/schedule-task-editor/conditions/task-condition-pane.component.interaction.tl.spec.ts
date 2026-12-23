@@ -151,6 +151,38 @@ describe("Group 2 — changeConditionType: isSaving guard and snapshot switching
       expect(comp.condition.label).toBe("_#(js:New Condition)");
    });
 
+   it("opens a new weekly condition valid: every 1 week, all weekdays ticked (Bug #85249)", async () => {
+      const { comp } = await renderTaskConditionPane();
+      comp.changeConditionType({ value: TimeConditionType.EVERY_WEEK });
+      const c = comp.condition as TimeConditionModel;
+      expect(c.interval).toBe(1);
+      expect(c.daysOfWeek).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(comp.form.get("interval").value).toBe(1);
+      expect(comp.form.valid).toBe(true);
+   });
+
+   it("opens a new hourly condition valid: every 1 hour, all weekdays ticked (Bug #85249)", async () => {
+      const { comp } = await renderTaskConditionPane();
+      comp.changeConditionType({ value: TimeConditionType.EVERY_HOUR });
+      const c = comp.condition as TimeConditionModel;
+      expect(c.hourlyInterval).toBe(1);
+      expect(c.daysOfWeek).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(comp.form.get("interval").value).toBe(1);
+      expect(comp.form.get("weekdays").valid).toBe(true);
+   });
+
+   it("opens a new monthly condition valid: all months ticked, week row not blank (Bug #85249)", async () => {
+      const { comp } = await renderTaskConditionPane();
+      comp.changeConditionType({ value: TimeConditionType.EVERY_MONTH });
+      const c = comp.condition as TimeConditionModel;
+      expect(c.monthsOfYear).toHaveLength(12);
+      expect(comp.form.get("months").valid).toBe(true);
+      expect(comp.form.get("weekOfMonth").value).toBe(1);
+      expect(comp.form.get("dayOfWeek").value).toBe(1);
+      // the model keeps no week/weekday while the day-of-month radio is selected
+      expect(c.weekOfMonth ?? null).toBeNull();
+   });
+
    it("no-ops (keeps original label) when same condition type is reselected", async () => {
       const { comp } = await renderTaskConditionPane({ model: makeModel({ conditions: [makeDailyCondition({ label: "Keep Me" })] }) });
       comp.changeConditionType({ value: TimeConditionType.EVERY_DAY });
@@ -729,12 +761,23 @@ describe("Group 16 — isPresent / updateList / selectAll utilities", () => {
 // Group 17 — simple getters
 // ===========================================================================
 describe("Group 17 — conditionNames / showMeridian / loadingTasks", () => {
-   it("conditionNames maps conditions to their labels", async () => {
+   it("conditionNames describes time conditions from their settings, others by label", async () => {
       const model = makeModel({
-         conditions: [makeDailyCondition({ label: "A" }), makeWeeklyCondition({ label: "B" })],
+         conditions: [
+            makeDailyCondition({ label: "A", hour: 9, minute: 5, interval: 2 }),
+            makeWeeklyCondition({ label: "New Condition", hour: 9, minute: 30,
+                                  daysOfWeek: [2, 6], interval: 1 }),
+            { conditionType: "CompletionCondition", label: "After X" } as any,
+         ],
       });
       const { comp } = await renderTaskConditionPane({ model });
-      expect(comp.conditionNames).toEqual(["A", "B"]);
+      const names = comp.conditionNames;
+      expect(names[0]).toContain("09:05");
+      expect(names[1]).toContain("09:30");
+      expect(names[1]).toContain("_#(js:Monday)");
+      expect(names[1]).toContain("_#(js:Friday)");
+      expect(names[1]).not.toContain("New Condition");
+      expect(names[2]).toBe("After X");
    });
 
    it("conditionNames returns empty array when conditions is null", async () => {

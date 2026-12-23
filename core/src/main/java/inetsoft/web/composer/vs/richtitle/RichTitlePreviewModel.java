@@ -280,7 +280,34 @@ public class RichTitlePreviewModel implements Serializable {
       this.legendSymbols = legendSymbols;
    }
 
+   /**
+    * @return true if the chart is too small to draw the footer.
+    */
+   public boolean isDropped() {
+      return dropped;
+   }
+
+   public void setDropped(boolean dropped) {
+      this.dropped = dropped;
+   }
+
+   /**
+    * @return true if a run of the footer shows the update time and the chart's data has none.
+    */
+   public boolean isNoTime() {
+      return noTime;
+   }
+
+   public void setNoTime(boolean noTime) {
+      this.noTime = noTime;
+   }
+
    private ResolvedRichTitle title;
+   // written only when true
+   @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+   private boolean dropped;
+   @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+   private boolean noTime;
    private boolean dark;
    private int laneWidth;
    private int laneHeight;

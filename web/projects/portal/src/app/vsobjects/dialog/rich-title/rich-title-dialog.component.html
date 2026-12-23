@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<modal-header [title]="'_#(js:Rich Title)'" (onCancel)="cancel()"></modal-header>
+<modal-header [title]="caps.footer ? '_#(js:chartFooter.title)' : '_#(js:Rich Title)'" (onCancel)="cancel()"></modal-header>
 <div class="modal-body rich-title-dialog-body">
   <div class="rich-title-preview-section">
     <div class="rich-title-preview-header">
@@ -25,7 +25,7 @@
       }
     </div>
     <div class="rich-title-preview-scroll">
-      @if (preview) {
+      @if (preview?.title) {
         <div class="rich-title-preview-box"
           [style.width.px]="preview.laneWidth"
           [style.height.px]="preview.laneHeight"
@@ -40,6 +40,12 @@
     }
     @if (preview?.sample) {
       <div class="rich-title-preview-note">{{caps.texts.sample}}</div>
+    }
+    @if (preview?.dropped) {
+      <div class="rich-title-preview-note">_#(js:chartFooter.tooSmall)</div>
+    }
+    @if (preview?.noTime) {
+      <div class="rich-title-preview-note">_#(js:chartFooter.noTime)</div>
     }
     @if (preview?.tooTall) {
       <div class="rich-title-preview-note">{{tooTallNote}}</div>
@@ -75,19 +81,21 @@
   </div>
   <div class="rich-title-panes">
     <div class="rich-title-structure">
-      <div class="rich-title-section-label">_#(js:Columns)</div>
-      <div class="rich-title-chips">
-        @for (col of draft.columns; track $index) {
-          <button type="button" class="btn btn-default btn-sm rich-title-chip"
-            [class.active]="selectedColumn === $index"
-            (click)="selectColumn($index)">{{chipLabel(col, $index)}}</button>
-        }
-        <span class="rich-title-cap" [attr.title]="columnsCapMessage">
-          <button type="button" class="btn btn-default btn-sm"
-            [disabled]="!!columnsCapMessage"
-            (click)="addColumn()">_#(js:+ Column)</button>
-        </span>
-      </div>
+      @if (!caps.footer) {
+        <div class="rich-title-section-label">_#(js:Columns)</div>
+        <div class="rich-title-chips">
+          @for (col of draft.columns; track $index) {
+            <button type="button" class="btn btn-default btn-sm rich-title-chip"
+              [class.active]="selectedColumn === $index"
+              (click)="selectColumn($index)">{{chipLabel(col, $index)}}</button>
+          }
+          <span class="rich-title-cap" [attr.title]="columnsCapMessage">
+            <button type="button" class="btn btn-default btn-sm"
+              [disabled]="!!columnsCapMessage"
+              (click)="addColumn()">_#(js:+ Column)</button>
+          </span>
+        </div>
+      }
       @if (selectedColumn >= 0 && draft.columns[selectedColumn]) {
         <div class="rich-title-column-editor">
           <div class="shell-form-row--field">
@@ -154,16 +162,25 @@
             [disabled]="!canAddText"
             (click)="addSymbol()">_#(js:+ Symbol)</button>
         </span>
-        <span class="rich-title-cap" [attr.title]="textCapMessage">
-          <button type="button" class="btn btn-default btn-sm"
-            [disabled]="!canAddText"
-            (click)="addBadge()">_#(js:+ Badge)</button>
-        </span>
-        <span class="rich-title-cap" [attr.title]="textCapMessage">
-          <button type="button" class="btn btn-default btn-sm"
-            [disabled]="!canAddText"
-            (click)="addProgress()">_#(js:+ Progress)</button>
-        </span>
+        @if (caps.footer) {
+          <span class="rich-title-cap" [attr.title]="canAddLastUpdated ? null : capRunsMessage">
+            <button type="button" class="btn btn-default btn-sm" id="chart-footer-last-updated"
+              [disabled]="!canAddLastUpdated"
+              (click)="addLastUpdated()">_#(js:chartFooter.addLastUpdated)</button>
+          </span>
+        }
+        @else {
+          <span class="rich-title-cap" [attr.title]="textCapMessage">
+            <button type="button" class="btn btn-default btn-sm"
+              [disabled]="!canAddText"
+              (click)="addBadge()">_#(js:+ Badge)</button>
+          </span>
+          <span class="rich-title-cap" [attr.title]="textCapMessage">
+            <button type="button" class="btn btn-default btn-sm"
+              [disabled]="!canAddText"
+              (click)="addProgress()">_#(js:+ Progress)</button>
+          </span>
+        }
         @if (caps.legends) {
           <span class="rich-title-cap" [attr.title]="keyCapMessage">
             <button type="button" class="btn btn-default btn-sm"
@@ -202,7 +219,7 @@
           [symbolEdits]="legendSymbols" (symbolEditsChange)="setLegendSymbols($event)"
           (selectRun)="selectFromPane($event)" (changed)="paneChanged()">
         </rich-title-run-pane>
-        @if (!isInfo(sel.run) && sel.run.type !== 'key') {
+        @if (!isInfo(sel.run) && sel.run.type !== 'key' && !sel.run.source) {
           <rich-title-highlight-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
             [tones]="tones" [dark]="dark" [preview]="previewOf(sel.run)"
             [titleInk]="preview?.titleInk" [series]="preview?.series"
@@ -230,7 +247,11 @@
   </div>
 </div>
 <div class="modal-footer rich-title-footer">
-  @if (rich) {
+  @if (rich && caps.footer) {
+    <button type="button" class="btn btn-default me-auto" id="chart-footer-remove"
+      (click)="removeFooter()">_#(js:chartFooter.remove)</button>
+  }
+  @else if (rich) {
     <button type="button" class="btn btn-default me-auto"
       (click)="convertToPlain()">_#(js:Convert to plain title...)</button>
   }

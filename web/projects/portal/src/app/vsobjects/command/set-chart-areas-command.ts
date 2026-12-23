@@ -52,4 +52,7 @@ export interface SetChartAreasCommand {
    lazyTips?: boolean;
    richTitle?: RichTitleModel;
    richTitleSpoken?: string;
+   footer?: RichTitleModel;
+   footerSpoken?: string;
+   footerBand?: number;
 }

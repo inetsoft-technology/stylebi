@@ -190,6 +190,64 @@ class RichTitleInputSubmitTest {
    }
 
    @Test
+   void aFooterFollowsARefreshOffInputOnSubmitWithAPlainTitle() throws Exception {
+      textInput("limit");
+      ChartVSAssemblyInfo info = markedChart();
+      info.setRichTitle(null);
+      TitleRun run = new TextRun("r1", "=limit.value");
+      run.setDriver("5");
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight("Hot", rule("Hot", XSchema.DOUBLE, XCondition.GREATER_THAN, limit()));
+      run.setHighlightGroup(group);
+      info.setFooter(FooterFixtures.empty(1));
+      FooterFixtures.add(info.getFooter(), 0, 0, run);
+      box().executeView(CHART, true);
+      assertEquals("9", number(info), "premise");
+      assertNull(run.getMatchName(), "premise: 5 is not > 9");
+
+      List<String> drawn = new ArrayList<>();
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      org.mockito.stubbing.Answer<Object> look = call -> {
+         for(Object argument : call.getArguments()) {
+            if(argument instanceof ViewsheetCommand command &&
+               modelOf(command) instanceof VSChartModel)
+            {
+               drawn.add(number(info) + " " + run.getMatchName());
+            }
+         }
+
+         return null;
+      };
+      doAnswer(look).when(dispatcher).sendCommand(any(ViewsheetCommand.class));
+      doAnswer(look).when(dispatcher)
+         .sendCommand(nullable(String.class), any(ViewsheetCommand.class));
+
+      service.singleApplySelection(viewer.getRuntimeId(), "limit", "3", null, dispatcher, LINK);
+
+      assertFalse(drawn.isEmpty(), "premise: the chart is sent");
+      assertEquals(Set.of("3 Hot"), new HashSet<>(drawn), "never the footer before");
+   }
+
+   @Test
+   void aFootersExpressionThresholdRefreshesTheChart() {
+      TextInputVSAssembly goal = textInput("goal");
+      ruledChart(expression("goal.value"));
+      ChartVSAssemblyInfo info =
+         ((ChartVSAssembly) viewsheet().getAssembly(CHART)).getChartInfo();
+      info.setFooter(info.getRichTitle());
+      info.setRichTitle(null);
+
+      assertTrue(viewsRefreshedBy(goal).contains(CHART), viewsRefreshedBy(goal).toString());
+      info.setFooter(null);
+      assertFalse(viewsRefreshedBy(goal).contains(CHART), "premise: only the footer reads it");
+   }
+
+   private static String number(ChartVSAssemblyInfo info) {
+      Object value = ((TextRun) info.getFooter().getRun("r1")).getValue().getRuntimeValue(true);
+      return String.valueOf(((Number) value).intValue());
+   }
+
+   @Test
    void aFailingTitleScriptDoesNotStopTheSubmit() throws Exception {
       textInput("goal");
       ruledChart(expression("goal.value"));

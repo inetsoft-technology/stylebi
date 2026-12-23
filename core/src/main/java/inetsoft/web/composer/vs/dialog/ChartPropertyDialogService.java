@@ -153,6 +153,26 @@ public class ChartPropertyDialogService {
       }
    }
 
+   static void fillFooter(ChartVSAssemblyInfo info, ChartGeneralPaneModel m) {
+      if(info.getRichTitleContext().modern) {
+         m.setFooterMarked(Boolean.TRUE);
+         m.setFooter(info.getFooter() == null ? null :
+                        RichTitleDrafts.fromFooter(info.getFooter()));
+      }
+   }
+
+   static void applyFooter(ChartVSAssemblyInfo info, ChartGeneralPaneModel m) {
+      if(Boolean.TRUE.equals(m.getFooterMarked()) && info.getRichTitleContext().modern) {
+         RichTitle old = info.getFooter();
+         RichTitle footer = RichTitleDrafts.toFooter(m.getFooter());
+         info.setFooter(footer);
+
+         if(old != null) {
+            RichTitleLocalization.pruneFooter(info.getViewsheet(), info.getName(), footer);
+         }
+      }
+   }
+
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public ChartPropertyDialogModel getChartPropertyDialogModel(@ClusterProxyKey String runtimeId,
                                                                String objectId, Principal principal) throws Exception
@@ -243,6 +263,7 @@ public class ChartPropertyDialogService {
       titlePropPaneModel.setVisible(chartAssemblyInfo.getTitleVisibleValue());
       titlePropPaneModel.setTitle(chartAssemblyInfo.getTitleValue());
       fillRichTitle(chartAssemblyInfo, titlePropPaneModel);
+      fillFooter(chartAssemblyInfo, chartGeneralPaneModel);
 
       tipPaneModel.setChart(true);
       tipPaneModel.setTipOption(
@@ -508,6 +529,7 @@ public class ChartPropertyDialogService {
 
       assemblyInfo.setTitleVisibleValue(titlePropPaneModel.isVisible());
       applyRichTitle(assemblyInfo, titlePropPaneModel);
+      applyFooter(assemblyInfo, chartGeneralPaneModel);
       Insets editedPadding = new Insets(paddingPaneModel.getTop(), paddingPaneModel.getLeft(),
                                         paddingPaneModel.getBottom(), paddingPaneModel.getRight());
       Boolean paddingFollowsDefault = paddingPaneModel.getFollowsDefault();

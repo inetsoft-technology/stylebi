@@ -142,7 +142,7 @@
                         <td class="status-container">{{ task.status ? task.status.lastRunStatus : "" }}</td>
                       }
                       <td class="run-time-container">{{ task.status ? getDateLabel(task.status.lastRunEnd) : "" }}</td>
-                      <td class="schedule-container">{{ task.schedule }}</td>
+                      <td class="schedule-container" [attr.title]="task.schedule">{{ getScheduleLabel(task) }}</td>
                       <td class="actiones-container">
                         <button type="button"
                           class="btn icon-hover-bg schedule-button p-0 icon-size-medium edit-icon"

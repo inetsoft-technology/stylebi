@@ -19,7 +19,7 @@
               [cshid]="'ScheduleDashboard'"
               (onCancel)="cancelChanges()" >
 </modal-header>
-<div class="modal-body" enterSubmit (onEnter)="saveChanges()">
+<div class="modal-body" [enterSubmit]="hasSelection" (onEnter)="saveChanges()">
   <fieldset>
     <legend>{{legend}}</legend>
     <div class="schedule-dashboard-dialog__browser">
