@@ -31,9 +31,11 @@ import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
-import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.DataSpace;
 import inetsoft.util.FileSystemService;
+import inetsoft.util.Tool;
+import inetsoft.util.script.ScriptUtil;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -196,6 +198,146 @@ class AbstractVSExporterExpandChartTest {
       assertFits(written);
    }
 
+   // Bug #84880: with fitCharts a chart that scrolls on the page keeps its assembly size and is
+   // written with the real size graph, laid out at that size (all the columns inside the region)
+   @Test
+   void fitChartsKeepsAScrollableChartAtTheAssemblySize() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true);
+      Dimension original = new Dimension(info.getPixelSize());
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertTrue(exporter.slices.isEmpty(), "the chart should not be sliced");
+      assertEquals(1, exporter.written.size(), "the chart should be written once");
+      Written written = exporter.written.get(0);
+      assertEquals(original, written.assemblySize, "the chart is written at the assembly size");
+      assertFits(written);
+   }
+
+   // Bug #84880: a large scrollable chart (the assembly itself is more than EXPORT_SIZE^2) is
+   // still sliced, but from the real size graph at the assembly size, never from an expanded graph
+   @Test
+   void fitChartsSlicesALargeScrollableChartFromTheRealSizeGraph() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true);
+      info.setPixelSize(new Dimension(LARGE_WIDTH, LARGE_HEIGHT));
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.slices.size(), "precondition: the chart area needs slices");
+      Slice slice = exporter.slices.get(0);
+      assertTrue(slice.match, "the slices use the real size graph");
+      assertEquals(new Dimension(LARGE_WIDTH, LARGE_HEIGHT),
+                   written(slice.assembly, slice.pair.getRealSizeVGraph()).assemblySize,
+                   "the assembly is not expanded");
+      assertFits(written(slice.assembly, slice.pair.getRealSizeVGraph()));
+   }
+
+   // Bug #84880: a chart that scrolls vertically (dimension on y, plot resized in height) is
+   // fitted into its height too
+   @Test
+   void fitChartsKeepsAVerticallyScrollableChartAtTheAssemblyHeight() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(false);
+      swapAxes(info.getVSChartInfo());
+      info.setPixelSize(new Dimension(300, 500));
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      assertEquals(new Dimension(300, 500), exporter.written.get(0).assemblySize);
+      assertFits(exporter.written.get(0));
+   }
+
+   // Bug #84880: the export is forced to match layout when the user lacks "Export - Expand
+   // Components". A chart whose expanded plot is more than 2x the real plot is expanded there
+   // (needExpandChart), unless fitCharts asks to keep the assembly size
+   @Test
+   void matchLayoutExpandsAChartWhoseExpandedPlotIsMoreThanTwiceTheRealPlot() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true, NEED_EXPAND_PERCENT);
+      int originalWidth = info.getPixelSize().width;
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setMatchLayout(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      assertTrue(exporter.written.get(0).assemblySize.width > originalWidth,
+         "without fitCharts match layout expands the chart: " + originalWidth + " -> " +
+         exporter.written.get(0).assemblySize.width);
+   }
+
+   @Test
+   void fitChartsKeepsTheAssemblySizeInMatchLayoutWhenTheChartNeedsExpanding() throws Exception {
+      ChartVSAssemblyInfo info = plotResize(true, NEED_EXPAND_PERCENT);
+      int originalWidth = info.getPixelSize().width;
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setMatchLayout(true);
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      Written written = exporter.written.get(0);
+      assertEquals(originalWidth, written.assemblySize.width,
+         "fitCharts keeps the chart at the assembly size in match layout");
+      assertFits(written);
+   }
+
+   // Bug #84880: the switch is off by default, the same chart is expanded as before
+   @Test
+   void fitChartsIsOffByDefault() throws Exception {
+      assertFalse(new CapturingExporter().isFitCharts());
+      ChartVSAssemblyInfo info = plotResize(true);
+      int originalWidth = info.getPixelSize().width;
+      CapturingExporter exporter = new CapturingExporter();
+
+      export(exporter);
+
+      assertEquals(1, exporter.written.size());
+      assertTrue(exporter.written.get(0).assemblySize.width > originalWidth,
+         "without fitCharts the scrollable chart is expanded");
+   }
+
+   // Bug #84880: without match layout, fitCharts keeps the chart at the assembly size, so a data
+   // annotation on it is repositioned to the real size plot, same as in match layout
+   @Test
+   void fitChartsRepositionsADataAnnotationWithoutMatchLayout() throws Exception {
+      plotResize(true);
+      addDataAnnotation();
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      AnnotationVSAssemblyInfo note = exported(exporter);
+      assertTrue(note.isVisible(), "precondition: the annotation matches a chart row");
+      // the real plot is half as wide as the expanded plot, so the annotation moves left of where it
+      // stays without the adjustment (x=416)
+      assertEquals(376, note.getPixelOffset().x, "the annotation should follow the fitted plot");
+   }
+
+   @Test
+   void fitChartsRepositionsADataAnnotationInMatchLayout() throws Exception {
+      plotResize(true, NEED_EXPAND_PERCENT);
+      addDataAnnotation();
+      Point original = new Point(150, 100);
+      CapturingExporter exporter = new CapturingExporter();
+      exporter.setMatchLayout(true);
+      exporter.setFitCharts(true);
+
+      export(exporter);
+
+      AnnotationVSAssemblyInfo note = exported(exporter);
+      assertTrue(note.isVisible(), "precondition: the annotation matches a chart row");
+      assertNotEquals(original, note.getPixelOffset(),
+         "the annotation should follow the fitted plot");
+   }
+
    // Bug #77978: the expanded height is capped (10000px), PDF writes the expanded graph at
    // its natural row pitch (clipped at the cap) instead of squeezing all rows into the cap
    @Test
@@ -307,20 +449,60 @@ class AbstractVSExporterExpandChartTest {
     * Set a plot resize percent on the chart, same as VSChartPlotResizeService.
     */
    private ChartVSAssemblyInfo plotResize(boolean width) {
+      return plotResize(width, PERCENT);
+   }
+
+   private ChartVSAssemblyInfo plotResize(boolean width, double percent) {
       ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       VSChartInfo cinfo = info.getVSChartInfo();
 
       if(width) {
          cinfo.setWidthResized(true);
-         cinfo.setUnitWidthRatioPercent(PERCENT);
+         cinfo.setUnitWidthRatioPercent(percent);
       }
       else {
          cinfo.setHeightResized(true);
-         cinfo.setUnitHeightRatioPercent(PERCENT);
+         cinfo.setUnitHeightRatioPercent(percent);
       }
 
       return info;
+   }
+
+   /**
+    * Add a data annotation on the first row of the chart data.
+    */
+   private AnnotationVSAssemblyInfo addDataAnnotation() throws Exception {
+      ViewsheetSandbox box = getBox();
+      Viewsheet vs = box.getViewsheet();
+      ChartVSAssembly chart = (ChartVSAssembly) vs.getAssembly(CHART);
+      DataSet data = (DataSet) box.getData(CHART);
+      List<String> values = new ArrayList<>();
+
+      for(int j = 0; j < data.getColCount(); j++) {
+         if(!data.isMeasure(data.getHeader(j))) {
+            values.add(Tool.toString(ScriptUtil.getScriptValue(data.getData(j, 0))));
+         }
+      }
+
+      ChartDataValue value = new ChartDataValue();
+      value.setValues(values.toArray(new String[0]));
+
+      AnnotationVSAssembly note = new AnnotationVSAssembly(vs, "Note1");
+      note.setPixelOffset(new Point(150, 100));
+      note.setPixelSize(new Dimension(60, 40));
+      AnnotationVSAssemblyInfo info =
+         (AnnotationVSAssemblyInfo) note.getVSAssemblyInfo();
+      info.setType(AnnotationVSAssemblyInfo.DATA);
+      info.setValue(value);
+      vs.addAssembly(note);
+      ((BaseAnnotationVSAssemblyInfo) chart.getVSAssemblyInfo()).addAnnotation("Note1");
+      return info;
+   }
+
+   // the export works on a clone of the viewsheet
+   private static AnnotationVSAssemblyInfo exported(AbstractVSExporter exporter) {
+      return (AnnotationVSAssemblyInfo) exporter.getViewsheet().getAssembly("Note1").getInfo();
    }
 
    private ViewsheetSandbox getBox() {
@@ -461,6 +643,8 @@ class AbstractVSExporterExpandChartTest {
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
    private static final double PERCENT = 2.0;
+   // the expanded plot is more than 2x the real plot, ExportUtil.needExpandChart is true
+   private static final double NEED_EXPAND_PERCENT = 5.0;
    // large enough for the expanded graph to exceed the 10000px expand cap
    private static final double CAPPED_RATIO = 200;
    // the chart area is larger than EXPORT_SIZE^2 so the export slices it
