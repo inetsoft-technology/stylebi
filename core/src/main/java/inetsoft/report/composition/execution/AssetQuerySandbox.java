@@ -948,7 +948,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
             if(data != null && (data.getColCount() == ncol || pub && ainfo.isCrosstab()) &&
                AssetDataCache.getLoadException(data) == null)
             {
-               DataReadTime.add(readTimes.getOrDefault(name + "^" + mode, DataReadTime.NONE));
+               addReadTime(data);
                return data;
             }
 
@@ -1150,10 +1150,19 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       if(data != null &&
          (data.getColCount() == ncol || pub && table.getAggregateInfo().isCrosstab()))
       {
+         addReadTime(data);
          return data;
       }
 
       return executeQuery(table, table, name, mode, pub, vars);
+   }
+
+   /**
+    * Adds the time of data served from the table cache. Data without a recorded time is of an
+    * unknown time, not data without one, such as a typed table.
+    */
+   private void addReadTime(TableLens data) {
+      DataReadTime.add(readTimes.getOrDefault(data, DataReadTime.UNKNOWN));
    }
 
    /**
@@ -1446,8 +1455,6 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
             reads.end();
          }
 
-         readTimes.put(name + "^" + mode, reads.get());
-
          // no data if the query was cancelled (e.g. stopped by the user)
          // base is null when the query failed in RUNTIME_MODE (the cause is left in
          // XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE); callers report it from there
@@ -1457,6 +1464,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
 
          if(base != null) {
             base = new TextSizeLimitTableLens(base, Util.getOrganizationMaxCellSize());
+            readTimes.put(base, reads.get());
          }
 
          if(vars != null) {
@@ -2598,8 +2606,10 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    private Map<TableEntry, TableLens> tmap; // data map, TableEntry -> TableLens
    // fetch records, table name -> when its data was fetched (bug #83868)
    private final Map<String, DataFreshnessTracker.Fetch> fetchRecords = new ConcurrentHashMap<>();
-   // when the data in the table cache was read, by table and mode
-   private final Map<String, Long> readTimes = new ConcurrentHashMap<>();
+   // when the data of a lens in the table cache was read, kept by the lens so that it stays
+   // with its data whatever the table is called (Bug #85268)
+   private final Map<TableLens, Long> readTimes =
+      Collections.synchronizedMap(new WeakHashMap<>());
    // the same by viewsheet assembly name, the last data the assembly was given
    private final Map<String, DataFreshnessTracker.Fetch> assemblyFetchRecords =
       new ConcurrentHashMap<>();
