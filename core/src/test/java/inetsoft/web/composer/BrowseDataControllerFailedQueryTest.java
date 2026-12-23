@@ -181,6 +181,50 @@ class BrowseDataControllerFailedQueryTest {
       assertNull(Tool.getUserMessage());
    }
 
+   // unpivoting copies the rows into a new table, which must keep the failed-query mark
+   @Test
+   void failedQueryOfUnpivotOverTheSourceIsRefused() {
+      AssetQuerySandbox box = new AssetQuerySandbox(unpivotWorksheet(true));
+
+      assertThrows(BrowseQueryFailedException.class, () -> browse(box, "P1", "c1", true));
+      assertThrows(BrowseQueryFailedException.class, () -> browse(box, "P1", "Dimension", true));
+      assertThrows(BrowseQueryFailedException.class, () -> browse(box, "M1", "c1", true));
+      assertNull(Tool.getUserMessage());
+   }
+
+   @Test
+   void unpivotListsValuesOnceTheSourceRecovers() throws Exception {
+      AssetQuerySandbox box = new AssetQuerySandbox(unpivotWorksheet(true));
+      assertThrows(BrowseQueryFailedException.class, () -> browse(box, "P1", "c1", true));
+      mode = Mode.ROWS;
+
+      assertEquals(List.of("a", "b"),
+                   Arrays.asList(browse(box, "P1", "c1", true).values()));
+      assertEquals(List.of("a", "b"),
+                   Arrays.asList(browse(box, "M1", "c1", true).values()));
+   }
+
+   @Test
+   void unpivotSampleIsNotCachedWithTheFlagOff() throws Exception {
+      AssetQuerySandbox box = new AssetQuerySandbox(unpivotWorksheet(true));
+      browse(box, "P1", "c1", false);
+      mode = Mode.ROWS;
+
+      assertEquals(List.of("a", "b"),
+                   Arrays.asList(browse(box, "P1", "c1", false).values()));
+   }
+
+   // the column isn't found, so no browse query runs, but the failure's message is pending
+   @Test
+   void unpivotWithoutColumnsDoesNotLeakTheCause() {
+      AssetQuerySandbox box = new AssetQuerySandbox(unpivotWorksheet(false));
+
+      BrowseQueryFailedException ex = assertThrows(
+         BrowseQueryFailedException.class, () -> browse(box, "P1", "c1", true));
+      assertFalse(ex.getMessage().contains(CAUSE));
+      assertNull(Tool.getUserMessage());
+   }
+
    // the design table AssetQuery returns when no column remains carries no failed-query mark
    @Test
    void resultWithoutColumnsIsRefused() {
@@ -250,9 +294,15 @@ class BrowseDataControllerFailedQueryTest {
    private static BrowseDataModel browse(AssetQuerySandbox box, String table,
                                          boolean failOnFailedQuery) throws Exception
    {
+      return browse(box, table, "c1", failOnFailedQuery);
+   }
+
+   private static BrowseDataModel browse(AssetQuerySandbox box, String table, String column,
+                                         boolean failOnFailedQuery) throws Exception
+   {
       BrowseDataController controller = new BrowseDataController();
       controller.setName(table);
-      controller.setColumn(stringColumn("c1"));
+      controller.setColumn(stringColumn(column));
       controller.setFailOnFailedQuery(failOnFailedQuery);
       return controller.process(box);
    }
@@ -265,17 +315,49 @@ class BrowseDataControllerFailedQueryTest {
 
    // the tabular table T1 (column c1) and, if asked for, the mirror M1 over it
    private static Worksheet worksheet(boolean mirror) {
+      return worksheet(mirror, "c1");
+   }
+
+   // T1 (columns c1, c2), the unpivot table P1 over it (header column c1) and the mirror M1 of P1
+   private static Worksheet unpivotWorksheet(boolean populated) {
+      Worksheet ws = worksheet(false, "c1", "c2");
+      UnpivotTableAssembly table =
+         new UnpivotTableAssembly(ws, "P1", (TableAssembly) ws.getAssembly("T1"));
+      table.setHeaderColumns(1);
+
+      if(populated) {
+         ColumnSelection cols = new ColumnSelection();
+
+         for(String name : new String[] { "c1", "Dimension", "Measure" }) {
+            cols.addAttribute(stringColumn(name));
+         }
+
+         table.setColumnSelection(cols, false);
+         table.setColumnSelection(cols.clone(), true);
+      }
+
+      ws.addAssembly(table);
+      ws.addAssembly(new MirrorTableAssembly(ws, "M1", table));
+      return ws;
+   }
+
+   private static Worksheet worksheet(boolean mirror, String... columns) {
       Worksheet ws = new Worksheet();
       TabularTableAssembly table = new TabularTableAssembly(ws, "T1");
       TestQuery query = new TestQuery();
       TestDataSource ds = new TestDataSource();
       ds.setName("ds85001-" + (++seq));
       query.setDataSource(ds);
-      query.setOutputColumns(
-         new XTypeNode[] { XSchema.createPrimitiveType("c1", String.class) });
+      query.setOutputColumns(Arrays.stream(columns)
+         .map(name -> XSchema.createPrimitiveType(name, String.class))
+         .toArray(XTypeNode[]::new));
       ((TabularTableAssemblyInfo) table.getTableInfo()).setQuery(query);
       ColumnSelection cols = new ColumnSelection();
-      cols.addAttribute(stringColumn("c1"));
+
+      for(String name : columns) {
+         cols.addAttribute(stringColumn(name));
+      }
+
       table.setColumnSelection(cols, false);
       table.setColumnSelection(cols.clone(), true);
       ws.addAssembly(table);
@@ -300,8 +382,15 @@ class BrowseDataControllerFailedQueryTest {
             handleError(params, ex, () -> null);
          }
 
-         Object[][] data = mode == Mode.ROWS ?
-            new Object[][] { { "c1" }, { "a" }, { "b" } } : new Object[][] { { "c1" } };
+         boolean wide = query.getOutputColumns().length > 1;
+         Object[][] data = wide ?
+            new Object[][] { { "c1", "c2" }, { "a", "x" }, { "b", "y" } } :
+            new Object[][] { { "c1" }, { "a" }, { "b" } };
+
+         if(mode == Mode.NO_ROWS) {
+            data = Arrays.copyOf(data, 1);
+         }
+
          return new XTableTableNode(new DefaultTableLens(data));
       }
 

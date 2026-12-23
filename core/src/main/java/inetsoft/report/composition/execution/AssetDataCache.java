@@ -24,11 +24,10 @@ import inetsoft.report.TableLens;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.filter.BinaryTableFilter;
-import inetsoft.report.internal.Util;
-import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.internal.table.CancellableTableLens;
 import inetsoft.report.lens.CalcTableLens;
 import inetsoft.report.lens.DistinctTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.report.lens.FormulaTableLens;
 import inetsoft.report.lens.JoinTableLens;
 import inetsoft.report.lens.SelfJoinTableLens;
@@ -136,7 +135,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       // a table whose formula a script timeout stopped fails the reads of that cell: computed
       // again, not handed to another reader (bug #77949)
       if(filter != null && (filter.isChanged() || isCancelled(filter) || isStopped(filter) ||
-         isFailedQueryDefaultMetaTable(filter)))
+         isFailedQueryResult(filter)))
       {
          filter = null;
       }
@@ -144,17 +143,9 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       return filter == null ? null : filter.clone();
    }
 
-   private static boolean isFailedQueryDefaultMetaTable(XTable lens) {
-      List<XTable> metaTables = new ArrayList<>();
-      Util.listNestedTable(lens, XNodeMetaTable.class, metaTables);
-
-      for(XTable table : metaTables) {
-         if(table instanceof XNodeMetaTable metaTable && metaTable.isFailedQueryDefault()) {
-            return true;
-         }
-      }
-
-      return false;
+   // the design table substituted for a failed query, or a copy of its rows that carries the mark
+   private static boolean isFailedQueryResult(XTable lens) {
+      return FailedQueryInspector.findFailedQueryCause(lens) != null;
    }
 
    // Check if table or sub-table cancelled
