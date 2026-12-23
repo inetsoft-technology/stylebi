@@ -14,6 +14,7 @@
  *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
 /**
  * Move Task folder list (#85209): modern look is a listbox with one tab stop, keyboard selection,
@@ -125,6 +126,33 @@ describe("TaskFolderBrowserComponent modern look", () => {
       fixture.detectChanges();
       fireEvent.keyDown(options(container)[0], { key: "Backspace" });
       expect(request).toHaveBeenLastCalledWith("/");
+   });
+
+   it("keeps exactly one tab stop after arrowing past the first row and opening a shorter folder", async () => {
+      document.body.classList.add("viz-shell");
+      const FOLDER = node("f", "Folder", false);
+      const rootView: any = { root: true, paths: [ROOT], folderList: [A, B, FOLDER] };
+      const childView: any = { root: false, paths: [ROOT, FOLDER], folderList: [node("f/x", "Xray", true)] };
+      const request = vi.fn((path: string) => of(path === "f" ? childView : rootView));
+      const result = await render(TaskFolderBrowserComponent, {
+         componentInputs: { openFolderRequest: request, rootLabel: "Tasks" },
+         providers: [{ provide: NgbModal, useValue: {} }]
+      });
+      await new Promise(r => setTimeout(r));
+      result.fixture.detectChanges();
+
+      let rows = options(result.container);
+      rows[0].focus();
+      fireEvent.keyDown(rows[0], { key: "ArrowDown" });
+      fireEvent.keyDown(rows[1], { key: "ArrowDown" });
+      fireEvent.keyDown(rows[2], { key: "ArrowRight" });
+      await new Promise(r => setTimeout(r));
+      result.fixture.detectChanges();
+
+      rows = options(result.container);
+      expect(request).toHaveBeenLastCalledWith("f");
+      expect(rows.length).toBe(1);
+      expect(rows.filter(r => r.tabIndex === 0).length).toBe(1);
    });
 
    it("has the up row and breadcrumb ancestors as named buttons", async () => {

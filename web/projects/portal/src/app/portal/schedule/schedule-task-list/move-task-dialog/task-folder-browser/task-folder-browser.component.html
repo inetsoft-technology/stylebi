@@ -58,7 +58,7 @@
       }
       <div class="files-browser__list" role="listbox" listboxNav aria-label="_#(Folders)"
         [attr.aria-multiselectable]="multiSelect ? true : null">
-        @for (folder of browserView.folderList; track $index; let first = $first) {
+        @for (folder of browserView.folderList; track folder.data.path; let first = $first) {
           <div class="list-group-item list-group-item-action px-1"
             role="option"
             [attr.aria-selected]="isItemSelected(folder)"
