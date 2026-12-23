@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { RichTitleModel } from "../../model/rich-title-model";
 import { TablePadding } from "../../model/vs-object-model";
 export { TablePadding };
 
@@ -50,4 +51,15 @@ export function contentHeight(cardHeight: number, padding: TablePadding | null):
  */
 export function titleLaneLift(padding: TablePadding | null, titleVisible: boolean): number {
    return padding && titleVisible && padding.top > 0 ? Math.floor(padding.top / 2) : 0;
+}
+
+/**
+ * The lift of a table's title, plain or rich. A rich title rises by no more than its free space
+ * above, so a full lane is never pushed over its own top.
+ */
+export function tableTitleLift(padding: TablePadding | null, titleVisible: boolean,
+                               richTitle: RichTitleModel | null | undefined): number
+{
+   const lift = titleLaneLift(padding, titleVisible);
+   return richTitle ? Math.min(lift, Math.max(0, richTitle.offsetY ?? 0)) : lift;
 }

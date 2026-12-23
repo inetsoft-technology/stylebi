@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { titleLaneLift } from "./table-content-rect";
+import { tableTitleLift, titleLaneLift } from "./table-content-rect";
 
 describe("titleLaneLift", () => {
    const padding = { top: 12, left: 12, bottom: 12, right: 12 };
@@ -29,5 +29,29 @@ describe("titleLaneLift", () => {
       expect(titleLaneLift(null, true)).toBe(0);
       expect(titleLaneLift({ ...padding, top: 0 }, true)).toBe(0);
       expect(titleLaneLift(padding, false)).toBe(0);
+   });
+});
+
+describe("tableTitleLift", () => {
+   const padding = { top: 12, left: 12, bottom: 12, right: 12 };
+   const lift = (offsetY: number) => tableTitleLift(padding, true, <any> { offsetY });
+
+   it("lifts a plain title as titleLaneLift does", () => {
+      expect(tableTitleLift(padding, true, null)).toBe(6);
+      expect(tableTitleLift(padding, true, undefined)).toBe(6);
+      expect(tableTitleLift(padding, false, null)).toBe(0);
+   });
+
+   it("lifts a rich title by no more than its room above", () => {
+      expect(lift(10)).toBe(6);
+      expect(lift(6)).toBe(6);
+      expect(lift(2.5)).toBe(2.5);
+      expect(lift(0)).toBe(0);
+      expect(lift(-3)).toBe(0);
+      expect(lift(undefined)).toBe(0);
+   });
+
+   it("does nothing for a rich title without a card inset", () => {
+      expect(tableTitleLift(null, true, <any> { offsetY: 10 })).toBe(0);
    });
 });

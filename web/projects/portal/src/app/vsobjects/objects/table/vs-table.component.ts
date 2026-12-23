@@ -332,6 +332,10 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
       this.subscriptions.unsubscribe();
    }
 
+   protected get actionPrefix(): string {
+      return "table";
+   }
+
    protected updateTableHeight() {
       const padding = this.getPadding();
       this.tableHeight = this.model.objectFormat.height - padding.top - padding.bottom -
@@ -1246,8 +1250,8 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
       this.dropRect.height = this.getObjectHeight();
 
       if(!this.viewer || this.model.titleVisible) {
-         this.dropRect.top = this.model.titleFormat.height;
-         this.dropRect.height -= this.model.titleFormat.height;
+         this.dropRect.top = this.titleSpace;
+         this.dropRect.height -= this.titleSpace;
       }
    }
 

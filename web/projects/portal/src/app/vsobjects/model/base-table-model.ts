@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { VSObjectModel } from "./vs-object-model";
+import { RichTitleModel } from "./rich-title-model";
 import { VSFormatModel } from "./vs-format-model";
 import { VSAnnotationModel } from "./annotation/vs-annotation-model";
 import { SortInfo } from "../objects/table/sort-info";
@@ -42,6 +43,9 @@ export interface BaseTableModel extends VSObjectModel {
    limitKind?: string;
    limitRows?: number;
    title: string;
+   // set only for a shown rich title; title is then its one-line text
+   richTitle?: RichTitleModel;
+   richTitleSpoken?: string;
    titleFormat: VSFormatModel;
    titleVisible: boolean;
    shrink: boolean; // shrink to fit
