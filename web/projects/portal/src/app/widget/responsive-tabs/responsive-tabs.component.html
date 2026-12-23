@@ -29,7 +29,7 @@
         [attr.aria-selected]="modern ? i === selectedIndex : null"
         [attr.tabindex]="modern ? (i === tabStop ? 0 : -1) : null"
         (focus)="onTabFocus(i)" (blur)="onTabBlur($event)">
-        <a class="nav-link">
+        <a class="nav-link" [attr.title]="getTabLabel(tab)">
           {{getTabLabel(tab)}}
         </a>
       </li>
@@ -57,7 +57,7 @@
               [class.bb-highlight-primary]="i === selectedIndex"
               [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
               [attr.aria-current]="modern && i === selectedIndex ? 'true' : null">
-              <a class="nav-link">
+              <a class="nav-link" [attr.title]="getTabLabel(tab)">
                 {{getTabLabel(tab)}}
               </a>
             </li>

@@ -27,7 +27,23 @@
   cursor: pointer;
 }
 
+// One long label must not decide the layout of every tab: cut it with an ellipsis (the full text is
+// in the title). The cap also keeps the overflow measurement in the component meaningful.
+.tabs .tab .nav-link {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .responsive-tabs-dropdown {
   overflow-y: auto;
   max-height: 60vh;
+  max-width: min(360px, 90vw);
+
+  .nav-link {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

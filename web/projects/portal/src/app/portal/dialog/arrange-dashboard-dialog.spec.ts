@@ -103,6 +103,16 @@ describe("Arrange Dashboard Dialog Unit Test", () => {
       expect(headers).not.toContain("_#(Dashboard)");
    });
 
+   it("should keep a long pin name on one line and show the full name in the title", () => {
+      const longName = "L".repeat(300);
+      arrangeDashboardDialog.model.dashboards = [createDashModel(longName)];
+      fixture.detectChanges();
+
+      const label: HTMLElement = fixture.nativeElement.querySelector(".arrange-dashboard-label");
+      expect(label.textContent.trim()).toBe(longName);
+      expect(label.getAttribute("title")).toBe(longName);
+   });
+
    //Bug #18799 not enabled dashboard should display in list
    it("should display dashboard which is not enabled", () => {
        arrangeDashboardDialog.model.dashboards =

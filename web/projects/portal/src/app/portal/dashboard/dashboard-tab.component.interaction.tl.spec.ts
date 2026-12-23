@@ -32,12 +32,14 @@
  */
 
 import { waitFor } from "@testing-library/angular";
+import { of } from "rxjs";
 
 import { ComponentTool } from "../../common/util/component-tool";
 import {
    clearAllMocks,
    DASHBOARD_1,
    DASHBOARD_2,
+   MODEL_SERVICE_MOCK,
    newDashboard$,
    ROUTER_MOCK,
    ASSET_LOADING_SERVICE_MOCK,
@@ -164,5 +166,60 @@ describe("Group 5 — currentRouteService.dashboard subscription: updates select
       newDashboard$.next();
 
       expect(editSpy).toHaveBeenCalledWith(null);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 6 — editDashboard commit: the new pin is selected by name
+// ---------------------------------------------------------------------------
+
+describe("Group 6 — editDashboard commit: select the pin by name first", () => {
+   // Several pins may point to the same dashboard, so identifier and path are not unique.
+   it("should select the new pin, not the first pin on the same dashboard", async () => {
+      const path = "Examples/shared-dashboard";
+      const first = {
+         name: "first", label: "first", identifier: "shared-id", path, type: "u",
+      } as unknown as typeof DASHBOARD_1;
+      const added = {
+         name: "added", label: "added", identifier: "shared-id", path, type: "u",
+      } as unknown as typeof DASHBOARD_1;
+      const model = { ...TAB_MODEL, dashboards: [first, added] };
+      MODEL_SERVICE_MOCK.getModel.mockReturnValue(of(model));
+
+      let commit: (result: any) => void;
+      vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+         (_modal: any, _component: any, onCommit: any) => {
+            commit = onCommit;
+            return {} as any;
+         });
+      const { comp } = await renderComp({ model });
+      const selectSpy = vi.spyOn(comp, "selectDashboard").mockImplementation(() => {});
+
+      comp.newDashboard();
+      commit({ name: "added", identifier: "shared-id", path });
+
+      expect(selectSpy).toHaveBeenCalledWith(added, true);
+   });
+
+   it("should fall back to identifier or path when no pin has the committed name", async () => {
+      const only = {
+         name: "other", label: "other", identifier: "id-1", path: "p/1", type: "u",
+      } as unknown as typeof DASHBOARD_1;
+      const model = { ...TAB_MODEL, dashboards: [only] };
+      MODEL_SERVICE_MOCK.getModel.mockReturnValue(of(model));
+
+      let commit: (result: any) => void;
+      vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+         (_modal: any, _component: any, onCommit: any) => {
+            commit = onCommit;
+            return {} as any;
+         });
+      const { comp } = await renderComp({ model });
+      const selectSpy = vi.spyOn(comp, "selectDashboard").mockImplementation(() => {});
+
+      comp.newDashboard();
+      commit({ name: "renamed", identifier: "id-1", path: "p/1" });
+
+      expect(selectSpy).toHaveBeenCalledWith(only, true);
    });
 });
