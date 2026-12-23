@@ -85,3 +85,71 @@
   margin-bottom: 0;
   padding-top: 8px;
 }
+
+// The two card wrappers add no box in Classic: the rows stay direct layout children of the pane.
+.task-options-pane__card,
+.task-options-pane__card-body {
+  display: contents;
+}
+
+// Modern look (#85259): the page family of the Condition and Action tabs. The pane fills the width as
+// the Condition panel does, the fields sit in the same card (the values of .condition-edit-view__card,
+// which is scoped to the condition pane and so cannot be reused by class), and the footer is a full-width
+// .schedule-page-footer row below the card. Fields keep a readable width inside the wide card.
+:host-context(.viz-shell) {
+  > form {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .task-options-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: auto;
+    max-width: none;
+    gap: 12px;
+    padding: 12px;
+    background-color: var(--inet-main-panel-bg-color);
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: 8px;
+  }
+
+  .task-options-pane__card {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: 8px;
+    background-color: var(--inet-card-bg-color);
+  }
+
+  .task-options-pane__card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 12px;
+
+    > .row {
+      width: 100%;
+      max-width: 640px;
+    }
+  }
+
+  .task-options-pane__footer {
+    flex: 0 0 auto;
+    padding-top: 0;
+  }
+
+  // The type select is a flex item of the input group; the host's width:100% / min-width:0 collapsed it to
+  // "U...". A fixed basis shows the longest option (User, Group) and its translations.
+  .task-options-pane__execute-as-type {
+    flex: 0 0 9em;
+    width: 9em;
+    min-width: 9em;
+  }
+}
