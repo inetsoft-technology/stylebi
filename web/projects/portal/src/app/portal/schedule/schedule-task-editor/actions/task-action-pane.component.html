@@ -25,7 +25,7 @@
               >
               <input class="form-control" id="dashboardLabel" readonly
                 placeholder="_#(Select a Dashboard)" aria-label="select a Dashboard"
-                [value]="getSheetPath(generalActionModel.sheet)"
+                [value]="getSheetPath(generalActionModel.sheet) ?? ''"
                 [class.is-invalid]="selectSheetError"/>
               <input class="form-control d-none" id="dashboard" formControlName="dashboard" readonly
                 placeholder="_#(Select a Dashboard)" aria-label="select a Dashboard"
@@ -63,22 +63,46 @@
         </div>
       }
     </form>
-    <div class="task-action-pane__footer">
-      <button type="button" class="btn btn-secondary" (click)="changeView(true)"
-        [disabled]="!isValid()">
-        _#(Multiple Actions)
-      </button>
-      <button type="button" class="btn btn-primary" (click)="save(true)"
-      [disabled]="!isValid()">_#(Save)</button>
-      <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
-        _#(Close)
-      </button>
-      @if (newTask) {
-        <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
-          _#(Cancel)
+    @if (vizShell) {
+      <!-- Modern look: Multiple Actions at the left edge, the reason line, then Close, Cancel and the primary Save. -->
+      <div class="task-action-pane__footer schedule-page-footer">
+        <button type="button" class="btn btn-secondary" (click)="changeView(true)"
+          [disabled]="!isValid()"
+          [attr.aria-describedby]="footerReason ? 'task-action-footer-reason' : null">
+          _#(Multiple Actions)
         </button>
-      }
-    </div>
+        <span class="dialog-footer-reason" id="task-action-footer-reason"
+              aria-live="polite">{{footerReason}}</span>
+        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
+          _#(Close)
+        </button>
+        @if (newTask) {
+          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+            _#(Cancel)
+          </button>
+        }
+        <button type="button" class="btn btn-primary" (click)="save(true)"
+          [disabled]="!isValid()"
+          [attr.aria-describedby]="footerReason ? 'task-action-footer-reason' : null">_#(Save)</button>
+      </div>
+    } @else {
+      <div class="task-action-pane__footer">
+        <button type="button" class="btn btn-secondary" (click)="changeView(true)"
+          [disabled]="!isValid()">
+          _#(Multiple Actions)
+        </button>
+        <button type="button" class="btn btn-primary" (click)="save(true)"
+        [disabled]="!isValid()">_#(Save)</button>
+        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
+          _#(Close)
+        </button>
+        @if (newTask) {
+          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+            _#(Cancel)
+          </button>
+        }
+      </div>
+    }
   </div>
 }
 
@@ -87,24 +111,50 @@
     <editable-table [title]="'Actions'" [items]="actionNames"
     [(selectedItems)]="selectedActions"></editable-table>
   </div>
-  <div class="task-action-pane__list-footer">
-    <button type="button" class="btn btn-secondary" (click)="addAction()">_#(Add)</button>
-    <button type="button" class="btn btn-secondary" (click)="copyAction()"
-    [disabled]="selectedActions.length != 1 || model.actions.length < 1">_#(Copy)</button>
-    <button type="button" class="btn btn-secondary delete-button-id" (click)="deleteAction()"
-    [disabled]="selectedActions.length < 1 || model.actions.length < 1">_#(Delete)</button>
-    <button type="button" class="btn btn-secondary"
-      [disabled]="selectedActions.length != 1 || model.actions.length < 1"
-    (click)="editAction()">_#(Edit)</button>
-    <button type="button" class="btn btn-secondary"
-    [disabled]="parentForm?.invalid" (click)="save(true)">_#(Save)</button>
-    <button type="button" class="btn btn-secondary"
-    (click)="closeEditor.emit(model)">_#(Close)</button>
-    @if (newTask) {
-      <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
-        _#(Cancel)
-      </button>
-    }
-  </div>
+  @if (vizShell) {
+    <!-- Modern look: the list actions at the left edge, the reason line, then Close, Cancel and the primary Save. -->
+    <div class="task-action-pane__list-footer schedule-page-footer">
+      <button type="button" class="btn btn-secondary" (click)="addAction()">_#(Add)</button>
+      <button type="button" class="btn btn-secondary" (click)="copyAction()"
+      [disabled]="selectedActions.length != 1 || model.actions.length < 1">_#(Copy)</button>
+      <button type="button" class="btn btn-secondary delete-button-id" (click)="deleteAction()"
+      [disabled]="selectedActions.length < 1 || model.actions.length < 1">_#(Delete)</button>
+      <button type="button" class="btn btn-secondary"
+        [disabled]="selectedActions.length != 1 || model.actions.length < 1"
+      (click)="editAction()">_#(Edit)</button>
+      <span class="dialog-footer-reason" id="task-action-list-footer-reason"
+            aria-live="polite">{{listFooterReason}}</span>
+      <button type="button" class="btn btn-secondary"
+      (click)="closeEditor.emit(model)">_#(Close)</button>
+      @if (newTask) {
+        <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+          _#(Cancel)
+        </button>
+      }
+      <button type="button" class="btn btn-primary"
+      [disabled]="parentForm?.invalid" (click)="save(true)"
+      [attr.aria-describedby]="listFooterReason ? 'task-action-list-footer-reason' : null">_#(Save)</button>
+    </div>
+  } @else {
+    <div class="task-action-pane__list-footer">
+      <button type="button" class="btn btn-secondary" (click)="addAction()">_#(Add)</button>
+      <button type="button" class="btn btn-secondary" (click)="copyAction()"
+      [disabled]="selectedActions.length != 1 || model.actions.length < 1">_#(Copy)</button>
+      <button type="button" class="btn btn-secondary delete-button-id" (click)="deleteAction()"
+      [disabled]="selectedActions.length < 1 || model.actions.length < 1">_#(Delete)</button>
+      <button type="button" class="btn btn-secondary"
+        [disabled]="selectedActions.length != 1 || model.actions.length < 1"
+      (click)="editAction()">_#(Edit)</button>
+      <button type="button" class="btn btn-secondary"
+      [disabled]="parentForm?.invalid" (click)="save(true)">_#(Save)</button>
+      <button type="button" class="btn btn-secondary"
+      (click)="closeEditor.emit(model)">_#(Close)</button>
+      @if (newTask) {
+        <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+          _#(Cancel)
+        </button>
+      }
+    </div>
+  }
 }
 <notifications #notifications class="notifications-task-action-pane" [timeout]="5000"></notifications>

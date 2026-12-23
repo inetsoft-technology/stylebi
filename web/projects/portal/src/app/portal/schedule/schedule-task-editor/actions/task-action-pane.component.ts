@@ -33,6 +33,8 @@ import { PortalModelService } from "../../../services/portal-model.service";
 import { ScheduleAlertModel } from "../../model/schedule-alert-model";
 import { SelectDashboardDialog } from "../select-dashboard-dialog/select-dashboard-dialog.component";
 import { ScheduleTaskDialogModel } from "../../../../../../../shared/schedule/model/schedule-task-dialog-model";
+import { GuiTool } from "../../../../common/util/gui-tool";
+import { paneFooterReason, taskNameReason } from "../schedule-footer-reason";
 import { NotificationsComponent } from "../../../../widget/notifications/notifications.component";
 import { EditableTableComponent } from "../editable-table/editable-table.component";
 import { ActionAccordion } from "./action-accordian/action-accordion.component";
@@ -139,6 +141,30 @@ export class TaskActionPane implements OnInit {
    selectedBookmark: VSBookmarkInfoModel;
 
    private readonly COPY_OF_PREFIX = "_#(js:Copy of) ";
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /** The modern look's footer line of the edit view: why Save is disabled, or null while it is enabled. */
+   get footerReason(): string | null {
+      if(!this.form || !this.parentForm || this.isValid()) {
+         return null;
+      }
+
+      return taskNameReason(this.parentForm)
+         || (this.selectSheetError ? "_#(js:Must select a dashboard)" : null)
+         || paneFooterReason(this.parentForm, this.form);
+   }
+
+   /** The modern look's footer line of the Multiple Actions view. */
+   get listFooterReason(): string | null {
+      if(!this.parentForm?.invalid) {
+         return null;
+      }
+
+      return taskNameReason(this.parentForm) || "_#(js:schedule.page.fixFields)";
+   }
 
    get selectSheetError(): boolean {
       return (!!this.form.controls["dashboard"] && !!this.form.controls["dashboard"].errors);

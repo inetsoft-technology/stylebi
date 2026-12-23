@@ -22,7 +22,7 @@
         <div class="col form-floating">
           <input type="text" class="form-control" id="taskName"
             [attr.disabled]="model.internalTask ? '' : null"
-            [class.is-invalid]="!form.controls['name'].valid"
+            [class.is-invalid]="nameInvalid"
             formControlName="name"/>
           <label for="taskName">_#(Name)</label>
           @if (form && !!form.controls['name'] &&

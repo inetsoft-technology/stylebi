@@ -41,6 +41,7 @@ import { TimeZoneService } from "../../../../../../shared/schedule/time-zone.ser
 import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { NotificationsComponent } from "../../../widget/notifications/notifications.component";
 import { TaskOptionsPane } from "./options/task-options-pane.component";
 import { TaskActionPane } from "./actions/task-action-pane.component";
@@ -68,6 +69,25 @@ export class ScheduleTaskEditorComponent implements OnInit {
    returnPath = "";
    newTask: boolean;
    isSaving: boolean = false;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * Whether the Name field is red. Classic: whenever it is invalid. Modern look: an empty name waits
+    * until the field has been touched or typed in (a new task opens with it empty); a bad value shows
+    * at once. The footer line names the reason either way.
+    */
+   get nameInvalid(): boolean {
+      const control = this.form.controls["name"];
+
+      if(control.valid) {
+         return false;
+      }
+
+      return !this.vizShell || !control.errors?.["required"] || control.dirty || control.touched;
+   }
 
    constructor(private http: HttpClient,
                private router: Router,

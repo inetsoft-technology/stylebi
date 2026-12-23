@@ -138,7 +138,6 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
-      background-color: var(--inet-main-panel-background, #f6f4ed);
       background-color: var(--inet-portal-main-panel-bg-color);
 
       .portal-task-list-items {
@@ -249,6 +248,7 @@
                 }
 
                 > thead th[sortColumn] .sort-column-sort-icon {
+                  // !important beats the inline display: inline-block that SortColumnDirective sets on the icon
                   display: inline-flex !important;
                   position: relative;
                   width: 10px;
@@ -287,10 +287,12 @@
                   opacity: 0.22;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .schedule-container {
                   width: 25% !important;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .select-container {
                   width: 48px !important;
                 }
@@ -299,23 +301,28 @@
                   text-decoration: line-through;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .actiones-container {
                   width: 15% !important;
                   text-align: right;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .status-container {
                   width: 10% !important;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .run-time-container {
                   width: 10% !important;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .description-container {
                   width: 20% !important;
                 }
 
+                // !important beats the inline cell width that wScrollableFlexTable (scrollable-flex-table.directive.ts) writes
                 .tasks-container {
                   width: 10% !important;
                 }
@@ -508,6 +515,7 @@
     opacity: 0.78;
   }
 
+  // !important beats the 4px border-left the global .bl-highlight-primary rule (_themeable.scss) draws on a highlighted node
   ::ng-deep .data-tree-pane .tree-node.bl-highlight-filler,
   ::ng-deep .data-tree-pane .tree-node.bl-highlight-primary,
   ::ng-deep .data-tree-pane .tree-node-hover.bl-highlight-primary {
@@ -522,15 +530,22 @@
     position: relative;
   }
 
+  // the invisible hit area around the 30px icon: measured 34px high with -3px (the cell clips it), so the
+  // inset is larger to reach the 36px floor, and 44px on a coarse pointer
   .schedule-button::after {
     content: "";
     position: absolute;
-    inset: -3px 0;
+    inset: -5px -3px;
   }
 
   @media (pointer: coarse) {
     .schedule-button::after {
-      inset: -7px -2px;
+      inset: -8px -2px;
+    }
+
+    // the row cell clips the hit area, so a coarse pointer gets a taller row (44px floor)
+    .schedule-task-list-table__grid > tbody td {
+      height: 48px;
     }
   }
 }
@@ -600,31 +615,41 @@
       .table {
         min-width: 960px;
 
+        // the pixel widths below use !important to beat the same inline cell widths (wScrollableFlexTable) and
+        // the percentage !important widths of the main rules above
+
         .select-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 48px !important;
         }
 
         .tasks-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 150px !important;
         }
 
         .description-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 170px !important;
         }
 
         .status-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 100px !important;
         }
 
         .run-time-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 150px !important;
         }
 
         .schedule-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 170px !important;
         }
 
         .actiones-container {
+          // !important beats the inline cell width of wScrollableFlexTable and the % rules above
           width: 172px !important;
         }
 
@@ -647,6 +672,57 @@
         > tbody tr.task-row--selected > td.tasks-container:nth-child(2) {
           background-color: var(--inet-table-selected-bg-color);
         }
+      }
+    }
+  }
+}
+
+// Modern look (#84939): the list header buttons are 30px controls (13px / 500, the radius token), the
+// Show as List toggle is as wide as its text, and a selected task row carries a 3px accent bar at its left
+// edge and weight 600 on its name besides the fill (the bar of the list and tree rows, #10079). Classic
+// keeps the 28px / 12px buttons and the fill-only row.
+:host-context(.viz-shell) {
+  .portal-schedule-task-list {
+    .schedule-task-list-header__status-action,
+    .schedule-task-list-header__actions .btn {
+      min-height: var(--inet-control-height-md);
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.2;
+      border-radius: var(--inet-radius-md);
+    }
+
+    .schedule-view-toggle__button {
+      min-width: 0;
+      width: auto;
+      min-height: var(--inet-control-height-md);
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.2;
+      border-radius: var(--inet-radius-md);
+    }
+
+    .schedule-task-list-table .table {
+      > tbody tr.task-row--selected > td.select-container {
+        position: relative;
+
+        &::before {
+          content: "";
+          position: absolute;
+          left: 1px;
+          top: 6px;
+          bottom: 6px;
+          width: 3px;
+          border-radius: 2px;
+          background: var(--inet-primary-color);
+          pointer-events: none;
+        }
+      }
+
+      > tbody tr.task-row--selected > td.tasks-container {
+        font-weight: 600;
       }
     }
   }

@@ -28,6 +28,8 @@ import { ScheduleUsersService } from "../../../../../../../shared/schedule/sched
 import { FormValidators } from "../../../../../../../shared/util/form-validators";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
+import { GuiTool } from "../../../../common/util/gui-tool";
+import { paneFooterReason } from "../schedule-footer-reason";
 import { ExecuteAsDialog } from "../execute-as-dialog/execute-as-dialog.component";
 import { Observable } from "rxjs";
 import { ScheduleTaskDialogModel } from "../../../../../../../shared/schedule/model/schedule-task-dialog-model";
@@ -40,6 +42,19 @@ import { ScheduleTaskDialogModel } from "../../../../../../../shared/schedule/mo
     imports: [FormsModule, ReactiveFormsModule, NgbInputDatepicker, NgbDatepickerMonth, CustomSelectComponent]
 })
 export class TaskOptionsPane implements OnInit {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /** The modern look's footer line: why Save is disabled, or null while it is enabled. */
+   get footerReason(): string | null {
+      if(!this.form || !this.parentForm || (this.form.valid && this.parentForm.valid)) {
+         return null;
+      }
+
+      return paneFooterReason(this.parentForm, this.form);
+   }
+
    private readonly defaultYearWindow: number = 10;
    @Input() set model(value: TaskOptionsPaneModel) {
       this._model = value;

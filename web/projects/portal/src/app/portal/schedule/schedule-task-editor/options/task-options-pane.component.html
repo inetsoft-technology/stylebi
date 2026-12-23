@@ -146,20 +146,42 @@
         <label>_#(Description)</label>
       </div>
     </div>
-    <div class="shell-form-group task-options-pane__footer">
-      <button type="button" class="btn btn-primary" (click)="save()"
-        [disabled]="!form.valid || !parentForm.valid">
-        _#(Save)
-      </button>
-      <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(_model)">
-        _#(Close)
-      </button>
-      @if (newTask) {
-        <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
-          _#(Cancel)
+    @if (vizShell) {
+      <!-- Modern look: the reason line, then Close, Cancel and the primary Save. -->
+      <div class="shell-form-group task-options-pane__footer schedule-page-footer">
+        <span class="dialog-footer-reason" id="task-options-footer-reason"
+              aria-live="polite">{{footerReason}}</span>
+        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(_model)">
+          _#(Close)
         </button>
-      }
-    </div>
+        @if (newTask) {
+          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+            _#(Cancel)
+          </button>
+        }
+        <button type="button" class="btn btn-primary" (click)="save()"
+          [disabled]="!form.valid || !parentForm.valid"
+          [attr.aria-describedby]="footerReason ? 'task-options-footer-reason' : null">
+          _#(Save)
+        </button>
+      </div>
+    } @else {
+      <div class="shell-form-group task-options-pane__footer">
+        <button type="button" class="btn btn-primary" (click)="save()"
+          [disabled]="!form.valid || !parentForm.valid">
+          _#(Save)
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(_model)">
+          _#(Close)
+        </button>
+        @if (newTask) {
+          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+            _#(Cancel)
+          </button>
+        }
+      </div>
+    }
+
   </div>
 </form>
 <ng-template #scheduleDatepickerContent let-datepicker>

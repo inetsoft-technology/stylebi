@@ -52,6 +52,8 @@ import {
    storeCondition
 } from "../../../../common/util/schedule-condition.util";
 import { StartTimeData } from "../../../../widget/schedule/start-time-data";
+import { GuiTool } from "../../../../common/util/gui-tool";
+import { paneFooterReason, taskNameReason } from "../schedule-footer-reason";
 import { EditableTableComponent } from "../editable-table/editable-table.component";
 import { StartTimeEditor } from "../../../../widget/schedule/start-time-editor.component";
 import { NgIf, NgFor, NgSwitch, NgSwitchCase } from "@angular/common";
@@ -70,6 +72,31 @@ dayjs.extend(utc);
     imports: [NgIf, NgFor, NgSwitch, NgSwitchCase, FormsModule, ReactiveFormsModule, StartTimeEditor, NgbTimepicker, NgbInputDatepicker, NgbDatepickerMonth, EditableTableComponent, CustomSelectComponent, NumberStepperComponent]
 })
 export class TaskConditionPane implements OnInit, OnChanges {
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /** The modern look's footer line of the edit view: why Save is disabled, or null while it is enabled. */
+   get footerReason(): string | null {
+      if(!this.form || !this.parentForm || (this.form.valid && this.parentForm.valid)) {
+         return null;
+      }
+
+      return paneFooterReason(this.parentForm, this.form, {
+         startTime: "_#(js:Start Time)",
+         endTime: "_#(js:End Time)",
+         interval: "_#(js:Interval)",
+         date: "_#(js:Date)",
+         task: "_#(js:Run after)"
+      });
+   }
+
+   /** The modern look's footer line of the Multiple Schedules view. */
+   get listFooterReason(): string | null {
+      return this.parentForm?.invalid
+         ? (taskNameReason(this.parentForm) || "_#(js:schedule.page.fixFields)") : null;
+   }
+
    private readonly defaultYearWindow: number = 10;
    @Input() oldTaskName: string;
    @Input() taskName: string;
