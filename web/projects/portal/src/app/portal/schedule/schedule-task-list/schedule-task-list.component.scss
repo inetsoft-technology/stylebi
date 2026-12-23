@@ -542,6 +542,11 @@
     .schedule-button::after {
       inset: -8px -2px;
     }
+
+    // the row cell clips the hit area, so a coarse pointer gets a taller row (44px floor)
+    .schedule-task-list-table__grid > tbody td {
+      height: 48px;
+    }
   }
 }
 

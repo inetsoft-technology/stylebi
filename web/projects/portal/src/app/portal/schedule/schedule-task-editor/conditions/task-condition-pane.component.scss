@@ -113,9 +113,9 @@
 }
 
 :host-context(.viz-shell) .condition-edit-view__type-link:focus-visible {
-  // the global button outline reset hides the ring; the ring token is drawn as outline and shadow
-  outline: var(--inet-focus-ring-outline);
-  box-shadow: var(--inet-focus-ring);
+  // !important beats the global button outline reset (`button:focus-visible { outline: none !important }`)
+  outline: 2px solid var(--inet-focus-ring-color) !important;
+  outline-offset: 1px;
 }
 
 @media (forced-colors: active) {
