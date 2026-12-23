@@ -183,7 +183,7 @@ describe("Viewsheet Device Layout Dialog Unit Test", () => {
       fixture.componentInstance.add = false;
       fixture.detectChanges();
 
-      let delBtn = fixture.nativeElement.querySelectorAll("button.close-icon")[0];
+      let delBtn = fixture.nativeElement.querySelectorAll("button.trash-icon")[0];
       let showConfirmDialog = vi.spyOn(ComponentTool, "showConfirmDialog");
       showConfirmDialog.mockImplementation(() => Promise.resolve("yes"));
       delBtn.click();
