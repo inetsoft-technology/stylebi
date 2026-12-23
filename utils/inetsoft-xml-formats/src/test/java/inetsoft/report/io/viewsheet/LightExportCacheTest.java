@@ -36,20 +36,22 @@ import inetsoft.report.io.viewsheet.svg.SVGVSExporter;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.portal.PortalThemesManager;
+import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.SecurityEngine;
 import inetsoft.test.*;
-import inetsoft.uql.asset.ColumnRef;
-import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.util.XSessionService;
+import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
+import inetsoft.web.binding.service.VSBindingService;
 import inetsoft.web.composer.vs.controller.ExportControllerService;
 import inetsoft.web.service.BinaryTransferService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
-import inetsoft.web.viewsheet.service.CoreLifecycleService;
-import inetsoft.web.viewsheet.service.VSEmailService;
+import inetsoft.web.viewsheet.service.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -57,6 +59,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -65,6 +68,7 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
+import java.lang.reflect.Constructor;
 import java.util.*;
 import java.util.List;
 import java.util.Queue;
@@ -348,6 +352,143 @@ class LightExportCacheTest {
       Object state = ReflectionTestUtils.invokeMethod(rvs, "saveState", mapper);
       byte[] delta = ReflectionTestUtils.invokeMethod(state, "getVsDelta");
       return ReflectionTestUtils.invokeMethod(state, "getVs") + "/" + Arrays.toString(delta);
+   }
+
+   // the editor works on a copy of the whole dashboard, which replaces it at the end
+   @Test
+   void anEditorOpenedDuringALightExportLeavesTheViewerDark() throws Exception {
+      VSBindingService binding = bindingService();
+      List<String> editors = new ArrayList<>();
+
+      duringALightExport(() ->
+         editors.add(binding.createRuntimeSheet(rvs.getID(), true, false, rvs.getUser(), CHART)));
+      binding.finishEdit(viewsheetService, editors.get(0), CHART, null, null, rvs.getUser());
+
+      assertNotSame(vs, rvs.getViewsheet(), "premise: the editor's sheet is live");
+      assertEquals(hostMarks(vs), hostMarks(rvs.getViewsheet()));
+      assertEquals(DARK.label, labelColor(box.getVGraphPair(CHART, true, null)));
+      assertEquals(DARK.cell, box.getVSTableLens(TABLE, false).getForeground(1, 0));
+   }
+
+   // "(Home)" saves the dashboard itself from the viewer
+   @Test
+   void theHomeBookmarkSavedDuringALightExportIsDark() throws Exception {
+      ViewsheetService engine = mock(ViewsheetService.class);
+      List<Map<String, String>> saved = new ArrayList<>();
+      doAnswer(inv -> saved.add(marks(inv.getArgument(0)))).when(engine)
+         .setViewsheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      VSBookmarkService bookmarks = new VSBookmarkService(
+         mock(VSObjectService.class), engine, mock(SecurityEngine.class),
+         mock(ScheduleManager.class), mock(Cluster.class), mock(XSessionService.class));
+
+      duringALightExport(() -> assertTrue(bookmarks.saveHomeBookmarkAsset(
+         rvs, rvs.getUser(), mock(CommandDispatcher.class), null, null)));
+
+      assertEquals(marks(vs), saved.get(0));
+      assertLook(box, DARK);
+   }
+
+   // every save ends in the repository, whoever passes it the sheet of the runtime
+   @Test
+   void aDashboardStoredDuringALightExportIsDark() throws Exception {
+      AssetRepository repository = rvs.getAssetRepository();
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Saved85033", null, rvs.getEntry().getOrgID());
+
+      duringALightExport(
+         () -> repository.setSheet(entry, rvs.getViewsheet().clone(), rvs.getUser(), true));
+
+      Viewsheet stored =
+         (Viewsheet) repository.getSheet(entry, rvs.getUser(), false, AssetContent.ALL);
+      assertEquals(hostMarks(vs), hostMarks(stored));
+   }
+
+   // the copies the Composer opens a viewer's dashboard with, and a bookmark's state
+   @Test
+   void whatIsKeptOfTheViewerDuringALightExportIsDark() throws Exception {
+      IdentityID user = IdentityID.getIdentityIDFromKey(rvs.getUser().getName());
+      List<Map<String, String>> opened = new ArrayList<>();
+
+      duringALightExport(() -> {
+         opened.add(marks(rvs.restoreViewsheet()));
+         rvs.addBookmark("During", VSBookmarkInfo.PRIVATE, user, false);
+      });
+
+      assertEquals(marks(vs), opened.get(0));
+      assertTrue(rvs.gotoBookmark("During", user, null));
+      assertEquals(marks(vs), marks(rvs.getViewsheet()));
+      box.clearRenderedOutput();
+      assertLook(box, DARK);
+   }
+
+   private void duringALightExport(Step step) throws Exception {
+      boolean[] done = new boolean[1];
+      Capture light = new Capture();
+      light.onDraw = () -> {
+         if(!done[0]) {
+            assertFalse(VizModernizeUtil.hasDarkContent(rvs.getViewsheet()), "premise");
+            done[0] = true;
+            step.run();
+         }
+      };
+      light.setLightExport(true);
+      light.setRuntimeViewsheet(rvs);
+      light.export(box, "View", 0, null);
+      assertTrue(done[0]);
+   }
+
+   private VSBindingService bindingService() throws Exception {
+      Constructor<?> constructor = VSBindingService.class.getConstructors()[0];
+      Object[] args = Arrays.stream(constructor.getParameterTypes())
+         .map(type -> type == ViewsheetService.class ? viewsheetService :
+            type == List.class ? List.of() : mock(type)).toArray();
+      return (VSBindingService) constructor.newInstance(args);
+   }
+
+   // a refresh that already has the sandbox lock opens its sheet before the export is any further
+   @Test
+   void aSheetOpenedWhileABookmarkExportStartsStays() throws Exception {
+      IdentityID user = IdentityID.getIdentityIDFromKey(rvs.getUser().getName());
+      rvs.addBookmark("Mine", VSBookmarkInfo.PRIVATE, user, false);
+      assertTrue(rvs.gotoBookmark("Mine", user, null));
+      Viewsheet old = rvs.getViewsheet();
+      ViewsheetSandbox own = new ViewsheetSandbox(
+         old.clone(), Viewsheet.SHEET_RUNTIME_MODE, rvs.getUser(), false, rvs.getEntry());
+      BreakableLock lock = BreakableLock.install(box);
+      Capture light = new Capture();
+      light.setLightExport(true);
+      light.setRuntimeViewsheet(rvs);
+      Queue<Throwable> errors = new ConcurrentLinkedQueue<>();
+      Thread export = thread("test-export-85033", errors, () -> light.export(own, "Mine", 1, null));
+
+      try {
+         box.lockWrite();
+
+         try {
+            export.start();
+            waitFor(() -> lock.isWaitingFor(export, Thread.currentThread()) || !export.isAlive());
+            assertTrue(rvs.getViewsheet().isLightExportCopy(), "premise: the copy is shown");
+            rvs.resetRuntime();
+         }
+         finally {
+            box.unlockWrite();
+         }
+
+         Viewsheet opened = rvs.getViewsheet();
+         export.join(TimeUnit.SECONDS.toMillis(60));
+
+         assertEquals(List.of(), List.copyOf(errors));
+         assertFalse(opened.isLightExportCopy());
+         assertNotSame(old, opened, "premise: the refresh opened the bookmark again");
+         assertSame(opened, rvs.getViewsheet());
+         assertSame(opened, box.getViewsheet());
+         assertEquals(DARK.label, labelColor(box.getVGraphPair(CHART, true, null)));
+      }
+      finally {
+         lock.broken = true;
+         export.join(TimeUnit.SECONDS.toMillis(30));
+         own.dispose();
+      }
    }
 
    // another sheet that goes live during the export, such as a bookmark's, stays
@@ -696,6 +837,8 @@ class LightExportCacheTest {
    @RegisterExtension
    RuntimeViewsheetExtension vsResource = new RuntimeViewsheetExtension(openViewsheetEvent());
 
+   @Autowired
+   private ViewsheetService viewsheetService;
    private RuntimeViewsheet rvs;
    private ViewsheetSandbox box;
    private Viewsheet vs;

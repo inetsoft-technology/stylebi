@@ -67,7 +67,6 @@ import { waitFor } from "@testing-library/angular";
 import { of } from "rxjs";
 
 import { KeepAwakeService } from "../common/services/keep-awake.service";
-import { GuiTool } from "../common/util/gui-tool";
 import { DownloadService } from "../../../../shared/download/download.service";
 import { ExportDialogModel } from "./model/export-dialog-model";
 import { FileFormatPaneModel } from "./model/file-format-pane-model";
@@ -1293,6 +1292,16 @@ describe("ViewerAppComponent — root resize during the open", () => {
 describe("ViewerAppComponent — #85033 lightExport request parameter", () => {
    afterEach(() => vi.restoreAllMocks());
 
+   // the URL as the browser gets it, after GuiTool.openBrowserTab
+   function browserUrls(): string[] {
+      const urls: string[] = [];
+      vi.spyOn(window, "open").mockImplementation((url: string) => {
+         urls.push(url);
+         return null;
+      });
+      return urls;
+   }
+
    async function exportUrl(overrides: Partial<FileFormatPaneModel>): Promise<string> {
       const { comp, fixture } = await renderComponent();
       const model: ExportDialogModel = {
@@ -1305,15 +1314,15 @@ describe("ViewerAppComponent — #85033 lightExport request parameter", () => {
       };
       comp.runtimeId = "rt-1";
       vi.spyOn(comp as any, "checkExportStatus").mockImplementation(() => {});
-      const openTab = vi.spyOn(GuiTool, "openBrowserTab").mockImplementation(() => null);
+      const opened = browserUrls();
       const download = fixture.debugElement.injector.get(DownloadService).download as any;
       MODEL_SERVICE_MOCK.getModel.mockReturnValue(of(model));
       DIALOG_SERVICE_MOCK.open.mockReturnValue({ result: Promise.resolve(model) });
 
       comp.exportViewsheet();
       await waitFor(() =>
-         expect(openTab.mock.calls.length + download.mock.calls.length).toBe(1));
-      return (openTab.mock.calls[0] ?? download.mock.calls[0])[0] as string;
+         expect(opened.length + download.mock.calls.length).toBe(1));
+      return opened[0] ?? download.mock.calls[0][0] as string;
    }
 
    it("A11: PDF, dark content and light chosen sends lightExport=true", async () => {
@@ -1345,12 +1354,11 @@ describe("ViewerAppComponent — #85033 lightExport request parameter", () => {
    it("N5: the Print URL is unchanged", async () => {
       const { comp } = await renderComponent();
       comp.runtimeId = "rt-1";
-      const openTab = vi.spyOn(GuiTool, "openBrowserTab").mockImplementation(() => null);
+      const opened = browserUrls();
 
       comp.printViewsheet();
 
-      expect(openTab).toHaveBeenCalledTimes(1);
-      expect(openTab.mock.calls[0]).toEqual(
+      expect(opened).toEqual(
          ["//../export/viewsheet/rt-1?match=true&current=true&previewPrintLayout=true"]);
    });
 });

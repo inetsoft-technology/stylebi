@@ -1514,11 +1514,11 @@ public abstract class AbstractVSExporter implements VSExporter {
          if(light) {
             // before the copy is attached, and before CSS and scripts, which then win over it
             VizModernizeUtil.applyLightForExport(viewsheet);
-            viewsheet.setLightExportCopy(true);
+            viewsheet.setLightExportOriginal(origViewsheet);
          }
 
-         box.setViewsheet(viewsheet, false);
          exported = viewsheet;
+         box.setViewsheet(viewsheet, false);
 
          if(light) {
             clearRenderedOutput(box);

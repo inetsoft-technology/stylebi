@@ -149,7 +149,7 @@ public class TouchAssetService {
             }
             else if(changed) {
                // @by ChrisSpagnoli bug1412273657631 #1 2014-10-30
-               writeAutosaveFile(rs, vs, principal);
+               writeAutosaveFile(rs, RuntimeViewsheet.getLiveViewsheet(rvs), principal);
             }
          }
          else if(rs instanceof RuntimeWorksheet) {

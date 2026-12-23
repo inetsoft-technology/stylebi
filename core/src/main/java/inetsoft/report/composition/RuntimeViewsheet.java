@@ -748,13 +748,15 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * @param vs the specified viewsheet object.
     */
    public void setViewsheet(Viewsheet vs) {
-      setViewsheet(vs, null);
+      replaceViewsheet(vs, false);
    }
 
    /**
-    * @param exported the viewsheet that vs is an export's copy of, null if vs is not a copy.
+    * @param vs         the new viewsheet, or null to put back the one that an export's copy
+    *                   replaced, if there still is one.
+    * @param exportCopy true if vs is an export's copy of the current viewsheet.
     */
-   private void setViewsheet(Viewsheet vs, Viewsheet exported) {
+   private void replaceViewsheet(Viewsheet vs, boolean exportCopy) {
       if(isDisposed() || box == null) {
          return;
       }
@@ -762,9 +764,15 @@ public class RuntimeViewsheet extends RuntimeSheet {
       Viewsheet ovs;
 
       synchronized(sheetLock) {
+         vs = vs == null ? exportOriginal : vs;
+
+         if(vs == null) {
+            return;
+         }
+
          ovs = this.vs;
          this.vs = vs;
-         exportOriginal = exported;
+         exportOriginal = exportCopy ? ovs : null;
       }
 
       vs.setRuntimeEntry(entry);
@@ -798,15 +806,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * still made from that one, without waiting for the export. Call it under the export lock.
     */
    public void showExportCopy(Viewsheet copy) {
-      Viewsheet original = this.vs;
-      setViewsheet(copy, original);
-
-      // a copy without its worksheet resets the runtime, which can open the bookmark again
-      synchronized(sheetLock) {
-         if(!isDisposed() && box != null) {
-            exportOriginal = original;
-         }
-      }
+      replaceViewsheet(copy, true);
    }
 
    /**
@@ -814,15 +814,17 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * such as a bookmark's, was set in the meantime.
     */
    public void hideExportCopy() {
-      Viewsheet original;
+      replaceViewsheet(null, false);
+   }
 
-      synchronized(sheetLock) {
-         original = exportOriginal;
-      }
-
-      if(original != null) {
-         setViewsheet(original);
-      }
+   /**
+    * Get the viewsheet to store, or to edit elsewhere and set back later. While a light export runs,
+    * {@link #getViewsheet()} is its light copy, which would make the dashboard light for good
+    * (#85033). An edit made to that copy is lost when the export ends, so it is left out here too.
+    */
+   public static Viewsheet getLiveViewsheet(RuntimeViewsheet rvs) {
+      Viewsheet vs = rvs.getViewsheet();
+      return vs != null && vs.isLightExportCopy() ? rvs.getOriginalSheet() : vs;
    }
 
    /**
@@ -2660,7 +2662,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * Restore the tip assemboy binding table.
     */
    public Viewsheet restoreViewsheet() {
-      Viewsheet viewsheet = (Viewsheet) vs.clone();
+      Viewsheet viewsheet = getLiveViewsheet(this).clone();
       Assembly[] arr = viewsheet.getAssemblies();
 
       for(Assembly assembly : arr) {

@@ -5290,11 +5290,18 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
     * Whether this is the light copy of a dark viewsheet that an export draws, or a clone of it.
     */
    public boolean isLightExportCopy() {
-      return lightExportCopy;
+      return lightExportOriginal != null;
    }
 
-   public void setLightExportCopy(boolean lightExportCopy) {
-      this.lightExportCopy = lightExportCopy;
+   /**
+    * Get the viewsheet that this light copy was made of, null if it is not one.
+    */
+   public Viewsheet getLightExportOriginal() {
+      return lightExportOriginal;
+   }
+
+   public void setLightExportOriginal(Viewsheet lightExportOriginal) {
+      this.lightExportOriginal = lightExportOriginal;
    }
 
    @Override
@@ -6369,7 +6376,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    private final Map<String, LogbackTraceAppender.StackRecord> rmStacks = new ConcurrentHashMap<>();
    private Map<String, Object> extensionData = new ConcurrentHashMap<>();
    private transient boolean snapshotExport = false;
-   private transient boolean lightExportCopy = false;
+   private transient Viewsheet lightExportOriginal;
 
    private static final String COLUMN_DELIMITER = "^^";
    private static final String VS_WARNING_TEXT = "VS^WARNING^TEXT";

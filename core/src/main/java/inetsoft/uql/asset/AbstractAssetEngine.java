@@ -2978,6 +2978,13 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                         boolean checkDependency, boolean updateDependency, boolean checkCrossJoins)
       throws Exception
    {
+      // a light export shows its copy as the open dashboard, which must not be stored (#85033)
+      if(sheet instanceof Viewsheet vsheet && vsheet.isLightExportCopy()) {
+         setSheet(entry, vsheet.getLightExportOriginal(), user, force, checkDependency,
+                  updateDependency, checkCrossJoins);
+         return;
+      }
+
       lockWrite();
 
       try {
