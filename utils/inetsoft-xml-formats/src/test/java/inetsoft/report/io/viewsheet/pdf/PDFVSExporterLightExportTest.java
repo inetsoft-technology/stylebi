@@ -17,7 +17,17 @@
  */
 package inetsoft.report.io.viewsheet.pdf;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.report.composition.graph.ChartSeriesTable;
+import inetsoft.report.composition.execution.RichTitleTestHost;
+import inetsoft.report.composition.execution.RichTitleTable;
+import inetsoft.graph.aesthetic.CategoricalColorFrame;
 import inetsoft.report.Margin;
+import inetsoft.report.internal.TextBoxElementDef;
+import inetsoft.report.internal.ElementIterator;
+import inetsoft.report.ReportSheet;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
@@ -38,6 +48,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.io.*;
@@ -131,6 +142,131 @@ class PDFVSExporterLightExportTest {
       assertDarkIsGone(light);
       assertEquals(List.of(), LookDump.diff(before, LookDump.of(vs)));
       assertSameContent(designed, pdf(false, box));
+   }
+
+   /**
+    * Rich titles, on the canvas and through a print layout. A chart's is drawn from its runs, in the
+    * inherited ink, a tone, a series' colour, a legend key and an author's colour. A table's is
+    * exported as plain text in the title's ink.
+    */
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void richTitlesAreLight(boolean layout) throws Exception {
+      // last again below, as in lightDashboard()
+      vs.removeAssembly("Child");
+
+      for(Viewsheet sheet : new Viewsheet[] { vs, child }) {
+         TableVSAssembly table = (TableVSAssembly) sheet.getAssembly(TABLE);
+         TableDataVSAssembly freehand = RichTitleTable.FREEHAND.create(
+            sheet, "Freehand", table.getSourceInfo(), table.getColumnSelection());
+         freehand.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+         add(sheet, freehand, 0, 1100, 300, 100);
+
+         for(String name : new String[] { TABLE, "Crosstab", "Freehand" }) {
+            TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo)
+               sheet.getAssembly(name).getInfo();
+            info.setTitleVisibleValue(true);
+            info.setRichTitle(RichTitleTestHost.title(run("t", "TITLE" + name, null),
+                                                      run("a", "AUTHOR", AUTHOR)));
+         }
+
+         CategoricalColorFrame frame = new CategoricalColorFrame();
+         frame.setDefaultColors(VSChartPaletteDefaults.activePalette(DARK));
+         VSChartDimensionRef dim =
+            new VSChartDimensionRef(new ColumnRef(new AttributeRef(null, "type")));
+         dim.setGroupColumnValue("type");
+         VSAestheticRef color = new VSAestheticRef();
+         color.setDataRef(dim);
+         color.setVisualFrame(frame);
+         ((ChartVSAssembly) sheet.getAssembly("Chart")).getVSChartInfo().setColorField(color);
+      }
+
+      vs.addAssembly(child);
+      box.resetAll(new ChangedAssemblyList());
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) vs.getAssembly("Chart").getInfo();
+      SeriesKey series = ChartSeriesTable.of(
+         box.getVGraphPair("Chart", true, null).getEGraph(),
+         info.getVSChartInfo()).getEntries().get(0).key();
+
+      for(Viewsheet sheet : new Viewsheet[] { vs, child }) {
+         ChartVSAssemblyInfo chart = (ChartVSAssemblyInfo) sheet.getAssembly("Chart").getInfo();
+         chart.setTitleVisibleValue(true);
+         chart.setRichTitle(RichTitleTestHost.title(
+            run("t", "TITLEChart", null), run("tone", "TONE", RunColor.tone(Tone.MUTED)),
+            run("s", "SERIES", RunColor.series(series)), run("a", "AUTHOR", AUTHOR),
+            new KeyRun("k")));
+      }
+
+      if(layout) {
+         printLayout(vs);
+         List<VSAssemblyLayout> items = new ArrayList<>();
+
+         // apart from each other, as the page has no room for all components
+         for(String name : new String[] { "Chart", TABLE, "Crosstab", "Freehand" }) {
+            items.add(new VSAssemblyLayout(
+               name, new Point(0, 160 * items.size()), new Dimension(400, 150)));
+         }
+
+         vs.getLayoutInfo().getPrintLayout().setVSAssemblyLayouts(items);
+      }
+
+      box.resetAll(new ChangedAssemblyList());
+      box.clearRenderedOutput();
+      // what the viewer shows
+      Color seriesColor = viewerSeriesColor(series);
+      String designed = pdf(false, box);
+      Map<String, String> before = LookDump.of(vs);
+      ResolvedRichTitle viewed = info.resolveRichTitle();
+      List<Color> dark = List.of(TITLE_DARK, Tone.MUTED.ink(true), seriesColor);
+      List<Color> palette = List.of(VSChartPaletteDefaults.activePalette(DARK));
+      assertTrue(palette.contains(seriesColor), "premise: " + seriesColor);
+      assertTableTitles(layout, designed, TITLE_DARK);
+      assertTrue(fills(designed).containsAll(dark), "premise: " + fills(designed));
+
+      String light = pdf(true, box);
+
+      assertTableTitles(layout, light, Color.decode(
+         VSTitleChromeDefaults.titleForegroundValue(VizContext.of(VizMark.MODERN_LIGHT))));
+      assertDarkIsGone(light);
+      Set<Color> left = fills(light);
+      left.retainAll(dark);
+      assertEquals(Set.of(), left);
+      assertTrue(fills(light).contains(AUTHOR.resolve(RunColor.Role.INK, false)),
+                 "the author's colour stays");
+      // a legend key makes the picture of its own colour on first use
+      List<String> changed = new ArrayList<>(LookDump.diff(before, LookDump.of(vs)));
+      changed.removeIf(line -> line.contains(".swatch.svgs{"));
+      assertEquals(List.of(), changed);
+      assertEquals(seriesColor, viewerSeriesColor(series));
+      assertEquals(viewed, info.resolveRichTitle());
+      assertSameContent(designed, pdf(false, box));
+      assertSameContent(lightDashboard(), light);
+   }
+
+   // from the report in a print layout, whose pages show no table in this fixture
+   private void assertTableTitles(boolean layout, String pdf, Color ink) {
+      for(String name : List.of(TABLE, "Crosstab", "Freehand")) {
+         String text = "TITLE" + name + "AUTHOR";
+
+         if(layout) {
+            assertEquals(ink, printed.get(text), text);
+         }
+         else {
+            assertTrue(pdf.contains(text), text);
+         }
+      }
+   }
+
+   private Color viewerSeriesColor(SeriesKey series) throws Exception {
+      return ChartSeriesTable.of(
+         box.getVGraphPair("Chart", true, null).getEGraph(),
+         ((ChartVSAssembly) vs.getAssembly("Chart")).getVSChartInfo()).colorOf(series);
+   }
+
+   private static TextRun run(String id, String text, RunColor color) {
+      TextRun run = new TextRun(id, text);
+      run.setForeground(color);
+      return run;
    }
 
    // each state has its own sandbox
@@ -234,6 +370,20 @@ class PDFVSExporterLightExportTest {
 
       for(int i = 0; i < states.length; i++) {
          exporter.export(states[i], "State" + i, i, null);
+      }
+
+      printed.clear();
+
+      for(Object report : (List<?>)
+         ReflectionTestUtils.getField(exporter, PDFVSExporter.class, "reportList"))
+      {
+         Enumeration<?> elements = ElementIterator.elements((ReportSheet) report);
+
+         while(elements.hasMoreElements()) {
+            if(elements.nextElement() instanceof TextBoxElementDef box) {
+               printed.put(box.getText(), box.getForeground());
+            }
+         }
       }
 
       exporter.write();
@@ -429,6 +579,8 @@ class PDFVSExporterLightExportTest {
    private ViewsheetSandbox box;
    private Viewsheet vs;
    private Viewsheet child;
+   // the texts of the last print layout and their colours
+   private final Map<String, Color> printed = new HashMap<>();
 
    private static final String TABLE = "TableView1";
    private static final VizContext DARK = VizContext.of(VizMark.MODERN_DARK);
@@ -437,6 +589,9 @@ class PDFVSExporterLightExportTest {
       Color.decode(VSOutputChromeDefaults.valueForegroundValue(DARK));
    private static final Color DARK_INK =
       Color.decode(VSObjectChromeDefaults.darkForegroundValue());
+   private static final Color TITLE_DARK =
+      Color.decode(VSTitleChromeDefaults.titleForegroundValue(DARK));
+   private static final RunColor AUTHOR = RunColor.parse("#19766d");
    private static final Color DARK_LABEL = VSChartChromeDefaults.labelColor(DARK);
    private static final Pattern FILL = Pattern.compile("([\\d.]+) ([\\d.]+) ([\\d.]+) rg\\b");
    private static final Pattern STREAM =
