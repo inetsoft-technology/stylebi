@@ -81,8 +81,25 @@ export class EmailAddrDialog implements OnChanges, AfterViewInit {
          return "_#(js:viewer.schedule.action.email.duplicateEmail)";
       }
 
-      return "_#(js:viewer.mailto.invalidToEmail)";
+      // any other invalid state: a neutral, always true reason
+      return "_#(js:schedule.page.fixFields)";
    }
+
+   /**
+    * Enter submits only from the dialog itself or from the Others box. Enter on a user or group
+    * row, in a Search box, in the tree or in the Query tab belongs to that control (it selects,
+    * searches or expands) and must not close the dialog.
+    */
+   canEnterSubmit = (): boolean => {
+      if(!this.formValid()) {
+         return false;
+      }
+
+      const active = document.activeElement as HTMLElement;
+
+      return !active || active.classList.contains("modal-body") ||
+         active.matches("input[formcontrolname='otherEmail']");
+   };
 
    constructor(private changeDetectorRef: ChangeDetectorRef) {
       this.form = new UntypedFormGroup({

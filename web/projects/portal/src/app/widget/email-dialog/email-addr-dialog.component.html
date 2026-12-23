@@ -17,7 +17,7 @@
 -->
 <modal-header title="_#(Select Emails)" (onCancel)="close()" [cshid]="'EmailingDashboard'"></modal-header>
 @if (model) {
-  <div class="modal-body" [enterSubmit]="formValid" (onEnter)="ok()" [formGroup]="form">
+  <div class="modal-body" [enterSubmit]="canEnterSubmit" (onEnter)="ok()" [formGroup]="form">
     @if (embeddedOnly) {
       <embedded-email-pane #embeddedEmailPane
         [model]="model"

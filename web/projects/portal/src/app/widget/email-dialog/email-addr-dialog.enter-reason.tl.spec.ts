@@ -50,11 +50,10 @@ function typeOthers(root: HTMLElement, text: string): void {
    input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function pressEnter(root: HTMLElement): void {
-   const body = root.querySelector(".modal-body");
+function pressEnter(root: HTMLElement, target: Element = root.querySelector(".modal-body")): void {
    const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
    Object.defineProperty(ev, "keyCode", { value: 13 });
-   body.dispatchEvent(ev);
+   target.dispatchEvent(ev);
 }
 
 describe("Select Emails Enter and footer reason (#85258)", () => {
@@ -75,6 +74,35 @@ describe("Select Emails Enter and footer reason (#85258)", () => {
 
       typeOthers(fixture.nativeElement, "not-an-email");
       pressEnter(fixture.nativeElement);
+
+      expect(ok).not.toHaveBeenCalled();
+   });
+
+   it("Enter in the Others box submits when valid", async () => {
+      const { fixture } = await open();
+      const ok = vi.spyOn(fixture.componentInstance, "ok").mockImplementation(() => {});
+      const input = fixture.nativeElement.querySelector("input[formcontrolname='otherEmail']");
+      typeOthers(fixture.nativeElement, "a@b.com");
+      input.focus();
+
+      pressEnter(fixture.nativeElement, input);
+
+      expect(ok).toHaveBeenCalledTimes(1);
+   });
+
+   it("Enter in the Search box or on a list row does not submit", async () => {
+      const { fixture } = await open();
+      const ok = vi.spyOn(fixture.componentInstance, "ok").mockImplementation(() => {});
+      const root: HTMLElement = fixture.nativeElement;
+      const search = root.querySelector<HTMLInputElement>("input[placeholder='_#(Search)']");
+      const row = document.createElement("div");
+      row.tabIndex = -1;
+      root.querySelector(".modal-body").appendChild(row);
+
+      for(const el of [search, row]) {
+         el.focus();
+         pressEnter(root, el);
+      }
 
       expect(ok).not.toHaveBeenCalled();
    });
