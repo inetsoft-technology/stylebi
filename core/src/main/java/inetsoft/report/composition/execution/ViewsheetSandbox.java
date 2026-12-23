@@ -154,6 +154,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       this.root = root == null ? this : root;
       this.exportSource = null;
+      this.readTimes = new DataMap();
       this.myvars = new VariableTable();
       this.inheritedVars = Collections.synchronizedMap(new HashMap<>());
       this.vmode = vmode;
@@ -227,6 +228,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // the data so far, from here on each has its own
       this.dmap = source.dmap.copyData();
       this.dKeyMap = source.dKeyMap.copyData();
+      this.readTimes = source.readTimes.copyData();
       this.fmap = new ConcurrentHashMap<>(source.fmap);
       this.fgens = new ConcurrentHashMap<>(source.fgens);
       this.scriptChangedFormSet = copyOf(source.scriptChangedFormSet);
@@ -3699,7 +3701,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    /**
     * Drop the data of this sandbox, and of those embedded in it, after an export view of it changed
     * the variables they share. The next onLoad here finds the variables as they should be, so it
-    * would keep the data queried with the old ones.
+    * would keep the data queried with the old ones. The read times stay, as after any reset.
     */
    private void dropDataOfOldVariables() {
       if(disposed) {
@@ -11844,7 +11846,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private long touchTS = -1; // touch timestamp of data changes
    private long execTS = -1; // last execution time
    // when the data in the data map was read, kept when a reset or a failure drops the data
-   private final DataMap readTimes = new DataMap();
+   private final DataMap readTimes;
    private ScheduleInfo scheduleInfo = new ScheduleInfo(true, null);
    private String rid = null; // box id
    private final Object scopeLock = new Object(); // script scope

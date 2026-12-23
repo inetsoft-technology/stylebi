@@ -49,6 +49,7 @@ import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.*;
 import inetsoft.web.binding.service.VSBindingService;
 import inetsoft.web.composer.vs.controller.ExportControllerService;
@@ -68,6 +69,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.Color;
+import java.awt.Dimension;
 import java.io.ByteArrayOutputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
@@ -605,6 +607,78 @@ class LightExportCacheTest {
       choose("B");
       export(box, null, light);
       assertNotEquals("EDITED", box.getFormTableLens(TABLE).getObject(1, 0));
+   }
+
+   /**
+    * The footer of a chart has the light ink, unless the author gave the chart a background that
+    * decides. The fixture's data is embedded, so its time is a dash; ChartReadTimeTest has real ones.
+    */
+   @ParameterizedTest
+   @CsvSource({ "'',true,false", "#202020,true,true", "#ffffff,false,false" })
+   void footersAreLight(String background, boolean designedDark, boolean lightDark)
+      throws Exception
+   {
+      for(Viewsheet sheet : new Viewsheet[] { vs, (Viewsheet) vs.getAssembly(CHILD) }) {
+         ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) sheet.getAssembly(CHART).getInfo();
+         RichTitle footer = FooterFixtures.updated();
+         TextRun author = new TextRun("a", "AUTHOR");
+         author.setForeground(AUTHOR);
+         FooterFixtures.add(footer, 0, 0, author);
+         info.setFooter(footer);
+
+         if(!background.isEmpty()) {
+            info.getFormat().getUserDefinedFormat().setBackgroundValue(
+               String.valueOf(Integer.decode(background)));
+         }
+      }
+
+      LookDump.forgetDrawn(box);
+      Map<String, ResolvedRichTitle> viewer = viewerFooters();
+
+      Capture designed = export(box, rvs, false);
+      Capture light = export(box, rvs, true);
+
+      assertEquals(Set.of(CHART, CHILD + "." + CHART), light.footers.keySet());
+
+      for(String name : light.footers.keySet()) {
+         ResolvedRichTitle drawn = light.footers.get(name);
+         ResolvedRichTitle expected = designed.footers.get(name);
+         assertEquals("Source: BillingAUTHOR|Updated \u2014", FooterFixtures.drawn(drawn), name);
+         assertEquals(FooterFixtures.drawn(expected), FooterFixtures.drawn(drawn), name);
+         assertEquals(expected.getLaneHeight(), drawn.getLaneHeight(), name);
+         assertEquals(designed.footerBands.get(name), light.footerBands.get(name), name);
+         assertTrue(light.footerBands.get(name) > 0, name);
+         assertEquals(Set.of(Tone.MUTED.ink(designedDark),
+                             AUTHOR.resolve(RunColor.Role.INK, designedDark)),
+                      inks(expected), "premise: " + name);
+         assertEquals(Set.of(Tone.MUTED.ink(lightDark),
+                             AUTHOR.resolve(RunColor.Role.INK, lightDark)), inks(drawn), name);
+      }
+
+      assertEquals(viewer, viewerFooters());
+      LookDump.forgetDrawn(box);
+      assertEquals(viewer, viewerFooters(), "drawn again");
+   }
+
+   private Map<String, ResolvedRichTitle> viewerFooters() throws Exception {
+      Map<String, ResolvedRichTitle> footers = new HashMap<>();
+
+      for(String name : new String[] { CHART, CHILD + "." + CHART }) {
+         assertNotNull(box.getVGraphPair(name, true, null).getEGraph());
+         ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) vs.getAssembly(name).getInfo();
+         Dimension size = info.getPixelSize();
+         footers.put(name, info.resolveFooter(size.width, size.height, false, true));
+         assertNotNull(footers.get(name), name);
+      }
+
+      return footers;
+   }
+
+   private static Set<Color> inks(ResolvedRichTitle title) {
+      Set<Color> inks = new HashSet<>();
+      title.getCells().forEach(cell -> cell.getLines().forEach(
+         line -> line.getRuns().forEach(run -> inks.add(run.getAwtColor()))));
+      return inks;
    }
 
    // a real var is kept by the script engine, not by the scope that is copied. An email as designed
@@ -1208,6 +1282,7 @@ class LightExportCacheTest {
    private static final String TABLE = "TableView1";
    private static final String CHART = "Chart1";
    private static final String CHILD = "Child";
+   private static final RunColor AUTHOR = RunColor.parse("#19766d");
    private static final Look DARK = new Look(VizMark.MODERN_DARK,
       new Color(Integer.decode(VSObjectChromeDefaults.darkForegroundValue())));
    private static final Look LIGHT = new Look(VizMark.MODERN_LIGHT, Color.BLACK);
@@ -1349,12 +1424,24 @@ class LightExportCacheTest {
          texts.add(txt);
       }
 
+      @Override
+      protected void drawFooter(ChartVSAssemblyInfo info, TextVSAssembly box,
+                                ResolvedRichTitle footer, String alt)
+      {
+         footers.put(info.getAbsoluteName(), footer);
+         Dimension size = info.getPixelSize();
+         footerBands.put(info.getAbsoluteName(),
+                         info.getFooterBand(size.width, size.height, false));
+      }
+
       private final Set<Color> chartLabels = new HashSet<>();
       private final Set<Color> cachedLabels = new HashSet<>();
       private final Set<Color> cells = new HashSet<>();
       private final List<String> texts = new ArrayList<>();
       private final List<String> notes = new ArrayList<>();
       private final List<String> values = new ArrayList<>();
+      private final Map<String, ResolvedRichTitle> footers = new HashMap<>();
+      private final Map<String, Integer> footerBands = new HashMap<>();
       private int charts;
       private int tables;
       private Step onDraw = () -> {};

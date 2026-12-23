@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet.pdf;
 
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -30,6 +31,7 @@ import inetsoft.report.internal.ElementIterator;
 import inetsoft.report.ReportSheet;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
 import inetsoft.sree.portal.PortalThemesManager;
@@ -239,6 +241,75 @@ class PDFVSExporterLightExportTest {
       assertSameContent(lightDashboard(), light);
    }
 
+   // through a print layout, that of the dashboard or that of an embedded one
+   // A dark chart is queried again, and so is any embedded one, and the fixture's data has no time. A
+   // chart that is light already is drawn from the viewer's data, here with a made up time
+   @ParameterizedTest
+   @CsvSource({ "false,true", "false,false", "true,true", "true,false" })
+   void aPrintedFooterIsLightAndHasItsTime(boolean inherited, boolean dark) throws Exception {
+      Viewsheet sheet = inherited ? child : vs;
+
+      if(inherited) {
+         for(Assembly assembly : vs.getAssemblies()) {
+            if(assembly != vs.getAssembly("Child")) {
+               vs.removeAssembly(assembly.getName());
+            }
+         }
+
+         child.setPrimary(true);
+      }
+
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) sheet.getAssembly("Chart").getInfo();
+      RichTitle footer = FooterFixtures.updated();
+      FooterFixtures.add(footer, 0, 0, run("a", "FOOTAUTHOR", AUTHOR));
+      info.setFooter(footer);
+
+      if(!dark) {
+         info.setVizMark(VizMark.MODERN_LIGHT);
+         info.initDefaultFormat();
+      }
+
+      printLayout(sheet);
+      // the fixture leaves it at 0, a footer without a size is not drawn
+      sheet.getLayoutInfo().getPrintLayout().setScaleFont(1);
+      sheet.getLayoutInfo().getPrintLayout().setVSAssemblyLayouts(new ArrayList<>(List.of(
+         new VSAssemblyLayout("Chart", new Point(), new Dimension(400, 250)))));
+      box.resetAll(new ChangedAssemblyList());
+      ViewsheetSandbox own = inherited ? box.getSandbox("Child") : box;
+      String name = info.getAbsoluteName();
+      assertNotNull(box.getData(name), "premise: the viewer has read it");
+      // the fixture's data is embedded, which has no time
+      ((DataMap) ReflectionTestUtils.getField(own, "readTimes"))
+         .put("Chart", 1_000_000_000_000L, DataMap.NORMAL);
+      LookDump.forgetDrawn(box);
+      box.getVGraphPair(name, true, null);
+      assertEquals(DataTime.of(1_000_000_000_000L), info.getDataTime(), "premise");
+
+      pdf(false, box);
+      // a print layout as designed is made from the viewer's own sheet
+      DataTime viewed = info.getDataTime();
+      ResolvedRichTitle designed = printedTitles.get("Source: Billing");
+      Set<Color> designedInks = printed.get("Source: Billing");
+      String light = pdf(true, box);
+      ResolvedRichTitle drawn = printedTitles.get("Source: Billing");
+
+      String text = FooterFixtures.drawn(drawn);
+      assertTrue(text.contains(dark || inherited ? "|Updated \u2014" : "|Updated 2001-09-0"), text);
+
+      if(!dark) {
+         assertEquals(FooterFixtures.drawn(designed), text);
+      }
+
+      assertEquals(designed.getLaneHeight(), drawn.getLaneHeight());
+      assertEquals(Set.of(Tone.MUTED.ink(dark), AUTHOR.resolve(RunColor.Role.INK, dark)),
+                   designedInks, "premise");
+      assertEquals(Set.of(Tone.MUTED.ink(false), AUTHOR.resolve(RunColor.Role.INK, false)),
+                   printed.get("Source: Billing"));
+      assertTrue(light.contains("FOOTAUTHOR"), "on the page");
+      assertFalse(fills(light).contains(Tone.MUTED.ink(true)));
+      assertEquals(viewed, info.getDataTime());
+   }
+
    // one run to a line, so that none is cut
    private static void addTableTitles(Viewsheet sheet, String... names) {
       for(String name : names) {
@@ -425,6 +496,7 @@ class PDFVSExporterLightExportTest {
       }
 
       printed.clear();
+      printedTitles.clear();
 
       for(Object report : (List<?>)
          ReflectionTestUtils.getField(exporter, PDFVSExporter.class, "reportList"))
@@ -437,8 +509,10 @@ class PDFVSExporterLightExportTest {
             {
                ResolvedRichTitle title =
                   (ResolvedRichTitle) ReflectionTestUtils.getField(painter, "rt");
-               printed.put(title.getCells().get(0).getLines().get(0).getRuns().get(0).getText(),
-                           colors(title));
+               String first =
+                  title.getCells().get(0).getLines().get(0).getRuns().get(0).getText();
+               printed.put(first, colors(title));
+               printedTitles.put(first, title);
             }
          }
       }
@@ -646,6 +720,7 @@ class PDFVSExporterLightExportTest {
    private Viewsheet child;
    // the first run's text of each rich title in the last print layout, and all its colours
    private final Map<String, Set<Color>> printed = new HashMap<>();
+   private final Map<String, ResolvedRichTitle> printedTitles = new HashMap<>();
 
    private static final String TABLE = "TableView1";
    private static final VizContext DARK = VizContext.of(VizMark.MODERN_DARK);

@@ -17,14 +17,19 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.graph.VGraph;
+import inetsoft.graph.data.DataSet;
 import inetsoft.mv.MVAssetQuery;
+import inetsoft.report.LibManagerProvider;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.test.*;
@@ -46,6 +51,9 @@ import inetsoft.util.script.graal.pool.PoolConfig;
 import org.apache.derby.jdbc.EmbeddedDataSource;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
@@ -53,6 +61,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.Dimension;
+import java.io.ByteArrayOutputStream;
 import java.security.Principal;
 import java.sql.Connection;
 import java.sql.Statement;
@@ -267,6 +276,107 @@ class ChartReadTimeTest {
       second = open(Source.CROSSTAB);
       assertNear(first, draw(second), "second");
       assertTrue(refresh(box) >= first + 120, "and follows it");
+   }
+
+   /**
+    * A light export (#85033) draws from its own view of the sandbox, and shows the time of the data
+    * it draws: the viewer's, as an export as designed does.
+    */
+   @ParameterizedTest
+   @CsvSource({ "MODERN_LIGHT,false", "MODERN_LIGHT,true", "MODERN_DARK,false", "MODERN_DARK,true" })
+   void aLightExportShowsWhenTheViewersDataWasRead(VizMark mark, boolean embedded) throws Exception {
+      box = open(Source.TABLE);
+      info(box).setVizMark(mark);
+      String name = embedded ? embed() : CHART;
+      box.executeView(name, false);
+      assertTrue(box.getVGraphPair(name).isPlotted(), "premise: a plot");
+      ChartVSAssemblyInfo info =
+         ((ChartVSAssembly) box.getViewsheet().getAssembly(name)).getChartInfo();
+      DataTime viewer = info.getDataTime();
+      assertTrue(viewer.millis() > 0, "premise");
+      Thread.sleep(120);
+
+      // any export drops the data of an embedded chart, and a light one that of a dark chart, but the
+      // query's result is still there
+      assertNear(viewer.millis(), export(false).millis(), "as designed");
+      assertNear(viewer.millis(), export(true).millis(), "light");
+      assertNear(viewer.millis(), info.getDataTime().millis(), "the viewer's own");
+   }
+
+   // the results are not kept any more: what is still in the sandbox is drawn, with its time
+   @ParameterizedTest
+   @EnumSource(value = VizMark.class, names = { "MODERN_LIGHT", "MODERN_DARK" })
+   void aLightExportThatReadsAgainShowsTheNewTime(VizMark mark) throws Exception {
+      box = open(Source.TABLE);
+      info(box).setVizMark(mark);
+      long first = draw(box);
+      Thread.sleep(120);
+      clearCaches();
+      executions.set(0);
+      assertEquals(first, export(false).millis(), "as designed");
+      assertEquals(0, executions.get());
+
+      long light = export(true).millis();
+
+      if(mark == VizMark.MODERN_LIGHT) {
+         assertEquals(first, light);
+         assertEquals(0, executions.get());
+      }
+      else {
+         assertEquals(1, executions.get(), "a dark chart is queried again");
+         assertTrue(light >= first + 120, first + " " + light);
+      }
+
+      assertEquals(first, info(box).getDataTime().millis(), "the viewer's own");
+      assertEquals(first, box.getChartDataTime(CHART).millis());
+   }
+
+   // puts the opened dashboard into another one
+   private String embed() {
+      Viewsheet child = box.getViewsheet();
+      Viewsheet parent = new Viewsheet();
+      ReflectionTestUtils.setField(parent, "ws", new Worksheet());
+      child.setEntry(entry("child"));
+      child.createVSAssembly("Child");
+      parent.addAssembly(child);
+      ViewsheetSandbox root = new ViewsheetSandbox(
+         parent, AbstractSheet.SHEET_RUNTIME_MODE, null, false, entry("parent"));
+      box.dispose();
+      box = root;
+      ReflectionTestUtils.setField(root.getSandbox("Child"), "wbox",
+                                   new AssetQuerySandbox(child.getBaseWorksheet()));
+      return "Child." + CHART;
+   }
+
+   // the time of the only chart, in a PDF without its plot
+   private DataTime export(boolean light) throws Exception {
+      DataTime[] time = new DataTime[1];
+      PDFVSExporter exporter = new PDFVSExporter(
+         LibManagerProvider.getInstance(), Cluster.getInstance(),
+         FileSystemService.getInstance(), DataSpace.getDataSpace(), new ByteArrayOutputStream())
+      {
+         @Override
+         protected void writeChart(ChartVSAssembly chart, VGraph graph, DataSet data,
+                                   boolean imgOnly)
+         {
+         }
+
+         // the title, as core has no fonts of the PDF
+         @Override
+         protected void writeText(VSAssembly assembly, String txt) {
+         }
+
+         @Override
+         protected void drawFooter(ChartVSAssemblyInfo info, TextVSAssembly footerBox,
+                                   ResolvedRichTitle footer, String alt)
+         {
+            time[0] = info.getDataTime();
+         }
+      };
+      exporter.setLightExport(light);
+      exporter.export(box, "View", 0, null);
+      assertNotNull(time[0], "premise: a footer");
+      return time[0];
    }
 
    @Test
