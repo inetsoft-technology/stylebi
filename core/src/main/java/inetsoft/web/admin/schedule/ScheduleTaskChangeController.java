@@ -142,7 +142,7 @@ public class ScheduleTaskChangeController {
       for(Principal subscriber : portalSubscribers.values()) {
          if(!ScheduleManager.isInternalTask(name) && checkPortalPermission(subscriber, name) && shouldHandleReceivedMessage(name, subscriber)) {
             ScheduleTask task = scheduleManager.getScheduleTask(name, getSubscriberOrgId(subscriber));
-            ScheduleTaskModel taskModel = createModel(subscriber, task, message);
+            ScheduleTaskModel taskModel = portalModel(subscriber, createModel(subscriber, task, message));
             ScheduleTaskChange model = ScheduleTaskChange.builder()
                .name(taskModel == null ? message.getTaskName() : taskModel.name())
                .type(ScheduleTaskChange.Type.ACTIVITY)
@@ -219,6 +219,7 @@ public class ScheduleTaskChangeController {
                task, activity, Catalog.getCatalog(subscriber), scheduleService.isSecurityEnabled())
             .canDelete(scheduleService.canDeleteTask(task, subscriber))
             .build();
+         taskModel = portalModel(subscriber, taskModel);
          ScheduleTaskChange model = ScheduleTaskChange.builder()
             .name(taskModel == null ? message.getTaskName() : taskModel.name())
             .type(type)
@@ -354,6 +355,11 @@ public class ScheduleTaskChangeController {
 
    private boolean checkAdminPermission(Principal subscriber, ScheduleTask task) {
       return task == null || SUtil.getRepletEngine(repository).hasTaskPermission(task, subscriber);
+   }
+
+   // Bug #85247, a portal user does not get the stack trace of a failed run
+   private ScheduleTaskModel portalModel(Principal subscriber, ScheduleTaskModel model) {
+      return model == null ? null : scheduleService.toPortalModel(model, subscriber);
    }
 
    private ScheduleTaskModel createModel(Principal subscriber, ScheduleTask task,
