@@ -88,7 +88,7 @@ export class CreateTaskFolderDialogComponent implements OnInit {
          this.http.post(TASK_FOLDER_CHECK_DUPLICATE_URI, this.parentFolder, {params})
             .subscribe((duplicate: boolean) => {
                if(duplicate) {
-                  ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", "Duplicate Name");
+                  ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", "_#(js:Duplicate Name)");
                }
                else {
                   this.onCommit.emit({folderName: this.control.value, parentFolder : this.parentFolder});

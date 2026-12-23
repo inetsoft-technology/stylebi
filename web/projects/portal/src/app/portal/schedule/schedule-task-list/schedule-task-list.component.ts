@@ -331,7 +331,7 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
             }
 
             ComponentTool.showHttpError(
-               "Failed to change the schedule task view", error, this.modal);
+               "_#(js:schedule.page.error.changeViewFailed)", error, this.modal);
          }
       });
    }
@@ -421,11 +421,11 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
       if(error.statusText && error.statusText.toLowerCase() == "forbidden") {
          ComponentTool.showMessageDialog(
             this.modal, "_#(js:Error)",
-            "You have no schedule permission, please contact administrator");
+            "_#(js:schedule.page.error.noSchedulePermission)");
       }
       else {
          ComponentTool.showHttpError(
-            "Failed to load schedule tasks", error, this.modal);
+            "_#(js:schedule.page.error.loadTasksFailed)", error, this.modal);
       }
    }
 
@@ -442,7 +442,7 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
          (model: ScheduleTaskDialogModel) => this.navigateToTaskEditor(model.name, model.taskDefaultTime, true),
          (error) => {
             this.loading = false;
-            ComponentTool.showHttpError("Failed to get schedule task model", error, this.modal);
+            ComponentTool.showHttpError("_#(js:schedule.page.error.getTaskModelFailed)", error, this.modal);
          },
          () => this.loading = false
       );
@@ -648,7 +648,7 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
 
       this.http.get(STOP_TASKS_URI, options).subscribe(
          () => this.loadTasks(),
-         (error) => ComponentTool.showHttpError("Failed to stop selected task", error, this.modal)
+         (error) => ComponentTool.showHttpError("_#(js:schedule.page.error.stopTaskFailed)", error, this.modal)
       );
    }
 

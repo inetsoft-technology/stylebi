@@ -244,7 +244,7 @@ export class AddParameterDialog implements OnInit {
          for(let i = 0; i < values.length; i++) {
             if(!this.isValidDataTypeValue(values[i], this.model.type)) {
                ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
-                  "Please make sure your values are correct for the selected data type.");
+                  "_#(js:schedule.page.error.parameterValueType)");
                return false;
             }
          }

@@ -367,7 +367,7 @@ describe("AddParameterDialog - single pass", () => {
          expect(showMessageDialogSpy).toHaveBeenCalledWith(
             MODAL_MOCK,
             "_#(js:Error)",
-            "Please make sure your values are correct for the selected data type.",
+            "_#(js:schedule.page.error.parameterValueType)",
          );
          expect(commitSpy).not.toHaveBeenCalled();
       });
