@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../common/util/gui-tool";
 import { Component, EventEmitter, OnInit, Output } from "@angular/core";
 import { ModelService } from "../../widget/services/model.service";
 import { ArrangeDashboardDialogModel } from "./arrange-dashboard-dialog-model";
@@ -46,6 +47,11 @@ export class ArrangeDashboardDialog implements OnInit {
    model: ArrangeDashboardDialogModel;
 
    constructor(private modelService: ModelService) {
+   }
+
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    ngOnInit(): void {

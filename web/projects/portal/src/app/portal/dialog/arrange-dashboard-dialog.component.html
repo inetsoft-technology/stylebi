@@ -30,7 +30,10 @@
             _#(Disable All)
           </button>
         </div>
-        <table resizableTable class="table table-hover table-sm table-bordered" [style.max-height.px]="380">
+        <div [class.arrange-dashboard-table-shell]="vizShell">
+        <table resizableTable class="table table-hover table-sm"
+          [class.table-bordered]="!vizShell" [class.arrange-dashboard-table]="vizShell"
+          [style.max-height.px]="380">
           <thead>
             <tr>
               <th>
@@ -68,13 +71,21 @@
             }
           </tbody>
         </table>
+        </div>
       </div>
     }
   </ng-template>
   <ng-template wDialogButtons>
-    <button type="button" class="btn btn-primary" (click)="okClicked()" [disabled]="!isValid()">
-      _#(OK)
-    </button>
-    <button type="button" class="btn btn-default" (click)="closeDialog()">_#(Cancel)</button>
+    @if (vizShell) {
+      <button type="button" class="btn btn-default" (click)="closeDialog()">_#(Cancel)</button>
+      <button type="button" class="btn btn-primary" (click)="okClicked()" [disabled]="!isValid()">
+        _#(OK)
+      </button>
+    } @else {
+      <button type="button" class="btn btn-primary" (click)="okClicked()" [disabled]="!isValid()">
+        _#(OK)
+      </button>
+      <button type="button" class="btn btn-default" (click)="closeDialog()">_#(Cancel)</button>
+    }
   </ng-template>
 </w-standard-dialog>

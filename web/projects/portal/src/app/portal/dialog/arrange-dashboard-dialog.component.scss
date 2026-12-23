@@ -25,3 +25,36 @@
   border-radius: var(--inet-radius-md);
   background-color: var(--inet-card-bg-color);
 }
+
+// Modern look: rows divided by thin horizontal lines inside the shell, no column lines.
+.arrange-dashboard-table {
+  margin-bottom: 0;
+
+  th {
+    text-align: left;
+    font-weight: 600;
+    background-color: var(--inet-table-heading-bg-color);
+  }
+
+  th,
+  td {
+    border-width: 0 0 1px;
+    border-color: var(--inet-table-border-color);
+  }
+
+  tbody tr:last-child td {
+    border-bottom-width: 0;
+  }
+
+  tbody tr:hover td {
+    background-color: var(--inet-table-hover-bg-color);
+  }
+}
+
+:host-context(.viz-shell) {
+  // natural-width footer buttons, right aligned (the shared rule stretches every footer child)
+  ::ng-deep .modal-footer-spacer {
+    flex-grow: 0;
+    flex-basis: 0;
+  }
+}

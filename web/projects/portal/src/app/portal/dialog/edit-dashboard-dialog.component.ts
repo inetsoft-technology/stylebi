@@ -76,6 +76,11 @@ export class EditDashboardDialog implements OnInit {
    {
    }
 
+   // Modern look (Modern visualization on).
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    ngOnInit(): void {
       this.isNew = !this.dashboard;
       this.mobile = GuiTool.isMobileDevice();
