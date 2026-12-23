@@ -6368,6 +6368,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+         RichTitleAssemblyInfo titleHost = RichTitleAssemblyInfo.of(assembly);
 
          // if executing view, the dynamic values of the assembly will be re-executed.
          // however, if the value of a dynamic proeprty is set in script, it would not
@@ -6380,10 +6381,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                .forEach(v -> v.setRValue(null));
          }
          // nothing left to replace what the last script wrote to the title
-         else if(assembly instanceof ChartVSAssembly chart &&
-            chart.getChartInfo().getRichTitle() != null)
-         {
-            chart.getChartInfo().getRichTitle().clearScript();
+         else if(titleHost != null && titleHost.getRichTitle() != null) {
+            titleHost.getRichTitle().clearScript();
          }
 
          // view might depend on the dynamic values from data
@@ -6403,9 +6402,13 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          executeViewDynamicValues(name, assembly);
 
-         if(assembly instanceof ChartVSAssembly chart) {
-            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
-            updateRichTitlePresence(chart, chart.getChartInfo().getRichTitle());
+         if(titleHost != null) {
+            // a title of the view values is matched with them
+            if(titleHost.isTitleEvaluatedWithData()) {
+               matchRichTitle(assembly, getRichTitle(assembly));
+            }
+
+            updateRichTitlePresence(assembly, getRichTitle(assembly));
          }
 
          List<DynamicValue> hvalues = assembly.getHyperlinkDynamicValues();
@@ -6532,8 +6535,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          // a script may have changed which runs read their series' presence
          if(titleScripted || isTitleScripted(assembly)) {
-            updateRichTitlePresence(
-               assembly, ((ChartVSAssembly) assembly).getChartInfo().getRichTitle());
+            updateRichTitlePresence(assembly, getRichTitle(assembly));
          }
 
          // reposition input child in bottom-tab container after script may
@@ -7013,9 +7015,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
    // whether scripts changed the assembly's rich title
    private static boolean isTitleScripted(VSAssembly assembly) {
-      RichTitle title = assembly instanceof ChartVSAssembly chart ?
-         chart.getChartInfo().getRichTitle() : null;
+      RichTitle title = getRichTitle(assembly);
       return title != null && title.hasOverrides();
+   }
+
+   // the rich title of an assembly, or null when it has none or can't show one
+   private static RichTitle getRichTitle(Assembly assembly) {
+      RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
+      return host == null ? null : host.getRichTitle();
    }
 
    /**
@@ -7025,7 +7032,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public TitleScript beginTitleScript(VSAssembly assembly) {
       return TitleScript.begin(
          new TitleWriter(TitleWriter.Kind.ASSEMBLY, assembly.getAbsoluteName()),
-         assembly instanceof ChartVSAssembly chart ? chart.getChartInfo().getRichTitle() : null);
+         getRichTitle(assembly));
    }
 
    /**
@@ -7060,8 +7067,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    // the rich titles of this viewsheet and the embedded ones that scripts may have written to
    private List<RichTitle> getScriptedTitles() {
       return disposed || vs == null ? List.of() : Arrays.stream(vs.getAssemblies(true))
-         .filter(ChartVSAssembly.class::isInstance)
-         .map(assembly -> ((ChartVSAssembly) assembly).getChartInfo().getRichTitle())
+         .map(ViewsheetSandbox::getRichTitle)
          .filter(title -> title != null && title.isScriptable())
          .toList();
    }
@@ -7076,21 +7082,22 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       for(Assembly assembly : vs.getAssemblies(true)) {
-         if(!(assembly instanceof ChartVSAssembly chart) ||
-            !chart.getChartInfo().takeTitleWritten())
-         {
+         RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
+
+         if(host == null || !host.takeTitleWritten()) {
             continue;
          }
 
-         Viewsheet cvs = chart.getViewsheet();
+         VSAssembly titled = (VSAssembly) assembly;
+         Viewsheet cvs = titled.getViewsheet();
          ViewsheetSandbox box = cvs == vs || !cvs.isEmbedded() ? this :
             getSandbox(cvs.getAbsoluteName());
 
          if(box != null) {
-            RichTitle rt = chart.getChartInfo().getRichTitle();
-            box.matchRichTitle(chart, rt);
+            RichTitle rt = host.getRichTitle();
+            box.matchRichTitle(titled, rt);
             // only cached data, a script may run inside a data fetch
-            box.updateRichTitlePresence(chart, rt, true);
+            box.updateRichTitlePresence(titled, rt, true);
          }
       }
    }
@@ -8101,8 +8108,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             DateComparisonExpressions.uses(chart.getChartInfo().getRichTitle());
          // a title that reads the periods would ask for them again
          boolean title = !readsPeriods || readingPeriods.get() == null;
-         List<DynamicValue> titleValues = chart == null ? List.of() :
-            ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getTitleDynamicValues();
+         RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
+         // else its values are view values
+         boolean dataTimed = host != null && host.isTitleEvaluatedWithData();
+         List<DynamicValue> titleValues = dataTimed ? host.getTitleDynamicValues() : List.of();
 
          if(!titleValues.isEmpty()) {
             // a failing title is presentation only, evaluate it apart so that an export can
@@ -8113,28 +8122,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                applyDateComparison(chart);
             }
 
-            ScriptException titleFailure = null;
-
-            for(DynamicValue titleValue : title ? titleValues : List.<DynamicValue>of()) {
-               try {
-                  executeDynamicValues(assembly.getName(), List.of(titleValue));
-               }
-               catch(ScriptException ex) {
-                  if(skipExportDynamicValueError(assembly.getName(), ex)) {
-                     continue;
-                  }
-
-                  // a stop or a failed table load still ends the title at once
-                  if(ScriptTimeoutGuard.isStop(ex) || TableLoadException.find(ex) != null) {
-                     throw ex;
-                  }
-
-                  // run the later values too, so that none keeps an earlier state's value
-                  if(titleFailure == null) {
-                     titleFailure = ex;
-                  }
-               }
-            }
+            ScriptException titleFailure = runTitleValues(
+               assembly.getName(), title ? titleValues : List.of());
 
             if(titleFailure != null) {
                throw titleFailure;
@@ -8144,14 +8133,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             executeDynamicValues(assembly.getName(), values);
          }
 
-         if(chart != null && title) {
-            RichTitle rt = chart.getChartInfo().getRichTitle();
-            matchRichTitle(chart, rt);
+         if(dataTimed && title) {
+            RichTitle rt = getRichTitle(assembly);
+            matchRichTitle(assembly, rt);
 
             // only cached data: an update may run before the data is current (reset), and
             // inside the chart's own fetch there is none yet
-            if(needsPresence(rt) && !isFetchingData(chart)) {
-               updateRichTitlePresence(chart, rt, true);
+            if(needsPresence(rt) && !isFetchingData(assembly)) {
+               updateRichTitlePresence(assembly, rt, true);
             }
          }
 
@@ -8167,6 +8156,39 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       if(dynamicBinding) {
          GraphFormatUtil.fixDefaultNumberFormat(chart.getChartDescriptor(), chart.getVSChartInfo());
       }
+   }
+
+   /**
+    * Runs the values of a title one by one, so that a failing one doesn't stop the others.
+    * @return the first failure an export does not skip, or null; the caller decides what it fails.
+    */
+   private ScriptException runTitleValues(String name, List<DynamicValue> values)
+      throws Exception
+   {
+      ScriptException failure = null;
+
+      for(DynamicValue value : values) {
+         try {
+            executeDynamicValues(name, List.of(value));
+         }
+         catch(ScriptException ex) {
+            if(skipExportDynamicValueError(name, ex)) {
+               continue;
+            }
+
+            // a stop or a failed table load still ends the title at once
+            if(ScriptTimeoutGuard.isStop(ex) || TableLoadException.find(ex) != null) {
+               throw ex;
+            }
+
+            // run the later values too, so that none keeps an earlier state's value
+            if(failure == null) {
+               failure = ex;
+            }
+         }
+      }
+
+      return failure;
    }
 
    private static List<DynamicValue> exclude(List<DynamicValue> values,
@@ -8548,12 +8570,35 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * reference to a cell (e.g. $total) or a bad expression fails here although the
     * rendering evaluates it per cell with a fallback (VSFormatTableLens). A failure of
     * such a value is therefore ignored (a stopped script is still rethrown) and does not skip the other values. Any other
-    * value (object/title format, enabled, visible) still fails the call.
+    * value (object/title format, enabled, visible) still fails the call. The values of a rich
+    * title that belongs to the view run one by one after the others, then its rules are tested,
+    * and the first failure of them fails the call at the end.
     * @param name assembly name.
     * @param assembly the assembly.
     */
    public void executeViewDynamicValues(String name, VSAssembly assembly) throws Exception {
       List<DynamicValue> values = assembly.getViewDynamicValues(true);
+      RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
+
+      if(host == null || host.isTitleEvaluatedWithData() || host.getRichTitle() == null) {
+         executeViewDynamicValues(name, assembly, values);
+         return;
+      }
+
+      List<DynamicValue> titleValues = host.getTitleDynamicValues();
+      executeViewDynamicValues(name, assembly, exclude(values, titleValues));
+      ScriptException titleFailure = runTitleValues(name, titleValues);
+      matchRichTitle(assembly, getRichTitle(assembly));
+
+      if(titleFailure != null) {
+         throw titleFailure;
+      }
+   }
+
+   private void executeViewDynamicValues(String name, VSAssembly assembly,
+                                         List<DynamicValue> values)
+      throws Exception
+   {
       List<DynamicValue> cellValues = assembly.getVSAssemblyInfo().getCellFormatDynamicValues();
 
       if(cellValues.isEmpty()) {
@@ -8588,9 +8633,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
    /**
     * Tests the rules of a rich title's runs and cell boxes against their drivers, keeping each match.
-    * Run it after the title's values are executed. Inside a match of the same chart on this
+    * Run it after the title's values are executed. Inside a match of the same assembly on this
     * thread it does nothing.
-    * @param assembly the chart the title belongs to.
+    * @param assembly the assembly the title belongs to.
     * @param rt the rich title, or null for none.
     */
    public void matchRichTitle(VSAssembly assembly, RichTitle rt) {
@@ -8606,7 +8651,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return;
       }
 
-      // a threshold reading the chart's data gets here again through getData()
+      // a threshold reading the assembly's own data can get here again through getData()
       Set<String> matching = matchingTitles.get();
       String key = assembly.getAbsoluteName();
 
@@ -8819,19 +8864,24 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
-    * Clear a failed value of the chart's rich title, so its run draws as missing, not stale.
-    * If the value read unavailable data, the chart's own data that the title may have loaded is
-    * dropped too, so that the next read fails alike instead of drawing the chart without it.
+    * Clear a failed value of the assembly's rich title, so its run draws as missing, not stale.
+    * If the value read unavailable data, the data of a chart that the title may have loaded is
+    * dropped too, so that the next read fails alike instead of drawing the chart without it. A
+    * title of the view values leaves the data alone, which another read would only query again.
     */
    private void clearRichTitleValue(String name, DynamicValue dval, Exception failure) {
-      if(vs != null && vs.getAssembly(name) instanceof ChartVSAssembly chart) {
-         RichTitle rt = chart.getChartInfo().getRichTitle();
+      RichTitleAssemblyInfo host = vs == null ? null :
+         RichTitleAssemblyInfo.of(vs.getAssembly(name));
+
+      if(host != null) {
+         RichTitle rt = host.getRichTitle();
 
          if(rt != null && rt.getDynamicValues().stream().anyMatch(v -> v == dval)) {
             dval.setRValue(null);
 
-            if(DataUnavailable.find(failure) != null ||
-               TableLoadException.find(failure) != null)
+            if(host.isTitleEvaluatedWithData() &&
+               (DataUnavailable.find(failure) != null ||
+                TableLoadException.find(failure) != null))
             {
                dmap.removeAll(name);
                dKeyMap.removeAll(name);

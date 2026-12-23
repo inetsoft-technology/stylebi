@@ -40,6 +40,20 @@ public abstract class RichTitleHost {
    protected abstract String getName();
 
    /**
+    * @return true if the rich title is drawn.
+    */
+   protected boolean isRichTitleActive() {
+      return getRichTitle() != null;
+   }
+
+   /**
+    * @return what a screen reader says for the title, as the running script reads it.
+    */
+   protected String getSpokenTitle() {
+      return null;
+   }
+
+   /**
     * @param name what follows "series:" in a script colour.
     * @return the colour of the series, or null for an unknown series or a host without series.
     */
@@ -88,6 +102,29 @@ public abstract class RichTitleHost {
       }
 
       return new RichTitleCellScriptable(this, r, c);
+   }
+
+   /**
+    * @return what a screen reader says for the title.
+    */
+   public Object getAltText() {
+      return getSpokenTitle();
+   }
+
+   /**
+    * Sets what a screen reader says for a rich title at runtime; null goes back to the design.
+    */
+   public void setAltText(Object value) {
+      if(!isRichTitleActive()) {
+         report("ignores titleAltText, its title is not a rich title");
+         return;
+      }
+
+      Object text = RichTitleValues.toModel(TitleProperty.ALT_TEXT, value, false, this);
+
+      if(text == RichTitleValues.INVALID || !getRichTitle().overrideAltText(text)) {
+         report("ignores the value " + RichTitleValues.describe(value) + " of titleAltText");
+      }
    }
 
    /**

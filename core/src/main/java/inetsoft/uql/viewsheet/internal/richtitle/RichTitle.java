@@ -872,6 +872,22 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       return override(TitleOverrides.Key.title(TitleProperty.ALT_TEXT), value);
    }
 
+   /**
+    * Writes what a script sets as the component's title to the title run, over what an earlier
+    * write to the run gave it. A symbol or no such run ignores it.
+    */
+   public void writeTitleRun(String value) {
+      if(getRun(RichTitleLocalization.TITLE_RUN_ID) instanceof TextRun run) {
+         // the later write wins
+         if(isRunOverridden(run.getId(), TitleProperty.VALUE)) {
+            overrideRun(run.getId(), TitleProperty.VALUE, INHERIT);
+         }
+
+         run.getValue().setRValue(value);
+         titleWritten = true;
+      }
+   }
+
    private boolean override(TitleOverrides.Key key, Object value) {
       if(!key.prop().accepts(value)) {
          return false;
@@ -907,11 +923,15 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    }
 
    /**
-    * @return true if scripts wrote or dropped a value since the last call.
+    * @return true if scripts wrote or dropped a value, or wrote the title run, since the last
+    *         call.
     */
    public boolean takeWritten() {
       TitleOverrides current = overrides;
-      return current != null && current.takeWritten();
+      boolean overridden = current != null && current.takeWritten();
+      boolean written = titleWritten;
+      titleWritten = false;
+      return written || overridden;
    }
 
    /**
@@ -1083,4 +1103,6 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    private DynamicValue2 altText;
    // runtime only, never saved or compared
    private transient volatile TitleOverrides overrides;
+   // a script wrote the title run; a clone carries it
+   private transient boolean titleWritten;
 }

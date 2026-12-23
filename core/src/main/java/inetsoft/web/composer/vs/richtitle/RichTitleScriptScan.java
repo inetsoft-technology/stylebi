@@ -17,7 +17,7 @@
  */
 package inetsoft.web.composer.vs.richtitle;
 
-import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -27,16 +27,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Finds out whether a chart's script writes the chart's title, and which title runs it names.
+ * Finds out whether an assembly's script writes its own title, and which title runs it names.
  */
 public final class RichTitleScriptScan {
    private RichTitleScriptScan() {
    }
 
    /**
-    * @return true if the chart's script is enabled and sets the title.
+    * @return true if the assembly's script is enabled and sets the title.
     */
-   public static boolean setsTitle(ChartVSAssemblyInfo info) {
+   public static boolean setsTitle(VSAssemblyInfo info) {
       if(info == null || !info.isScriptEnabled()) {
          return false;
       }
@@ -77,10 +77,10 @@ public final class RichTitleScriptScan {
    }
 
    /**
-    * @return the run names the chart's script passes to <tt>titleRun</tt>, each once and in
+    * @return the run names the assembly's script passes to <tt>titleRun</tt>, each once and in
     *         order; none when the script is disabled or blank.
     */
-   public static List<String> runNames(ChartVSAssemblyInfo info) {
+   public static List<String> runNames(VSAssemblyInfo info) {
       return info == null || !info.isScriptEnabled() ? new ArrayList<>() :
          runNames(info.getScript(), info.getName());
    }

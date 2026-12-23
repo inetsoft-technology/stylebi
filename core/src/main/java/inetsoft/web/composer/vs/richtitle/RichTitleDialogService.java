@@ -60,7 +60,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Opens a chart's title in the rich title dialog and resolves the dialog's drafts.
+ * Opens an assembly's title in the rich title dialog and resolves the dialog's drafts.
  */
 @Service
 @ClusterProxy
@@ -71,7 +71,7 @@ public class RichTitleDialogService {
 
    /**
     * @return the stored rich title, else the plain title converted, or null unless the assembly
-    *         is a marked chart.
+    *         is marked and can show a rich title.
     */
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public RichTitleDialogModel getModel(@ClusterProxyKey String runtimeId, String objectId,
@@ -86,15 +86,15 @@ public class RichTitleDialogService {
       throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
-      ChartVSAssemblyInfo info = getMarkedChart(rvs, objectId);
+      RichTitleAssemblyInfo info = getMarkedHost(rvs, objectId);
 
       if(info == null) {
          return null;
       }
 
       RichTitle rich = info.getRichTitle();
-      boolean scriptSetsTitle = RichTitleScriptScan.setsTitle(info);
-      List<String> scriptRunNames = RichTitleScriptScan.runNames(info);
+      boolean scriptSetsTitle = RichTitleScriptScan.setsTitle((VSAssemblyInfo) info);
+      List<String> scriptRunNames = RichTitleScriptScan.runNames((VSAssemblyInfo) info);
 
       if(rich != null) {
          RichTitle copy = rich.clone();
@@ -103,13 +103,14 @@ public class RichTitleDialogService {
                                          scriptSetsTitle, scriptRunNames);
       }
 
-      return new RichTitleDialogModel(RichTitleDrafts.fromPlain(info.getTitleValue()), false,
+      String plain = info instanceof TitledVSAssemblyInfo titled ? titled.getTitleValue() : null;
+      return new RichTitleDialogModel(RichTitleDrafts.fromPlain(plain), false,
                                       scriptSetsTitle, scriptRunNames);
    }
 
    /**
-    * @return the outputs bound to one aggregate value, or an empty list unless the assembly is a
-    *         marked chart.
+    * @return the outputs bound to one aggregate value, or an empty list unless the assembly is
+    *         marked and can show a rich title.
     */
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public List<RichTitleTextValue> getTextValues(@ClusterProxyKey String runtimeId,
@@ -118,13 +119,13 @@ public class RichTitleDialogService {
    {
       return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
          RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
-         ChartVSAssemblyInfo info = getMarkedChart(rvs, objectId);
+         RichTitleAssemblyInfo info = getMarkedHost(rvs, objectId);
 
          if(info == null) {
             return new ArrayList<>();
          }
 
-         // the chart's own sheet, which is an embedded one for a chart inside it
+         // the assembly's own sheet, which is an embedded one for an assembly inside it
          return textValues(info.getViewsheet(), rvs);
       });
    }
@@ -139,9 +140,10 @@ public class RichTitleDialogService {
       throws Exception
    {
       return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
-         ChartVSAssemblyInfo info =
-            getMarkedChart(viewsheetService.getViewsheet(runtimeId, principal), objectId);
-         return info == null ? null : RichTitleComparisons.model(info);
+         RichTitleAssemblyInfo info =
+            getMarkedHost(viewsheetService.getViewsheet(runtimeId, principal), objectId);
+         return info instanceof ChartVSAssemblyInfo chart ?
+            RichTitleComparisons.model(chart) : null;
       });
    }
 
@@ -192,8 +194,8 @@ public class RichTitleDialogService {
    }
 
    /**
-    * Resolves a draft on a copy of the chart, as the chart would draw it.
-    * @return the preview, or null unless the assembly is a marked chart.
+    * Resolves a draft on a copy of the assembly, as the assembly would draw it.
+    * @return the preview, or null unless the assembly is marked and can show a rich title.
     */
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public RichTitlePreviewModel preview(@ClusterProxyKey String runtimeId, String objectId,
@@ -209,13 +211,16 @@ public class RichTitleDialogService {
       throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
-      ChartVSAssemblyInfo info = getMarkedChart(rvs, objectId);
+      RichTitleAssemblyInfo info = getMarkedHost(rvs, objectId);
 
       if(info == null) {
          return null;
       }
 
-      ChartVSAssemblyInfo copy = (ChartVSAssemblyInfo) info.clone();
+      // only a chart has a plot, series, legends and a date comparison
+      ChartVSAssemblyInfo chart = info instanceof ChartVSAssemblyInfo c ? c : null;
+      RichTitleAssemblyInfo copy =
+         (RichTitleAssemblyInfo) ((VSAssemblyInfo) info).clone();
       RichTitle rich = RichTitleDrafts.toRichTitle(request == null ? null : request.getDraft());
       copy.setRichTitle(rich);
       applyOverrides(copy, request);
@@ -224,9 +229,9 @@ public class RichTitleDialogService {
       boolean openedPlain = request != null && request.getOpenedPlain() != null ?
          request.getOpenedPlain() : info.getRichTitle() == null;
 
-      if(openedPlain) {
-         copy.setUserTitleHeight(false);
-         copy.setTitleHeightValue(copy.getLegacyTitleHeight());
+      if(openedPlain && copy instanceof TitledVSAssemblyInfo titled) {
+         titled.setUserTitleHeight(false);
+         titled.setTitleHeightValue(titled.getLegacyTitleHeight());
       }
 
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
@@ -236,53 +241,58 @@ public class RichTitleDialogService {
       RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich, failures);
       RunTranslator tr = copy.getRunTranslator();
 
-      EGraph graph = plotGraph(box, objectId, info);
-      ChartSeriesTable table = ChartSeriesTable.of(graph, info.getVSChartInfo());
-      copy.setSeriesColors(table);
+      EGraph graph = chart == null ? null : plotGraph(box, objectId, chart);
+      ChartSeriesTable table = chart == null ? null :
+         ChartSeriesTable.of(graph, chart.getVSChartInfo());
       KeyEntries keys = KeyEntries.NONE;
       // empty only as read from a plot
       boolean keyEmpty = false;
 
       RichTitleLegendSymbolsModel legendSymbols = null;
 
-      if(rich.hasKey()) {
+      if(copy instanceof ChartVSAssemblyInfo chartCopy) {
+         chartCopy.setSeriesColors(table);
+      }
+
+      if(chart != null && rich.hasKey()) {
          List<ChartKeyLegends.Source> sources = List.of();
 
          try {
             sources = legendSources(graph);
-            legendSymbols = RichTitleLegendSymbols.model(info, sources);
+            legendSymbols = RichTitleLegendSymbols.model(chart, sources);
          }
          // no legend settings, the preview still answers
          catch(RuntimeException ex) {
             LOG.warn("Rich title preview could not read the legends of {}",
-                     info.getAbsoluteName(), ex);
+                     chart.getAbsoluteName(), ex);
             sources = List.of();
             legendSymbols = null;
          }
 
-         keys = keyTable(graph, info, RichTitleLegendSymbols.previewSpecs(
+         keys = keyTable(graph, chart, RichTitleLegendSymbols.previewSpecs(
             sources, request == null ? null : request.getLegendSymbols(),
-            VizContext.of(info)));
-         copy.setKeyEntries(keys);
+            VizContext.of(chart)));
+         ((ChartVSAssemblyInfo) copy).setKeyEntries(keys);
          keyEmpty = graph != null && keys != KeyEntries.NONE && keys.entries().isEmpty();
       }
 
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
-      VSCompositeFormat titleFormat =
-         copy.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
-      boolean userHeight = copy.isUserTitleHeight();
+      VSCompositeFormat titleFormat = copy.getRichTitleFormat();
+      boolean userHeight = !copy.isRichTitleAutoHeight();
+      int setHeight = copy.getRichTitleSetHeight();
 
       RichTitlePreviewModel model = new RichTitlePreviewModel();
       model.setTitle(resolved);
-      model.setDark(VizContext.of(copy).dark);
+      model.setDark(copy.getRichTitleContext().dark);
       model.setLaneWidth(copy.getRichTitleLaneWidth(copy.getPixelSize().width));
       model.setLaneHeight(resolved.getLaneHeight());
-      model.setBackground(RunColor.fixed(getBackground(copy, titleFormat)).toAttribute());
+      model.setBackground(
+         RunColor.fixed(getBackground((VSAssemblyInfo) copy, titleFormat)).toAttribute());
       model.setTitleInk(RunColor.fixed(RichTitleResolver.titleInk(titleFormat)).toAttribute());
-      model.setSetHeight(userHeight ? copy.getTitleHeightValue() : 0);
+      model.setSetHeight(setHeight);
       int need = resolved.getContentHeight() + insets.top + insets.bottom;
-      boolean tooTall = userHeight && need > copy.getTitleHeightValue();
+      boolean tooTall = userHeight && need > setHeight;
       model.setTooTall(tooTall);
       model.setNeedHeight(tooTall && keyTwoLines(resolved) ? need : 0);
       model.setSample(RichTitleSample.isCut(box, objectId));
@@ -290,16 +300,16 @@ public class RichTitleDialogService {
       model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
       model.setRuns(runPreviews(rich, titleFormat, tr));
       model.setBoxes(boxPreviews(rich));
-      addFindings(model, rich, titleFormat, tr, failures, comparisonOff(info, rich, principal));
+      addFindings(model, rich, titleFormat, tr, failures, comparisonOff(chart, rich, principal));
 
-      List<ChartSeriesTable.Entry> entries = legendEntries(table);
-      boolean legendShown = isColorLegendShown(info);
+      List<ChartSeriesTable.Entry> entries = chart == null ? List.of() : legendEntries(table);
+      boolean legendShown = chart != null && isColorLegendShown(chart);
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
       boolean cut = userHeight &&
-         keyCut(resolved, copy.getTitleHeightValue() - insets.top - insets.bottom);
+         keyCut(resolved, setHeight - insets.top - insets.bottom);
       model.setLegendOffer(legendShown && !cut &&
-                           isLegendOffer(info, rich, table, entries, keys, keyWhole(resolved)));
+                           isLegendOffer(chart, rich, table, entries, keys, keyWhole(resolved)));
       model.setKeyEmpty(keyEmpty);
       model.setLegendSymbols(legendSymbols);
       // the field's placeholder, so without the author's own sentence
@@ -312,11 +322,15 @@ public class RichTitleDialogService {
 
    /**
     * @return the note for each expression that reads the chart's date comparison while there is
-    *         none; empty when date comparison is applied.
+    *         none; empty when date comparison is applied, or without a chart.
     */
    private static Map<DynamicValue, String> comparisonOff(ChartVSAssemblyInfo info, RichTitle rich,
                                                           Principal principal)
    {
+      if(info == null) {
+         return Map.of();
+      }
+
       Map<DynamicValue, String> notes = new IdentityHashMap<>();
 
       for(DynamicValue value : rich.getDynamicValues()) {
@@ -784,10 +798,10 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return the opaque colour behind the title: its own fill over the chart's fill over the card
-    *         surface, each translucent fill flattened over the layer below it.
+    * @return the opaque colour behind the title: its own fill over the assembly's fill over the
+    *         card surface, each translucent fill flattened over the layer below it.
     */
-   private static Color getBackground(ChartVSAssemblyInfo info, VSCompositeFormat titleFormat) {
+   private static Color getBackground(VSAssemblyInfo info, VSCompositeFormat titleFormat) {
       Color background = VSObjectChromeDefaults.cardComposite(VizContext.of(info));
       VSCompositeFormat objectFormat = info.getFormat();
 
@@ -803,47 +817,49 @@ public class RichTitleDialogService {
    }
 
    /**
-    * Puts the unsaved settings of the chart property dialog in place of the stored ones.
+    * Puts the unsaved settings of the property dialog in place of the stored ones.
     */
-   private static void applyOverrides(ChartVSAssemblyInfo copy, RichTitlePreviewRequest request) {
+   private static void applyOverrides(RichTitleAssemblyInfo copy,
+                                      RichTitlePreviewRequest request)
+   {
       if(request == null) {
          return;
       }
 
       if(request.getWidth() != null) {
-         copy.setPixelSize(new Dimension(request.getWidth(), copy.getPixelSize().height));
+         ((VSAssemblyInfo) copy).setPixelSize(
+            new Dimension(request.getWidth(), copy.getPixelSize().height));
       }
 
       RichTitleDraft.Padding padding = request.getPadding();
 
-      if(padding != null) {
-         copy.setPadding(new Insets(padding.getTop(), padding.getLeft(), padding.getBottom(),
-                                    padding.getRight()));
+      if(padding != null && copy instanceof ChartVSAssemblyInfo chart) {
+         chart.setPadding(new Insets(padding.getTop(), padding.getLeft(), padding.getBottom(),
+                                     padding.getRight()));
+      }
+
+      if(!(copy instanceof TitledVSAssemblyInfo titled)) {
+         return;
       }
 
       if(request.getUserTitleHeight() != null) {
-         copy.setUserTitleHeight(request.getUserTitleHeight());
+         titled.setUserTitleHeight(request.getUserTitleHeight());
       }
 
       if(request.getTitleHeight() != null) {
-         copy.setTitleHeightValue(request.getTitleHeight());
+         titled.setTitleHeightValue(request.getTitleHeight());
       }
    }
 
    /**
-    * @return the chart's info, or null when the assembly is missing, not a chart or not marked.
+    * @return the assembly's info, or null when the assembly is missing, can't show a rich title or
+    *         is not marked.
     */
-   private static ChartVSAssemblyInfo getMarkedChart(RuntimeViewsheet rvs, String objectId) {
+   private static RichTitleAssemblyInfo getMarkedHost(RuntimeViewsheet rvs, String objectId) {
       Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
-      Assembly assembly = vs == null || objectId == null ? null : vs.getAssembly(objectId);
-
-      if(!(assembly instanceof ChartVSAssembly)) {
-         return null;
-      }
-
-      ChartVSAssemblyInfo info =
-         (ChartVSAssemblyInfo) ((ChartVSAssembly) assembly).getVSAssemblyInfo();
-      return VizContext.of(info).modern ? info : null;
+      RichTitleAssemblyInfo info = RichTitleAssemblyInfo.of(
+         vs == null || objectId == null ? null : vs.getAssembly(objectId));
+      return info != null && info.getRichTitleContext().modern ? info : null;
    }
 
    private final ViewsheetService viewsheetService;

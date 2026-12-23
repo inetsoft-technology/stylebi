@@ -228,7 +228,8 @@ public class TitleInfo implements AssetObject {
       VSUtil.renameDynamicValueDepended(oname, nname, title, vs);
 
       if(richTitle != null) {
-         richTitle.renameDepended(oname, nname, vs);
+         DateComparisonExpressions.keepCalls(
+            richTitle, () -> richTitle.renameDepended(oname, nname, vs));
       }
    }
 
