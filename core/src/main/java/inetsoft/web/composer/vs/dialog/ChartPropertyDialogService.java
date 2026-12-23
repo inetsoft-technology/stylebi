@@ -81,8 +81,10 @@ public class ChartPropertyDialogService {
       this.trapService = trapService;
    }
 
-   static void fillRichTitle(ChartVSAssemblyInfo info, TitlePropPaneModel m) {
-      m.setRichTitleMarked(VizContext.of(info).modern);
+   static <T extends VSAssemblyInfo & TitledVSAssemblyInfo & RichTitleAssemblyInfo>
+      void fillRichTitle(T info, TitlePropPaneModel m)
+   {
+      m.setRichTitleMarked(info.getRichTitleContext().modern);
 
       if(m.getRichTitleMarked() && RichTitleScriptScan.setsTitle(info)) {
          m.setScriptSetsTitle(Boolean.TRUE);
@@ -98,7 +100,7 @@ public class ChartPropertyDialogService {
          return;
       }
 
-      VSCompositeFormat format = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
+      VSCompositeFormat format = info.getRichTitleFormat();
       String flat = RichTitleText.flatten(rt, format);
       m.setFlatTitle(flat);
 
@@ -110,9 +112,11 @@ public class ChartPropertyDialogService {
       }
    }
 
-   static void applyRichTitle(ChartVSAssemblyInfo info, TitlePropPaneModel m) {
+   static <T extends VSAssemblyInfo & TitledVSAssemblyInfo & RichTitleAssemblyInfo>
+      void applyRichTitle(T info, TitlePropPaneModel m)
+   {
       RichTitleDraft draft = m.getRichTitle();
-      boolean marked = VizContext.of(info).modern;
+      boolean marked = info.getRichTitleContext().modern;
       RichTitle old = info.getRichTitle();
       boolean stored = old != null;
 
@@ -125,12 +129,15 @@ public class ChartPropertyDialogService {
 
          RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
-         if(Boolean.TRUE.equals(m.getHideColorLegend())) {
-            VSChartLegendsVisibilityService.hideColorLegends(info);
-         }
+         // only a chart has legends
+         if(info instanceof ChartVSAssemblyInfo chart) {
+            if(Boolean.TRUE.equals(m.getHideColorLegend())) {
+               VSChartLegendsVisibilityService.hideColorLegends(chart);
+            }
 
-         if(info.getRichTitle().hasKey()) {
-            RichTitleLegendSymbols.apply(info, m.getLegendSymbols());
+            if(info.getRichTitle().hasKey()) {
+               RichTitleLegendSymbols.apply(chart, m.getLegendSymbols());
+            }
          }
       }
       else if(stored && !marked && Objects.equals(m.getTitle(), m.getFlatTitle())) {

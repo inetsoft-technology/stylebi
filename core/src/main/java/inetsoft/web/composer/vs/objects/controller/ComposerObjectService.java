@@ -725,15 +725,14 @@ public class ComposerObjectService {
       Viewsheet viewsheet = rvs.getViewsheet();
       VSAssembly assembly = viewsheet.getAssembly(event.getName());
 
-      if(!(assembly instanceof ChartVSAssembly)) {
+      RichTitleAssemblyInfo info = RichTitleAssemblyInfo.of(assembly);
+
+      if(!(info instanceof TitledVSAssemblyInfo titled) || !info.getRichTitleContext().modern) {
          return null;
       }
 
-      ChartVSAssemblyInfo info = ((ChartVSAssembly) assembly).getChartInfo();
-
-      if(!VizContext.of(info).modern) {
-         return null;
-      }
+      // only a chart has legends and a plot
+      ChartVSAssemblyInfo chart = info instanceof ChartVSAssemblyInfo c ? c : null;
 
       RichTitle stored = info.getRichTitle();
       RichTitleDraft draft = event.getDraft();
@@ -744,12 +743,12 @@ public class ComposerObjectService {
             return null;
          }
 
-         VSCompositeFormat titleFormat = info.getFormatInfo().getFormat(TITLEPATH, false);
+         VSCompositeFormat titleFormat = info.getRichTitleFormat();
          // the dialog's unsaved draft wins over the stored title
          String plain = draft == null ? RichTitleText.plainValue(stored, titleFormat) :
             RichTitleEvaluation.plainValue(box, assembly, RichTitleDrafts.toRichTitle(draft),
                                            titleFormat);
-         info.setTitleValue(plain);
+         titled.setTitleValue(plain);
          info.setRichTitle(null);
          RichTitleLocalization.prune(info.getViewsheet(), info.getName(), null);
       }
@@ -761,24 +760,24 @@ public class ComposerObjectService {
          RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
          if(stored == null) {
-            info.setUserTitleHeight(false);
-            info.setTitleHeightValue(info.getLegacyTitleHeight());
+            titled.setUserTitleHeight(false);
+            titled.setTitleHeightValue(titled.getLegacyTitleHeight());
          }
          else {
             info.getRichTitle().takeOverrides(stored);
          }
 
-         if(event.isHideColorLegend()) {
-            VSChartLegendsVisibilityService.hideColorLegends(info);
+         if(chart != null && event.isHideColorLegend()) {
+            VSChartLegendsVisibilityService.hideColorLegends(chart);
          }
 
-         if(info.getRichTitle().hasKey()) {
-            RichTitleLegendSymbols.apply(info, event.getLegendSymbols());
+         if(chart != null && info.getRichTitle().hasKey()) {
+            RichTitleLegendSymbols.apply(chart, event.getLegendSymbols());
          }
       }
 
       // the cached plot was drawn with the old title and legends
-      if(box != null) {
+      if(box != null && chart != null) {
          box.clearGraph(assembly.getAbsoluteName());
       }
 
@@ -792,8 +791,9 @@ public class ComposerObjectService {
       }
 
       // fetch again when a value fails (it fails the plot only in a fetch) or a failed fetch
-      // left no data; a working chart keeps its cached data
-      if(box != null && (!failures.isEmpty() ||
+      // left no data; a working chart keeps its cached data. A title of the view values never
+      // fails the data
+      if(box != null && info.isTitleEvaluatedWithData() && (!failures.isEmpty() ||
          box.getData(assembly.getAbsoluteName(), false, DataMap.NORMAL) == null))
       {
          // a script that reads the graph had a plot drawn from the cached data
@@ -805,7 +805,7 @@ public class ComposerObjectService {
       return null;
    }
 
-   // the chart's script writes to the new title before it is sent
+   // the assembly's script writes to the new title before it is sent
    private void runTitleScript(ViewsheetSandbox box, VSAssembly assembly, RichTitle title,
                                CommandDispatcher dispatcher)
       throws Exception
@@ -816,7 +816,7 @@ public class ComposerObjectService {
       catch(ScriptException ex) {
          // what it wrote before the error is kept
          VSEventUtil.tolerateScriptError(ex);
-         // reported as when a property of the chart is edited
+         // reported as when a property of the assembly is edited
          coreLifecycleService.sendMessage(
             Catalog.getCatalog().getString("Script failed") + ex.getMessage(),
             MessageCommand.Type.ERROR, dispatcher);
