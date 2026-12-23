@@ -17,7 +17,6 @@
  */
 package inetsoft.web.portal.controller.database;
 
-import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.*;
@@ -43,9 +42,6 @@ import org.springframework.stereotype.Component;
 import java.io.FileNotFoundException;
 import java.net.URLEncoder;
 import java.security.Principal;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -395,15 +391,7 @@ public class DataSourceService {
          }
 
          Date date = entry.getCreatedDate();
-         LocalDateTime cdate = null;
-
-         if(date != null) {
-            cdate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime();
-         }
-
-         String fmt = SreeEnv.getProperty("format.date.time");
-         DateTimeFormatter df = DateTimeFormatter.ofPattern(fmt);
-         String dateLabel = cdate == null ? "" : df.format(cdate);
+         String dateLabel = date == null ? "" : Tool.getDateTimeFormat().format(date);
 
          result.setName(entry.getName());
          result.setPath(entry.getPath());
@@ -585,15 +573,7 @@ public class DataSourceService {
       }
 
       Date date = entry.getCreatedDate();
-      LocalDateTime cdate = null;
-
-      if(date != null) {
-         cdate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime();
-      }
-
-      String fmt = SreeEnv.getProperty("format.date.time");
-      DateTimeFormatter df = DateTimeFormatter.ofPattern(fmt);
-      String dateLabel = cdate == null ? "" : df.format(cdate);
+      String dateLabel = date == null ? "" : Tool.getDateTimeFormat().format(date);
 
       result.setName(entry.getName());
       result.setPath(entry.getPath());
@@ -740,15 +720,7 @@ public class DataSourceService {
       }
 
       Date date = entry.getCreatedDate();
-      LocalDateTime cdate = null;
-
-      if(date != null) {
-         cdate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime();
-      }
-
-      String fmt = SreeEnv.getProperty("format.date.time");
-      DateTimeFormatter df = DateTimeFormatter.ofPattern(fmt);
-      String dateLabel = cdate == null ? "" : df.format(cdate);
+      String dateLabel = date == null ? "" : Tool.getDateTimeFormat().format(date);
 
       logicalModel.setName(entry.getName());
       logicalModel.setPath(entry.getPath());
