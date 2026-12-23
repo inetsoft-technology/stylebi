@@ -143,6 +143,13 @@ public class BrowseDataController {
 
          if(message != null && !message.isEmpty()) {
             if(isEmpty(model)) {
+               if(failOnFailedQuery) {
+                  // the message can carry the query text and the data source address
+                  LOG.warn("Failed to browse the values of {} in {}: {}", column.getName(), name,
+                           message);
+                  throw new BrowseQueryFailedException();
+               }
+
                // if data is returned, instead of treating as an error, just return data bug log the
                // message. otherwise the ui will show an error
                throw new MessageException(message, userMessage.getLogLevel());
