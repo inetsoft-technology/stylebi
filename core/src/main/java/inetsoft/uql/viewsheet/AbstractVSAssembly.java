@@ -567,7 +567,8 @@ public abstract class AbstractVSAssembly extends AbstractAssembly implements VSA
          XCondition xcond = conds.getXCondition(i);
 
          if(xcond instanceof Condition) {
-            VSUtil.renameConditionDependeds(oname, nname, (Condition) xcond);
+            VSUtil.renameConditionDependeds(oname, nname, (Condition) xcond,
+                                            getViewsheet());
          }
       }
    }

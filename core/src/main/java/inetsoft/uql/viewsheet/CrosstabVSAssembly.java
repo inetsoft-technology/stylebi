@@ -185,7 +185,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
       if(highlights != null) {
          while(highlights.hasMoreElements()) {
             VSUtil.renameHighlightDependeds(oname, nname,
-               (HighlightGroup) highlights.nextElement());
+               (HighlightGroup) highlights.nextElement(), getViewsheet());
          }
       }
    }

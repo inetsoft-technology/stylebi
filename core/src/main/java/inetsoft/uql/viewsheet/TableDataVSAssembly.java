@@ -228,7 +228,7 @@ public abstract class TableDataVSAssembly extends DataVSAssembly
 
          while(highlights.hasMoreElements()) {
             HighlightGroup group = (HighlightGroup) highlights.nextElement();
-            VSUtil.renameHighlightDependeds(oname, nname, group);
+            VSUtil.renameHighlightDependeds(oname, nname, group, getViewsheet());
          }
       }
 
