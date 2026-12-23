@@ -109,8 +109,12 @@ What a change to seeding or export must keep:
 5. The sandbox's cached graphs and view tables do not record the mark. A light export drops them when
    the clone goes in and again when the original is back (`ViewsheetSandbox.clearRenderedOutput`), in
    the viewer's sandbox too when a bookmark is exported.
-6. An export holds the monitor of the runtime viewsheet while its sheet is replaced. Code that takes a
-   sandbox lock must not then wait for that monitor.
+6. Exports and emails of one runtime viewsheet take its export lock (`RuntimeViewsheet.getExportLock`)
+   while they replace its sheet, before its monitor and before a sandbox lock. Code that holds a sandbox
+   lock must never wait for it. Whatever must not start from the light copy (bookmarks, checkpoints, the
+   saved state) reads the sheet that the copy replaced, without waiting.
+7. Running a chart's script gives each field a runtime axis made from the axis as drawn, and no render
+   writes its default label colour again. `applyLightForExport` moves it.
 
 Known limit: a viewer request for the same open dashboard while its light export runs can get a light
 image until that component refreshes.
