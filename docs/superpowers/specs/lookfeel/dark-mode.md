@@ -424,7 +424,7 @@ How it works (Feature #80673):
   rule was audited, and those that gave a themed page a new hover, focus or selected colour are gated with
   `$not-themed` (`_variables.scss:374`), a zero-specificity suffix on the element. Component sheets write
   it out: the `:where(:root:not(.custom-theme))` prefix does not survive Angular's style scoping, and never
-  matches in an embed. Themed pages keep main's icon-button (`.icon-btn-ghost`, `_themeable.scss:1016-1058`),
+  matches in an embed. Themed pages keep main's icon-button (`.icon-btn-ghost`, `_themeable.scss:1017-1059`),
   tab (`_bootstrap-override.scss:1812-1823`) and dialog close (:667-694) hovers, among others. They still
   get the keyboard ring, the hovered card's border and shadow in the theme's primary colour, and the white
   circle behind data source logos. Neutral hovers from other issues are not gated, for example the modern

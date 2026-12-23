@@ -914,7 +914,8 @@ schema-column, edit-join-table-column {
 // neutral fill, as every other shell row does, and keep their own text color (the viz hover token
 // they used was cool blue in light, and stayed light under light text in a dark shell). A
 // highlighted row keeps its highlight while hovered. On a custom-themed page they hover with the theme's
-// own hover fill.
+// own hover fill; :where() keeps that rule at the weight of a plain .table-data__row:hover, so a theme's
+// own row hover still wins.
 .table-data__row:hover {
   color: inherit;
 }
@@ -923,7 +924,7 @@ schema-column, edit-join-table-column {
   background-color: var(--inet-ui-neutral-hover-bg-color);
 }
 
-.table-data__row:not(.highlighted)#{$themed}:hover {
+.table-data__row:where(:not(.highlighted))#{$themed}:hover {
   background-color: var(--inet-hover-primary-bg-color);
 }
 

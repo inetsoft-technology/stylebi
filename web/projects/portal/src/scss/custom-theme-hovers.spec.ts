@@ -442,8 +442,19 @@ const CASES: Record<string, Case[]> = {
    "G5 worksheet details row": [
       {
          name: "hover", html: "<div id=\"t\" class=\"table-data__row\"></div>", on: HOVER,
-         themed: { fill: [PRIMARY_HOVER, "0,3,0"], color: "inherit" },
+         themed: { fill: [PRIMARY_HOVER, "0,2,0"], color: "inherit" },
          plain: { fill: [NEUTRAL, "0,3,0"], color: "inherit" },
+      },
+      {
+         name: "an even row, hover", html: "<div></div><div id=\"t\" class=\"table-data__row\"></div>", on: HOVER,
+         themed: { fill: PRIMARY_HOVER },
+         plain: { fill: NEUTRAL },
+      },
+      {
+         name: "a highlighted row keeps its fill, hover", on: HOVER,
+         html: "<div></div><div id=\"t\" class=\"table-data__row highlighted\"></div>",
+         themed: { fill: ["var(--inet-ws-row-selected-bg)", "0,2,0"] },
+         plain: { fill: ["var(--inet-ws-row-selected-bg)", "0,2,0"] },
       },
    ],
    "G7 icon in a hovered row": [
@@ -695,12 +706,17 @@ describe("custom-themed pages keep their theme's hover, focus and selected colou
       }
    }, NEIGHBOUR_TIMEOUT);
 
-   it("lets a theme's own tab hover, written against main's rule, win", () => {
+   it("lets a theme's own hover rule, written at the weight of main's, win", () => {
       const theme = ".nav-tabs .nav-link:hover { border-color: red; background-color: blue; }";
+      const row = "<div id=\"t\" class=\"table-data__row\"></div>";
+      const button = "<button id=\"t\" class=\"viewer-toolbar-btn icon-hover-bg\"></button>";
 
       for(const [name, scope] of Object.entries(CUSTOM)) {
          expect(read(scope, TAB, HOVER, "border", theme).value, name).toBe("red");
          expect(read(scope, TAB, HOVER, "fill", theme).value, name).toBe("blue");
+         expect(read(scope, row, HOVER, "fill", ".table-data__row:hover { background-color: red; }").value, name).toBe("red");
+         expect(read(scope, button, HOVER, "fill",
+            ".icon-hover-bg:not([disabled]):hover { background-color: red; }").value, name).toBe("red");
       }
    }, NEIGHBOUR_TIMEOUT);
 
