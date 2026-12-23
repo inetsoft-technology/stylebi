@@ -41,9 +41,11 @@ import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.test.*;
+import inetsoft.uql.*;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
@@ -505,7 +507,229 @@ class LightExportCacheTest {
       }
    }
 
+   // an embedded sheet copies its host's parameters and follows them until it sets one itself. An
+   // export runs the host's onLoad, whose new value goes into the parameters that the viewer uses
+   @ParameterizedTest
+   @CsvSource({ "email,false", "email,true", "dialog,false", "dialog,true" })
+   void embeddedSheetsFollowTheHostAfterAnExport(String kind, boolean light) throws Exception {
+      Viewsheet child = (Viewsheet) vs.getAssembly(CHILD);
+      Viewsheet inner = vs.clone();
+      inner.removeAssembly(CHILD);
+      embed(child, inner, "Inner");
+      Viewsheet plain = new Viewsheet();
+      embed(vs, plain, "Plain");
+      List<Viewsheet> embedded = List.of(child, inner, plain);
+
+      for(Viewsheet sheet : embedded) {
+         addText(sheet, "Shown", "text = parameter.region + ' ' + parameter.own");
+         sheet.getViewsheetInfo().setScriptEnabled(true);
+         sheet.getViewsheetInfo().setOnInit("parameter.own = 'mine'");
+      }
+
+      hostScript("var choice = 'A';", "parameter.region = choice; parameter.own = choice;");
+      assertNotNull(box.getSandbox(CHILD + ".Inner").getAssetQuerySandbox());
+      assertNull(box.getSandbox("Plain").getAssetQuerySandbox(), "premise: keeps its own table");
+      choose("B");
+      refresh();
+      assertEquals(Collections.nCopies(3, "B mine"), shown(embedded), "premise");
+
+      choose("C");
+      exportCurrentView(kind, light);
+      assertEquals("C", box.getVariableTable().get("region"), "premise: shared with the export");
+
+      for(Viewsheet sheet : embedded) {
+         VariableTable vars = box.getSandbox(sheet.getAbsoluteName()).getVariableTable();
+         assertEquals("C", vars.get("region"), sheet.getAbsoluteName());
+         assertEquals("mine", vars.get("own"), sheet.getAbsoluteName());
+      }
+
+      refresh();
+      assertEquals(Collections.nCopies(3, "C mine"), shown(embedded));
+
+      for(String value : new String[] { "D", "E" }) {
+         choose(value);
+         refresh();
+         assertEquals(Collections.nCopies(3, value + " mine"), shown(embedded));
+      }
+   }
+
+   // after it the viewer's onLoad finds the parameter as it should be, and drops nothing itself
+   @ParameterizedTest
+   @CsvSource({ "email,false", "email,true", "dialog,false", "dialog,true" })
+   void theViewersDataFollowsAParameterThatAnExportChanged(String kind, boolean light)
+      throws Exception
+   {
+      Viewsheet child = (Viewsheet) vs.getAssembly(CHILD);
+      List<String> types = types(box, TABLE);
+      assertTrue(types.size() > 1, "premise: " + types);
+      String first = types.get(0);
+      String second = types.get(1);
+
+      for(Viewsheet sheet : new Viewsheet[] { vs, child }) {
+         ((TableVSAssembly) sheet.getAssembly(TABLE)).setPreConditionList(typeIs("region"));
+         ((ChartVSAssembly) sheet.getAssembly(CHART)).setPreConditionList(typeIs("region"));
+      }
+
+      hostScript("var choice = '" + first + "';", "parameter.region = choice;");
+      refresh();
+
+      for(String prefix : new String[] { "", CHILD + "." }) {
+         assertEquals(List.of(first), types(box, prefix + TABLE), "premise");
+         assertEquals(first, chartType(prefix + CHART), "premise");
+      }
+
+      choose(second);
+      Capture capture = exportCurrentView(kind, light);
+
+      assertEquals(2, capture.charts);
+      // a change of another assembly, which only runs onLoad and resets what depends on it
+      box.processChange("Marker", VSAssembly.VIEW_CHANGED, new ChangedAssemblyList());
+
+      for(String prefix : new String[] { "", CHILD + "." }) {
+         assertEquals(List.of(second), types(box, prefix + TABLE), prefix + TABLE);
+         assertEquals(second, chartType(prefix + CHART), prefix + CHART);
+      }
+   }
+
+   // the rows a user edited were those of the old parameter, a refresh that changes it drops them too
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void formEditsOfAnOldParameterAreDropped(boolean light) throws Exception {
+      ((TableVSAssemblyInfo) vs.getAssembly(TABLE).getInfo()).setFormValue(true);
+      hostScript("var choice = 'A';", "parameter.region = choice;");
+      box.getFormTableLens(TABLE).setObject(1, 0, "EDITED");
+
+      export(box, null, light);
+      assertEquals("EDITED", box.getFormTableLens(TABLE).getObject(1, 0), "nothing changed");
+
+      choose("B");
+      export(box, null, light);
+      assertNotEquals("EDITED", box.getFormTableLens(TABLE).getObject(1, 0));
+   }
+
+   // a real var is kept by the script engine, not by the scope that is copied. An email as designed
+   // isn't here: it has the text as the viewer's last refresh left it
+   @ParameterizedTest
+   @CsvSource({ "email,true", "dialog,false", "dialog,true" })
+   void variablesOfOnInitAndOnLoadAreInTheFile(String kind, boolean light) throws Exception {
+      addText(vs, "Reader", "text = state + ' ' + loaded + ' ' + twice(runs)");
+      hostScript("var state = 'init'; var runs = 0; function twice(n) { return 2 * n; }",
+                 "var loaded = 'from ' + state; runs++;");
+      refresh();
+      int runs = ((Number) box.getScope().execute("runs", "Marker")).intValue();
+      box.getScope().execute("state = 'clicked'", "Marker");
+
+      Capture capture = exportCurrentView(kind, light);
+
+      String text = "clicked from clicked " + 2 * (runs + 1);
+      assertTrue(capture.texts.contains(text), () -> text + " in " + capture.texts);
+      assertEquals(runs + 1, ((Number) box.getScope().execute("runs", "Marker")).intValue());
+   }
+
+   // the scheduled task reads the recipients from its own sandbox after the export
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void recipientsSetByAnExportReachTheTask(boolean light) throws Exception {
+      hostScript("var runs = 0;", "runs++; Marker.scheduleAction(true, 'run' + runs + '@test');");
+      int runs = ((Number) box.getScope().execute("runs", "Marker")).intValue();
+      assertEquals("run" + runs + "@test", box.getScheduleInfo().getEmails(), "premise");
+
+      export(box, null, light);
+
+      assertEquals("run" + (runs + 1) + "@test", box.getScheduleInfo().getEmails());
+      assertTrue(box.isScheduleAction());
+   }
+
+   private void hostScript(String init, String load) throws Exception {
+      addText(vs, "Marker", null);
+      vs.getViewsheetInfo().setScriptEnabled(true);
+      vs.getViewsheetInfo().setOnInit(init);
+      vs.getViewsheetInfo().setOnLoad(load);
+      box.resetAll(new ChangedAssemblyList());
+   }
+
+   private void choose(String value) throws Exception {
+      box.getScope().execute("choice = '" + value + "'", "Marker");
+   }
+
+   // the refresh of the product
+   private void refresh() throws Exception {
+      CommandDispatcher.withDummyDispatcher(rvs.getUser(), dispatcher -> {
+         ChangedAssemblyList clist = lifecycle.createList(false, dispatcher, rvs, null);
+         lifecycle.refreshViewsheet(rvs, rvs.getID(), null, dispatcher, false, true, true, clist);
+         return null;
+      });
+   }
+
+   private Capture exportCurrentView(String kind, boolean light) {
+      Capture capture = new Capture();
+      capture.setLightExport(light);
+
+      if("email".equals(kind)) {
+         email(capture, light);
+      }
+      else {
+         ReflectionTestUtils.invokeMethod(
+            new ExportControllerService(mock(ViewsheetService.class),
+                                        mock(CoreLifecycleService.class),
+                                        mock(BinaryTransferService.class)),
+            "writeViewsheetExport", rvs, capture, rvs.getUser(), true, false, true, new String[0],
+            false, false);
+      }
+
+      assertEquals(Set.of((light ? LIGHT : DARK).label), capture.chartLabels, "premise");
+      return capture;
+   }
+
+   private void embed(Viewsheet host, Viewsheet sheet, String name) {
+      sheet.setEntry(rvs.getEntry());
+      sheet.getVSAssemblyInfo().setName(name);
+      host.addAssembly(sheet);
+   }
+
+   private static List<String> shown(List<Viewsheet> sheets) {
+      return sheets.stream().map(sheet ->
+         ((TextVSAssemblyInfo) sheet.getAssembly("Shown").getInfo()).getText()).toList();
+   }
+
+   private static ConditionList typeIs(String variable) {
+      AssetCondition condition = new AssetCondition("string");
+      condition.setOperation(XCondition.EQUAL_TO);
+      condition.addValue(new UserVariable(variable));
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(new ColumnRef(new AttributeRef(null, "type")), condition, 0));
+      return list;
+   }
+
+   private static List<String> types(ViewsheetSandbox box, String table) throws Exception {
+      VSTableLens lens = box.getVSTableLens(table, false);
+      Set<String> types = new LinkedHashSet<>();
+      int column = -1;
+
+      for(int c = 0; c < lens.getColCount(); c++) {
+         if("type".equals(lens.getObject(0, c))) {
+            column = c;
+         }
+      }
+
+      for(int r = 1; lens.moreRows(r); r++) {
+         types.add(String.valueOf(lens.getObject(r, column)));
+      }
+
+      return List.copyOf(types);
+   }
+
+   private String chartType(String chart) throws Exception {
+      DataSet data = box.getVGraphPair(chart, true, null).getData();
+      assertEquals(1, data.getRowCount(), chart);
+      return String.valueOf(data.getData("type", 0));
+   }
+
    private void addText(String name, String script) {
+      addText(vs, name, script);
+   }
+
+   private static void addText(Viewsheet vs, String name, String script) {
       TextVSAssembly text = new TextVSAssembly(vs, name);
       text.setTextValue("unset");
       text.getVSAssemblyInfo().setScript(script);
@@ -975,6 +1199,8 @@ class LightExportCacheTest {
 
    @Autowired
    private ViewsheetService viewsheetService;
+   @Autowired
+   private CoreLifecycleService lifecycle;
    private RuntimeViewsheet rvs;
    private ViewsheetSandbox box;
    private Viewsheet vs;

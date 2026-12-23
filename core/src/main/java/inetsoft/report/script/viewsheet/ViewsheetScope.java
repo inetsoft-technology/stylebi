@@ -936,7 +936,10 @@ public class ViewsheetScope implements Cloneable, DynamicScope {
       try {
          ViewsheetScope copy = (ViewsheetScope) super.clone();
          copy.box = box;
-         copy.vmap = Collections.synchronizedMap(new HashMap<>(vmap));
+
+         synchronized(vmap) {
+            copy.vmap = Collections.synchronizedMap(new HashMap<>(vmap));
+         }
 
          synchronized(propmap) {
             copy.propmap = Collections.synchronizedMap(new HashMap<>(propmap));

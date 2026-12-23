@@ -152,6 +152,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       super();
 
       this.root = root == null ? this : root;
+      this.exportSource = null;
+      this.myvars = new VariableTable();
+      this.inheritedVars = Collections.synchronizedMap(new HashMap<>());
       this.vmode = vmode;
       this.entry = entry;
       this.nolimit = new HashSet<>();
@@ -188,11 +191,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     */
    private ViewsheetSandbox(ViewsheetSandbox source, ViewsheetSandbox root, Viewsheet vs) {
       this.root = root == null ? this : root;
+      this.exportSource = source;
       this.vs = vs;
       // shared
       this.vmode = source.vmode;
       this.entry = source.entry;
       this.wbox = source.wbox;
+      // the variables, and with them the record of which ones were inherited: with a record of its
+      // own, a variable this view pushes would look like one the embedded viewsheet set itself
+      this.myvars = source.myvars;
+      this.inheritedVars = source.inheritedVars;
       this.thisLock = source.thisLock;
       this.user = source.user;
       this.rid = source.rid;
@@ -227,21 +235,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          this.tmap = Collections.synchronizedMap(new HashMap<>(source.tmap));
       }
 
-      synchronized(source.inheritedVars) {
-         this.inheritedVars.putAll(source.inheritedVars);
-      }
-
       this.limitMessages = source.limitMessages == null ? null :
          new ConcurrentHashMap<>(source.limitMessages);
       this.limitInfos = source.limitInfos == null ? null :
          new ConcurrentHashMap<>(source.limitInfos);
-
-      try {
-         this.myvars.addAll(source.myvars);
-      }
-      catch(Exception ex) {
-         LOG.warn("Failed to copy the variables of {}", getSheetName(), ex);
-      }
 
       // what is drawn, and the queries that can be cancelled
       this.images = new HashMap<>();
@@ -277,8 +274,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * Create a private view of this sandbox for an export that draws a changed copy of its viewsheet
     * (#85033). It shares the worksheet sandbox, the variables and the lock, and starts with the data
     * and the form table edits of this one. Its viewsheet, its script scope and everything drawn
-    * (view tables, graphs, images) are its own, so a request that runs meanwhile neither sees the
-    * copy nor changes what the export draws.
+    * (view tables, graphs, images) are its own, so a request that runs meanwhile doesn't see the
+    * copy. It can still change data that the export hasn't read yet, through what they share, as
+    * for an export as designed.
     *
     * <p>Drop it after use, don't dispose it: the data belongs to this sandbox too.
     *
@@ -1026,6 +1024,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          sinfo.setScheduleAction(
             this.scheduleInfo.isScheduleAction() && sinfo.isScheduleAction());
          this.scheduleInfo = sinfo;
+
+         // the scheduled task reads it from its own sandbox after the export
+         if(exportSource != null) {
+            exportSource.setScheduleAction(sinfo);
+         }
       }
    }
 
@@ -3664,27 +3667,65 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
 
             try {
-               boolean has = box.inheritedVars.containsKey(key) || vtable.contains(key);
-               Object inherited = box.inheritedVars.get(key);
+               // a refresh and an export may push at the same time, and neither may see the value
+               // of the other without its record
+               synchronized(box.inheritedVars) {
+                  boolean has = box.inheritedVars.containsKey(key) || vtable.contains(key);
+                  Object inherited = box.inheritedVars.get(key);
 
-               // the embedded viewsheet changed the value itself
-               if(has && !Tool.equals(inherited, vtable.get(key))) {
-                  continue;
-               }
+                  // the embedded viewsheet changed the value itself
+                  if(has && !Tool.equals(inherited, vtable.get(key))) {
+                     continue;
+                  }
 
-               if(added) {
-                  vtable.put(key, nval);
-                  box.inheritedVars.put(key, nval);
-               }
-               else {
-                  vtable.remove(key);
-                  box.inheritedVars.remove(key);
+                  if(added) {
+                     vtable.put(key, nval);
+                     box.inheritedVars.put(key, nval);
+                  }
+                  else {
+                     vtable.remove(key);
+                     box.inheritedVars.remove(key);
+                  }
                }
             }
             catch(Exception ex) {
                LOG.debug("Failed to update variable {} of embedded viewsheet", key, ex);
             }
          }
+      }
+   }
+
+   /**
+    * Drop the data of this sandbox, and of those embedded in it, after an export view of it changed
+    * the variables they share. The next onLoad here finds the variables as they should be, so it
+    * would keep the data queried with the old ones.
+    */
+   private void dropDataOfOldVariables() {
+      if(disposed) {
+         return;
+      }
+
+      metarep.clear();
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         String name = assembly.getName();
+
+         if(assembly instanceof Viewsheet) {
+            ViewsheetSandbox box = root.bmap.get(assembly.getAbsoluteName());
+
+            if(box != null) {
+               box.dropDataOfOldVariables();
+            }
+
+            continue;
+         }
+
+         // first, so that a query that is running isn't cached
+         tmap.put(name, System.currentTimeMillis());
+         dmap.removeAll(name);
+         dKeyMap.removeAll(name);
+         clearGraph(name);
+         syncFormData(name);
       }
    }
 
@@ -3752,6 +3793,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       if(!vars.equals(ovars)) {
          metarep.clear();
          pushVariablesToEmbedded(ovars, vars);
+
+         if(exportSource != null) {
+            exportSource.dropDataOfOldVariables();
+         }
+
          reset(clist);
       }
 
@@ -11604,11 +11650,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private final TableMetaDataRepository metarep; // table metadata repository
    private AssetQuerySandbox wbox; // worksheet sandbox
    private final ViewsheetSandbox root; // root viewsheet sandbox
+   private final ViewsheetSandbox exportSource; // the sandbox this is an export view of, or null
    private ViewsheetScope scope; // script scope
    private ViewsheetScope initScope; // script scope after onInit
    private final DataMap dmap; // data map
    private final DataMap dKeyMap; // data map
-   private final VariableTable myvars = new VariableTable();
+   private final VariableTable myvars; // variables without a worksheet sandbox
    private final Map<String, FormTableLens> fmap; // form table map
    // the times each form table is reset, a form table built across a reset isn't cached
    private final Map<String, Long> fgens;
@@ -11623,8 +11670,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private final Set<String> vset; // view set
    private final Map<String, ViewsheetSandbox> bmap; // viewsheet sandbox map
    // the root variables this embedded sandbox inherited, at creation or the last push
-   private final Map<String, Object> inheritedVars =
-      Collections.synchronizedMap(new HashMap<>());
+   private final Map<String, Object> inheritedVars;
    private final Map<String, Image> images; // image map
    private final Map<String, Painter> painters; // painter map
    private final Map<String, VGraphPair> pairs; // graph pairs map
