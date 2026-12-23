@@ -90,4 +90,47 @@ describe("SortColumnDirective", () => {
       expect(directive("#b").direction).toBe("ascending");
       expect(directive("#a").direction).toBe("none");
    });
+
+   // Bug #85255, the header is a keyboard control
+   const key = (el: HTMLElement, k: string): KeyboardEvent => {
+      const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      fixture.detectChanges();
+      return e;
+   };
+
+   it("[1] every sortable header is a Tab stop", () => {
+      expect(a.getAttribute("tabindex")).toBe("0");
+      expect(b.getAttribute("tabindex")).toBe("0");
+   });
+
+   it("[2] Enter and Space sort, a second press reverses, and Space does not scroll", () => {
+      const enter = key(a, "Enter");
+      expect(enter.defaultPrevented).toBe(true);
+      expect(host.rows.map(r => r.name)).toEqual(["a", "b", "c"]);
+      const space = key(a, " ");
+      expect(space.defaultPrevented).toBe(true);
+      expect(host.rows.map(r => r.name)).toEqual(["c", "b", "a"]);
+   });
+
+   it("[2] other keys and modified keys do nothing", () => {
+      key(a, "a");
+      key(a, "Tab");
+      const e = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true });
+      a.dispatchEvent(e);
+      expect(host.rows.map(r => r.name)).toEqual(["b", "a", "c"]);
+   });
+
+   it("[3] aria-sort follows clicks and keys on exactly one header", () => {
+      expect(a.getAttribute("aria-sort")).toBe("none");
+      key(a, "Enter");
+      expect(a.getAttribute("aria-sort")).toBe("ascending");
+      expect(b.getAttribute("aria-sort")).toBe("none");
+      key(a, " ");
+      expect(a.getAttribute("aria-sort")).toBe("descending");
+      b.click();
+      fixture.detectChanges();
+      expect(b.getAttribute("aria-sort")).toBe("ascending");
+      expect(a.getAttribute("aria-sort")).toBe("none");
+   });
 });

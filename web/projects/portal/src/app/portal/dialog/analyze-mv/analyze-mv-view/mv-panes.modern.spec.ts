@@ -77,7 +77,8 @@ describe("MV panes - modern look (#84403)", () => {
          expect(el.querySelector("legend").textContent.trim()).toBe(K("Existing MVs") + ":");
          expect(el.querySelector("th.text-center")).not.toBeNull();
          expect(el.querySelector(".mv-pane")).toBeNull();
-         expect(el.querySelector("th[aria-sort]")).toBeNull();
+         // Bug #85255, the keyboard and ARIA behaviour of the sort directive applies in every look
+         expect(el.querySelector("th[aria-sort=none]")).not.toBeNull();
       });
 
       it("[7a/7b] headers are left-aligned (no text-center), select-all column marked 36px", async () => {
