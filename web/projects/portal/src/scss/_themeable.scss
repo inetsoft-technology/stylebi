@@ -2160,6 +2160,19 @@ wizard-binding-tree .bg-node-selected {
   background-color: var(--inet-shell-surface-default);
 }
 
+// The Composer rail (the gutter between the left panel and the editor, and its collapse handle) is part of the
+// left panel: the same surface, with no tint of its own. A sheet in view makes the base rules paint the gutter
+// with the bottom-tab colour (.composer-body.viewsheet-in-view / .library-in-view .gutter-horizontal), which
+// belonged to the old bottom-tab bar and is a different surface now that the panel tabs sit at the top.
+:where(:root:not(.custom-theme)) body.viz-shell .composer-body:is(.viewsheet-in-view, .library-in-view) .gutter-horizontal {
+  background-color: var(--inet-composer-side-panel-bg-color);
+}
+
+// not hovered: opaque, so the 2% overlay does not tint the rail; the hover rule (.collapse-pane-button:hover) still wins
+:where(:root:not(.custom-theme)) body.viz-shell .composer-body .collapse-pane-button:not(:hover) {
+  background-color: var(--inet-composer-side-panel-bg-color);
+}
+
 // the default hover on the white panels, light shell (the dark shell's rule is in _shell-dark.scss). The
 // same list is emitted a second time under the cool gate (Bug #84908), after the warm one, so a browser
 // without :has() support keeps the warm hover.
