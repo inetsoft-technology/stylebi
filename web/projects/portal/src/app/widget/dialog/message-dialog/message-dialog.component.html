@@ -43,7 +43,8 @@
     </div>
   </div>
   <div class="modal-footer">
-    @for (option of options; track $index; let first = $first) {
+    @for (option of displayOptions; track $index) {
+      @let first = option === options[0];
       <button type="button" class="btn"
         [class.btn-primary]="first && !(vizShell && destructive) && option.symbol !== destructiveSymbol"
         [class.btn-danger]="first && vizShell && destructive && option.symbol !== destructiveSymbol"

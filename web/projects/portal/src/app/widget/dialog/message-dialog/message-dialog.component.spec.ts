@@ -47,9 +47,10 @@ describe("MessageDialog", () => {
 
       const buttons = fixture.nativeElement.querySelectorAll("button");
       expect(buttons.length).toBe(2);
-      expect(document.activeElement).toBe(buttons[0]);
+      // the default (first) option is drawn last in the modern look
+      expect(document.activeElement).toBe(buttons[1]);
       expect(focus).toHaveBeenCalledTimes(1);
-      expect(focus.mock.instances[0]).toBe(buttons[0]);
+      expect(focus.mock.instances[0]).toBe(buttons[1]);
       expect(focus).toHaveBeenCalledWith({ focusVisible: false });
 
       fixture.nativeElement.remove();
@@ -101,10 +102,10 @@ describe("MessageDialog - modern look of confirm dialogs (Delete)", () => {
       document.body.classList.add("viz-shell");
       const buttons = open(DELETE, true).querySelectorAll("button");
 
-      expect(buttons[0].textContent.trim()).toBe("Delete");
-      expect(buttons[0].classList.contains("btn-danger")).toBe(true);
-      expect(buttons[0].classList.contains("btn-primary")).toBe(false);
-      expect(buttons[1].classList.contains("btn-default")).toBe(true);
+      expect(buttons[1].textContent.trim()).toBe("Delete");
+      expect(buttons[1].classList.contains("btn-danger")).toBe(true);
+      expect(buttons[1].classList.contains("btn-primary")).toBe(false);
+      expect(buttons[0].classList.contains("btn-default")).toBe(true);
    });
 
    it("[D2] focuses the safe Cancel button first for a destructive confirm", () => {
@@ -112,9 +113,10 @@ describe("MessageDialog - modern look of confirm dialogs (Delete)", () => {
       const focus = vi.spyOn(HTMLElement.prototype, "focus");
       const buttons = open(DELETE, true).querySelectorAll("button");
 
-      expect(document.activeElement).toBe(buttons[1]);
+      // modern order: Cancel, Delete; the safe Cancel button is focused
+      expect(document.activeElement).toBe(buttons[0]);
       expect(focus).toHaveBeenCalledWith({ focusVisible: false });
-      expect(buttons[0].hasAttribute("autofocus")).toBe(false);
+      expect(buttons[1].hasAttribute("autofocus")).toBe(false);
    });
 
    it("[D4] answers a confirm with its Cancel option on Escape", () => {
@@ -136,8 +138,10 @@ describe("MessageDialog - modern look of confirm dialogs (Delete)", () => {
       fixture.componentInstance.onCommit.subscribe((s: string) => committed.push(s));
       const buttons = el.querySelectorAll("button");
 
-      expect(buttons[0].classList.contains("btn-primary")).toBe(true);
-      expect(document.activeElement).toBe(buttons[0]);
+      // modern order: Cancel, No, Yes (the first option, primary and focused, is last)
+      expect(Array.from(buttons).map(b => b.textContent.trim())).toEqual(["Cancel", "No", "Yes"]);
+      expect(buttons[2].classList.contains("btn-primary")).toBe(true);
+      expect(document.activeElement).toBe(buttons[2]);
 
       escape(buttons[0]);
 
@@ -281,7 +285,7 @@ describe("MessageDialog — confirm options (#84351)", () => {
          dialog.message = "Restore?";
          dialog.options = [{ symbol: "yes", label: "Yes" }, { symbol: "no", label: "No" }];
       });
-      const [yes, no] = Array.from(root.querySelectorAll("button"));
+      const [no, yes] = Array.from(root.querySelectorAll("button"));
       expect(yes.className).toBe("btn btn-primary");
       expect(no.className).toBe("btn btn-default");
       expect(yes.getAttribute("autofocus")).toBe("");
@@ -303,7 +307,7 @@ describe("MessageDialog — confirm options (#84351)", () => {
          dialog.focusSymbol = "no";
          dialog.emphasize = "Team view";
       });
-      const [del, cancel] = Array.from(root.querySelectorAll("button"));
+      const [cancel, del] = Array.from(root.querySelectorAll("button"));
       expect(root.querySelector(".message-dialog--destructive")).not.toBeNull();
       expect(del.classList).toContain("btn-destructive");
       expect(del.classList).not.toContain("btn-primary");
@@ -363,5 +367,73 @@ describe("MessageDialog — confirm options (#84351)", () => {
       expect(plain.destructiveSymbol).toBeNull();
       expect(plain.focusSymbol).toBeNull();
       expect(plain.emphasize).toBeNull();
+   });
+});
+
+// #85226: the modern look draws the primary (first) option last: Cancel, primary
+describe("MessageDialog - footer order (#85226)", () => {
+   let fixture: ComponentFixture<MessageDialog>;
+
+   function open(options: { symbol: string, label: string }[]): HTMLElement {
+      TestBed.configureTestingModule({ imports: [MessageDialog] });
+      fixture = TestBed.createComponent(MessageDialog);
+      fixture.componentInstance.title = "Confirm";
+      fixture.componentInstance.message = "Sure?";
+      fixture.componentInstance.options = options;
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      return fixture.nativeElement;
+   }
+
+   const labels = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll(".modal-footer button")).map(b => b.textContent.trim());
+
+   afterEach(() => {
+      fixture?.nativeElement.remove();
+      document.body.classList.remove("viz-shell");
+   });
+
+   const OK_CANCEL = [{ symbol: "ok", label: "OK" }, { symbol: "cancel", label: "Cancel" }];
+
+   it("modern look: Cancel before OK, OK is primary and has the initial focus and autofocus", () => {
+      document.body.classList.add("viz-shell");
+      const root = open(OK_CANCEL);
+      const buttons = root.querySelectorAll(".modal-footer button");
+
+      expect(labels(root)).toEqual(["Cancel", "OK"]);
+      expect(buttons[1].classList).toContain("btn-primary");
+      expect(buttons[1].getAttribute("autofocus")).toBe("");
+      expect(buttons[0].hasAttribute("autofocus")).toBe(false);
+      expect(document.activeElement).toBe(buttons[1]);
+   });
+
+   it("modern look: a click answers with the symbol of the button, whatever the order", () => {
+      document.body.classList.add("viz-shell");
+      const root = open(OK_CANCEL);
+      const committed: string[] = [];
+      fixture.componentInstance.onCommit.subscribe((s: string) => committed.push(s));
+      const buttons = root.querySelectorAll<HTMLElement>(".modal-footer button");
+
+      buttons[1].click();
+      buttons[0].click();
+
+      expect(committed).toEqual(["ok", "cancel"]);
+   });
+
+   it("classic look: OK before Cancel as before", () => {
+      const root = open(OK_CANCEL);
+      const buttons = root.querySelectorAll(".modal-footer button");
+
+      expect(labels(root)).toEqual(["OK", "Cancel"]);
+      expect(buttons[0].classList).toContain("btn-primary");
+      expect(document.activeElement).toBe(buttons[0]);
+   });
+
+   it("a single button is unchanged in both looks", () => {
+      expect(labels(open([{ symbol: "ok", label: "OK" }]))).toEqual(["OK"]);
+      fixture.nativeElement.remove();
+      TestBed.resetTestingModule();
+      document.body.classList.add("viz-shell");
+      expect(labels(open([{ symbol: "ok", label: "OK" }]))).toEqual(["OK"]);
    });
 });

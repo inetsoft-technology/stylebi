@@ -32,6 +32,7 @@ import { EmailAddrDialogModel } from "./email-addr-dialog-model";
 import { EmbeddedEmailPane } from "./embedded-email-pane.component";
 import { QueryEmailPane } from "./query-email-pane.component";
 import { EnterSubmitDirective } from "../directive/enter-submit.directive";
+import { GuiTool } from "../../common/util/gui-tool";
 
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
 
@@ -59,6 +60,10 @@ export class EmailAddrDialog implements OnChanges, AfterViewInit {
    selectedTabIndex: number = 0;
    form: UntypedFormGroup;
    formValid = () => !!this.form && this.form.valid;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    constructor(private changeDetectorRef: ChangeDetectorRef) {
       this.form = new UntypedFormGroup({

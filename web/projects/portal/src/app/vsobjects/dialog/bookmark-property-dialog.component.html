@@ -153,6 +153,11 @@
   @if (vizShell) {
     <span class="dialog-footer-reason" id="bookmark-name-reason" role="status" aria-live="polite">{{nameReason}}</span>
   }
-  <button type="button" class="btn btn-primary" (click)="saveChanges()" [disabled]="!model || !form?.valid" #okButton>_#(OK)</button>
-  <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+  @if (vizShell) {
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+    <button type="button" class="btn btn-primary" (click)="saveChanges()" [disabled]="!model || !form?.valid" #okButton>_#(OK)</button>
+  } @else {
+    <button type="button" class="btn btn-primary" (click)="saveChanges()" [disabled]="!model || !form?.valid" #okButton>_#(OK)</button>
+    <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancelChanges()">_#(Cancel)</button>
+  }
 </div>
