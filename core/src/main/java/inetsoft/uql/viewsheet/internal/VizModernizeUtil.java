@@ -31,11 +31,16 @@ import inetsoft.uql.viewsheet.graph.TitleDescriptor;
 import inetsoft.uql.viewsheet.graph.TitlesDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartRef;
+import inetsoft.uql.viewsheet.vslayout.LayoutInfo;
+import inetsoft.uql.viewsheet.vslayout.PrintLayout;
+import inetsoft.uql.viewsheet.vslayout.VSAssemblyLayout;
+import inetsoft.uql.viewsheet.vslayout.VSEditableAssemblyLayout;
 
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.Point;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -598,6 +603,59 @@ public final class VizModernizeUtil {
       if(info.getLayoutPosition() != null) {
          info.getLayoutPosition().translate(0, dy);
       }
+   }
+
+   /**
+    * Whether the sheet, an assembly, a print layout text or an embedded sheet at any depth is
+    * MODERN_DARK, i.e. whether a light export would change anything. False for a null sheet.
+    */
+   public static boolean hasDarkContent(Viewsheet vs) {
+      if(vs == null) {
+         return false;
+      }
+
+      if(isDark(vs.getVSAssemblyInfo())) {
+         return true;
+      }
+
+      for(Assembly assembly : vs.getAssemblies(false)) {
+         if(assembly instanceof Viewsheet child ? hasDarkContent(child) :
+            assembly instanceof VSAssembly vsAssembly && isDark(vsAssembly.getVSAssemblyInfo()))
+         {
+            return true;
+         }
+      }
+
+      return printLayoutInfos(vs).stream().anyMatch(VizModernizeUtil::isDark);
+   }
+
+   private static boolean isDark(VSAssemblyInfo info) {
+      return info != null && info.getVizMark() == VizMark.MODERN_DARK;
+   }
+
+   /** The infos of the texts and images that only the print layout's header and footer hold. */
+   private static List<VSAssemblyInfo> printLayoutInfos(Viewsheet vs) {
+      LayoutInfo layouts = vs.getLayoutInfo();
+      PrintLayout layout = layouts == null ? null : layouts.getPrintLayout();
+
+      if(layout == null) {
+         return List.of();
+      }
+
+      List<VSAssemblyInfo> infos = new ArrayList<>();
+
+      // the header's and footer's items are not in getVSAssemblyLayouts()
+      for(List<VSAssemblyLayout> items : Arrays.asList(
+         layout.getHeaderLayouts(), layout.getFooterLayouts(), layout.getVSAssemblyLayouts()))
+      {
+         for(VSAssemblyLayout item : items == null ? List.<VSAssemblyLayout>of() : items) {
+            if(item instanceof VSEditableAssemblyLayout editable) {
+               infos.add(editable.getInfo());
+            }
+         }
+      }
+
+      return infos;
    }
 
    /** The unmarked half of the sheet's own content. Modernize's targets. */
