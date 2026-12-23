@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
-import { Component, OnInit, ViewChild } from "@angular/core";
+import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { UntypedFormBuilder, UntypedFormGroup, Validators, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -59,7 +59,7 @@ const REMOVE_TASKS_URI = "../api/portal/schedule/remove";
     styleUrls: ["./schedule-task-editor.component.scss"],
     imports: [FormsModule, ReactiveFormsModule, TaskConditionPane, TaskActionPane, TaskOptionsPane, NotificationsComponent]
 })
-export class ScheduleTaskEditorComponent implements OnInit {
+export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
    @ViewChild("notifications") notifications: NotificationsComponent;
    originalModel: ScheduleTaskDialogModel;
    model: ScheduleTaskDialogModel;
@@ -68,6 +68,10 @@ export class ScheduleTaskEditorComponent implements OnInit {
    conditionListView: boolean;
    returnPath = "";
    newTask: boolean;
+   // The server creates a new task when the editor opens. It is kept only once the user saves it
+   // (Bug #85245); until then leaving the editor, by any route, removes it again.
+   private savedOnce = false;
+   private discarded = false;
    isSaving: boolean = false;
 
    get vizShell(): boolean {
@@ -152,6 +156,35 @@ export class ScheduleTaskEditorComponent implements OnInit {
             this.onCloseEditor();
          }
       );
+   }
+
+   ngOnDestroy(): void {
+      this.discardUnsavedNewTask();
+   }
+
+   /**
+    * Removes the placeholder task the server created for New Task when the user never saved it.
+    */
+   private discardUnsavedNewTask(): void {
+      if(!this.newTask || this.savedOnce || this.discarded || !this.model?.name) {
+         return;
+      }
+
+      this.discarded = true;
+      const idx = this.model.name.indexOf(":");
+      const owner: IdentityId = idx > -1 ?
+         {name: this.model.name.substring(0, idx), orgID: null} : {name: "", orgID: ""};
+      const taskModel = <ScheduleTaskModel> {
+         name: this.model.name,
+         label: this.model.label,
+         description: "",
+         owner: owner,
+         schedule: "",
+         editable: true,
+         removable: true,
+         enabled: true
+      };
+      this.http.post(REMOVE_TASKS_URI, [taskModel]).subscribe({error: () => {}});
    }
 
    selectTab(tab: "condition" | "action" | "options"): void {
@@ -293,6 +326,7 @@ export class ScheduleTaskEditorComponent implements OnInit {
    }
 
    saveSuccess() {
+      this.savedOnce = true;
       this.notifications.success(SAVE_TASK_MESSAGE);
       // The baseline must be an independent copy: the panes edit this.model in place, so an
       // alias would make every later edit invisible to scheduleSaveGuard (Bug #79750).
@@ -324,6 +358,7 @@ export class ScheduleTaskEditorComponent implements OnInit {
                this.http.post(REMOVE_TASKS_URI, [taskModel]).subscribe(
                   () => {
                      this.originalModel = this.model;
+                     this.discarded = true;
                      this.onCloseEditor();
                   },
                   (error) => {

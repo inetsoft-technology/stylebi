@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { UntypedFormBuilder } from "@angular/forms";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ScheduleTaskEditorComponent } from "./schedule-task-editor.component";
 
 // Bug #77856, a task name made only of whitespace is required, like an empty one
@@ -44,5 +44,42 @@ describe("ScheduleTaskEditorComponent (portal) task name", () => {
       expect(editor.form.valid).toBe(true);
       // the name is saved as typed, not trimmed
       expect(editor.model.label).toBe(name);
+   });
+});
+
+// Bug #85245, a new task the user never saved is removed again when the editor is left
+describe("ScheduleTaskEditorComponent (portal) unsaved new task", () => {
+   function create(newTask: boolean) {
+      const post = vi.fn().mockReturnValue({ subscribe: vi.fn() });
+      const editor = new ScheduleTaskEditorComponent(
+         { post } as any, null, null, null, new UntypedFormBuilder(), null, null, null);
+      editor.model = { name: "admin:Task1", label: "Task1" } as any;
+      editor.newTask = newTask;
+      return { editor, post };
+   }
+
+   it("removes the placeholder task on destroy", () => {
+      const { editor, post } = create(true);
+      editor.ngOnDestroy();
+      editor.ngOnDestroy();
+
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][0]).toContain("remove");
+      expect(post.mock.calls[0][1][0].name).toBe("admin:Task1");
+   });
+
+   it("keeps the task once it was saved", () => {
+      const { editor, post } = create(true);
+      (editor as any).savedOnce = true;
+      editor.ngOnDestroy();
+
+      expect(post).not.toHaveBeenCalled();
+   });
+
+   it("never removes an existing task", () => {
+      const { editor, post } = create(false);
+      editor.ngOnDestroy();
+
+      expect(post).not.toHaveBeenCalled();
    });
 });
