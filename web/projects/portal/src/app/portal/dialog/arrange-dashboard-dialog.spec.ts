@@ -113,6 +113,20 @@ describe("Arrange Dashboard Dialog Unit Test", () => {
       expect(label.getAttribute("title")).toBe(longName);
    });
 
+   //Bug #85221 icon-only buttons and checkboxes are named with the pin they belong to
+   it("should name the arrows and the Enable checkbox with the pin label", () => {
+      arrangeDashboardDialog.model.dashboards = [createDashModel("dash1"), createDashModel("dash2")];
+      fixture.detectChanges();
+
+      const row: HTMLElement = fixture.nativeElement.querySelectorAll("tbody tr")[1];
+      const buttons = row.querySelectorAll("button");
+
+      expect(buttons[0].getAttribute("aria-label")).toBe("dash2: _#(Up)");
+      expect(buttons[1].getAttribute("aria-label")).toBe("dash2: _#(Down)");
+      expect(buttons[0].getAttribute("title")).toBe("_#(Up)");
+      expect(row.querySelector("input").getAttribute("aria-label")).toBe("_#(Enable): dash2");
+   });
+
    //Bug #18799 not enabled dashboard should display in list
    it("should display dashboard which is not enabled", () => {
        arrangeDashboardDialog.model.dashboards =

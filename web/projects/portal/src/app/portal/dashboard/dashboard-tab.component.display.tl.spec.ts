@@ -147,6 +147,34 @@ describe("Group 4 — editDeleteDashboardDisabled: guard conditions", () => {
 });
 
 // ---------------------------------------------------------------------------
+// readOnlyPinTooltip (#85223)
+// ---------------------------------------------------------------------------
+
+describe("readOnlyPinTooltip: why Edit and Delete are disabled", () => {
+   it("should explain a global pin", async () => {
+      const { comp } = await renderComp({ currentDashboard: "DB1" });
+      (comp.selectedDashboard as any).type = "g";
+
+      expect(comp.readOnlyPinTooltip).toContain("viewer.dashboard.globalReadOnly");
+   });
+
+   it("should give no reason for an ordinary pin", async () => {
+      const { comp } = await renderComp({ currentDashboard: "DB1" });
+
+      expect(comp.readOnlyPinTooltip).toBeNull();
+   });
+
+   it("should give no reason when the whole pinboard is read-only", async () => {
+      const { comp } = await renderComp({
+         currentDashboard: "DB1", model: { ...TAB_MODEL, editable: false },
+      });
+      (comp.selectedDashboard as any).type = "g";
+
+      expect(comp.readOnlyPinTooltip).toBeNull();
+   });
+});
+
+// ---------------------------------------------------------------------------
 // Group 5 — getDashboardLabel
 // ---------------------------------------------------------------------------
 

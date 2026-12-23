@@ -247,7 +247,9 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
          return;
       }
 
-      const msg = "_#(js:em.common.dashboardDelete)";
+      // name the pin: "this Pin" does not say which one is about to go
+      const msg = Tool.formatCatalogString("_#(js:viewer.dashboard.confirmUnpin)",
+         [this.selectedDashboard.label || this.selectedDashboard.name]);
       ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)", msg).then(
          (result: string) => {
             if(result === "ok") {
@@ -281,6 +283,12 @@ export class DashboardTabComponent implements OnInit, OnDestroy {
                   );
             }
          });
+   }
+
+   /** Why Edit and Delete are disabled for a global pin; null when no reason has to be given. */
+   get readOnlyPinTooltip(): string {
+      return this.model?.editable && this.selectedDashboard?.type === "g" ?
+         "_#(js:viewer.dashboard.globalReadOnly)" : null;
    }
 
    editDeleteDashboardDisabled(): boolean {

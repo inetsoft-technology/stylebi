@@ -55,15 +55,18 @@
                 </td>
                 <td class="align-middle">
                   <input type="checkbox" class="form-check-input" [(ngModel)]="dashboard.enabled"
-                    (change)="enabledChanged(i)"/>
+                    (change)="enabledChanged(i)"
+                    [attr.aria-label]="'_#(Enable)' + ': ' + dashboard.label"/>
                 </td>
                 <td>
                   <button type="button" class="btn btn-light-no-bg icon-hover-bg" (click)="moveDashboard(i, i - 1)"
-                    [disabled]="!canMoveUp(i)">
+                    [disabled]="!canMoveUp(i)" [attr.aria-label]="dashboard.label + ': _#(Up)'"
+                    [attr.title]="'_#(Up)'">
                     <i class="upward-icon" aria-hidden="true"></i>
                   </button>
                   <button type="button" class="btn btn-light-no-bg icon-hover-bg" (click)="moveDashboard(i, i + 1)"
-                    [disabled]="!canMoveDown(i)">
+                    [disabled]="!canMoveDown(i)" [attr.aria-label]="dashboard.label + ': _#(Down)'"
+                    [attr.title]="'_#(Down)'">
                     <i class="downward-icon" aria-hidden="true"></i>
                   </button>
                 </td>

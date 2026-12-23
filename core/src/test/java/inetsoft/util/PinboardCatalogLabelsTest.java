@@ -167,6 +167,20 @@ class PinboardCatalogLabelsTest {
       assertTermUsage(bundle, PINBOARD_PAGE_KEY, pinboard, oldTerms);
    }
 
+   /** Bug #85223 and #85224: the Pin delete confirm names the pin; global pins say why they are read-only. */
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("bundles")
+   void pinConfirmAndReadOnlyMessagesExistInEveryCatalog(String relativePath, String dashboard,
+                                                         List<String> oldTerms)
+      throws Exception
+   {
+      PropertyResourceBundle bundle = load(resolve(relativePath));
+
+      assertTrue(bundle.getString("viewer.dashboard.confirmUnpin").contains("%s$0"),
+                 "the confirm message must carry the pin name placeholder");
+      assertFalse(bundle.getString("viewer.dashboard.globalReadOnly").isBlank());
+   }
+
    private static void assertTermUsage(PropertyResourceBundle bundle, String key, String term,
                                        List<String> oldTerms)
    {
