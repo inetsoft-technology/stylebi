@@ -145,7 +145,7 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
             {
                ComponentTool.showMessageDialog(
                   this.modalService, "_#(js:Error)",
-                  "You have no schedule permission, please contact administrator");
+                  "_#(js:schedule.page.error.noSchedulePermission)");
             }
             else {
                ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",

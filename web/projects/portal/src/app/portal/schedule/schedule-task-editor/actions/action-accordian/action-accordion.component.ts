@@ -720,8 +720,8 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
          let ftpFormat: RegExp = /^ftp:\/\/([^:]+):?([^/]+)?\/(.+)$/;
 
          if(!ftpFormat.test(filePath)) {
-            ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", "The FTP path format is invalid. "
-               + "Please use ftp://<username>:<port>/<filename> .");
+            ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
+               "_#(js:schedule.page.error.ftpPathInvalid)");
             return false;
          }
 
@@ -732,7 +732,7 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
 
       if(filePathRegExp.test(filePath) && !filePath.startsWith("sftp://")) {
          ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
-            "The path contains invalid characters. Please avoid using " + '<>*?"|.');
+            "_#(js:schedule.page.error.pathInvalidChars)");
          return false;
       }
 
