@@ -16,7 +16,8 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <modal-header [title]="'_#(Execute As)'" [cshid]="'PortalExecuteAs'" (onCancel)="close()"></modal-header>
-<div class="modal-body" enterSubmit (onEnter)="ok()">
+<!-- Modern look: Enter submits only while OK is enabled. Classic keeps the bare enterSubmit (Enter never submits). -->
+<div class="modal-body" enterSubmit [enterSubmit]="vizShell ? formValid : false" (onEnter)="ok()">
   <div class="shell-form-group usersOverflow">
     <identity-tree #identityTree [hidden]="searchMode" [root]="getRoot()"
                    [showRoot]="true" [searchMode]="searchMode" [multiSelect]="false"
@@ -27,7 +28,10 @@
                    (nodesSelected)="nodeSelected($event)"></identity-tree>
   </div>
   <div class="input-group mt-2">
-    <input type="text" class="form-control" (keyup.enter)="searchUsers()" [(ngModel)]="searchText"/>
+    <input type="text" class="form-control" (keyup.enter)="searchUsers()" [(ngModel)]="searchText"
+           (keydown.enter)="vizShell && $event.stopPropagation()"
+           [attr.name]="vizShell ? 'executeAsSearch' : null"
+           [attr.aria-label]="vizShell ? '_#(Search)' : null"/>
     <button type="button" class="btn input-group-btn-addon" (click)="searchUsers()" aria-label="_#(Search)">
       <i class="search-icon align-middle" aria-hidden="true"></i>
     </button>
@@ -35,10 +39,14 @@
 </div>
 <div class="modal-footer">
   @if (vizShell) {
+    @if (!selectedNode) {
+      <span class="dialog-footer-reason" id="execute-as-reason" aria-live="polite">{{reasonMessage}}</span>
+    }
     <button type="button" class="btn btn-secondary" (click)="close()">
       _#(Cancel)
     </button>
-    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!selectedNode">
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!selectedNode"
+      [attr.aria-describedby]="!selectedNode ? 'execute-as-reason' : null">
       _#(OK)
     </button>
   } @else {

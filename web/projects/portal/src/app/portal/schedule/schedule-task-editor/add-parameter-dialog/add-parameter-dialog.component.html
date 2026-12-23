@@ -173,8 +173,12 @@
 }
 <div class="modal-footer">
   @if (vizShell) {
+    @if (footerReason) {
+      <span class="dialog-footer-reason" id="add-parameter-reason" aria-live="polite">{{footerReason}}</span>
+    }
     <button type="button" class="btn btn-default" (click)="close()">_#(Cancel)</button>
-    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid || !verifyDynamicValue()" #okButton>_#(OK)</button>
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid || !verifyDynamicValue()" #okButton
+      [attr.aria-describedby]="footerReason ? 'add-parameter-reason' : null">_#(OK)</button>
   } @else {
     <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid || !verifyDynamicValue()" #okButton>_#(OK)</button>
     <button type="button" class="btn btn-default" (click)="close()">_#(Cancel)</button>

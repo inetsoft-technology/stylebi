@@ -176,8 +176,30 @@ export class AddParameterDialog implements OnInit {
       }
    }
 
-   enterSubmit(): boolean {
-      return true;
+   // Modern look: Enter submits only while OK is enabled. Classic: Enter always submits, as on main.
+   enterSubmit = (): boolean => !this.vizShell || this.isValid();
+
+   isValid(): boolean {
+      return !!this.form && this.form.valid && this.verifyDynamicValue();
+   }
+
+   /** The modern look's footer line: the first reason OK is disabled, or null while it is enabled. */
+   get footerReason(): string {
+      if(!this.form || !this.model || this.isValid()) {
+         return null;
+      }
+
+      const nameErrors = this.form.controls["name"].errors;
+
+      if(nameErrors?.required) {
+         return "_#(js:parameter.name.emptyValid)";
+      }
+
+      if(nameErrors?.variableSpecialCharacters) {
+         return "_#(js:parameter.name.characterValid)";
+      }
+
+      return this.getErrorMessage() || "_#(js:parameter.value.emptyValid)";
    }
 
    private checkArrayValues(): boolean {

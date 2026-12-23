@@ -28,6 +28,7 @@ import { TreeComponent } from "../../../widget/tree/tree.component";
 import { NgIf } from "@angular/common";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 
 const TASK_FOLDER_CHECK_DUPLICATE_URI = "../api/portal/schedule/folder/check-duplicate";
 
@@ -36,7 +37,7 @@ const TASK_FOLDER_CHECK_DUPLICATE_URI = "../api/portal/schedule/folder/check-dup
     templateUrl: "create-task-folder-dialog.component.html",
     styleUrls: ["create-task-folder-dialog.component.scss"],
     standalone: true,
-    imports: [EnterSubmitDirective, FormsModule, ReactiveFormsModule, NgIf, TreeComponent]
+    imports: [ModalHeaderComponent, EnterSubmitDirective, FormsModule, ReactiveFormsModule, NgIf, TreeComponent]
 })
 export class CreateTaskFolderDialogComponent implements OnInit {
    get vizShell(): boolean {
@@ -102,6 +103,21 @@ export class CreateTaskFolderDialogComponent implements OnInit {
       }
 
       return null;
+   }
+
+   /**
+    * The modern look's red field: the same message, but not while an empty field has not been touched
+    * yet (a new folder dialog opens empty, and should not open already red). A bad value shows at once.
+    */
+   get reasonMessage(): string {
+      const message = this.errorMessage;
+      return message && (this.control.dirty || this.control.touched || !!this.control.value)
+         ? message : null;
+   }
+
+   /** The modern look's footer line: why OK is disabled, shown as plain text even before the field is touched. */
+   get footerReason(): string {
+      return this.errorMessage;
    }
 
    get errorMessage(): string {

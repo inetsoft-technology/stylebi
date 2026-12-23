@@ -138,6 +138,15 @@ export class ExecuteAsDialog {
       return this._groups;
    }
 
+   /** Enter submits only while OK is enabled (modern look). */
+   formValid = (): boolean => !!this.selectedNode;
+
+   /** The modern look's footer line while OK is disabled. */
+   get reasonMessage(): string {
+      return this.type == IdentityType.USER ? "_#(js:schedule.executeAs.selectUser)"
+         : "_#(js:schedule.executeAs.selectGroup)";
+   }
+
    nodeSelected(nodes: TreeNodeModel[]): void {
       this.selectedNode = null;
 

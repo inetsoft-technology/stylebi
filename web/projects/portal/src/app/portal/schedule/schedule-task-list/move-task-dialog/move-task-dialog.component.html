@@ -27,7 +27,7 @@
           [openFolderPath]="grandparentFolder"
           (selectionChange)="folderSelected($event)">
         </task-folder-browser>
-        @if (!selectedFolder?.path) {
+        @if (!vizShell && !selectedFolder?.path) {
           @let requiredMessage = getRequiredMessage();
           <div class="shell-alert shell-alert--danger w-100 mt-2">
             {{requiredMessage}}
@@ -39,6 +39,10 @@
 </div>
 <div class="modal-footer">
   @if (vizShell) {
+    <!-- Modern look: the reason is a muted line here, not a red block that pushes the tree down. -->
+    @if (!selectedFolder) {
+      <span class="dialog-footer-reason" id="move-task-reason" aria-live="polite">{{getRequiredMessage()}}</span>
+    }
     <button type="button" class="btn btn-secondary"
       data-dismiss="modal"
       (click)="cancel()">
@@ -46,6 +50,7 @@
     </button>
     <button type="button" class="btn btn-primary"
       [disabled]="!selectedFolder"
+      [attr.aria-describedby]="!selectedFolder ? 'move-task-reason' : null"
       (click)="ok()">
       _#(OK)
     </button>

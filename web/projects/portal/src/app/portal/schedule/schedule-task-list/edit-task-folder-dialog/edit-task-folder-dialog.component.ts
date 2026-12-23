@@ -86,6 +86,40 @@ export class EditTaskFolderDialog implements OnInit, OnChanges, AfterViewInit {
     });
   }
 
+  /**
+   * The modern look's one line of text for the footer: why OK is off, or what OK answered. Shown as plain
+   * muted text, so an empty field may carry it before it is touched. The duplicate and unchanged answers
+   * come back from OK and show at once.
+   */
+  get reasonMessage(): string {
+    const errors = this.form?.controls["folderName"]?.errors;
+
+    if(errors?.required) {
+      return "_#(js:viewer.nameValid)";
+    }
+
+    if(errors?.invalidTaskName) {
+      return "_#(js:schedule.task.name.invalid)";
+    }
+
+    if(this.duplicate) {
+      return "_#(js:Duplicate Name)";
+    }
+
+    return this.unchanged ? "_#(js:Name is unchanged)" : null;
+  }
+
+  /** The modern look's red field: an empty required field waits until it is touched or edited. */
+  get fieldMessage(): string {
+    const control = this.form?.controls["folderName"];
+
+    if(control?.errors?.required && !control.dirty && !control.touched) {
+      return null;
+    }
+
+    return this.reasonMessage;
+  }
+
   ok(): void {
     if(this.form.invalid) {
       return;

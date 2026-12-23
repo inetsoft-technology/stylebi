@@ -18,47 +18,63 @@
 <modal-header [title]="'_#(em.schedule.task.folderEdit)'" (onCancel)="cancel()">
 </modal-header>
 <div class="modal-body">
-  <form class="container-fluid" [formGroup]="form">
-    <div class="row">
-      <div class="col form-floating">
-        <input #inputFocus id="inputNameField" type="text" class="form-control" autofocus
-          formControlName="folderName"
-          [placeholder]="'_#(Folder Name)'"
-          [class.is-invalid]="form.controls.folderName?.invalid || duplicate || unchanged">
-        <label>_#(Folder Name)</label>
-        @if (form.controls.folderName?.errors?.required) {
-          <span class="invalid-feedback">
-            _#(viewer.nameValid)
-          </span>
-        }
-        @if (form.controls['folderName'].errors &&
-          form.controls['folderName'].errors['invalidTaskName']) {
-          <span
-            class="invalid-feedback">
-            _#(schedule.task.name.invalid)
-          </span>
-        }
-        @if (duplicate && !(form.errors && form.errors['folderName'])) {
-          <span class="invalid-feedback"
-            >
-            _#(Duplicate Name)
-          </span>
-        }
-        @if (unchanged) {
-          <span class="invalid-feedback">
-            _#(Name is unchanged)
-          </span>
-        }
+  @if (vizShell) {
+    <!-- Modern look: a flat caption over the field; the reason sits in the footer. -->
+    <form [formGroup]="form">
+      <label class="dlg-caption" for="inputNameField">_#(Folder Name)</label>
+      <input #inputFocus id="inputNameField" type="text" class="form-control" autofocus
+        formControlName="folderName" autocomplete="off"
+        [class.is-invalid]="fieldMessage"
+        [attr.aria-invalid]="fieldMessage ? 'true' : null"
+        [attr.aria-describedby]="reasonMessage ? 'edit-task-folder-reason' : null">
+    </form>
+  } @else {
+    <form class="container-fluid" [formGroup]="form">
+      <div class="row">
+        <div class="col form-floating">
+          <input #inputFocus id="inputNameField" type="text" class="form-control" autofocus
+            formControlName="folderName"
+            [placeholder]="'_#(Folder Name)'"
+            [class.is-invalid]="form.controls.folderName?.invalid || duplicate || unchanged">
+          <label>_#(Folder Name)</label>
+          @if (form.controls.folderName?.errors?.required) {
+            <span class="invalid-feedback">
+              _#(viewer.nameValid)
+            </span>
+          }
+          @if (form.controls['folderName'].errors &&
+            form.controls['folderName'].errors['invalidTaskName']) {
+            <span
+              class="invalid-feedback">
+              _#(schedule.task.name.invalid)
+            </span>
+          }
+          @if (duplicate && !(form.errors && form.errors['folderName'])) {
+            <span class="invalid-feedback"
+              >
+              _#(Duplicate Name)
+            </span>
+          }
+          @if (unchanged) {
+            <span class="invalid-feedback">
+              _#(Name is unchanged)
+            </span>
+          }
+        </div>
       </div>
-    </div>
-  </form>
+    </form>
+  }
 </div>
 <div class="modal-footer">
   @if (vizShell) {
+    @if (reasonMessage) {
+      <span class="dialog-footer-reason" id="edit-task-folder-reason" aria-live="polite">{{reasonMessage}}</span>
+    }
     <button type="button" class="btn btn-default" data-dismiss="modal" (click)="cancel()">
       _#(Cancel)
     </button>
-    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="form.invalid">
+    <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="form.invalid"
+      [attr.aria-describedby]="reasonMessage ? 'edit-task-folder-reason' : null">
       _#(OK)
     </button>
   } @else {
