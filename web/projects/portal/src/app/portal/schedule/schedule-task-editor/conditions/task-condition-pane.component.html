@@ -487,21 +487,44 @@
     </div>
   </div>
 
-  <div class="condition-edit-view__footer">
-    <button type="button" class="btn btn-secondary"
-            (click)="changeView(true); listViewChanged.emit(true)"
-            [disabled]="!form.valid || !parentForm.valid">
-      _#(Multiple Schedules)
-    </button>
-    <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
-            [disabled]="!form.valid || !parentForm.valid">
-      _#(Save)
-    </button>
-    <button type="button" class="btn btn-default" (click)="closeEditor.emit(model)">_#(Close)</button>
-    <button *ngIf="newTask" type="button" class="btn btn-default" (click)="cancelTask.emit()">
-      _#(Cancel)
-    </button>
-  </div>
+  @if (vizShell) {
+    <!-- Modern look: Multiple Schedules at the left edge, the reason line, then Close, Cancel and the primary Save. -->
+    <div class="condition-edit-view__footer schedule-page-footer">
+      <button type="button" class="btn btn-secondary"
+              (click)="changeView(true); listViewChanged.emit(true)"
+              [disabled]="!form.valid || !parentForm.valid"
+              [attr.aria-describedby]="footerReason ? 'task-condition-footer-reason' : null">
+        _#(Multiple Schedules)
+      </button>
+      <span class="dialog-footer-reason" id="task-condition-footer-reason"
+            aria-live="polite">{{footerReason}}</span>
+      <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">_#(Close)</button>
+      <button *ngIf="newTask" type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+        _#(Cancel)
+      </button>
+      <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
+              [disabled]="!form.valid || !parentForm.valid"
+              [attr.aria-describedby]="footerReason ? 'task-condition-footer-reason' : null">
+        _#(Save)
+      </button>
+    </div>
+  } @else {
+    <div class="condition-edit-view__footer">
+      <button type="button" class="btn btn-secondary"
+              (click)="changeView(true); listViewChanged.emit(true)"
+              [disabled]="!form.valid || !parentForm.valid">
+        _#(Multiple Schedules)
+      </button>
+      <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
+              [disabled]="!form.valid || !parentForm.valid">
+        _#(Save)
+      </button>
+      <button type="button" class="btn btn-default" (click)="closeEditor.emit(model)">_#(Close)</button>
+      <button *ngIf="newTask" type="button" class="btn btn-default" (click)="cancelTask.emit()">
+        _#(Cancel)
+      </button>
+    </div>
+  }
 </div>
 
 <ng-template #scheduleDatepickerContent let-datepicker>
@@ -553,20 +576,43 @@
     <editable-table [title]="'Conditions'" [items]="conditionNames"
                     [(selectedItems)]="selectedConditions"></editable-table>
   </div>
-  <div class="condition-list-view__footer">
-    <button type="button" class="btn btn-secondary" (click)="addCondition()">_#(Add)</button>
-    <button type="button" class="btn btn-default" (click)="copyCondition()"
-            [disabled]="selectedConditions.length != 1 || model.conditions.length < 1">_#(Copy)</button>
-    <button type="button" class="btn btn-default delete-button-id" (click)="deleteCondition()"
-            [disabled]="selectedConditions.length < 1 || model.conditions.length < 1">_#(Delete)</button>
-    <button type="button" class="btn btn-default"
-            [disabled]="selectedConditions.length != 1 || model.conditions.length < 1"
-            (click)="editCondition()">_#(Edit)</button>
-    <button type="button" class="btn btn-primary"
-            [disabled]="parentForm?.invalid" (click)="save(true)">_#(Save)</button>
-    <button type="button" class="btn btn-default" (click)="closeEditor.emit(model)">_#(Close)</button>
-    <button *ngIf="newTask" type="button" class="btn btn-default" (click)="cancelTask.emit()">
-      _#(Cancel)
-    </button>
-  </div>
+  @if (vizShell) {
+    <!-- Modern look: the list actions at the left edge, the reason line, then Close, Cancel and the primary Save. -->
+    <div class="condition-list-view__footer schedule-page-footer">
+      <button type="button" class="btn btn-secondary" (click)="addCondition()">_#(Add)</button>
+      <button type="button" class="btn btn-secondary" (click)="copyCondition()"
+              [disabled]="selectedConditions.length != 1 || model.conditions.length < 1">_#(Copy)</button>
+      <button type="button" class="btn btn-secondary delete-button-id" (click)="deleteCondition()"
+              [disabled]="selectedConditions.length < 1 || model.conditions.length < 1">_#(Delete)</button>
+      <button type="button" class="btn btn-secondary"
+              [disabled]="selectedConditions.length != 1 || model.conditions.length < 1"
+              (click)="editCondition()">_#(Edit)</button>
+      <span class="dialog-footer-reason" id="task-condition-list-footer-reason"
+            aria-live="polite">{{listFooterReason}}</span>
+      <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">_#(Close)</button>
+      <button *ngIf="newTask" type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+        _#(Cancel)
+      </button>
+      <button type="button" class="btn btn-primary"
+              [disabled]="parentForm?.invalid" (click)="save(true)"
+              [attr.aria-describedby]="listFooterReason ? 'task-condition-list-footer-reason' : null">_#(Save)</button>
+    </div>
+  } @else {
+    <div class="condition-list-view__footer">
+      <button type="button" class="btn btn-secondary" (click)="addCondition()">_#(Add)</button>
+      <button type="button" class="btn btn-default" (click)="copyCondition()"
+              [disabled]="selectedConditions.length != 1 || model.conditions.length < 1">_#(Copy)</button>
+      <button type="button" class="btn btn-default delete-button-id" (click)="deleteCondition()"
+              [disabled]="selectedConditions.length < 1 || model.conditions.length < 1">_#(Delete)</button>
+      <button type="button" class="btn btn-default"
+              [disabled]="selectedConditions.length != 1 || model.conditions.length < 1"
+              (click)="editCondition()">_#(Edit)</button>
+      <button type="button" class="btn btn-primary"
+              [disabled]="parentForm?.invalid" (click)="save(true)">_#(Save)</button>
+      <button type="button" class="btn btn-default" (click)="closeEditor.emit(model)">_#(Close)</button>
+      <button *ngIf="newTask" type="button" class="btn btn-default" (click)="cancelTask.emit()">
+        _#(Cancel)
+      </button>
+    </div>
+  }
 </ng-container>

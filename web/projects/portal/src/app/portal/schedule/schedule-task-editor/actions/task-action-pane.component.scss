@@ -28,6 +28,9 @@
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
+    // !important kept as on main so Classic is unchanged. No competing padding rule was found in the
+    // portal styles (searched the app and global scss for this element), so it guards against none today.
+    // The modern block does not redeclare the padding.
     padding: 12px !important;
     background-color: var(--inet-main-panel-bg-color);
     border: 1px solid var(--inet-default-border-color);

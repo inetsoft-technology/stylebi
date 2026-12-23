@@ -899,6 +899,32 @@ a:not([href]) {
   color: var(--inet-text-muted-color);
 }
 
+// Schedule tab, task editor page footers, modern look (#84939, #84940). A plain right-aligned row; the
+// markup order is the screen order: the pane's own actions at the left edge (Multiple Actions, Multiple
+// Schedules, or Add/Copy/Delete/Edit), the reason line taking the free space, then Close, Cancel and the
+// primary Save rightmost. The reason span is always in the DOM (an empty live region), filled in place.
+.viz-shell .schedule-page-footer {
+  justify-content: flex-end;
+
+  > .dialog-footer-reason {
+    flex: 1 1 12em;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--inet-text-muted-color);
+  }
+
+  // 420px: the reason takes its own line first, then the buttons
+  @media (max-width: 480px) {
+    > .dialog-footer-reason:not(:empty) {
+      flex: 0 0 100%;
+      order: -1;
+    }
+  }
+}
+
 // Chart Properties, Axis, Legend and Date Comparison (#84567): the footer holds an apply-button and the
 // reason span is always in the DOM, filled and cleared in place (a live region). Scoped to footers that
 // contain an apply-button, so the hosts above, which have none, keep their rule.

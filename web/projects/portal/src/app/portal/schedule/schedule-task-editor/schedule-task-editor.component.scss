@@ -29,6 +29,9 @@
     align-items: stretch;
     min-height: 0;
     gap: 12px;
+    // !important kept as on main so Classic is unchanged. No competing padding rule was found in the
+    // portal styles (searched the app and global scss for this element), so it guards against none today.
+    // The modern block does not redeclare the padding.
     padding: 16px 12px 12px !important;
     background-color: var(--inet-main-panel-bg-color);
     border: 1px solid var(--inet-default-border-color);
@@ -78,4 +81,42 @@
 
 .nav-item a.nav-link.disabled {
   color: var(--inet-text-muted-color);
+}
+
+// Modern look (#84939): the card takes the radius token of the list card beside it, and the page tabs
+// take the dialog tab style (#9816, _bootstrap-override.scss ".viz-shell .modal-body .nav-tabs"): no box,
+// a 2px accent bar under the active tab, weight 600 on it as a cue besides colour, muted inactive text and
+// a neutral hover. The values are the dialog rule's own tokens. Classic keeps the boxed tabs.
+:host-context(.viz-shell) {
+  > .schedule-task-editor-shell {
+    border-radius: var(--inet-radius-md);
+  }
+
+  .schedule-task-editor-shell__tabs {
+    .nav-link {
+      background-color: transparent;
+      border-width: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      margin-bottom: -1px;
+      color: var(--inet-text-muted-color);
+    }
+
+    .nav-link:not(.active):hover {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+      color: var(--inet-text-color);
+    }
+
+    .nav-link.active {
+      background-color: transparent;
+      color: var(--inet-text-color);
+      font-weight: 600;
+      border-bottom-color: var(--inet-nav-tabs-selected-border-color);
+    }
+
+    // a disabled tab shares the muted colour of an inactive one; dim it so it still reads disabled
+    .nav-link.disabled {
+      opacity: 0.5;
+    }
+  }
 }

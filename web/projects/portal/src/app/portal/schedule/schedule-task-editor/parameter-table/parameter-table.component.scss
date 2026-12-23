@@ -50,6 +50,7 @@ thead, tbody tr {
 }
 
 .parameter-table-actions > .btn + .btn {
+    // !important kept as on main (Classic parity); no competing .btn + .btn margin rule found in the portal styles
     margin-left: 0 !important;
 }
 
