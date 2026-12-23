@@ -28,7 +28,6 @@ import { ChartRegion } from "../model/chart-region";
 import { ChartSelection } from "../model/chart-selection";
 import { ChartTool } from "../model/chart-tool";
 import { ChartService } from "../services/chart.service";
-import { NetTool } from "../../common/util/net-tool";
 import { GraphTypes } from "../../common/graph-types";
 import { ChartModel } from "../model/chart-model";
 
@@ -346,8 +345,7 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
          "/" + col +
          "/" + this.genTime +
          "/" + true +
-         "?" + NetTool.xsrfToken() +
-         (this.suppressAnimation ? "&noanim=true" : "");
+         (this.suppressAnimation ? "?noanim=true" : "");
    }
 
    // measure the max-mode size once per graph generation instead of on every call. genTime

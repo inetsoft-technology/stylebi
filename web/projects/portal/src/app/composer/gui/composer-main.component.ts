@@ -60,7 +60,6 @@ import { ComponentTool } from "../../common/util/component-tool";
 import { GuiTool } from "../../common/util/gui-tool";
 import { TabularDataSourceTypeModel } from "../../../../../shared/util/model/tabular-data-source-type-model";
 import { saveOwnedSheets } from "../services/owned-sheets";
-import { NetTool } from "../../common/util/net-tool";
 import { LocalStorage } from "../../common/util/local-storage.util";
 import { TableStyleUtil } from "../../common/util/table-style-util";
 import { ViewsheetClientService } from "../../common/viewsheet-client";
@@ -1957,8 +1956,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    private openComposerWindow(params: HttpParams): boolean {
-      let url = GuiTool.appendParams("composer", params);
-      url += (url.indexOf("?") < 0 ? "?" : "&") + NetTool.xsrfToken();
+      // GET navigation: the server does not check a token here, so none goes in the URL
+      const url = GuiTool.appendParams("composer", params);
 
       // null when a pop-up blocker stopped the window
       return window.open(url, "_blank") != null;

@@ -20,7 +20,7 @@ import { NEVER } from "rxjs";
 import { ChartImageDirective } from "./chart-image.directive";
 
 const url = (width: number, gen: number) =>
-   `prefix/${width}/100/0/0/left_y_axis/0/0/0/${gen}/true?_csrf=abc`;
+   `prefix/${width}/100/0/0/left_y_axis/0/0/0/${gen}/true`;
 
 describe("ChartImageDirective request timing", () => {
    let requests: string[];
