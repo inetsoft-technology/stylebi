@@ -177,12 +177,12 @@ public class SVGVSExporter extends AbstractVSExporter {
          h += info.getExportTitleHeight();
       }
 
-      ResolvedFootnote footnote = getChartFootnote();
+      int bands = getChartBands();
 
-      // the card keeps the footnote's band and ends at the box, where the footnote is drawn
-      // and where a longer graph is cut
-      if(footnote != null) {
-         h = Math.min(h + footnote.getBand(), info.getPixelSize().height);
+      // the card keeps the bands of the footnote and the footer and ends at the box, where they
+      // are drawn and where a longer graph is cut
+      if(bands > 0) {
+         h = Math.min(h + bands, info.getPixelSize().height);
       }
 
       return new DimensionD(w, h);

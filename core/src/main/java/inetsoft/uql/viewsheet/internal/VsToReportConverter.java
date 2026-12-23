@@ -26,6 +26,7 @@ import inetsoft.graph.internal.GDefaults;
 import inetsoft.report.*;
 import inetsoft.report.composition.RegionTableLens;
 import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.execution.ChartDataTime;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.*;
 import inetsoft.report.filter.DefaultTableFilter;
@@ -1695,6 +1696,12 @@ public class VsToReportConverter {
       Rectangle content = new Rectangle(titleBounds.x + insets.left, titleBounds.y + insets.top,
                                         titleBounds.width - insets.left - insets.right,
                                         titleBounds.height - insets.top - insets.bottom);
+
+      // a card too small for its title
+      if(content.width <= 0 || content.height <= 0) {
+         return;
+      }
+
       PainterElementDef painter = new PainterElementDef(
          report, new RichTitlePainter(rich, info.getSpokenTitle()));
       painter.setZIndex(zIndex);
@@ -1831,10 +1838,12 @@ public class VsToReportConverter {
       cinfo.setLayoutSize(new Dimension(cbounds.width, cbounds.height));
       Rectangle tbounds = null;
 
-      if(cinfo.isTitleVisible()) {
+      if(cinfo.isTitleVisible() || cinfo.isFooterActive()) {
          assembly = assembly.clone();
          cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      }
 
+      if(cinfo.isTitleVisible()) {
          int theight;
 
          if(cinfo.isRichTitleActive()) {
@@ -1854,31 +1863,31 @@ public class VsToReportConverter {
          cbounds = getPixelBounds(assembly);
       }
 
+      // the bottom of the chart's box, inside its padding and borders
+      Insets finsets = cinfo.getFootnoteInsets();
+      int bottom = obounds.y + obounds.height - finsets.bottom;
       // the box a print layout gives the chart, not its pixel size
+      int footerBand = cinfo.getFooterBand(obounds.width, obounds.height, false);
+      // the graph keeps the bottom padding inside its element, so only the band comes off
+      boolean hasFooter = footerBand > 0 &&
+         endChart(cinfo, cbounds, cbounds.y + cbounds.height - footerBand);
+
+      // the footnote sits above the footer
       ResolvedFootnote footnote =
          cinfo.getFootnote(obounds.width, obounds.height, VizContext.of(cinfo).dark);
       Rectangle fbounds = null;
 
       if(footnote != null) {
-         // at the bottom of the chart's box, inside its padding and borders
-         Insets finsets = cinfo.getFootnoteInsets();
          fbounds = new Rectangle(
             obounds.x + finsets.left,
-            obounds.y + obounds.height - finsets.bottom - footnote.getHeight(),
+            bottom - (hasFooter ? footerBand : 0) - footnote.getHeight(),
             footnote.getWidth(), footnote.getHeight());
 
          // the chart element ends a gap above the band, both from the chart's box, as the
-         // element can reach past the content box
-         int height = Math.min(cbounds.height, fbounds.y - ResolvedFootnote.GAP - cbounds.y);
-
-         // no band that would leave the plot no room or reach the title
-         if(height <= 0) {
+         // element can reach past the content box; no band that would leave the plot no room or
+         // reach the title
+         if(!endChart(cinfo, cbounds, fbounds.y - ResolvedFootnote.GAP)) {
             footnote = null;
-         }
-         // the plot makes room for the info footnote under it
-         else {
-            cinfo.setLayoutSize(new Dimension(cbounds.width, height));
-            cbounds = getPixelBounds(assembly);
          }
       }
 
@@ -1916,6 +1925,19 @@ public class VsToReportConverter {
          addElement0(fbounds, painter, sectionName);
       }
 
+      // the plot is built, so the footer knows when its data was read
+      ResolvedRichTitle footer = !hasFooter ? null : cinfo.resolveFooter(
+         obounds.width, obounds.height, false, VizContext.of(cinfo).dark);
+
+      if(footer != null) {
+         PainterElementDef painter = new PainterElementDef(
+            report, new RichTitlePainter(footer, cinfo.getSpokenFooter()));
+         painter.setZIndex(chartelem.getZIndex() + 1);
+         addElement0(new Rectangle(obounds.x + finsets.left, bottom - footer.getLaneHeight(),
+                                   footer.getWidth(), footer.getLaneHeight()),
+                     painter, sectionName);
+      }
+
       FormatInfo finfo = cinfo.getFormatInfo();
 
       if(finfo != null) {
@@ -1942,6 +1964,24 @@ public class VsToReportConverter {
       }
    }
 
+   /**
+    * End a chart element higher, for what is drawn under its plot.
+    * @param cbounds the element's bounds, changed with the chart's layout size.
+    * @param bottom where it ends at the latest.
+    * @return false, with nothing changed, if it would leave the plot no room.
+    */
+   private static boolean endChart(ChartVSAssemblyInfo cinfo, Rectangle cbounds, int bottom) {
+      int height = Math.min(cbounds.height, bottom - cbounds.y);
+
+      if(height <= 0) {
+         return false;
+      }
+
+      cbounds.height = height;
+      cinfo.setLayoutSize(new Dimension(cbounds.width, height));
+      return true;
+   }
+
    private VGraph getVGraph(ChartVSAssembly assembly, DataSet data) throws Exception {
       final Rectangle bounds = getPixelBounds(assembly);
       Dimension size = new Dimension(bounds.width, bounds.height);
@@ -1959,6 +1999,9 @@ public class VsToReportConverter {
       if(cinfo.isTitleVisible()) {
          ChartSeriesTable.record(pair, cinfo);
       }
+
+      // and its footer the time that plot's data was read
+      ChartDataTime.record(box, cinfo);
 
       if (data == null && pair != null) {
          data = pair.getData();

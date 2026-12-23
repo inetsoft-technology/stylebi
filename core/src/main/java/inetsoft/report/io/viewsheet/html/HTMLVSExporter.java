@@ -287,6 +287,16 @@ public class HTMLVSExporter extends AbstractVSExporter {
          getTitleImageBounds(helper, box, new Insets(0, 0, 0, 0)), info.getZIndex() + 1, alt));
    }
 
+   @Override
+   protected void drawFooter(ChartVSAssemblyInfo info, TextVSAssembly box,
+                             ResolvedRichTitle footer, String alt)
+   {
+      writer.write(HTMLRichTitle.title(
+         footer, "chartFooter_" + info.getAbsoluteName(),
+         getTitleImageBounds(helper, box, new Insets(0, 0, 0, 0)), null, info.getZIndex() + 1,
+         alt));
+   }
+
    /**
     * Write Textinput assembly.
     * @param assembly the specified TextInputVSAssembly.
