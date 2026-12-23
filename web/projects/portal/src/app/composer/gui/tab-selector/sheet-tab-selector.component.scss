@@ -56,6 +56,14 @@ span.close-button:hover {
     background: transparent;
     color: inherit;
     vertical-align: middle;
+    // the bare X sits quieter than the tab label until the pointer or keyboard reaches it
+    font-size: 14px;
+    opacity: 0.6;
+
+    &:hover,
+    &:focus-visible {
+      opacity: 1;
+    }
 
     &:focus-visible {
       outline: 1px solid var(--inet-focus-ring-color);
