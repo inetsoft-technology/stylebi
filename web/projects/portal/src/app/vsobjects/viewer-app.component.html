@@ -470,6 +470,11 @@
        (mousedown)="mousedown($event)"
        (click)="clearSelectedAssemblies($event)"
        (keydown)="onKeyDown($event)">
+    <div *ngIf="showParametersPending" class="viewer-parameters-pending d-flex flex-column align-items-center justify-content-center h-100 gap-3 text-center">
+      <span class="viewer-parameters-pending-message">_#(viewer.viewsheet.parameters.required)</span>
+      <button type="button" class="btn btn-primary viewer-parameters-pending-button"
+              (click)="enterPendingParameters(); $event.stopPropagation()">_#(viewer.viewsheet.parameters.enter)</button>
+    </div>
     <div *ngIf="openFormatPane" class="viewer-format-pane bd-gray">
       <viewer-format-pane [vsId]="assetId" [currentFormat]="currentFormat"
                           [focusedAssemblies]="[selectObjectModel]"
