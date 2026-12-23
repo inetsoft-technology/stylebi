@@ -51,7 +51,9 @@ describe("dialog tabs underline, modern shell (#84399)", () => {
    const override = read("_bootstrap-override.scss");
    const variables = read("_variables.scss");
    const gate = ".viz-shell .modal-body .nav-tabs:not(.tabs-bottom):not(.query-tabs):not(query-grouping-pane .nav-tabs)";
-   const block = ruleFrom(stripComments(override), gate + " {");
+   // the custom-theme gate's braces would end a rule early, so it is renamed first
+   const block = ruleFrom(
+      stripComments(override).replaceAll("#{$not-themed}", "<not-themed>"), gate + " {");
    const rule = (selector: string): string => ruleFrom(block, selector + " {");
 
    it("H2: every new tab rule sits under the .viz-shell gate, scoped to dialogs", () => {
@@ -110,11 +112,13 @@ describe("dialog tabs underline, modern shell (#84399)", () => {
       expect(link).toMatch(/color: var\(--inet-text-muted-color\);/);
    });
 
-   it("B3: hovering an inactive tab shows the neutral fill and the default text colour", () => {
+   it("B3: hovering an inactive tab shows the default text colour, the neutral fill off a custom theme", () => {
       const hover = rule(".nav-link:not(.active):hover");
+      const fill = rule(".nav-link:not(.active)<not-themed>:hover");
 
-      expect(hover).toMatch(/background-color: var\(--inet-ui-neutral-hover-bg-color\);/);
       expect(hover).toMatch(/color: var\(--inet-text-color\);/);
+      expect(hover).not.toMatch(/background/);
+      expect(fill).toMatch(/background-color: var\(--inet-ui-neutral-hover-bg-color\);/);
    });
 
    it("B5: a disabled tab is dimmed so it differs from an inactive one", () => {

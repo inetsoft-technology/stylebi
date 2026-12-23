@@ -1825,7 +1825,8 @@ $zoom-cue-gutter: 1.25rem;
 /*
  * Modern shell: underline tabs for dialog and slide-out tab bars (#84399).
  * No box: a 2px accent line under the active label, muted inactive text, a neutral hover, on the
- * one 1px hairline of .nav-tabs above. Scoped to .modal-body so it reaches the dialog bars
+ * one 1px hairline of .nav-tabs above. On a custom-themed page the hover draws no fill, only the
+ * default text colour (#85060). Scoped to .modal-body so it reaches the dialog bars
  * (w-tabbed-dialog, Chart Properties slide-out, property dialogs) and not the page bars (Schedule
  * editor, VPM, query grouping, Database Query's own query-tabs); :not(.tabs-bottom) keeps the
  * composer and viewer bottom tabs on their own highlight system; :not(.query-tabs) and
@@ -1845,8 +1846,11 @@ $zoom-cue-gutter: 1.25rem;
   }
 
   .nav-link:not(.active):hover {
-    background-color: var(--inet-ui-neutral-hover-bg-color);
     color: var(--inet-text-color);
+  }
+
+  .nav-link:not(.active)#{$not-themed}:hover {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
   }
 
   .nav-item.show .nav-link,
