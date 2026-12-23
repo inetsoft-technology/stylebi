@@ -65,6 +65,25 @@ export class EmailAddrDialog implements OnChanges, AfterViewInit {
       return GuiTool.isVizShell();
    }
 
+   /** The modern look's footer line: why OK is disabled, or null while it is enabled. */
+   get footerReason(): string | null {
+      if(this.formValid()) {
+         return null;
+      }
+
+      const errors = this.form?.get("emailForm.otherEmail")?.errors;
+
+      if(errors && errors["email"]) {
+         return "_#(js:viewer.mailto.invalidToEmail)";
+      }
+
+      if(errors && errors["duplicateTokens"]) {
+         return "_#(js:viewer.schedule.action.email.duplicateEmail)";
+      }
+
+      return "_#(js:viewer.mailto.invalidToEmail)";
+   }
+
    constructor(private changeDetectorRef: ChangeDetectorRef) {
       this.form = new UntypedFormGroup({
          emailForm: new UntypedFormGroup({}),

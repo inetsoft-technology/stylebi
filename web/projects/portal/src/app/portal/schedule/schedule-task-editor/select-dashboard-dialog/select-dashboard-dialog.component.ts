@@ -99,6 +99,9 @@ export class SelectDashboardDialog implements OnInit {
       this.onCancel.emit("cancel");
    }
 
+   // Enter submits only with a selection; a function so it is evaluated on each key press
+   hasSelection = (): boolean => !!this.selectedEntry;
+
    saveChanges(): void {
       if(this.selectedEntry) {
          this.onCommit.emit(this.selectedEntry);

@@ -17,7 +17,7 @@
 -->
 <modal-header title="_#(Select Emails)" (onCancel)="close()" [cshid]="'EmailingDashboard'"></modal-header>
 @if (model) {
-  <div class="modal-body" enterSubmit (onEnter)="ok()" [formGroup]="form">
+  <div class="modal-body" [enterSubmit]="formValid" (onEnter)="ok()" [formGroup]="form">
     @if (embeddedOnly) {
       <embedded-email-pane #embeddedEmailPane
         [model]="model"
@@ -61,9 +61,13 @@
     (click)="reset()">_#(Reset)</button>
   }
   @if (vizShell) {
+    <span class="dialog-footer-reason" id="email-addr-footer-reason"
+      aria-live="polite">{{footerReason}}</span>
     <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">
     _#(Cancel)</button>
-    <button type="button" class="btn btn-primary" [disabled]="!formValid()" (click)="ok()" #okButton>_#(OK)</button>
+    <button type="button" class="btn btn-primary" [disabled]="!formValid()"
+      [attr.aria-describedby]="footerReason ? 'email-addr-footer-reason' : null"
+      (click)="ok()" #okButton>_#(OK)</button>
   } @else {
     <button type="button" class="btn btn-primary" [disabled]="!formValid()" (click)="ok()" #okButton>_#(OK)</button>
     <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">
