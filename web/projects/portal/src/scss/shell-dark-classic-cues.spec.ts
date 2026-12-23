@@ -480,6 +480,22 @@ describe("classic cues survive the dark shell (PR19a, the classic home tile)", (
       expect(bodies[0].decls).toContainEqual(["--inet-navbar-home-bg-color", "var(--inet-primary-color)", false]);
    });
 
+   it("sizes a classic dialog title alike in both shells, and leaves modern and themed pages (Bug #85048)", () => {
+      const resolver = new Resolver(rules);
+      // dialogs sit outside the dashboard content roots, so they read the token as the chrome does
+      const size = (htmlClass: string, bodyClass: string) => {
+         const doc = page(htmlClass, bodyClass);
+         return norm(resolver.value(byId(doc, CHROME[0]), "--inet-dialog-title-font-size"));
+      };
+
+      expect(size("", "viz-shell viz-classic")).toBe("1.3125rem");
+      expect(size("shell-dark", "viz-shell viz-classic")).toBe("1.3125rem");
+      expect(size("", "viz-shell")).toBe("14px");
+      expect(size("shell-dark", "viz-shell")).toBe("14px");
+      expect(size("custom-theme", "viz-shell viz-classic")).toBe("14px");
+      expect(size("shell-dark custom-theme", "viz-shell viz-classic")).toBe("14px");
+   }, 30000);
+
    it("draws the tile in classic's orange in dark classic, as light classic does, and leaves modern and themed pages transparent", () => {
       const resolver = new Resolver(rules);
       const tile = (htmlClass: string, bodyClass: string) => {
