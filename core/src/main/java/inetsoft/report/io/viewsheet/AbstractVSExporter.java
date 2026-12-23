@@ -1497,7 +1497,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       cappedCharts.clear();
       darkOptOutTitles.clear();
       Viewsheet origViewsheet = box.getViewsheet();
-      Viewsheet rvsOrigViewsheet = rvs != null ? rvs.getViewsheet() : null;
+      Viewsheet exported = null;
       box.beginExport();
 
       try {
@@ -1514,9 +1514,11 @@ public abstract class AbstractVSExporter implements VSExporter {
          if(light) {
             // before the copy is attached, and before CSS and scripts, which then win over it
             VizModernizeUtil.applyLightForExport(viewsheet);
+            viewsheet.setLightExportCopy(true);
          }
 
          box.setViewsheet(viewsheet, false);
+         exported = viewsheet;
 
          if(light) {
             clearRenderedOutput(box);
@@ -1530,7 +1532,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(rvs != null && viewsheet.getAssemblies() != null) {
-            rvs.setViewsheet(viewsheet);
+            rvs.showExportCopy(viewsheet);
 
             for(Assembly assembly : viewsheet.getAssemblies()) {
                if(!(assembly instanceof VSAssembly)) {
@@ -1538,6 +1540,17 @@ public abstract class AbstractVSExporter implements VSExporter {
                }
 
                AnnotationVSUtil.refreshAllAnnotations(rvs, (VSAssembly) assembly, null, null);
+            }
+
+            // Nothing below reads the runtime viewsheet. A bookmark is drawn from its own sandbox,
+            // so give the viewer its sheet back before the drawing: a refresh in the meantime would
+            // reload the content of this copy, dark again, and the viewer would show the bookmark
+            if(rvs.getViewsheetSandbox().filter(rbox -> rbox == box).isEmpty()) {
+               rvs.hideExportCopy();
+
+               if(light) {
+                  clearRenderedOutput(box);
+               }
             }
          }
 
@@ -1995,10 +2008,13 @@ public abstract class AbstractVSExporter implements VSExporter {
 
          try {
             if(rvs != null) {
-               rvs.setViewsheet(rvsOrigViewsheet);
+               rvs.hideExportCopy();
             }
 
-            box.setViewsheet(origViewsheet, false);
+            // a refresh or a bookmark may have replaced the copy, which then is out of use
+            if(exported != null && box.getViewsheet() == exported) {
+               box.setViewsheet(origViewsheet, false);
+            }
          }
          finally {
             if(light) {
@@ -2011,11 +2027,12 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * The monitor to hold while the sheet of the exported sandbox is replaced: the runtime viewsheet,
-    * as in the services that export its current view, or this exporter when there is none.
+    * The lock to hold while the sheet of the exported sandbox is replaced: the export lock of the
+    * runtime viewsheet, as in the services that export its current view, or this exporter when there
+    * is none.
     */
    protected final Object getExportLock() {
-      return rvs == null ? this : rvs;
+      return rvs == null ? this : RuntimeViewsheet.getExportLock(rvs);
    }
 
    /**

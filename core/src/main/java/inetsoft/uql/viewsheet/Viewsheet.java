@@ -5286,6 +5286,17 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       return getBrushMap().get(table);
    }
 
+   /**
+    * Whether this is the light copy of a dark viewsheet that an export draws, or a clone of it.
+    */
+   public boolean isLightExportCopy() {
+      return lightExportCopy;
+   }
+
+   public void setLightExportCopy(boolean lightExportCopy) {
+      this.lightExportCopy = lightExportCopy;
+   }
+
    @Override
    public Viewsheet prepareCheckpoint() {
       Viewsheet vs = clone0(true);
@@ -6358,6 +6369,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    private final Map<String, LogbackTraceAppender.StackRecord> rmStacks = new ConcurrentHashMap<>();
    private Map<String, Object> extensionData = new ConcurrentHashMap<>();
    private transient boolean snapshotExport = false;
+   private transient boolean lightExportCopy = false;
 
    private static final String COLUMN_DELIMITER = "^^";
    private static final String VS_WARNING_TEXT = "VS^WARNING^TEXT";

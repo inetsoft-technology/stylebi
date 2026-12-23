@@ -17,9 +17,13 @@
  */
 package inetsoft.report.io.viewsheet;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.graph.VGraph;
+import inetsoft.graph.aesthetic.CategoricalColorFrame;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.data.DataSet;
+import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
@@ -41,20 +45,37 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
+import inetsoft.web.composer.vs.controller.ExportControllerService;
+import inetsoft.web.service.BinaryTransferService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
+import inetsoft.web.viewsheet.service.VSEmailService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
 import java.util.*;
 import java.util.List;
+import java.util.Queue;
 import java.util.concurrent.*;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Feature #85033: a light export draws nothing from the graphs and view tables the viewer has
@@ -137,9 +158,13 @@ class LightExportCacheTest {
       }
    }
 
-   // a bookmark has its own sandbox, but its export also shows its sheet to the viewer's
+   // a bookmark has its own sandbox, but its export also shows its sheet to the viewer's, for the
+   // annotations
    @Test
    void aLightBookmarkExportLeavesTheViewerDark() throws Exception {
+      // the viewer draws again below, which leaves its own marks in the formats
+      box.clearRenderedOutput();
+      assertLook(box, DARK);
       Map<String, String> before = LookDump.of(vs);
       ViewsheetSandbox bookmark = new ViewsheetSandbox(
          vs.clone(), Viewsheet.SHEET_RUNTIME_MODE, rvs.getUser(), false, rvs.getEntry());
@@ -147,7 +172,7 @@ class LightExportCacheTest {
       try {
          Capture light = new Capture();
          // a request of the viewer in the middle of it
-         light.onDraw = () -> assertLook(box, LIGHT);
+         light.onDraw = () -> assertLook(box, DARK);
          light.setLightExport(true);
          light.setRuntimeViewsheet(rvs);
          light.export(bookmark, "Bookmark", 1, null);
@@ -230,7 +255,9 @@ class LightExportCacheTest {
       }
    }
 
-   // R-E: a bookmark starts from a copy of the live sheet, which is the light copy at that moment
+   // R-E: a bookmark starts from a copy of the viewer's sheet, not of the light copy that takes its
+   // place at that moment. A refresh asks for one while it holds the sandbox lock, so it must not
+   // wait for the export
    @Test
    void aBookmarkRequestedDuringALightExportIsDark() throws Exception {
       IdentityID user = IdentityID.getIdentityIDFromKey(rvs.getUser().getName());
@@ -266,17 +293,15 @@ class LightExportCacheTest {
             }));
          }
 
-         for(Future<Viewsheet> bookmark : bookmarks) {
-            assertThrows(TimeoutException.class, () -> bookmark.get(1, TimeUnit.SECONDS));
-         }
-
-         proceed.countDown();
-         export.get(60, TimeUnit.SECONDS);
          Map<String, String> live = marks(vs);
 
          for(Future<Viewsheet> bookmark : bookmarks) {
-            assertEquals(live, marks(bookmark.get(60, TimeUnit.SECONDS)));
+            assertEquals(live, marks(bookmark.get(20, TimeUnit.SECONDS)));
          }
+
+         assertFalse(export.isDone(), "the export still runs");
+         proceed.countDown();
+         export.get(60, TimeUnit.SECONDS);
       }
       finally {
          proceed.countDown();
@@ -285,11 +310,295 @@ class LightExportCacheTest {
       }
    }
 
+   // what the cluster keeps, and what undo goes back to
+   @Test
+   void theSavedStateAndCheckpointsOfALightExportAreDark() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+      String before = savedSheet(mapper);
+      List<String> during = new ArrayList<>();
+      List<Viewsheet> checkpoints = new ArrayList<>();
+      int points = rvs.size();
+      Capture light = new Capture();
+      light.onDraw = () -> {
+         Viewsheet live = rvs.getViewsheet();
+         assertFalse(VizModernizeUtil.hasDarkContent(live), "premise");
+         during.add(savedSheet(mapper));
+
+         if(checkpoints.isEmpty()) {
+            rvs.addCheckpoint(live.prepareCheckpoint());
+            rvs.replaceCheckpoint(live.prepareCheckpoint());
+            // stored after the export
+            checkpoints.add(live.prepareCheckpoint());
+         }
+      };
+      light.setLightExport(true);
+      light.setRuntimeViewsheet(rvs);
+      light.export(box, "View", 0, null);
+
+      assertEquals(List.of(before, before), during);
+      assertEquals(points + 1, rvs.size());
+      rvs.addCheckpoint(checkpoints.get(0));
+      assertTrue(rvs.undo(null));
+      assertEquals(hostMarks(vs), hostMarks(rvs.getViewsheet()));
+      assertTrue(rvs.redo(null));
+      assertEquals(hostMarks(vs), hostMarks(rvs.getViewsheet()));
+   }
+
+   private String savedSheet(ObjectMapper mapper) {
+      Object state = ReflectionTestUtils.invokeMethod(rvs, "saveState", mapper);
+      byte[] delta = ReflectionTestUtils.invokeMethod(state, "getVsDelta");
+      return ReflectionTestUtils.invokeMethod(state, "getVs") + "/" + Arrays.toString(delta);
+   }
+
+   // another sheet that goes live during the export, such as a bookmark's, stays
+   @Test
+   void aSheetSetDuringAnExportStays() throws Exception {
+      Viewsheet other = vs.clone();
+      Capture light = new Capture();
+      light.onDraw = () -> rvs.setViewsheet(other);
+      light.setLightExport(true);
+      light.setRuntimeViewsheet(rvs);
+      light.export(box, "View", 0, null);
+
+      assertSame(other, rvs.getViewsheet());
+      assertSame(other, box.getViewsheet());
+      assertLook(box, DARK);
+   }
+
+   /**
+    * A refresh of a dashboard that embeds one, with a bookmark open, opens the bookmark again and
+    * stores a checkpoint while it holds the sandbox lock. An export that held the monitor of the
+    * runtime viewsheet and needed the sandbox lock waited for it forever, and it for the export.
+    */
+   @ParameterizedTest
+   @CsvSource({ "email,false", "email,true", "bookmark,false", "bookmark,true" })
+   void aRefreshDuringAnExportEnds(String kind, boolean light) throws Exception {
+      IdentityID user = IdentityID.getIdentityIDFromKey(rvs.getUser().getName());
+      rvs.addBookmark("Mine", VSBookmarkInfo.PRIVATE, user, false);
+      assertTrue(rvs.gotoBookmark("Mine", user, null));
+      // its script makes the drawing of the current view take the sandbox lock
+      VSAssemblyInfo scripted =
+         (VSAssemblyInfo) rvs.getViewsheet().getAssembly(CHART).getInfo();
+      scripted.setScript("var x = 1;");
+      scripted.setScriptEnabled(true);
+      BreakableLock lock = BreakableLock.install(box);
+
+      CountDownLatch drawing = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
+      Capture capture = new Capture();
+      capture.setLightExport(light);
+      capture.onTable = () -> {
+         drawing.countDown();
+         assertTrue(proceed.await(90, TimeUnit.SECONDS));
+      };
+      Queue<Throwable> errors = new ConcurrentLinkedQueue<>();
+      Thread export = thread("test-export-85033", errors, () -> {
+         if("email".equals(kind)) {
+            email(capture, light);
+         }
+         else {
+            exportBookmark(capture, "Mine");
+         }
+      });
+      // as VSRefreshService and CoreLifecycleService do it
+      Thread refresh = thread("test-refresh-85033", errors, () -> {
+         box.lockWrite();
+
+         try {
+            rvs.resetRuntime();
+         }
+         finally {
+            box.unlockWrite();
+         }
+      });
+      boolean stuck;
+
+      try {
+         export.start();
+         assertTrue(drawing.await(60, TimeUnit.SECONDS), () -> "no table is drawn: " + errors);
+         refresh.start();
+         // to its end, or until it waits for the export
+         waitFor(() -> !refresh.isAlive() || isBlockedBy(refresh, export));
+         proceed.countDown();
+         waitFor(() -> !refresh.isAlive() && !export.isAlive() ||
+            isBlockedBy(refresh, export) && lock.isWaitingFor(export, refresh));
+         stuck = refresh.isAlive() || export.isAlive();
+      }
+      finally {
+         // ends a deadlock, so that a failure doesn't hang the JVM
+         proceed.countDown();
+         lock.broken = true;
+         export.join(TimeUnit.SECONDS.toMillis(30));
+         refresh.join(TimeUnit.SECONDS.toMillis(30));
+      }
+
+      assertFalse(stuck, "the refresh and the export wait for each other");
+      assertEquals(List.of(), List.copyOf(errors));
+      assertTrue(capture.charts > 0);
+      assertNotSame(vs, rvs.getViewsheet(), "the refresh opened the bookmark again");
+      assertSame(rvs.getViewsheet(), box.getViewsheet());
+      assertEquals(hostMarks(vs), hostMarks(rvs.getViewsheet()));
+      assertEquals("Mine", rvs.getOpenedBookmark().getName());
+      assertEquals(DARK.label, labelColor(box.getVGraphPair(CHART, true, null)));
+      assertEquals(DARK.cell, box.getVSTableLens(TABLE, false).getForeground(1, 0));
+
+      // the email's current view is drawn from the viewer's sandbox, where the refresh put the
+      // bookmark's sheet
+      if("bookmark".equals(kind)) {
+         assertEquals(Set.of((light ? LIGHT : DARK).label), capture.chartLabels);
+         assertEquals(Set.of((light ? LIGHT : DARK).cell), capture.cells);
+      }
+   }
+
+   private Thread thread(String name, Queue<Throwable> errors, Step step) {
+      Thread thread = new Thread(() -> {
+         ThreadContext.setContextPrincipal(rvs.getUser());
+
+         try {
+            step.run();
+         }
+         catch(Throwable ex) {
+            errors.add(ex);
+         }
+      }, name);
+      thread.setDaemon(true);
+      return thread;
+   }
+
+   private void email(Capture capture, boolean light) {
+      try(MockedStatic<AbstractVSExporter> exporters =
+             mockStatic(AbstractVSExporter.class, CALLS_REAL_METHODS))
+      {
+         exporters.when(() -> AbstractVSExporter.getVSExporter(
+            anyInt(), any(), any(), anyBoolean(), any())).thenReturn(capture);
+         ReflectionTestUtils.invokeMethod(
+            new VSEmailService(FileSystemService.getInstance()), "exportViewsheet", rvs,
+            rvs.getUser(), FileFormatInfo.EXPORT_TYPE_PDF, new String[0],
+            new ByteArrayOutputStream(), null, true, false, false, true, null, false, light);
+      }
+   }
+
+   private void exportBookmark(Capture capture, String bookmark) {
+      ExportControllerService service = new ExportControllerService(
+         mock(ViewsheetService.class), mock(CoreLifecycleService.class),
+         mock(BinaryTransferService.class));
+      ReflectionTestUtils.invokeMethod(
+         service, "writeViewsheetExport", rvs, capture, rvs.getUser(), true, false, false,
+         new String[] { bookmark }, false, false);
+   }
+
+   private static boolean isBlockedBy(Thread thread, Thread owner) {
+      ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(thread.threadId());
+      return info != null && info.getThreadState() == Thread.State.BLOCKED &&
+         info.getLockOwnerId() == owner.threadId();
+   }
+
+   private static void waitFor(BooleanSupplier condition) {
+      long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+
+      while(!condition.getAsBoolean() && System.nanoTime() < end) {
+         Thread.onSpinWait();
+      }
+   }
+
    private static Map<String, String> marks(Viewsheet sheet) {
       Map<String, String> marks = LookDump.of(sheet);
       marks.keySet().removeIf(path -> !path.endsWith(".vizMark"));
       assertTrue(marks.containsValue(VizMark.MODERN_DARK.toString()));
       return marks;
+   }
+
+   // the embedded sheet is not stored, so undo and a refresh bring it back without its content
+   private static Map<String, String> hostMarks(Viewsheet sheet) {
+      Map<String, String> marks = marks(sheet);
+      marks.keySet().removeIf(path -> path.startsWith("/" + CHILD + "/"));
+      return marks;
+   }
+
+   // A5: the charts of a sheet take the colours of a field from a frame that the sheet keeps
+   @Test
+   void chartsSharingColoursAreLightAndTheViewersStayDark() throws Exception {
+      ChartVSAssembly second = ((ChartVSAssembly) vs.getAssembly(CHART)).clone();
+      second.getVSAssemblyInfo().setName("Chart2");
+      vs.addAssembly(second);
+
+      for(String name : new String[] { CHART, "Chart2" }) {
+         VSChartDimensionRef dim =
+            new VSChartDimensionRef(new ColumnRef(new AttributeRef(null, "type")));
+         dim.setGroupColumnValue("type");
+         CategoricalColorFrame frame = new CategoricalColorFrame();
+         frame.setDefaultColors(palette(DARK));
+         frame.setShareColors(true);
+         VSAestheticRef color = new VSAestheticRef();
+         color.setDataRef(dim);
+         color.setVisualFrame(frame);
+         ((ChartVSAssembly) vs.getAssembly(name)).getVSChartInfo().setColorField(color);
+      }
+
+      box.resetAll(new ChangedAssemblyList());
+      box.clearRenderedOutput();
+      List<Color> before = colors(CHART);
+      assertEquals(before, colors("Chart2"));
+      assertTrue(List.of(palette(DARK)).containsAll(before), "premise: " + before);
+      assertFalse(vs.getSharedFrames().isEmpty(), "premise: the viewer's charts share a frame");
+
+      Capture light = new Capture();
+      List<List<Color>> drawn = new ArrayList<>();
+      light.onDraw = () -> {
+         drawn.add(colors(CHART));
+         drawn.add(colors("Chart2"));
+      };
+      light.setLightExport(true);
+      light.export(box, "View", 0, null);
+
+      assertFalse(drawn.isEmpty());
+
+      for(List<Color> colors : drawn) {
+         assertEquals(before.size(), colors.size());
+         assertTrue(List.of(palette(LIGHT)).containsAll(colors), "light: " + colors);
+         assertEquals(drawn.get(0), colors, "both charts");
+      }
+
+      assertEquals(before, colors(CHART));
+      assertEquals(before, colors("Chart2"));
+   }
+
+   private List<Color> colors(String chart) throws Exception {
+      CategoricalColorFrame frame = (CategoricalColorFrame)
+         box.getVGraphPair(chart, true, null).getEGraph().getElement(0).getColorFrame();
+      return Arrays.stream(frame.getScale().getValues()).map(frame::getColor).toList();
+   }
+
+   private static Color[] palette(Look look) {
+      return VSChartPaletteDefaults.activePalette(
+         VizContext.of(look == DARK ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT));
+   }
+
+   // running a script makes a runtime axis for each field, from the axis the viewer has drawn dark
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void aChartWithAScriptIsLight(boolean bookmark) throws Exception {
+      IdentityID user = IdentityID.getIdentityIDFromKey(rvs.getUser().getName());
+      rvs.addBookmark("Mine", VSBookmarkInfo.PRIVATE, user, false);
+      VSAssemblyInfo info = (VSAssemblyInfo) vs.getAssembly(CHART).getInfo();
+      info.setScript("var x = 1;");
+      info.setScriptEnabled(true);
+      box.resetAll(new ChangedAssemblyList());
+      box.clearRenderedOutput();
+      assertLook(box, DARK);
+      Capture light = new Capture();
+      light.setLightExport(true);
+
+      if(bookmark) {
+         exportBookmark(light, "Mine");
+      }
+      else {
+         light.export(box, "View", 0, null);
+      }
+
+      assertEquals(Set.of(LIGHT.label), light.chartLabels);
+      assertEquals(Set.of(LIGHT.cell), light.cells);
+      assertLook(box, DARK);
    }
 
    // N2
@@ -405,6 +714,63 @@ class LightExportCacheTest {
       }
    }
 
+   /** The sandbox lock, with waits that the test can end. */
+   private static final class BreakableLock extends ReentrantReadWriteLock {
+      private static BreakableLock install(ViewsheetSandbox box) {
+         BreakableLock lock = new BreakableLock();
+         Object sandboxLock = ReflectionTestUtils.getField(box, "thisLock");
+         ReflectionTestUtils.setField(sandboxLock, "thisLock", lock);
+         return lock;
+      }
+
+      private boolean isWaitingFor(Thread waiting, Thread owner) {
+         return getOwner() == owner && this.waiting.contains(waiting);
+      }
+
+      private void acquire(Lock lock) {
+         waiting.add(Thread.currentThread());
+
+         try {
+            while(!lock.tryLock(20, TimeUnit.MILLISECONDS)) {
+               if(broken) {
+                  throw new IllegalStateException("gave up waiting for the sandbox lock");
+               }
+            }
+         }
+         catch(InterruptedException ex) {
+            throw new IllegalStateException(ex);
+         }
+         finally {
+            waiting.remove(Thread.currentThread());
+         }
+      }
+
+      @Override
+      public WriteLock writeLock() {
+         return write;
+      }
+
+      @Override
+      public ReadLock readLock() {
+         return read;
+      }
+
+      private final Set<Thread> waiting = ConcurrentHashMap.newKeySet();
+      private volatile boolean broken;
+      private final WriteLock write = new WriteLock(this) {
+         @Override
+         public void lock() {
+            acquire(this);
+         }
+      };
+      private final ReadLock read = new ReadLock(this) {
+         @Override
+         public void lock() {
+            acquire(this);
+         }
+      };
+   }
+
    private interface Step {
       void run() throws Exception;
    }
@@ -443,6 +809,17 @@ class LightExportCacheTest {
       protected void writeTable(TableVSAssembly assembly, VSTableLens lens) {
          tables++;
          cells.add(lens.getForeground(1, 0));
+
+         try {
+            onTable.run();
+         }
+         catch(Exception ex) {
+            throw new IllegalStateException(ex);
+         }
+      }
+
+      @Override
+      public void write() {
       }
 
       @Override
@@ -455,6 +832,7 @@ class LightExportCacheTest {
       private int charts;
       private int tables;
       private Step onDraw = () -> {};
+      private Step onTable = () -> {};
       private RuntimeException failure;
    }
 }

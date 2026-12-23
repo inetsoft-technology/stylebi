@@ -210,7 +210,7 @@ public class VSEmailService {
                   exporter.setLogExport(true);
 
                   // see exportViewsheet
-                  synchronized(rvs) {
+                  synchronized(RuntimeViewsheet.getExportLock(rvs)) {
                      exporter.write(output);
                   }
                }
@@ -264,7 +264,7 @@ public class VSEmailService {
 
                      if(includeCurrent && i >= bookmarks.length) {
                         // see exportViewsheet
-                        synchronized(rvs) {
+                        synchronized(RuntimeViewsheet.getExportLock(rvs)) {
                            exporter.export(box.get(), catalog.getString("Current View"), helper);
                         }
                      }
@@ -562,9 +562,9 @@ public class VSEmailService {
       if(!prepareStates && includeCurrent) {
          // An export of the current view replaces the live viewsheet with a copy, which may be
          // a light one, and puts it back at the end. The export services do that under the same
-         // monitor. Without it, this export could take their copy for the original and leave
+         // lock. Without it, this export could take their copy for the original and leave
          // it in the viewer (Feature #85033).
-         synchronized(rvs) {
+         synchronized(RuntimeViewsheet.getExportLock(rvs)) {
             exporter.export(box.get(), catalog.getString("Current View"), helper);
          }
       }
@@ -593,7 +593,7 @@ public class VSEmailService {
 
             if(includeCurrent) {
                // see above
-               synchronized(rvs) {
+               synchronized(RuntimeViewsheet.getExportLock(rvs)) {
                   exporter.prepareStates(states);
                   exporter.export(box.get(), catalog.getString("Current View"), helper);
                }

@@ -1196,11 +1196,23 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
 
    @Override
    protected void replaceItemFormats(UnaryOperator<VSCompositeFormat> replacement) {
-      SelectionList values = getRuntimeValues();
+      replaceItemFormats(getRuntimeValues(), replacement);
+   }
 
-      if(values != null) {
-         for(SelectionValue value : values.getAllSelectionValues()) {
-            value.setFormat(replacement.apply(value.getFormat()));
+   // not getAllSelectionValues(), which leaves out a value equal to an earlier one, such as the
+   // same month under another year
+   private static void replaceItemFormats(SelectionList values,
+                                          UnaryOperator<VSCompositeFormat> replacement)
+   {
+      if(values == null) {
+         return;
+      }
+
+      for(SelectionValue value : values.getSelectionValues()) {
+         value.setFormat(replacement.apply(value.getFormat()));
+
+         if(value instanceof CompositeSelectionValue group) {
+            replaceItemFormats(group.getSelectionList(), replacement);
          }
       }
    }

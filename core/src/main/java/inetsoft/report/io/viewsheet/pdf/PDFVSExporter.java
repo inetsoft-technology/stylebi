@@ -243,6 +243,7 @@ public class PDFVSExporter extends AbstractVSExporter {
          Viewsheet original = box.getViewsheet();
          Viewsheet copy = original.clone();
          VizModernizeUtil.applyLightForExport(copy);
+         copy.setLightExportCopy(true);
 
          try {
             // also points the sandboxes of embedded sheets, such as layoutBox, to the copy
@@ -253,7 +254,11 @@ public class PDFVSExporter extends AbstractVSExporter {
                               viewsheet.getLayoutInfo().getPrintLayout());
          }
          finally {
-            box.setViewsheet(original, false);
+            // see AbstractVSExporter.export0
+            if(box.getViewsheet() == copy) {
+               box.setViewsheet(original, false);
+            }
+
             box.clearRenderedOutput();
          }
       }

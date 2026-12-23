@@ -7970,8 +7970,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             box.dKeyMap.remove(name, DataMap.VSTABLE);
          }
 
-         box.images.clear();
-         box.painters.clear();
+         // as getImage and getPainter, one after the other
+         synchronized(box.images) {
+            box.images.clear();
+         }
+
+         synchronized(box.painters) {
+            box.painters.clear();
+         }
       }
    }
 

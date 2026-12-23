@@ -221,6 +221,53 @@ class VizLightExportTest {
       }
    }
 
+   // the same month under two years; SelectionValue.equals makes the second one a duplicate
+   @Test
+   void equalSelectionValuesAllTakeTheLightInk() {
+      Viewsheet vs = sheet(VizMark.MODERN_DARK);
+      SelectionTreeVSAssembly tree = add(new SelectionTreeVSAssembly(vs, "Tree"));
+      SelectionList years = new SelectionList();
+
+      for(String year : new String[] { "2025", "2026" }) {
+         SelectionList months = new SelectionList();
+         months.addSelectionValue(value("January", detail(tree).clone()));
+         CompositeSelectionValue group = new CompositeSelectionValue(year, year);
+         group.setFormat(detail(tree).clone());
+         group.setSelectionList(months);
+         years.addSelectionValue(group);
+      }
+
+      CompositeSelectionValue root = new CompositeSelectionValue();
+      root.setSelectionList(years);
+      tree.setCompositeSelectionValue(root);
+      SelectionListVSAssembly list = add(new SelectionListVSAssembly(vs, "List"));
+      SelectionList flat = new SelectionList();
+      flat.addSelectionValue(value("same", detail(list).clone()));
+      flat.addSelectionValue(value("same", detail(list).clone()));
+      list.setSelectionList(flat);
+      assertEquals(1, flat.getAllSelectionValues().length, "premise");
+
+      Viewsheet light = lighten(vs);
+      List<SelectionValue> values = new ArrayList<>(List.of(
+         ((SelectionListVSAssembly) light.getAssembly("List")).getSelectionList()
+            .getSelectionValues()));
+
+      for(SelectionValue year : ((SelectionTreeVSAssembly) light.getAssembly("Tree"))
+         .getCompositeSelectionValue().getSelectionList().getSelectionValues())
+      {
+         values.add(year);
+         values.addAll(List.of(
+            ((CompositeSelectionValue) year).getSelectionList().getSelectionValues()));
+      }
+
+      assertEquals(6, values.size());
+
+      for(SelectionValue value : values) {
+         assertEquals(VSObjectChromeDefaults.legacyCellForegroundValue(),
+                      value.getFormat().getDefaultFormat().getForegroundValue(), value.getLabel());
+      }
+   }
+
    @Test
    void inputItemsTakeTheLightInkOnCopies() {
       Viewsheet vs = sheet(VizMark.MODERN_DARK);

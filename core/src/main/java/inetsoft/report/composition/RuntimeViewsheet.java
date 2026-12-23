@@ -595,8 +595,24 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
    @Override
    public int addCheckpoint(AbstractSheet sheet) {
+      sheet = withoutLightExport(sheet);
       ((Viewsheet) sheet).prepareCheckpoint();
       return super.addCheckpoint(sheet);
+   }
+
+   @Override
+   public int replaceCheckpoint(AbstractSheet sheet) {
+      return super.replaceCheckpoint(withoutLightExport(sheet));
+   }
+
+   /**
+    * A request that ran during a light export of the current view took its checkpoint from the
+    * light copy. Undo must not bring that look back, so store the viewsheet it is a copy of.
+    */
+   private AbstractSheet withoutLightExport(AbstractSheet sheet) {
+      Viewsheet original = sheet instanceof Viewsheet vsheet && vsheet.isLightExportCopy() ?
+         getOriginalSheet() : null;
+      return original == null ? sheet : original.prepareCheckpoint();
    }
 
    /**
@@ -732,12 +748,25 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * @param vs the specified viewsheet object.
     */
    public void setViewsheet(Viewsheet vs) {
+      setViewsheet(vs, null);
+   }
+
+   /**
+    * @param exported the viewsheet that vs is an export's copy of, null if vs is not a copy.
+    */
+   private void setViewsheet(Viewsheet vs, Viewsheet exported) {
       if(isDisposed() || box == null) {
          return;
       }
 
-      Viewsheet ovs = this.vs;
-      this.vs = vs;
+      Viewsheet ovs;
+
+      synchronized(sheetLock) {
+         ovs = this.vs;
+         this.vs = vs;
+         exportOriginal = exported;
+      }
+
       vs.setRuntimeEntry(entry);
       resetViewsheet(this.vs, ovs);
 
@@ -749,6 +778,61 @@ public class RuntimeViewsheet extends RuntimeSheet {
       box.setViewsheet(this.vs, true);
       // vs changed, ignore the previous failed mv attempts and try again
       entry.resetMVOptions();
+   }
+
+   /**
+    * The lock that serializes the exports and emails of a runtime viewsheet, which replace its
+    * viewsheet, or the one of its sandbox, by a copy until they are done (#85033). Take it before
+    * the monitor of the runtime viewsheet and before the sandbox lock, never while holding one of
+    * them: a refresh holds the sandbox lock and waits for the monitor, so an export that held the
+    * monitor instead of this lock would wait for the refresh forever.
+    */
+   public static Object getExportLock(RuntimeViewsheet rvs) {
+      // a subclass proxy that never ran the constructor has no lock of its own
+      return rvs.exportLock == null ? rvs : rvs.exportLock;
+   }
+
+   /**
+    * Make an export's copy the viewsheet of this runtime until {@link #hideExportCopy()}. The
+    * viewsheet it replaces is remembered, so that bookmarks, checkpoints and the saved state are
+    * still made from that one, without waiting for the export. Call it under the export lock.
+    */
+   public void showExportCopy(Viewsheet copy) {
+      Viewsheet original = this.vs;
+      setViewsheet(copy, original);
+
+      // a copy without its worksheet resets the runtime, which can open the bookmark again
+      synchronized(sheetLock) {
+         if(!isDisposed() && box != null) {
+            exportOriginal = original;
+         }
+      }
+   }
+
+   /**
+    * Put back the viewsheet that {@link #showExportCopy(Viewsheet)} replaced, unless another one,
+    * such as a bookmark's, was set in the meantime.
+    */
+   public void hideExportCopy() {
+      Viewsheet original;
+
+      synchronized(sheetLock) {
+         original = exportOriginal;
+      }
+
+      if(original != null) {
+         setViewsheet(original);
+      }
+   }
+
+   /**
+    * Get the viewsheet of this runtime, never the copy that an export shows. This doesn't wait for
+    * the export, as a refresh gets here under the sandbox lock that the export may need.
+    */
+   private Viewsheet getOriginalSheet() {
+      synchronized(sheetLock) {
+         return exportOriginal == null ? vs : exportOriginal;
+      }
    }
 
    /**
@@ -905,7 +989,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
       else if(isHome && !isRuntime()) {
          // A design-mode runtime (Composer) never captures an initial-state snapshot, so (Home)
          // must return to the saved state. (Bug #79947)
-         processedViewsheet = applySavedStateTo((Viewsheet) vs.clone(), "go to");
+         processedViewsheet = applySavedStateTo(getOriginalSheet().clone(), "go to");
       }
 
       // Process the bookmark that was found
@@ -921,7 +1005,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
          lockBookmark(name, user);
 
          if(processedViewsheet == null) {
-            processedViewsheet = (Viewsheet) vs.clone();
+            processedViewsheet = getOriginalSheet().clone();
          }
 
          processedViewsheet = VSUtil.vsGotoBookmark(processedViewsheet, bookmark, name, rep, principal);
@@ -1143,7 +1227,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return null;
       }
 
-      return VSUtil.vsGotoBookmark(vs.clone(), bookmark, name, rep, null);
+      return VSUtil.vsGotoBookmark(getOriginalSheet().clone(), bookmark, name, rep, null);
    }
 
    /**
@@ -1182,7 +1266,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
             VSBookmark shared = getUserBookmark(user);
             return shared == null ? null :
-               VSUtil.vsGotoBookmark(cloneOriginalSheet(), shared, bname, rep, null);
+               VSUtil.vsGotoBookmark(getOriginalSheet().clone(), shared, bname, rep, null);
          }
       }
 
@@ -1196,7 +1280,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return null;
       }
 
-      Viewsheet processedViewsheet = cloneOriginalSheet();
+      Viewsheet processedViewsheet = getOriginalSheet().clone();
       // @by stephenwebster, For bug1428907012145, retrieve the proper
       // viewsheet representing the initial state for the home bookmark.
       if(VSBookmark.HOME_BOOKMARK.equals(name) && ibookmark != null) {
@@ -1219,15 +1303,6 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
 
       return VSUtil.vsGotoBookmark(processedViewsheet, bookmark, name, rep, user);
-   }
-
-   /**
-    * Copy the live viewsheet. An export replaces it with its own copy, which may be a light one,
-    * under this monitor (#85033), so wait for the original. Only the copy is made under the
-    * monitor, no bookmark is read.
-    */
-   private synchronized Viewsheet cloneOriginalSheet() {
-      return vs.clone();
    }
 
    /**
@@ -2113,7 +2188,11 @@ public class RuntimeViewsheet extends RuntimeSheet {
       super.dispose();
 
       resetViewsheet(null, vs);
-      vs = null;
+
+      synchronized(sheetLock) {
+         vs = null;
+         exportOriginal = null;
+      }
 
       if(vars != null) {
          vars = null;
@@ -3228,6 +3307,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
       // the runtime item list of list inputs is rebuilt on restore, do not serialize it, it
       // can hold every distinct value of a bound column (Bug #82546)
       String originalVsXml = ListInputVSAssemblyInfo.skipRuntimeList(() -> saveXml(originalVs));
+      // not the copy a running export shows, which may have other colours (#85033)
+      Viewsheet vs = getOriginalSheet();
       String vsXml = ListInputVSAssemblyInfo.skipRuntimeList(() -> saveXml(vs));
 
       state.setOriginalVs(originalVsXml);
@@ -3365,6 +3446,11 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
    private String bindingID;
    private Viewsheet vs; // viewsheet
+   // the viewsheet that vs is an export's copy of, null when vs is not a copy
+   private transient Viewsheet exportOriginal;
+   // guards vs with exportOriginal, no other lock is taken under it
+   private final transient Object sheetLock = new Object();
+   private final transient Object exportLock = new Object();
    private Viewsheet originalVs;
    private VariableTable vars; // viewsheet parameter values if any
    private boolean viewer; // viewer flag

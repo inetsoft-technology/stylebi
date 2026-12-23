@@ -113,7 +113,8 @@ class VSEmailServiceLightExportTest {
       doAnswer(inv -> {
          assertNotSame(original, box.getViewsheet(), "test setup: the copy is live");
          swapped.countDown();
-         waited.set(waitUntilBlocked(emailThread, rvs, emailInExport));
+         waited.set(waitUntilBlocked(
+            emailThread, RuntimeViewsheet.getExportLock(rvs), emailInExport));
          return null;
       }).when(exporter).export(any(ViewsheetSandbox.class), anyString(), any());
       Thread export = new Thread(() -> {
@@ -147,11 +148,11 @@ class VSEmailServiceLightExportTest {
       assertTrue(waited.get(), "the email did not wait for the export");
    }
 
-   // every place that exports the current view; getOriginalBookmark waits by itself, so that no
-   // bookmark is loaded under the monitor
+   // every place that exports the current view. No bookmark is loaded under the lock, and none
+   // holds the monitor, which a refresh waits for while it holds the sandbox lock
    @ParameterizedTest
    @CsvSource({ "false,PDF", "true,PDF", "false,PNG" })
-   void theCurrentViewIsExportedUnderTheMonitor(boolean prepareStates, String format,
+   void theCurrentViewIsExportedUnderTheExportLock(boolean prepareStates, String format,
                                               @TempDir Path dir)
       throws Exception
    {
@@ -159,20 +160,20 @@ class VSEmailServiceLightExportTest {
       ViewsheetSandbox live = rvs.getViewsheetSandbox().orElseThrow();
       List<String> events = new ArrayList<>();
       when(rvs.getOriginalBookmark(anyString())).thenAnswer(inv -> {
-         events.add("bookmark " + Thread.holdsLock(rvs));
+         events.add("bookmark " + holdsExportLock(rvs));
          return mock(Viewsheet.class);
       });
       VSExporter exporter = mock(VSExporter.class);
       when(exporter.isPrepareStatesRequired()).thenReturn(prepareStates);
-      doAnswer(inv -> events.add("prepare " + Thread.holdsLock(rvs)))
+      doAnswer(inv -> events.add("prepare " + holdsExportLock(rvs)))
          .when(exporter).prepareStates(any());
       doAnswer(inv -> {
-         events.add("current " + Thread.holdsLock(rvs));
+         events.add("current " + holdsExportLock(rvs));
          return null;
       }).when(exporter).export(same(live), anyString(), any());
       doAnswer(inv -> {
          // it has its own sandbox, so it doesn't block the viewer's exports
-         events.add("bookmark export " + Thread.holdsLock(rvs));
+         events.add("bookmark export " + holdsExportLock(rvs));
          return null;
       }).when(exporter).export(any(ViewsheetSandbox.class), anyString(), anyInt(), any());
 
@@ -197,13 +198,13 @@ class VSEmailServiceLightExportTest {
    }
 
    @Test
-   void aSnapshotIsWrittenUnderTheMonitor(@TempDir Path dir) throws Exception {
+   void aSnapshotIsWrittenUnderTheExportLock(@TempDir Path dir) throws Exception {
       RuntimeViewsheet rvs = mockRuntime();
       List<Boolean> held = new ArrayList<>();
 
       try(MockedConstruction<SnapshotVSExporter> snapshots = mockConstruction(
          SnapshotVSExporter.class, (exporter, context) -> doAnswer(inv -> {
-            held.add(Thread.holdsLock(rvs));
+            held.add(holdsExportLock(rvs));
             return null;
          }).when(exporter).write(any())))
       {
@@ -282,10 +283,18 @@ class VSEmailServiceLightExportTest {
       Viewsheet vs = mock(Viewsheet.class);
       when(vs.getAssemblies(anyBoolean())).thenReturn(new Assembly[0]);
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      // a mock has no fields of its own
+      ReflectionTestUtils.setField(rvs, RuntimeViewsheet.class, "exportLock", new Object(),
+                                   Object.class);
       when(rvs.getViewsheet()).thenReturn(vs);
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
       when(rvs.getEntry()).thenReturn(entry());
       return rvs;
+   }
+
+   private static boolean holdsExportLock(RuntimeViewsheet rvs) {
+      assertFalse(Thread.holdsLock(rvs), "the monitor");
+      return Thread.holdsLock(RuntimeViewsheet.getExportLock(rvs));
    }
 
    private static AssetEntry entry() {

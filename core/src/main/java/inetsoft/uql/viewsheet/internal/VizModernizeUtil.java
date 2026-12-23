@@ -29,8 +29,10 @@ import inetsoft.uql.viewsheet.graph.AxisDescriptor;
 import inetsoft.uql.viewsheet.graph.CandleVSChartInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.CompositeTextFormat;
 import inetsoft.uql.viewsheet.graph.GanttVSChartInfo;
 import inetsoft.uql.viewsheet.graph.RelationVSChartInfo;
+import inetsoft.uql.viewsheet.graph.TextFormat;
 import inetsoft.uql.viewsheet.graph.TitleDescriptor;
 import inetsoft.uql.viewsheet.graph.TitlesDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
@@ -730,9 +732,28 @@ public final class VizModernizeUtil {
       }
    }
 
+   // a script makes the runtime axis of a field from the axis as drawn, default colours included, and
+   // no render writes them again
    private static void copyAxis(AxisDescriptor axis, Consumer<AxisDescriptor> setter) {
       if(axis != null) {
-         setter.accept((AxisDescriptor) axis.clone());
+         AxisDescriptor copy = (AxisDescriptor) axis.clone();
+         lightenLabel(copy.getAxisLabelTextFormat());
+
+         for(String column : copy.getColumnLabelTextFormatColumns()) {
+            lightenLabel(copy.getColumnLabelTextFormat(column));
+         }
+
+         setter.accept(copy);
+      }
+   }
+
+   private static void lightenLabel(CompositeTextFormat label) {
+      TextFormat def = label == null ? null : label.getDefaultFormat();
+
+      if(def != null && VSChartChromeDefaults.labelColor(VizContext.of(VizMark.MODERN_DARK))
+         .equals(def.getColor()))
+      {
+         def.setColor(VSChartChromeDefaults.labelColor(VizContext.of(VizMark.MODERN_LIGHT)));
       }
    }
 
