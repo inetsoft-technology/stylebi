@@ -301,3 +301,22 @@
 .condition-edit-view__monthly-short-select {
   width: 120px;
 }
+
+// Modern look: a validation message is one line in its field's own row, announced politely, and
+// never a full-width block (Bug #85256). Classic keeps .shell-alert.
+.condition-edit-view__error {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+}
+
+// Modern look: why the Time Zone control is disabled, one muted line under it.
+.condition-edit-view__timezone-reason {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  color: var(--inet-text-muted-color);
+}

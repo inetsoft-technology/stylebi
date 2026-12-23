@@ -44,6 +44,8 @@ export class StartTimeEditor implements OnInit, ControlValueAccessor {
    @Input() timeZoneName: string;
    @Input() serverTimeZone = true;
    @Input() showMeridian = true;
+   /** Optional id of the element that describes the start time (an error line). */
+   @Input() ariaDescribedby: string = null;
    // Modern look, set by the viewer's Schedule dialog only: names for the two option radios and a
    // line saying why Time Range is unavailable.
    @Input() modern = false;

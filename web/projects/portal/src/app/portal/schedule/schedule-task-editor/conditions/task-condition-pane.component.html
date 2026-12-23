@@ -42,17 +42,21 @@
               (serverTimeZoneChange)="changeServerTimeZone($event)"
               [showMeridian]="showMeridian"
               formControlName="startTime"
+              [ariaDescribedby]="describedBy('startTime')"
             >
               <ng-container>
                 <div class="condition-edit-view__timezone-row schedule-form-row shell-form-row" *ngIf="startTimeEnabled">
                   <div class="col condition-edit-view__timezone-col">
                     <div class="form-floating">
                       <custom-select [options]="timeZoneSelectOptions"
+                                     [ariaDescribedby]="timeZoneReason ? 'task-condition-timezone-reason' : null"
                                      formControlName="timeZone"
                                      (selectionChange)="setLocalTimeZone($event)">
                       </custom-select>
                       <label>_#(Time Zone)</label>
                     </div>
+                      <div class="condition-edit-view__timezone-reason" id="task-condition-timezone-reason" aria-live="polite"
+                           *ngIf="timeZoneReason">{{timeZoneReason}}</div>
                   </div>
                 </div>
               </ng-container>
@@ -71,18 +75,19 @@
               </div>
               <div class="col">
                 <div class="d-inline-flex align-items-center gap-2">
-                  <number-stepper formControlName="interval" [min]="1"
-                                 (valueChange)="timeCondition.interval = $event">
+                  <number-stepper formControlName="interval"
+                                 [ariaDescribedby]="describedBy('interval')" [min]="1"
+                                 (valueChange)="timeCondition.interval = $event"
+                                 [invalid]="vizShell && showFieldError('interval')">
                   </number-stepper>
                   <span>_#(Day_s)</span>
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['interval'] && form.controls['interval'].errors
-                              && (form.controls['interval'].errors['lessThanEqualToZero']
-                              || form.controls['interval'].errors['isInteger']
-                              || form.controls['interval'].errors['required'])">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-interval'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('interval', ['lessThanEqualToZero', 'isInteger', 'required'])">
               _#(schedule.task.condition.dayCheck)
             </div>
             <div class="schedule-option-row row">
@@ -113,17 +118,21 @@
               (serverTimeZoneChange)="changeServerTimeZone($event)"
               [showMeridian]="showMeridian"
               formControlName="startTime"
+              [ariaDescribedby]="describedBy('startTime')"
             >
               <ng-container>
                 <div class="condition-edit-view__timezone-row schedule-form-row shell-form-row" *ngIf="startTimeEnabled">
                   <div class="col condition-edit-view__timezone-col">
                     <div class="form-floating">
                       <custom-select [options]="timeZoneSelectOptions"
+                                     [ariaDescribedby]="timeZoneReason ? 'task-condition-timezone-reason' : null"
                                      formControlName="timeZone"
                                      (selectionChange)="setLocalTimeZone($event)">
                       </custom-select>
                       <label>_#(Time Zone)</label>
                     </div>
+                      <div class="condition-edit-view__timezone-reason" id="task-condition-timezone-reason" aria-live="polite"
+                           *ngIf="timeZoneReason">{{timeZoneReason}}</div>
                   </div>
                 </div>
               </ng-container>
@@ -131,20 +140,22 @@
             <div class="schedule-form-row shell-form-row">
               <div class="col form-floating">
                   <div class="input-group scheduler-form">
-                    <number-stepper formControlName="interval" [min]="1"
+                    <number-stepper formControlName="interval"
+                                 [ariaDescribedby]="describedBy('interval')" [min]="1"
                                    (valueChange)="timeCondition.interval = $event"
-                                   [invalid]="!form.controls['interval'].valid">
+                                   [invalid]="showFieldError('interval')">
                     </number-stepper>
                     <span class="input-group-text">_#(Week_s)</span>
                   </div>
                   <label>_#(Every)</label>
-                  <span class="invalid-feedback"
-                        *ngIf="form && !!form.controls['interval'] && form.controls['interval'].errors">
+                  <span class="invalid-feedback" id="task-condition-error-interval"
+                        [attr.aria-live]="vizShell ? 'polite' : null"
+                        *ngIf="showFieldError('interval')">
                     _#(viewer.schedule.condition.weeksValid)
                   </span>
               </div>
             </div>
-            <div class="schedule-option-row row" formGroupName="weekdays">
+            <div class="schedule-option-row row" formGroupName="weekdays" [attr.role]="vizShell ? 'group' : null" [attr.aria-label]="vizShell ? '_#(Weekdays)' : null" [attr.aria-invalid]="invalidAttr('weekdays')" [attr.aria-describedby]="describedBy('weekdays')">
               <div class="col">
                 <div class="form-check form-check-inline"
                      *ngFor="let day of weekdays; let i = index">
@@ -161,8 +172,10 @@
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['weekdays'] && form.controls['weekdays'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-weekdays'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('weekdays')">
               _#(viewer.schedule.condition.weeklyValid)
             </div>
             <button type="button" class="btn btn-default m-1 select_all_weeklyWeekdays_id"
@@ -189,17 +202,21 @@
               (serverTimeZoneChange)="changeServerTimeZone($event)"
               [showMeridian]="showMeridian"
               formControlName="startTime"
+              [ariaDescribedby]="describedBy('startTime')"
             >
               <ng-container>
                 <div class="condition-edit-view__timezone-row schedule-form-row shell-form-row" *ngIf="startTimeEnabled">
                   <div class="col condition-edit-view__timezone-col">
                     <div class="form-floating">
                       <custom-select [options]="timeZoneSelectOptions"
+                                     [ariaDescribedby]="timeZoneReason ? 'task-condition-timezone-reason' : null"
                                      formControlName="timeZone"
                                      (selectionChange)="setLocalTimeZone($event)">
                       </custom-select>
                       <label>_#(Time Zone)</label>
                     </div>
+                      <div class="condition-edit-view__timezone-reason" id="task-condition-timezone-reason" aria-live="polite"
+                           *ngIf="timeZoneReason">{{timeZoneReason}}</div>
                   </div>
                 </div>
               </ng-container>
@@ -214,14 +231,17 @@
                 <div class="input-group scheduler-form condition-edit-view__monthly-input-group">
                   <custom-select [options]="monthDaySelectOptions"
                                  formControlName="dayOfMonth"
+                                 [invalid]="vizShell && showFieldError('dayOfMonth')" [ariaDescribedby]="describedBy('dayOfMonth')"
                                  (selectionChange)="timeCondition.dayOfMonth = $event">
                   </custom-select>
                   <div class="input-group-text">_#(day of the month)</div>
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['dayOfMonth'] && form.controls['dayOfMonth'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-dayOfMonth'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('dayOfMonth')">
               _#(viewer.schedule.condition.monthly.dayValid)
             </div>
             <div class="schedule-option-row row">
@@ -234,6 +254,7 @@
                 <custom-select class="scheduler-form sm-dropdown condition-edit-view__monthly-short-select"
                                [options]="monthWeekSelectOptions"
                                formControlName="weekOfMonth"
+                               [invalid]="vizShell && showFieldError('weekOfMonth')" [ariaDescribedby]="describedBy('weekOfMonth')"
                                (selectionChange)="timeCondition.weekOfMonth = $event">
                 </custom-select>
               </div>
@@ -241,17 +262,19 @@
                 <custom-select class="condition-edit-view__monthly-weekday-select"
                                [options]="weekdaySelectOptions"
                                formControlName="dayOfWeek"
+                               [invalid]="vizShell && showFieldError('dayOfWeek')" [ariaDescribedby]="describedBy('dayOfWeek')"
                                (selectionChange)="timeCondition.dayOfWeek = $event">
                 </custom-select>
                 <div class="input-group-text">_#(of the month)</div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['dayOfWeek'] && form.controls['dayOfWeek'].errors
-                        || form && !!form.controls['weekOfMonth'] && form.controls['weekOfMonth'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-dayOfWeek'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('dayOfWeek') || showFieldError('weekOfMonth')">
               _#(viewer.schedule.condition.monthly.weekValid)
             </div>
-            <div class="schedule-option-row row" formArrayName="months">
+            <div class="schedule-option-row row" formArrayName="months" [attr.role]="vizShell ? 'group' : null" [attr.aria-label]="vizShell ? '_#(Months)' : null" [attr.aria-invalid]="invalidAttr('months')" [attr.aria-describedby]="describedBy('months')">
               <div class="col">
                 <div class="form-check form-check-inline"
                      *ngFor="let month of months; let i = index;">
@@ -268,8 +291,10 @@
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['months'] && form.controls['months'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-months'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('months')">
               _#(viewer.schedule.condition.monthlyValid)
             </div>
             <button type="button" class="btn btn-default m-1 select_all_month_id"
@@ -287,7 +312,9 @@
                 <div class="form-floating condition-edit-view__time-field">
                   <ngb-timepicker [(ngModel)]="formStartTime"
                                   [spinners]="false" [meridian]="showMeridian"
-                                  formControlName="startTime"></ngb-timepicker>
+                                  formControlName="startTime"
+                                  [attr.role]="describedBy('startTime') ? 'group' : null" [attr.aria-label]="describedBy('startTime') ? '_#(Start Time)' : null"
+                                  [attr.aria-invalid]="invalidAttr('startTime')" [attr.aria-describedby]="describedBy('startTime')"></ngb-timepicker>
                   <label class="time-label">_#(Start Time)</label>
                 </div>
               </div>
@@ -302,8 +329,10 @@
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['startTime'] && form.controls['startTime'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-startTime'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('startTime')">
               _#(viewer.schedule.condition.startTimeValid)
             </div>
             <div class="schedule-meta-row row condition-edit-view__time-row">
@@ -311,7 +340,9 @@
                 <div class="form-floating condition-edit-view__time-field">
                   <ngb-timepicker [(ngModel)]="formEndTime"
                                   [spinners]="false" [meridian]="showMeridian"
-                                  formControlName="endTime"></ngb-timepicker>
+                                  formControlName="endTime"
+                                  [attr.role]="describedBy('endTime') ? 'group' : null" [attr.aria-label]="describedBy('endTime') ? '_#(End Time)' : null"
+                                  [attr.aria-invalid]="invalidAttr('endTime')" [attr.aria-describedby]="describedBy('endTime')"></ngb-timepicker>
                   <label>_#(End Time)</label>
                 </div>
               </div>
@@ -319,12 +350,16 @@
                 <div class="condition-edit-view__timezone-text">{{ timeZoneName + (serverTimeZone ? " (_#(em.scheduler.servertimezone))" : "")}}</div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['endTime'] && form.controls['endTime'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-endTime'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('endTime')">
               _#(viewer.schedule.condition.endTimeValid)
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.getError('timeNotChronological')">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-timeOrder'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showTimeOrderError()">
               _#(viewer.schedule.condition.startEndValid)
             </div>
             <div class="schedule-form-row shell-form-row">
@@ -334,11 +369,14 @@
                     <div class="col condition-edit-view__timezone-col">
                       <div class="form-floating">
                         <custom-select [options]="timeZoneSelectOptions"
+                                     [ariaDescribedby]="timeZoneReason ? 'task-condition-timezone-reason' : null"
                                        formControlName="timeZone"
                                        (selectionChange)="setLocalTimeZone($event)">
                         </custom-select>
                         <label>_#(Time Zone)</label>
                       </div>
+                      <div class="condition-edit-view__timezone-reason" id="task-condition-timezone-reason" aria-live="polite"
+                           *ngIf="timeZoneReason">{{timeZoneReason}}</div>
                     </div>
                   </div>
                 </ng-container>
@@ -347,20 +385,22 @@
             <div class="schedule-form-row shell-form-row">
               <div class="col form-floating">
                   <div class="input-group scheduler-form">
-                    <number-stepper formControlName="interval" [min]="1"
+                    <number-stepper formControlName="interval"
+                                 [ariaDescribedby]="describedBy('interval')" [min]="1"
                                    (valueChange)="timeCondition.hourlyInterval = $event"
-                                   [invalid]="!form.controls['interval'].valid">
+                                   [invalid]="showFieldError('interval')">
                     </number-stepper>
                     <span class="input-group-text">_#(Hour_s)</span>
                   </div>
                   <label>_#(Every)</label>
-                  <span class="invalid-feedback"
-                        *ngIf="form && !!form.controls['interval'] && form.controls['interval'].errors">
+                  <span class="invalid-feedback" id="task-condition-error-interval"
+                        [attr.aria-live]="vizShell ? 'polite' : null"
+                        *ngIf="showFieldError('interval')">
                     _#(viewer.schedule.condition.hourValid)
                   </span>
               </div>
             </div>
-            <div class="schedule-option-row row" formArrayName="weekdays">
+            <div class="schedule-option-row row" formArrayName="weekdays" [attr.role]="vizShell ? 'group' : null" [attr.aria-label]="vizShell ? '_#(Weekdays)' : null" [attr.aria-invalid]="invalidAttr('weekdays')" [attr.aria-describedby]="describedBy('weekdays')">
               <div class="col">
                 <div class="form-check form-check-inline"
                      *ngFor="let day of weekdays; let i = index">
@@ -377,8 +417,10 @@
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['weekdays'] && form.controls['weekdays'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-weekdays'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('weekdays')">
               _#(viewer.schedule.condition.weeklyValid)
             </div>
             <button type="button" class="btn btn-default m-1 select_all_weekdays_id"
@@ -400,7 +442,9 @@
                 <div class="form-floating condition-edit-view__time-field">
                   <ngb-timepicker [(ngModel)]="formStartTime"
                                   [spinners]="false" [meridian]="showMeridian"
-                                  formControlName="startTime"></ngb-timepicker>
+                                  formControlName="startTime"
+                                  [attr.role]="describedBy('startTime') ? 'group' : null" [attr.aria-label]="describedBy('startTime') ? '_#(Start Time)' : null"
+                                  [attr.aria-invalid]="invalidAttr('startTime')" [attr.aria-describedby]="describedBy('startTime')"></ngb-timepicker>
                   <label class="time-label">_#(Start Time)</label>
                 </div>
               </div>
@@ -415,8 +459,10 @@
                 </div>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['startTime'] && form.controls['startTime'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-startTime'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('startTime')">
               _#(viewer.schedule.condition.startTimeValid)
             </div>
             <div class="schedule-form-row shell-form-row">
@@ -426,11 +472,14 @@
                     <div class="col condition-edit-view__timezone-col">
                       <div class="form-floating">
                         <custom-select [options]="timeZoneSelectOptions"
+                                     [ariaDescribedby]="timeZoneReason ? 'task-condition-timezone-reason' : null"
                                        formControlName="timeZone"
                                        (selectionChange)="setLocalTimeZone($event)">
                         </custom-select>
                         <label>_#(Time Zone)</label>
                       </div>
+                      <div class="condition-edit-view__timezone-reason" id="task-condition-timezone-reason" aria-live="polite"
+                           *ngIf="timeZoneReason">{{timeZoneReason}}</div>
                     </div>
                   </div>
                 </ng-container>
@@ -441,6 +490,7 @@
                   <div class="input-group scheduler-form">
                     <input class="form-control" placeholder="_#(yyyy-mm-dd)"
                            formControlName="date"
+                           [attr.aria-invalid]="invalidAttr('date')" [attr.aria-describedby]="describedBy('date')"
                            id="date" [(ngModel)]="formDate"
                            ngbDatepicker #startDatePicker="ngbDatepicker" placement="bottom-start"
                            container="body"
@@ -452,8 +502,10 @@
                   <label>_#(Date)</label>
               </div>
             </div>
-            <div class="shell-alert shell-alert--danger"
-                 *ngIf="form && !!form.controls['date'] && form.controls['date'].errors">
+            <div [class]="vizShell ? 'condition-edit-view__error' : 'shell-alert shell-alert--danger'"
+                 [attr.id]="'task-condition-error-date'"
+                 [attr.aria-live]="vizShell ? 'polite' : null"
+                 *ngIf="showFieldError('date')">
               _#(Need to set a date.)
             </div>
           </form>
@@ -470,11 +522,13 @@
                                [options]="completionTaskSelectOptions"
                                formControlName="task"
                                (selectionChange)="completionCondition.taskName = $event"
-                               [invalid]="!form.controls['task'].valid">
+                               [invalid]="!form.controls['task'].valid"
+                               [ariaDescribedby]="describedBy('task')">
                 </custom-select>
                 <label>_#(Run after)</label>
-                <span class="invalid-feedback"
-                      *ngIf="form && !!form.controls['task'] && form.controls['task'].errors">
+                <span class="invalid-feedback" id="task-condition-error-task"
+                      [attr.aria-live]="vizShell ? 'polite' : null"
+                      *ngIf="showFieldError('task')">
                   _#(viewer.schedule.condition.chainedValid)
                 </span>
             </div>

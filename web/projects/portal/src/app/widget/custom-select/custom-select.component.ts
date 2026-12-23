@@ -64,6 +64,8 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
    @Input() dataTest: string;
    @Input() ariaLabel: string;
    @Input() ariaLabelledby: string;
+   /** Optional id of the element that describes the select (a reason or an error line). */
+   @Input() ariaDescribedby: string = null;
    @Input() invalid: boolean = false;
    @Input() closeOnSelect: boolean = true;
    @Input()
