@@ -87,6 +87,7 @@
 // take the dialog tab style (#9816, _bootstrap-override.scss ".viz-shell .modal-body .nav-tabs"): no box,
 // a 2px accent bar under the active tab, weight 600 on it as a cue besides colour, muted inactive text and
 // a neutral hover. The values are the dialog rule's own tokens. Classic keeps the boxed tabs.
+// On a custom-themed page the hover draws no fill, only the default text colour (#85060).
 :host-context(.viz-shell) {
   > .schedule-task-editor-shell {
     border-radius: var(--inet-radius-md);
@@ -103,8 +104,11 @@
     }
 
     .nav-link:not(.active):hover {
-      background-color: var(--inet-ui-neutral-hover-bg-color);
       color: var(--inet-text-color);
+    }
+
+    .nav-link:not(.active):where(:not(:root.custom-theme *)):hover {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
     }
 
     .nav-link.active {
