@@ -674,6 +674,13 @@ public class ComposerObjectService {
          return null;
       }
 
+      // the plain text is not shown while a rich title is stored, so the browser gets the
+      // title back
+      if(assemblyInfo instanceof RichTitleAssemblyInfo richInfo && richInfo.getRichTitle() != null) {
+         this.coreLifecycleService.refreshVSAssembly(rvs, (VSAssembly) assembly, dispatcher);
+         return null;
+      }
+
       String oldTitle = assembly.getTitleValue();
       assembly.setTitleValue(event.getText());
 

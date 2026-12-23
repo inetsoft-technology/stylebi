@@ -109,7 +109,10 @@ public abstract class BaseTableModel<T extends TableDataVSAssembly> extends VSOb
       int width = (int) getObjectFormat().getWidth();
       int titleHeight = info.getTitleHeight();
 
-      if(info.isTitleVisible() && info.isRichTitleActive()) {
+      if(info.isRichTitleActive() && !info.isTitleVisible()) {
+         richTitleHidden = Boolean.TRUE;
+      }
+      else if(info.isRichTitleActive()) {
          int drawn = isShrunk(info, rvs) ? info.getDrawnTitleWidth() : 0;
          int drawnWidth = drawn > 0 ? Math.min(width, drawn) : width;
          titleHeight =
@@ -148,6 +151,15 @@ public abstract class BaseTableModel<T extends TableDataVSAssembly> extends VSOb
    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
    public String getRichTitleSpoken() {
       return richTitleSpoken;
+   }
+
+   /**
+    * True when a modern table has a rich title that is hidden, else absent.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public Boolean getRichTitleHidden() {
+      return richTitleHidden;
    }
 
    public VSFormatModel getTitleFormat() {
@@ -307,6 +319,7 @@ public abstract class BaseTableModel<T extends TableDataVSAssembly> extends VSOb
    private String title;
    private ResolvedRichTitle richTitle;
    private String richTitleSpoken;
+   private Boolean richTitleHidden;
    private VSFormatModel titleFormat;
    private boolean titleVisible;
    private boolean hasFlyover;

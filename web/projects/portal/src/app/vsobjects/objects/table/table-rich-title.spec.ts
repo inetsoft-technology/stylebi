@@ -22,7 +22,7 @@ import { NO_ERRORS_SCHEMA, Renderer2, SimpleChange, Type } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router } from "@angular/router";
 import { NgbModule } from "@ng-bootstrap/ng-bootstrap";
-import { NEVER, Subject } from "rxjs";
+import { NEVER, Subject, Subscription } from "rxjs";
 import { DownloadService } from "../../../../../../shared/download/download.service";
 import { AppInfoService } from "../../../../../../shared/util/app-info.service";
 import { DndService } from "../../../common/dnd/dnd.service";
@@ -372,6 +372,23 @@ describe.each(KINDS)("rich title on a rendered $name", (kind) => {
       expect(ids(viewer())).toEqual([]);
    });
 
+   it("opens the dialog, not the text input, for a hidden rich title", () => {
+      const open = (extra: any) => {
+         const actions = { onAssemblyActionEvent: { emit: vi.fn(), subscribe: vi.fn(() => new Subscription()) } };
+         const table = render(ComposerContextProviderFactory(),
+            overrides(kind, null, { titleVisible: false, ...extra }), { actions });
+         el(table, "vs-title .title-content")
+            .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+         table.detectChanges();
+         return [actions.onAssemblyActionEvent.emit.mock.calls.map((c: any[]) => c[0].id),
+                 !!el(table, "vs-title input")];
+      };
+
+      expect(open({ richTitleHidden: true })).toEqual([[kind.prefix + " rich-title"], false]);
+      // a plain title, or a classic table's rich one
+      expect(open({})).toEqual([[], true]);
+   });
+
    it("does nothing without actions", () => {
       const table = render(ComposerContextProviderFactory(), overrides(kind, rich()));
       expect(() => table.componentInstance.openRichTitle()).not.toThrow();
@@ -473,7 +490,7 @@ describe.each(KINDS)("rich title height and rows of a $name", (kind) => {
    });
 
    it("takes the command's title before it lays the table out", () => {
-      const comp = create(rich());
+      const comp = create(rich(), { shrink: true });
       const seen: number[] = [];
       const updateLayout = comp.updateLayout.bind(comp);
       comp.updateLayout = (load: boolean) => {
@@ -496,12 +513,12 @@ describe.each(KINDS)("rich title height and rows of a $name", (kind) => {
       // the same lane in the next model is no change
       comp.loadedRows = { start: 0, end: rowsUnder(comp) };
       DEBOUNCE.debounce.mockClear();
-      refresh(comp, title, { titleFormat: { height: 80 } });
+      refresh(comp, title, { shrink: true, titleFormat: { height: 80 } });
       expect(reloads()).toBe(0);
    });
 
    it("asks once when the command's shorter title leaves rows missing", () => {
-      const comp = create(rich());
+      const comp = create(rich(), { shrink: true });
       const command = () => rows(kind, { richTitle: rich(), titleHeight: PLAIN });
       comp.processLoadTableDataCommand0(command());
       expect(reloads()).toBe(1);
@@ -518,6 +535,17 @@ describe.each(KINDS)("rich title height and rows of a $name", (kind) => {
 
       expect(comp.model.richTitle).toBe(richTitle);
       expect(comp.model.titleFormat).toBe(titleFormat);
+   });
+
+   it("ignores a late command's title once the table is enlarged or not shrunk", () => {
+      for(const extra of [{ shrink: true, maxMode: true }, { shrink: false }]) {
+         const comp = create(rich(), extra);
+         const { richTitle, titleFormat } = comp.model;
+         comp.processLoadTableDataCommand0(rows(kind, { richTitle: rich(1), titleHeight: 80 }));
+
+         expect(comp.model.richTitle).toBe(richTitle);
+         expect(comp.model.titleFormat).toBe(titleFormat);
+      }
    });
 
    it("does not bring a rich title back onto a plain model", () => {

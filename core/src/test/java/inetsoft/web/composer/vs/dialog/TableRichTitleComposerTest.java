@@ -264,16 +264,112 @@ class TableRichTitleComposerTest {
       assertNotNull(info().getRichTitle());
    }
 
+   @ParameterizedTest
+   @EnumSource(RichTitleTable.class)
+   void aTypedTitleLeavesAStoredRichTitleAlone(RichTitleTable kind) throws Exception {
+      RichTitle title = title(new TextRun("title", "Sales"), new TextRun("r2", " now"));
+      add(kind, title);
+      assertTypedTextGoesBack(info(), title);
+   }
+
+   @Test
+   void aTypedTitleLeavesAChartsRichTitleAlone() throws Exception {
+      RichTitle title = title(new TextRun("title", "Sales"), new TextRun("r2", " now"));
+      chart.use(title);
+      assertTypedTextGoesBack(chart.info(), title);
+   }
+
+   private <T extends VSAssemblyInfo & TitledVSAssemblyInfo & RichTitleAssemblyInfo>
+      void assertTypedTextGoesBack(T info, RichTitle title) throws Exception
+   {
+      info.setTitleValue("Orders");
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(44);
+      info.setTitleVisibleValue(false);
+      VSCompositeFormat format = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+      format.getUserDefinedFormat().setFormatValue("MessageFormat");
+
+      // hidden on a modern component, then on a classic one
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, null }) {
+         info.setVizMark(mark);
+         List<ViewsheetCommand> sent = type(info.getAbsoluteName(), "Typed");
+
+         assertEquals(title, info.getRichTitle());
+         assertEquals("Orders", info.getTitleValue());
+         assertEquals("MessageFormat", format.getUserDefinedFormat().getFormatValue());
+         assertTrue(info.isUserTitleHeight());
+         assertEquals(44, info.getTitleHeightValue());
+         assertFalse(info.getTitleVisibleValue());
+         JsonNode model = new ObjectMapper().valueToTree(sent.stream()
+            .filter(RefreshVSObjectCommand.class::isInstance)
+            .map(c -> ((RefreshVSObjectCommand) c).getInfo())
+            .reduce((a, b) -> b).orElseThrow(() -> new AssertionError("nothing goes back")));
+         assertEquals(info.getTitle(), model.path("title").asText(), "the old text goes back");
+      }
+   }
+
+   @Test
+   void aTypedPlainTitleIsStoredAsBefore() throws Exception {
+      add(RichTitleTable.TABLE, null);
+      VSCompositeFormat format = info().getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+      format.getUserDefinedFormat().setFormatValue("MessageFormat");
+
+      List<ViewsheetCommand> sent = type(NAME, "Typed");
+
+      assertEquals("Typed", info().getTitleValue());
+      assertNull(format.getUserDefinedFormat().getFormatValue());
+      assertTrue(sent.isEmpty(), "the browser has the text already");
+   }
+
+   // what is sent for a text typed into the title
+   private List<ViewsheetCommand> type(String name, String text) throws Exception {
+      ChangeVSObjectTextEvent event = new ChangeVSObjectTextEvent();
+      event.setName(name);
+      event.setText(text);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      composerService().changeTitle(id(), event, null, dispatcher);
+      ArgumentCaptor<ViewsheetCommand> commands = ArgumentCaptor.forClass(ViewsheetCommand.class);
+      verify(dispatcher, atLeast(0)).sendCommand(commands.capture());
+      return commands.getAllValues();
+   }
+
+   @ParameterizedTest
+   @EnumSource(RichTitleTable.class)
+   void theDialogKeepsAHiddenTitleHidden(RichTitleTable kind) throws Exception {
+      add(kind, title(new TextRun("title", "Sales")));
+      info().setTitleVisibleValue(false);
+      RichTitleDialogService service = new RichTitleDialogService(viewsheetService);
+      RichTitle draft = title(new TextRun("title", "Edited"));
+      RichTitlePreviewRequest request = new RichTitlePreviewRequest();
+      request.setDraft(RichTitleDrafts.fromRichTitle(draft));
+
+      assertTrue(service.getModel(id(), NAME, null).isRich());
+      assertNotNull(service.preview(id(), NAME, request, null).getTitle());
+      assertNotNull(titlePane(open(kind)).getRichTitle());
+      BaseTableModel<?> model = change(draft, false);
+
+      assertEquals(draft, info().getRichTitle());
+      assertFalse(info().getTitleVisibleValue());
+      assertFalse(model.isTitleVisible());
+      assertNull(model.getRichTitle());
+      assertEquals("Edited", model.getTitle());
+      assertEquals(Boolean.TRUE, model.getRichTitleHidden());
+   }
+
+   private ComposerObjectService composerService() {
+      return new ComposerObjectService(
+         objectTreeService, coreLifecycleService, viewsheetService,
+         mock(VSAssemblyInfoHandler.class), objectModelService, mock(VSObjectService.class),
+         mock(VSCompositionService.class));
+   }
+
    private BaseTableModel<?> change(RichTitle title, boolean toPlain) throws Exception {
       ChangeRichTitleEvent event = new ChangeRichTitleEvent();
       event.setName(NAME);
       event.setDraft(title == null ? null : RichTitleDrafts.fromRichTitle(title));
       event.setToPlain(toPlain);
       CommandDispatcher dispatcher = mock(CommandDispatcher.class);
-      new ComposerObjectService(
-         objectTreeService, coreLifecycleService, viewsheetService,
-         mock(VSAssemblyInfoHandler.class), objectModelService, mock(VSObjectService.class),
-         mock(VSCompositionService.class)).changeRichTitle(id(), event, null, dispatcher);
+      composerService().changeRichTitle(id(), event, null, dispatcher);
       ArgumentCaptor<ViewsheetCommand> commands = ArgumentCaptor.forClass(ViewsheetCommand.class);
       verify(dispatcher, atLeastOnce()).sendCommand(commands.capture());
       return commands.getAllValues().stream()

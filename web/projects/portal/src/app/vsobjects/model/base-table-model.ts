@@ -46,6 +46,7 @@ export interface BaseTableModel extends VSObjectModel {
    // set only for a shown rich title; title is then its one-line text
    richTitle?: RichTitleModel;
    richTitleSpoken?: string;
+   richTitleHidden?: boolean; // a modern table's rich title that is not shown
    titleFormat: VSFormatModel;
    titleVisible: boolean;
    shrink: boolean; // shrink to fit

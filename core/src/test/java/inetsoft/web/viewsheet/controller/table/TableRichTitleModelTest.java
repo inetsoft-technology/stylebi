@@ -95,7 +95,7 @@ class TableRichTitleModelTest {
 
       info().setRichTitle(title());
       info().setTitleVisibleValue(false);
-      assertPlain(FLAT, plain);
+      assertPlain(FLAT, plain, true);
 
       info().setTitleVisibleValue(true);
       info().setVizMark(null);
@@ -105,7 +105,28 @@ class TableRichTitleModelTest {
       assertPlain("Orders", info().getTitleHeightValue());
    }
 
+   @ParameterizedTest
+   @EnumSource(RichTitleTable.class)
+   void onlyAModernTableTellsOfItsHiddenRichTitle(RichTitleTable kind) throws Exception {
+      add(kind, title());
+      assertFalse(json(model(viewer())).has("richTitleHidden"), "a shown one is sent itself");
+
+      info().setTitleVisibleValue(false);
+      assertTrue(json(model(viewer())).path("richTitleHidden").asBoolean());
+
+      info().setVizMark(null);
+      assertFalse(json(model(viewer())).has("richTitleHidden"), "a classic table");
+
+      info().setVizMark(VizMark.MODERN_DARK);
+      info().setRichTitle(null);
+      assertFalse(json(model(viewer())).has("richTitleHidden"), "a plain title");
+   }
+
    private void assertPlain(String title, int height) throws Exception {
+      assertPlain(title, height, false);
+   }
+
+   private void assertPlain(String title, int height, boolean hidden) throws Exception {
       JsonNode command = json(load(viewer()));
       assertFalse(command.has("richTitle"));
       assertFalse(command.has("titleHeight"));
@@ -113,6 +134,7 @@ class TableRichTitleModelTest {
       JsonNode json = json(model);
       assertFalse(json.has("richTitle"));
       assertFalse(json.has("richTitleSpoken"));
+      assertEquals(hidden, json.has("richTitleHidden"));
       assertEquals(title, model.getTitle());
       assertEquals(height, model.getTitleFormat().getHeight());
       assertEquals(400, model.getTitleFormat().getWidth());

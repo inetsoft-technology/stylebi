@@ -1285,9 +1285,10 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       });
    }
 
-   // a late command does not bring back a title the model no longer has
+   // a late command does not bring back a title the model no longer has, nor a shrunk table's
+   // onto one that is enlarged
    private takeLoadedTitle(command: LoadTableDataCommand): void {
-      if(!command || !this.model?.richTitle) {
+      if(!command || !this.model?.richTitle || !this.model.shrink || this.model.maxMode) {
          return;
       }
 
