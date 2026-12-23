@@ -25,8 +25,12 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.TabVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.AxisDescriptor;
+import inetsoft.uql.viewsheet.graph.CandleVSChartInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.GanttVSChartInfo;
+import inetsoft.uql.viewsheet.graph.RelationVSChartInfo;
 import inetsoft.uql.viewsheet.graph.TitleDescriptor;
 import inetsoft.uql.viewsheet.graph.TitlesDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
@@ -43,14 +47,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * Five public entry points onto a dashboard's chrome: modernize, revert, applyMark, reseed and
- * resetToModern. All five funnel into seedAll, which is what keeps them from drifting apart - each
+ * Public entry points onto a dashboard's chrome: modernize, revert, applyMark, reseed and
+ * resetToModern. These five funnel into seedAll, which is what keeps them from drifting apart - each
  * just picks the targets and the mark, and seedAll does the stamping, seeding and shared-frame
- * invalidation.
+ * invalidation. applyLightForExport is separate: it writes default colours only, on an export copy.
  * They live in this package because seedChromeDefaults is protected.
  *
  * Nothing here is automatic - none of it runs unless somebody asks. modernize and revert are the
@@ -627,6 +632,108 @@ public final class VizModernizeUtil {
       }
 
       return printLayoutInfos(vs).stream().anyMatch(VizModernizeUtil::isDark);
+   }
+
+   /**
+    * Gives MODERN_DARK content the MODERN_LIGHT default colours, here and in embedded sheets at any
+    * depth, whatever the mark of the sheet around it. Unmarked and light content, sizes, positions
+    * and author colours, the assigned dimension colours included, stay as they are.
+    *
+    * @param copy a clone made for one export, never a live sheet.
+    *
+    * @return how many infos were changed.
+    */
+   public static int applyLightForExport(Viewsheet copy) {
+      int changed = lighten(copy.getVSAssemblyInfo());
+      boolean charts = false;
+
+      for(Assembly assembly : copy.getAssemblies(false)) {
+         if(assembly instanceof Viewsheet child) {
+            changed += applyLightForExport(child);
+         }
+         else if(assembly instanceof VSAssembly vsAssembly) {
+            int count = lighten(vsAssembly.getVSAssemblyInfo());
+            changed += count;
+            charts |= count > 0 && vsAssembly.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo;
+         }
+      }
+
+      for(VSAssemblyInfo info : printLayoutInfos(copy)) {
+         changed += lighten(info);
+      }
+
+      if(charts) {
+         // a render takes the sheet's shared frame before a chart's own
+         copy.clearSharedFrames();
+      }
+
+      return changed;
+   }
+
+   private static int lighten(VSAssemblyInfo info) {
+      if(!isDark(info)) {
+         return 0;
+      }
+
+      if(info instanceof ChartVSAssemblyInfo chart && chart.getVSChartInfo() != null) {
+         copyRuntimeFields(chart.getVSChartInfo());
+      }
+
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.reseedColors(VizContext.of(info));
+      return 1;
+   }
+
+   /**
+    * Replaces the runtime fields and axes that the clone of a chart info shares with the original
+    * by copies, as the colour seeds and the render write into them.
+    */
+   private static void copyRuntimeFields(VSChartInfo cinfo) {
+      if(cinfo instanceof CandleVSChartInfo candle) {
+         copyField(candle.getRTOpenField(), candle::setRTOpenField);
+         copyField(candle.getRTCloseField(), candle::setRTCloseField);
+         copyField(candle.getRTHighField(), candle::setRTHighField);
+         copyField(candle.getRTLowField(), candle::setRTLowField);
+      }
+      else if(cinfo instanceof GanttVSChartInfo gantt) {
+         copyField(gantt.getRTStartField(), gantt::setRTStartField);
+         copyField(gantt.getRTEndField(), gantt::setRTEndField);
+         copyField(gantt.getRTMilestoneField(), gantt::setRTMilestoneField);
+         copyField(gantt.getRTProgressField(), gantt::setRTProgressField);
+         copyField(gantt.getRTBaselineStartField(), gantt::setRTBaselineStartField);
+         copyField(gantt.getRTBaselineEndField(), gantt::setRTBaselineEndField);
+         copyField(gantt.getRTTaskIdField(), gantt::setRTTaskIdField);
+         copyField(gantt.getRTPredecessorField(), gantt::setRTPredecessorField);
+         copyField(gantt.getRTLinkTypeField(), gantt::setRTLinkTypeField);
+         copyField(gantt.getRTLagField(), gantt::setRTLagField);
+      }
+      else if(cinfo instanceof RelationVSChartInfo relation) {
+         copyField(relation.getRTSourceField(), relation::setRTSourceField);
+         copyField(relation.getRTTargetField(), relation::setRTTargetField);
+      }
+
+      copyAxis(cinfo.getRTAxisDescriptor(), cinfo::setRTAxisDescriptor);
+      copyAxis(cinfo.getRTAxisDescriptor2(), cinfo::setRTAxisDescriptor2);
+
+      for(boolean runtime : new boolean[] { false, true }) {
+         for(ChartRef ref : cinfo.getBindingRefs(runtime)) {
+            if(ref instanceof VSChartRef vsRef) {
+               copyAxis(vsRef.getRTAxisDescriptor(), vsRef::setRTAxisDescriptor);
+            }
+         }
+      }
+   }
+
+   private static void copyField(ChartRef field, Consumer<VSChartRef> setter) {
+      if(field instanceof VSChartRef ref) {
+         setter.accept((VSChartRef) ref.clone());
+      }
+   }
+
+   private static void copyAxis(AxisDescriptor axis, Consumer<AxisDescriptor> setter) {
+      if(axis != null) {
+         setter.accept((AxisDescriptor) axis.clone());
+      }
    }
 
    private static boolean isDark(VSAssemblyInfo info) {

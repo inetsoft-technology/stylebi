@@ -36,6 +36,7 @@ import java.awt.*;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * This is the base class for SelectionListVSAssemblyInfo and
@@ -1187,6 +1188,34 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
    }
 
    @Override
+   protected void seedColors(VizContext ctx) {
+      Insets defaultCellPadding = cellPadding.get(CompositeValue.Type.DEFAULT);
+      super.seedColors(ctx);
+      cellPadding.setValue(defaultCellPadding, CompositeValue.Type.DEFAULT);
+   }
+
+   @Override
+   protected void replaceItemFormats(UnaryOperator<VSCompositeFormat> replacement) {
+      SelectionList values = getRuntimeValues();
+
+      if(values != null) {
+         for(SelectionValue value : values.getAllSelectionValues()) {
+            value.setFormat(replacement.apply(value.getFormat()));
+         }
+      }
+   }
+
+   private SelectionList getRuntimeValues() {
+      if(this instanceof SelectionListVSAssemblyInfo list) {
+         return list.getSelectionList();
+      }
+
+      CompositeSelectionValue root = this instanceof SelectionTreeVSAssemblyInfo tree ?
+         tree.getCompositeSelectionValue() : null;
+      return root == null ? null : root.getSelectionList();
+   }
+
+   @Override
    public boolean takesDensitySize() {
       return true;
    }
@@ -1265,16 +1294,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * Get the meature text ratio as part of the total label.
     */
    public double getMeasureTextRatio() {
-      SelectionList slist = null;
-
-      if(this instanceof SelectionListVSAssemblyInfo) {
-         slist = ((SelectionListVSAssemblyInfo) this).getSelectionList();
-      }
-      else if(this instanceof SelectionTreeVSAssemblyInfo) {
-         SelectionTreeVSAssemblyInfo tree = (SelectionTreeVSAssemblyInfo) this;
-         CompositeSelectionValue value = tree.getCompositeSelectionValue();
-         slist = value != null ? value.getSelectionList() : null;
-      }
+      SelectionList slist = getRuntimeValues();
 
       if(slist == null) {
          return -1;

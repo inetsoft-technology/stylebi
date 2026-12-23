@@ -1,0 +1,444 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.io.viewsheet.pdf;
+
+import inetsoft.report.Margin;
+import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.io.viewsheet.AbstractVSExporter;
+import inetsoft.sree.portal.PortalThemesManager;
+import inetsoft.test.*;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.vslayout.*;
+import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Feature #85033: what the written PDF of a light export shows. The page content of a dark
+ * dashboard exported light is compared with that of the same dashboard made light and exported as
+ * designed, on the canvas and through a print layout.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome(importResources = "/inetsoft/report/composition/EmbeddedVS1.zip")
+@Tag("slow")
+@Tag("integration")
+class PDFVSExporterLightExportTest {
+   @BeforeEach
+   void openDashboard() throws Exception {
+      rvs = vsResource.getRuntimeViewsheet();
+      box = rvs.getViewsheetSandbox().orElseThrow();
+      vs = box.getViewsheet();
+      components(vs);
+      child = vs.clone();
+      child.setEntry(rvs.getEntry());
+      child.getVSAssemblyInfo().setName("Child");
+      child.getVSAssemblyInfo().setPixelOffset(new Point(900, 0));
+      mark(child, VizMark.MODERN_DARK);
+      mark(vs, VizMark.MODERN_DARK);
+      vs.addAssembly(child);
+      box.resetAll(new ChangedAssemblyList());
+   }
+
+   @Test
+   void theCanvasEqualsTheLightDashboards() throws Exception {
+      String designed = pdf(false, box);
+      String light = pdf(true, box);
+
+      assertTrue(fills(designed).contains(DARK_PAGE), "premise: a dark page");
+      assertDarkIsGone(light);
+      assertSameContent(designed, pdf(false, box));
+      assertSameContent(lightDashboard(), light);
+   }
+
+   @Test
+   void aPrintLayoutEqualsTheLightDashboards() throws Exception {
+      printLayout(vs);
+      String designed = pdf(false, box);
+      Map<String, String> before = LookDump.of(vs);
+      String light = pdf(true, box);
+
+      assertEquals(List.of(), LookDump.diff(before, LookDump.of(vs)),
+                   "a print layout export works on a copy too");
+      assertSame(vs, box.getViewsheet());
+      assertTrue(light.contains("HEADERTEXT"), "premise: the print layout is used");
+      // the last component, as the converter logs a failure and stops
+      assertTrue(light.contains("TABTWO"), "premise: every component is printed");
+      assertDarkIsGone(light);
+      assertTrue(fills(designed).contains(DARK_LABEL), "premise: dark cards");
+      assertSameContent(designed, pdf(false, box));
+      assertSameContent(lightDashboard(), light);
+   }
+
+   // the layout of an embedded dark sheet, drawn for a light sheet around it
+   @Test
+   void anInheritedPrintLayoutIsLight() throws Exception {
+      for(Assembly assembly : vs.getAssemblies()) {
+         if(assembly != vs.getAssembly("Child")) {
+            vs.removeAssembly(assembly.getName());
+         }
+      }
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
+      printLayout(child);
+      child.setPrimary(true);
+      box.resetAll(new ChangedAssemblyList());
+
+      String designed = pdf(false, box);
+      Map<String, String> before = LookDump.of(vs);
+      String light = pdf(true, box);
+
+      assertTrue(light.contains("HEADERTEXT"), "premise: the child's print layout is used");
+      assertTrue(fills(designed).contains(DARK_LABEL), "premise: dark cards");
+      assertDarkIsGone(light);
+      assertEquals(List.of(), LookDump.diff(before, LookDump.of(vs)));
+      assertSameContent(designed, pdf(false, box));
+   }
+
+   // each state has its own sandbox
+   @Test
+   void everyStateOfOneFileIsLight() throws Exception {
+      for(boolean layout : new boolean[] { false, true }) {
+         if(layout) {
+            printLayout(vs);
+         }
+
+         ViewsheetSandbox bookmark = new ViewsheetSandbox(
+            vs.clone(), Viewsheet.SHEET_RUNTIME_MODE, rvs.getUser(), false, rvs.getEntry());
+         bookmark.resetAll(new ChangedAssemblyList());
+
+         try {
+            String one = pdf(true, box);
+            String two = pdf(true, box, bookmark);
+            assertDarkIsGone(two);
+            assertEquals(2 * count(one, "TEXTVALUE"), count(two, "TEXTVALUE"));
+            assertTrue(fills(pdf(false, box, bookmark)).contains(DARK_LABEL));
+         }
+         finally {
+            bookmark.dispose();
+         }
+      }
+   }
+
+   @Test
+   void theDashboardStaysDarkWhenTheFileCannotBeWritten() throws Exception {
+      Map<String, String> before = designedLook();
+
+      for(boolean layout : new boolean[] { false, true }) {
+         if(layout) {
+            printLayout(vs);
+            before = designedLook();
+         }
+
+         AbstractVSExporter exporter = exporter(new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+               throw new IOException("disk full");
+            }
+         }, true);
+
+         try {
+            exporter.export(box, "View", 0, null);
+            exporter.write();
+         }
+         catch(Exception expected) {
+            // the writer logs or throws, depending on where the stream fails
+         }
+
+         assertSame(vs, box.getViewsheet());
+         assertSame(vs, rvs.getViewsheet());
+         assertEquals(List.of(), LookDump.diff(before, LookDump.of(vs)));
+      }
+   }
+
+   private Map<String, String> designedLook() throws Exception {
+      pdf(false, box);
+      return LookDump.of(vs);
+   }
+
+   /** The same dashboard made light with the marks, exported as designed. */
+   private String lightDashboard() throws Exception {
+      vs.removeAssembly("Child");
+      mark(child, VizMark.MODERN_LIGHT);
+      mark(vs, VizMark.MODERN_LIGHT);
+      vs.addAssembly(child);
+
+      PrintLayout layout = vs.getLayoutInfo().getPrintLayout();
+
+      if(layout != null) {
+         VSAssemblyInfo header =
+            ((VSEditableAssemblyLayout) layout.getHeaderLayouts().get(0)).getInfo();
+         header.setVizMark(VizMark.MODERN_LIGHT);
+         header.initDefaultFormat();
+      }
+
+      box.resetAll(new ChangedAssemblyList());
+      box.clearRenderedOutput();
+      return pdf(false, box);
+   }
+
+   /** Embedded content keeps its own mark, so a sheet is marked before it is embedded. */
+   private static void mark(Viewsheet sheet, VizMark mark) {
+      sheet.setViewsheet(null);
+      VizModernizeUtil.applyMark(sheet, mark);
+   }
+
+   private static void assertDarkIsGone(String pdf) {
+      Set<Color> dark = fills(pdf);
+      dark.retainAll(Arrays.asList(DARK_PAGE, DARK_VALUE, DARK_INK, DARK_LABEL));
+      assertEquals(Set.of(), dark);
+   }
+
+   private String pdf(boolean light, ViewsheetSandbox... states) throws Exception {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      AbstractVSExporter exporter = exporter(out, light);
+      exporter.prepareStates(List.of(states));
+
+      for(int i = 0; i < states.length; i++) {
+         exporter.export(states[i], "State" + i, i, null);
+      }
+
+      exporter.write();
+      return content(out.toByteArray());
+   }
+
+   private AbstractVSExporter exporter(OutputStream out, boolean light) {
+      AbstractVSExporter exporter = (AbstractVSExporter) AbstractVSExporter.getVSExporter(
+         FileFormatInfo.EXPORT_TYPE_PDF, PortalThemesManager.getColorTheme(), out, false, null);
+      exporter.setSandbox(box);
+      exporter.setAssetEntry(rvs.getEntry());
+      exporter.setRuntimeViewsheet(rvs);
+      exporter.setMatchLayout(true);
+      exporter.setLightExport(light);
+      return exporter;
+   }
+
+   private static void components(Viewsheet vs) {
+      TableVSAssembly table = (TableVSAssembly) vs.getAssembly(TABLE);
+      table.getTableDataVSAssemblyInfo().setTableStyleValue(null);
+      SourceInfo source = table.getSourceInfo();
+
+      TextVSAssembly text = add(vs, new TextVSAssembly(vs, "Text"), 0, 300, 120, 40);
+      text.setTextValue("TEXTVALUE");
+
+      ChartVSAssembly chart = add(vs, new ChartVSAssembly(vs, "Chart"), 0, 360, 300, 200);
+      chart.setSourceInfo((SourceInfo) source.clone());
+      VSChartDimensionRef dim =
+         new VSChartDimensionRef(new ColumnRef(new AttributeRef(null, "type")));
+      dim.setGroupColumnValue("type");
+      chart.getVSChartInfo().addXField(dim);
+      VSChartAggregateRef agg = new VSChartAggregateRef();
+      agg.setColumnValue("wind");
+      agg.setFormulaValue("Sum");
+      chart.getVSChartInfo().addYField(agg);
+
+      CrosstabVSAssembly crosstab =
+         add(vs, new CrosstabVSAssembly(vs, "Crosstab"), 320, 360, 250, 150);
+      crosstab.setSourceInfo((SourceInfo) source.clone());
+      VSDimensionRef row = new VSDimensionRef(new ColumnRef(new AttributeRef(null, "type")));
+      row.setGroupColumnValue("type");
+      VSAggregateRef sum = new VSAggregateRef();
+      sum.setColumnValue("wind");
+      sum.setFormulaValue("Sum");
+      crosstab.getVSCrosstabInfo().setDesignRowHeaders(new DataRef[] { row });
+      crosstab.getVSCrosstabInfo().setDesignAggregates(new DataRef[] { sum });
+
+      SelectionListVSAssembly list =
+         add(vs, new SelectionListVSAssembly(vs, "List"), 600, 360, 150, 120);
+      SelectionListVSAssemblyInfo linfo = (SelectionListVSAssemblyInfo) list.getInfo();
+      linfo.setTableName(source.getSource());
+      linfo.setDataRef(new ColumnRef(new AttributeRef(null, "type")));
+
+      CheckBoxVSAssembly check = add(vs, new CheckBoxVSAssembly(vs, "Check"), 600, 500, 150, 60);
+      ListData data = new ListData();
+      data.setDataType(XSchema.STRING);
+      data.setLabels(new String[] { "CHECKONE", "CHECKTWO" });
+      data.setValues(new Object[] { "one", "two" });
+      check.setListData(data);
+      check.setSourceType(ListInputVSAssembly.EMBEDDED_SOURCE);
+
+      add(vs, new GaugeVSAssembly(vs, "Gauge"), 0, 600, 120, 120);
+      add(vs, new CalendarVSAssembly(vs, "Calendar"), 150, 600, 200, 200);
+      add(vs, new SliderVSAssembly(vs, "Slider"), 400, 600, 200, 60);
+
+      TimeSliderVSAssembly range = add(vs, new TimeSliderVSAssembly(vs, "Range"), 0, 850, 200, 60);
+      range.setTableName(source.getSource());
+      ColumnRef wind = new ColumnRef(new AttributeRef(null, "wind"));
+      wind.setDataType(XSchema.DOUBLE);
+      SingleTimeInfo time = new SingleTimeInfo();
+      time.setDataRef(wind);
+      time.setRangeTypeValue(TimeInfo.NUMBER);
+      range.setTimeInfo(time);
+
+      add(vs, new CurrentSelectionVSAssembly(vs, "Container"), 220, 850, 200, 60);
+      add(vs, new RadioButtonVSAssembly(vs, "Radio"), 440, 850, 150, 60)
+         .setListData((ListData) data.clone());
+      add(vs, new ComboBoxVSAssembly(vs, "Combo"), 600, 850, 120, 28);
+      add(vs, new SpinnerVSAssembly(vs, "Spinner"), 600, 890, 120, 28);
+      add(vs, new TextInputVSAssembly(vs, "Input"), 600, 930, 120, 28);
+      add(vs, new RectangleVSAssembly(vs, "Rectangle"), 0, 930, 100, 40);
+      add(vs, new LineVSAssembly(vs, "Line"), 120, 930, 100, 1);
+
+      add(vs, new TextVSAssembly(vs, "Tab1"), 0, 1030, 200, 40).setTextValue("TABONE");
+      add(vs, new TextVSAssembly(vs, "Tab2"), 0, 1030, 200, 40).setTextValue("TABTWO");
+      TabVSAssembly tabs = add(vs, new TabVSAssembly(vs, "Tabs"), 0, 1000, 200, 28);
+      tabs.setAssemblies(new String[] { "Tab1", "Tab2" });
+      tabs.setSelectedValue("Tab2");
+   }
+
+   private static <T extends VSAssembly> T add(Viewsheet vs, T assembly, int x, int y, int width,
+                                               int height)
+   {
+      assembly.initDefaultFormat();
+      assembly.getVSAssemblyInfo().setPixelOffset(new Point(x, y));
+      assembly.getVSAssemblyInfo().setPixelSize(new Dimension(width, height));
+      vs.addAssembly(assembly);
+      return assembly;
+   }
+
+   private static void printLayout(Viewsheet vs) {
+      TextVSAssembly header = new TextVSAssembly(vs, "Header");
+      header.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+      header.initDefaultFormat();
+      header.setTextValue("HEADERTEXT");
+      List<VSAssemblyLayout> items = new ArrayList<>();
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         if(!(assembly instanceof Viewsheet)) {
+            Point pos = assembly.getPixelOffset();
+            items.add(new VSAssemblyLayout(
+               assembly.getName(), new Point(pos.x / 2, pos.y / 2), assembly.getPixelSize()));
+         }
+      }
+
+      PrintInfo page = new PrintInfo();
+      page.setUnit("inches");
+      page.setMargin(new Margin(1, 0.5, 0.5, 0.5));
+      page.setHeaderFromEdge(0.25f);
+      PrintLayout layout = new PrintLayout();
+      layout.setPrintInfo(page);
+      layout.setHeaderLayouts(new ArrayList<>(List.of(new VSEditableAssemblyLayout(
+         header.getVSAssemblyInfo(), "Header", new Point(), new Dimension(200, 20)))));
+      layout.setVSAssemblyLayouts(items);
+      vs.getLayoutInfo().setPrintLayout(layout);
+   }
+
+   /** The operators of every page and form, in the order they are written. */
+   private static String content(byte[] bytes) {
+      Matcher stream = STREAM.matcher(new String(bytes, StandardCharsets.ISO_8859_1));
+      StringBuilder content = new StringBuilder();
+
+      while(stream.find()) {
+         byte[] data = stream.group(1).getBytes(StandardCharsets.ISO_8859_1);
+
+         try(InputStream in = new InflaterInputStream(new ByteArrayInputStream(data))) {
+            content.append(new String(in.readAllBytes(), StandardCharsets.ISO_8859_1));
+         }
+         catch(IOException notDeflated) {
+            content.append(new String(data, StandardCharsets.ISO_8859_1));
+         }
+      }
+
+      return content.toString();
+   }
+
+   private static int count(String text, String part) {
+      return text.split(Pattern.quote(part), -1).length - 1;
+   }
+
+   /** Names the first difference only, as a page is too long for a message. */
+   private static void assertSameContent(String expected, String actual) {
+      String[] first = expected.split("\n");
+      String[] second = actual.split("\n");
+      int line = Arrays.mismatch(first, second);
+
+      if(line >= 0) {
+         int from = Math.max(0, line - 5);
+         fail("line " + line + " of " + first.length + " / " + second.length + ": " +
+              Arrays.toString(Arrays.copyOfRange(first, from, line + 5)) + " / " +
+              Arrays.toString(Arrays.copyOfRange(second, from, line + 5)));
+      }
+   }
+
+   /** The fill colours, which text is drawn with too. */
+   private static Set<Color> fills(String content) {
+      Set<Color> colors = new HashSet<>();
+      Matcher fill = FILL.matcher(content);
+
+      while(fill.find()) {
+         colors.add(new Color(channel(fill.group(1)), channel(fill.group(2)),
+                              channel(fill.group(3))));
+      }
+
+      return colors;
+   }
+
+   private static int channel(String value) {
+      return (int) Math.round(Double.parseDouble(value) * 255);
+   }
+
+   private static OpenViewsheetEvent openViewsheetEvent() {
+      OpenViewsheetEvent event = new OpenViewsheetEvent();
+      event.setEntryId("1^128^__NULL__^EmbeddedVS1^host-org");
+      event.setViewer(true);
+      return event;
+   }
+
+   @RegisterExtension
+   RuntimeViewsheetExtension vsResource = new RuntimeViewsheetExtension(openViewsheetEvent());
+
+   private RuntimeViewsheet rvs;
+   private ViewsheetSandbox box;
+   private Viewsheet vs;
+   private Viewsheet child;
+
+   private static final String TABLE = "TableView1";
+   private static final VizContext DARK = VizContext.of(VizMark.MODERN_DARK);
+   private static final Color DARK_PAGE = VSObjectChromeDefaults.pageBackground(DARK);
+   private static final Color DARK_VALUE =
+      Color.decode(VSOutputChromeDefaults.valueForegroundValue(DARK));
+   private static final Color DARK_INK =
+      Color.decode(VSObjectChromeDefaults.darkForegroundValue());
+   private static final Color DARK_LABEL = VSChartChromeDefaults.labelColor(DARK);
+   private static final Pattern FILL = Pattern.compile("([\\d.]+) ([\\d.]+) ([\\d.]+) rg\\b");
+   private static final Pattern STREAM =
+      Pattern.compile("stream\r?\n(.*?)\r?\n?endstream", Pattern.DOTALL);
+}

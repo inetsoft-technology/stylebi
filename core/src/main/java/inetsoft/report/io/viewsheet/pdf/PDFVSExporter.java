@@ -86,6 +86,11 @@ public class PDFVSExporter extends AbstractVSExporter {
       return FileFormatInfo.EXPORT_TYPE_PDF;
    }
 
+   @Override
+   protected boolean supportsLightExport() {
+      return true;
+   }
+
    /**
     * Whether a sheet inherits a print layout depends on runtime visibility, which can differ
     * between the exported states, and write() emits either the print layout reports or the
@@ -208,7 +213,12 @@ public class PDFVSExporter extends AbstractVSExporter {
          // a failing component script is skipped while the print layout reads its data, as in
          // the canvas export (Bug #81796)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            exportPrintLayout(box, viewsheet, layoutBox, playout);
+            if(isLightExport()) {
+               exportLightPrintLayout(box, layoutBox);
+            }
+            else {
+               exportPrintLayout(box, viewsheet, layoutBox, playout);
+            }
          }
          finally {
             box.clearExportSkippedScript();
@@ -219,6 +229,34 @@ public class PDFVSExporter extends AbstractVSExporter {
 
       canvasExported = true;
       super.export(box, sheet, index, helper);
+   }
+
+   /**
+    * Exports the print layout from a light copy of the sheet. The as designed export below works
+    * on the sheet itself. The reports are painted in write(), from the tables and graphs they
+    * already hold, so the sheet can be put back here.
+    */
+   private void exportLightPrintLayout(ViewsheetSandbox box, ViewsheetSandbox layoutBox)
+      throws Exception
+   {
+      synchronized(getExportLock()) {
+         Viewsheet original = box.getViewsheet();
+         Viewsheet copy = original.clone();
+         VizModernizeUtil.applyLightForExport(copy);
+
+         try {
+            // also points the sandboxes of embedded sheets, such as layoutBox, to the copy
+            box.setViewsheet(copy, false);
+            box.clearRenderedOutput();
+            Viewsheet viewsheet = layoutBox.getViewsheet();
+            exportPrintLayout(box, viewsheet, layoutBox,
+                              viewsheet.getLayoutInfo().getPrintLayout());
+         }
+         finally {
+            box.setViewsheet(original, false);
+            box.clearRenderedOutput();
+         }
+      }
    }
 
    private void exportPrintLayout(ViewsheetSandbox box, Viewsheet viewsheet,

@@ -7955,6 +7955,27 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Forget what was drawn from the current formats (graphs, view tables, images and painters),
+    * here and in every embedded sandbox, so that it is drawn again on the next request. Query data,
+    * form edits and script state stay. Graphs being built are not cancelled, see removeGraph.
+    */
+   public void clearRenderedOutput() {
+      for(ViewsheetSandbox box : getSandboxes()) {
+         for(String name : new ArrayList<>(box.pairs.keySet())) {
+            box.pairs.remove(name);
+         }
+
+         for(String name : box.dmap.keys()) {
+            box.dmap.remove(name, DataMap.VSTABLE);
+            box.dKeyMap.remove(name, DataMap.VSTABLE);
+         }
+
+         box.images.clear();
+         box.painters.clear();
+      }
+   }
+
+   /**
     * Clear a cached graph if chart descriptor changed.
     */
    public void clearGraphIfChanged(String name, ChartDescriptor cdesc) {

@@ -1180,7 +1180,9 @@ public class RuntimeViewsheet extends RuntimeSheet {
                user.setOrgID(orgID);
             }
 
-            return getBookmark(bname, user);
+            VSBookmark shared = getUserBookmark(user);
+            return shared == null ? null :
+               VSUtil.vsGotoBookmark(cloneOriginalSheet(), shared, bname, rep, null);
          }
       }
 
@@ -1194,7 +1196,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return null;
       }
 
-      Viewsheet processedViewsheet = vs.clone();
+      Viewsheet processedViewsheet = cloneOriginalSheet();
       // @by stephenwebster, For bug1428907012145, retrieve the proper
       // viewsheet representing the initial state for the home bookmark.
       if(VSBookmark.HOME_BOOKMARK.equals(name) && ibookmark != null) {
@@ -1217,6 +1219,15 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
 
       return VSUtil.vsGotoBookmark(processedViewsheet, bookmark, name, rep, user);
+   }
+
+   /**
+    * Copy the live viewsheet. An export replaces it with its own copy, which may be a light one,
+    * under this monitor (#85033), so wait for the original. Only the copy is made under the
+    * monitor, no bookmark is read.
+    */
+   private synchronized Viewsheet cloneOriginalSheet() {
+      return vs.clone();
    }
 
    /**

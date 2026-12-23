@@ -1474,12 +1474,16 @@ public abstract class AbstractVSExporter implements VSExporter {
                       XPortalHelper helper, boolean cloneVs)
       throws Exception
    {
-      // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
-      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-         export0(box, sheet, index, helper, cloneVs);
-      }
-      finally {
-         box.clearExportSkippedScript();
+      // the export replaces the sheet of the runtime viewsheet until it is done. An overlapping
+      // export would take the replacement for the original and leave it in the viewer (#85033)
+      synchronized(getExportLock()) {
+         // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
+         try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+            export0(box, sheet, index, helper, cloneVs);
+         }
+         finally {
+            box.clearExportSkippedScript();
+         }
       }
    }
 
@@ -1503,11 +1507,21 @@ public abstract class AbstractVSExporter implements VSExporter {
          Viewsheet viewsheet = box.getViewsheet();
          LogUtil.PerformanceLogEntry logEntry = new LogUtil.PerformanceLogEntry();
 
-         if(cloneVs) {
+         if(cloneVs || light) {
             viewsheet = viewsheet.clone();
          }
 
+         if(light) {
+            // before the copy is attached, and before CSS and scripts, which then win over it
+            VizModernizeUtil.applyLightForExport(viewsheet);
+         }
+
          box.setViewsheet(viewsheet, false);
+
+         if(light) {
+            clearRenderedOutput(box);
+         }
+
          this.viewsheet = viewsheet;
          LayoutInfo layoutInfo = viewsheet.getLayoutInfo();
 
@@ -1979,13 +1993,61 @@ public abstract class AbstractVSExporter implements VSExporter {
       finally {
          box.endExport();
 
-         if(rvs != null) {
-            rvs.setViewsheet(rvsOrigViewsheet);
+         try {
+            if(rvs != null) {
+               rvs.setViewsheet(rvsOrigViewsheet);
+            }
+
+            box.setViewsheet(origViewsheet, false);
+         }
+         finally {
+            if(light) {
+               clearRenderedOutput(box);
+            }
          }
 
-         box.setViewsheet(origViewsheet, false);
          fixFileError();
       }
+   }
+
+   /**
+    * The monitor to hold while the sheet of the exported sandbox is replaced: the runtime viewsheet,
+    * as in the services that export its current view, or this exporter when there is none.
+    */
+   protected final Object getExportLock() {
+      return rvs == null ? this : rvs;
+   }
+
+   /**
+    * Forget what was drawn before the look of the sheet changed. A bookmark's export also shows its
+    * sheet to the runtime viewsheet, whose sandbox is another one.
+    */
+   private void clearRenderedOutput(ViewsheetSandbox box) {
+      box.clearRenderedOutput();
+
+      if(rvs != null) {
+         rvs.getViewsheetSandbox().filter(rbox -> rbox != box)
+            .ifPresent(ViewsheetSandbox::clearRenderedOutput);
+      }
+   }
+
+   @Override
+   public final void setLightExport(boolean light) {
+      this.light = light && supportsLightExport();
+   }
+
+   /**
+    * Whether MODERN_DARK content is exported with the MODERN_LIGHT look.
+    */
+   protected final boolean isLightExport() {
+      return light;
+   }
+
+   /**
+    * Whether this format can export dark content light.
+    */
+   protected boolean supportsLightExport() {
+      return false;
    }
 
    protected boolean supportChartSlices() {
@@ -5290,6 +5352,7 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected AssetEntry entry; // corresponding asset entry of the viewsheet
    protected ViewsheetSandbox box;
    protected RuntimeViewsheet rvs;
+   private boolean light;
    private boolean match; // match layout flag
    protected BiConsumer<String, TableLens> tableObserver;
    private boolean expandSelections; // expand selection list/tree

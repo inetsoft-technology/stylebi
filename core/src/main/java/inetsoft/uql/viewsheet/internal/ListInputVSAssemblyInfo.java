@@ -40,6 +40,7 @@ import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * ListInputVSAssemblyInfo, the assembly info of a list input assembly.
@@ -840,6 +841,21 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
       }
 
       return result;
+   }
+
+   @Override
+   protected void seedColors(VizContext ctx) {
+      int row = cellHeight;
+      super.seedColors(ctx);
+      cellHeight = row;
+   }
+
+   @Override
+   protected void replaceItemFormats(UnaryOperator<VSCompositeFormat> replacement) {
+      // a new array, as the clone of this info shares it with the original
+      if(formats != null) {
+         formats = Arrays.stream(formats).map(replacement).toArray(VSCompositeFormat[]::new);
+      }
    }
 
    /**
