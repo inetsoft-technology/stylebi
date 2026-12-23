@@ -85,6 +85,11 @@ public abstract class EmailInfoModel {
    }
 
    @Value.Default
+   public boolean lightExport() {
+      return false;
+   }
+
+   @Value.Default
    public CSVConfigModel csvConfigModel() {
       return CSVConfigModel.builder().build();
    }

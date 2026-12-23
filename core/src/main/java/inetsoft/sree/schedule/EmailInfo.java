@@ -214,6 +214,12 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
          writer.print(" expandSelections=\"" + isExpandSelections() + "\"");
          writer.print(" onlyDataComponents=\"" + isOnlyDataComponents() + "\"");
          writer.print(" exportAllTabbedTables=\"" + isExportAllTabbedTables() + "\"");
+
+         // only when on, so an as designed task is stored as it was before the option existed
+         if(isLightExport()) {
+            writer.print(" lightExport=\"true\"");
+         }
+
          writer.print(" useCredential=\"" + (!forceLocal && isUseCredential()) + "\"");
 
          if(!Tool.isEmptyString(getSecretId()) || !Tool.isEmptyString(getPassword())) {
@@ -307,6 +313,7 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
       expandSelections = "true".equals(tag.getAttribute("expandSelections"));
       onlyDataComponents = "true".equals(tag.getAttribute("onlyDataComponents"));
       exportAllTabbedTables = "true".equals(tag.getAttribute("exportAllTabbedTables"));
+      lightExport = "true".equals(tag.getAttribute("lightExport"));
       useCredential = "true".equals(tag.getAttribute("useCredential"));
 
       if(useCredential) {
@@ -373,6 +380,7 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
          ra.isMatchLayout() == matched &&
             ra.isExpandSelections() == expandSelections && 
             ra.isOnlyDataComponents() == onlyDataComponents && 
+         ra.isLightExport() == lightExport &&
          ra.isMessageHtml() == messageHtml &&
          Tool.equals(ra.getMessage(), message) &&
          Tool.equals(ra.getAttachmentName(), attachmentName) &&
@@ -538,6 +546,21 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
       this.exportAllTabbedTables = exportAllTabbedTables;
    }
 
+   /**
+    * Check if the dark content of the dashboard is exported in light colors.
+    */
+   public boolean isLightExport() {
+      return lightExport;
+   }
+
+   /**
+    * Set whether the dark content of the dashboard is exported in light colors. Only the
+    * formats that support it use it.
+    */
+   public void setLightExport(boolean lightExport) {
+      this.lightExport = lightExport;
+   }
+
    public static String getDecryptedPassword(String secretId) {
       if(Tool.isEmptyString(secretId)) {
          return secretId;
@@ -587,4 +610,5 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
    private boolean expandSelections = false;
    private boolean onlyDataComponents = false;
    private boolean exportAllTabbedTables = false;
+   private boolean lightExport = false;
 }

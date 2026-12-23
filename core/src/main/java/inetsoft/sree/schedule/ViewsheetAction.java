@@ -945,6 +945,7 @@ public class ViewsheetAction extends AbstractAction implements ViewsheetSupport 
                   type == FileFormatInfo.EXPORT_TYPE_CSV ? getEmailCSVConfig() : null);
                exporter.setMatchLayout(isMatchLayout());
                exporter.setExpandSelections(isExpandSelections());
+               exporter.setLightExport(isEmailLightExport());
                exporter.setOnlyDataComponents(isOnlyDataComponents() && !isMatchLayout());
                exporter.setAssetEntry(rvs.getEntry());
 
@@ -1749,6 +1750,18 @@ public class ViewsheetAction extends AbstractAction implements ViewsheetSupport 
 
    public void setExportAllTabbedTables(boolean exportAllTabbedTables) {
       emailInfo.setExportAllTabbedTables(exportAllTabbedTables);
+   }
+
+   /**
+    * Check if the emailed file shows dark content in light colors. Files saved to the server
+    * don't use this option.
+    */
+   public boolean isEmailLightExport() {
+      return emailInfo.isLightExport();
+   }
+
+   public void setEmailLightExport(boolean lightExport) {
+      emailInfo.setLightExport(lightExport);
    }
 
    public boolean isSaveToServerMatch() {

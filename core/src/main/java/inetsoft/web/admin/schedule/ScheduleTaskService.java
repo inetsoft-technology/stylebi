@@ -1590,6 +1590,7 @@ public class ScheduleTaskService {
             vsa.setExpandSelections(origVsa.isExpandSelections());
             vsa.setOnlyDataComponents(origVsa.isOnlyDataComponents());
             vsa.setExportAllTabbedTables(origVsa.isExportAllTabbedTables());
+            vsa.setEmailLightExport(origVsa.isEmailLightExport());
             vsa.setEmailCSVConfig(origVsa.getEmailCSVConfig());
             vsa.setAttachmentName(origVsa.getAttachmentName());
             vsa.setCompressFile(origVsa.isCompressFile());
@@ -1612,6 +1613,7 @@ public class ScheduleTaskService {
             vsa.setExpandSelections(false);
             vsa.setOnlyDataComponents(false);
             vsa.setExportAllTabbedTables(false);
+            vsa.setEmailLightExport(false);
             vsa.setEmailCSVConfig(null);
             vsa.setAttachmentName(null);
             vsa.setCompressFile(false);

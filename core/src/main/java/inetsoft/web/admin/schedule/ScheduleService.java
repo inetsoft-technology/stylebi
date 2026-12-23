@@ -1230,6 +1230,7 @@ public class ScheduleService {
             .emailExpandSelections(viewsheetAction.isExpandSelections())
             .emailOnlyDataComponents(viewsheetAction.isOnlyDataComponents())
             .exportAllTabbedTables(viewsheetAction.isExportAllTabbedTables())
+            .emailLightExport(viewsheetAction.isEmailLightExport())
             .saveMatchLayout(viewsheetAction.isSaveToServerMatch())
             .saveExpandSelections(viewsheetAction.isSaveToServerExpandSelections())
             .saveOnlyDataComponents(viewsheetAction.isSaveToServerOnlyDataComponents())
@@ -1551,6 +1552,13 @@ public class ScheduleService {
                Tool.defaultIfNull(actionModel.saveExportAllTabbedTables(), false));
             viewsheetAction.setOnlyDataComponents(
                Tool.defaultIfNull(actionModel.emailOnlyDataComponents(), false));
+
+            // a client that doesn't know the option must not turn it off
+            boolean storedLightExport = oldAction instanceof ViewsheetAction storedAction &&
+               Tool.equals(storedAction.getViewsheet(), actionModel.sheet()) &&
+               storedAction.isEmailLightExport();
+            viewsheetAction.setEmailLightExport(
+               Tool.defaultIfNull(actionModel.emailLightExport(), storedLightExport));
 
             if(Tool.defaultIfNull(actionModel.highlightsSelected(), false) && actionModel.highlightAssemblies() != null)
             {

@@ -85,6 +85,22 @@ public abstract class FileFormatPaneModel {
       return false;
    }
 
+   /**
+    * The user's choice to export the dark content in light colors.
+    */
+   @Value.Default
+   public boolean lightExport() {
+      return false;
+   }
+
+   /**
+    * Set by the server: the dashboard, or one embedded in it, has dark content.
+    */
+   @Value.Default
+   public boolean darkContent() {
+      return false;
+   }
+
    @Nullable
    public abstract String[] tableDataAssemblies();
 
