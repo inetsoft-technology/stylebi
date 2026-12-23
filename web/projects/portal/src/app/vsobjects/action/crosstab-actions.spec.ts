@@ -223,6 +223,7 @@ describe("CrosstabActions", () => {
             { id: "crosstab show-format-pane", visible: true }
          ],
          [
+            { id: "crosstab rich-title", visible: false },
             { id: "crosstab hyperlink", visible: false },
             { id: "crosstab highlight", visible: false },
             { id: "crosstab copy-highlight", visible: false },
@@ -295,7 +296,7 @@ describe("CrosstabActions", () => {
                type: TableDataPathTypes.GROUP_HEADER
             }];
       selectGroupHeader(model);
-      expect(menuActions[1].actions[2].visible()).toBeFalsy();
+      expect(menuActions[1].actions[3].visible()).toBeFalsy();
    });
 
    it("check status of menu actions and toolbar actions in binding", () => {
@@ -305,6 +306,7 @@ describe("CrosstabActions", () => {
             { id: "crosstab show-format-pane", visible: true }
          ],
          [
+            { id: "crosstab rich-title", visible: false },
             { id: "crosstab hyperlink", visible: false },
             { id: "crosstab highlight", visible: false },
             { id: "crosstab copy-highlight", visible: false },
@@ -373,6 +375,7 @@ describe("CrosstabActions", () => {
             { id: "crosstab show-format-pane", visible: false },
          ],
          [
+            { id: "crosstab rich-title", visible: false },
             { id: "crosstab hyperlink", visible: false },
             { id: "crosstab highlight", visible: false },
             { id: "crosstab copy-highlight", visible: false },
@@ -478,6 +481,7 @@ describe("CrosstabActions", () => {
             { id: "crosstab show-format-pane", visible: true }
          ],
          [
+            { id: "crosstab rich-title", visible: false },
             { id: "crosstab hyperlink", visible: false },
             { id: "crosstab highlight", visible: false },
             { id: "crosstab copy-highlight", visible: false },
@@ -544,6 +548,7 @@ describe("CrosstabActions", () => {
             { id: "crosstab show-format-pane", visible: true }
          ],
          [
+            { id: "crosstab rich-title", visible: false },
             { id: "crosstab hyperlink", visible: true },
             { id: "crosstab highlight", visible: true },
             { id: "crosstab copy-highlight", visible: false },
@@ -612,6 +617,7 @@ describe("CrosstabActions", () => {
             { id: "crosstab show-format-pane", visible: false }
          ],
          [
+            { id: "crosstab rich-title", visible: false },
             { id: "crosstab hyperlink", visible: false },
             { id: "crosstab highlight", visible: false },
             { id: "crosstab copy-highlight", visible: false },
@@ -934,7 +940,7 @@ describe("CrosstabActions", () => {
       const model = createVSCrosstabModel();
       const actions = new CrosstabActions(model, ComposerContextProviderFactory());
       const menuActions = actions.menuActions;
-      let highlight = menuActions[1].actions[1];
+      let highlight = menuActions[1].actions[2];
       let region = TestUtils.createMockselectedRegion();
 
       //title
@@ -969,7 +975,7 @@ describe("CrosstabActions", () => {
       const model = createVSCrosstabModel();
       const actions = new CrosstabActions(model, ViewerContextProviderFactory(false));
       const menuActions = actions.menuActions;
-      let highlight = menuActions[1].actions[1];
+      let highlight = menuActions[1].actions[2];
       let condition = menuActions[3].actions[0];
       let region = TestUtils.createMockselectedRegion();
       model.enableAdvancedFeatures = true;

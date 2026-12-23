@@ -92,6 +92,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: true }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -172,7 +173,7 @@ describe("TableActions", () => {
                type: TableDataPathTypes.DETAIL
             }];
       selectDetailCell(model);
-      expect(menuActions[1].actions[2].visible()).toBeFalsy();
+      expect(menuActions[1].actions[3].visible()).toBeFalsy();
    });
 
    it("check status of menu actions and toolbar actions of common table in binding", () => {
@@ -182,6 +183,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: true },
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -258,6 +260,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: false }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -344,10 +347,10 @@ describe("TableActions", () => {
       model2.enableAdvancedFeatures = true;
       selectDetailCell(model2);
       // TODO fix spec
-      // expect(menuActions2[1].actions[1].visible()).toBeTruthy();
+      // expect(menuActions2[1].actions[2].visible()).toBeTruthy();
 
       model2.actionNames = ["Condition", "Highlight"];
-      expect(menuActions2[1].actions[1].visible()).toBeFalsy();
+      expect(menuActions2[1].actions[2].visible()).toBeFalsy();
    });
 
    it("check status of menu actions and toolbar actions of common table in binding when select table header", () => {
@@ -357,6 +360,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: true }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -429,6 +433,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: false }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -501,6 +506,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: true }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: true },
             { id: "table copy-highlight", visible: false },
@@ -569,7 +575,7 @@ describe("TableActions", () => {
 
       expect(menuActions).toMatchSnapshot();
       expect(toolbarActions).toMatchSnapshot();
-      expect(menuActions[1].actions[0].visible()).toBeFalsy();
+      expect(menuActions[1].actions[1].visible()).toBeFalsy();
 
       //Bug #19287 copy/paste highlight
       model.highlightedCells = [{
@@ -583,7 +589,7 @@ describe("TableActions", () => {
                type: TableDataPathTypes.DETAIL
             }];
       selectDetailCell(model);
-      expect(menuActions[1].actions[2].visible()).toBeFalsy();
+      expect(menuActions[1].actions[3].visible()).toBeFalsy();
    });
 
    it("check status of menu actions and toolbar actions of form table in viewer when select detail cell", () => {
@@ -593,6 +599,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: false }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -668,6 +675,7 @@ describe("TableActions", () => {
             { id: "table show-format-pane", visible: true }
          ],
          [
+            { id: "table rich-title", visible: false },
             { id: "table hyperlink", visible: false },
             { id: "table highlight", visible: false },
             { id: "table copy-highlight", visible: false },
@@ -751,7 +759,7 @@ describe("TableActions", () => {
                type: TableDataPathTypes.DETAIL
             }];
       selectDetailCell(model);
-      expect(menuActions[1].actions[2].visible()).toBeFalsy();
+      expect(menuActions[1].actions[3].visible()).toBeFalsy();
    });
 
    // Bug #9934 should show Condition option when no cells are selected.
@@ -772,8 +780,8 @@ describe("TableActions", () => {
       const menuActions = actions.menuActions;
       model.form = true;
       model.selectedHeaders = new Map();
-      expect(TestUtils.toString(menuActions[1].actions[0].label())).toBe("Hyperlink");
-      expect(menuActions[1].actions[0].visible()).toBeFalsy();
+      expect(TestUtils.toString(menuActions[1].actions[1].label())).toBe("Hyperlink");
+      expect(menuActions[1].actions[1].visible()).toBeFalsy();
       expect(TestUtils.toString(menuActions[3].actions[3].label())).toBe("Delete Columns");
       expect(menuActions[3].actions[3].visible()).toBeTruthy();
       expect(TestUtils.toString(menuActions[3].actions[4].label())).toBe("Column Options");
@@ -832,8 +840,8 @@ describe("TableActions", () => {
       model.form = true;
       model.columnEditorEnabled = [true];
 
-      expect(TestUtils.toString(menuActions[1].actions[0].label())).toBe("Hyperlink");
-      expect(menuActions[1].actions[0].visible())
+      expect(TestUtils.toString(menuActions[1].actions[1].label())).toBe("Hyperlink");
+      expect(menuActions[1].actions[1].visible())
          .toBeFalsy();
    });
 
@@ -847,7 +855,7 @@ describe("TableActions", () => {
       model.form = true;
       model.columnEditorEnabled = [false];
 
-      expect(menuActions[1].actions[0].visible())
+      expect(menuActions[1].actions[1].visible())
          .toBeFalsy();
    });
 
@@ -858,8 +866,8 @@ describe("TableActions", () => {
       selectHeaderCell(model);
       model.embedded = true;
 
-      expect(TestUtils.toString(menuActions[1].actions[0].label())).toBe("Hyperlink");
-      expect(menuActions[1].actions[0].visible())
+      expect(TestUtils.toString(menuActions[1].actions[1].label())).toBe("Hyperlink");
+      expect(menuActions[1].actions[1].visible())
          .toBeFalsy();
    });
 
@@ -996,7 +1004,7 @@ describe("TableActions", () => {
       const actions = new TableActions(model, ViewerContextProviderFactory(false));
       const menuActions = actions.menuActions;
       let condition = menuActions[2].actions[0];
-      let hightlight = menuActions[1].actions[1];
+      let hightlight = menuActions[1].actions[2];
 
       model.enableAdvancedFeatures = true;
       selectTitle(model);

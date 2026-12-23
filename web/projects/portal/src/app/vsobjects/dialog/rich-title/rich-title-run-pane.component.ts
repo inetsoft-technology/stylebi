@@ -45,6 +45,7 @@ import {
    RichTitleLegendSymbols, RichTitlePolarity, RichTitleRunDraft,
    RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
 } from "./rich-title-draft";
+import { injectTitleCaps } from "./rich-title-capabilities";
 import {
    findingText, PointerNote, pointerNote, pointerText, shownFindings, TrapKind, trapNotes, trapText
 } from "./rich-title-checks";
@@ -146,7 +147,7 @@ export class RichTitleRunPane {
    @Output() symbolEditsChange = new EventEmitter<RichTitleLegendSymbolEdits | null>();
    @Output() changed = new EventEmitter<void>();
    @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
-   readonly findingText = findingText;
+   readonly titleCaps = injectTitleCaps();
    readonly pointerText = pointerText;
    readonly trapText = trapText;
    // the expression field whose Text value list is open
@@ -184,7 +185,7 @@ export class RichTitleRunPane {
    }
 
    get driverUsersText(): string {
-      const users = driverUsers(this.run);
+      const users = driverUsers(this.run, this.titleCaps().seriesColours);
 
       if(users.length > 0) {
          return "_#(js:Used by:) " + users.join(", ");
@@ -202,7 +203,7 @@ export class RichTitleRunPane {
    }
 
    get hideText(): string {
-      return hideLabel(this.run);
+      return hideLabel(this.run, this.titleCaps().seriesColours);
    }
 
    get driverTip(): string {
@@ -215,7 +216,7 @@ export class RichTitleRunPane {
    get hideTip(): string {
       return this.isProgress ?
          "_#(js:Missing means the value or the target is empty, NaN, infinite or not a number, or the target is zero or negative. A line or cell left empty takes no space.)" :
-         "_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)";
+         this.titleCaps().texts.missing;
    }
 
    get polarityNote(): boolean {
@@ -323,7 +324,7 @@ export class RichTitleRunPane {
    }
 
    get showsLegendSymbols(): boolean {
-      return this.isKey && !this.keyEmpty && this.legendSymbols?.legends.length > 0;
+      return this.titleCaps().legends && this.isKey && !this.keyEmpty && this.legendSymbols?.legends.length > 0;
    }
 
    get shownSymbolSize(): number {
@@ -408,7 +409,8 @@ export class RichTitleRunPane {
          return null;
       }
 
-      return this.run.hideWhenEmpty && !isSeriesColor(this.run.foreground) ?
+      const series = this.titleCaps().seriesColours && isSeriesColor(this.run.foreground);
+      return this.run.hideWhenEmpty && !series ?
          "_#(js:Empty hides the symbol.)" : "_#(js:Empty means no change.)";
    }
 
@@ -418,7 +420,7 @@ export class RichTitleRunPane {
    }
 
    get showsAddDot(): boolean {
-      return showsSeriesDot(this.cell, this.run);
+      return this.titleCaps().seriesColours && showsSeriesDot(this.cell, this.run);
    }
 
    get dotCapNote(): string | null {
@@ -448,6 +450,12 @@ export class RichTitleRunPane {
 
    trapKinds(expression: string | null): TrapKind[] {
       return trapNotes(expression);
+   }
+
+   // a bar has no text to show in place of its value
+   findingText(finding: RichTitleFinding): string {
+      return this.isProgress ? findingText(finding, this.titleCaps(), false) :
+         findingText(finding, this.titleCaps());
    }
 
    fieldFindings(field: string): RichTitleFinding[] {

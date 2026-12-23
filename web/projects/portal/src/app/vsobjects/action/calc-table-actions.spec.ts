@@ -87,6 +87,7 @@ describe("CalcTableActions", () => {
             { id: "calc-table sorting", visible: true }
          ],
          [
+            { id: "calc-table rich-title", visible: false },
             { id: "calc-table hyperlink", visible: false },
             { id: "calc-table highlight", visible: false }
          ],
@@ -164,6 +165,7 @@ describe("CalcTableActions", () => {
             { id: "calc-table sorting", visible: false }
          ],
          [
+            { id: "calc-table rich-title", visible: false },
             { id: "calc-table hyperlink", visible: false },
             { id: "calc-table highlight", visible: false }
          ],
@@ -261,6 +263,7 @@ describe("CalcTableActions", () => {
             { id: "calc-table sorting", visible: false }
          ],
          [
+            { id: "calc-table rich-title", visible: false },
             { id: "calc-table hyperlink", visible: false },
             { id: "calc-table highlight", visible: false }
          ],
@@ -357,10 +360,10 @@ describe("CalcTableActions", () => {
          colIndex: 0,
          bindingType: 2
       }];
-      expect(menuActions2[2].actions[1].visible()).toBeTruthy();
+      expect(menuActions2[2].actions[2].visible()).toBeTruthy();
 
       model2.actionNames = ["Condition", "Highlight"];
-      expect(menuActions2[2].actions[1].visible()).toBeFalsy();
+      expect(menuActions2[2].actions[2].visible()).toBeFalsy();
    });
 
    it("check status of menu actions and toolbar actions in composer when select group cell", () => {
@@ -377,6 +380,7 @@ describe("CalcTableActions", () => {
             { id: "calc-table sorting", visible: false }
          ],
          [
+            { id: "calc-table rich-title", visible: false },
             { id: "calc-table hyperlink", visible: true },
             { id: "calc-table highlight", visible: true }
          ],
@@ -469,6 +473,7 @@ describe("CalcTableActions", () => {
             { id: "calc-table sorting", visible: false }
          ],
          [
+            { id: "calc-table rich-title", visible: false },
             { id: "calc-table hyperlink", visible: false },
             { id: "calc-table highlight", visible: false }
          ],

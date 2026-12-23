@@ -35,8 +35,9 @@ import { ApplyButtonComponent } from "../../widget/slide-out/apply-button.compon
 import { VSAssemblyScriptPane } from "../../widget/dialog/vsassembly-script-pane/vsassembly-script-pane.component";
 import { HierarchyPropertyPane } from "./cube/hierarchy-property-pane.component";
 import { CrosstabAdvancedPane } from "./crosstab-advanced-pane.component";
+import { confirmTitleReplaced } from "./confirm-title-replaced";
 import { TableViewGeneralPane } from "./table-view-general-pane.component";
-import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
+import { NgbModal, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
@@ -79,7 +80,8 @@ export class CrosstabPropertyDialog extends PropertyDialog implements OnInit {
    public constructor(protected uiContextService: UIContextService,
                       protected propertyDialogService: PropertyDialogService,
                       protected trapService: VSTrapService,
-                      private contextProvider: ContextProvider)
+                      private contextProvider: ContextProvider,
+                      private modalService: NgbModal)
    {
       super(uiContextService, trapService, propertyDialogService);
    }
@@ -110,6 +112,12 @@ export class CrosstabPropertyDialog extends PropertyDialog implements OnInit {
    }
 
    protected closing(isApply: boolean, collapse: boolean = false) {
+      confirmTitleReplaced(
+         this.modalService, this.model.tableViewGeneralPaneModel?.titlePropPaneModel,
+         () => this.checkAndEmit(isApply, collapse));
+   }
+
+   private checkAndEmit(isApply: boolean, collapse: boolean): void {
       let hierarchyPropertyPaneModel = {
          isCube: this.model.hierarchyPropertyPaneModel?.isCube,
          hierarchyEditorModel: this.model.hierarchyPropertyPaneModel?.hierarchyEditorModel,

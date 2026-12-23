@@ -25,8 +25,9 @@ import { PropertyDialog } from "../../composer/dialog/vs/property-dialog.compone
 import { ApplyButtonComponent } from "../../widget/slide-out/apply-button.component";
 import { VSAssemblyScriptPane } from "../../widget/dialog/vsassembly-script-pane/vsassembly-script-pane.component";
 import { CalcTableAdvancedPane } from "./calc-table-advanced-pane.component";
+import { confirmTitleReplaced } from "./confirm-title-replaced";
 import { TableViewGeneralPane } from "./table-view-general-pane.component";
-import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
+import { NgbModal, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 import { EnterSubmitDirective } from "../../widget/directive/enter-submit.directive";
 
 import { ModalHeaderComponent } from "../../widget/modal-header/modal-header.component";
@@ -58,7 +59,8 @@ export class CalcTablePropertyDialog extends PropertyDialog implements OnInit {
    formValid = () => this.form && this.form.valid;
 
    public constructor(protected uiContextService: UIContextService,
-                      protected propertyDialogService: PropertyDialogService)
+                      protected propertyDialogService: PropertyDialogService,
+                      private modalService: NgbModal)
    {
       super(uiContextService, null, propertyDialogService);
    }
@@ -124,6 +126,8 @@ export class CalcTablePropertyDialog extends PropertyDialog implements OnInit {
    }
 
    protected closing(isApply: boolean, collapse: boolean = false) {
-      this.checkData(!isApply, collapse);
+      confirmTitleReplaced(
+         this.modalService, this.model.tableViewGeneralPaneModel?.titlePropPaneModel,
+         () => this.checkData(!isApply, collapse));
    }
 }

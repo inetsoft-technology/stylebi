@@ -24,6 +24,7 @@ import { ScriptPaneTreeModel, loadingScriptTreeModel }
 import { ModelService } from "../../../widget/services/model.service";
 import { DialogService } from "../../../widget/slide-out/dialog-service.service";
 import { ChangeRichTitleEvent } from "../../event/change-rich-title-event";
+import { CHART_TITLE, RichTitleCapabilities } from "./rich-title-capabilities";
 import {
    RichTitleDialogModel, RichTitleLegendSymbolEdits, RichTitlePreviewOverrides
 } from "./rich-title-draft";
@@ -48,6 +49,8 @@ export interface RichTitleLauncherArgs {
    hideColorLegend?: boolean;
    // the legend symbol edits the host dialog holds pending from an earlier OK
    legendSymbols?: RichTitleLegendSymbolEdits;
+   // what the object's title offers, a chart's when left out
+   capabilities?: RichTitleCapabilities;
 }
 
 export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
@@ -76,6 +79,7 @@ function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
       deps.dialogService, RichTitleDialog, onResult,
       { windowClass: "rich-title-dialog-window", popup: true,
         objectId: ownsObject ? args.objectId : undefined, limitResize: false });
+   dialog.caps = args.capabilities ?? CHART_TITLE;
    dialog.draft = model.draft;
    dialog.rich = model.rich;
    dialog.scriptSetsTitle = !!model.scriptSetsTitle;
