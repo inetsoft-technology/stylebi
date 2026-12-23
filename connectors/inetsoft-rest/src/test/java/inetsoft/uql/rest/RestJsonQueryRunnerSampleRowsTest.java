@@ -19,6 +19,7 @@ package inetsoft.uql.rest;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
+import inetsoft.uql.rest.datasource.graphql.GraphQLQuery;
 import inetsoft.uql.rest.json.JsonTransformer;
 import inetsoft.uql.rest.json.RestJsonQuery;
 import inetsoft.uql.rest.json.lookup.LookupService;
@@ -105,6 +106,37 @@ class RestJsonQueryRunnerSampleRowsTest {
       assertEquals(12, rows);
    }
 
+   @Test
+   void recordsUnderAWrapperObjectAreSampled() {
+      RestJsonQuery query = query(3);
+
+      runWrapped(query);
+
+      assertEquals(1, query.getSampleRows().size());
+   }
+
+   @Test
+   void aSandboxSampleableQueryLeavesWrappedRecordsToTheSandbox() {
+      GraphQLQuery query = new GraphQLQuery();
+      query.setJsonPath("$");
+      query.setExpanded(true);
+      query.setSampleRowLimit(3);
+
+      runWrapped(query);
+
+      assertTrue(query.getSampleRows().isEmpty());
+   }
+
+   private static void runWrapped(RestJsonQuery query) {
+      new RestJsonQueryRunner(query, q -> new PagedStrategy(1, 1) {
+         @Override
+         public Object next() {
+            Object rows = super.next();
+            return rows == null ? null : Map.of("data", Map.of("x", rows));
+         }
+      }, new LookupService(), new JsonTransformer()).runStream();
+   }
+
    private static RestJsonQuery query(int sampleLimit) {
       RestJsonQuery query = new RestJsonQuery();
       query.setExpanded(true);
@@ -119,7 +151,7 @@ class RestJsonQueryRunnerSampleRowsTest {
 
    private static final String CEILING = "rest.sample.rows";
 
-   private static final class PagedStrategy implements RestDataIteratorStrategy<Object> {
+   private static class PagedStrategy implements RestDataIteratorStrategy<Object> {
       PagedStrategy(int pages, int rowsPerPage) {
          this.pages = pages;
          this.rowsPerPage = rowsPerPage;
