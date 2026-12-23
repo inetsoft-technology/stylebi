@@ -67,7 +67,7 @@ const ISSUE: Record<string, string> = {
    "--inet-text-color": "#313439",
    "--inet-text-muted-color": "#5A5E63",
    "--inet-text-subtle-color": "#92969C",
-   "--inet-shell-selected-bg-color": "#D6DAE0",
+   "--inet-shell-selected-bg-color": "#E3E6EB",
    "--inet-icon-color": "#65686E",
    "--inet-ruler-border-color": "#65686E",
    "--inet-ruler-text-color": "var(--inet-text-strong-color)",

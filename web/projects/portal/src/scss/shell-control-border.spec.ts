@@ -935,7 +935,7 @@ describe("the control-border token in both shells (PR19b)", () => {
       const passes: [string, string, number][] = [
          [EDGE_L, "#FFFFFF", 3.76], [EDGE_L, "#F3F5F8", 3.45], [EDGE_L, "#EDEFF3", 3.27], [EDGE_L, "#E3E6EB", 3.01],
          [EDGE_D, "#252428", 3.64], [EDGE_D, "#2D2B30", 3.30], [EDGE_D, "#1C1B1F", 4.04], [EDGE_D, "#141316", 4.37],
-         [ON_FILL_L, "#D6DAE0", 4.65], [ON_FILL_L, "#E3E6EB", 5.22], [ON_FILL_L, "#E2E3E5", 5.08],
+         [ON_FILL_L, "#E3E6EB", 5.22], [ON_FILL_L, "#E2E3E5", 5.08],
          [ON_FILL_D, "#4A4750", 3.91], [ON_FILL_D, "#3E3B42", 4.73], [ON_FILL_D, "#49454F", 4.02],
          [ON_FILL_D, "#0E3B44", 5.23], [ON_FILL_D, "#36343A", 5.29],
       ];

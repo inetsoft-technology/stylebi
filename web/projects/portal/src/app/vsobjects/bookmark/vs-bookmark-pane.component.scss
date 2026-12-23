@@ -314,7 +314,19 @@
     // inset ring of the current row is switched off (the name button draws its own ring)
     &.bg-bold-selected {
       background-color: var(--inet-list-selected-bg-color);
-      box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+
+      // the same accent pill as the selected row of the repository tree (_themeable.scss, .viz-shell tree rows)
+      &::before {
+        content: '';
+        position: absolute;
+        left: 1px;
+        top: 6px;
+        bottom: 6px;
+        width: 3px;
+        border-radius: 2px;
+        background: var(--inet-primary-color);
+        pointer-events: none;
+      }
 
       &:hover,
       &:focus,
