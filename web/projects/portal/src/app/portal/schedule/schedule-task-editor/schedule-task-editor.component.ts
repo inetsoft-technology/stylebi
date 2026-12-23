@@ -134,6 +134,56 @@ export class ScheduleTaskEditorComponent implements OnInit {
       );
    }
 
+   selectTab(tab: "condition" | "action" | "options"): void {
+      if(tab === "action" && this.model?.internalTask) {
+         return;
+      }
+
+      this.selectedTab = tab;
+
+      if(tab === "condition") {
+         this.resetConditionListView();
+      }
+   }
+
+   /**
+    * Keyboard support for the tab list: ArrowLeft/ArrowRight/Home/End move the focus between the
+    * enabled tabs (roving tabindex); Enter and Space activate the focused tab.
+    */
+   onTabKeydown(event: KeyboardEvent, tab: "condition" | "action" | "options"): void {
+      const tabs: ("condition" | "action" | "options")[] =
+         this.model?.internalTask ? ["condition", "options"] : ["condition", "action", "options"];
+      let index = tabs.indexOf(tab);
+      let target = -1;
+
+      switch(event.key) {
+      case "ArrowRight":
+         target = (index + 1) % tabs.length;
+         break;
+      case "ArrowLeft":
+         target = (index - 1 + tabs.length) % tabs.length;
+         break;
+      case "Home":
+         target = 0;
+         break;
+      case "End":
+         target = tabs.length - 1;
+         break;
+      case "Enter":
+      case " ":
+         event.preventDefault();
+         this.selectTab(tab);
+         return;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      const list = (event.currentTarget as HTMLElement).closest("[role=tablist]");
+      const element = list?.querySelector<HTMLElement>(`[data-tab="${tabs[target]}"]`);
+      element?.focus();
+   }
+
    resetConditionListView(): void {
       this.conditionListView = !!this.model && this.model.taskConditionPaneModel.conditions.length > 1;
    }

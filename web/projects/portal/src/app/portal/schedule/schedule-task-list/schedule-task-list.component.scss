@@ -376,10 +376,44 @@
     right: -22px;
     z-index: 6;
     cursor: pointer;
+    border: 0;
+    padding: 0;
+    margin: 0;
     border-radius: var(--inet-radius-md);
     color: var(--inet-text-muted-color);
     background-color: transparent;
     transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  // keyboard focus ring for the controls that used to be click-only spans
+  .collapse-pane-button:focus-visible,
+  .schedule-button:focus-visible,
+  .status-error-link:focus-visible {
+    outline: var(--inet-focus-ring-outline);
+    box-shadow: var(--inet-focus-ring);
+  }
+
+  @media (forced-colors: active) {
+    .collapse-pane-button:focus-visible,
+    .schedule-button:focus-visible,
+    .status-error-link:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+  }
+
+  // the error status is a button that looks like the link it replaced
+  .status-error-link {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
   }
 
   // the shared collapse-handle hover: a translucent overlay that shows on any panel surface
@@ -478,5 +512,142 @@
   ::ng-deep .data-tree-pane .tree-node.bl-highlight-primary,
   ::ng-deep .data-tree-pane .tree-node-hover.bl-highlight-primary {
     border-left: 0 !important;
+  }
+}
+
+// Modern look only: row action hit areas and the narrow-width layout. Classic keeps its markup and
+// styles; the hit area grows through a pseudo-element so the visual icon box does not change.
+:host-context(body.viz-shell) {
+  .schedule-button {
+    position: relative;
+  }
+
+  .schedule-button::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
+  }
+
+  @media (pointer: coarse) {
+    .schedule-button::after {
+      inset: -7px -2px;
+    }
+  }
+}
+
+@media (max-width: 1100px) {
+  :host-context(body.viz-shell) .portal-schedule-task-list {
+    .schedule-task-list-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      min-height: 0;
+      padding: 8px 12px;
+    }
+
+    // buttons first, then the scheduler status as one compact line
+    .schedule-task-list-header__actions {
+      order: -1;
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      margin-left: 0;
+
+      .btn {
+        padding: 4px 8px;
+      }
+    }
+
+    .schedule-task-list-header__status {
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    // the label stays for assistive technology; the pill carries the state visually
+    .schedule-task-list-header__status-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    .schedule-task-list-header__status-pill {
+      flex: 0 0 auto;
+      padding: 2px 8px;
+    }
+
+    .schedule-task-list-header__status-action {
+      flex: 0 0 auto;
+    }
+
+    .schedule-task-list-header__status-message {
+      flex: 1 1 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      padding-block: 0;
+    }
+
+    // the table scrolls sideways so all four row actions stay reachable; Name stays in view
+    .portal-task-list-container .portal-task-list-items .split-pane
+      .schedule-task-list-content > .schedule-task-list-table {
+      overflow-x: auto;
+
+      .table {
+        min-width: 960px;
+
+        .select-container {
+          width: 48px !important;
+        }
+
+        .tasks-container {
+          width: 150px !important;
+        }
+
+        .description-container {
+          width: 170px !important;
+        }
+
+        .status-container {
+          width: 100px !important;
+        }
+
+        .run-time-container {
+          width: 150px !important;
+        }
+
+        .schedule-container {
+          width: 170px !important;
+        }
+
+        .actiones-container {
+          width: 172px !important;
+        }
+
+        > thead th.tasks-container:nth-child(2),
+        > tbody td.tasks-container:nth-child(2) {
+          position: sticky;
+          left: 0;
+          z-index: 1;
+          background-color: var(--inet-card-bg-color);
+        }
+
+        > thead th.tasks-container:nth-child(2) {
+          background-color: var(--inet-table-heading-bg-color);
+        }
+
+        > tbody tr:hover > td.tasks-container:nth-child(2) {
+          background-color: var(--inet-table-hover-bg-color);
+        }
+
+        > tbody tr.task-row--selected > td.tasks-container:nth-child(2) {
+          background-color: var(--inet-table-selected-bg-color);
+        }
+      }
+    }
   }
 }

@@ -48,8 +48,9 @@
               container="body" [navigation]="'none'" [contentTemplate]="scheduleDatepickerContent"
               [formControl]="form.get('start')">
             <button class="input-group-btn-addon btn icon-hover-bg task-options-pane__icon-button"
-              (click)="startDatePicker.toggle(); endDatePicker.close()" type="button">
-              <span class="calendar-icon icon-size-medium align-middle"></span>
+              (click)="startDatePicker.toggle(); endDatePicker.close()" type="button"
+              aria-label="_#(Start From)">
+              <span class="calendar-icon icon-size-medium align-middle" aria-hidden="true"></span>
             </button>
             <button type="button" class="input-group-button btn btn-secondary task-options-pane__action-button"
               (click)="clearStartDate()">
@@ -71,8 +72,9 @@
               [formControl]="form.get('stop')"
               [class.is-invalid]="!form.valid && form.dirty">
             <button class="input-group-btn-addon btn icon-hover-bg task-options-pane__icon-button"
-              (click)="endDatePicker.toggle(); startDatePicker.close()" type="button">
-              <span class="calendar-icon icon-size-medium align-middle"></span>
+              (click)="endDatePicker.toggle(); startDatePicker.close()" type="button"
+              aria-label="_#(Stop On)">
+              <span class="calendar-icon icon-size-medium align-middle" aria-hidden="true"></span>
             </button>
             <button type="button" class="input-group-button btn btn-secondary task-options-pane__action-button"
               (click)="clearEndDate()">
