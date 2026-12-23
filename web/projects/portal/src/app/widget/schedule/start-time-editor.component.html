@@ -30,7 +30,10 @@
           />
       </div>
       <div class="col-auto start-time-editor__field-col">
-        <div class="form-floating start-time-editor__time-field">
+        <div class="form-floating start-time-editor__time-field"
+             [attr.role]="ariaDescribedby ? 'group' : null"
+             [attr.aria-label]="ariaDescribedby ? '_#(Start Time)' : null"
+             [attr.aria-describedby]="ariaDescribedby">
           <ngb-timepicker
             [spinners]="false"
             [meridian]="showMeridian"

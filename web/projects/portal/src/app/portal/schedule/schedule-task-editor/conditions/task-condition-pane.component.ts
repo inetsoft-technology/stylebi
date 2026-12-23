@@ -96,6 +96,61 @@ export class TaskConditionPane implements OnInit, OnChanges {
       });
    }
 
+   /**
+    * Whether a control's error is shown. The modern look waits until the field has been touched
+    * or edited when it is required but empty, so a pane never opens in an error state (Bug
+    * #85256); a bad value shows at once, and Classic shows every error at once, as
+    * before. kinds limits it to the named validator errors.
+    */
+   showFieldError(name: string, kinds?: string[]): boolean {
+      const control = this.form?.controls?.[name];
+
+      if(!control || !control.errors || (kinds && !kinds.some(k => !!control.errors[k]))) {
+         return false;
+      }
+
+      if(!this.vizShell || control.touched || control.dirty) {
+         return true;
+      }
+
+      // a bad value is flagged at once; only a required-but-empty field waits for interaction
+      return Object.keys(control.errors).some(k => !TaskConditionPane.EMPTY_ERRORS.includes(k));
+   }
+
+   /** Validator errors that mean "nothing entered yet" and wait for the field to be touched. */
+   private static readonly EMPTY_ERRORS =
+      ["required", "noCheckboxSelected", "timeIsNull", "validStartTimeData"];
+
+   /** The start-after-end error of the hourly form: a bad value, so shown at once. */
+   showTimeOrderError(): boolean {
+      return !!this.form && !!this.form.getError("timeNotChronological");
+   }
+
+   /** The id of the one-line error under a field. */
+   errorId(name: string): string {
+      return "task-condition-error-" + (name === "weekOfMonth" ? "dayOfWeek" : name);
+   }
+
+   /** aria-invalid of a field in the modern look while its error shows. */
+   invalidAttr(name: string): string | null {
+      return this.vizShell && this.showFieldError(name) ? "true" : null;
+   }
+
+   /** aria-describedby of a field in the modern look while its error shows. */
+   describedBy(name: string): string | null {
+      return this.vizShell && this.showFieldError(name) ? this.errorId(name) : null;
+   }
+
+   /** The modern look's one-line reason why the Time Zone control is disabled, or null. */
+   get timeZoneReason(): string | null {
+      if(!this.vizShell || !this.form?.get("timeZone")?.disabled) {
+         return null;
+      }
+
+      return this.serverTimeZone ? "_#(js:schedule.condition.timeZone.server)"
+         : "_#(js:schedule.condition.timeZone.timeRange)";
+   }
+
    /** The modern look's footer line of the Multiple Schedules view. */
    get listFooterReason(): string | null {
       return this.parentForm?.invalid
@@ -1251,6 +1306,8 @@ export class TaskConditionPane implements OnInit, OnChanges {
             .reset(this.isPresent(timeCondition.daysOfWeek, i + 1));
       }
 
+      // Select All and Deselect All are a user action, so an error may show
+      this.form.controls["weekdays"].markAsTouched();
       this.form.controls["weekdays"].updateValueAndValidity();
    }
 
@@ -1264,6 +1321,8 @@ export class TaskConditionPane implements OnInit, OnChanges {
             .reset(this.isPresent(timeCondition.monthsOfYear, i));
       }
 
+      // Select All and Deselect All are a user action, so an error may show
+      this.form.controls["months"].markAsTouched();
       this.form.controls["months"].updateValueAndValidity();
    }
 
