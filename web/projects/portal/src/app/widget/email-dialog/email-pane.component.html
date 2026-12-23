@@ -26,12 +26,12 @@
             [ngbTypeahead]="addressSearch"
             defaultFocus [autoSelect]="false"/>
           <label>_#(To)</label>
-          @if (showToRequired) {
+          @if (showToRequired && !vizShell) {
             <span class="invalid-feedback">
               _#(viewer.mailto.invalidToAddress)
             </span>
           }
-          @if (form.controls['toAddress'].errors
+          @if (!vizShell && form.controls['toAddress'].errors
             && !form.controls['toAddress'].errors['required']
             && form.controls['toAddress'].errors['email']) {
             <span class="invalid-feedback">
