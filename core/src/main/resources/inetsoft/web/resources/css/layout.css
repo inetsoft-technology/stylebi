@@ -21,10 +21,12 @@
   --inet-text-color: #35342F;
   --inet-text-strong-color: #1F1F1B;
   --inet-text-muted-color: #5F5E56;
-  --inet-text-subtle-color: #99958C;
+  --inet-text-subtle-color: #767268;
   --inet-primary-color: #ED711C;
   --inet-primary-color-dark: #D25F11;
   --inet-primary-soft-color: #F6E2C8;
+  /* #ED711C is only 2.38:1 on the soft fill; this text variant is 4.63:1 */
+  --inet-primary-text-color: #A04E0C;
   --inet-main-panel-bg-color: #FFFFFF;
   --inet-portal-side-panel-bg-color: #F8F7F4;
   --inet-toolbar-bg-color: #F1EFEA;
@@ -147,12 +149,12 @@ a:hover {
   height: 24px;
   border-radius: 999px;
   background: var(--inet-primary-soft-color);
-  color: var(--inet-primary-color);
+  color: var(--inet-primary-text-color);
   font-size: 12px;
   font-weight: 600;
 }
 
-/* the accent on its dark soft fill reads 4.5:1; the light accent text reads clearly */
+/* the light accent text (#F6C590) on its dark soft fill reads 4.5:1 or better */
 :root.shell-dark .eyebrow {
   color: #F6C590;
 }
