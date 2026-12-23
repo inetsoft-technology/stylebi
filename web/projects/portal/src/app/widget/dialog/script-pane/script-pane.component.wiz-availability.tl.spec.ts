@@ -42,7 +42,7 @@ class ConnectToClaudeStub {
    @Input() editorContext: any;
 }
 
-async function renderPane(wizService: boolean) {
+async function renderPane(wizService: boolean, pairingEnabled = true) {
    vi.spyOn(ScriptPane.prototype, "ngAfterViewInit").mockImplementation(() => {});
    vi.spyOn(ScriptPane.prototype, "ngAfterViewChecked").mockImplementation(() => {});
    vi.spyOn(ScriptPane.prototype, "ngOnDestroy").mockImplementation(() => {});
@@ -56,7 +56,7 @@ async function renderPane(wizService: boolean) {
          { provide: HelpUrlService, useValue: { getScriptHelpUrl: vi.fn(() => of("")) } },
          { provide: ScriptSettingsService, useValue: { isCursorTop: vi.fn(() => of(false)) } },
          { provide: FollowFocusService, useValue: { pushFocus: vi.fn(() => false) } },
-         ...(wizService ? [provideWizAvailable()] : []),
+         ...(wizService ? [provideWizAvailable(pairingEnabled)] : []),
       ],
       componentProperties: {
          runtimeId: "vs-1",
@@ -77,7 +77,13 @@ describe("ScriptPane — Connect to Claude needs the wiz service [D34]", () => {
    it("shows no control on a server without the wiz service", async () => {
       const { container, fixture } = await renderPane(false);
 
-      expect(fixture.componentInstance.wizAvailable).toBe(false);
+      expect(fixture.componentInstance.pairingOffered).toBe(false);
+      expect(container.querySelector("wiz-connect-to-claude")).toBeNull();
+   });
+
+   it("shows no control while agent pairing is off (bug #85240)", async () => {
+      const { container } = await renderPane(true, false);
+
       expect(container.querySelector("wiz-connect-to-claude")).toBeNull();
    });
 });
