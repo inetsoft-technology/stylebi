@@ -141,30 +141,55 @@ class TableRichTitleExcelTest {
    // Excel draws no padding, so the title cell of a shrunk table is as wide as its columns;
    // without widths of their own they fill the table with match layout, and the cell is the card
    @ParameterizedTest
-   @CsvSource({ "TABLE,true,true", "TABLE,true,false", "TABLE,false,true", "FORM,false,true",
-                "SPANNED,false,true" })
-   void aShrunkTablesTitleBreaksAtTheWidthOfItsCell(String kind, boolean match, boolean narrow)
-      throws Exception
+   @CsvSource({ "TABLE,true,100 100 100,300", "TABLE,true,'',600", "TABLE,false,100 100 100,300",
+                "FORM,false,100 100 100,300", "SPANNED,false,100 100,200",
+                "SPANNED,false,400 400,800" })
+   void aShrunkTablesTitleBreaksAtTheWidthOfItsCell(String kind, boolean match, String widths,
+                                                   int cell) throws Exception
    {
       TableDataVSAssemblyInfo info = add(kind, "x");
       info.setShrinkValue(true);
       info.setPadding(new Insets(0, 40, 0, 40));
+      checkBreaks(info, match, widths, cell);
+   }
+
+   // without Shrink a crosstab's or freehand table's cell is as wide as its columns too, and only
+   // a visible last column fills the table
+   @ParameterizedTest
+   @CsvSource({ "SPANNED,true,300 0,300", "SPANNED,false,300 0,300", "FREEHAND,true,300 0,300",
+                "FREEHAND,false,300 0,300", "TABLE,true,100 200 0,600", "FORM,false,100 200 0,600",
+                "WIDE,true,200 0 100,600", "SPANNED,true,100 100,600",
+                "SPANNED,false,400 400,800", "SPANNED,false,800 0,800" })
+   void aTitleOverHiddenColumnsBreaksAtTheWidthOfItsCell(String kind, boolean match, String widths,
+                                                        int cell) throws Exception
+   {
+      checkBreaks(add(kind, "x"), match, widths, cell);
+   }
+
+   // the longest line that fits the title cell gets one row, and a word more gets two
+   private void checkBreaks(TableDataVSAssemblyInfo info, boolean match, String widths, int cell)
+      throws Exception
+   {
       info.setUserTitleHeight(true);
       info.setTitleHeightValue(20);
       info.setPixelSize(new Dimension(600, 300));
       addTextBelow();
       sheet.layout();
+      VSTableLens lens = chart.box().getVSTableLens("Orders1", false);
+      String[] columns = widths.isEmpty() ? new String[0] : widths.split(" ");
+      assertTrue(columns.length == 0 || columns.length == lens.getColCount(),
+                 "premise: columns " + lens.getColCount());
 
-      if(narrow) {
-         VSTableLens lens = chart.box().getVSTableLens("Orders1", false);
-
-         for(int c = 0; c < lens.getColCount(); c++) {
-            info.setColumnWidthValue2(c, 100, lens);
+      for(int c = 0; c < columns.length; c++) {
+         if(columns[c].equals("0") && info instanceof CrosstabVSAssemblyInfo crosstab) {
+            crosstab.addHiddenColumn(c, lens);
+         }
+         else {
+            info.setColumnWidthValue2(c, Integer.parseInt(columns[c]), lens);
          }
       }
 
-      int cell = titleWidth(export(match));
-      assertEquals(narrow, cell < 520, "premise: room for the columns and the padding, " + cell);
+      assertEquals(cell, titleWidth(export(match)), "premise: the title cell");
       java.awt.Font font = info.getRichTitleFormat().getFont();
       String fits = "of";
 
@@ -313,7 +338,7 @@ class TableRichTitleExcelTest {
    private TableDataVSAssemblyInfo add(String kind, String... lines) {
       RichTitleTable type = switch(kind) {
          case "FORM" -> RichTitleTable.TABLE;
-         case "SPANNED" -> RichTitleTable.CROSSTAB;
+         case "SPANNED", "WIDE" -> RichTitleTable.CROSSTAB;
          default -> RichTitleTable.valueOf(kind);
       };
       TableDataVSAssembly table = type.add(source, "Orders1", title(lines));
@@ -326,12 +351,12 @@ class TableRichTitleExcelTest {
          plain.setForm(kind.equals("FORM"));
       }
 
-      if(kind.equals("SPANNED")) {
+      if(type == RichTitleTable.CROSSTAB && !kind.equals("CROSSTAB")) {
          ColumnSelection columns = ((TableAssembly) sheet.getBaseWorksheet()
             .getAssembly(source.getTableName())).getColumnSelection(true);
-         DataRef[] headers = new DataRef[2];
+         DataRef[] headers = new DataRef[kind.equals("WIDE") ? 3 : 2];
 
-         for(int i = 0; i < 2; i++) {
+         for(int i = 0; i < headers.length; i++) {
             String name = columns.getAttribute(i).getName();
             VSDimensionRef ref = new VSDimensionRef(new ColumnRef(new AttributeRef(null, name)));
             ref.setGroupColumnValue(name);

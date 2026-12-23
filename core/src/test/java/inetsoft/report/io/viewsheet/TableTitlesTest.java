@@ -22,6 +22,8 @@ import inetsoft.report.composition.execution.RichTitleTestHost;
 import inetsoft.report.io.viewsheet.html.HTMLVSExporter;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.TableVSAssembly;
+import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -68,6 +70,14 @@ class TableTitlesTest {
       assertEquals(400, TableTitles.getGridWidth(info, null, 400));
       info.setShrinkValue(false);
       assertEquals(400, TableTitles.getGridWidth(info, columns, 400));
+
+      for(TableDataVSAssemblyInfo grid : new TableDataVSAssemblyInfo[] {
+         new CrosstabVSAssemblyInfo(), new CalcTableVSAssemblyInfo() })
+      {
+         assertEquals(160, TableTitles.getGridWidth(grid, new int[] { 100, 60, 0 }, 400));
+         assertEquals(400, TableTitles.getGridWidth(grid, new int[] { 300, 300 }, 400));
+         assertEquals(400, TableTitles.getGridWidth(grid, new int[] { 0, 0 }, 400), "no columns");
+      }
    }
 
    @Test

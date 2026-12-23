@@ -147,9 +147,20 @@ public class ExcelVSUtil {
       TableDataVSAssemblyInfo info, VSTableLens lens, boolean isFillColumns,
       boolean matchLayout, boolean needDistributeWidth, int insetW)
    {
+      return calculateColumnWidths(vs, info, lens, isFillColumns, matchLayout,
+                                   needDistributeWidth, insetW, info.getPixelSize().width);
+   }
+
+   /**
+    * Calculate the pixel column widths in a table of the given width.
+    */
+   public static int[] calculateColumnWidths(Viewsheet vs,
+      TableDataVSAssemblyInfo info, VSTableLens lens, boolean isFillColumns,
+      boolean matchLayout, boolean needDistributeWidth, int insetW, int tableWidth)
+   {
       int totalWidth = 0;
       // the grid inside the card inset, which the last column fills
-      int totalPixelW = Math.max(0, info.getPixelSize().width - insetW);
+      int totalPixelW = Math.max(0, tableWidth - insetW);
       int lensColumnCount = lens == null ? 0 : lens.getColCount();
       int[] ws = new int[lensColumnCount];
       int[] widths = lens == null ? new int[0] : lens.getColumnWidths();

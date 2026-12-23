@@ -18,9 +18,11 @@
 package inetsoft.report.io.viewsheet;
 
 import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 
 import java.awt.Dimension;
 import java.awt.Insets;
+import java.util.Arrays;
 
 /**
  * The size an export gives a table's title.
@@ -42,33 +44,27 @@ final class TableTitles {
     * @param width the table's width, which an expanded table takes on later.
     */
    static int getCardWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width) {
-      // the table's own padding, which the lane width takes off again, whatever the format insets
-      Insets padding = info.getPadding();
-      return getWidth(info, columnWidths, width,
-                      padding == null ? 0 : padding.left + padding.right);
-   }
-
-   /**
-    * Get the width of the drawn columns.
-    * @param width the table's width.
-    * @return the width of a shrunk table's columns, else the table's own.
-    */
-   static int getGridWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width) {
-      return getWidth(info, columnWidths, width, 0);
-   }
-
-   private static int getWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width,
-                               int total)
-   {
       if(!info.isShrink() || columnWidths == null || columnWidths.length == 0) {
          return width;
       }
 
-      for(int columnWidth : columnWidths) {
-         total += columnWidth;
-      }
+      // the table's own padding, which the lane width takes off again, whatever the format insets
+      Insets padding = info.getPadding();
+      int insets = padding == null ? 0 : padding.left + padding.right;
+      return Math.min(width, insets + Arrays.stream(columnWidths).sum());
+   }
 
-      return Math.min(width, total);
+   /**
+    * Get the width of the grid, which a format without a card draws the title over.
+    * @param width the table's width.
+    * @return the width of the columns, or the table's own when it is a plain table that isn't
+    *         shrunk or the columns aren't known.
+    */
+   static int getGridWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width) {
+      // a crosstab or freehand table whose last column is hidden ends before the table
+      boolean fills = !info.isShrink() && info instanceof TableVSAssemblyInfo;
+      int columns = fills || columnWidths == null ? 0 : Arrays.stream(columnWidths).sum();
+      return columns == 0 ? width : Math.min(width, columns);
    }
 
    /**

@@ -3352,9 +3352,10 @@ public abstract class AbstractVSExporter implements VSExporter {
       int width = getExpandWidth(obj, lens, info.getPixelSize().width,
                                  getExpandTableWidth(obj, lens));
 
-      int[] columns = info.isShrink() ? getTableColumnWidths(obj, lens) : null;
+      int[] columns = getTableColumnWidths(obj, lens, info.getPixelSize().width);
+      int[] expanded = getTableColumnWidths(obj, lens, width);
       return getRichTitleHeight(info, TableTitles.getCardWidth(info, columns, width),
-                                TableTitles.getGridWidth(info, columns, width),
+                                TableTitles.getGridWidth(info, expanded, width),
                                 Integer.MAX_VALUE);
    }
 
@@ -3364,19 +3365,22 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    private int getTableTitleHeight(TableDataVSAssembly table, VSTableLens lens) {
       TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
-      // only a shrunk table's rich title depends on the columns
-      boolean columns = info.isShrink() && info.isTitleVisible() && info.isRichTitleActive();
-      return getTableTitleHeight(info, columns ? getTableColumnWidths(table, lens) : null);
+      // only a rich title depends on the columns
+      boolean columns = info.isTitleVisible() && info.isRichTitleActive();
+      return getTableTitleHeight(
+         info, columns ? getTableColumnWidths(table, lens, info.getPixelSize().width) : null);
    }
 
    /**
     * Get the pixel widths of the columns, as the table's helper lays them out.
+    * @param width the table's width, which an expanded table takes on later.
     */
-   private int[] getTableColumnWidths(TableDataVSAssembly table, VSTableLens lens) {
+   private int[] getTableColumnWidths(TableDataVSAssembly table, VSTableLens lens, int width) {
       TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
       Insets inset = getTableCardInset(info);
       return ExcelVSUtil.calculateColumnWidths(
-         table.getViewsheet(), info, lens, true, isMatchLayout(), false, inset.left + inset.right);
+         table.getViewsheet(), info, lens, true, isMatchLayout(), false, inset.left + inset.right,
+         width);
    }
 
    /**
