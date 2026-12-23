@@ -14,6 +14,7 @@
  *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 /**
  * Source guard: in the cool light shell the list row hover is one step lighter than the list selected fill
  * (_variables.scss, the list-row rule), while the global hover (--inet-ui-neutral-hover-bg-color,
