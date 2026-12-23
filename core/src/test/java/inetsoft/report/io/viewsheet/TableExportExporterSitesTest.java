@@ -82,6 +82,11 @@ class TableExportExporterSitesTest {
       assertEquals(shift(NONE) - 32, shift(COMFORTABLE));
    }
 
+   @Test
+   void aShrunkBottomTabsCardMovesDownLessByATallerTitle() {
+      assertEquals(shift(NONE, 20) - 30, shift(NONE, 50));
+   }
+
    // the 60px minimum card cannot hold a 60px inset top and bottom, a title and a header: no rows, and no throw
    @Test
    void aCardShorterThanItsInsetFitsNoRows() {
@@ -111,6 +116,10 @@ class TableExportExporterSitesTest {
 
    // a shrunk 3-row table in a 400px-tall slot of a bottom-tabs container
    private static int shift(Insets inset) {
+      return shift(inset, 20);
+   }
+
+   private static int shift(Insets inset, int titleHeight) {
       TableVSAssembly real = table(inset, new Dimension(400, 400), 100, 100, 100);
       TableDataVSAssemblyInfo info = real.getTableDataVSAssemblyInfo();
       info.setShrinkValue(true);
@@ -124,7 +133,7 @@ class TableExportExporterSitesTest {
       when(table.getVSAssemblyInfo()).thenReturn(info);
       when(table.getContainer()).thenReturn(tabs);
 
-      VSTableDataHelper.applyShrunkBottomTabsShift(table, lens, inset);
+      VSTableDataHelper.applyShrunkBottomTabsShift(table, lens, inset, titleHeight);
       return info.getPixelOffset().y - 60;
    }
 }

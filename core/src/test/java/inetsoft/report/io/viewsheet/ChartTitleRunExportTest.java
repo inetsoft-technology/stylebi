@@ -29,6 +29,7 @@ import inetsoft.test.*;
 import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RichTitleAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.util.*;
@@ -262,7 +263,7 @@ class ChartTitleRunExportTest {
       }
 
       @Override
-      protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+      protected void writeRichTitle(TextVSAssembly titleObj, RichTitleAssemblyInfo info,
                                     ResolvedRichTitle rich)
       {
          result.laneHeight = rich.getLaneHeight();
@@ -270,7 +271,7 @@ class ChartTitleRunExportTest {
       }
 
       @Override
-      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+      protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                    ResolvedRichTitle rich, Insets insets, String alt)
       {
          int height = rich.getLaneHeight() - insets.top - insets.bottom;

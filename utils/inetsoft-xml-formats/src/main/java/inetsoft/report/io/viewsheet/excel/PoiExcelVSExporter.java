@@ -500,9 +500,8 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
       TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) obj.getVSAssemblyInfo();
       int ypos = obj.getPixelOffset().y;
       int rowCount = Math.min(table.getRowCount(), getMaxRow(ypos));
-      int rows = info instanceof TitledVSAssemblyInfo ?
-         PoiExcelVSUtil.getExcelTitleHeight((TitledVSAssemblyInfo) info) / AssetUtil.defh : 0;
       VSTableLens lens = (VSTableLens) table;
+      int rows = getExcelTitleHeight(obj, lens) / AssetUtil.defh;
       // reserve the rows ExcelTableHelper draws, or it stops writing rows that don't fit
       int[] heights = ExcelVSUtil.calculateRowHeights(obj.getViewsheet(), info, lens, false, true);
 
@@ -511,6 +510,62 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
       }
 
       return rows * AssetUtil.defh;
+   }
+
+   /**
+    * Get the height of the grid rows an expanded table keeps for its title.
+    */
+   int getExcelTitleHeight(TableDataVSAssembly table, VSTableLens lens) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
+      return info.isRichTitleActive() ? getExpandedTitleHeight(table, lens) :
+         PoiExcelVSUtil.getExcelTitleHeight(info);
+   }
+
+   /**
+    * {@inheritDoc}
+    * @return whole grid rows, enough to read every line of the title when there is room. The
+    *         title cell is as wide as the columns.
+    */
+   @Override
+   public int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int gridWidth,
+                                 int maxHeight)
+   {
+      VSCompositeFormat format = info.getRichTitleFormat();
+      return AssetUtil.defh * ExcelRichTitle.getRowCount(
+         getTableTitleText(info).lines().toList(), format == null ? null : format.getFont(),
+         gridWidth, info.getTitleHeight(cardWidth, true), maxHeight);
+   }
+
+   /**
+    * Get the lines of a table's rich title, which the title cell shows as text.
+    */
+   @Override
+   protected String getTableTitleText(TableDataVSAssemblyInfo info) {
+      try {
+         return String.join("\n", info.getRichTitleLines());
+      }
+      catch(CancellationException ex) {
+         throw ex;
+      }
+      // one title must not stop the export
+      catch(Exception ex) {
+         LOG.error("Failed to get the title lines of {}", info.getAbsoluteName(), ex);
+         return getOneLineTitle(info);
+      }
+   }
+
+   private static String getOneLineTitle(TableDataVSAssemblyInfo info) {
+      try {
+         String title = info.getTitle();
+         return title == null ? "" : title;
+      }
+      catch(CancellationException ex) {
+         throw ex;
+      }
+      catch(Exception ex) {
+         LOG.debug("No title text for {}", info.getAbsoluteName(), ex);
+         return "";
+      }
    }
 
    /**
@@ -2042,7 +2097,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
    }
 
    @Override
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
                                   BufferedImage img, Insets insets, String alt,
                                   boolean footnote)
    {

@@ -32,6 +32,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
@@ -587,6 +589,52 @@ class RichTitleTextTest {
       String shown = RichTitleText.cellText(cell.getRuns(), new VSCompositeFormat(), false, tr);
       assertEquals("up 12.4% " + better, shown);
       assertFalse(shown.contains("Besser"), shown);
+   }
+
+   @Test
+   void aTitleRowIsOneLine() {
+      RichTitle title = grid(3, 4);
+      addCell(title, 0, 1, new TextRun("r2", "23 subscriptions"));
+      addCell(title, 0, 0, new TextRun("r1", "At-Risk\r\nSubscriptions"));
+      title.getCells().get(1).setRowSpan(2);
+      TextRun second = new TextRun("r4", "value");
+      second.setBreakBefore(true);
+      addCell(title, 1, 1, new TextRun("r3", "Monthly"));
+      title.getCells().get(2).getRuns().add(second);
+      addCell(title, 1, 2, emptyUpBadge());
+      // a row of a bar only, and one of a hidden run only
+      addCell(title, 2, 0, new ProgressRun("r5", "=62", "=100"));
+      TextRun hidden = new TextRun("r6", "secret");
+      hidden.setDriver("=driver");
+      hidden.setHideWhenEmpty(true);
+      addCell(title, 3, 0, hidden);
+      // outside the grid
+      addCell(title, 9, 0, new TextRun("r7", "lost"));
+
+      assertEquals(List.of("At-Risk Subscriptions \u00b7 23 subscriptions",
+                           "Monthly value \u00b7 up"),
+                   RichTitleText.flattenRows(title, new VSCompositeFormat(), null));
+   }
+
+   @Test
+   void aRowReadsAsInTheOneLineTitle() throws Exception {
+      for(String pattern : new String[] { "A", "C" }) {
+         RichTitle title = RichTitleFixtures.pattern(pattern);
+         assertEquals(RichTitleText.flatten(title, new VSCompositeFormat()),
+                      String.join(RichTitleText.CELL_SEPARATOR,
+                                  RichTitleText.flattenRows(title, new VSCompositeFormat(), null)));
+      }
+   }
+
+   @Test
+   void aRowIsTranslatedAndAnEmptyTitleHasNone() {
+      RichTitle title = grid(1, 2);
+      assertEquals(List.of(), RichTitleText.flattenRows(title, new VSCompositeFormat(), null));
+      addCell(title, 0, 0, new TextRun("title", "Revenue"));
+      addCell(title, 1, 0, new TextRun("r2", " \n "));
+
+      assertEquals(List.of("Umsatz"), RichTitleText.flattenRows(
+         title, new VSCompositeFormat(), java.util.Map.of("Title", "Umsatz")::get));
    }
 
    private static RunHighlight named(String name) {

@@ -243,8 +243,9 @@ public class PDFCoordinateHelper extends CoordinateHelper {
       savedClip = printer.getClip();
       roundCornerClipped = true;
       double r = roundCorner * 2d;
-      printer.setClip(new RoundRectangle2D.Double(bounds.getX(), bounds.getY(),
-                                                   bounds.getWidth(), bounds.getHeight(), r, r));
+      roundCornerClip = new RoundRectangle2D.Double(bounds.getX(), bounds.getY(),
+                                                    bounds.getWidth(), bounds.getHeight(), r, r);
+      printer.setClip(roundCornerClip);
    }
 
    /**
@@ -256,6 +257,14 @@ public class PDFCoordinateHelper extends CoordinateHelper {
          savedClip = null;
          roundCornerClipped = false;
       }
+   }
+
+   /**
+    * Get the rounded-corner rectangle drawing is meant to stay in, or null for none. Setting
+    * another clip on the printer ends that clip, which the text of a cell does too.
+    */
+   Shape getRoundCornerClip() {
+      return roundCornerClipped ? roundCornerClip : null;
    }
 
    /**
@@ -436,6 +445,7 @@ public class PDFCoordinateHelper extends CoordinateHelper {
    private HashMap<Integer, LinkedHashMap<Object, Hyperlink.Ref>> linksMap = new HashMap<>();
    private PDFPrinter printer;
    private Shape savedClip;
+   private Shape roundCornerClip;
    private boolean roundCornerClipped;
    private boolean outOfMaxPageWidth;
    private int page = -1;

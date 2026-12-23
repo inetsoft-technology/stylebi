@@ -85,7 +85,15 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
          (int) (getViewsheetBounds() != null ? getViewsheetBounds().getX() : 0);
       int viewsheetY =
          (int) (getViewsheetBounds() != null ? getViewsheetBounds().getY() : 0);
-      Dimension bounds = new Dimension(totalColumnWidth, info.getTitleHeight());
+      int height = getDrawnTitleHeight(info);
+      String text = Tool.localize(info.getTitle());
+
+      if(info.isRichTitleActive()) {
+         text = exporter.getTableTitleText(info);
+         format = ExcelRichTitle.getCellFormat(format, height);
+      }
+
+      Dimension bounds = new Dimension(totalColumnWidth, height);
       Dimension titleBounds = new Dimension(bounds);
       titleBounds.height = PoiExcelVSUtil.getTableTitleHeight(titleBounds.height);
       bounds.width = info.isShrink() ? columnPixelW.length :
@@ -94,7 +102,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
       setCellName(position.x - viewsheetX, startY, 0, 0, titleBounds,
          info.getAbsoluteName());
       CellRangeAddress cellRangeAddress = PoiExcelVSUtil.writeTableCell(position.x - viewsheetX,
-                                                                        startY, bounds, 0, 0, format, Tool.localize(info.getTitle()), null,
+                                                                        startY, bounds, 0, 0, format, text, null,
                                                                         sheet, book, (PoiExcelVSExporter) getExporter(), info.getFormat(),
                                                                         new Rectangle(0, 0, 1, 1), false, null,
                                                                         getAnnotationContent(0, 0), null, titleBounds, null, true);

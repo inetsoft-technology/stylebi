@@ -118,7 +118,7 @@ public abstract class VSTableHelper extends VSTableDataHelper {
       }
 
       Dimension gridsize = CoordinateHelper.getAssemblySize(info, getLensSize(lens));
-      int titleH = info.isTitleVisible() ? info.getTitleHeight() : 0;
+      int titleH = getDrawnTitleHeight(info);
       int infoCols = gridsize.height == info.getPixelSize().height ?
          (int) Math.round((double) (gridsize.height - titleH) / AssetUtil.defh) : gridsize.height;
 
@@ -196,9 +196,10 @@ public abstract class VSTableHelper extends VSTableDataHelper {
 
    /**
     * Gets the number of visible rows, for match exact layouts.
+    * @param titleHeight the height the title is drawn with, 0 when hidden.
     */
    protected static int getVisibleRowCount(TableDataVSAssemblyInfo info,
-                                           VSTableLens lens, Insets inset)
+                                           VSTableLens lens, Insets inset, int titleHeight)
    {
       if(lens == null) {
          return 0;
@@ -210,7 +211,7 @@ public abstract class VSTableHelper extends VSTableDataHelper {
 
       if(size.height == info.getPixelSize().height) {
          int tableRowsHeight = size.height - inset.top - inset.bottom
-            - (info.isTitleVisible() ? info.getTitleHeight() : 0)
+            - titleHeight
             - info.getViewsheet().getDisplayRowHeight(true, info.getName());
          int displayRowHeight = info.getViewsheet().getDisplayRowHeight(false, info.getName());
          VizContext ctx = VizContext.of(info);
@@ -273,13 +274,14 @@ public abstract class VSTableHelper extends VSTableDataHelper {
 
       // @by gregm ensure we do not print too many rows because of wrapping.
       int rowCount = exporter.isMatchLayout() ?
-            getVisibleRowCount(info, lens, getCardInset(info)) : lens.getRowCount();
+            getVisibleRowCount(info, lens, getCardInset(info), getDrawnTitleHeight(info)) :
+            lens.getRowCount();
       rowCount = Math.min(rowCount, lens.getRowCount());
 
       int colCount = lens.getColCount();
       int anchor_x = info.getPixelOffset().x;
       int anchor_y = info.getPixelOffset().y + (lens.getRowCount() == 0 ?
-         AssetUtil.defh : (info.isTitleVisible() ? info.getTitleHeight() : 0));
+         AssetUtil.defh : getDrawnTitleHeight(info));
       colCount = Math.max(colCount, 1);
 
       return new Rectangle(anchor_x, anchor_y, colCount, rowCount);

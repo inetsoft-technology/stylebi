@@ -541,7 +541,7 @@ public class SVGVSExporter extends AbstractVSExporter {
    }
 
    @Override
-   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
       if(drawsTitleAsImage()) {
@@ -562,6 +562,20 @@ public class SVGVSExporter extends AbstractVSExporter {
       }
 
       drawTitle(new RichTitleFootnotePainter(footnote, alt), box, new Insets(0, 0, 0, 0));
+   }
+
+   @Override
+   protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
+                                  BufferedImage img, Insets insets, String alt,
+                                  boolean footnote)
+   {
+      // a table's title is drawn inside its card's round clip
+      if(helper.isRoundCornerClipped()) {
+         helper.drawClippedImage(img, getTitleImageBounds(helper, box, insets));
+         return;
+      }
+
+      super.writeTitleImage(info, box, img, insets, alt, footnote);
    }
 
    private void drawTitle(Painter painter, TextVSAssembly box, Insets insets) {

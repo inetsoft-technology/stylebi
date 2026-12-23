@@ -26,12 +26,18 @@ import java.text.Format;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Turns a rich title into its one-line text.
  */
 public final class RichTitleText {
    public static final String CELL_SEPARATOR = " \u00b7 ";
+
+   private static final Pattern LINE_BREAKS = Pattern.compile("\\R+");
 
    private RichTitleText() {
    }
@@ -334,6 +340,38 @@ public final class RichTitleText {
    }
 
    /**
+    * @param tr the translator of the run's texts, or null for none.
+    *
+    * @return one line of text per title row, without the rows that have none: the texts of the
+    *         row's cells joined with the separator. A cell over several rows is in its first.
+    */
+   public static List<String> flattenRows(RichTitle rt, VSCompositeFormat titleFormat,
+                                          RunTranslator tr)
+   {
+      Map<Integer, List<TitleCell>> rows = new TreeMap<>();
+
+      for(TitleCell cell : rt.getCells()) {
+         rows.computeIfAbsent(cell.getRow(), row -> new ArrayList<>()).add(cell);
+      }
+
+      List<String> lines = new ArrayList<>();
+
+      for(List<TitleCell> row : rows.values()) {
+         String line = cellTexts(rt, row, titleFormat, false, tr, KeyEntries.NONE).stream()
+            // a value may bring its own line breaks
+            .map(text -> LINE_BREAKS.matcher(text).replaceAll(" ").strip())
+            .filter(text -> !text.isEmpty())
+            .collect(Collectors.joining(CELL_SEPARATOR));
+
+         if(!line.isEmpty()) {
+            lines.add(line);
+         }
+      }
+
+      return lines;
+   }
+
+   /**
     * @return the non-empty texts of the cells in the grid, in reading order.
     */
    static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
@@ -345,7 +383,14 @@ public final class RichTitleText {
    static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
                                  RunTranslator tr, KeyEntries keys)
    {
-      List<TitleCell> cells = new ArrayList<>(rt.getCells());
+      return cellTexts(rt, rt.getCells(), titleFormat, spoken, tr, keys);
+   }
+
+   private static List<String> cellTexts(RichTitle rt, List<TitleCell> some,
+                                         VSCompositeFormat titleFormat, boolean spoken,
+                                         RunTranslator tr, KeyEntries keys)
+   {
+      List<TitleCell> cells = new ArrayList<>(some);
       cells.sort(java.util.Comparator.comparingInt(TitleCell::getRow)
                     .thenComparingInt(TitleCell::getCol));
       List<String> texts = new ArrayList<>();

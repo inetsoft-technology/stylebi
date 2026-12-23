@@ -415,7 +415,8 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             lens.initTableGrid((TableDataVSAssemblyInfo) tableAssembly.getVSAssemblyInfo());
             VSTableDataHelper.applyShrunkBottomTabsShift(
-               tableAssembly, lens, getTableCardInset(tableAssembly.getTableDataVSAssemblyInfo()));
+               tableAssembly, lens, getTableCardInset(tableAssembly.getTableDataVSAssemblyInfo()),
+               getTableTitleHeight(tableAssembly, lens));
          }
          catch(Exception ex) {
             LOG.debug("Failed to apply bottom-tabs shrink shift for {}",
@@ -1288,11 +1289,8 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          Insets inset = getTableCardInset(info);
-         int tableRowsHeight = size.height - headerHeight - inset.top - inset.bottom;
-
-         if(info.isTitleVisible()) {
-            tableRowsHeight -= info.getTitleHeight();
-         }
+         int tableRowsHeight = size.height - headerHeight - inset.top - inset.bottom -
+            getTableTitleHeight(table, vdata);
 
          int displayRowCount = 0;
          // fix bug#77237 The bug#53192 blank-row exemption below is decided by
@@ -2426,10 +2424,10 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Whether a chart's rich title tones resolve dark: the chart's look, unless its title ink went
-    * back to near-black.
+    * Whether an assembly's rich title tones resolve dark: the assembly's look, unless its title
+    * ink went back to near-black.
     */
-   protected boolean richTitleDark(ChartVSAssemblyInfo info, String name) {
+   protected boolean richTitleDark(VSAssemblyInfo info, String name) {
       return VizContext.of(info).dark && !darkOptOutTitles.contains(name);
    }
 
@@ -3372,7 +3370,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       if(!match) {
-         int total = getTotalHeight(info, table);
+         int total = getTotalHeight(obj, table);
          expandedHeight = Math.max(expandedHeight, total);
       }
 
@@ -3392,7 +3390,8 @@ public abstract class AbstractVSExporter implements VSExporter {
       return (int) lens.getRowHeightWithPadding(Double.isNaN(h) ? AssetUtil.defh : h, r, info);
    }
 
-   private int getTotalHeight(TableDataVSAssemblyInfo info, XTable table) {
+   private int getTotalHeight(TableDataVSAssembly obj, XTable table) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) obj.getVSAssemblyInfo();
       VSTableLens lens = (VSTableLens) table;
       int[] hs = new int[lens.getRowCount()];
       int[] heights = lens.getRowHeights();
@@ -3411,11 +3410,56 @@ public abstract class AbstractVSExporter implements VSExporter {
          totalHeight += lens.getRowHeightWithPadding(h, i, info);
       }
 
-      if(info.isTitleVisible()) {
-         totalHeight += info.getTitleHeight();
+      return totalHeight + getExpandedTitleHeight(obj, lens);
+   }
+
+   /**
+    * Get the height an expanded table keeps for its title, 0 when hidden. A rich title is
+    * measured at the width the columns expand to, and not cut, as the card grows with it.
+    */
+   protected int getExpandedTitleHeight(TableDataVSAssembly obj, VSTableLens lens) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) obj.getVSAssemblyInfo();
+
+      if(!info.isTitleVisible()) {
+         return 0;
       }
 
-      return totalHeight;
+      if(!info.isRichTitleActive()) {
+         return info.getTitleHeight();
+      }
+
+      int width = getExpandWidth(obj, lens, info.getPixelSize().width,
+                                 getExpandTableWidth(obj, lens));
+
+      int[] columns = getTableColumnWidths(obj, lens, info.getPixelSize().width);
+      int[] expanded = getTableColumnWidths(obj, lens, width);
+      return getRichTitleHeight(info, TableTitles.getCardWidth(info, columns, width),
+                                TableTitles.getGridWidth(info, expanded, width),
+                                Integer.MAX_VALUE);
+   }
+
+   /**
+    * Get the height this format gives a table's title before the table is written.
+    * @return the height, 0 when the title is hidden.
+    */
+   private int getTableTitleHeight(TableDataVSAssembly table, VSTableLens lens) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
+      // only a rich title depends on the columns
+      boolean columns = info.isTitleVisible() && info.isRichTitleActive();
+      return getTableTitleHeight(
+         info, columns ? getTableColumnWidths(table, lens, info.getPixelSize().width) : null);
+   }
+
+   /**
+    * Get the pixel widths of the columns, as the table's helper lays them out.
+    * @param width the table's width, which an expanded table takes on later.
+    */
+   private int[] getTableColumnWidths(TableDataVSAssembly table, VSTableLens lens, int width) {
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) table.getVSAssemblyInfo();
+      Insets inset = getTableCardInset(info);
+      return ExcelVSUtil.calculateColumnWidths(
+         table.getViewsheet(), info, lens, true, isMatchLayout(), false, inset.left + inset.right,
+         width);
    }
 
    /**
@@ -4617,15 +4661,15 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Draw a chart's rich title over the content box of its title lane.
+    * Draw a rich title over the content box of its title lane.
     * @param titleObj the title text box, already written with empty text.
     */
-   protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+   protected void writeRichTitle(TextVSAssembly titleObj, RichTitleAssemblyInfo info,
                                  ResolvedRichTitle rich)
    {
       Insets insets = info.getRichTitleInsets();
       int width = rich.getWidth();
-      int height = rich.getLaneHeight() - insets.top - insets.bottom;
+      int height = getRichTitleContentHeight(titleObj, rich, insets);
 
       // no content box to draw into
       if(width <= 0 || height <= 0) {
@@ -4642,6 +4686,65 @@ public abstract class AbstractVSExporter implements VSExporter {
       catch(Exception ex) {
          LOG.error("Failed to write the rich title of {}", info.getAbsoluteName(), ex);
       }
+   }
+
+   /**
+    * Get the height of a rich title's content box. A table's title cell can be lower than the
+    * lane the title was laid out in.
+    * @param box the title text box.
+    * @param insets the title border and padding, in pixels.
+    */
+   protected static int getRichTitleContentHeight(TextVSAssembly box, ResolvedRichTitle rich,
+                                                  Insets insets)
+   {
+      int height = Math.min(rich.getLaneHeight(), box.getPixelSize().height);
+      return height - insets.top - insets.bottom;
+   }
+
+   /**
+    * Get the height this format gives a table's title.
+    * @param columnWidths the widths of the drawn columns, or null when they aren't known.
+    * @return the height, 0 when the title is hidden.
+    */
+   protected int getTableTitleHeight(TableDataVSAssemblyInfo info, int[] columnWidths) {
+      return TableTitles.getHeight(info, columnWidths, getTableCardInset(info), this);
+   }
+
+   /**
+    * Get the text this format writes in the title cell of a table with a rich title.
+    * @return the text, or null where the title is drawn over the empty cell.
+    */
+   protected String getTableTitleText(TableDataVSAssemblyInfo info) {
+      return null;
+   }
+
+   /**
+    * Draw a table's rich title over its title cell, already written with empty text.
+    * @param vs the table's viewsheet.
+    * @param cardWidth the width of the table's card.
+    * @param height the height of the title cell.
+    * @param cardInset the inset the format draws the grid in.
+    */
+   void writeTableTitle(Viewsheet vs, TableDataVSAssemblyInfo info, int cardWidth, int height,
+                        Insets cardInset)
+   {
+      ResolvedRichTitle rich = info.resolveRichTitle(
+         info.getRichTitleLaneWidth(cardWidth), richTitleDark(info, info.getAbsoluteName()), true);
+
+      if(rich == null || height <= 0) {
+         return;
+      }
+
+      // a box at the title cell's bounds; it is never written itself
+      Point pos = info.getPixelOffset();
+      TextVSAssembly box = new TextVSAssembly();
+      TextVSAssemblyInfo boxInfo = (TextVSAssemblyInfo) box.getInfo();
+      boxInfo.setPixelOffset(new Point(pos.x + cardInset.left, pos.y + cardInset.top));
+      boxInfo.setPixelSize(new Dimension(
+         Math.max(0, cardWidth - cardInset.left - cardInset.right), height));
+      boxInfo.setZIndex(info.getZIndex());
+      box.setViewsheet(vs);
+      writeRichTitle(box, info, rich);
    }
 
    /**
@@ -4688,10 +4791,10 @@ public abstract class AbstractVSExporter implements VSExporter {
     * @param insets the title border and padding, in pixels.
     * @param alt the title's alternative text, or null for none.
     */
-   protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
-      int height = rich.getLaneHeight() - insets.top - insets.bottom;
+      int height = getRichTitleContentHeight(box, rich, insets);
       BufferedImage img = RichTitlePainter.toImage(rich, rich.getWidth(), height,
                                                    RICH_TITLE_IMAGE_SCALE);
       writeTitleImage(info, box, img, insets, alt, false);
@@ -4713,14 +4816,14 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Write a chart's rich title image over the title text box, inset by the title border and
+    * Write a rich title image over the title text box, inset by the title border and
     * padding. Draws through the coordinate helper, if any; formats without one override this.
     * @param box the text box the image is drawn over.
     * @param insets the title border and padding, in pixels.
     * @param alt the image's alternative text, or null for none.
     * @param footnote true for the footnote image, false for the title image.
     */
-   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly box,
+   protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
                                   BufferedImage img, Insets insets, String alt,
                                   boolean footnote)
    {

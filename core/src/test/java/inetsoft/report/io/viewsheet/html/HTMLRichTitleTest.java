@@ -954,10 +954,10 @@ class HTMLRichTitleTest {
       }
 
       @Override
-      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+      protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                    ResolvedRichTitle rich, Insets insets, String alt)
       {
-         this.info = info;
+         this.info = (ChartVSAssemblyInfo) info;
          this.rich = rich;
          this.insets = insets;
          this.box = getTitleImageBounds(coordinates(box), box, new Insets(0, 0, 0, 0));

@@ -17,7 +17,9 @@
  */
 package inetsoft.report.io.viewsheet.html;
 
+import inetsoft.analytic.composition.VSCSSUtil;
 import inetsoft.report.internal.Common;
+import inetsoft.report.io.excel.SheetMaxRowsException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import org.slf4j.Logger;
@@ -27,6 +29,8 @@ import java.awt.*;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
 import java.util.*;
+import java.util.concurrent.CancellationException;
+import java.util.function.ToIntBiFunction;
 
 /**
  * Table helper used when exporting to HTML.
@@ -69,6 +73,63 @@ public class HTMLTableDataHelper {
       this.cardInset = inset == null ? new Insets(0, 0, 0, 0) : inset;
    }
 
+   /**
+    * Set how the exporter draws a table's title.
+    * @param heights gets the height of the title for the drawn column widths, 0 when hidden.
+    * @param dark    true to resolve a rich title's tones for a dark table.
+    */
+   void setTitle(ToIntBiFunction<TableDataVSAssemblyInfo, int[]> heights, boolean dark) {
+      this.titleHeights = heights;
+      this.titleDark = dark;
+   }
+
+   /**
+    * Measure the title, once the columns are known.
+    */
+   protected void initTitle(TableDataVSAssemblyInfo info) {
+      titleHeight = titleHeights.applyAsInt(info, columnWidths);
+   }
+
+   /**
+    * Get the title cell: a plain title as text, a rich title drawn at its own places.
+    * @param bounds the bounds of the table's card.
+    */
+   protected String getTitle(TableDataVSAssemblyInfo info, Rectangle2D bounds) {
+      if(!info.isTitleVisible() || !info.isRichTitleActive()) {
+         return vHelper.getTitle(info);
+      }
+
+      return vHelper.getRichTitle(info, titleHeight, getRichTitleContent(info, bounds));
+   }
+
+   private String getRichTitleContent(TableDataVSAssemblyInfo info, Rectangle2D bounds) {
+      try {
+         Insets insets = info.getRichTitleInsets();
+         int width = getGridWidth(bounds) - insets.left - insets.right;
+         // a title taller than its cell is cut, not squeezed
+         int height = titleHeight - insets.top - insets.bottom;
+
+         if(width <= 0 || height <= 0) {
+            return "";
+         }
+
+         // placed from inside the title cell's border
+         Insets border = VSCSSUtil.getBorderWidths(info.getRichTitleFormat());
+         return HTMLRichTitle.title(
+            info.resolveRichTitle(width, titleDark, true), "richTitle_" + info.getAbsoluteName(),
+            new Rectangle(insets.left - border.left, insets.top - border.top, width, height),
+            null, 1, info.getSpokenTitle());
+      }
+      catch(CancellationException | SheetMaxRowsException ex) {
+         throw ex;
+      }
+      // one title must not stop the export
+      catch(Exception ex) {
+         LOG.error("Failed to write the rich title of {}", info.getAbsoluteName(), ex);
+         return "";
+      }
+   }
+
    protected boolean hasCardInset() {
       return cardInset.top != 0 || cardInset.left != 0 || cardInset.bottom != 0 ||
          cardInset.right != 0;
@@ -95,10 +156,8 @@ public class HTMLTableDataHelper {
 
    protected void fixShrinkTableBounds(TableDataVSAssemblyInfo info, Rectangle2D bounds) {
       if(info.isShrink()) {
-         int titleH = !((TitledVSAssemblyInfo) info).isTitleVisible() ? 0 :
-                      ((TitledVSAssemblyInfo) info).getTitleHeight();
          // the card wraps the content plus its inset
-         int height = totalHeight + titleH + cardInset.top + cardInset.bottom;
+         int height = totalHeight + titleHeight + cardInset.top + cardInset.bottom;
          Dimension d = new Dimension(totalWidth + cardInset.left + cardInset.right, height);
          d = vHelper.getOutputSize(d);
 
@@ -170,20 +229,13 @@ public class HTMLTableDataHelper {
 
       if(annos != null) {
          VSAssemblyInfo info = assembly.getVSAssemblyInfo();
-         int titleH = 0;
-
-         if(info instanceof TitledVSAssemblyInfo) {
-            titleH = !((TitledVSAssemblyInfo) info).isTitleVisible() ? 0 :
-                     ((TitledVSAssemblyInfo) info).getTitleHeight();
-         }
-
          float vBorderWidth = Common.getLineWidth(cfmt.getBorders().bottom) +
             Common.getLineWidth(cfmt.getBorders().top);
          float hBorderWidth = Common.getLineWidth(cfmt.getBorders().left) +
             Common.getLineWidth(cfmt.getBorders().right);
          Point pos = vs.getPixelPosition(info);
          int x = (int) (pos.x + cardInset.left + (hBorderWidth * (c + 1)));
-         int y = (int) (titleH + pos.y + cardInset.top + (vBorderWidth * (r + 1)));
+         int y = (int) (titleHeight + pos.y + cardInset.top + (vBorderWidth * (r + 1)));
 
          for(int i = 0; i < c; i++) {
             x += columnWidths[i];
@@ -217,6 +269,10 @@ public class HTMLTableDataHelper {
    protected int[] columnWidths = null;
    protected int totalWidth = 0; // table shrink total width.
    protected int totalHeight = 0; // table total data height.
+   protected int titleHeight = 0; // the title cell's height, 0 when hidden.
+   private ToIntBiFunction<TableDataVSAssemblyInfo, int[]> titleHeights =
+      (info, columns) -> info.isTitleVisible() ? info.getTitleHeight() : 0;
+   private boolean titleDark;
    private Map<String, List<VSAssemblyInfo>> annotationMap;
    private static final Logger LOG = LoggerFactory.getLogger(HTMLTableDataHelper.class);
 }

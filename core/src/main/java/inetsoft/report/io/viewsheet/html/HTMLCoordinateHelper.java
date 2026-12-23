@@ -982,6 +982,24 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       return getTitle0(info, false);
    }
 
+   /**
+    * Get the title cell of a table with a rich title.
+    * @param titleHeight the height of the cell.
+    * @param content     the title, placed from inside the cell's border.
+    */
+   String getRichTitle(TableDataVSAssemblyInfo info, int titleHeight, String content) {
+      return titleHeight <= 0 ? "" :
+         getTitleStart(info.getRichTitleFormat(), titleHeight) + ";position:relative;'>" +
+         content + "</div>";
+   }
+
+   // the start of a title cell, its style still open
+   private String getTitleStart(VSCompositeFormat titleFormat, int titleHeight) {
+      return "<div style='overflow:hidden;box-sizing: border-box;width:100%;height:" +
+         titleHeight + "px;" + getCSSStyles(null, titleFormat) + ";text-align:" +
+         VSCSSUtil.gethAlign(titleFormat);
+   }
+
    private String getTitle0(VSAssemblyInfo info, boolean hasPadding) {
       if(!(info instanceof TitledVSAssemblyInfo)) {
          return "";
@@ -1003,11 +1021,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       boolean wrapping = titleFormat.isWrapping();
       Insets padding = tinfo.getTitlePadding();
 
-      titleStr.append(
-         "<div style='overflow:hidden;box-sizing: border-box;width:100%;height:" + titleH + "px;");
-      titleStr.append(getCSSStyles(null, titleFormat));
-      titleStr.append(";text-align:");
-      titleStr.append(VSCSSUtil.gethAlign(titleFormat));
+      titleStr.append(getTitleStart(titleFormat, titleH));
 
       //If title and assembly do not have borders, using default borders.
       if(hasPadding && padding == null) {
