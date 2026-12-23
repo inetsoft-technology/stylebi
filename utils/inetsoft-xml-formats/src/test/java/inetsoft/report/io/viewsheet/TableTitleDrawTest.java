@@ -24,8 +24,7 @@ import inetsoft.report.PdfContent;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.RichTitleTestHost;
-import inetsoft.report.io.viewsheet.pdf.PDFCoordinateHelper;
-import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
+import inetsoft.report.io.viewsheet.pdf.*;
 import inetsoft.report.io.viewsheet.svg.PNGVSExporter;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.test.*;
@@ -185,11 +184,24 @@ class TableTitleDrawTest {
                info.setColumnWidthValue2(c, 40, lens);
             }
 
-            exporter.write(table, lens);
+            Viewsheet vs = table.getViewsheet();
+            VSTableDataHelper helper = crosstab ?
+               new PDFCrosstabHelper(exporter.helper, vs, table) :
+               new PDFTableHelper(exporter.helper, vs, table);
+            helper.setExporter(exporter);
+            helper.write(table, lens);
+            // the drawing cuts what these let through
+            String room = "" + ReflectionTestUtils.invokeMethod(
+               helper, "getTableRectangle", info, lens);
+
+            if(crosstab) {
+               room += ReflectionTestUtils.invokeMethod(helper, "getDataHeightBudget", info);
+            }
+
             String page = exporter.document();
             page = page.substring(page.indexOf("(B) Tj"), page.indexOf("endstream"));
             // every cell with its box, text and borders; the title brings its own font
-            drawn.add(page.replaceAll("/F\\d+", "/F"));
+            drawn.add(room + page.replaceAll("/F\\d+", "/F"));
          }
 
          assertTrue(drawn.get(1).split(" Tj").length > 9, "premise: rows");

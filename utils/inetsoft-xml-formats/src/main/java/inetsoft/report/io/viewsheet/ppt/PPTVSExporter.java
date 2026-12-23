@@ -1044,8 +1044,19 @@ public class PPTVSExporter extends AbstractVSExporter {
    protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                 ResolvedRichTitle rich, Insets insets, String alt)
    {
-      int height = rich.getLaneHeight() - insets.top - insets.bottom;
-      PPTRichTitle.title(slide, rich, getTitleBounds(box, insets, rich.getWidth(), height), alt);
+      int height = getRichTitleContentHeight(box, rich, insets);
+      Rectangle2D bounds = getTitleBounds(box, insets, rich.getWidth(), height);
+
+      // a table's cells are placed at exact points
+      if(info instanceof TableDataVSAssemblyInfo) {
+         Rectangle2D lane = coordinator.scaleBounds(
+            coordinator.getBounds(box.getVSAssemblyInfo(), true));
+         double scale = coordinator.getScale();
+         bounds.setRect(lane.getX() + insets.left * scale, lane.getY() + insets.top * scale,
+                        bounds.getWidth(), bounds.getHeight());
+      }
+
+      PPTRichTitle.title(slide, rich, bounds, alt);
    }
 
    @Override

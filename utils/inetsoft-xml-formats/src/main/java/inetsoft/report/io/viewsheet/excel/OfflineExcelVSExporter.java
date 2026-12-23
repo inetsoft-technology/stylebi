@@ -115,7 +115,7 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
          totalHeight += getExcelRowCount(h) * AssetUtil.defh;
       }
 
-      totalHeight += PoiExcelVSUtil.getExcelTitleHeight(info);
+      totalHeight += getExcelTitleHeight(obj, lens);
 
       return Math.max(oldHeight, totalHeight);
    }
