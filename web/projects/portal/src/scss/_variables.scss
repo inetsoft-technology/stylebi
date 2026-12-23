@@ -1401,6 +1401,9 @@ body.viz-classic .viz-modern {
   // the classic home tile keeps its orange fill: the main-palette block below declares it and is off
   // in the dark shell, so the tile fell back to :root's transparent
   --inet-navbar-home-bg-color: var(--inet-primary-color);
+  // not a colour: main's dialog title size, which the light-only block below declares, so a dialog
+  // title is the same size in both shells (Bug #85048)
+  --inet-dialog-title-font-size: 1.3125rem;
 }
 
 :where(:root:not(.custom-theme)).shell-dark body.viz-classic .viewer-toolbar {

@@ -396,6 +396,9 @@ How it works (Feature #80673):
     classic chrome (`_variables.scss:1096`) declares `--inet-navbar-home-bg-color:
     var(--inet-primary-color)` (`:1100`): `#ED711C` on `#141316`, 6.15, its white glyph 3.01, as in light
     classic. Modern organizations don't change.
+  - **The classic dialog title size** (dark only, Bug #85048): main's `--inet-dialog-title-font-size:
+    1.3125rem` is a size in the light-only block, so a dark-shell classic dialog title fell back to
+    `:root`'s 14px. Dark classic chrome declares it too: 21px in both shells.
   - **The cue-parity check** (lost state cues): `shell-dark-classic-cues.spec.ts` checks that each token
     the light-classic block declares, whose `:root` fallback is transparent or initial, resolves to a
     fill in dark classic chrome, or is an allowed loss (four button tokens, Bug #82528). A post-pass over
