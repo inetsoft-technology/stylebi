@@ -61,7 +61,14 @@
   .repository-tree {
     height: 100%;
     display: block;
-    overflow: auto;
+    // the scrollbar shows only while the pointer is over the tree (as on main); the gutter stays
+    // reserved so the rows do not shift when it appears
+    overflow: hidden;
+    scrollbar-gutter: stable;
+
+    &:hover {
+      overflow: auto;
+    }
 
     &.mobile-tree {
       overflow: auto;

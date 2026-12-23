@@ -56,7 +56,7 @@
     [style.min-width]="fillHeight || _searchEnabled ? '100%' : 'fit-content'"
     [style.max-height]="treeContainerMaxHeight"
     [style.min-height]="useVirtualScroll && maxHeight > 0 ? treeContainerMaxHeight : '0px'"
-    [class.vscrollable-always]="(fillHeight || vscrollY > 0 || isMobile)"
+    [class.vscrollable-always]="(fillHeight || isMobile || (vscrollY > 0 && !hoverShowScroll))"
     [class.vscrollable-on-hover]="hoverShowScroll && !isMobile"
     (drop)="onDrop({node: null, evt: $event})"
     outOfZone (onDragover)="onDragOver($event)" (onScroll)="onScroll($event)"
