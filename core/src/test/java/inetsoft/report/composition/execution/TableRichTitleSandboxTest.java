@@ -30,6 +30,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.AssemblyRef;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -60,9 +61,8 @@ import static inetsoft.report.composition.execution.RichTitleRequestTrace.script
 import static inetsoft.report.composition.execution.RichTitleRequestTrace.step;
 import static inetsoft.report.composition.execution.RichTitleTestHost.*;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * The rich title of a table in an open dashboard: its values, its rules, its scripts and the
@@ -147,6 +147,41 @@ class TableRichTitleSandboxTest {
 
       assertThrows(ScriptException.class, () -> box().executeViewDynamicValues(NAME, assembly()),
                    "an export is told");
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "true,true", "true,false", "false,true", "false,false" })
+   void aStopOrAFailedLoadEndsTheTitleAtOnce(boolean ofChart, boolean stopped) throws Exception {
+      TextRun first = new TextRun("r1", "='Sales'");
+      TextRun second = new TextRun("r2", "=' after'");
+
+      if(ofChart) {
+         chart.use(title(first, second));
+      }
+      else {
+         add(RichTitleTable.TABLE, title(first, second));
+      }
+
+      String name = ofChart ? TitleRunScriptFixture.CHART : NAME;
+      ScriptException failure = stopped ? new ScriptException("stopped") :
+         new ScriptException("failed", new TableLoadException("failed", new RuntimeException()));
+      failure.setStopped(stopped);
+      ViewsheetSandbox spy = spy(box());
+      doThrow(failure).when(spy).executeDynamicValue(same(first.getValue()), eq(name), isNull());
+
+      // a chart's title runs with its data, a table's with its view
+      Exception thrown = assertThrows(ScriptException.class, () -> {
+         if(ofChart) {
+            spy.updateAssembly(name);
+         }
+         else {
+            spy.executeViewDynamicValues(name, assembly());
+         }
+      });
+
+      assertSame(failure, thrown);
+      verify(spy).executeDynamicValue(same(first.getValue()), eq(name), isNull());
+      verify(spy, never()).executeDynamicValue(same(second.getValue()), any(), any());
    }
 
    @Test
