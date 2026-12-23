@@ -761,12 +761,23 @@ describe("Group 16 — isPresent / updateList / selectAll utilities", () => {
 // Group 17 — simple getters
 // ===========================================================================
 describe("Group 17 — conditionNames / showMeridian / loadingTasks", () => {
-   it("conditionNames maps conditions to their labels", async () => {
+   it("conditionNames describes time conditions from their settings, others by label", async () => {
       const model = makeModel({
-         conditions: [makeDailyCondition({ label: "A" }), makeWeeklyCondition({ label: "B" })],
+         conditions: [
+            makeDailyCondition({ label: "A", hour: 9, minute: 5, interval: 2 }),
+            makeWeeklyCondition({ label: "New Condition", hour: 9, minute: 30,
+                                  daysOfWeek: [2, 6], interval: 1 }),
+            { conditionType: "CompletionCondition", label: "After X" } as any,
+         ],
       });
       const { comp } = await renderTaskConditionPane({ model });
-      expect(comp.conditionNames).toEqual(["A", "B"]);
+      const names = comp.conditionNames;
+      expect(names[0]).toContain("09:05");
+      expect(names[1]).toContain("09:30");
+      expect(names[1]).toContain("_#(js:Monday)");
+      expect(names[1]).toContain("_#(js:Friday)");
+      expect(names[1]).not.toContain("New Condition");
+      expect(names[2]).toBe("After X");
    });
 
    it("conditionNames returns empty array when conditions is null", async () => {

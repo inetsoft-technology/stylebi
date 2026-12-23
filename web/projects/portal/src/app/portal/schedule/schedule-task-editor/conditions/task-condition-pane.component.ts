@@ -463,7 +463,78 @@ export class TaskConditionPane implements OnInit, OnChanges {
    }
 
    get conditionNames(): string[] {
-      return !this.model.conditions ? [] : this.model.conditions.map(a => a.label);
+      return !this.model.conditions ? [] :
+         this.model.conditions.map(a => this.describeCondition(a));
+   }
+
+   /**
+    * A readable sentence for a time condition of the Multiple Schedules list, built from the
+    * edited model so that it is right before the first save, and shows the time, the time zone
+    * and every selected day (Bug #85250). Other conditions keep their label.
+    */
+   describeCondition(condition: ScheduleConditionModel): string {
+      if(!condition || !this.isTimeCondition(condition) ||
+         (condition as TimeConditionModel).type == null)
+      {
+         return condition?.label;
+      }
+
+      const c = condition as TimeConditionModel;
+      const type = c.type;
+      const pad = (n: number) => (n == null ? 0 : n).toString().padStart(2, "0");
+      const time = (h: number, m: number) => `${pad(h)}:${pad(m)}`;
+      const names = (list: number[], base: number, all: string[]) =>
+         (list || []).slice().sort((a, b) => a - b)
+            .map(i => all[i - base]).filter(n => !!n).join(", ");
+      const parts: string[] = [];
+      const option = this.allOptions.find(o => o.value === type);
+      parts.push(option ? option.label : c.label);
+
+      if(type === TimeConditionType.AT) {
+         parts.push(c.date ? new Date(c.date).toLocaleDateString() : "");
+      }
+
+      parts.push(type === TimeConditionType.EVERY_HOUR ?
+         `${time(c.hour, c.minute)} - ${time(c.hourEnd, c.minuteEnd)}` : time(c.hour, c.minute));
+      const zone = c.timeZoneLabel || c.timeZone;
+
+      if(zone) {
+         parts[parts.length - 1] += ` (${zone})`;
+      }
+
+      if(type === TimeConditionType.EVERY_DAY) {
+         if(c.weekdayOnly) {
+            parts.push("_#(js:em.scheduler.timeCondition.weekday)");
+         }
+         else if(c.interval > 0) {
+            parts.push(Tool.formatCatalogString(
+               "_#(js:em.scheduler.timeCondition.daysInterval)", [c.interval]));
+         }
+      }
+      else if(type === TimeConditionType.EVERY_WEEK || type === TimeConditionType.EVERY_HOUR) {
+         parts.push(names(c.daysOfWeek, 1, this.weekdays));
+         const n = type === TimeConditionType.EVERY_WEEK ? c.interval : c.hourlyInterval;
+
+         if(n > 0) {
+            parts.push(Tool.formatCatalogString(type === TimeConditionType.EVERY_WEEK ?
+               "_#(js:em.scheduler.timeCondition.weeksInterval)" :
+               "_#(js:em.scheduler.timeCondition.hourlyInterval)", [n]));
+         }
+      }
+      else if(type === TimeConditionType.EVERY_MONTH) {
+         if(c.monthlyDaySelected) {
+            const i = this.daysOfMonthNum.indexOf(c.dayOfMonth);
+            parts.push(i >= 0 ? this.monthDays[i] : "");
+         }
+         else {
+            parts.push(`${this.monthWeeks[(c.weekOfMonth || 1) - 1] || ""} ` +
+               `${this.weekdays[(c.dayOfWeek || 1) - 1] || ""}`);
+         }
+
+         parts.push(names(c.monthsOfYear, 0, this.months));
+      }
+
+      return parts.filter(p => !!p && !!p.trim()).join(", ");
    }
 
    get formStartTimeData(): StartTimeData {
