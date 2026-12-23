@@ -108,6 +108,47 @@ class RichTitleProgressCatalogTest {
    }
 
    @Test
+   void theRunListNamesTheBarAsItsButtonDoes() throws Exception {
+      Map<String, String> words = Map.of(CORE, "Progress", EN, "Progress", FR, "Progression",
+                                         JA, "\u9032\u6357", ZH, "\u8fdb\u5ea6");
+
+      for(String file : FILES) {
+         PropertyResourceBundle bundle = load(file);
+         assertEquals(words.get(file), value(bundle, file, "richTitle.run.progress"), file);
+         assertEquals("+ " + words.get(file), value(bundle, file, "+ Progress"), file);
+      }
+   }
+
+   // the Gantt tooltip and binding pane use these
+   @Test
+   void theChartsProgressKeyIsLeftAlone() throws Exception {
+      for(String file : FILES) {
+         PropertyResourceBundle bundle = load(file);
+         assertEquals("Progress", value(bundle, file, "Progress"), file);
+         assertEquals("Numeric Measure (0 to 1)", value(bundle, file, "Progress Measure"), file);
+      }
+   }
+
+   @Test
+   void theMissingTextTipSaysABlankIsADash() throws Exception {
+      Map<String, String> dashes = Map.of(CORE, "dash", EN, "dash", FR, "tiret",
+                                          JA, "\u30c0\u30c3\u30b7\u30e5",
+                                          ZH, "\u7834\u6298\u53f7");
+      String was = "Screen readers say this when the value or the target is missing, or the " +
+         "target is zero or negative. The bar then shows its track only.";
+
+      for(String file : FILES) {
+         PropertyResourceBundle bundle = load(file);
+         String dash = dashes.get(file);
+         assertTrue(value(bundle, file, was + " Leave blank to say a dash.").contains(dash), file);
+         // the same word as the text run's tip
+         assertTrue(value(bundle, file, "Shown in place of a missing value. Leave blank to show " +
+            "a dash.").contains(dash), file);
+         assertFalse(bundle.containsKey(was), file);
+      }
+   }
+
+   @Test
    void noKeyEndsAWebTagEarly() {
       for(String key : KEYS) {
          assertFalse(key.contains(")"), key);
@@ -153,7 +194,7 @@ class RichTitleProgressCatalogTest {
       "Width in pixels",
       "If the value or target is missing, screen readers say",
       "Screen readers say this when the value or the target is missing, or the target is " +
-         "zero or negative. The bar then shows its track only.",
+         "zero or negative. The bar then shows its track only. Leave blank to say a dash.",
       "Driver: the ratio of value to target",
       "Empty: the ratio",
       "Hide when the value or target is missing",

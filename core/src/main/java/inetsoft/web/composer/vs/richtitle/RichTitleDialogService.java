@@ -610,17 +610,14 @@ public class RichTitleDialogService {
                   continue;
                }
 
-               int lines = run.getKeyLines();
+               int one = run.getHeight() / run.getKeyLines();
+               int last = run.getMoreTop() == null ? 0 : run.getMoreTop();
 
-               if(lines == 2 && run.getMoreTop() == null &&
-                  run.getEntries().stream().noneMatch(e -> e.getTop() > 0))
-               {
-                  lines = 1;
+               for(ResolvedKeyEntry entry : run.getEntries()) {
+                  last = Math.max(last, entry.getTop());
                }
 
-               int one = run.getHeight() / run.getKeyLines();
-
-               if(cell.getY() + line.getTop() + run.getTop() + one * lines > room) {
+               if(cell.getY() + line.getTop() + run.getTop() + last + one > room) {
                   return true;
                }
             }

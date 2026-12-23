@@ -448,6 +448,190 @@ class RichTitleKeyLayoutTest {
    }
 
    @Test
+   void twoLinesOfSwatchesKeepAGapAtEverySize() {
+      for(Font font : new Font[] { F11, F12 }) {
+         int line = (int) Math.ceil(M.height(font));
+         int tallest = 0;
+
+         for(int size = 6; size <= 50; size++) {
+            for(KeySwatch swatch : new KeySwatch[] { sized(size), sizedLine(size) }) {
+               String at = font.getSize() + " px, size " + size;
+               KeyLayout k = twoAndTwo(font, swatch, swatch);
+               assertTrue(swatchGap(k) >= 2, at + ", gap " + swatchGap(k));
+
+               for(ResolvedKeyEntry e : k.entries()) {
+                  int top = e.getSwatchTop() - e.getTop();
+                  assertTrue(top >= 0 && top + e.getSwatchHeight() <= line, at);
+                  assertTrue(e.getSwatchHeight() >= tallest, at);
+                  tallest = e.getSwatchHeight();
+                  assertEquals(swatch.width(e.getSwatchHeight()), e.getSwatchWidth(), at);
+               }
+            }
+         }
+
+         assertEquals(line - 2, tallest);
+      }
+   }
+
+   @Test
+   void onlyASwatchNearTheLineHeightIsShortened() {
+      int[][] expected = { { 6, 5, 11 }, { 15, 11, 5 }, { 18, 14, 2 }, { 50, 14, 2 } };
+
+      for(int[] e : expected) {
+         KeyLayout k = twoAndTwo(F12, sized(e[0]), sized(e[0]));
+         assertEquals(e[1], k.entries().get(0).getSwatchHeight(), "size " + e[0]);
+         assertEquals(e[2], swatchGap(k), "size " + e[0]);
+      }
+   }
+
+   @Test
+   void unequalSwatchesKeepTheGap() {
+      for(int[] sizes : new int[][] { { 50, 6 }, { 6, 50 }, { 50, 15 }, { 15, 50 } }) {
+         String at = sizes[0] + " over " + sizes[1];
+         assertTrue(swatchGap(twoAndTwo(F12, sized(sizes[0]), sizedLine(sizes[1]))) >= 2, at);
+         assertTrue(swatchGap(twoAndTwo(F12, sizedLine(sizes[0]), sized(sizes[1]))) >= 2, at);
+      }
+   }
+
+   @Test
+   void aShortenedSwatchMovesNoLabel() {
+      // recorded with the swatch as tall as the line
+      KeyLayout k = twoAndTwo(F12, sized(50), sized(50));
+      List<ResolvedKeyEntry> e = k.entries();
+      assertEquals(List.of(20, 82, 20, 82), e.stream().map(ResolvedKeyEntry::getTextX).toList());
+      assertEquals(List.of(0, 62, 0, 62), e.stream().map(ResolvedKeyEntry::getSwatchX).toList());
+      assertEquals(112, k.width());
+      assertEquals(14, e.get(0).getSwatchWidth());
+
+      k = twoAndTwo(F12, sizedLine(50), sizedLine(50));
+      e = k.entries();
+      assertEquals(List.of(44, 130, 44, 130), e.stream().map(ResolvedKeyEntry::getTextX).toList());
+      assertEquals(160, k.width());
+      assertEquals(35, e.get(0).getSwatchWidth());
+   }
+
+   @Test
+   void aCopyKeepsTheRoomOfItsSwatches() {
+      KeyLayout k = twoAndTwo(F12, sized(50), sized(50));
+      assertEquals(k.width(), k.copy().width());
+      assertEquals(k.moreX(), k.copy().moreX());
+   }
+
+   @Test
+   void aLegendLaidOutOnOneLineKeepsItsFullSwatch() {
+      KeyLayout k = KeyLayout.of(RunContent.key(F12, Color.BLACK, four(sized(50), sized(50)), MORE),
+                                 M, 1);
+      assertTrue(k.entries().stream().allMatch(e -> e.getSwatchHeight() == 16));
+      assertTrue(k.entries().stream().allMatch(e -> e.getSwatchWidth() == 16));
+   }
+
+   @Test
+   void aTinyLineStillHasASwatch() {
+      TextMeasurer tiny = new FakeTextMeasurer() {
+         @Override
+         public float height(Font font) {
+            return 2;
+         }
+      };
+      KeyLayout k = KeyLayout.of(RunContent.key(F12, Color.BLACK, four(sized(50), sized(50)), MORE),
+                                 tiny, 2);
+      assertTrue(k.entries().stream().allMatch(e -> e.getSwatchHeight() == 1));
+   }
+
+   @Test
+   void lineTwoIsUsedByAnEntryOrTheMoreText() {
+      KeyLayout k = layout2(GREEK4);
+      assertFalse(k.usesLineTwo());
+      k.fill(130);
+      assertTrue(k.usesLineTwo());
+      assertTrue(layout2(keys(33, entry("A"), entry("B"))).usesLineTwo());
+      assertFalse(layout2(KeyEntries.NONE).usesLineTwo());
+      assertFalse(layout(keys(33, entry("A"))).usesLineTwo());
+   }
+
+   @Test
+   void aSettledLineMovesWithItsSwatch() {
+      KeyLayout k = layout2(squares("Alpha", "Beta"));
+      List<ResolvedKeyEntry> at = k.entries(TitleColumn.Align.START, 0);
+      List<ResolvedKeyEntry> moved = k.entries(TitleColumn.Align.START, 8);
+
+      for(int i = 0; i < 2; i++) {
+         assertEquals(0, at.get(i).getTop());
+         assertEquals(8, moved.get(i).getTop());
+         assertEquals(at.get(i).getSwatchTop() + 8, moved.get(i).getSwatchTop());
+         assertEquals(at.get(i).getTextX(), moved.get(i).getTextX());
+      }
+   }
+
+   // a swatch at a legend's Symbol Size
+   private static KeySwatch sized(int size) {
+      return scaled(b -> Math.round(b * size / 12f), 4);
+   }
+
+   private static KeySwatch sizedLine(int size) {
+      KeySwatch square = sized(size);
+
+      return new KeySwatch() {
+         @Override
+         public int width(int h) {
+            return Math.round(h * 30f / 12);
+         }
+
+         @Override
+         public int height(int base) {
+            return square.height(base);
+         }
+
+         @Override
+         public int labelGap(int base) {
+            return square.labelGap(base);
+         }
+
+         @Override
+         public void paint(Graphics2D g, int x, int y, int height) {
+         }
+
+         @Override
+         public String svg(int height) {
+            return "<svg/>";
+         }
+      };
+   }
+
+   // two entries of one swatch, then two of another
+   private static KeyEntries four(KeySwatch one, KeySwatch two) {
+      return keys(4, new KeyEntry("Alpha", one), new KeyEntry("Betas", one),
+                  new KeyEntry("Gamma", two), new KeyEntry("Delta", two));
+   }
+
+   // laid out with the first swatch on line one and the second on line two
+   private static KeyLayout twoAndTwo(Font font, KeySwatch one, KeySwatch two) {
+      KeyLayout k = KeyLayout.of(RunContent.key(font, Color.BLACK, four(one, two), MORE), M, 2);
+      int line = (int) Math.ceil(M.height(font));
+
+      for(int room = 1; room < 1000; room++) {
+         KeyLayout copy = k.copy();
+         copy.fill(room);
+         List<ResolvedKeyEntry> e = copy.entries();
+
+         if(e.size() == 4 && e.get(1).getTop() == 0 && e.get(2).getTop() == line) {
+            return copy;
+         }
+      }
+
+      return fail("no room holds two entries on each line");
+   }
+
+   // from the lowest swatch on line one to the highest on line two
+   private static int swatchGap(KeyLayout k) {
+      int bottom = k.entries().stream().filter(e -> e.getTop() == 0)
+         .mapToInt(e -> e.getSwatchTop() + e.getSwatchHeight()).max().orElseThrow();
+      int top = k.entries().stream().filter(e -> e.getTop() > 0)
+         .mapToInt(ResolvedKeyEntry::getSwatchTop).min().orElseThrow();
+      return top - bottom;
+   }
+
+   @Test
    void oneLineIsUnchanged() {
       KeyLayout k = layout(GREEK4);
       assertEquals(1, k.lines());

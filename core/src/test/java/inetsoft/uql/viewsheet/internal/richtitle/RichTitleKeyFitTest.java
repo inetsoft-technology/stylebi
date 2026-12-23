@@ -45,6 +45,10 @@ class RichTitleKeyFitTest {
    private static final String[] GREEK = { "Alpha", "Beta", "Gamma", "Delta" };
    // 27 characters, 162 wide
    private static final String QUARTERLY = "Quarterly revenue by region";
+   // Auto, then a cell's own settings
+   private static final TitleCell.VAlign[] V_ALIGNS = {
+      null, TitleCell.VAlign.START, TitleCell.VAlign.CENTER, TitleCell.VAlign.END
+   };
 
    @Test
    void loneKeyGivesWayToItsCell() {
@@ -864,6 +868,174 @@ class RichTitleKeyFitTest {
       }
    }
 
+   @Test
+   void oneLineInUseSitsWhereTheCellPutsIt() {
+      // slack under auto and set rows; two 24 tall rows and a gap; an odd slack
+      Map<Integer, int[]> rows = new LinkedHashMap<>();
+      rows.put(0, new int[] { 0, 0, 8, 16 });
+      rows.put(32, new int[] { 0, 0, 8, 16 });
+      rows.put(33, new int[] { 0, 0, 8, 17 });
+      rows.put(40, new int[] { 0, 0, 12, 24 });
+
+      for(TitleColumn.Align align : TitleColumn.Align.values()) {
+         for(int row : rows.keySet()) {
+            for(int i = 0; i < V_ALIGNS.length; i++) {
+               String at = align + ", row " + row + ", " + V_ALIGNS[i];
+               Title t = wrapLegend(align, row, squares("Alpha", "Beta"));
+               t.cellAt(0, 0).setVAlign(V_ALIGNS[i]);
+               ResolvedRichTitle rt = t.layout(150);
+               assertEquals(2, keyRun(rt).getKeyLines(), at);
+               assertEquals(rows.get(row)[i], lineTop(rt, 0, 0), at);
+               assertEquals(row == 0 ? 32 : row, rt.getContentHeight(), at);
+            }
+         }
+      }
+
+      int[] tops = { 0, 0, 18, 36 };
+
+      for(int i = 0; i < V_ALIGNS.length; i++) {
+         Title t = ownLegend(squares("Alpha", "Beta"));
+         t.cellAt(0, 1).setVAlign(V_ALIGNS[i]);
+         ResolvedRichTitle rt = t.layout(260);
+         assertEquals(tops[i], lineTop(rt, 0, 1), "two rows, " + V_ALIGNS[i]);
+         assertEquals(52, rt.getContentHeight());
+         assertArrayEquals(new int[] { 24, 24 }, rt.getRowHeights());
+      }
+   }
+
+   @Test
+   void twoLinesInUseStayWhereTheyWere() {
+      Map<Integer, int[]> rows = new LinkedHashMap<>();
+      rows.put(0, new int[] { 0, 0, 0, 0 });
+      rows.put(32, new int[] { 0, 0, 0, 0 });
+      rows.put(40, new int[] { 0, 0, 4, 8 });
+
+      // an entry on line two, the "+N more" after one, and the "+N more" alone
+      List<KeyEntries> used = List.of(squares(GREEK), many(30),
+                                      ofTotal(33, squares("Alpha", "Beta")));
+
+      for(int row : rows.keySet()) {
+         for(int i = 0; i < V_ALIGNS.length; i++) {
+            for(KeyEntries keys : used) {
+               String at = "row " + row + ", " + V_ALIGNS[i] + ", " + keys.total();
+               Title t = wrapLegend(TitleColumn.Align.START, row, keys);
+               t.cellAt(0, 0).setVAlign(V_ALIGNS[i]);
+               ResolvedRichTitle rt = t.layout(150);
+               assertEquals(rows.get(row)[i], lineTop(rt, 0, 0), at);
+               assertEquals(0, keyRun(rt).getEntries().get(0).getTop(), at);
+            }
+         }
+      }
+   }
+
+   @Test
+   void oneLineInUseSitsAsWithoutWrap() {
+      for(Font font : new Font[] { new Font("Dialog", Font.PLAIN, 11), F12 }) {
+         for(int row = 32; row <= 60; row++) {
+            for(TitleCell.VAlign v : V_ALIGNS) {
+               for(CellBox box : new CellBox[] { null, padded() }) {
+                  ResolvedRichTitle[] rt = new ResolvedRichTitle[2];
+
+                  for(int lines = 1; lines <= 2; lines++) {
+                     Title t = new Title();
+                     t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+                     t.row(row);
+                     TitleCell cell = t.cell(0, 0);
+                     cell.setMaxLines(lines);
+                     cell.setVAlign(v);
+                     cell.setBox(box);
+                     t.key(cell, squares("Alpha", "Beta"), font);
+                     rt[lines - 1] = t.layout(166);
+                  }
+
+                  String at = font.getSize() + " px, row " + row + ", " + v + ", " + box;
+                  assertEquals(lineTop(rt[0], 0, 0), lineTop(rt[1], 0, 0), at);
+                  assertEquals(swatchTop(rt[0]), swatchTop(rt[1]), at);
+                  assertEquals(rt[0].getContentHeight(), rt[1].getContentHeight(), at);
+               }
+            }
+         }
+      }
+   }
+
+   @Test
+   void theTitleHeightNeverFollowsTheLinesInUse() {
+      List<KeyEntries> data = List.of(KeyEntries.NONE, squares("Alpha"), squares("Alpha", "Beta"),
+                                      squares(GREEK), many(30), squares("Alpha"));
+
+      for(TitleCell.VAlign v : V_ALIGNS) {
+         Set<Integer> heights = new HashSet<>();
+         Set<List<Integer>> boxes = new HashSet<>();
+         List<Integer> tops = new ArrayList<>();
+
+         for(KeyEntries keys : data) {
+            Title t = wrapLegend(TitleColumn.Align.START, 0, keys);
+            CellBox box = padded();
+            box.setFill(false);
+            t.cellAt(0, 0).setBox(box);
+            t.cellAt(0, 0).setVAlign(v);
+            ResolvedRichTitle rt = t.layout(166);
+            heights.add(rt.getContentHeight());
+            boxes.add(List.of(at(rt, 0, 0).getBoxY(), at(rt, 0, 0).getBoxHeight()));
+
+            if(!keys.entries().isEmpty()) {
+               tops.add(lineTop(rt, 0, 0));
+            }
+         }
+
+         assertEquals(Set.of(38), heights, "" + v);
+         assertEquals(Set.of(List.of(0, 38)), boxes, "" + v);
+         int one = v == TitleCell.VAlign.CENTER ? 11 : v == TitleCell.VAlign.END ? 19 : 3;
+         assertEquals(List.of(one, one, 3, 3, one), tops, "" + v);
+      }
+   }
+
+   @Test
+   void anAutoCellStaysAtTheTopOfItsRoomInACenteredRow() {
+      Title t = new Title();
+      t.col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      t.title.getRows().add(new TitleRow(40, TitleRow.VAlign.CENTER));
+      TitleCell cell = t.cell(0, 0);
+      cell.setMaxLines(2);
+      t.key(cell, squares("Alpha", "Beta"));
+      assertEquals(4, lineTop(t.layout(150), 0, 0));
+
+      // the same setting on the cell itself moves the line
+      cell.setVAlign(TitleCell.VAlign.CENTER);
+      assertEquals(12, lineTop(t.layout(150), 0, 0));
+   }
+
+   @Test
+   void legendsOnOneLineSettleOnlyTogether() {
+      KeyEntries one = squares("A");
+      Title t = wrapLegend(TitleColumn.Align.START, 0, one, one);
+      t.cellAt(0, 0).setVAlign(TitleCell.VAlign.END);
+      List<ResolvedRun> keys = keyRuns(t.layout(400));
+      assertEquals(List.of(16, 16), keys.stream().map(k -> k.getEntries().get(0).getTop())
+         .collect(Collectors.toList()));
+
+      t = wrapLegend(TitleColumn.Align.START, 0, one, ofTotal(33, one));
+      t.cellAt(0, 0).setVAlign(TitleCell.VAlign.END);
+      keys = keyRuns(t.layout(400));
+      assertEquals(16, keys.get(1).getMoreTop());
+      assertEquals(List.of(0, 0), keys.stream().map(k -> k.getEntries().get(0).getTop())
+         .collect(Collectors.toList()));
+   }
+
+   @Test
+   void aRowTooShortForTwoLinesPlacesTheOneLineAsBefore() {
+      int[] tops = { 0, 0, 2, 4 };
+
+      for(int i = 0; i < V_ALIGNS.length; i++) {
+         Title t = wrapLegend(TitleColumn.Align.START, 20, squares("Alpha", "Beta"));
+         t.cellAt(0, 0).setVAlign(V_ALIGNS[i]);
+         ResolvedRichTitle rt = t.layout(150);
+         assertEquals(1, keyRun(rt).getKeyLines());
+         assertEquals(tops[i], lineTop(rt, 0, 0), "" + V_ALIGNS[i]);
+         assertEquals(0, keyRun(rt).getEntries().get(0).getTop());
+      }
+   }
+
    // two fill start text rows with an end column legend of up to two lines across both
    private static Title ownLegend(KeyEntries keys) {
       Title t = new Title();
@@ -1086,6 +1258,19 @@ class RichTitleKeyFitTest {
          .collect(Collectors.toList());
    }
 
+   // where the cell's first key line is drawn, below the cell's top
+   private static int lineTop(ResolvedRichTitle rt, int r, int c) {
+      ResolvedLine line = at(rt, r, c).getLines().get(0);
+      ResolvedRun key = line.getRuns().get(0);
+      return line.getTop() + key.getTop() + key.getEntries().get(0).getTop();
+   }
+
+   private static int swatchTop(ResolvedRichTitle rt) {
+      ResolvedLine line = at(rt, 0, 0).getLines().get(0);
+      ResolvedRun key = line.getRuns().get(0);
+      return line.getTop() + key.getTop() + key.getEntries().get(0).getSwatchTop();
+   }
+
    // where the last label on the line ends
    private static int lineEnd(ResolvedRun key, int top) {
       return entriesOn(key, top).stream()
@@ -1248,9 +1433,13 @@ class RichTitleKeyFitTest {
       }
 
       void key(TitleCell cell, KeyEntries keys) {
+         key(cell, keys, F12);
+      }
+
+      void key(TitleCell cell, KeyEntries keys, Font font) {
          String id = id();
          cell.getRuns().add(new KeyRun(id));
-         content.put(id, RunContent.key(F12, Color.BLACK, keys, MORE));
+         content.put(id, RunContent.key(font, Color.BLACK, keys, MORE));
       }
 
       ResolvedRichTitle layout(int width) {

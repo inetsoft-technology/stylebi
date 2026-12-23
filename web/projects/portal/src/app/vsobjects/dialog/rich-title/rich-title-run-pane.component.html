@@ -227,11 +227,11 @@
             <div class="shell-form-row--field">
               <div class="form-floating">
                 <input type="text" class="form-control" id="rich-title-progress-null-text"
-                  title="_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only.)"
+                  title="_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only. Leave blank to say a dash.)"
                   [value]="run.nullText == null ? '' : run.nullText"
                   (input)="setNullText($any($event.target).value)">
                 <label for="rich-title-progress-null-text"
-                  title="_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only.)">_#(js:If the value or target is missing, screen readers say)</label>
+                  title="_#(js:Screen readers say this when the value or the target is missing, or the target is zero or negative. The bar then shows its track only. Leave blank to say a dash.)">_#(js:If the value or target is missing, screen readers say)</label>
               </div>
               <ng-container [ngTemplateOutlet]="found" [ngTemplateOutletContext]="{$implicit: 'NULL_TEXT'}"></ng-container>
             </div>
