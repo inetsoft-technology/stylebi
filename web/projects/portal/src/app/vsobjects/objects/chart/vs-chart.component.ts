@@ -121,6 +121,7 @@ import { VSAnnotation } from "../annotation/vs-annotation.component";
 import { VSPreviewTable } from "../table/vs-preview-table.component";
 import { VSHiddenAnnotation } from "../annotation/vs-hidden-annotation.component";
 import { OutOfZoneDirective } from "../../../widget/directive/out-of-zone.directive";
+import { VSRichTitle } from "../title/vs-rich-title.component";
 import { VSTitle } from "../title/vs-title.component";
 import { TooltipDirective } from "../../../widget/tooltip/tooltip.directive";
 import { VSPopComponentDirective } from "../data-tip/vs-pop-component.directive";
@@ -160,7 +161,7 @@ const CHART_WIZARD_CHANGE_TITLE_URL = "/events/vswizard/preview/changeDescriptio
     templateUrl: "vs-chart.component.html",
     styleUrls: ["vs-chart.component.scss"],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [VSDataTipDirective, VSPopComponentDirective, TooltipDirective, VSTitle, ChartArea, OutOfZoneDirective, VSHiddenAnnotation, VSPreviewTable, VSAnnotation, VSLoadingDisplay]
+    imports: [VSDataTipDirective, VSPopComponentDirective, TooltipDirective, VSTitle, ChartArea, OutOfZoneDirective, VSRichTitle, VSHiddenAnnotation, VSPreviewTable, VSAnnotation, VSLoadingDisplay]
 })
 export class VSChart extends AbstractVSObject<VSChartModel>
    implements OnInit, OnDestroy, SelectableObject
@@ -371,6 +372,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          // briefly re-show stale axis positions on Pareto charts. (Bug #74260)
          if(this.freshChartAreas?.completed) {
             this.clearTipVersion(this._model);
+            this.clearFooter(this._model);
             Object.assign(this._model, this.freshChartAreas);
             this.applyMaxBoxTileSize(this._model);
             this.freshChartAreas = null;
@@ -1088,6 +1090,13 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       model.lazyTips = undefined;
    }
 
+   // every chart areas command brings the footer the chart has by then, or none
+   private clearFooter(model: VSChartModel): void {
+      delete model.footer;
+      delete model.footerSpoken;
+      delete model.footerBand;
+   }
+
    /**
     * Load the tooltip of a region of a chart that has too many points to have the tooltips in
     * the chart areas. Emits null if there is no tooltip. If the graph the chart areas were
@@ -1397,6 +1406,13 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       if(event.button == 0) {
          this.clickTitleHyperlink();
+      }
+   }
+
+   // a press on the footer is on the chart, not on a part of it
+   pressFooter(): void {
+      if(!this.viewer || this.context.binding) {
+         this.clearSelection();
       }
    }
 
@@ -1838,6 +1854,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       // the command has the lazy tooltip fields only when the regions need them
       this.clearTipVersion(this.model);
+      this.clearFooter(this.model);
       this.tipRefreshPending = false;
       Object.assign(this.model, command);
       this.applyMaxBoxTileSize(this.model);
@@ -2091,6 +2108,15 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    get chartContainerBounds(): Rectangle {
       return new Rectangle(this.model.objectFormat.left, this.model.objectFormat.top,
          this.model.objectFormat.width, this.model.objectFormat.height);
+   }
+
+   get footerLeft(): number {
+      return (this.model.padding?.left || 0) + cssBorderWidth(this.model.objectFormat.border?.left);
+   }
+
+   get footerBottom(): number {
+      return (this.model.padding?.bottom || 0) +
+         cssBorderWidth(this.model.objectFormat.border?.bottom);
    }
 
    get horizontalResizerShown(): boolean {

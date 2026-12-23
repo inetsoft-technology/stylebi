@@ -62,6 +62,23 @@ class SetChartAreasCommandJsonTest {
       assertEquals(expected, keys(json));
    }
 
+   @Test
+   void aReplyWithAFooterWritesIt() {
+      ResolvedRichTitle footer = new ResolvedRichTitle(240, new int[] { 240 }, new int[] { 12 },
+                                                       List.of());
+      footer.setLaneHeight(12);
+
+      JsonNode json = MAPPER.valueToTree(
+         minimal().footer(footer).footerSpoken("Source: Billing").footerBand(16).build());
+
+      assertEquals(12, json.get("footer").get("laneHeight").asInt());
+      assertEquals("Source: Billing", json.get("footerSpoken").asText());
+      assertEquals(16, json.get("footerBand").asInt());
+      Set<String> expected = new TreeSet<>(PLAIN_KEYS);
+      expected.addAll(List.of("footer", "footerSpoken", "footerBand"));
+      assertEquals(expected, keys(json));
+   }
+
    // the fields every reply sets, as the fallback replies do
    private static SetChartAreasCommand.Builder minimal() {
       SetChartAreasCommand.Builder builder = SetChartAreasCommand.builder();

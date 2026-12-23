@@ -186,6 +186,75 @@ class ChartFooterQueryTest {
       assertEquals(DataTime.of(first), info(box).getDataTime());
    }
 
+   // the reply the browser draws, after each event that reads the data or doesn't
+   @Test
+   void theReplyShowsWhenItsPlotsDataWasRead() throws Exception {
+      box = open(FooterFixtures.updated());
+      ((TextRun) info(box).getFooter().getRun("r2")).setFormat(
+         new XFormatInfo(XConstants.DATE_FORMAT, "yyyy-MM-dd HH:mm:ss.SSS"));
+      ConditionList limit = new ConditionList();
+      AssetCondition over = new AssetCondition(XSchema.INTEGER);
+      over.setOperation(XCondition.GREATER_THAN);
+      over.addValue("$(least)");
+      limit.append(new ConditionItem(column("id"), over, 0));
+      ((ChartVSAssembly) box.getViewsheet().getAssembly(CHART)).setPreConditionList(limit);
+      box.getVariableTable().put("least", 0);
+
+      String opened = replied();
+      Thread.sleep(20);
+      assertEquals(opened, replied(), "asked again");
+      box.clearGraph(CHART);
+      assertEquals(opened, replied(), "a redraw");
+
+      Thread.sleep(20);
+      executions.set(0);
+      refresh(box);
+      String refreshed = replied();
+      assertEquals(1, executions.getAndSet(0), "premise: it read again");
+      assertTrue(refreshed.compareTo(opened) > 0, opened + " " + refreshed);
+
+      Thread.sleep(20);
+      input(15);
+      String filtered = replied();
+      assertEquals(1, executions.getAndSet(0), "premise: an input reads again");
+      assertTrue(filtered.compareTo(refreshed) > 0, refreshed + " " + filtered);
+
+      // the value before is served from the cache
+      Thread.sleep(20);
+      input(0);
+      String back = replied();
+      assertEquals(0, executions.get(), "premise: read before");
+      assertEquals(refreshed, back);
+
+      // a bookmark puts another copy of the chart in the view
+      ChartVSAssembly restored =
+         (ChartVSAssembly) box.getViewsheet().getAssembly(CHART).clone();
+      restored.getChartInfo().setDataTime(null);
+      box.getViewsheet().addAssembly(restored);
+      Thread.sleep(20);
+      input(15);
+      assertSame(DataTime.PENDING, info(box).getDataTime(), "premise");
+      assertEquals(filtered, replied());
+   }
+
+   private void input(int least) throws Exception {
+      box.getVariableTable().put("least", least);
+      box.reset(new ChangedAssemblyList());
+      box.resetDataMap(CHART);
+      box.clearGraph(CHART);
+   }
+
+   // the time in the footer of the chart areas reply
+   private String replied() throws Exception {
+      ChartTitleFailureEveryRequestTest.Areas areas =
+         ChartTitleFailureEveryRequestTest.refreshChartAreas(box, ThreadContext.getPrincipal());
+      assertNull(areas.failure(), "premise: a plot");
+      String text = FooterFixtures.drawn(areas.command().footer());
+      String start = "Source: Billing|Updated ";
+      assertTrue(text.startsWith(start + "20"), text);
+      return text.substring(start.length());
+   }
+
    @Test
    void aFooterRunsNoQuery() throws Exception {
       int[] plain = queries(null);

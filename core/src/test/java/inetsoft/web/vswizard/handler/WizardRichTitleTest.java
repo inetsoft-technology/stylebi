@@ -393,6 +393,65 @@ class WizardRichTitleTest {
       assertFalse(xml().contains("<richTitle"));
    }
 
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void theFooterStaysWithARichOrAPlainTitle(boolean rich) throws Exception {
+      RichTitle footer = FooterFixtures.twoRows();
+      RichTitle before = footer.clone();
+      info().setFooter(footer);
+
+      if(!rich) {
+         info().setRichTitle(null);
+      }
+
+      open();
+      change(MAX);
+      assertEquals(before, preview().getFooter());
+      assertNotSame(footer, preview().getFooter());
+      ((TextRun) preview().getFooter().getRun("r1")).setValue("Edited");
+      assertEquals(before, footer, "the original's footer is left alone");
+      change(cinfo -> { });
+      assertEquals(before, preview().getFooter());
+      close(true);
+
+      assertEquals(before, info().getFooter());
+      assertTrue(info().isFooterActive());
+      assertEquals(rich, info().getRichTitle() != null);
+      assertTrue(xml().contains("<chartFooter"), "the saved footer");
+   }
+
+   @Test
+   void theFootersTranslationsAndValuesStay() throws Exception {
+      info().setFooter(FooterFixtures.texts("Source", "=200 * 2"));
+      ViewsheetInfo ids = rvs().getViewsheet().getViewsheetInfo();
+      ids.setLocalID(CHART + "^_^Footer.Run.r1", "wizFooter");
+      open();
+      change(MAX);
+      close(true);
+
+      assertEquals("wizFooter",
+                   VSUtil.getLocalMap(rvs().getViewsheet(), CHART).get("Footer.Run.r1"));
+      TextRun kept = (TextRun) info().getFooter().getRun("r2");
+      assertEquals(400.0, ((Number) kept.getValue().getRuntimeValue(true)).doubleValue());
+   }
+
+   @Test
+   void cancelLeavesTheFooterAndNoneIsMade() throws Exception {
+      open();
+      change(MAX);
+      assertNull(preview().getFooter());
+      close(true);
+      assertNull(info().getFooter());
+      assertFalse(xml().contains("<chartFooter"));
+
+      RichTitle footer = FooterFixtures.updated();
+      info().setFooter(footer);
+      open();
+      change(MAX);
+      close(false);
+      assertSame(footer, info().getFooter());
+   }
+
    @Test
    void aClassicTargetStoresTheTitleAndShowsItsText() throws Exception {
       String auto = ChartAutoTitle.titleFor(info().getVSChartInfo());

@@ -1245,6 +1245,229 @@ describe("VSChart Tests", () => {
       });
    });
 
+   describe("footer", () => {
+      const BAND = 32;
+      let matchMedia: PropertyDescriptor;
+
+      beforeEach(() => {
+         Object.assign(TestBed.inject(DataTipService),
+                       { isCurrentDataTip: vi.fn(), unfreeze: vi.fn() });
+         adhocFilterService.hideAdhocFilter = vi.fn();
+         // the chart area listens to the pixel ratio
+         matchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+         Object.defineProperty(window, "matchMedia", { configurable: true, writable: true,
+            value: () => ({ matches: false, addEventListener: vi.fn(),
+                            removeEventListener: vi.fn() }) });
+      });
+
+      afterEach(() => {
+         vi.restoreAllMocks();
+
+         if(matchMedia) {
+            Object.defineProperty(window, "matchMedia", matchMedia);
+         }
+         else {
+            delete (<any> window).matchMedia;
+         }
+      });
+
+      const footerModel = (text: string, width: number = 565): any => {
+         const run = (t: string, x: number) => ({
+            text: t, x, top: 0, width: 60, height: 12, ascent: 9, cssFont: "9px Roboto",
+            color: "#6b7280"
+         });
+         const cell = (row: number, col: number, x: number, runs: any[]) => ({
+            row, col, rowSpan: 1, colSpan: 1, x, y: row * 16, width: 200, height: 12, radius: 0,
+            boxX: 0, boxY: 0, boxWidth: 0, boxHeight: 0,
+            lines: [{ x: 0, top: 0, width: 60, height: 12, ascent: 9, runs }]
+         });
+         return {
+            width, columnWidths: [300, 200], rowHeights: [12, 12], columnGap: 16, rowGap: 4,
+            contentHeight: 28, laneHeight: 28, offsetY: 0,
+            cells: [cell(0, 0, 0, [run(text, 0)]), cell(0, 1, 365, [run("Source", 0)]),
+                    cell(1, 0, 0, [{ ...run(null, 0), kind: "symbol", path: "M0 0h10v10z" },
+                                   run("Forecast", 14)])]
+         };
+      };
+
+      const chartModel = (footer: boolean): VSChartModel => {
+         const model = TestUtils.createMockVSChartModel("Chart1");
+         model.sheetMaxMode = true;
+         model.chartType = 1;
+         model.objectFormat = <any> {
+            width: 600, height: 400, top: 40, left: 30, zIndex: 5,
+            border: { top: "3px solid #000", left: "1px solid #000", bottom: "2px solid #000",
+                      right: "3px solid #000" }
+         };
+         model.padding = <any> { top: 3, left: 10, bottom: 5, right: 12 };
+         model.titleVisible = true;
+         model.title = "Sales";
+         model.titleFormat = <any> { height: 24, padding: {}, wrapping: {},
+                                     border: { top: "", left: "", bottom: "", right: "" } };
+
+         if(footer) {
+            model.footer = footerModel("Updated 10:00");
+            model.footerSpoken = "Updated 10:00. Source. Forecast";
+            model.footerBand = BAND;
+         }
+
+         return model;
+      };
+
+      const render = (model: VSChartModel) => {
+         const fixture = TestBed.createComponent(VSChart);
+         fixture.componentInstance.model = model;
+         fixture.detectChanges();
+         return { chart: fixture.componentInstance, el: <HTMLElement> fixture.nativeElement };
+      };
+
+      const footers = (el: HTMLElement) =>
+         <HTMLElement[]> Array.from(el.querySelectorAll(".vs-chart > .chart-footer"));
+      const plots = (el: HTMLElement) =>
+         <HTMLElement[]> Array.from(el.querySelectorAll("chart-area .chart-container"));
+
+      it("lies at the bottom inside the padding and the border", () => {
+         const [footer] = footers(render(chartModel(true)).el);
+
+         expect(footer.tagName.toLowerCase()).toBe("vs-rich-title");
+         expect(footer.style.left).toBe("11px");
+         expect(footer.style.bottom).toBe("7px");
+         expect(footer.style.width).toBe("565px");
+         expect(footer.style.height).toBe("28px");
+         expect(footer.style.zIndex).toBe("6");
+      });
+
+      it("ends the plot's container a gap above it", () => {
+         const { el } = render(chartModel(true));
+         const [footer] = footers(el);
+         expect(plots(el).length).toBeGreaterThan(0);
+
+         for(const plot of plots(el)) {
+            const top = 400 - parseFloat(footer.style.bottom) - parseFloat(footer.style.height);
+            expect(parseFloat(plot.style.top)).toBe(30);
+            expect(parseFloat(plot.style.top) + parseFloat(plot.style.height)).toBe(top - 4);
+         }
+      });
+
+      it("takes only its band off the plot, with and without a title", () => {
+         for(const title of [true, false]) {
+            const boxes = [false, true].map(footer => {
+               const model = chartModel(footer);
+               model.titleVisible = title;
+               const { el } = render(model);
+               expect(footers(el).length).toBe(footer ? 1 : 0);
+               return plots(el).map(p => ({ top: p.style.top, left: p.style.left,
+                  width: p.style.width, height: parseFloat(p.style.height) }));
+            });
+            expect(boxes[1]).toEqual(boxes[0].map(b => ({ ...b, height: b.height - BAND })));
+         }
+      });
+
+      it("comes after the title and the plot, and is read once", () => {
+         const { el } = render(chartModel(true));
+         const children = Array.from(el.querySelector(".vs-chart").children)
+            .map(c => c.tagName.toLowerCase());
+         expect(children.indexOf("vs-title")).toBeGreaterThanOrEqual(0);
+         expect(children.indexOf("chart-area")).toBeGreaterThan(children.indexOf("vs-title"));
+         expect(children.indexOf("vs-rich-title")).toBe(children.indexOf("chart-area") + 1);
+
+         const [footer] = footers(el);
+         const read = <HTMLElement> footer.cloneNode(true);
+         read.querySelectorAll("[aria-hidden=true]").forEach(e => e.remove());
+         expect(read.textContent.trim()).toBe("Updated 10:00. Source. Forecast");
+         expect(footer.textContent).toContain("Updated 10:00");
+         expect(footer.querySelectorAll("button, [tabindex], [aria-live], [role]").length).toBe(0);
+         expect(footer.closest("[aria-live]")).toBeNull();
+      });
+
+      it("leaves a chart without one as it was", () => {
+         const { el, chart } = render(chartModel(false));
+         expect(el.querySelector("vs-rich-title")).toBeNull();
+         const keys = Object.keys(chart.model);
+         (<any> chart).chartArea = { axisLoaded: vi.fn(), resetScrollPosition: vi.fn() };
+         (<any> chart).detectChanges = vi.fn();
+         chart.processSetChartAreasCommand(<any> { completed: true, axes: [] });
+         const added = Object.keys(chart.model).filter(k => keys.indexOf(k) < 0);
+         expect(added.filter(k => k.startsWith("footer"))).toEqual([]);
+      });
+
+      const reply = (chart: VSChart, command: any) => {
+         vi.spyOn(chart.chartArea, "axisLoaded").mockImplementation(() => {});
+         vi.spyOn(chart.chartArea, "resetScrollPosition").mockImplementation(() => {});
+         chart.processSetChartAreasCommand(<any> { completed: true, axes: [], ...command });
+      };
+
+      it("follows each chart areas reply, and goes when a reply has none", () => {
+         const { el, chart } = render(chartModel(true));
+         reply(chart, { footer: footerModel("Updated 10:05"), footerBand: BAND,
+                        footerSpoken: "Updated 10:05" });
+         expect(footers(el)[0].textContent).toContain("Updated 10:05");
+         expect(footers(el)[0].textContent).not.toContain("10:00");
+         const height = parseFloat(plots(el)[0].style.height);
+
+         reply(chart, {});
+         expect(footers(el)).toEqual([]);
+         expect(chart.model.footerSpoken).toBeUndefined();
+         expect(parseFloat(plots(el)[0].style.height)).toBe(height + BAND);
+
+         reply(chart, { footer: footerModel("Updated 10:09"), footerBand: BAND });
+         expect(footers(el).length).toBe(1);
+      });
+
+      it("takes the time of the areas that came before their model", () => {
+         const { el, chart } = render(chartModel(true));
+         reply(chart, { footer: footerModel("Updated 10:05"), footerBand: BAND });
+         const model = chartModel(true);
+         model.sheetMaxMode = false;
+         chart.model = model;
+         (<any> chart).detectChanges();
+         expect(chart.model).toBe(model);
+         expect(footers(el)[0].textContent).toContain("Updated 10:05");
+
+         // areas without one belong to a chart that lost it
+         reply(chart, {});
+         const last = chartModel(true);
+         last.sheetMaxMode = false;
+         chart.model = last;
+         (<any> chart).detectChanges();
+         expect(chart.model).toBe(last);
+         expect(footers(el)).toEqual([]);
+      });
+
+      it("stays at the bottom of an enlarged chart", () => {
+         const model = chartModel(true);
+         model.maxMode = true;
+         model.objectFormat.width = 1000;
+         model.objectFormat.height = 700;
+         model.footer.width = 965;
+         const { el } = render(model);
+         expect(footers(el)[0].style.width).toBe("965px");
+         expect(footers(el)[0].style.bottom).toBe("7px");
+         const plot = plots(el)[0];
+         expect(parseFloat(plot.style.top) + parseFloat(plot.style.height))
+            .toBe(700 - 7 - 28 - 4);
+      });
+
+      it("a press on it lets go of the title in the composer, and does nothing in the viewer", () => {
+         const composer = new ContextProvider(false, true, false, false, false, false,
+                                              false, false, false, false, false);
+
+         for(const context of [null, composer]) {
+            const { chart, el } = render(chartModel(true));
+            chart.model.titleSelected = true;
+            chart.model.selectedRegions = <any> ["title"];
+
+            if(context) {
+               (<any> chart).context = context;
+            }
+
+            footers(el)[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+            expect(!!chart.model.titleSelected).toBe(!context);
+            expect(chart.model.selectedRegions.length).toBe(context ? 0 : 1);
+         }
+      });
+   });
+
    // Bug #82566: the tooltip of a point of a chart with too many points is not in the chart
    // areas, it is requested from the server when the point is hovered.
    describe("tooltip of a point of a large chart", () => {

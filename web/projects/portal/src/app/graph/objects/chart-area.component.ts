@@ -1664,7 +1664,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
          const chart = <VSChartModel> this.model;
          paddingTop = (chart.padding?.top || 0) +
             this.getBorderWidth(chart.objectFormat.border.top);
-         paddingBottom = (chart.padding?.bottom || 0) +
+         paddingBottom = (chart.padding?.bottom || 0) + (chart.footerBand || 0) +
             this.getBorderWidth(chart.objectFormat.border.bottom);
       }
 

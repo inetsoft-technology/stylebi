@@ -196,6 +196,18 @@
         }
       </chart-area>
     }
+    @if (model.footer) {
+      <vs-rich-title class="chart-footer"
+        [model]="model.footer"
+        [spoken]="model.footerSpoken"
+        [style.left.px]="footerLeft"
+        [style.bottom.px]="footerBottom"
+        [style.width.px]="model.footer.width"
+        [style.height.px]="model.footer.laneHeight"
+        [style.z-index]="viewer ? zIndex + 1 : 0"
+        (mousedown)="pressFooter()">
+      </vs-rich-title>
+    }
     <vs-preview-table [assemblyName]="getAssemblyName()" [linkUri]="vsInfo?.linkUri"
       [formatGetter]="formatFunction"
       [isDetails]="previewTableType === 'Details'"
