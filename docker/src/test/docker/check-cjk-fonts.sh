@@ -25,8 +25,9 @@ if [ ! -s "$fonts/noto-emoji/NotoEmoji-wght.ttf" ]; then
   echo "FAIL: $fonts/noto-emoji/NotoEmoji-wght.ttf is missing" >&2
   exit 1
 fi
-if ! grep -q "<from>.*/src/main/docker/fonts</from>" "$dir/../../../pom.xml"; then
-  echo "FAIL: docker/pom.xml does not copy src/main/docker/fonts into the image" >&2
+if ! grep -A1 "<from>.*/src/main/docker/fonts</from>" "$dir/../../../pom.xml" \
+    | grep -q "<into>/usr/local/share/fonts</into>"; then
+  echo "FAIL: docker/pom.xml does not copy src/main/docker/fonts to /usr/local/share/fonts" >&2
   exit 1
 fi
 echo "OK: docker/pom.xml adds the bundled Noto Emoji font"
