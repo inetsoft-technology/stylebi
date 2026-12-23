@@ -46,6 +46,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
+import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -317,15 +318,15 @@ class AbstractVSExporterExpandChartTest {
       AnnotationVSAssemblyInfo note = exported(exporter);
       assertTrue(note.isVisible(), "precondition: the annotation matches a chart row");
       // the real plot is half as wide as the expanded plot, so the annotation moves left of where it
-      // stays without the adjustment (x=416)
-      assertEquals(376, note.getPixelOffset().x, "the annotation should follow the fitted plot");
+      // stays without the adjustment
+      assertEquals(fittedX(exporter), note.getPixelOffset().x,
+         "the annotation should follow the fitted plot");
    }
 
    @Test
    void fitChartsRepositionsADataAnnotationInMatchLayout() throws Exception {
       plotResize(true, NEED_EXPAND_PERCENT);
       addDataAnnotation();
-      Point original = new Point(150, 100);
       CapturingExporter exporter = new CapturingExporter();
       exporter.setMatchLayout(true);
       exporter.setFitCharts(true);
@@ -334,7 +335,7 @@ class AbstractVSExporterExpandChartTest {
 
       AnnotationVSAssemblyInfo note = exported(exporter);
       assertTrue(note.isVisible(), "precondition: the annotation matches a chart row");
-      assertNotEquals(original, note.getPixelOffset(),
+      assertEquals(fittedX(exporter), note.getPixelOffset().x,
          "the annotation should follow the fitted plot");
    }
 
@@ -503,6 +504,23 @@ class AbstractVSExporterExpandChartTest {
    // the export works on a clone of the viewsheet
    private static AnnotationVSAssemblyInfo exported(AbstractVSExporter exporter) {
       return (AnnotationVSAssemblyInfo) exporter.getViewsheet().getAssembly("Note1").getInfo();
+   }
+
+   /**
+    * The exported x of the annotation when it follows the fitted plot. The plot bounds depend on
+    * the text metrics of the platform, so they are measured instead of hardcoded.
+    */
+   private int fittedX(CapturingExporter exporter) throws Exception {
+      // the plot of the graph that was written, and the expanded plot the annotation was placed in
+      Rectangle2D plot = exporter.written.get(0).graph.getPlotBounds();
+      Rectangle2D expanded =
+         getBox().getVGraphPair(CHART).getExpandedVGraph().getPlotBounds();
+      assertTrue(expanded.getWidth() > plot.getWidth() * 1.5,
+         "precondition: the expanded plot is wider than the real plot");
+      int chartX = exporter.getViewsheet().getAssembly(CHART).getPixelOffset().x;
+      // 150 is the x of the annotation in addDataAnnotation
+      return chartX + (int) Math.ceil(
+         (150 - plot.getX()) * plot.getWidth() / expanded.getWidth() + plot.getX());
    }
 
    private ViewsheetSandbox getBox() {
