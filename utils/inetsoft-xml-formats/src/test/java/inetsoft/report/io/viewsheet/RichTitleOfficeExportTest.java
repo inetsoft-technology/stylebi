@@ -28,6 +28,7 @@ import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RichTitleAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedFootnote;
@@ -141,7 +142,7 @@ class RichTitleOfficeExportTest {
       int[] calls = new int[1];
       PPTVSExporter exporter = new PPTVSExporter(show, out) {
          @Override
-         protected void drawRichTitle(ChartVSAssemblyInfo chart, TextVSAssembly box,
+         protected void drawRichTitle(RichTitleAssemblyInfo chart, TextVSAssembly box,
                                       ResolvedRichTitle rich, Insets insets, String alt)
          {
             calls[0]++;

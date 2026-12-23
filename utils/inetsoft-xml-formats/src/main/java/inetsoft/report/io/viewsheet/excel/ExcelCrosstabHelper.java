@@ -83,7 +83,7 @@ public class ExcelCrosstabHelper extends VSCrosstabHelper {
          excelRows[i] = Math.max(1, excelRows[i]);
       }
 
-      int titleH = PoiExcelVSUtil.getExcelTitleHeight(info);
+      int titleH = getExcelTitleHeight(info);
       int viewHeight = info.getPixelSize().height;
       int dataHeight = viewHeight - titleH;
       int allExcelRows = (int) Math.ceil((double) dataHeight / AssetUtil.defh);
@@ -113,6 +113,15 @@ public class ExcelCrosstabHelper extends VSCrosstabHelper {
    }
 
    /**
+    * Get the height of the title rows in the grid.
+    */
+   private int getExcelTitleHeight(TableDataVSAssemblyInfo info) {
+      // already whole grid rows
+      return info.isRichTitleActive() ? getDrawnTitleHeight(info) :
+         PoiExcelVSUtil.getExcelTitleHeight(info);
+   }
+
+   /**
     * Implementation of the abstarct method for writing crosstab cells to Excel.
     * @param startX the Crosstab's X coordinate in cells.
     * @param startY the Crosstab's Y coordinate in cells.
@@ -129,6 +138,12 @@ public class ExcelCrosstabHelper extends VSCrosstabHelper {
                                  Object dispObj, Hyperlink.Ref hyperlink,
                                  VSCompositeFormat parentformat, Rectangle rec)
    {
+      if(assembly.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info &&
+         info.isRichTitleActive())
+      {
+         format = ExcelRichTitle.getCellFormat(format, bounds.height);
+      }
+
       Dimension titleBounds = new Dimension(bounds);
       bounds.width = columnPixelW.length;
       bounds.height = (int) Math.ceil((double) bounds.height / AssetUtil.defh);
@@ -217,7 +232,7 @@ public class ExcelCrosstabHelper extends VSCrosstabHelper {
                                          VSTableLens lens)
    {
       Rectangle rec = super.getTableRectangle(info, lens);
-      int titleH = PoiExcelVSUtil.getExcelTitleHeight(info);
+      int titleH = getExcelTitleHeight(info);
       rec.y = info.getPixelOffset().y + titleH;
 
       if(info.isShrink()) {

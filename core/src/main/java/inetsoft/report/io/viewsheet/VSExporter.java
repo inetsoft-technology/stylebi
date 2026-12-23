@@ -87,6 +87,18 @@ public interface VSExporter {
    }
 
    /**
+    * The height this format gives a table's rich title. Only asked for an active rich title.
+    * @param cardWidth the width of the table's card.
+    * @param gridWidth the width of the drawn columns, or the card's when they aren't known.
+    * @param maxHeight the room inside the card.
+    */
+   default int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int gridWidth,
+                                  int maxHeight)
+   {
+      return Math.max(0, Math.min(info.getTitleHeight(cardWidth, true), maxHeight));
+   }
+
+   /**
     * The inset between a selection-family card edge and its rows in this format, or zero where
     * the format cannot represent one. Never null; the caller owns the copy.
     */

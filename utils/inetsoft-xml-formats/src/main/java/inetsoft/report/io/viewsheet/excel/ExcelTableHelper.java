@@ -89,7 +89,7 @@ public class ExcelTableHelper extends VSTableHelper {
          excelRows[i] = Math.max(1, excelRows[i]);
       }
 
-      int titleH = PoiExcelVSUtil.getExcelTitleHeight(info);
+      int titleH = getExcelTitleHeight(info);
       int viewHeight = info.getPixelSize().height;
       int dataHeight = viewHeight - titleH;
       int allExcelRows = (int) Math.ceil((double) dataHeight / AssetUtil.defh);
@@ -110,6 +110,15 @@ public class ExcelTableHelper extends VSTableHelper {
             break;
          }
       }
+   }
+
+   /**
+    * Get the height of the title rows in the grid.
+    */
+   private int getExcelTitleHeight(TableDataVSAssemblyInfo info) {
+      // already whole grid rows
+      return info.isRichTitleActive() ? getDrawnTitleHeight(info) :
+         PoiExcelVSUtil.getExcelTitleHeight(info);
    }
 
    protected boolean isBottom(int irow, int infoCols) {
@@ -133,6 +142,12 @@ public class ExcelTableHelper extends VSTableHelper {
                                  Object dispObj, Hyperlink.Ref hyperlink,
                                  VSCompositeFormat parentformat, Rectangle rec)
    {
+      if(assembly.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info &&
+         info.isRichTitleActive())
+      {
+         format = ExcelRichTitle.getCellFormat(format, bounds.height);
+      }
+
       boolean shrink = VSUtil.isAssemblyShrink(assembly);
       Dimension titleBounds = new Dimension(bounds);
       int width = shrink ? PoiExcelVSUtil.getShrinkTitleWidth(bounds.width, columnPixelW) :
@@ -239,7 +254,7 @@ public class ExcelTableHelper extends VSTableHelper {
    {
       Rectangle rec = super.getTableRectangle(info, lens);
       VSExporter exporter = this.getExporter();
-      int titleH = PoiExcelVSUtil.getExcelTitleHeight(info);
+      int titleH = getExcelTitleHeight(info);
       rec.y = info.getPixelOffset().y + titleH;
 
       // @by stephenwebster, fix bug1393453777738

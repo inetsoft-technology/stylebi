@@ -33,7 +33,7 @@ class VSTableHelperTest {
    @Test
    void getVisibleRowCountReturnsZeroForNullLens() {
       int[] result = new int[1];
-      assertDoesNotThrow(() -> result[0] = VSTableHelper.getVisibleRowCount(null, null, null));
+      assertDoesNotThrow(() -> result[0] = VSTableHelper.getVisibleRowCount(null, null, null, 0));
       assertEquals(0, result[0]);
    }
 }

@@ -962,19 +962,20 @@ class RichTitleExportTest {
       }
 
       @Override
-      protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+      protected void writeRichTitle(TextVSAssembly titleObj, RichTitleAssemblyInfo info,
                                     ResolvedRichTitle rich)
       {
          this.rich = rich;
-         richChart = info;
+         richChart = (ChartVSAssemblyInfo) info;
          super.writeRichTitle(titleObj, info, rich);
       }
 
       @Override
-      protected void drawRichTitle(ChartVSAssemblyInfo info, TextVSAssembly box,
+      protected void drawRichTitle(RichTitleAssemblyInfo info, TextVSAssembly box,
                                    ResolvedRichTitle rich, Insets insets, String alt)
       {
-         events.add(new TitleDraw(info, getTitleImageBounds(getHelper(), box, insets), insets,
+         events.add(new TitleDraw((ChartVSAssemblyInfo) info,
+                                  getTitleImageBounds(getHelper(), box, insets), insets,
                                   alt, false));
       }
 

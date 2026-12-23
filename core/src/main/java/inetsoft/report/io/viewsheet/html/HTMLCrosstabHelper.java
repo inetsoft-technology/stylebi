@@ -80,11 +80,10 @@ public class HTMLCrosstabHelper extends HTMLTableDataHelper {
       isWritten = new SparseMatrix();
       Rectangle2D bounds = vHelper.getBounds(info);
       initRowColumns(info, lens, bounds);
+      initTitle(info);
       fixShrinkTableBounds(info, bounds);
       VSCompositeFormat fmt = info.getFormat();
       StringBuffer table = new StringBuffer("");
-      int titleH = !((TitledVSAssemblyInfo) info).isTitleVisible() ? 0 :
-         ((TitledVSAssemblyInfo) info).getTitleHeight();
       table.append("<div style='");
       table.append(vHelper.getCSSStyles(bounds, fmt, true));
       table.append(";box-sizing:content-box;z-index:");
@@ -95,12 +94,12 @@ public class HTMLCrosstabHelper extends HTMLTableDataHelper {
          table.append(getGridBoxStart(bounds));
       }
 
-      table.append(vHelper.getTitle(info));
+      table.append(getTitle(info, bounds));
 
       try {
          writer.write(table.toString());
          appendTableStyle(writer, info, lens);
-         appendTableData(writer, getGridHeight(bounds) - titleH, info, lens);
+         appendTableData(writer, getGridHeight(bounds) - titleHeight, info, lens);
          writer.append(hasCardInset() ? "</div></div>" : "</div>");
       }
       catch(Exception e) {
