@@ -1500,7 +1500,7 @@ binding-editor {
 }
 
 .bg-node-selected {
-  background-color: var(--inet-shell-selected-bg-color);
+  background-color: var(--inet-list-selected-bg-color);
 }
 
 // wizard-binding-tree is the field-selection tree in the visualization
@@ -1512,7 +1512,7 @@ wizard-binding-tree .bg-node-selected {
 }
 
 .bg-portal-node-selected {
-  background-color: var(--inet-shell-selected-bg-color);
+  background-color: var(--inet-list-selected-bg-color);
 
   &.txt-primary,
   .txt-primary {
