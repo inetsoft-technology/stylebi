@@ -5394,7 +5394,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          if(!isPlan()) {
-            return super.getExpression(val, vars, forCondition);
+            // not the 3-argument overload, which would skip the check of a fractional value
+            // on an integral column (Bug #84665)
+            return super.getExpression(cond, val, vars, forCondition);
          }
 
          if(val instanceof DataRef) {
