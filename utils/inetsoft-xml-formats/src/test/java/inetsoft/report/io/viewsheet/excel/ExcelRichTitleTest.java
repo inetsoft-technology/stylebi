@@ -101,7 +101,7 @@ class ExcelRichTitleTest {
       assertEquals("One line", exporter.getTableTitleText(info));
       assertEquals("", exporter.getTableTitleText(info));
       assertEquals("", exporter.getTableTitleText(info));
-      assertEquals(20, exporter.getRichTitleHeight(info, 400, ROOM), "the rows go on");
+      assertEquals(20, exporter.getRichTitleHeight(info, 400, 400, ROOM), "the rows go on");
    }
 
    @Test

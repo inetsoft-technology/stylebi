@@ -523,14 +523,17 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
 
    /**
     * {@inheritDoc}
-    * @return whole grid rows, enough to read every line of the title when there is room.
+    * @return whole grid rows, enough to read every line of the title when there is room. The
+    *         title cell is as wide as the columns.
     */
    @Override
-   public int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int maxHeight) {
+   public int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int gridWidth,
+                                 int maxHeight)
+   {
       VSCompositeFormat format = info.getRichTitleFormat();
       return AssetUtil.defh * ExcelRichTitle.getRowCount(
          getTableTitleText(info).lines().toList(), format == null ? null : format.getFont(),
-         cardWidth, info.getTitleHeight(cardWidth, true), maxHeight);
+         gridWidth, info.getTitleHeight(cardWidth, true), maxHeight);
    }
 
    /**

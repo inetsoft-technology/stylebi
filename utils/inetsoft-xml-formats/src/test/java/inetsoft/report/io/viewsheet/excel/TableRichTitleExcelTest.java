@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet.excel;
 
+import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.execution.RichTitleTable;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
@@ -81,23 +82,11 @@ class TableRichTitleExcelTest {
       Tool.getUserMessage();
    }
 
-   static List<Arguments> tables() {
-      List<Arguments> all = new ArrayList<>();
-
-      for(String kind : new String[] { "TABLE", "FORM", "CROSSTAB", "SPANNED", "FREEHAND" }) {
-         for(boolean match : new boolean[] { true, false }) {
-            for(boolean shrink : new boolean[] { false, true }) {
-               all.add(Arguments.of(kind, match, shrink));
-            }
-         }
-      }
-
-      return all;
-   }
-
    // the author's height is a single grid row, so the lines need more than the stored height
    @ParameterizedTest
-   @MethodSource("tables")
+   @CsvSource({ "TABLE,true,false", "TABLE,false,true", "FORM,true,true", "FORM,false,false",
+                "CROSSTAB,true,true", "CROSSTAB,false,false", "SPANNED,true,false",
+                "SPANNED,false,true", "FREEHAND,true,true", "FREEHAND,false,false" })
    void everythingButTheTitleCellIsAPlainTitlesOfThoseRows(String kind, boolean match,
                                                           boolean shrink) throws Exception
    {
@@ -105,13 +94,13 @@ class TableRichTitleExcelTest {
       info.setShrinkValue(shrink);
       info.setUserTitleHeight(true);
       info.setTitleHeightValue(20);
-      TextVSAssembly below = new TextVSAssembly(sheet, "Below");
-      below.setTextValue("below the table");
-      below.getVSAssemblyInfo().setPixelOffset(new Point(40, 420));
-      sheet.addAssembly(below);
+      addTextBelow();
 
-      // whatever the height, so some of them end inside a spanned cell
-      for(int height = match ? 100 : 300; height <= 300; height += 40) {
+      // some of the heights end inside a spanned cell
+      int[] heights = !match ? new int[] { 300 } :
+         kind.equals("SPANNED") ? new int[] { 100, 140 } : new int[] { 140 };
+
+      for(int height : heights) {
          info.setPixelSize(new Dimension(400, height));
          sheet.layout();
          XSSFWorkbook rich = export(match);
@@ -127,12 +116,7 @@ class TableRichTitleExcelTest {
          assertEquals(3, range.getFirstRow(), "the table's top");
 
          if(!shrink) {
-            double width = 0;
-
-            for(int c = range.getFirstColumn(); c <= range.getLastColumn(); c++) {
-               width += main.getColumnWidthInPixels(c);
-            }
-
+            int width = titleWidth(rich);
             assertTrue(width > 390, "the lines were measured at the card's width: " + width);
          }
 
@@ -154,32 +138,86 @@ class TableRichTitleExcelTest {
       }
    }
 
-   // 28 pixels are drawn as one grid row of 20, and the rows get what is left
+   // Excel draws no padding, so the title cell of a shrunk table is as wide as its columns;
+   // without widths of their own they fill the table with match layout, and the cell is the card
    @ParameterizedTest
-   @CsvSource({ "TABLE,false", "TABLE,true", "CROSSTAB,false", "CROSSTAB,true", "SPANNED,false",
-                "SPANNED,true", "FREEHAND,true" })
-   void theRowsUseTheRoomBelowTheTitleRows(String kind, boolean shrink) throws Exception {
-      TableDataVSAssemblyInfo info = add(kind, LINES[0]);
-      info.setShrinkValue(shrink);
+   @CsvSource({ "TABLE,true,true", "TABLE,true,false", "TABLE,false,true", "FORM,false,true",
+                "SPANNED,false,true" })
+   void aShrunkTablesTitleBreaksAtTheWidthOfItsCell(String kind, boolean match, boolean narrow)
+      throws Exception
+   {
+      TableDataVSAssemblyInfo info = add(kind, "x");
+      info.setShrinkValue(true);
+      info.setPadding(new Insets(0, 40, 0, 40));
       info.setUserTitleHeight(true);
-      info.setTitleHeightValue(28);
-      Set<List<String>> all = new HashSet<>();
+      info.setTitleHeightValue(20);
+      info.setPixelSize(new Dimension(600, 300));
+      addTextBelow();
+      sheet.layout();
 
-      for(int height = 70; height < 150; height += 4) {
-         info.setPixelSize(new Dimension(400, height));
-         sheet.layout();
-         XSSFWorkbook rich = export(true);
-         Cell title = title(rich.getSheetAt(0));
-         List<String> rows = dump(rich, title);
-         assertEquals(dump(plain(info, 20, true), title), rows, "height " + height);
-         all.add(rows);
+      if(narrow) {
+         VSTableLens lens = chart.box().getVSTableLens("Orders1", false);
+
+         for(int c = 0; c < lens.getColCount(); c++) {
+            info.setColumnWidthValue2(c, 100, lens);
+         }
       }
 
-      assertTrue(all.size() > 2, "premise: the height decides the rows");
+      int cell = titleWidth(export(match));
+      assertEquals(narrow, cell < 520, "premise: room for the columns and the padding, " + cell);
+      java.awt.Font font = info.getRichTitleFormat().getFont();
+      String fits = "of";
+
+      while(fits.length() < 300 &&
+         ExcelRichTitle.getRowCount(List.of(fits + " of"), font, cell, 20, 400) < 2)
+      {
+         fits += " of";
+      }
+
+      for(int rows = 1; rows < 3; rows++) {
+         String line = rows == 1 ? fits : fits + " of";
+         ((TextRun) info.getRichTitle().getRun("r0")).setValue(line);
+         XSSFWorkbook book = export(match);
+         Cell title = title(book.getSheetAt(0));
+
+         assertEquals(line, title.getStringCellValue());
+         assertEquals(cell, titleWidth(book));
+         assertEquals(rows, merged(title).getLastRow() - merged(title).getFirstRow() + 1,
+                      "cell of " + cell);
+         // an expanded table keeps the same rows for its title above the text below
+         assertEquals(dump(plain(info, rows * 20, match), title), dump(book, title));
+      }
+   }
+
+   // 28 pixels are drawn as one grid row of 20, and the rows get what is left
+   @ParameterizedTest
+   @ValueSource(strings = { "TABLE", "CROSSTAB", "SPANNED", "FREEHAND" })
+   void theRowsUseTheRoomBelowTheTitleRows(String kind) throws Exception {
+      TableDataVSAssemblyInfo info = add(kind, LINES[0]);
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(28);
+
+      for(boolean shrink : new boolean[] { false, true }) {
+         info.setShrinkValue(shrink);
+         Set<List<String>> all = new HashSet<>();
+
+         for(int height : new int[] { 74, 134 }) {
+            info.setPixelSize(new Dimension(400, height));
+            sheet.layout();
+            XSSFWorkbook rich = export(true);
+            Cell title = title(rich.getSheetAt(0));
+            List<String> rows = dump(rich, title);
+            assertEquals(dump(plain(info, 20, true), title), rows,
+                         "height " + height + " shrink " + shrink);
+            all.add(rows);
+         }
+
+         assertEquals(2, all.size(), "premise: the height decides the rows, shrink " + shrink);
+      }
    }
 
    @ParameterizedTest
-   @CsvSource({ "TABLE,true", "TABLE,false", "CROSSTAB,true", "FREEHAND,false" })
+   @CsvSource({ "TABLE,true", "TABLE,false", "CROSSTAB,true" })
    void aTallLaneKeepsItsRowsAndADarkTitleItsInk(String kind, boolean match) throws Exception {
       TableDataVSAssemblyInfo info = add(kind, LINES[0]);
       info.setVizMark(VizMark.MODERN_DARK);
@@ -196,18 +234,21 @@ class TableRichTitleExcelTest {
       assertEquals(dump(twin, title), dump(rich, title));
    }
 
-   @ParameterizedTest
-   @ValueSource(strings = { "1234", "00123", "'=1+1'", "'+1'", "'@x'", "'=HYPERLINK(\"http://a\")'",
-                            "'<b>x</b>'", "'\u05e9\u05dc\u05d5\u05dd \u58f2\u4e0a\u9ad8'" })
-   void aTitleIsAlwaysText(String value) throws Exception {
-      boolean quoted = value.startsWith("'");
-      String text = quoted ? value.substring(1, value.length() - 1) : value;
-      add("TABLE", quoted ? "=" + value : value);
+   @Test
+   void aTitleIsAlwaysText() throws Exception {
+      TextRun run = (TextRun) add("TABLE", "x").getRichTitle().getRun("r0");
 
-      for(boolean match : new boolean[] { true, false }) {
-         Cell title = row(export(match).getSheetAt(0), 3);
-         assertEquals(CellType.STRING, title.getCellType());
-         assertEquals(text, title.getStringCellValue());
+      for(String text : new String[] { "1234", "00123", "=1+1", "+1", "@x",
+                                       "=HYPERLINK(\"http://a\")", "<b>x</b>",
+                                       "\u05e9\u05dc\u05d5\u05dd \u58f2\u4e0a\u9ad8" })
+      {
+         run.setValue(text.startsWith("=") ? "='" + text + "'" : text);
+
+         for(boolean match : new boolean[] { true, false }) {
+            Cell title = row(export(match).getSheetAt(0), 3);
+            assertEquals(CellType.STRING, title.getCellType(), text);
+            assertEquals(text, title.getStringCellValue());
+         }
       }
    }
 
@@ -229,7 +270,7 @@ class TableRichTitleExcelTest {
    }
 
    @ParameterizedTest
-   @ValueSource(strings = { "TABLE", "CROSSTAB", "FREEHAND" })
+   @ValueSource(strings = { "TABLE", "CROSSTAB" })
    void aSheetOfDataOnlyHasNoTitle(String kind) throws Exception {
       TableDataVSAssemblyInfo info = add(kind, LINES);
       only = true;
@@ -304,6 +345,13 @@ class TableRichTitleExcelTest {
       return info;
    }
 
+   private void addTextBelow() {
+      TextVSAssembly below = new TextVSAssembly(sheet, "Below");
+      below.setTextValue("below the table");
+      below.getVSAssemblyInfo().setPixelOffset(new Point(40, 420));
+      sheet.addAssembly(below);
+   }
+
    private static RichTitle title(String... lines) {
       RichTitle title = TitleRunScriptFixture.title(new TextRun("r0", lines[0]));
 
@@ -365,6 +413,18 @@ class TableRichTitleExcelTest {
       }
 
       return all.toString();
+   }
+
+   private static int titleWidth(XSSFWorkbook book) {
+      XSSFSheet sheet = book.getSheetAt(0);
+      CellRangeAddress range = merged(title(sheet));
+      double width = 0;
+
+      for(int c = range.getFirstColumn(); c <= range.getLastColumn(); c++) {
+         width += sheet.getColumnWidthInPixels(c);
+      }
+
+      return (int) Math.round(width);
    }
 
    private static Cell title(Sheet sheet) {

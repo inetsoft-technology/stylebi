@@ -62,6 +62,12 @@ class TableTitlesTest {
       assertEquals(400, TableTitles.getCardWidth(info, new int[] { 300, 300 }), "at most the table");
       assertEquals(400, TableTitles.getCardWidth(info, null));
       assertEquals(400, TableTitles.getCardWidth(info, new int[0]));
+
+      assertEquals(100 + 60, TableTitles.getGridWidth(info, columns, 400), "without the padding");
+      assertEquals(400, TableTitles.getGridWidth(info, new int[] { 300, 300 }, 400));
+      assertEquals(400, TableTitles.getGridWidth(info, null, 400));
+      info.setShrinkValue(false);
+      assertEquals(400, TableTitles.getGridWidth(info, columns, 400));
    }
 
    @Test
@@ -69,7 +75,7 @@ class TableTitlesTest {
       TableDataVSAssemblyInfo info = table(COMFORTABLE, SIZE).getTableDataVSAssemblyInfo();
       info.setVizMark(null);
       VSExporter exporter = mock(VSExporter.class);
-      when(exporter.getRichTitleHeight(any(), anyInt(), anyInt())).thenReturn(77);
+      when(exporter.getRichTitleHeight(any(), anyInt(), anyInt(), anyInt())).thenReturn(77);
 
       assertEquals(info.getTitleHeight(), TableTitles.getHeight(info, null, COMFORTABLE, exporter));
 
@@ -79,11 +85,11 @@ class TableTitlesTest {
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.setTitleVisible(false);
       assertEquals(0, TableTitles.getHeight(info, null, COMFORTABLE, exporter));
-      verify(exporter, never()).getRichTitleHeight(any(), anyInt(), anyInt());
+      verify(exporter, never()).getRichTitleHeight(any(), anyInt(), anyInt(), anyInt());
 
       info.setTitleVisible(true);
       assertEquals(77, TableTitles.getHeight(info, null, COMFORTABLE, exporter));
-      verify(exporter).getRichTitleHeight(info, 400, 250 - 32);
+      verify(exporter).getRichTitleHeight(info, 400, 400, 250 - 32);
    }
 
    @Test
@@ -92,9 +98,9 @@ class TableTitlesTest {
       int height = info.getTitleHeight(120, true);
 
       assertTrue(height > 15, "premise: it is cut");
-      assertEquals(height, exporter().getRichTitleHeight(info, 120, 250));
-      assertEquals(15, exporter().getRichTitleHeight(info, 120, 15));
-      assertEquals(0, exporter().getRichTitleHeight(info, 120, -4));
+      assertEquals(height, exporter().getRichTitleHeight(info, 120, 120, 250));
+      assertEquals(15, exporter().getRichTitleHeight(info, 120, 120, 15));
+      assertEquals(0, exporter().getRichTitleHeight(info, 120, 120, -4));
    }
 
    // a helper is asked per cell, but the title is laid out for the drawn columns once
@@ -104,7 +110,7 @@ class TableTitlesTest {
       TableDataVSAssemblyInfo info = table.getTableDataVSAssemblyInfo();
       info.setShrinkValue(true);
       VSExporter exporter = TableExportFixtures.exporter(COMFORTABLE, true);
-      when(exporter.getRichTitleHeight(any(), anyInt(), anyInt())).thenReturn(33, 44);
+      when(exporter.getRichTitleHeight(any(), anyInt(), anyInt(), anyInt())).thenReturn(33, 44);
       RecordingTableHelper helper = new RecordingTableHelper(table, exporter);
       VSTableLens lens = lens(table, 3);
       helper.calculateColumnsPosition(info, lens);
@@ -113,7 +119,7 @@ class TableTitlesTest {
       assertEquals(232, card, "premise: the card is shrunk");
       assertEquals(33, helper.getDrawnTitleHeight(info));
       assertEquals(33, helper.getDrawnTitleHeight(info));
-      verify(exporter, times(1)).getRichTitleHeight(info, card, 250 - 32);
+      verify(exporter, times(1)).getRichTitleHeight(info, card, 200, 250 - 32);
 
       // the same helper on another table
       helper.calculateColumnsPosition(info, lens);

@@ -3352,11 +3352,10 @@ public abstract class AbstractVSExporter implements VSExporter {
       int width = getExpandWidth(obj, lens, info.getPixelSize().width,
                                  getExpandTableWidth(obj, lens));
 
-      if(info.isShrink()) {
-         width = TableTitles.getCardWidth(info, getTableColumnWidths(obj, lens), width);
-      }
-
-      return getRichTitleHeight(info, width, Integer.MAX_VALUE);
+      int[] columns = info.isShrink() ? getTableColumnWidths(obj, lens) : null;
+      return getRichTitleHeight(info, TableTitles.getCardWidth(info, columns, width),
+                                TableTitles.getGridWidth(info, columns, width),
+                                Integer.MAX_VALUE);
    }
 
    /**

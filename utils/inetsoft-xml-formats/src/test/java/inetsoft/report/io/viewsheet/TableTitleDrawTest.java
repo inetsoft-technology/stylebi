@@ -449,9 +449,11 @@ class TableTitleDrawTest {
       }
 
       @Override
-      public int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int maxHeight) {
+      public int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int gridWidth,
+                                    int maxHeight)
+      {
          measured++;
-         return super.getRichTitleHeight(info, cardWidth, maxHeight);
+         return super.getRichTitleHeight(info, cardWidth, gridWidth, maxHeight);
       }
 
       @Override

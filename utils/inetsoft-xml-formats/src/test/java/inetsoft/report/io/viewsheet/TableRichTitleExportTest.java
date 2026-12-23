@@ -100,11 +100,6 @@ class TableRichTitleExportTest {
          // no message with the whole document
          assertFalse(low.equals(twin), "premise: the title's height matters, format " + format);
 
-         if(format == FileFormatInfo.EXPORT_TYPE_HTML) {
-            assertTrue(twin.equals(text(format, rich)), "format " + format);
-            continue;
-         }
-
          assertFalse(twin.equals(text(format, rich)), "the runs are drawn, format " + format);
 
          if(format == FileFormatInfo.EXPORT_TYPE_PNG) {

@@ -42,13 +42,27 @@ final class TableTitles {
     * @param width the table's width, which an expanded table takes on later.
     */
    static int getCardWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width) {
+      // the table's own padding, which the lane width takes off again, whatever the format insets
+      Insets padding = info.getPadding();
+      return getWidth(info, columnWidths, width,
+                      padding == null ? 0 : padding.left + padding.right);
+   }
+
+   /**
+    * Get the width of the drawn columns.
+    * @param width the table's width.
+    * @return the width of a shrunk table's columns, else the table's own.
+    */
+   static int getGridWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width) {
+      return getWidth(info, columnWidths, width, 0);
+   }
+
+   private static int getWidth(TableDataVSAssemblyInfo info, int[] columnWidths, int width,
+                               int total)
+   {
       if(!info.isShrink() || columnWidths == null || columnWidths.length == 0) {
          return width;
       }
-
-      // the table's own padding, which the lane width takes off again, whatever the format insets
-      Insets padding = info.getPadding();
-      int total = padding == null ? 0 : padding.left + padding.right;
 
       for(int columnWidth : columnWidths) {
          total += columnWidth;
@@ -77,6 +91,7 @@ final class TableTitles {
 
       Dimension size = info.getPixelSize();
       return exporter.getRichTitleHeight(info, getCardWidth(info, columnWidths),
+                                         getGridWidth(info, columnWidths, size.width),
                                          size.height - cardInset.top - cardInset.bottom);
    }
 }
