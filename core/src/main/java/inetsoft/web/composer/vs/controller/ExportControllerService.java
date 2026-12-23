@@ -75,6 +75,25 @@ public class ExportControllerService {
                                                 boolean onlyDataComponents, boolean exportAllTabbedTables,
                                                 CSVConfig csvConfig, Principal principal) throws Exception
    {
+      return exportViewsheet(runtimeId, format, type, matchesAssetIdFormat, match,
+                             expandSelections, current, previewPrintLayout, print, bookmarks,
+                             onlyDataComponents, exportAllTabbedTables, false, csvConfig,
+                             principal);
+   }
+
+   /**
+    * @param lightExport true to export dark content in light colors. A format that doesn't
+    *                    support it ignores it.
+    */
+   @ClusterWriteMethod
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public ViewsheetExportResult exportViewsheet(@ClusterProxyKey String runtimeId, int format, String type, boolean matchesAssetIdFormat,
+                                                boolean match, boolean expandSelections, boolean current,
+                                                boolean previewPrintLayout, boolean print, String[] bookmarks,
+                                                boolean onlyDataComponents, boolean exportAllTabbedTables,
+                                                boolean lightExport,
+                                                CSVConfig csvConfig, Principal principal) throws Exception
+   {
 
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
       rvs.getViewsheet().getViewsheetInfo().setMVOnDemand(false);
@@ -142,7 +161,7 @@ public class ExportControllerService {
 
          writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
                               expandSelections, current, bookmarks, onlyDataComponents,
-                              csvConfig, null, false, exportAllTabbedTables);
+                              csvConfig, null, false, exportAllTabbedTables, lightExport);
          binaryTransferService.closeOutputStream(data, out);
 
          String fileName = VSExportService.getViewsheetFileName(rvs.getEntry());
@@ -174,7 +193,8 @@ public class ExportControllerService {
                                      boolean excelToCSV) throws Exception
    {
       writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
-                           expandSelections, current, bookmarks, false, csvConfig, null, excelToCSV, false);
+                           expandSelections, current, bookmarks, false, csvConfig, null, excelToCSV, false,
+                           false);
    }
 
    private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
@@ -182,7 +202,7 @@ public class ExportControllerService {
                                      boolean match, boolean expandSelections, boolean current,
                                      String[] bookmarks, boolean onlyDataComponents,
                                      CSVConfig csvConfig, File excelFile, boolean excelToCSV,
-                                     boolean exportAllTabbedTables)
+                                     boolean exportAllTabbedTables, boolean lightExport)
       throws Exception
    {
       if(format == FileFormatInfo.EXPORT_TYPE_SNAPSHOT) {
@@ -191,6 +211,7 @@ public class ExportControllerService {
       else {
          VSExporter exporter = AbstractVSExporter.getVSExporter(
             format, PortalThemesManager.getColorTheme(), out, print, csvConfig);
+         exporter.setLightExport(lightExport);
 
          if(csvConfig != null && csvConfig.isFailOnFailedQuery() &&
             exporter instanceof AbstractVSExporter)

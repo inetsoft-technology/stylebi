@@ -147,6 +147,12 @@ public abstract class GeneralActionModel extends ScheduleActionModel {
    @Nullable
    public abstract Boolean emailOnlyDataComponents();
 
+   /**
+    * Null when the client doesn't know the option; the stored value is kept then.
+    */
+   @Nullable
+   public abstract Boolean emailLightExport();
+
    @Nullable
    public abstract Boolean saveMatchLayout();
 

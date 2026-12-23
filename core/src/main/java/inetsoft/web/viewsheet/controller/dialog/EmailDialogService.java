@@ -30,6 +30,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.util.IdentityNode;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import inetsoft.uql.viewsheet.vslayout.PrintLayoutResolver;
 import inetsoft.util.*;
 import inetsoft.util.log.LogLevel;
@@ -115,6 +116,7 @@ public class EmailDialogService {
          .matchLayout(matchLayout)
          .expandEnabled(expandComponentAllowed)
          .hasPrintLayout(hasPrintLayout)
+         .darkContent(VizModernizeUtil.hasDarkContent(vs))
          .csvConfig(CSVConfigModel.builder().from(new CSVConfig()).build())
          .tableDataAssemblies(tableDataAssemblies.toArray(new String[0]))
          .build();
@@ -250,8 +252,8 @@ public class EmailDialogService {
       try {
          emailService.emailViewsheet(
             rvs, formatType, books, matchLayout, expandSelections, onlyData, csvConfig,
-            exportAllTabbedTables, includeCurrent, toaddrs, ccaddrs, bccaddrs, from, subject,
-            body, isSendLink, linkUri, principal);
+            exportAllTabbedTables, fileFormatPaneModel.lightExport(), includeCurrent, toaddrs,
+            ccaddrs, bccaddrs, from, subject, body, isSendLink, linkUri, principal);
          message = MessageDialogModel.builder()
             .type(MessageCommand.Type.INFO)
             .success(true)

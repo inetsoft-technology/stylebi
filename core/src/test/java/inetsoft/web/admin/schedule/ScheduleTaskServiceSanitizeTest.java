@@ -461,6 +461,48 @@ class ScheduleTaskServiceSanitizeTest {
       assertFalse(action.isCompressFile());
    }
 
+   // Feature #85033, the light option follows the other email options
+   @Test
+   void sanitizeAction_noEmailDelivery_sameSheet_keepsTheStoredLightExport() {
+      allowNotificationEmail();
+      allowSaveToDisk();
+      denyEmailDelivery();
+
+      for(boolean stored : new boolean[] { true, false }) {
+         ViewsheetAction original = vsActionWithSheet("vs1");
+         original.setEmails("admin@example.com");
+         original.setEmailLightExport(stored);
+         ViewsheetAction action = vsActionWithSheet("vs1");
+         action.setEmails("admin@example.com");
+         action.setEmailLightExport(!stored);
+
+         service.sanitizeAction(action, original, principal);
+
+         assertEquals(stored, action.isEmailLightExport());
+      }
+   }
+
+   @Test
+   void sanitizeAction_noEmailDelivery_withoutAStoredEmail_clearsTheLightExport() {
+      allowNotificationEmail();
+      allowSaveToDisk();
+      denyEmailDelivery();
+
+      ViewsheetAction otherSheet = vsActionWithSheet("vs2");
+      otherSheet.setEmails("admin@example.com");
+      otherSheet.setEmailLightExport(true);
+
+      for(ViewsheetAction original : new ViewsheetAction[] { null, otherSheet }) {
+         ViewsheetAction action = vsActionWithSheet("vs1");
+         action.setEmails("user@example.com");
+         action.setEmailLightExport(true);
+
+         service.sanitizeAction(action, original, principal);
+
+         assertFalse(action.isEmailLightExport());
+      }
+   }
+
    @Test
    void sanitizeAction_noSaveToDisk_differentSheet_clears() {
       allowNotificationEmail();
