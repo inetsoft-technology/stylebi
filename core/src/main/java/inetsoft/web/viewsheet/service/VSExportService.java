@@ -919,94 +919,98 @@ public class VSExportService {
             // swap each other's cloned viewsheet mid-export, producing null table lenses (NPE
             // in the exporters) and leaving in-flight queries waiting on stale assembly state
             // (perceived as a hang). Serialize this swap/export/restore per runtime viewsheet.
-            synchronized(rvs) {
-               Viewsheet originalViewsheet = rvs.getViewsheet();
-               Viewsheet cviewsheet = originalViewsheet.clone();
-               rvs.setViewsheet(cviewsheet);
+            // The export lock keeps emails and bookmark exports out as well. It comes before the
+            // monitor, see RuntimeViewsheet.getExportLock (#85033).
+            synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+               synchronized(rvs) {
+                  Viewsheet originalViewsheet = rvs.getViewsheet();
+                  Viewsheet cviewsheet = originalViewsheet.clone();
+                  rvs.setViewsheet(cviewsheet);
 
-               try {
-                  // don't use the scale-to-screen size for export
-                  VSEventUtil.clearScale(cviewsheet);
-                  Assembly[] assemblies = cviewsheet.getAssemblies(false);
+                  try {
+                     // don't use the scale-to-screen size for export
+                     VSEventUtil.clearScale(cviewsheet);
+                     Assembly[] assemblies = cviewsheet.getAssemblies(false);
 
-                  for(int i = 0; rbox != null && i < assemblies.length; i++) {
-                     VSAssembly assembly = (VSAssembly) assemblies[i];
+                     for(int i = 0; rbox != null && i < assemblies.length; i++) {
+                        VSAssembly assembly = (VSAssembly) assemblies[i];
 
-                     if(assembly instanceof CalcTableVSAssembly) {
-                        continue;
+                        if(assembly instanceof CalcTableVSAssembly) {
+                           continue;
+                        }
+
+                        AnnotationVSUtil.refreshAllAnnotations(rvs, assembly, null, null);
                      }
 
-                     AnnotationVSUtil.refreshAllAnnotations(rvs, assembly, null, null);
-                  }
+                     ViewsheetSandbox exportBox = rbox.get();
 
-                  ViewsheetSandbox exportBox = rbox.get();
+                     if(previewPrintLayout && rbox.get().getMode() == AbstractSheet.SHEET_DESIGN_MODE) {
+                        exportBox = new ViewsheetSandbox(null, cviewsheet, vmode, rbox.get().getUser(),
+                           false, rbox.get().getAssetEntry(), null);
+                        createdBoxes.add(exportBox);
 
-                  if(previewPrintLayout && rbox.get().getMode() == AbstractSheet.SHEET_DESIGN_MODE) {
-                     exportBox = new ViewsheetSandbox(null, cviewsheet, vmode, rbox.get().getUser(),
-                        false, rbox.get().getAssetEntry(), null);
-                     createdBoxes.add(exportBox);
+                        if(exportBox.getAssetQuerySandbox() != null) {
+                           exportBox.getAssetQuerySandbox().refreshVariableTable(rbox.get().getVariableTable());
+                        }
 
-                     if(exportBox.getAssetQuerySandbox() != null) {
-                        exportBox.getAssetQuerySandbox().refreshVariableTable(rbox.get().getVariableTable());
-                     }
+                        exportBox.reset(new ChangedAssemblyList());
+                        exportBox.prepareMVCreation();
+                        exportBox.getScope().prepareVariables(rbox.get().getVariableTable());
 
-                     exportBox.reset(new ChangedAssemblyList());
-                     exportBox.prepareMVCreation();
-                     exportBox.getScope().prepareVariables(rbox.get().getVariableTable());
+                        // a failing script is skipped, logged and marked on the document by the
+                        // exporter; the skip is forgotten when its export ends (Bug #81796)
+                        try(ViewsheetSandbox.ExportScriptSkip skip =
+                               ViewsheetSandbox.skipScriptErrorsForExport())
+                        {
+                           for(int i = 0; i < assemblies.length; i++) {
+                              VSAssembly assembly = (VSAssembly) assemblies[i];
+                              exportBox.executeScript(assembly);
+                           }
+                        }
 
-                     // a failing script is skipped, logged and marked on the document by the
-                     // exporter; the skip is forgotten when its export ends (Bug #81796)
-                     try(ViewsheetSandbox.ExportScriptSkip skip =
-                            ViewsheetSandbox.skipScriptErrorsForExport())
-                     {
-                        for(int i = 0; i < assemblies.length; i++) {
-                           VSAssembly assembly = (VSAssembly) assemblies[i];
-                           exportBox.executeScript(assembly);
+                        final AssetQuerySandbox assetQuerySandbox = exportBox.getAssetQuerySandbox();
+
+                        if(assetQuerySandbox != null) {
+                           assetQuerySandbox.refreshVariableTable(rbox.get().getVariableTable());
                         }
                      }
-
-                     final AssetQuerySandbox assetQuerySandbox = exportBox.getAssetQuerySandbox();
-
-                     if(assetQuerySandbox != null) {
-                        assetQuerySandbox.refreshVariableTable(rbox.get().getVariableTable());
+                     else {
+                        exportBox.setViewsheet(cviewsheet, false);
                      }
-                  }
-                  else {
-                     exportBox.setViewsheet(cviewsheet, false);
-                  }
-                  Catalog catalog = Catalog.getCatalog(principal);
-                  exporter.setSandbox(exportBox);
+                     Catalog catalog = Catalog.getCatalog(principal);
+                     exporter.setSandbox(exportBox);
 
-                  if(exporter instanceof AbstractVSExporter) {
-                     ((AbstractVSExporter) exporter).setRuntimeViewsheet(rvs);
-                  }
+                     if(exporter instanceof AbstractVSExporter) {
+                        ((AbstractVSExporter) exporter).setRuntimeViewsheet(rvs);
+                     }
 
-                  if(prepareStates) {
-                     List<ViewsheetSandbox> states = new ArrayList<>();
-                     states.add(exportBox);
-                     states.addAll(bookmarkBoxes);
-                     exporter.prepareStates(states);
-                  }
+                     if(prepareStates) {
+                        List<ViewsheetSandbox> states = new ArrayList<>();
+                        states.add(exportBox);
+                        states.addAll(bookmarkBoxes);
+                        exporter.prepareStates(states);
+                     }
 
-                  exporter.export(exportBox, catalog.getString("Current View"), new VSPortalHelper());
-               }
-               finally {
-                  rbox.get().setViewsheet(originalViewsheet, false);
-                  // rvs.setViewsheet() (unlike the sandbox-level setViewsheet() call directly
-                  // above, which was deliberately passed resetRuntime=false) has no resetRuntime
-                  // parameter and unconditionally forces ViewsheetSandbox.resetRuntime() --
-                  // clearing parametersApplied even though the viewsheet content itself is back
-                  // to where it started. Left alone, the next input-assembly refresh
-                  // (VSInputService.refreshVS0 -> reset(clist), initing=true) would treat that as
-                  // "not yet initialized" and let applyParameterToInput() silently reapply a
-                  // stale VariableTable snapshot over a selection change that already landed
-                  // correctly -- same class of bug as #74220 (see markParametersApplied()'s own
-                  // javadoc), just triggered by this export swap instead of an undo/redo
-                  // restore. Restore the latch immediately after, exactly as
-                  // RuntimeViewsheet.restoreCheckpoint0() does for #74220.
-                  // (Redmine #76699 VFO-017 mechanism 2)
-                  rvs.setViewsheet(originalViewsheet);
-                  rbox.get().markParametersApplied();
+                     exporter.export(exportBox, catalog.getString("Current View"), new VSPortalHelper());
+                  }
+                  finally {
+                     rbox.get().setViewsheet(originalViewsheet, false);
+                     // rvs.setViewsheet() (unlike the sandbox-level setViewsheet() call directly
+                     // above, which was deliberately passed resetRuntime=false) has no resetRuntime
+                     // parameter and unconditionally forces ViewsheetSandbox.resetRuntime() --
+                     // clearing parametersApplied even though the viewsheet content itself is back
+                     // to where it started. Left alone, the next input-assembly refresh
+                     // (VSInputService.refreshVS0 -> reset(clist), initing=true) would treat that as
+                     // "not yet initialized" and let applyParameterToInput() silently reapply a
+                     // stale VariableTable snapshot over a selection change that already landed
+                     // correctly -- same class of bug as #74220 (see markParametersApplied()'s own
+                     // javadoc), just triggered by this export swap instead of an undo/redo
+                     // restore. Restore the latch immediately after, exactly as
+                     // RuntimeViewsheet.restoreCheckpoint0() does for #74220.
+                     // (Redmine #76699 VFO-017 mechanism 2)
+                     rvs.setViewsheet(originalViewsheet);
+                     rbox.get().markParametersApplied();
+                  }
                }
             }
          }

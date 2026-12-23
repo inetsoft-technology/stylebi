@@ -29,6 +29,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import inetsoft.uql.viewsheet.vslayout.PrintLayoutResolver;
 import inetsoft.util.Catalog;
 import inetsoft.web.portal.model.CSVConfigModel;
@@ -111,6 +112,7 @@ public class ExportDialogService {
          .matchLayout(matchLayout)
          .expandEnabled(expandComponentAllowed)
          .hasPrintLayout(hasPrintLayout)
+         .darkContent(VizModernizeUtil.hasDarkContent(vs))
          .csvConfig(CSVConfigModel.builder().from(new CSVConfig()).build())
          .tableDataAssemblies(tableDataAssemblies.toArray(new String[0]))
          .build();

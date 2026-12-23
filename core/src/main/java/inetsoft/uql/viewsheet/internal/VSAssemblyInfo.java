@@ -40,6 +40,7 @@ import java.io.PrintWriter;
 import java.util.List;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 
 /**
  * VSAssemblyInfo, the assembly info of a view sheet assembly. It implements
@@ -1341,6 +1342,105 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
       }
 
       seedCardSurface(ctx);
+   }
+
+   /**
+    * Writes the default colours of a mark that was just changed on an export copy, and nothing that
+    * moves the layout: sizes and paddings stay as they are. (#85033)
+    */
+   final void reseedColors(VizContext ctx) {
+      Dimension size = getPixelSize();
+      Insets padding = getPadding();
+      VSCompositeFormat before = getFormat() == null ? null : getFormat().clone();
+      seedColors(ctx);
+      setPixelSize(size);
+      setPadding(padding);
+
+      if(before != null) {
+         for(TableDataPath path : getFormatInfo().getPaths()) {
+            // the sheet's format is copied here by updateCSSFormat, which every export runs
+            if(!OBJECTPATH.equals(path) && !SHEETPATH.equals(path)) {
+               followObject(getFormatInfo().getFormat(path).getDefaultFormat(), before, getFormat());
+            }
+         }
+
+         replaceItemFormats(lightItemFormats(before));
+      }
+   }
+
+   /**
+    * The seeds reseedColors runs. A type puts back what else they write that moves the layout.
+    */
+   protected void seedColors(VizContext ctx) {
+      seedChromeDefaults(ctx);
+   }
+
+   /**
+    * Replaces the formats a view run left in the items of a list, for a type that has them.
+    */
+   protected void replaceItemFormats(UnaryOperator<VSCompositeFormat> replacement) {
+   }
+
+   /**
+    * Moves the object's default colours that FormatInfo.getFormat(path, false) copied into the
+    * default format of a part to the object's new ones.
+    */
+   private static void followObject(VSFormat part, VSCompositeFormat before,
+                                    VSCompositeFormat after)
+   {
+      BorderColors border = after.getBorderColorsValue();
+      String ink = after.getForegroundValue();
+      String fill = after.getBackgroundValue();
+
+      if(isCopy(part.getBorderColorsValue(), before.getBorderColorsValue(), border)) {
+         part.setBorderColorsValue(border, part.isBorderColorsValueDefined());
+         part.setBorderColors(after.getBorderColors(), false);
+      }
+      else if(part.isBorderColorsValueDefined()) {
+         // a copy from before the part had its own, which would win over it
+         part.setBorderColors(null, false);
+      }
+
+      if(isCopy(part.getForegroundValue(), before.getForegroundValue(), ink)) {
+         part.setForegroundValue(ink, part.isForegroundValueDefined());
+         part.setForeground(after.getForeground(), false);
+      }
+
+      if(isCopy(part.getBackgroundValue(), before.getBackgroundValue(), fill)) {
+         part.setBackgroundValue(fill, part.isBackgroundValueDefined());
+         part.setBackground(after.getBackground(), false);
+      }
+   }
+
+   private static boolean isCopy(Object part, Object before, Object after) {
+      return part != null && part.equals(before) && !before.equals(after);
+   }
+
+   /**
+    * Makes copies of item formats, as the clone of an assembly info shares them with the original,
+    * whose default colours are the light ones. Items that share a format share its copy. User and
+    * CSS colours are not written, so they stay.
+    */
+   private UnaryOperator<VSCompositeFormat> lightItemFormats(VSCompositeFormat before) {
+      Map<VSCompositeFormat, VSCompositeFormat> copies = new IdentityHashMap<>();
+      VSCompositeFormat cell =
+         getFormatInfo().getFormat(new TableDataPath(-1, TableDataPath.DETAIL));
+
+      return format -> format == null ? null : copies.computeIfAbsent(format, original -> {
+         VSCompositeFormat copy = original.clone();
+         VSFormat def = copy.getDefaultFormat();
+         followObject(def, before, getFormat());
+
+         if(cell != null && VSObjectChromeDefaults.darkForegroundValue()
+            .equals(def.getForegroundValue()))
+         {
+            VSFormat ink = cell.getDefaultFormat();
+            def.setForegroundValue(ink.getForegroundValue(), ink.isForegroundValueDefined());
+            def.setForeground(null, false);
+         }
+
+         return copy;
+      });
    }
 
    /**

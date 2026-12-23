@@ -103,6 +103,7 @@ public class ExportController {
                                @RequestParam("tabDelimited") Optional<Boolean> tabDelimitedParam,
                                @RequestParam("tableAssemblies") Optional<String> tablesParam,
                                @RequestParam("exportAllTabbedTables") Optional<Boolean> exportAllTabbedTablesParam,
+                               @RequestParam("lightExport") Optional<Boolean> lightExportParam,
                                HttpServletResponse response, HttpServletRequest request, Principal principal)
       throws Exception
    {
@@ -122,6 +123,7 @@ public class ExportController {
          }
 
          boolean exportAllTabbedTables = exportAllTabbedTablesParam.orElse(false);
+         boolean lightExport = lightExportParam.orElse(false);
          boolean expandSelections = expandSelectionsParam.orElse(false);
          boolean current = currentParam.orElse(true);
          boolean previewPrintLayout = previewPrintLayoutParam.orElse(false);
@@ -163,7 +165,8 @@ public class ExportController {
 
          exportViewsheet0(path, match, format, type, request.getParameterMap(), request.getSession().getId(),
                           request.getHeader("user-agent"), previewPrintLayout, expandSelections, current,
-                          print, bookmarks, onlyDataComponents, exportAllTabbedTables, csvConfig, response, principal);
+                          print, bookmarks, onlyDataComponents, exportAllTabbedTables, lightExport,
+                          csvConfig, response, principal);
       }
       catch(Exception e) {
          if(request.getHeader("referer") != null) {
@@ -214,7 +217,7 @@ public class ExportController {
                                  Map<String, String[]> parameters, String sessionId, String userAgent,
                                  boolean previewPrintLayout, boolean expandSelections, boolean current,
                                  boolean print, String[] bookmarks, boolean onlyDataComponents, boolean exportAllTabbedTables,
-                                 CSVConfig csvConfig, HttpServletResponse response, Principal principal) throws Exception {
+                                 boolean lightExport, CSVConfig csvConfig, HttpServletResponse response, Principal principal) throws Exception {
       String runtimeId;
       //if there is an outtype param, its value overrides the format value
       if(type != null) {
@@ -246,7 +249,7 @@ public class ExportController {
       ExportControllerService.ViewsheetExportResult result = exportControllerServiceProxy.exportViewsheet(
          runtimeId, format, type, matchesAssetIdFormat,
          match, expandSelections, current, previewPrintLayout, print,
-         bookmarks, onlyDataComponents, exportAllTabbedTables, csvConfig, principal);
+         bookmarks, onlyDataComponents, exportAllTabbedTables, lightExport, csvConfig, principal);
 
       VSExportService.setResponseHeader(
          new ExportResponse(response), result.getSuffix(), result.getDisposition(),

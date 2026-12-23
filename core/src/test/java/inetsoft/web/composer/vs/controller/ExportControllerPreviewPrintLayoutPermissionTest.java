@@ -104,7 +104,7 @@ class ExportControllerPreviewPrintLayoutPermissionTest {
             "vs-1", "host-org", Optional.ofNullable(format), none, none, none,
             Optional.of(previewPrintLayout), none, Optional.empty(),
             Optional.ofNullable(outtype), none, Optional.empty(), Optional.empty(), none, none,
-            Optional.empty(), none, response, request, principal);
+            Optional.empty(), none, none, response, request, principal);
          return true;
       }
       catch(MessageException e) {

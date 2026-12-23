@@ -75,34 +75,47 @@ Decision: **exports follow the stamp.**
 - This keeps the guarantee the resolvers are built on: live view and every export resolve the same
   default. The original Phase 9B recommendation (exports always light) was not adopted.
 
-### Per-export "light" option (decided, not yet built)
+### Per-export "light" option (#85033)
 
-Dark print output is uncomfortable, so exports get a choice of **as designed** (default, follows the
-stamp) or **light**. First release: PDF and the scheduler and email action. Other formats later.
+Dark print output is uncomfortable, so a PDF export has a choice of **as designed** (default, follows
+the stamp) or **light**. It is offered in the PDF export dialog, the viewer's Email dialog and the
+scheduler's email action. The Print button and the scheduler's Save to Disk stay as designed, and
+every other format ignores the choice (`VSExporter.setLightExport`, `supportsLightExport()`).
 
-How it would work:
+How it works:
 
-- `AbstractVSExporter.export()` already clones the viewsheet, swaps the clone into the sandbox and
-  swaps the original back in a `finally` block. For a light export, apply the light mark to the
-  clone right after cloning. The stored dashboard is untouched.
-- Charts built for export (`getVGraphPair(..., export=true)`) are created fresh from the sandbox's
-  current viewsheet, so they should pick up the clone's mark.
-- Plumbing is the larger cost: the export dialog, the REST export call, and the persisted
-  scheduler and email action settings.
+- The exporter draws a clone with the light look (`VizModernizeUtil.applyLightForExport`) from a private
+  view of the sandbox (`ViewsheetSandbox.createExportView`), on the canvas and through a print layout.
+  The view shares the data, the variables, the form edits and the lock. Its viewsheet, its script scope
+  and everything drawn are its own. The viewer's sheet, sandbox and caches are not touched.
+- Only `MODERN_DARK` infos change, each judged by its own mark, in embedded viewsheets at any depth
+  and in the texts of a print layout's header and footer. Unmarked and light content is untouched.
+- Only default colours are written (`VSAssemblyInfo.reseedColors`). Sizes, paddings, positions, legend
+  place, ramps, dimension colours and author-set (USER or CSS tier) colours stay, so the option does
+  not promise an all-white page.
+- `VizModernizeUtil.hasDarkContent` decides whether the export and Email dialogs offer the choice.
 
-Hazards to resolve before building:
+What a change to seeding or export must keep:
 
-1. `VizModernizeUtil.applyMark` selects every assembly whose mark differs from the target, which
-   includes unmarked (legacy) ones, so a naive light export would modernize legacy content. Use a
-   variant that touches only `MODERN_DARK` assemblies.
-2. Five other `getVGraphPair(name)` call sites in the exporter use the non-export path, which reuses
-   the sandbox's cached graph pair. Not checked: whether a dark-rendered graph can be returned from
-   that cache during a light export.
-3. The mark collector skips embedded viewsheets, so an embedded dashboard's dark content would stay
-   dark. Decide whether that is acceptable or needs a recursive variant.
-4. Author-set (USER or CSS tier) colors outrank the seeded values, so an author-chosen dark
-   background stays dark. This is correct, but the option cannot promise an all-white page.
-5. `export(..., cloneVs)` takes a flag. Not every caller was traced to confirm it clones.
+1. `applyMark` is not a substitute. It also marks legacy content, skips embedded content, moves density
+   sizes and bottom-tab children, and drops dimension colours.
+2. A colour seed added to `ChartVSAssemblyInfo.seedChromeDefaults` or `seedTypeDefaults` also belongs in
+   its `seedColors`. Other types run their whole seed. `VizLightExportTest` compares every info type
+   with one created light.
+3. A view run copies default colours out of `FormatInfo`: into the values of a selection, the items of a
+   checkbox or radio button, and, through `FormatInfo.getFormat(path, false)`, into the formats of the
+   other parts. `reseedColors` moves those copies too.
+4. The clone of a chart shares its runtime axes, and the runtime fields of candle, Gantt and relation
+   charts, with the live chart. They are copied before anything is written.
+5. The light copy must stay out of the runtime viewsheet and its sandbox. Their cached graphs and view
+   tables do not record the mark, a refresh replaces their sheet, and whatever a user saves, bookmarks or
+   edits meanwhile is taken from them. State that only a sandbox field holds must also be copied in the
+   export view's constructor.
+6. Exports and emails of one runtime viewsheet take its export lock (`RuntimeViewsheet.getExportLock`),
+   before its monitor and before a sandbox lock. Exports as designed replace its sheet by a copy while
+   they hold it. Code that holds a sandbox lock must never wait for it.
+7. Running a chart's script gives each field a runtime axis made from the axis as drawn, and no render
+   writes its default label colour again. `applyLightForExport` moves it.
 
 The viewer's Print button is a server PDF export
 (`/export/viewsheet/<id>?match=true&current=true&previewPrintLayout=true`), so it follows the stamp
@@ -582,7 +595,7 @@ Checks to run in the Phase 10 pass:
   author-set (USER or CSS tier) formats are preserved
 - PDF, PPT and PNG export follows the stamp; Excel stays readable; scheduled and emailed output
   matches interactive export
-- once built, a light export of a dark dashboard is light, leaves legacy and light-stamped content
+- a light PDF export of a dark dashboard is light, leaves legacy and light-stamped content
   unchanged, does not alter the stored dashboard, and matches between interactive and scheduled export
 - bookmark and saved-state restore keep the stamp's values
 - a dark dashboard is readable in a light shell and in a dark shell; tooltips and the mini-toolbar
@@ -625,7 +638,7 @@ Where they disagree with this doc, this doc wins. Known differences:
   `prefers-color-scheme`, a body class, or an org/theme flag. In the code, dark is selected per
   assembly by its `VizMark`, and nothing follows `prefers-color-scheme`.
 - **Export scope.** The 9B plan recommends live-only dark with exports staying light. The code
-  follows the stamp, and a per-export "light" option is decided. See Exports.
+  follows the stamp, and a PDF export can be made light per export. See Exports.
 - **Shell-owned dark neutrals.** The 9B plan defers these to an unscheduled "shell dark-mode
   initiative". They are now covered in "Shell dark" above.
 - **Status.** The 9B plan says "NOT STARTED". Its Tasks 1 to 4 have corresponding code and unit tests.
@@ -638,9 +651,8 @@ This doc comes from a targeted code audit on 2026-11-06, not a full reconciliati
 plan. Verified by reading code: the mark and `VizContext` flow, the org-scoped setting and its
 fallback, the seeding mechanism, the export clone-and-swap path, the scheduler's use of the same
 exporters, the existing shell and viz tokens, and what the Preferences dialog stores. Not verified:
-the chart tile endpoint and cache behavior during export, how every caller of `export(..., cloneVs)`
-behaves, and any other places the implementation differs from the 9B plan. Treat the statements here as accurate for the areas listed
-and as unchecked elsewhere.
+the chart tile endpoint and any other places the implementation differs from the 9B plan. Treat the
+statements here as accurate for the areas listed and as unchecked elsewhere.
 
 Update, 2026-11-16 (shell dark verification): how the portal HTML is served, the Print button and the
 third-party widgets were checked and are described above.

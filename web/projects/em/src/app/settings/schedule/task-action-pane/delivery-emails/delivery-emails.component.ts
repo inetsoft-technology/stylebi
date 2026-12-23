@@ -56,7 +56,8 @@ export interface DeliveryEmails {
    deliverLink: boolean;
    ccAddress: string;
    bccAddress: string;
-   exportAllTabbedTables?: boolean
+   exportAllTabbedTables?: boolean;
+   emailLightExport?: boolean;
 }
 
 @Component({
@@ -194,6 +195,15 @@ export class DeliveryEmailsComponent implements OnInit, OnChanges {
    }
 
    @Input()
+   get emailLightExport(): boolean {
+      return this.form.get("emailLightExport").value;
+   }
+
+   set emailLightExport(val: boolean) {
+      this.form.get("emailLightExport").setValue(val);
+   }
+
+   @Input()
    get useCredential(): boolean {
       return this.form.get("useCredential").value;
    }
@@ -268,6 +278,11 @@ export class DeliveryEmailsComponent implements OnInit, OnChanges {
       return this.type === "viewsheet" && (this.format != "PDF" || !this.hasPrintLayout);
    }
 
+   // Always offered for the PDF email of a dashboard, with or without a print layout.
+   get emailLightExportVisible(): boolean {
+      return this.type === "viewsheet" && this.format === "PDF";
+   }
+
    get emailLayoutUnavailable(): boolean {
       return this.format === DashboardOptions.HTML || this.format === "CSV";
    }
@@ -335,6 +350,7 @@ export class DeliveryEmailsComponent implements OnInit, OnChanges {
             emailExpandSelections: [false],
             emailOnlyDataComponents: [false],
             exportAllTabbedTables: [false],
+            emailLightExport: [false],
             bundledAsZip: [false],
             useCredential: [false],
             secretId: [""],
@@ -513,7 +529,8 @@ export class DeliveryEmailsComponent implements OnInit, OnChanges {
          deliverLink: this.deliverLink,
          ccAddress: this.ccAddress,
          bccAddress: this.bccAddress,
-         exportAllTabbedTables: this.exportAllTabbedTables
+         exportAllTabbedTables: this.exportAllTabbedTables,
+         emailLightExport: this.emailLightExport
       });
    }
 

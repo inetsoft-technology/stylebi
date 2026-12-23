@@ -377,6 +377,7 @@ export class ViewsheetActionEditorComponent implements OnInit, AfterContentCheck
       this.actionModel.ccAddress = change.ccAddress;
       this.actionModel.bccAddress = change.bccAddress;
       this.actionModel.exportAllTabbedTables = change.exportAllTabbedTables;
+      this.actionModel.emailLightExport = change.emailLightExport;
 
       if(this.actionModel.format == ReportOptions.CSV && !this.actionModel.csvExportModel) {
          this.actionModel.csvExportModel = new CSVConfigModel();

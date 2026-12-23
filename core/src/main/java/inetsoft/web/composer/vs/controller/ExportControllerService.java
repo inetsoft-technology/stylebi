@@ -75,6 +75,25 @@ public class ExportControllerService {
                                                 boolean onlyDataComponents, boolean exportAllTabbedTables,
                                                 CSVConfig csvConfig, Principal principal) throws Exception
    {
+      return exportViewsheet(runtimeId, format, type, matchesAssetIdFormat, match,
+                             expandSelections, current, previewPrintLayout, print, bookmarks,
+                             onlyDataComponents, exportAllTabbedTables, false, csvConfig,
+                             principal);
+   }
+
+   /**
+    * @param lightExport true to export dark content in light colors. A format that doesn't
+    *                    support it ignores it.
+    */
+   @ClusterWriteMethod
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public ViewsheetExportResult exportViewsheet(@ClusterProxyKey String runtimeId, int format, String type, boolean matchesAssetIdFormat,
+                                                boolean match, boolean expandSelections, boolean current,
+                                                boolean previewPrintLayout, boolean print, String[] bookmarks,
+                                                boolean onlyDataComponents, boolean exportAllTabbedTables,
+                                                boolean lightExport,
+                                                CSVConfig csvConfig, Principal principal) throws Exception
+   {
 
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
       rvs.getViewsheet().getViewsheetInfo().setMVOnDemand(false);
@@ -142,7 +161,7 @@ public class ExportControllerService {
 
          writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
                               expandSelections, current, bookmarks, onlyDataComponents,
-                              csvConfig, null, false, exportAllTabbedTables);
+                              csvConfig, null, false, exportAllTabbedTables, lightExport);
          binaryTransferService.closeOutputStream(data, out);
 
          String fileName = VSExportService.getViewsheetFileName(rvs.getEntry());
@@ -174,7 +193,8 @@ public class ExportControllerService {
                                      boolean excelToCSV) throws Exception
    {
       writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
-                           expandSelections, current, bookmarks, false, csvConfig, null, excelToCSV, false);
+                           expandSelections, current, bookmarks, false, csvConfig, null, excelToCSV, false,
+                           false);
    }
 
    private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
@@ -182,7 +202,7 @@ public class ExportControllerService {
                                      boolean match, boolean expandSelections, boolean current,
                                      String[] bookmarks, boolean onlyDataComponents,
                                      CSVConfig csvConfig, File excelFile, boolean excelToCSV,
-                                     boolean exportAllTabbedTables)
+                                     boolean exportAllTabbedTables, boolean lightExport)
       throws Exception
    {
       if(format == FileFormatInfo.EXPORT_TYPE_SNAPSHOT) {
@@ -191,6 +211,7 @@ public class ExportControllerService {
       else {
          VSExporter exporter = AbstractVSExporter.getVSExporter(
             format, PortalThemesManager.getColorTheme(), out, print, csvConfig);
+         exporter.setLightExport(lightExport);
 
          if(csvConfig != null && csvConfig.isFailOnFailedQuery() &&
             exporter instanceof AbstractVSExporter)
@@ -266,82 +287,86 @@ public class ExportControllerService {
             // swap each other's cloned viewsheet mid-export, producing null table lenses (NPE
             // in the exporters) and leaving in-flight queries waiting on stale assembly state
             // (perceived as a hang). Serialize this swap/export/restore per runtime viewsheet.
-            synchronized(rvs) {
-               Viewsheet originalViewsheet = rvs.getViewsheet();
-               Viewsheet cviewsheet = originalViewsheet.clone();
-               rvs.setViewsheet(cviewsheet);
+            // The export lock keeps emails and bookmark exports out as well. It comes before the
+            // monitor, see RuntimeViewsheet.getExportLock (#85033).
+            synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+               synchronized(rvs) {
+                  Viewsheet originalViewsheet = rvs.getViewsheet();
+                  Viewsheet cviewsheet = originalViewsheet.clone();
+                  rvs.setViewsheet(cviewsheet);
 
-               try {
-                  // don't use the scale-to-screen size for export
-                  VSEventUtil.clearScale(cviewsheet);
-                  Assembly[] assemblies = cviewsheet.getAssemblies(false);
+                  try {
+                     // don't use the scale-to-screen size for export
+                     VSEventUtil.clearScale(cviewsheet);
+                     Assembly[] assemblies = cviewsheet.getAssemblies(false);
 
-                  for(int i = 0; rbox != null && i < assemblies.length; i++) {
-                     VSAssembly assembly = (VSAssembly) assemblies[i];
+                     for(int i = 0; rbox != null && i < assemblies.length; i++) {
+                        VSAssembly assembly = (VSAssembly) assemblies[i];
 
-                     if(assembly instanceof CalcTableVSAssembly) {
-                        continue;
+                        if(assembly instanceof CalcTableVSAssembly) {
+                           continue;
+                        }
+
+                        AnnotationVSUtil.refreshAllAnnotations(rvs, assembly, null, null);
                      }
 
-                     AnnotationVSUtil.refreshAllAnnotations(rvs, assembly, null, null);
-                  }
+                     ViewsheetSandbox exportBox = rbox.get();
 
-                  ViewsheetSandbox exportBox = rbox.get();
+                     if(previewPrintLayout && rbox.get().getMode() == AbstractSheet.SHEET_DESIGN_MODE) {
+                        exportBox =
+                           new ViewsheetSandbox(cviewsheet, vmode, rbox.get().getUser(), rbox.get().getAssetEntry());
+                        createdBoxes.add(exportBox);
+                        exportBox.prepareMVCreation();
 
-                  if(previewPrintLayout && rbox.get().getMode() == AbstractSheet.SHEET_DESIGN_MODE) {
-                     exportBox =
-                        new ViewsheetSandbox(cviewsheet, vmode, rbox.get().getUser(), rbox.get().getAssetEntry());
-                     createdBoxes.add(exportBox);
-                     exportBox.prepareMVCreation();
+                        // a failing script is skipped, logged and marked on the document by the
+                        // exporter; the skip is forgotten when its export ends (Bug #81796)
+                        try(ViewsheetSandbox.ExportScriptSkip skip =
+                               ViewsheetSandbox.skipScriptErrorsForExport())
+                        {
+                           for(int i = 0; i < assemblies.length; i++) {
+                              VSAssembly assembly = (VSAssembly) assemblies[i];
+                              exportBox.executeScript(assembly);
+                           }
+                        }
 
-                     // a failing script is skipped, logged and marked on the document by the
-                     // exporter; the skip is forgotten when its export ends (Bug #81796)
-                     try(ViewsheetSandbox.ExportScriptSkip skip =
-                            ViewsheetSandbox.skipScriptErrorsForExport())
-                     {
-                        for(int i = 0; i < assemblies.length; i++) {
-                           VSAssembly assembly = (VSAssembly) assemblies[i];
-                           exportBox.executeScript(assembly);
+                        final AssetQuerySandbox assetQuerySandbox = exportBox.getAssetQuerySandbox();
+
+                        if(assetQuerySandbox != null) {
+                           assetQuerySandbox.refreshVariableTable(rbox.get().getVariableTable());
                         }
                      }
-
-                     final AssetQuerySandbox assetQuerySandbox = exportBox.getAssetQuerySandbox();
-
-                     if(assetQuerySandbox != null) {
-                        assetQuerySandbox.refreshVariableTable(rbox.get().getVariableTable());
+                     else {
+                        exportBox.setViewsheet(cviewsheet, false);
                      }
-                  }
-                  else {
-                     exportBox.setViewsheet(cviewsheet, false);
-                  }
-                  Catalog catalog = Catalog.getCatalog(principal);
-                  exporter.setSandbox(exportBox);
+                     Catalog catalog = Catalog.getCatalog(principal);
+                     exporter.setSandbox(exportBox);
 
-                  if(exporter instanceof AbstractVSExporter) {
-                     ((AbstractVSExporter) exporter).setRuntimeViewsheet(rvs);
-                  }
+                     if(exporter instanceof AbstractVSExporter) {
+                        ((AbstractVSExporter) exporter).setRuntimeViewsheet(rvs);
+                     }
 
-                  if(prepareStates) {
-                     List<ViewsheetSandbox> states = new ArrayList<>();
-                     states.add(exportBox);
-                     states.addAll(bookmarkBoxes);
-                     exporter.prepareStates(states);
-                  }
+                     if(prepareStates) {
+                        List<ViewsheetSandbox> states = new ArrayList<>();
+                        states.add(exportBox);
+                        states.addAll(bookmarkBoxes);
+                        exporter.prepareStates(states);
+                     }
 
-                  exporter.export(exportBox, catalog.getString("Current View"), new VSPortalHelper());
-               }
-               finally {
-                  rbox.get().setViewsheet(originalViewsheet, false);
-                  // See VSExportService.writeViewsheetExport's identical fix (Redmine #76699
-                  // VFO-017 mechanism 2): rvs.setViewsheet() unconditionally forces
-                  // ViewsheetSandbox.resetRuntime(), clearing parametersApplied even though the
-                  // sandbox-level setViewsheet() call directly above was deliberately passed
-                  // resetRuntime=false. Left alone, the next input-assembly refresh would let
-                  // applyParameterToInput() silently reapply a stale VariableTable snapshot over
-                  // a selection change that already landed correctly -- same class of bug as
-                  // #74220.
-                  rvs.setViewsheet(originalViewsheet);
-                  rbox.get().markParametersApplied();
+                     exporter.export(exportBox, catalog.getString("Current View"), new VSPortalHelper());
+                  }
+                  finally {
+                     rbox.get().setViewsheet(originalViewsheet, false);
+                     // See VSExportService.writeViewsheetExport's identical fix (Redmine #76699
+                     // VFO-017 mechanism 2): rvs.setViewsheet() unconditionally forces
+                     // ViewsheetSandbox.resetRuntime(), clearing parametersApplied even though the
+                     // sandbox-level setViewsheet() call directly above was deliberately passed
+                     // resetRuntime=false. Left alone, the next input-assembly refresh would let
+                     // applyParameterToInput() silently reapply a stale VariableTable snapshot over
+                     // a selection change that already landed correctly -- same class of bug as
+                     // #74220.
+                     rvs.setViewsheet(originalViewsheet);
+                     rbox.get().markParametersApplied();
+                  }
                }
             }
          }

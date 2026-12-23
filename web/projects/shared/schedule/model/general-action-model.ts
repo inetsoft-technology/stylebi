@@ -48,6 +48,7 @@ export interface GeneralActionModel extends ScheduleActionModel {
    emailMatchLayout?: boolean;
    emailExpandSelections?: boolean;
    emailOnlyDataComponents?: boolean;
+   emailLightExport?: boolean;
    exportAllTabbedTables?: boolean;
    saveMatchLayout?: boolean;
    saveExpandSelections?: boolean;

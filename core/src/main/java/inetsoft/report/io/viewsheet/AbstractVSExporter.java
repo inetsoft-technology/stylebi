@@ -1473,16 +1473,32 @@ public abstract class AbstractVSExporter implements VSExporter {
                       XPortalHelper helper, boolean cloneVs)
       throws Exception
    {
-      // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
-      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-         export0(box, sheet, index, helper, cloneVs);
-      }
-      finally {
-         box.clearExportSkippedScript();
+      // the export replaces the sheet of the runtime viewsheet until it is done. An overlapping
+      // export would take the replacement for the original and leave it in the viewer (#85033)
+      synchronized(getExportLock()) {
+         // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
+         try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+            if(light) {
+               // drawn from a private view of the sandbox, which nobody else reads or changes. The
+               // colours go in before CSS and scripts run, which then win over them
+               export0(box.createExportView(VizModernizeUtil::applyLightForExport), box, sheet, index,
+                       helper, false);
+            }
+            else {
+               export0(box, box, sheet, index, helper, cloneVs);
+            }
+         }
+         finally {
+            box.clearExportSkippedScript();
+         }
       }
    }
 
-   private void export0(ViewsheetSandbox box, String sheet, int index,
+   /**
+    * @param box the sandbox to draw from.
+    * @param source the sandbox the caller exports, the same or the one that box is a view of.
+    */
+   private void export0(ViewsheetSandbox box, ViewsheetSandbox source, String sheet, int index,
                         XPortalHelper helper, boolean cloneVs)
       throws Exception
    {
@@ -1493,7 +1509,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       darkOptOutTitles.clear();
       darkCards.clear();
       Viewsheet origViewsheet = box.getViewsheet();
-      Viewsheet rvsOrigViewsheet = rvs != null ? rvs.getViewsheet() : null;
+      Viewsheet exported = null;
       box.beginExport();
 
       try {
@@ -1507,6 +1523,7 @@ public abstract class AbstractVSExporter implements VSExporter {
             viewsheet = viewsheet.clone();
          }
 
+         exported = viewsheet;
          box.setViewsheet(viewsheet, false);
          this.viewsheet = viewsheet;
          LayoutInfo layoutInfo = viewsheet.getLayoutInfo();
@@ -1516,14 +1533,18 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(rvs != null && viewsheet.getAssemblies() != null) {
-            rvs.setViewsheet(viewsheet);
+            if(light) {
+               refreshLightAnnotations(box, source);
+            }
+            else {
+               rvs.showExportCopy(viewsheet);
+               refreshAnnotations(viewsheet);
 
-            for(Assembly assembly : viewsheet.getAssemblies()) {
-               if(!(assembly instanceof VSAssembly)) {
-                  continue;
+               // Nothing below reads the runtime viewsheet. A bookmark is drawn from its own sandbox,
+               // so give the viewer its sheet back before the drawing
+               if(rvs.getViewsheetSandbox().filter(rbox -> rbox == source).isEmpty()) {
+                  rvs.hideExportCopy();
                }
-
-               AnnotationVSUtil.refreshAllAnnotations(rvs, (VSAssembly) assembly, null, null);
             }
          }
 
@@ -1998,12 +2019,68 @@ public abstract class AbstractVSExporter implements VSExporter {
          box.endExport();
 
          if(rvs != null) {
-            rvs.setViewsheet(rvsOrigViewsheet);
+            rvs.hideExportCopy();
          }
 
-         box.setViewsheet(origViewsheet, false);
+         // a refresh or a bookmark may have replaced the copy, which then is out of use
+         if(exported != null && box.getViewsheet() == exported) {
+            box.setViewsheet(origViewsheet, false);
+         }
+
          fixFileError();
       }
+   }
+
+   /**
+    * The lock to hold while the sheet of the exported sandbox is replaced: the export lock of the
+    * runtime viewsheet, as in the services that export its current view, or this exporter when there
+    * is none.
+    */
+   protected final Object getExportLock() {
+      return rvs == null ? this : RuntimeViewsheet.getExportLock(rvs);
+   }
+
+   private void refreshAnnotations(Viewsheet viewsheet) throws Exception {
+      for(Assembly assembly : viewsheet.getAssemblies()) {
+         if(assembly instanceof VSAssembly) {
+            AnnotationVSUtil.refreshAllAnnotations(rvs, (VSAssembly) assembly, null, null);
+         }
+      }
+   }
+
+   /**
+    * Place the annotations as an export as designed does, from the data of the runtime viewsheet's
+    * sandbox, but without showing the light copy to other requests.
+    */
+   private void refreshLightAnnotations(ViewsheetSandbox box, ViewsheetSandbox source)
+      throws Exception
+   {
+      ViewsheetSandbox live = rvs.getViewsheetSandbox().orElse(null);
+      ViewsheetSandbox view =
+         live == null || live == source ? box : live.createExportView(box.getViewsheet());
+      rvs.runWithExportView(view, () -> {
+         refreshAnnotations(box.getViewsheet());
+         return null;
+      });
+   }
+
+   @Override
+   public final void setLightExport(boolean light) {
+      this.light = light && supportsLightExport();
+   }
+
+   /**
+    * Whether MODERN_DARK content is exported with the MODERN_LIGHT look.
+    */
+   protected final boolean isLightExport() {
+      return light;
+   }
+
+   /**
+    * Whether this format can export dark content light.
+    */
+   protected boolean supportsLightExport() {
+      return false;
    }
 
    protected boolean supportChartSlices() {
@@ -5482,6 +5559,7 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected AssetEntry entry; // corresponding asset entry of the viewsheet
    protected ViewsheetSandbox box;
    protected RuntimeViewsheet rvs;
+   private boolean light;
    private boolean match; // match layout flag
    protected BiConsumer<String, TableLens> tableObserver;
    private boolean expandSelections; // expand selection list/tree

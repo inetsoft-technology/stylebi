@@ -188,6 +188,14 @@ public interface VSExporter {
    void setSandbox(ViewsheetSandbox exportBox);
 
    /**
+    * Set whether MODERN_DARK content is exported with the MODERN_LIGHT look. Only PDF supports it;
+    * every other format ignores it. (#85033)
+    * @param light <tt>true</tt> to export dark content light, <tt>false</tt> to export as designed.
+    */
+   default void setLightExport(boolean light) {
+   }
+
+   /**
     * Check if this exporter must see every exported state before the first one is exported.
     * A caller that exports several states (the current view and bookmarks) into one exporter
     * must then create the sandboxes of all of them first, pass them to

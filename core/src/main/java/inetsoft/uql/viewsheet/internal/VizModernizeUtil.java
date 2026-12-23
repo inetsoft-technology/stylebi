@@ -25,27 +25,39 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.TabVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.AxisDescriptor;
+import inetsoft.uql.viewsheet.graph.CandleVSChartInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.CompositeTextFormat;
+import inetsoft.uql.viewsheet.graph.GanttVSChartInfo;
+import inetsoft.uql.viewsheet.graph.RelationVSChartInfo;
+import inetsoft.uql.viewsheet.graph.TextFormat;
 import inetsoft.uql.viewsheet.graph.TitleDescriptor;
 import inetsoft.uql.viewsheet.graph.TitlesDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartRef;
+import inetsoft.uql.viewsheet.vslayout.LayoutInfo;
+import inetsoft.uql.viewsheet.vslayout.PrintLayout;
+import inetsoft.uql.viewsheet.vslayout.VSAssemblyLayout;
+import inetsoft.uql.viewsheet.vslayout.VSEditableAssemblyLayout;
 
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.Point;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * Five public entry points onto a dashboard's chrome: modernize, revert, applyMark, reseed and
- * resetToModern. All five funnel into seedAll, which is what keeps them from drifting apart - each
+ * Public entry points onto a dashboard's chrome: modernize, revert, applyMark, reseed and
+ * resetToModern. These five funnel into seedAll, which is what keeps them from drifting apart - each
  * just picks the targets and the mark, and seedAll does the stamping, seeding and shared-frame
- * invalidation.
+ * invalidation. applyLightForExport is separate: it writes default colours only, on an export copy.
  * They live in this package because seedChromeDefaults is protected.
  *
  * Nothing here is automatic - none of it runs unless somebody asks. modernize and revert are the
@@ -598,6 +610,180 @@ public final class VizModernizeUtil {
       if(info.getLayoutPosition() != null) {
          info.getLayoutPosition().translate(0, dy);
       }
+   }
+
+   /**
+    * Whether the sheet, an assembly, a print layout text or an embedded sheet at any depth is
+    * MODERN_DARK, i.e. whether a light export would change anything. False for a null sheet.
+    */
+   public static boolean hasDarkContent(Viewsheet vs) {
+      if(vs == null) {
+         return false;
+      }
+
+      if(isDark(vs.getVSAssemblyInfo())) {
+         return true;
+      }
+
+      for(Assembly assembly : vs.getAssemblies(false)) {
+         if(assembly instanceof Viewsheet child ? hasDarkContent(child) :
+            assembly instanceof VSAssembly vsAssembly && isDark(vsAssembly.getVSAssemblyInfo()))
+         {
+            return true;
+         }
+      }
+
+      return printLayoutInfos(vs).stream().anyMatch(VizModernizeUtil::isDark);
+   }
+
+   /**
+    * Gives MODERN_DARK content the MODERN_LIGHT default colours, here and in embedded sheets at any
+    * depth, whatever the mark of the sheet around it. Unmarked and light content, sizes, positions
+    * and author colours, the assigned dimension colours included, stay as they are.
+    *
+    * @param copy a clone made for one export, never a live sheet.
+    *
+    * @return how many infos were changed.
+    */
+   public static int applyLightForExport(Viewsheet copy) {
+      int changed = lighten(copy.getVSAssemblyInfo());
+      boolean charts = false;
+
+      for(Assembly assembly : copy.getAssemblies(false)) {
+         if(assembly instanceof Viewsheet child) {
+            changed += applyLightForExport(child);
+         }
+         else if(assembly instanceof VSAssembly vsAssembly) {
+            int count = lighten(vsAssembly.getVSAssemblyInfo());
+            changed += count;
+            charts |= count > 0 && vsAssembly.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo;
+         }
+      }
+
+      for(VSAssemblyInfo info : printLayoutInfos(copy)) {
+         changed += lighten(info);
+      }
+
+      if(charts) {
+         // a render takes the sheet's shared frame before a chart's own
+         copy.clearSharedFrames();
+      }
+
+      return changed;
+   }
+
+   private static int lighten(VSAssemblyInfo info) {
+      if(!isDark(info)) {
+         return 0;
+      }
+
+      if(info instanceof ChartVSAssemblyInfo chart && chart.getVSChartInfo() != null) {
+         copyRuntimeFields(chart.getVSChartInfo());
+      }
+
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.reseedColors(VizContext.of(info));
+      return 1;
+   }
+
+   /**
+    * Replaces the runtime fields and axes that the clone of a chart info shares with the original
+    * by copies, as the colour seeds and the render write into them.
+    */
+   private static void copyRuntimeFields(VSChartInfo cinfo) {
+      if(cinfo instanceof CandleVSChartInfo candle) {
+         copyField(candle.getRTOpenField(), candle::setRTOpenField);
+         copyField(candle.getRTCloseField(), candle::setRTCloseField);
+         copyField(candle.getRTHighField(), candle::setRTHighField);
+         copyField(candle.getRTLowField(), candle::setRTLowField);
+      }
+      else if(cinfo instanceof GanttVSChartInfo gantt) {
+         copyField(gantt.getRTStartField(), gantt::setRTStartField);
+         copyField(gantt.getRTEndField(), gantt::setRTEndField);
+         copyField(gantt.getRTMilestoneField(), gantt::setRTMilestoneField);
+         copyField(gantt.getRTProgressField(), gantt::setRTProgressField);
+         copyField(gantt.getRTBaselineStartField(), gantt::setRTBaselineStartField);
+         copyField(gantt.getRTBaselineEndField(), gantt::setRTBaselineEndField);
+         copyField(gantt.getRTTaskIdField(), gantt::setRTTaskIdField);
+         copyField(gantt.getRTPredecessorField(), gantt::setRTPredecessorField);
+         copyField(gantt.getRTLinkTypeField(), gantt::setRTLinkTypeField);
+         copyField(gantt.getRTLagField(), gantt::setRTLagField);
+      }
+      else if(cinfo instanceof RelationVSChartInfo relation) {
+         copyField(relation.getRTSourceField(), relation::setRTSourceField);
+         copyField(relation.getRTTargetField(), relation::setRTTargetField);
+      }
+
+      copyAxis(cinfo.getRTAxisDescriptor(), cinfo::setRTAxisDescriptor);
+      copyAxis(cinfo.getRTAxisDescriptor2(), cinfo::setRTAxisDescriptor2);
+
+      for(boolean runtime : new boolean[] { false, true }) {
+         for(ChartRef ref : cinfo.getBindingRefs(runtime)) {
+            if(ref instanceof VSChartRef vsRef) {
+               copyAxis(vsRef.getRTAxisDescriptor(), vsRef::setRTAxisDescriptor);
+            }
+         }
+      }
+   }
+
+   private static void copyField(ChartRef field, Consumer<VSChartRef> setter) {
+      if(field instanceof VSChartRef ref) {
+         setter.accept((VSChartRef) ref.clone());
+      }
+   }
+
+   // a script makes the runtime axis of a field from the axis as drawn, default colours included, and
+   // no render writes them again
+   private static void copyAxis(AxisDescriptor axis, Consumer<AxisDescriptor> setter) {
+      if(axis != null) {
+         AxisDescriptor copy = (AxisDescriptor) axis.clone();
+         lightenLabel(copy.getAxisLabelTextFormat());
+
+         for(String column : copy.getColumnLabelTextFormatColumns()) {
+            lightenLabel(copy.getColumnLabelTextFormat(column));
+         }
+
+         setter.accept(copy);
+      }
+   }
+
+   private static void lightenLabel(CompositeTextFormat label) {
+      TextFormat def = label == null ? null : label.getDefaultFormat();
+
+      if(def != null && VSChartChromeDefaults.labelColor(VizContext.of(VizMark.MODERN_DARK))
+         .equals(def.getColor()))
+      {
+         def.setColor(VSChartChromeDefaults.labelColor(VizContext.of(VizMark.MODERN_LIGHT)));
+      }
+   }
+
+   private static boolean isDark(VSAssemblyInfo info) {
+      return info != null && info.getVizMark() == VizMark.MODERN_DARK;
+   }
+
+   /** The infos of the texts and images that only the print layout's header and footer hold. */
+   private static List<VSAssemblyInfo> printLayoutInfos(Viewsheet vs) {
+      LayoutInfo layouts = vs.getLayoutInfo();
+      PrintLayout layout = layouts == null ? null : layouts.getPrintLayout();
+
+      if(layout == null) {
+         return List.of();
+      }
+
+      List<VSAssemblyInfo> infos = new ArrayList<>();
+
+      // the header's and footer's items are not in getVSAssemblyLayouts()
+      for(List<VSAssemblyLayout> items : Arrays.asList(
+         layout.getHeaderLayouts(), layout.getFooterLayouts(), layout.getVSAssemblyLayouts()))
+      {
+         for(VSAssemblyLayout item : items == null ? List.<VSAssemblyLayout>of() : items) {
+            if(item instanceof VSEditableAssemblyLayout editable) {
+               infos.add(editable.getInfo());
+            }
+         }
+      }
+
+      return infos;
    }
 
    /** The unmarked half of the sheet's own content. Modernize's targets. */

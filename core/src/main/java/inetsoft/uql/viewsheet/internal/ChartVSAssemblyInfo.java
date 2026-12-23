@@ -209,27 +209,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             plotDesc.setNodeCornerRadius(VSChartChromeDefaults.NODE_CORNER_RADIUS);
          }
 
-         // the plot's structural lines. Seeded rather than resolved at render so they travel in
-         // an exported asset, and so the composer pane and the canvas read one stored value
-         Color gridline = VSChartChromeDefaults.gridlineColor(ctx);
-         plotDesc.setXGridColor(gridline, CompositeValue.Type.DEFAULT);
-         plotDesc.setYGridColor(gridline, CompositeValue.Type.DEFAULT);
-         plotDesc.setFacetGridColor(gridline, CompositeValue.Type.DEFAULT);
-         plotDesc.setDiagonalColor(gridline, CompositeValue.Type.DEFAULT);
-         plotDesc.setQuadrantColor(gridline, CompositeValue.Type.DEFAULT);
-         // a map's regions without data
-         plotDesc.setEmptyColor(gridline, CompositeValue.Type.DEFAULT);
-         // the pareto line, in the second palette colour
-         plotDesc.setParetoLineColor(VSChartPaletteDefaults.activePalette(ctx)[1],
-                                     CompositeValue.Type.DEFAULT);
-
-         // the data-label ink. Seeded, so PlotDescriptor.initDefaultFormat no longer writes a
-         // colour at all - it ran on every render and overwrote this
-         plotDesc.getTextFormat().getDefaultFormat()
-            .setColor(VSChartChromeDefaults.titleColor(ctx));
-
-         getChartDescriptor().getLegendsDescriptor().setBorderColor(
-            VSChartChromeDefaults.legendBorderColor(ctx), CompositeValue.Type.DEFAULT);
+         seedModernDescriptorColors(getChartDescriptor(), ctx);
       }
       else {
          // Revert calls this with an unmarked context and needs the legacy values written, not
@@ -298,6 +278,64 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       seedTypeDefaults(ctx, now);
       seededType = now;
       seededLegendKey = VSChartTypeDefaults.legendBindingKey(getVSChartInfo());
+   }
+
+   /**
+    * The modern default colours of a descriptor's plot and legends.
+    */
+   private static void seedModernDescriptorColors(ChartDescriptor desc, VizContext ctx) {
+      PlotDescriptor plotDesc = desc.getPlotDescriptor();
+
+      // the plot's structural lines. Seeded rather than resolved at render so they travel in
+      // an exported asset, and so the composer pane and the canvas read one stored value
+      Color gridline = VSChartChromeDefaults.gridlineColor(ctx);
+      plotDesc.setXGridColor(gridline, CompositeValue.Type.DEFAULT);
+      plotDesc.setYGridColor(gridline, CompositeValue.Type.DEFAULT);
+      plotDesc.setFacetGridColor(gridline, CompositeValue.Type.DEFAULT);
+      plotDesc.setDiagonalColor(gridline, CompositeValue.Type.DEFAULT);
+      plotDesc.setQuadrantColor(gridline, CompositeValue.Type.DEFAULT);
+      // a map's regions without data
+      plotDesc.setEmptyColor(gridline, CompositeValue.Type.DEFAULT);
+      // the pareto line, in the second palette colour
+      plotDesc.setParetoLineColor(VSChartPaletteDefaults.activePalette(ctx)[1],
+                                  CompositeValue.Type.DEFAULT);
+
+      // the data-label ink. Seeded, so PlotDescriptor.initDefaultFormat no longer writes a
+      // colour at all - it ran on every render and overwrote this
+      plotDesc.getTextFormat().getDefaultFormat()
+         .setColor(VSChartChromeDefaults.titleColor(ctx));
+
+      desc.getLegendsDescriptor().setBorderColor(
+         VSChartChromeDefaults.legendBorderColor(ctx), CompositeValue.Type.DEFAULT);
+   }
+
+   /**
+    * Only the seeds that write a colour. seedChromeDefaults also decides the legend's place, axis
+    * lines and titles, which would move a chart saved under older rules.
+    */
+   @Override
+   protected void seedColors(VizContext ctx) {
+      super.seedChromeDefaults(ctx);
+      VSCompositeFormat title = getFormatInfo().getFormat(TITLEPATH);
+
+      if(title != null) {
+         VSFormat def = title.getDefaultFormat();
+         def.setForegroundValue(VSTitleChromeDefaults.titleForegroundValue(ctx));
+         def.setForeground(null);
+      }
+
+      seedModernDescriptorColors(getChartDescriptor(), ctx);
+
+      // a script-made runtime copy, which the render prefers; its user tier stays
+      if(getRTChartDescriptor() != null) {
+         seedModernDescriptorColors(getRTChartDescriptor(), ctx);
+      }
+
+      ResolvedChartType type = ResolvedChartType.of(getVSChartInfo());
+      seedColorPalette(ctx);
+      seedChartColor(ctx, type);
+      seedDirectionColors(ctx, type);
+      seedSummaryColors(ctx);
    }
 
    @Override

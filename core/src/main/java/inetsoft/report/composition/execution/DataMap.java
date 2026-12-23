@@ -76,6 +76,20 @@ public class DataMap {
    }
 
    /**
+    * Copy the map without the view tables, which are formatted. The results are shared.
+    */
+   DataMap copyData() {
+      DataMap copy = new DataMap();
+
+      synchronized(map) {
+         copy.map.putAll(map);
+      }
+
+      copy.map.keySet().removeIf(key -> key.endsWith("." + VSTABLE));
+      return copy;
+   }
+
+   /**
     * Get a result from the map.
     * @param type a type constant.
     */

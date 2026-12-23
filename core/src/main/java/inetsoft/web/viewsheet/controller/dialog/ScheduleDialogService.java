@@ -376,6 +376,7 @@ public class ScheduleDialogService {
          action.setCCAddresses(emailInfoModel.ccAddresses());
          action.setBCCAddresses(emailInfoModel.bccAddresses());
          action.setExportAllTabbedTables(emailInfoModel.exportAllTabbedTables());
+         action.setEmailLightExport(emailInfoModel.lightExport());
 
          if(emailInfoModel.formatType() == FileFormatInfo.EXPORT_TYPE_CSV) {
             action.setCompressFile(true);

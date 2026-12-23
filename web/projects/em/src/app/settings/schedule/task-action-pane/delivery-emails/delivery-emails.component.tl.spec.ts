@@ -25,6 +25,7 @@
  *   Group 3 [Risk 2] — changeFormat: CSV+viewsheet forces bundledAsZip=true
  *   Group 4 [Risk 2] — togglePasswordForm: fipsMode suppresses zip password fields
  *   Group 5 [Risk 2] — updateEnable: emailMatchLayout=true locks emailExpandSelections
+ *   Group 6 — light colors (#85033): shown for a dashboard PDF only, emitted, kept
  *
  * Confirmed bugs (it.failing — remove wrapper once fixed):
  *
@@ -277,4 +278,66 @@ describe("DeliveryEmailsComponent — updateEnable: emailExpandSelections enable
       expect(comp.form.get("emailExpandSelections").enabled).toBe(true);
    });
 
+});
+
+// ---------------------------------------------------------------------------
+// Group 6 — #85033: light colors for the PDF email of a dashboard
+// ---------------------------------------------------------------------------
+
+describe("DeliveryEmailsComponent — #85033 light colors", () => {
+   const box = (fixture: { nativeElement: HTMLElement }) => fixture.nativeElement
+      .querySelector<HTMLInputElement>("mat-checkbox[formControlName=emailLightExport] input");
+   const props = { enabled: true, type: "viewsheet", format: "PDF" };
+
+   it("A15: always shown for PDF, off by default, labelled, with a visible hint", async () => {
+      const { fixture } = await renderComponent(props);
+      expect(box(fixture).checked).toBe(false);
+      expect(box(fixture).labels[0].textContent.trim()).toBe("_#(viewer.export.lightColors)");
+      const hintId = box(fixture).getAttribute("aria-describedby");
+      expect(fixture.nativeElement.querySelector("#" + hintId).textContent.trim())
+         .toBe("_#(viewer.schedule.lightColors.hint)");
+   });
+
+   it.each(["Excel", "PowerPoint", "HTML", "PNG", "CSV"])("A15: hidden for %s", async (format) => {
+      const { fixture } = await renderComponent({
+         ...props, format, emailLightExport: true, csvExportModel: makeCSVModel(1),
+      });
+      expect(fixture.nativeElement.querySelector("[formControlName=format]")).not.toBeNull();
+      expect(box(fixture)).toBeNull();
+   });
+
+   it("A15: hidden for the PDF of a report", async () => {
+      const { fixture } = await renderComponent({ ...props, type: "report" });
+      expect(fixture.nativeElement.querySelector("[formControlName=format]")).not.toBeNull();
+      expect(box(fixture)).toBeNull();
+   });
+
+   it("A10: shown with a print layout, where the data size options are hidden", async () => {
+      const { fixture } = await renderComponent({ ...props, hasPrintLayout: true });
+      expect(fixture.nativeElement.querySelector("[formControlName=emailMatchLayout]")).toBeNull();
+      expect(box(fixture)).not.toBeNull();
+   });
+
+   it("A12: a click is emitted; the value is kept through a format change", async () => {
+      const { fixture, comp } = await renderComponent(props);
+      const emitted: DeliveryEmails[] = [];
+      comp.deliveryChanged.subscribe(e => emitted.push(e));
+
+      box(fixture).click();
+      expect(emitted.at(-1).emailLightExport).toBe(true);
+
+      comp.form.get("format").setValue("Excel");
+      comp.changeFormat();
+      fixture.detectChanges();
+      expect(box(fixture)).toBeNull();
+      expect(emitted.at(-1).emailLightExport).toBe(true);
+
+      comp.form.get("format").setValue("PDF");
+      comp.changeFormat();
+      fixture.detectChanges();
+      expect(box(fixture).checked).toBe(true);
+
+      box(fixture).click();
+      expect(emitted.at(-1).emailLightExport).toBe(false);
+   });
 });

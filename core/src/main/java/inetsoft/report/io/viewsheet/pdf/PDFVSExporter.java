@@ -86,6 +86,11 @@ public class PDFVSExporter extends AbstractVSExporter {
       return FileFormatInfo.EXPORT_TYPE_PDF;
    }
 
+   @Override
+   protected boolean supportsLightExport() {
+      return true;
+   }
+
    /**
     * Whether a sheet inherits a print layout depends on runtime visibility, which can differ
     * between the exported states, and write() emits either the print layout reports or the
@@ -208,7 +213,12 @@ public class PDFVSExporter extends AbstractVSExporter {
          // a failing component script is skipped while the print layout reads its data, as in
          // the canvas export (Bug #81796)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            exportPrintLayout(box, viewsheet, layoutBox, playout);
+            if(isLightExport()) {
+               exportLightPrintLayout(box, layoutBox);
+            }
+            else {
+               exportPrintLayout(box, viewsheet, layoutBox, playout);
+            }
          }
          finally {
             box.clearExportSkippedScript();
@@ -219,6 +229,29 @@ public class PDFVSExporter extends AbstractVSExporter {
 
       canvasExported = true;
       super.export(box, sheet, index, helper);
+   }
+
+   /**
+    * Exports the print layout from a light copy of the sheet, in a private view of its sandbox. The
+    * as designed export below works on the sheet itself.
+    */
+   private void exportLightPrintLayout(ViewsheetSandbox box, ViewsheetSandbox layoutBox)
+      throws Exception
+   {
+      synchronized(getExportLock()) {
+         ViewsheetSandbox view = box.createExportView(VizModernizeUtil::applyLightForExport);
+         ViewsheetSandbox layoutView = layoutBox == box ? view :
+            view.getSandbox(layoutBox.getViewsheet().getAbsoluteName());
+         Viewsheet viewsheet = layoutView.getViewsheet();
+
+         try {
+            exportPrintLayout(view, viewsheet, layoutView,
+                              viewsheet.getLayoutInfo().getPrintLayout());
+         }
+         finally {
+            view.clearExportSkippedScript();
+         }
+      }
    }
 
    private void exportPrintLayout(ViewsheetSandbox box, Viewsheet viewsheet,

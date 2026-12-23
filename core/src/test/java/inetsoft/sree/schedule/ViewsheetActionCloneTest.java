@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * A copy of an action has its own email settings: changing the recipients, subject or password
@@ -64,6 +65,21 @@ class ViewsheetActionCloneTest {
       assertEquals(";", original.getEmailCSVConfig().getDelimiter());
       assertEquals(true, original.getEmailCSVConfig().isKeepHeader());
       assertEquals("|", copy.getEmailCSVConfig().getDelimiter());
+   }
+
+   // Feature #85033
+   @Test
+   void aCopyKeepsTheLightExportAndIsIndependent() {
+      ViewsheetAction original = new ViewsheetAction();
+      original.setEmailLightExport(true);
+
+      ViewsheetAction copy = (ViewsheetAction) original.clone();
+
+      assertEquals(true, copy.isEmailLightExport());
+      assertEquals(original, copy);
+      copy.setEmailLightExport(false);
+      assertEquals(true, original.isEmailLightExport());
+      assertNotEquals(original, copy, "a change of only this option is a change");
    }
 
    @Test

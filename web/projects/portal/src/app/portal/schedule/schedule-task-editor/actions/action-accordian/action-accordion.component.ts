@@ -1323,6 +1323,11 @@ export class ActionAccordion implements OnInit, OnChanges, OnDestroy {
       return this.isDashboard && (this.action.format !== "PDF" || !this.hasPrintLayout);
    }
 
+   // Always offered for the PDF email of a dashboard, with or without a print layout.
+   get emailLightExportVisible(): boolean {
+      return this.isDashboard && this.action.format === "PDF";
+   }
+
    get emailLayoutUnavailable(): boolean {
       return this.action.format === "HTML" || this.action.format === "CSV";
    }

@@ -104,6 +104,25 @@ public class VSEmailService {
                               Principal principal)
       throws Exception
    {
+      emailViewsheet(rvs, formatType, bookmarks, matchLayout, expandSelections, onlyDataComponent,
+         csvConfig, exportAllTabbedCrosstab, false, includeCurrent, toaddrs, ccaddrs, bccaddrs,
+         from, subject, body, isSendLink, linkUri, principal);
+   }
+
+   /**
+    * @param lightExport true to export dark content in light colors. A format that doesn't
+    *                    support it ignores it.
+    */
+   public void emailViewsheet(RuntimeViewsheet rvs, int formatType, String[] bookmarks,
+                              boolean matchLayout, boolean expandSelections,
+                              boolean onlyDataComponent, CSVConfig csvConfig,
+                              boolean exportAllTabbedCrosstab, boolean lightExport,
+                              boolean includeCurrent,
+                              String toaddrs, String ccaddrs, String bccaddrs, String from,
+                              String subject, String body, boolean isSendLink, String linkUri,
+                              Principal principal)
+      throws Exception
+   {
       Catalog catalog = Catalog.getCatalog(principal);
       Viewsheet vs = rvs.getViewsheet();
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
@@ -189,7 +208,11 @@ public class VSEmailService {
                   created.add(file);
                   SnapshotVSExporter exporter = new SnapshotVSExporter(rvs);
                   exporter.setLogExport(true);
-                  exporter.write(output);
+
+                  // see exportViewsheet
+                  synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+                     exporter.write(output);
+                  }
                }
             }
             else if(!multipleFiles) {
@@ -218,7 +241,7 @@ public class VSEmailService {
                   else {
                      exportViewsheet(rvs, principal, formatType, bookmarks, output, csvConfig,
                         matchLayout, expandSelections, onlyDataComponent, includeCurrent, null,
-                        exportAllTabbedCrosstab);
+                        exportAllTabbedCrosstab, lightExport);
                   }
                }
             }
@@ -234,12 +257,16 @@ public class VSEmailService {
                      exporter.setLogExport(true);
                      exporter.setMatchLayout(matchLayout);
                      exporter.setExpandSelections(expandSelections);
+                     exporter.setLightExport(lightExport);
                      exporter.setAssetEntry(rvs.getEntry());
                      exporter.setOnlyDataComponents(onlyDataComponent && !matchLayout);
                      VSPortalHelper helper = new VSPortalHelper();
 
                      if(includeCurrent && i >= bookmarks.length) {
-                        exporter.export(box.get(), catalog.getString("Current View"), helper);
+                        // see exportViewsheet
+                        synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+                           exporter.export(box.get(), catalog.getString("Current View"), helper);
+                        }
                      }
                      else {
                         int vmode = Viewsheet.SHEET_RUNTIME_MODE;
@@ -488,6 +515,19 @@ public class VSEmailService {
                                        File excelFile, boolean exportAllTabbedTables)
       throws Exception
    {
+      exportViewsheet(rvs, principal, formatType, bookmarks, output, csvConfig, matchLayout,
+                      expandSelections, onlyDataComponent, includeCurrent, excelFile,
+                      exportAllTabbedTables, false);
+   }
+
+   private void exportViewsheet(RuntimeViewsheet rvs, Principal principal, int formatType,
+                                       String[] bookmarks, OutputStream output, CSVConfig csvConfig,
+                                       boolean matchLayout, boolean expandSelections,
+                                       boolean onlyDataComponent,  boolean includeCurrent,
+                                       File excelFile, boolean exportAllTabbedTables,
+                                       boolean lightExport)
+      throws Exception
+   {
       Catalog catalog = Catalog.getCatalog(principal);
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
@@ -500,6 +540,7 @@ public class VSEmailService {
       exporter.setLogExport(true);
       exporter.setMatchLayout(matchLayout);
       exporter.setExpandSelections(expandSelections);
+      exporter.setLightExport(lightExport);
       exporter.setAssetEntry(rvs.getEntry());
       exporter.setOnlyDataComponents(onlyDataComponent && !matchLayout);
       exporter.setSandbox(box.get());
@@ -519,7 +560,13 @@ public class VSEmailService {
       boolean prepareStates = exporter.isPrepareStatesRequired();
 
       if(!prepareStates && includeCurrent) {
-         exporter.export(box.get(), catalog.getString("Current View"), helper);
+         // An export of the current view replaces the live viewsheet with a copy, which may be
+         // a light one, and puts it back at the end. The export services do that under the same
+         // lock. Without it, this export could take their copy for the original and leave
+         // it in the viewer (Feature #85033).
+         synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+            exporter.export(box.get(), catalog.getString("Current View"), helper);
+         }
       }
 
       int vmode = Viewsheet.SHEET_RUNTIME_MODE;
@@ -543,10 +590,16 @@ public class VSEmailService {
             }
 
             states.addAll(createdBoxes);
-            exporter.prepareStates(states);
 
             if(includeCurrent) {
-               exporter.export(box.get(), catalog.getString("Current View"), helper);
+               // see above
+               synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+                  exporter.prepareStates(states);
+                  exporter.export(box.get(), catalog.getString("Current View"), helper);
+               }
+            }
+            else {
+               exporter.prepareStates(states);
             }
          }
 

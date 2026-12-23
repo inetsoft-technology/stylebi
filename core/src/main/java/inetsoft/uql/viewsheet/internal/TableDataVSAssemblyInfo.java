@@ -1988,6 +1988,13 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    @Override
+   protected void seedColors(VizContext ctx) {
+      Insets defaultCellPadding = cellPadding.get(CompositeValue.Type.DEFAULT);
+      super.seedColors(ctx);
+      cellPadding.setValue(defaultCellPadding, CompositeValue.Type.DEFAULT);
+   }
+
+   @Override
    protected Insets defaultPadding(VizContext ctx) {
       return VSDensityDefaults.tablePadding(ctx);
    }
