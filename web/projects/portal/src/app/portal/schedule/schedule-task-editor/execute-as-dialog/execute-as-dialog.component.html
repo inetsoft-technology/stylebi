@@ -29,6 +29,7 @@
   </div>
   <div class="input-group mt-2">
     <input type="text" class="form-control" (keyup.enter)="searchUsers()" [(ngModel)]="searchText"
+           (keydown.enter)="vizShell && $event.stopPropagation()"
            [attr.name]="vizShell ? 'executeAsSearch' : null"
            [attr.aria-label]="vizShell ? '_#(Search)' : null"/>
     <button type="button" class="btn input-group-btn-addon" (click)="searchUsers()" aria-label="_#(Search)">

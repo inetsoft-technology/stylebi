@@ -292,6 +292,23 @@ describe("Execute As dialog", () => {
       expect(commit).toHaveBeenCalledWith({ name: "ann", type: IdentityType.USER, alias: "Ann" });
    });
 
+   async function searchEnterReaches(modern: boolean): Promise<number> {
+      const { container } = await open(modern);
+      const reached = vi.fn();
+      container.querySelector(".modal-body").addEventListener("keydown", reached);
+      const search = container.querySelector("input[type=text]") as HTMLInputElement;
+      fireEvent.keyDown(search, { key: "Enter", keyCode: 13, which: 13 });
+      return reached.mock.calls.length;
+   }
+
+   it("modern: Enter in the search box does not bubble to the dialog Enter handler", async () => {
+      expect(await searchEnterReaches(true)).toBe(0);
+   });
+
+   it("classic: Enter in the search box still bubbles as before", async () => {
+      expect(await searchEnterReaches(false)).toBe(1);
+   });
+
    it("classic: markup keeps the bare enterSubmit, the unnamed input and no reason", async () => {
       const { container, fixture, commit } = await open(false);
       const search = container.querySelector("input[type=text]") as HTMLInputElement;
