@@ -49,7 +49,7 @@
               </a>
             </li>
             <li class="dropdown-item" [class.disabled]="editDeleteDashboardDisabled()"
-              (click)="editDashboard(selectedDashboard)"
+              (click)="editDashboard(selectedDashboard)" [attr.title]="readOnlyPinTooltip"
               enterClick tabindex="-1" role="menuitem"
               [attr.aria-disabled]="editDeleteDashboardDisabled()">
               <i class="edit-icon icon-size-medium" aria-hidden="true"></i>
@@ -59,7 +59,7 @@
             </li>
             <li class="dropdown-item"
               [class.disabled]="editDeleteDashboardDisabled()"
-              (click)="deleteDashboard()"
+              (click)="deleteDashboard()" [attr.title]="readOnlyPinTooltip"
               enterClick tabindex="-1" role="menuitem"
               [attr.aria-disabled]="editDeleteDashboardDisabled()">
               <i class="trash-icon icon-size-medium" aria-hidden="true"></i>
