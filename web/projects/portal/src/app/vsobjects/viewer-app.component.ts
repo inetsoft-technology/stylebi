@@ -571,6 +571,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    readonly minZoomPercent = ViewerAppComponent.MIN_ZOOM * 100;
    readonly maxZoomPercent = ViewerAppComponent.MAX_ZOOM * 100;
    public cancelled = false;
+   // set when the user cancels the Enter Parameters dialog; drives the empty-canvas prompt
+   pendingParameters: {variables: VariableInfo[], disabledVariables: VariableInfo[],
+                       openVS: boolean} = null;
    private clickOnVS: boolean = false;
    private currOrgID: string = null;
    private resetFormat = false;
@@ -3703,6 +3706,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * Requests that the server open the viewsheet.
     */
    private openViewsheet0(runtimeId: string = null): void {
+      this.pendingParameters = null;
       this.setAppSize();
       let event: OpenViewsheetEvent = new OpenViewsheetEvent(
          this.assetId, this.appSize.width, this.appSize.height, this.mobileDevice,
@@ -3796,11 +3800,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.variableInputDialogModel = <VariableInputDialogModel>{
          varInfos: variables
       };
+      this.pendingParameters = null;
 
       const options: SlideOutOptions = {backdrop: "static", popup: true};
       this.dialogService.open(this.variableInputDialog, options).result
          .then(
             (model: VariableInputDialogModel) => {
+               this.pendingParameters = null;
                this.setAppSize();
                const vars: VariableInfo[] = model.varInfos.concat(disabledVariables);
                let event: CollectParametersOverEvent = new CollectParametersOverEvent(vars, false, openVS);
@@ -3809,9 +3815,25 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                this.viewsheetClient.sendEvent(COLLECT_PARAMS_URI, event);
             },
             () => {
-               // Error
+               // Cancelled: remember the request so the empty canvas can offer to reopen it.
+               this.pendingParameters = {variables, disabledVariables, openVS};
             }
          );
+   }
+
+   /**
+    * Reopen the parameter dialog after it was cancelled.
+    */
+   enterPendingParameters(): void {
+      const pending = this.pendingParameters;
+
+      if(pending) {
+         this.enterParameters(pending.variables, pending.disabledVariables, pending.openVS);
+      }
+   }
+
+   get showParametersPending(): boolean {
+      return !!this.pendingParameters && this.vsObjects.length === 0;
    }
 
    private showBookmarkChangedDialog(modalService: NgbModal, bookmarkName: string): Promise<string>
