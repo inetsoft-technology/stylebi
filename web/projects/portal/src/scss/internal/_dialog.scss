@@ -138,6 +138,24 @@ slide-out div.query-dialog.slide-out-content-container {
   margin-top: 200px;
 }
 
+// Add Parameter dialog, modern look (#85257): the dialog is 300px wide (size sm), too narrow for the shared
+// footer-reason rule (.viz-shell .modal-footer > .dialog-footer-reason, flex 1 1 12em), which pushed Cancel
+// above OK. Here the reason takes its own line above the buttons, which stay on one row. The shared rule is
+// untouched, so every other dialog keeps its footer.
+.viz-shell .parameter-table-dialog .modal-footer {
+  flex-wrap: wrap;
+
+  > .dialog-footer-reason {
+    flex: 0 0 100%;
+    order: -1;
+    margin-right: 0;
+  }
+
+  > .btn {
+    flex: 0 0 auto;
+  }
+}
+
 .highlight-dialog, .property-dialog-window.highlight-dialog {
   .modal-dialog {
     width: 1000px;
