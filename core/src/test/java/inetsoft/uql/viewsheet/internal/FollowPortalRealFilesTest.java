@@ -104,6 +104,25 @@ class FollowPortalRealFilesTest {
 
    @ParameterizedTest
    @ValueSource(strings = { PLAIN, LARGE })
+   void theOpenFlowCopyingTheSheetFormatIntoTheAssembliesAfterTheStampIsNotAnEdit(String file)
+      throws Exception
+   {
+      // the open flow (CoreLifecycleService) calls Viewsheet.updateCSSFormat after the stamp; it
+      // copies the root format into every assembly, so the dark session holds dark values in
+      // places the stamp itself did not write
+      Viewsheet lightSession = load(file);
+      lightSession.updateCSSFormat(null, null);
+      Viewsheet dark = stamped(file);
+      dark.updateCSSFormat(null, null);
+
+      String written = xml(VSUtil.forDesignPersist(dark));
+      assertFalse(written.contains("#1c1b1f"), "a dark page background reached the stored file");
+      // the order of the css attributes of the root format is not stable between two sessions
+      assertEquals(lines(xml(lightSession)), lines(written));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { PLAIN, LARGE })
    void aSheetThatChangedAtRuntimeButNotInLookIsStillWrittenAsTheLightFile(String file)
       throws Exception
    {

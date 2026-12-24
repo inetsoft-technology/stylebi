@@ -125,6 +125,9 @@ public final class FollowPortal {
       {
          String light = xml(vs);
          int moved = stamp(vs, mark);
+         // the open flow copies the sheet format into every assembly after the stamp, take the base
+         // after the same step so it is not mistaken for an edit
+         vs.updateCSSFormat(null, null);
          vs.getViewsheetInfo().setFollowSnapshot(new Snapshot(light, xml(vs)));
          return moved;
       }
@@ -216,6 +219,10 @@ public final class FollowPortal {
 
       VizModernizeUtil.applyMarkToMarked(copy, VizMark.MODERN_LIGHT);
       VizModernizeUtil.restoreStoredLight(copy);
+      if(stamped) {
+         // as the open flow did for the stored light state
+         copy.updateCSSFormat(null, null);
+      }
 
       // a seed does not undo every default the dark stamp wrote (a format's defined flags), so
       // what the author did not change since the stamp is taken from the stored light state, and
