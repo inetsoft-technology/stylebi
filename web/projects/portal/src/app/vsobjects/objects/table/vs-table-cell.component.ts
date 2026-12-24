@@ -346,6 +346,10 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
    }
 
    ngOnDestroy() {
+      if(this.touchStartInfo) {
+         tapDebug("cell DESTROYED during touch r" + this.cell?.row + "c" + this.cell?.col);
+      }
+
       this.scaleSubscription?.unsubscribe();
       this.scaleSubscription = null;
 
@@ -545,6 +549,17 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
       tapDebug("start touches=" + (event.touches?.length) + " x=" +
          Math.round(touch?.clientX) + " y=" + Math.round(touch?.clientY));
+
+      if(TAP_DEBUG) {
+         const once = (e: TouchEvent) => {
+            tapDebug("DOC " + e.type + " target=" + (e.target as any)?.tagName +
+               " inDom=" + document.contains(e.target as Node));
+            document.removeEventListener("touchend", once, true);
+            document.removeEventListener("touchcancel", once, true);
+         };
+         document.addEventListener("touchend", once, true);
+         document.addEventListener("touchcancel", once, true);
+      }
 
       if(!touch) {
          this.onDown(event);
