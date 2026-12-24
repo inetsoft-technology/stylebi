@@ -30,6 +30,7 @@ import { render, waitFor } from "@testing-library/angular";
 import { http, HttpResponse } from "msw";
 import { BehaviorSubject, Subject } from "rxjs";
 import { server } from "@test-mocks/server";
+import { PageTabService } from "../../viewer/services/page-tab.service";
 import { AiAssistantService } from "../../../../../shared/ai-assistant/ai-assistant.service";
 import { RepositoryEntry } from "../../../../../shared/data/repository-entry";
 import { AssetLoadingService } from "../../common/services/asset-loading.service";
@@ -106,6 +107,7 @@ async function renderTab(opts: RenderOpts = {}) {
          { provide: AssetLoadingService, useValue: { isLoading: vi.fn().mockReturnValue(false) } },
          { provide: AiAssistantService, useValue: { setContextTypeFieldValue: vi.fn() } },
          { provide: FixedDropdownService, useValue: dropdownService },
+         PageTabService,
       ],
       importOverrides: [
          { replace: RepositoryListViewComponent, with: StubChild },

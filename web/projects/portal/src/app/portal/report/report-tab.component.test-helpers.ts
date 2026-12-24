@@ -24,6 +24,7 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { BehaviorSubject, Subject } from "rxjs";
 
+import { PageTabService } from "../../viewer/services/page-tab.service";
 import { AiAssistantService, ContextType } from "../../../../../shared/ai-assistant/ai-assistant.service";
 import { RepositoryEntry } from "../../../../../shared/data/repository-entry";
 import { RepositoryEntryType } from "../../../../../shared/data/repository-entry-type.enum";
@@ -222,6 +223,7 @@ export function createReportTabComponent(options: {
          { provide: CollapseRepositoryTreeService, useValue: collapseTreeService },
          { provide: AssetLoadingService, useValue: assetLoadingService },
          { provide: AiAssistantService, useValue: aiAssistantService },
+         PageTabService,
       ],
    });
 
@@ -242,6 +244,7 @@ export function createReportTabComponent(options: {
       TestBed.inject(CollapseRepositoryTreeService),
       TestBed.inject(AssetLoadingService),
       TestBed.inject(AiAssistantService),
+      TestBed.inject(PageTabService),
    );
 
    return {
