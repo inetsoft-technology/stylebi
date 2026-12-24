@@ -100,16 +100,28 @@ describe("VSSlider", () => {
    // jsdom has no layout, so the placement is asserted through the classes.
 
    describe("Bug #84524 – value label placement", () => {
-      const withHeight = (height: number) => createVSSlider({
-         objectFormat: { ...makeVSSliderModel().objectFormat, height },
+      const withHeight = (height: number, font: string = "12px Arial") => createVSSlider({
+         objectFormat: { ...makeVSSliderModel().objectFormat, height, font },
       } as any).comp;
 
-      it.each([36, 60, 89])("should place the label beside the handle at height %i", (h) => {
+      it.each([36, 53, 59])("should place the label beside the handle at height %i", (h) => {
          expect(withHeight(h).labelBeside).toBe(true);
       });
 
-      it.each([96, 100, 120])("should keep the label above the handle at height %i", (h) => {
+      it.each([60, 80, 120])("should keep the label above the handle at height %i", (h) => {
          expect(withHeight(h).labelBeside).toBe(false);
+      });
+
+      // the cut-over follows the font size: 24px => verticalCenter < 32.3
+      it("should move a large label beside the handle on a taller slider", () => {
+         const font = "bold 24px Roboto, arial";
+         expect(withHeight(68, font).labelBeside).toBe(true);
+         expect(withHeight(69, font).labelBeside).toBe(false);
+      });
+
+      it("should assume an 11px label when the font has no size", () => {
+         expect(withHeight(59, "").labelBeside).toBe(true);
+         expect(withHeight(60, "").labelBeside).toBe(false);
       });
 
       it("should keep the label on the right of the handle in the left half", () => {
@@ -484,6 +496,8 @@ describe("VSSlider", () => {
          let slider = fixture.nativeElement.querySelector("div.wrapper");
          // verticalCenter = max(17, min(ceil(89/2)=45, 89-36=53)) = 45
          expect(slider.style["top"]).toBe("45px");
+         // Bug #84524, the label clamp needs the same value
+         expect(slider.style.getPropertyValue("--slider-wrapper-top")).toBe("45px");
       });
    });
 });
