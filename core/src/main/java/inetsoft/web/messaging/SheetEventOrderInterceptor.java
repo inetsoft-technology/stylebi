@@ -36,8 +36,12 @@ import java.util.concurrent.atomic.*;
  * Channel interceptor that hands the events one HTTP session sends for one runtime sheet to the
  * client inbound channel's thread pool one at a time, in the order they were received. The next
  * event of the sheet is released only after every subscriber has finished handling the previous
- * one. Events for other sheets, frames without a sheet runtime id (subscriptions, heartbeats),
- * the cancel events and the flyover events are not held, so a cancel can still reach the query
+ * one. The exception is the chart areas events: a dashboard asks for the areas of every chart at
+ * once, so up to {@value #MAX_PARALLEL_READS} of them with different payloads that are next to each
+ * other in the receive order are handled at the same time (Bug #85335). No other event of the sheet
+ * overlaps them or overtakes a held event. Events for other sheets, frames without a sheet runtime
+ * id (subscriptions, heartbeats), the cancel events and the flyover events are not held, so a
+ * cancel can still reach the query
  * it is meant to stop and a newer flyover can still cancel an older one (Bug #77155).
  * <p>
  * Without this, the events run concurrently on the pool and a later event (e.g. a selection delta
@@ -58,7 +62,8 @@ import java.util.concurrent.atomic.*;
  * the reloads of table data (table data count, table reload, table mode, which the Composer queues
  * behind a table that is still loading) are held, so closing a busy sheet still cancels its query
  * without overtaking a held event (e.g. a save) sent before the close. The held touch-assets and
- * table reloads are dropped when the close is sent.
+ * table reloads are dropped when the close is sent. A close that is not held can run while up to
+ * {@value #MAX_PARALLEL_READS} chart areas events are still running.
  * <p>
  * The tickets are kept out of the message headers, which are copied into the
  * {@code ServiceProxyContext} of cluster calls. Only the ticket id is put in a header.
@@ -109,32 +114,32 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
 
       queues.compute(key, (k, queue) -> {
          if(queue == null) {
-            queue = new ArrayDeque<>();
-            action.set(Action.SEND);
+            queue = new SheetQueue();
          }
-         else if(CLOSE_DESTINATIONS.contains(destination) && onlyDiscardableHeld(queue)) {
-            // only the running event is queued, or only events that are of no use once the sheet
+         else if(CLOSE_DESTINATIONS.contains(destination) && onlyDiscardableHeld(queue.held)) {
+            // only running events are queued, or only events that are of no use once the sheet
             // is closed (periodic events like an auto save, and the reloads of table data that
             // the Composer sends while a table loads) are held after it, let the close cancel
             // the running event. The held ones are dropped, they must not run after the close
             // (Bug #81374)
-            Iterator<Ticket> iterator = queue.iterator();
-            iterator.next();
-
-            while(iterator.hasNext()) {
-               tickets.remove(iterator.next().id);
-               iterator.remove();
-            }
-
+            queue.held.forEach(held -> tickets.remove(held.id));
+            queue.held.clear();
             action.set(Action.SEND_UNORDERED);
             return queue;
          }
-         else if(COALESCED_DESTINATIONS.contains(destination) && isHeld(queue, message)) {
+         else if(COALESCED_DESTINATIONS.contains(destination) && isHeld(queue.held, message)) {
             action.set(Action.DROP);
             return queue;
          }
 
-         queue.add(ticket);
+         if(queue.held.isEmpty() && canRun(queue.running, ticket)) {
+            queue.running.add(ticket);
+            action.set(Action.SEND);
+         }
+         else {
+            queue.held.add(ticket);
+         }
+
          tickets.put(ticket.id, ticket);
          return queue;
       });
@@ -146,7 +151,7 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
          accessor.removeHeader(TICKET_HEADER);
          return message;
       default:
-         // returning null holds the event (it is sent when the previous one is handled) or
+         // returning null holds the event (it is sent when the ones before it are handled) or
          // drops a duplicate of a held event
          return null;
       }
@@ -174,27 +179,63 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    }
 
    private void sendNext(Ticket done, MessageChannel channel) {
-      AtomicReference<Ticket> next = new AtomicReference<>();
+      List<Ticket> next = new ArrayList<>();
 
       queues.computeIfPresent(done.key, (k, queue) -> {
-         if(queue.peek() == done) {
-            queue.poll();
+         if(queue.running.remove(done)) {
             tickets.remove(done.id);
-            next.set(queue.peek());
+
+            while(!queue.held.isEmpty() && canRun(queue.running, queue.held.peek())) {
+               Ticket ticket = queue.held.poll();
+               queue.running.add(ticket);
+               next.add(ticket);
+            }
          }
 
-         return queue.isEmpty() ? null : queue;
+         // nothing is held when nothing runs, canRun() accepts any event then
+         return queue.running.isEmpty() ? null : queue;
       });
 
-      if(next.get() != null) {
+      for(Ticket ticket : next) {
          try {
-            channel.send(next.get().message);
+            channel.send(ticket.message);
          }
          catch(Exception e) {
             // afterSendCompletion() has released the event after it
-            LOG.error("Failed to send held event {}", next.get().message, e);
+            LOG.error("Failed to send held event {}", ticket.message, e);
          }
       }
+   }
+
+   /**
+    * Check if the event can be handled while the running ones are. Only events that read the sheet
+    * run together, at most {@value #MAX_PARALLEL_READS} of them, as each holds a thread of the
+    * inbound pool that all users share for as long as its query runs.
+    */
+   private static boolean canRun(Set<Ticket> running, Ticket ticket) {
+      if(running.isEmpty()) {
+         return true;
+      }
+
+      if(running.size() >= MAX_PARALLEL_READS || !isParallelRead(ticket)) {
+         return false;
+      }
+
+      for(Ticket other : running) {
+         // an event for the same chart is handled after the one before it
+         if(!isParallelRead(other) ||
+            Objects.deepEquals(other.message.getPayload(), ticket.message.getPayload()))
+         {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   private static boolean isParallelRead(Ticket ticket) {
+      return PARALLEL_READ_DESTINATIONS.contains(
+         SimpMessageHeaderAccessor.getDestination(ticket.message.getHeaders()));
    }
 
    /**
@@ -224,16 +265,15 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    }
 
    /**
-    * Check if an event with the same destination and payload is held (not running) in the queue
-    * and only coalesced events are held after it, so dropping the new event moves nothing before
-    * an event that changes the sheet.
+    * Check if an event with the same destination and payload is held (not running) and only
+    * coalesced events are held after it, so dropping the new event moves nothing before an event
+    * that changes the sheet.
     */
-   private static boolean isHeld(Deque<Ticket> queue, Message<?> message) {
+   private static boolean isHeld(Deque<Ticket> heldTickets, Message<?> message) {
       String destination = SimpMessageHeaderAccessor.getDestination(message.getHeaders());
-      Iterator<Ticket> iterator = queue.descendingIterator();
+      Iterator<Ticket> iterator = heldTickets.descendingIterator();
 
-      // stop before the running event
-      for(int i = queue.size() - 1; i > 0; i--) {
+      while(iterator.hasNext()) {
          Message<?> held = iterator.next().message;
          String heldDestination = SimpMessageHeaderAccessor.getDestination(held.getHeaders());
 
@@ -252,16 +292,13 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    }
 
    /**
-    * Check if every event held after the running one (the head of the queue) can be dropped when
-    * the sheet is closed, see {@link #isDiscardableOnClose(String)}.
+    * Check if every held event can be dropped when the sheet is closed, see
+    * {@link #isDiscardableOnClose(String)}.
     */
-   private static boolean onlyDiscardableHeld(Deque<Ticket> queue) {
-      Iterator<Ticket> iterator = queue.iterator();
-      iterator.next();
-
-      while(iterator.hasNext()) {
+   private static boolean onlyDiscardableHeld(Deque<Ticket> held) {
+      for(Ticket ticket : held) {
          String heldDestination =
-            SimpMessageHeaderAccessor.getDestination(iterator.next().message.getHeaders());
+            SimpMessageHeaderAccessor.getDestination(ticket.message.getHeaders());
 
          if(!isDiscardableOnClose(heldDestination)) {
             return false;
@@ -350,6 +387,14 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
 
    private enum Action { SEND, SEND_UNORDERED, HOLD, DROP }
 
+   // the events of one sheet, only accessed in the compute functions of queues
+   private static final class SheetQueue {
+      // the events that were sent and are not handled yet
+      private final Set<Ticket> running = new HashSet<>();
+      // the events that wait, in receive order
+      private final Deque<Ticket> held = new ArrayDeque<>();
+   }
+
    private static final class Ticket {
       Ticket(long id, Key key, Message<?> message) {
          this.id = id;
@@ -371,7 +416,7 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    }
 
    private final ObjectMapper objectMapper;
-   private final Map<Key, Deque<Ticket>> queues = new ConcurrentHashMap<>();
+   private final Map<Key, SheetQueue> queues = new ConcurrentHashMap<>();
    private final Map<Long, Ticket> tickets = new ConcurrentHashMap<>();
    private final AtomicLong nextId = new AtomicLong();
 
@@ -393,6 +438,9 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       "/events/composer/viewsheet/close",
       "/events/ws/close",
       "/events/close");
+   // events that only read the sheet, see canRun()
+   private static final Set<String> PARALLEL_READ_DESTINATIONS = Set.of("/events/vschart/areas");
+   private static final int MAX_PARALLEL_READS = 4;
    private static final String TOUCH_ASSET_DESTINATION = "/events/composer/touch-asset";
    // periodic events, a copy of one that is already held is dropped
    private static final Set<String> COALESCED_DESTINATIONS = Set.of(TOUCH_ASSET_DESTINATION);
