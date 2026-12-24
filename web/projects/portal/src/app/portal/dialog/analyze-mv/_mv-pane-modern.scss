@@ -88,6 +88,12 @@
     color: var(--inet-text-muted-color);
     font-size: 0;
 
+    // the directive hides the mark of a column that is no longer the sorted one with an inline
+    // display: none, which the !important above would otherwise override
+    &[style*="display: none"] {
+      display: none !important;
+    }
+
     &::before,
     &::after {
       position: absolute;
