@@ -731,6 +731,29 @@
   }
 }
 
+// Modern look: the task table runs flush to the splitter, the toolbar and the window edge, as the Repository
+// tab's content does, instead of floating as a bordered card with 12px of pane around it (a table inside a
+// table). The header row's fill and the row dividers carry the structure; the Actions cells keep 12px at
+// the right so the last icon and its heading do not touch the window edge. Classic keeps the card.
+:host-context(body.viz-shell) .portal-schedule-task-list .portal-task-list-container .portal-task-list-items {
+  // !important beats the 12px padding of .data-pane and the card border and radius of the table box, which are
+  // set under a longer selector chain
+  .data-pane {
+    padding: 0 !important;
+  }
+
+  .schedule-task-list-table {
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  .schedule-task-list-table .table > thead th.actiones-container,
+  .schedule-task-list-table .table > tbody td.actiones-container {
+    // !important beats the cell padding rules of the main block
+    padding-right: 12px !important;
+  }
+}
+
 // Modern look (#84939): the list header buttons are 30px controls (13px / 500, the radius token), the
 // Show as List toggle is as wide as its text, and a selected task row carries a 3px accent bar at its left
 // edge and weight 600 on its name besides the fill (the bar of the list and tree rows, #10079). Classic
