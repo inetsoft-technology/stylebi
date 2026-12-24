@@ -134,3 +134,72 @@ span.disabled {
 :host-context(body.viz-shell) > .task-action-pane > .task-action-pane__form {
   gap: 16px;
 }
+
+// Modern look (#85302): the action form and the list of actions scroll in one region and the footer stays
+// pinned under it (see the same rule in task-condition-pane.component.scss). The form is no longer a
+// direct child of the pane, so its column layout and 16px gap (#84400) are stated again here, and the
+// accordion stops scrolling on its own (action-accordion.component.scss).
+:host-context(.viz-shell) > .task-action-pane > .task-action-pane__scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 0;
+  margin: -3px -3px 0;
+  padding: 3px 3px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  > .task-action-pane__form {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    min-height: 0;
+
+    > .task-action-pane__selector-row {
+      flex: 0 0 auto;
+    }
+
+    > .task-action-pane__accordion {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+
+  > schedule-row-list {
+    flex: 0 0 auto;
+  }
+}
+
+// Modern look: an action the Portal cannot edit (Backup, Batch, custom) shows this note in place of the form.
+.task-action-pane__readonly {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: 8px;
+  background-color: var(--inet-card-bg-color);
+}
+
+.task-action-pane__readonly-note,
+.task-action-pane__readonly-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.task-action-pane__readonly-note {
+  font-weight: 500;
+  color: var(--inet-text-color);
+}
+
+.task-action-pane__readonly-summary {
+  font-weight: 400;
+  color: var(--inet-text-muted-color);
+}

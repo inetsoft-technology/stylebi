@@ -16,7 +16,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
-import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
+import {
+   AfterViewInit,
+   ChangeDetectorRef,
+   Component,
+   ElementRef,
+   EventEmitter,
+   inject,
+   Input,
+   OnInit,
+   Output,
+   ViewChild
+} from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import { UntypedFormControl, UntypedFormGroup, Validators, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { createAssetEntry } from "../../../../../../../shared/data/asset-entry";
@@ -34,7 +46,15 @@ import { ScheduleAlertModel } from "../../model/schedule-alert-model";
 import { SelectDashboardDialog } from "../select-dashboard-dialog/select-dashboard-dialog.component";
 import { ScheduleTaskDialogModel } from "../../../../../../../shared/schedule/model/schedule-task-dialog-model";
 import { GuiTool } from "../../../../common/util/gui-tool";
-import { paneFooterReason, taskNameReason } from "../schedule-footer-reason";
+import {
+   paneFooterReason,
+   RowsProblem,
+   rowsProblemReason,
+   taskNameReason
+} from "../schedule-footer-reason";
+import { ScheduleRowItem, ScheduleRowList, stableRows } from "../schedule-row-list/schedule-row-list.component";
+import { actionSummary, defaultSummaryLabels, fillTemplate } from "../schedule-row-summary";
+import { actionProblem } from "../schedule-row-validity";
 import { NotificationsComponent } from "../../../../widget/notifications/notifications.component";
 import { EditableTableComponent } from "../editable-table/editable-table.component";
 import { ActionAccordion } from "./action-accordian/action-accordion.component";
@@ -47,17 +67,44 @@ const EMAIL_AUTO_COMPLETE_KEY = LocalStorage.MAIL_HISTORY_KEY;
     selector: "task-action-pane",
     templateUrl: "task-action-pane.component.html",
     styleUrls: ["task-action-pane.component.scss"],
-    imports: [FormsModule, ReactiveFormsModule, ActionAccordion, EditableTableComponent, NotificationsComponent]
+    imports: [FormsModule, ReactiveFormsModule, NgTemplateOutlet, ScheduleRowList, ActionAccordion, EditableTableComponent, NotificationsComponent]
 })
-export class TaskActionPane implements OnInit {
+export class TaskActionPane implements OnInit, AfterViewInit {
    @Input() executeAsGroup: boolean;
    @Input() taskOwner: string;
    @Input() multiCondition: boolean = true;
    @Input() newTask: boolean;
    @Input() saveTask: () => Promise<any>;
+   /** The editor is saving: selecting, adding and deleting a row are refused (modern look). */
+   @Input() isSaving: boolean = false;
+   /** The first incomplete row of the task, or null; set by the editor in the modern look. */
+   @Input() rowsProblem: RowsProblem | null = null;
+   /** The selected row, kept by the editor across tab switches and saves (modern look). */
+   @Input() set selectedIndex(value: number) {
+      const before = this.actionIndex;
+
+      if(value != null && value >= 0) {
+         this.actionIndex = value;
+      }
+
+      this.clampIndex();
+
+      // a change from outside after the form exists loads that row; the pane's own selection comes
+      // back here unchanged and does nothing
+      if(this.vizShell && this.form && this.actionIndex !== before &&
+         this._model?.actions?.length > this.actionIndex)
+      {
+         this.loadAction(this.actionIndex);
+      }
+   }
+   @Output() selectedIndexChange = new EventEmitter<number>();
+   @Output() showMessage: EventEmitter<string> = new EventEmitter<string>();
+   @ViewChild(ScheduleRowList) rowList: ScheduleRowList;
    @Output() cancelTask = new EventEmitter();
    @Input() set model(value: TaskActionPaneModel) {
       this._model = value;
+      // a save may return fewer rows: keep the selection on a row that exists
+      this.clampIndex();
       this.updateValues();
    }
 
@@ -90,6 +137,14 @@ export class TaskActionPane implements OnInit {
          }
 
          this.model.actions.push(value);
+      }
+   }
+
+   private clampIndex(): void {
+      const actions = this._model?.actions;
+
+      if(this.vizShell && actions && actions.length > 0 && this.actionIndex > actions.length - 1) {
+         this.actionIndex = actions.length - 1;
       }
    }
 
@@ -141,6 +196,10 @@ export class TaskActionPane implements OnInit {
    selectedBookmark: VSBookmarkInfoModel;
 
    private readonly COPY_OF_PREFIX = "_#(js:Copy of) ";
+   private readonly summaryLabels = defaultSummaryLabels();
+   private _rowItems: ScheduleRowItem[] = [];
+   private readonly changeDetector = inject(ChangeDetectorRef);
+   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
    get vizShell(): boolean {
       return GuiTool.isVizShell();
@@ -148,13 +207,34 @@ export class TaskActionPane implements OnInit {
 
    /** The modern look's footer line of the edit view: why Save is disabled, or null while it is enabled. */
    get footerReason(): string | null {
-      if(!this.form || !this.parentForm || this.isValid()) {
+      if(!this.form || !this.parentForm) {
          return null;
+      }
+
+      if(this.isValid()) {
+         // the first incomplete row of the task (null in the Classic look)
+         return rowsProblemReason(this.rowsProblem, "action");
       }
 
       return taskNameReason(this.parentForm)
          || (this.selectSheetError ? "_#(js:Must select a dashboard)" : null)
          || paneFooterReason(this.parentForm, this.form);
+   }
+
+   /** Whether Save is disabled: the form, the Name, or any row of the task is incomplete. */
+   get saveDisabled(): boolean {
+      return !this.isValid() || !!this.rowsProblem;
+   }
+
+   /** Modern look: the selected action is one the Portal cannot edit (Backup, Batch, custom). */
+   get readOnlyRow(): boolean {
+      const action = this.action;
+      return !!action && action.actionType !== "ViewsheetAction";
+   }
+
+   /** The index of the selected row, never -1. */
+   get selectedRow(): number {
+      return this.actionIndex == -1 ? (this.model.actions?.length ?? 0) - 1 : this.actionIndex;
    }
 
    /** The modern look's footer line of the Multiple Actions view. */
@@ -173,6 +253,11 @@ export class TaskActionPane implements OnInit {
    constructor(private http: HttpClient,
       private modalService: NgbModal,
       private portalModelService: PortalModelService) {
+   }
+
+   ngAfterViewInit(): void {
+      // back on the tab: the selected row is in view (nearest)
+      this.rowList?.scrollSelectedIntoView();
    }
 
    ngOnInit() {
@@ -271,9 +356,13 @@ export class TaskActionPane implements OnInit {
 
       if(!!sheet && this.action.actionType === "ViewsheetAction") {
          const params = new HttpParams().set("id", Tool.byteEncode(sheet));
+         const target = this.action;
          this.http.get<boolean>(ACTION_URI + "/hasPrintLayout", { params })
             .subscribe((result: boolean) => {
-               this.hasPrintLayout = result;
+               // a late answer for an action that is no longer selected is dropped
+               if(this.action === target) {
+                  this.hasPrintLayout = result;
+               }
             },
                (error: string) => {
                   // Error
@@ -301,30 +390,36 @@ export class TaskActionPane implements OnInit {
 
       if(!!sheet && this.action.actionType === "ViewsheetAction") {
          const params = new HttpParams().set("id", Tool.byteEncode(sheet));
+         const target = this.action as GeneralActionModel;
          this.http.get<VSBookmarkInfoModel[]>(ACTION_URI + "/bookmarks", { params })
             .subscribe((bookmarks: VSBookmarkInfoModel[]) => {
+               // a late answer for an action that is no longer selected is dropped
+               if(this.action !== target) {
+                  return;
+               }
+
                this.bookmarks = bookmarks;
                this.selectedBookmark = bookmarks.find(i => i.name === "(Home)");
 
-               if(!!this.generalActionModel.bookmarks) {
-                  this.generalActionModel.bookmarks = this.generalActionModel.bookmarks
+               if(!!target.bookmarks) {
+                  target.bookmarks = target.bookmarks
                      .filter(b => !!bookmarks.find((i) =>
                         i.name === b.name &&
                         i.owner.name === b.owner.name &&
                         i.owner.orgID === b.owner.orgID));
                }
 
-               if(!this.generalActionModel.bookmarks ||
-                  this.generalActionModel.bookmarks.length == 0) {
+               if(!target.bookmarks ||
+                  target.bookmarks.length == 0) {
                   let home = bookmarks.find(i => i.name === "(Home)");
-                  this.generalActionModel.bookmarks = [];
+                  target.bookmarks = [];
 
                   if(!!home) {
-                     this.generalActionModel.bookmarks.push(home);
+                     target.bookmarks.push(home);
                   }
                }
 
-               this.bookmarkList = this.generalActionModel.bookmarks.map(b => b.label);
+               this.bookmarkList = target.bookmarks.map(b => b.label);
             },
                (error: string) => {
                   // Error
@@ -341,10 +436,14 @@ export class TaskActionPane implements OnInit {
 
       const params = new HttpParams().set("id", Tool.byteEncode(sheet));
       const uri: string = ACTION_URI + "/viewsheet/highlights";
+      const target = this.action;
 
       this.http.get<ScheduleAlertModel[]>(uri, { params })
          .subscribe((highlights: ScheduleAlertModel[]) => {
-            this.highlights = highlights;
+            // a late answer for an action that is no longer selected is dropped
+            if(this.action === target) {
+               this.highlights = highlights;
+            }
          },
             (error: string) => {
                // Error
@@ -361,10 +460,14 @@ export class TaskActionPane implements OnInit {
 
       const params = new HttpParams().set("id", Tool.byteEncode(sheet));
       const uri: string = ACTION_URI + "/viewsheet/parameters";
+      const target = this.action;
 
       this.http.get<string[]>(uri, { params })
          .subscribe((parameters: string[] | RepletParameters) => {
-            this.parameters = parameters as string[];
+            // a late answer for an action that is no longer selected is dropped
+            if(this.action === target) {
+               this.parameters = parameters as string[];
+            }
          },
             (error: string) => {
                // Error
@@ -382,10 +485,14 @@ export class TaskActionPane implements OnInit {
       const params = new HttpParams().set("id", Tool.byteEncode(sheet));
 
       const uri: string = ACTION_URI + "/viewsheet" + "/tableDataAssemblies";
+      const target = this.action;
 
       this.http.get<string[]>(uri, { params })
          .subscribe((tableAssemblies: string[]) => {
-            this.tableDataAssemblies = tableAssemblies;
+            // a late answer for an action that is no longer selected is dropped
+            if(this.action === target) {
+               this.tableDataAssemblies = tableAssemblies;
+            }
          },
             (error: string) => {
                // Error
@@ -413,6 +520,142 @@ export class TaskActionPane implements OnInit {
       this.listView = false;
       this.actionIndex = -1;
       this.changeActionType(0);
+   }
+
+   /**
+    * Modern look: loads the action at index into the editor above. The same requests as editAction,
+    * for a row clicked in the list; the form is rebuilt for the new action, and a row the Portal
+    * cannot edit gets an empty valid form and no accordion form on the editor.
+    */
+   private loadAction(index: number): void {
+      this.actionIndex = index;
+      this.listView = false;
+      this.initActions();
+      this.bookmarks = [];
+      this.highlights = [];
+      this.parameters = [];
+      this.optionalParameters = [];
+      this.hasPrintLayout = false;
+      this.tableDataAssemblies = [];
+      this.bookmarkList = [];
+      this.selectedBookmark = undefined;
+
+      if(this.action.actionType !== "ViewsheetAction") {
+         this.parentForm?.removeControl("action");
+      }
+
+      this.initForm();
+
+      if(this.action.actionType === "ViewsheetAction") {
+         this.getBookmarks();
+         this.getHighlights();
+         this.getParameters();
+         this.getPrintLayout();
+         this.getTableDataAssemblies();
+      }
+   }
+
+   /** Modern look: a row of the list was clicked. */
+   public selectAction(index: number): void {
+      if(index !== this.selectedRow) {
+         this.loadAction(index);
+         this.selectedIndexChange.emit(index);
+      }
+
+      this.rowList?.announce(fillTemplate("_#(js:action.row.selected)", index + 1));
+   }
+
+   /** Modern look: "+ Add action" appends a fresh Dashboard action, selects and loads it. */
+   public addActionRow(): void {
+      const action = this.getDefaultAction("ViewsheetAction");
+      action.label = "_#(js:New Action)";
+
+      if(this.model.actions) {
+         this.model.actions.push(action);
+      }
+      else {
+         this.model.actions = [action];
+      }
+
+      this.viewsheetAction = <GeneralActionModel> action;
+      this.loadAction(this.model.actions.length - 1);
+      this.selectedIndexChange.emit(this.actionIndex);
+      this.rowList?.announce(fillTemplate("_#(js:action.row.added)", this.model.actions.length));
+      this.changeDetector.detectChanges();
+      // focus moves to the first control of the action form
+      this.host.nativeElement.querySelector<HTMLElement>(
+         ".task-action-pane__selector-row button")?.focus();
+      this.rowList?.scrollSelectedIntoView();
+   }
+
+   /** Modern look: the trash button of a row; the confirmation first, as before. */
+   public deleteActionAt(index: number): void {
+      ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)",
+                                      "_#(js:action.row.delete.confirm)").then(
+         (result: string) => {
+            if(result !== "ok") {
+               this.refocusDelete(index);
+               return;
+            }
+
+            const selected = this.selectedRow;
+            this._model.actions.splice(index, 1);
+            const length = this._model.actions.length;
+            const selectedGone = index === selected;
+            let next = selected;
+
+            if(selectedGone) {
+               // the row now at the same position, else the previous one
+               next = Math.min(index, length - 1);
+            }
+            else if(index < selected) {
+               next = selected - 1;
+            }
+
+            if(selectedGone) {
+               this.loadAction(next);
+            }
+            else {
+               this.actionIndex = next;
+            }
+
+            this.selectedIndexChange.emit(next);
+            this.rowList?.announce(selectedGone ?
+               fillTemplate("_#(js:action.row.deletedSelected)", next + 1) :
+               "_#(js:action.row.deleted)");
+            this.changeDetector.detectChanges();
+            this.rowList?.focusSelect(selectedGone ? next : Math.min(index, length - 1));
+            this.rowList?.scrollSelectedIntoView();
+         },
+         () => this.refocusDelete(index));
+   }
+
+   private refocusDelete(index: number): void {
+      this.changeDetector.detectChanges();
+      this.rowList?.focusDelete(index);
+   }
+
+   /** Modern look: a row of the list was refused because the task is being saved. */
+   public rowBlocked(): void {
+      this.showMessage.emit("_#(js:schedule.row.isSaving)");
+   }
+
+   /** The rows of the list: each action's summary and whether it is incomplete. */
+   get rowItems(): ScheduleRowItem[] {
+      const context = {
+         labels: this.summaryLabels,
+         dashboardMap: this.model.dashboardMap,
+         formats: this.model.vsMailFormats
+      };
+      const selected = this.selectedRow;
+      const items = (this.model.actions || []).map((a, i) => ({
+         summary: actionSummary(a, context),
+         attention: a?.actionType === "ViewsheetAction" &&
+            (i === selected && !!this.form && !this.isValid() || !!actionProblem(a))
+      }));
+      this._rowItems = stableRows(this._rowItems, items);
+
+      return this._rowItems;
    }
 
    public copyAction(): void {
@@ -496,7 +739,9 @@ export class TaskActionPane implements OnInit {
          this.updateTaskName.emit(this.taskName);
          this.dirtyFormByTs = false;
 
-         if(ok && (this.multiCondition || taskModel.taskActionPaneModel.actions.length > 1)) {
+         if(!this.vizShell && ok &&
+            (this.multiCondition || taskModel.taskActionPaneModel.actions.length > 1))
+         {
             this.changeView(true);
          }
       }, (error: any) => {
@@ -535,7 +780,7 @@ export class TaskActionPane implements OnInit {
 
    private updateValues(): void {
       this.initActions();
-      this.listView = this.model.actions.length > 1;
+      this.listView = !this.vizShell && this.model.actions.length > 1;
 
       if(!this.action) {
          this.addAction(true);

@@ -17,6 +17,65 @@
 -->
 @if (!listView && !!form) {
   <div class="task-action-pane">
+    @if (vizShell) {
+      <!-- Modern look: the action form and the list of actions scroll together; the footer stays pinned. -->
+      <div class="task-action-pane__scroll">
+        @if (readOnlyRow) {
+          <div class="task-action-pane__readonly">
+            <p class="task-action-pane__readonly-note">_#(action.row.readOnly)</p>
+            <p class="task-action-pane__readonly-summary">{{rowItems[selectedRow]?.summary.text}}</p>
+          </div>
+        } @else {
+          <ng-container *ngTemplateOutlet="actionForm"></ng-container>
+        }
+        <schedule-row-list kind="action" [rows]="rowItems" [selectedIndex]="selectedRow"
+                           [isSaving]="isSaving"
+                           (selectRow)="selectAction($event)" (addRow)="addActionRow()"
+                           (deleteRow)="deleteActionAt($event)" (blocked)="rowBlocked()">
+        </schedule-row-list>
+      </div>
+    } @else {
+      <ng-container *ngTemplateOutlet="actionForm"></ng-container>
+    }
+    @if (vizShell) {
+      <!-- Modern look: the reason line, then Close, Cancel and the primary Save. -->
+      <div class="task-action-pane__footer schedule-page-footer">
+        <span class="dialog-footer-reason" id="task-action-footer-reason"
+              aria-live="polite">{{footerReason}}</span>
+        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
+          _#(Close)
+        </button>
+        @if (newTask) {
+          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+            _#(Cancel)
+          </button>
+        }
+        <button type="button" class="btn btn-primary" (click)="save(true)"
+          [disabled]="saveDisabled"
+          [attr.aria-describedby]="footerReason ? 'task-action-footer-reason' : null">_#(Save)</button>
+      </div>
+    } @else {
+      <div class="task-action-pane__footer">
+        <button type="button" class="btn btn-secondary" (click)="changeView(true)"
+          [disabled]="!isValid()">
+          _#(Multiple Actions)
+        </button>
+        <button type="button" class="btn btn-primary" (click)="save(true)"
+        [disabled]="!isValid()">_#(Save)</button>
+        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
+          _#(Close)
+        </button>
+        @if (newTask) {
+          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+            _#(Cancel)
+          </button>
+        }
+      </div>
+    }
+  </div>
+}
+
+<ng-template #actionForm>
     <form [formGroup]="form" class="task-action-pane__form">
       <div class="row task-action-pane__selector-row">
         <div class="col-8 form-floating task-action-pane__selector-col">
@@ -63,48 +122,7 @@
         </div>
       }
     </form>
-    @if (vizShell) {
-      <!-- Modern look: Multiple Actions at the left edge, the reason line, then Close, Cancel and the primary Save. -->
-      <div class="task-action-pane__footer schedule-page-footer">
-        <button type="button" class="btn btn-secondary" (click)="changeView(true)"
-          [disabled]="!isValid()"
-          [attr.aria-describedby]="footerReason ? 'task-action-footer-reason' : null">
-          _#(Multiple Actions)
-        </button>
-        <span class="dialog-footer-reason" id="task-action-footer-reason"
-              aria-live="polite">{{footerReason}}</span>
-        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
-          _#(Close)
-        </button>
-        @if (newTask) {
-          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
-            _#(Cancel)
-          </button>
-        }
-        <button type="button" class="btn btn-primary" (click)="save(true)"
-          [disabled]="!isValid()"
-          [attr.aria-describedby]="footerReason ? 'task-action-footer-reason' : null">_#(Save)</button>
-      </div>
-    } @else {
-      <div class="task-action-pane__footer">
-        <button type="button" class="btn btn-secondary" (click)="changeView(true)"
-          [disabled]="!isValid()">
-          _#(Multiple Actions)
-        </button>
-        <button type="button" class="btn btn-primary" (click)="save(true)"
-        [disabled]="!isValid()">_#(Save)</button>
-        <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">
-          _#(Close)
-        </button>
-        @if (newTask) {
-          <button type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
-            _#(Cancel)
-          </button>
-        }
-      </div>
-    }
-  </div>
-}
+</ng-template>
 
 @if (listView) {
   <div class="action-list-view mb-2">

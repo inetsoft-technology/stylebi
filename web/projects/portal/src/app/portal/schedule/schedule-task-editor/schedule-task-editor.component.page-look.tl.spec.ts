@@ -38,6 +38,7 @@ import { ScheduleTaskNamesService } from "../../../../../../shared/schedule/sche
 import { ScheduleUsersService } from "../../../../../../shared/schedule/schedule-users.service";
 import { PortalModelService } from "../../services/portal-model.service";
 import { PORTAL_MODEL_MOCK } from "./actions/task-action-pane.test-helpers";
+import { TimeConditionType } from "../../../../../../shared/schedule/model/time-condition-model";
 import { ScheduleTaskEditorComponent } from "./schedule-task-editor.component";
 import {
    makeScheduleTaskDialogModel,
@@ -52,12 +53,18 @@ function setLook(modern: boolean): void {
    document.body.classList.toggle("viz-classic", !modern);
 }
 
-async function openEditor(modern: boolean, label = "T") {
+// complete: a schedule that is complete, so the modern look has no "Needs attention" row (#85302)
+async function openEditor(modern: boolean, label = "T", complete = false) {
    setLook(modern);
    const model: ScheduleTaskDialogModel = makeScheduleTaskDialogModel({
       name: "admin~;~host-org:T",
       label,
-      taskConditionPaneModel: makeTaskConditionPaneModel({conditions: [], taskDefaultTime: undefined}),
+      taskConditionPaneModel: makeTaskConditionPaneModel({
+         conditions: complete ? [{conditionType: "TimeCondition", label: "W", type: TimeConditionType.EVERY_WEEK,
+                                  hour: 1, minute: 30, second: 0, interval: 1, daysOfWeek: [1],
+                                  monthsOfYear: [], timeZoneOffset: 0, timeZone: null, date: 0} as any] : [],
+         taskDefaultTime: complete ? true : undefined
+      }),
       taskActionPaneModel: makeTaskActionPaneModel({actions: []}),
    });
    server.use(http.get("*/api/portal/schedule/edit", () => HttpResponse.json(model)));
@@ -111,12 +118,12 @@ afterEach(() => {
 });
 
 describe("ScheduleTaskEditorComponent - page look (#84939, #84940)", () => {
-   it("modern, Action tab: Multiple Actions, reason, Close, primary Save, and the reason names the dashboard", async () => {
+   it("modern, Action tab: reason, Close, primary Save, and the reason names the dashboard", async () => {
       const {root, select, footer} = await openEditor(true);
       await select("action");
 
       expect(footer(".task-action-pane__footer")).toEqual(
-         ["_#(Multiple Actions)", "[reason]", "_#(Close)", "_#(Save)"]);
+         ["[reason]", "_#(Close)", "_#(Save)"]);
       const reason = root.querySelector<HTMLElement>(".task-action-pane__footer .dialog-footer-reason");
       const save = root.querySelector<HTMLButtonElement>(".task-action-pane__footer .btn-primary");
 
@@ -125,8 +132,7 @@ describe("ScheduleTaskEditorComponent - page look (#84939, #84940)", () => {
       expect(reason.getAttribute("aria-live")).toBe("polite");
       expect(reason.textContent.trim()).toBe("_#(js:Must select a dashboard)");
       expect(save.getAttribute("aria-describedby")).toBe(reason.id);
-      expect(root.querySelector(".task-action-pane__footer .btn-secondary").getAttribute("aria-describedby"))
-         .toBe(reason.id);
+      // the Multiple Actions button that carried this is gone in the modern look (#85302)
    });
 
    it("the Dashboard field is empty, not the text undefined, in both looks", async () => {
@@ -163,7 +169,7 @@ describe("ScheduleTaskEditorComponent - page look (#84939, #84940)", () => {
 
       await select("condition");
       expect(footer(".condition-edit-view__footer")).toEqual(
-         ["_#(Multiple Schedules)", "[reason]", "_#(Close)", "_#(Save)"]);
+         ["[reason]", "_#(Close)", "_#(Save)"]);
       expect(root.querySelector(".condition-edit-view__footer .btn-primary").textContent.trim()).toBe("_#(Save)");
    });
 
@@ -177,7 +183,7 @@ describe("ScheduleTaskEditorComponent - page look (#84939, #84940)", () => {
    });
 
    it("a valid pane has an empty reason line and an enabled Save", async () => {
-      const {root, select} = await openEditor(true);
+      const {root, select, comp} = await openEditor(true, "T", true);
       await select("options");
       const reason = root.querySelector<HTMLElement>(".task-options-pane__footer .dialog-footer-reason");
       const save = root.querySelector<HTMLButtonElement>(".task-options-pane__footer .btn-primary");

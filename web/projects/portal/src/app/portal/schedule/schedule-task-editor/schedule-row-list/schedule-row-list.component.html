@@ -1,0 +1,53 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<section class="schedule-row-list" [attr.aria-labelledby]="titleId">
+  <header class="schedule-row-list__head">
+    <h3 class="schedule-row-list__title" [id]="titleId">{{title}}</h3>
+    <button type="button" class="schedule-row-list__add"
+            [attr.aria-disabled]="isSaving ? 'true' : null"
+            (click)="onAdd()">
+      <i class="add-icon icon-size1" aria-hidden="true"></i>{{addLabel}}
+    </button>
+  </header>
+  <ul class="schedule-row-list__rows">
+    @for (row of rows; track $index; let i = $index) {
+      <li class="schedule-row-list__row" [attr.data-row]="i"
+          [class.is-selected]="i === selectedIndex" [class.is-attention]="row.attention">
+        <button type="button" class="schedule-row-list__select" [attr.data-row]="i"
+                [attr.title]="row.summary.text"
+                [attr.aria-current]="i === selectedIndex ? 'true' : null"
+                [attr.aria-disabled]="isSaving ? 'true' : null"
+                (click)="onSelect(i)">
+          <span class="schedule-row-list__summary"><b>{{row.summary.lead}}</b>{{row.summary.text.substring(row.summary.lead.length)}}</span>
+          @if (row.attention) {
+            <span class="schedule-row-list__status"><i class="alert-circle-icon icon-size1" aria-hidden="true"></i>_#(Needs attention)</span>
+          }
+        </button>
+        @if (rows.length > 1) {
+          <button type="button" class="schedule-row-list__del" [attr.data-row]="i"
+                  [attr.aria-label]="deleteLabel + ': ' + row.summary.text"
+                  [attr.aria-disabled]="isSaving ? 'true' : null"
+                  (click)="onDelete(i)">
+            <i class="trash-icon icon-size1" aria-hidden="true"></i>
+          </button>
+        }
+      </li>
+    }
+  </ul>
+  <div class="visually-hidden schedule-row-list__live" aria-live="polite">{{announcement}}</div>
+</section>

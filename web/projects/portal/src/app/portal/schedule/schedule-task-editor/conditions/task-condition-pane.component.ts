@@ -17,13 +17,18 @@
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
+   AfterViewInit,
+   ChangeDetectorRef,
    Component,
+   ElementRef,
    EventEmitter,
+   inject,
    Input,
    OnChanges,
    OnInit,
    Output,
-   SimpleChanges
+   SimpleChanges,
+   ViewChild
 } from "@angular/core";
 import { UntypedFormArray, UntypedFormControl, UntypedFormGroup, ValidationErrors, ValidatorFn, Validators, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { NgbDateStruct, NgbModal, NgbTimeStruct, NgbTimepicker, NgbInputDatepicker, NgbDatepicker, NgbDatepickerMonth } from "@ng-bootstrap/ng-bootstrap";
@@ -53,10 +58,23 @@ import {
 } from "../../../../common/util/schedule-condition.util";
 import { StartTimeData } from "../../../../widget/schedule/start-time-data";
 import { GuiTool } from "../../../../common/util/gui-tool";
-import { paneFooterReason, taskNameReason } from "../schedule-footer-reason";
+import {
+   paneFooterReason,
+   RowsProblem,
+   rowsProblemReason,
+   taskNameReason
+} from "../schedule-footer-reason";
+import { ScheduleRowItem, ScheduleRowList, stableRows } from "../schedule-row-list/schedule-row-list.component";
+import {
+   conditionSummary,
+   ConditionSummaryContext,
+   defaultSummaryLabels,
+   fillTemplate
+} from "../schedule-row-summary";
+import { conditionProblem, ConditionValidityContext } from "../schedule-row-validity";
 import { EditableTableComponent } from "../editable-table/editable-table.component";
 import { StartTimeEditor } from "../../../../widget/schedule/start-time-editor.component";
-import { NgIf, NgFor, NgSwitch, NgSwitchCase } from "@angular/common";
+import { NgIf, NgFor, NgSwitch, NgSwitchCase, NgTemplateOutlet } from "@angular/common";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../../../widget/number-stepper/number-stepper.component";
@@ -69,17 +87,22 @@ dayjs.extend(utc);
     selector: "task-condition-pane",
     templateUrl: "./task-condition-pane.component.html",
     styleUrls: ["./task-condition-pane.component.scss"],
-    imports: [NgIf, NgFor, NgSwitch, NgSwitchCase, FormsModule, ReactiveFormsModule, StartTimeEditor, NgbTimepicker, NgbInputDatepicker, NgbDatepickerMonth, EditableTableComponent, CustomSelectComponent, NumberStepperComponent]
+    imports: [NgIf, NgFor, NgSwitch, NgSwitchCase, NgTemplateOutlet, ScheduleRowList, FormsModule, ReactiveFormsModule, StartTimeEditor, NgbTimepicker, NgbInputDatepicker, NgbDatepickerMonth, EditableTableComponent, CustomSelectComponent, NumberStepperComponent]
 })
-export class TaskConditionPane implements OnInit, OnChanges {
+export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
    get vizShell(): boolean {
       return GuiTool.isVizShell();
    }
 
    /** The modern look's footer line of the edit view: why Save is disabled, or null while it is enabled. */
    get footerReason(): string | null {
-      if(!this.form || !this.parentForm || (this.form.valid && this.parentForm.valid)) {
+      if(!this.form || !this.parentForm) {
          return null;
+      }
+
+      if(this.form.valid && this.parentForm.valid) {
+         // the first incomplete row of the task (null in the Classic look)
+         return rowsProblemReason(this.rowsProblem, "condition");
       }
 
       return paneFooterReason(this.parentForm, this.form, {
@@ -151,6 +174,11 @@ export class TaskConditionPane implements OnInit, OnChanges {
          : "_#(js:schedule.condition.timeZone.timeRange)";
    }
 
+   /** Whether Save is disabled: the form, the Name, or any row of the task is incomplete. */
+   get saveDisabled(): boolean {
+      return !this.form.valid || !this.parentForm.valid || !!this.rowsProblem;
+   }
+
    /** The modern look's footer line of the Multiple Schedules view. */
    get listFooterReason(): string | null {
       return this.parentForm?.invalid
@@ -171,6 +199,30 @@ export class TaskConditionPane implements OnInit, OnChanges {
    @Input() timeRangeEnabled = true;
    @Input() newTask: boolean;
    @Input() saveTask: () => Promise<any>;
+   /** The first incomplete row of the task, or null; set by the editor in the modern look. */
+   @Input() rowsProblem: RowsProblem | null = null;
+   /** Schedules whose start time the user cleared; owned by the editor so it survives tab switches. */
+   @Input() clearedStartTimes: WeakSet<ScheduleConditionModel> = new WeakSet<ScheduleConditionModel>();
+   /** The selected row, kept by the editor across tab switches and saves (modern look). */
+   @Input() set selectedIndex(value: number) {
+      const before = this.conditionIndex;
+
+      if(value != null && value >= 0) {
+         this.conditionIndex = value;
+      }
+
+      this.clampIndex();
+
+      // a change from outside after the form exists loads that row; the pane's own selection comes
+      // back here unchanged and does nothing
+      if(this.vizShell && this.form && this.conditionIndex !== before &&
+         this._model?.conditions?.length > this.conditionIndex)
+      {
+         this.loadRow(this.conditionIndex);
+      }
+   }
+   @Output() selectedIndexChange = new EventEmitter<number>();
+   @ViewChild(ScheduleRowList) rowList: ScheduleRowList;
    @Output() loaded = new EventEmitter<ScheduleTaskDialogModel>();
    @Output() updateTaskName = new EventEmitter<string>();
    @Output() listViewChanged = new EventEmitter<boolean>();
@@ -193,6 +245,24 @@ export class TaskConditionPane implements OnInit, OnChanges {
 
       if(!value || !value.conditions || value.conditions.length == 0) {
          this.conditionIndex = -1;
+      }
+      else if(this.vizShell && this.conditionIndex > value.conditions.length - 1) {
+         // a save may return fewer rows: keep the selection on a row that exists
+         this.conditionIndex = value.conditions.length - 1;
+
+         if(this.form) {
+            this.loadRow(this.conditionIndex);
+         }
+      }
+   }
+
+   private clampIndex(): void {
+      const conditions = this._model?.conditions;
+
+      if(this.vizShell && conditions && conditions.length > 0 &&
+         this.conditionIndex > conditions.length - 1)
+      {
+         this.conditionIndex = conditions.length - 1;
       }
    }
 
@@ -299,6 +369,10 @@ export class TaskConditionPane implements OnInit, OnChanges {
    localTimeZoneLabel: string;
 
    private readonly COPY_OF_PREFIX = "_#(js:Copy of) ";
+   private readonly summaryLabels = defaultSummaryLabels();
+   private _rowItems: ScheduleRowItem[] = [];
+   private readonly changeDetector = inject(ChangeDetectorRef);
+   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
    get startTime(): NgbTimeStruct {
       return this._startTime;
@@ -499,6 +573,11 @@ export class TaskConditionPane implements OnInit, OnChanges {
          return this.model.conditions[this.conditionIndex];
       }
 
+      // the modern look keeps the index on a row that exists, and never adds a row by reading
+      if(this.vizShell && conditionsLength > 0) {
+         return this.model.conditions[conditionsLength - 1];
+      }
+
       this.model.conditions.push(defaultEmptyCondition);
 
       return defaultEmptyCondition;
@@ -669,6 +748,7 @@ export class TaskConditionPane implements OnInit, OnChanges {
 
       if(!this.model.taskDefaultTime) {
          this.setStartTime(null);
+         this.markStartTime(false);
       }
 
       if(this.model.userDefinedClasses.length == 0) {
@@ -688,6 +768,11 @@ export class TaskConditionPane implements OnInit, OnChanges {
       if(!!changes.listView && !changes.listView.currentValue && !changes.listView.firstChange) {
          this.addCondition();
       }
+   }
+
+   ngAfterViewInit(): void {
+      // back on the tab: the selected row is in view (nearest)
+      this.rowList?.scrollSelectedIntoView();
    }
 
    private getDisplayedMonth(datepicker: NgbDatepicker): NgbDateStruct {
@@ -748,6 +833,7 @@ export class TaskConditionPane implements OnInit, OnChanges {
    private userSetStartTime(time: NgbTimeStruct): void {
       this.setStartTime(time);
       this.model.taskDefaultTime = !!time;
+      this.markStartTime(!!time);
       this.form?.controls["startTime"]?.setValue(time,
          {emitEvent: false, emitModelToViewChange: false});
    }
@@ -777,6 +863,57 @@ export class TaskConditionPane implements OnInit, OnChanges {
          this.startTimeData = data;
          this.model.taskDefaultTime = !!data && data.valid;
       }
+
+      this.markStartTime(!!data && (!data.startTimeSelected || !!data.startTime));
+   }
+
+   /**
+    * Records whether the current row's start time is blank on the form. The model keeps the old hour
+    * and minute when a start time is cleared, so the mark is the only record; the row's summary and
+    * status read it, so they never show a time the form shows blank.
+    */
+   private markStartTime(hasTime: boolean): void {
+      const condition = this.condition;
+
+      if(!this.isTimeCondition(condition)) {
+         return;
+      }
+
+      if(hasTime) {
+         this.clearedStartTimes.delete(condition as TimeConditionModel);
+      }
+      else {
+         this.clearedStartTimes.add(condition as TimeConditionModel);
+      }
+   }
+
+   /**
+    * The start-time flag of the row about to be shown (modern look): a row the user cleared shows no
+    * time; a row with a real time shows it even when the site property is off; a new row follows
+    * the property.
+    */
+   private applyStartFlag(fresh: boolean): void {
+      const condition = this.condition;
+
+      if(!this.isTimeCondition(condition)) {
+         return;
+      }
+
+      const c = condition as TimeConditionModel;
+      let flag: boolean;
+
+      if(fresh) {
+         flag = this.taskDefaultTimeProperty !== false;
+      }
+      else if(this.clearedStartTimes.has(c)) {
+         flag = false;
+      }
+      else {
+         flag = !!c.timeRange || c.type === TimeConditionType.AT || c.hour != null && c.hour >= 0;
+      }
+
+      this.model.taskDefaultTime = flag;
+      this.markStartTime(flag);
    }
 
    private setStartTime(time: NgbTimeStruct): void {
@@ -958,7 +1095,7 @@ export class TaskConditionPane implements OnInit, OnChanges {
          this.form.markAsPristine();
          this.updateTaskName.emit(this.taskName);
 
-         if(ok && this.model.conditions.length > 1 && !this.listView) {
+         if(!this.vizShell && ok && this.model.conditions.length > 1 && !this.listView) {
             this.changeView(true);
          }
       });
@@ -971,6 +1108,149 @@ export class TaskConditionPane implements OnInit, OnChanges {
       this.model.taskDefaultTime = this.taskDefaultTimeProperty;
       this.updateValues();
       this.listView = false;
+   }
+
+   /**
+    * Modern look: loads the row at index into the editor above. The same steps as editCondition, for
+    * a row clicked in the list; rows the Portal cannot edit get an empty valid form.
+    */
+   private loadRow(index: number): void {
+      this.conditionIndex = index;
+      this.applyStartFlag(false);
+      this.localTimeZoneId = null;
+      this.initTimeZone(true);
+      this.updateValues();
+      this.setSelectedOption();
+   }
+
+   /** Modern look: a row of the list was clicked. */
+   public selectCondition(index: number): void {
+      if(index !== this.conditionIndex) {
+         this.loadRow(index);
+         this.selectedIndexChange.emit(index);
+      }
+
+      this.rowList?.announce(fillTemplate("_#(js:schedule.row.selected)", index + 1));
+   }
+
+   /**
+    * Modern look: "+ Add schedule" appends a fresh default (Weekly, every weekday, the default time),
+    * selects and loads it. It takes nothing from a saved schedule and shares no object with a row.
+    */
+   public addConditionRow(): void {
+      // read while the index is still valid: the default takes the offset of the current row
+      const fresh = Tool.clone(this.getDefaultTimeConditionModel(TimeConditionType.EVERY_WEEK));
+      fresh.label = "_#(js:New Condition)";
+      this.model.conditions.push(fresh);
+      this.conditionIndex = this.model.conditions.length - 1;
+      this.applyStartFlag(true);
+      this.localTimeZoneId = null;
+      // a new row has no time zone until this runs, so it is filled before the list draws the row
+      this.initTimeZone(true);
+      this.updateValues();
+      this.setSelectedOption();
+      this.selectedIndexChange.emit(this.conditionIndex);
+      this.rowList?.announce(
+         fillTemplate("_#(js:schedule.row.added)", this.model.conditions.length));
+      this.changeDetector.detectChanges();
+      this.focusEditor();
+      this.rowList?.scrollSelectedIntoView();
+   }
+
+   /** Focus moves to the editor's first control: the selected type pill. */
+   private focusEditor(): void {
+      const pill = this.host.nativeElement.querySelector<HTMLElement>(
+         ".condition-edit-view__type-link.selected");
+      pill?.focus();
+   }
+
+   /** Modern look: the trash button of a row; the confirmation first, as before. */
+   public deleteConditionAt(index: number): void {
+      ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)",
+                                      "_#(js:schedule.row.delete.confirm)").then(
+         (result: string) => {
+            if(result !== "ok") {
+               this.refocusDelete(index);
+               return;
+            }
+
+            const selected = this.conditionIndex;
+            this.model.conditions.splice(index, 1);
+            const length = this.model.conditions.length;
+            const selectedGone = index === selected;
+            let next = selected;
+
+            if(selectedGone) {
+               // the row now at the same position, else the previous one
+               next = Math.min(index, length - 1);
+            }
+            else if(index < selected) {
+               next = selected - 1;
+            }
+
+            this.conditionIndex = next;
+
+            if(selectedGone) {
+               this.loadRow(next);
+            }
+
+            this.selectedIndexChange.emit(next);
+            this.rowList?.announce(selectedGone ?
+               fillTemplate("_#(js:schedule.row.deletedSelected)", next + 1) :
+               "_#(js:schedule.row.deleted)");
+            this.changeDetector.detectChanges();
+            this.rowList?.focusSelect(selectedGone ? next : Math.min(index, length - 1));
+            this.rowList?.scrollSelectedIntoView();
+         },
+         () => this.refocusDelete(index));
+   }
+
+   private refocusDelete(index: number): void {
+      this.changeDetector.detectChanges();
+      this.rowList?.focusDelete(index);
+   }
+
+   /** Modern look: a row of the list was refused because the task is being saved. */
+   public rowBlocked(): void {
+      this.showMessage.emit("_#(js:schedule.row.isSaving)");
+   }
+
+   /** The rows of the list: each schedule's summary and whether it is incomplete. */
+   get rowItems(): ScheduleRowItem[] {
+      const summaryContext: ConditionSummaryContext = {
+         labels: this.summaryLabels,
+         twelveHour: !!this.model.twelveHourSystem,
+         startTimeEnabled: this.startTimeEnabled,
+         timeRanges: this.timeRanges,
+         startTimeCleared: (c) => this.clearedStartTimes.has(c as TimeConditionModel),
+         offsetOf: (c) => c.timeZone ?
+            this.timeZoneService.calculateTimezoneOffset(c.timeZone) :
+            (c.timeZoneOffset ?? this.serverTimeZoneOffset),
+         taskLabel: (name) => TaskConditionPane.readableTaskLabel(
+            this.allTasks?.find(t => t.name === name)?.label ?? name)
+      };
+      const validityContext: ConditionValidityContext = {
+         startTimeEnabled: this.startTimeEnabled,
+         timeRangeEnabled: this.timeRangeEnabled,
+         timeRanges: this.timeRanges,
+         startTimeCleared: (c) => this.clearedStartTimes.has(c as TimeConditionModel)
+      };
+      const selected = this.conditionIndex == -1 ? this.model.conditions.length - 1 :
+         this.conditionIndex;
+      const items = (this.model.conditions || []).map((c, i) => ({
+         summary: conditionSummary(c, summaryContext),
+         attention: c?.conditionType !== "UserCondition" &&
+            (i === selected && !!this.form && !this.form.valid ||
+             !!conditionProblem(c, validityContext))
+      }));
+      this._rowItems = stableRows(this._rowItems, items);
+
+      return this._rowItems;
+   }
+
+   /** The index of the selected row, never -1. */
+   get selectedRow(): number {
+      return this.conditionIndex == -1 ? this.model.conditions.length - 1 : this.conditionIndex;
    }
 
    public copyCondition(): void {
@@ -1036,7 +1316,7 @@ export class TaskConditionPane implements OnInit, OnChanges {
 
    private updateValues(): void {
       this.updateTimesAndDates();
-      this.listView = this.model.conditions && this.model.conditions.length > 1;
+      this.listView = !this.vizShell && this.model.conditions && this.model.conditions.length > 1;
       this.setSelectedOption();
       this.initConditions();
    }
@@ -1249,6 +1529,11 @@ export class TaskConditionPane implements OnInit, OnChanges {
          this.form = new UntypedFormGroup({
             "task": new UntypedFormControl(completionCondition.taskName, Validators.required)
          });
+      }
+      // a row the Portal cannot edit (Custom): an empty valid form, so Save and the footer reason never
+      // come from another row's form
+      else if(this.vizShell) {
+         this.form = new UntypedFormGroup({});
       }
    }
 

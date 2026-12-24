@@ -16,6 +16,64 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <div *ngIf="!listView" class="condition-edit-view">
+  @if (vizShell) {
+    <!-- Modern look: the type pills, the form card and the list of schedules scroll together; the footer stays pinned. -->
+    <div class="condition-edit-view__scroll">
+      @if (selectedOption === 'UserCondition') {
+        <div class="condition-edit-view__card condition-edit-view__readonly card">
+          <div class="condition-edit-view__card-body card-block">
+            <p class="condition-edit-view__readonly-note">_#(schedule.row.readOnly)</p>
+            <p class="condition-edit-view__readonly-summary">{{rowItems[selectedRow]?.summary.text}}</p>
+          </div>
+        </div>
+      } @else {
+        <ng-container *ngTemplateOutlet="editorBody"></ng-container>
+      }
+      <schedule-row-list kind="condition" [rows]="rowItems" [selectedIndex]="selectedRow"
+                         [isSaving]="isSaving"
+                         (selectRow)="selectCondition($event)" (addRow)="addConditionRow()"
+                         (deleteRow)="deleteConditionAt($event)" (blocked)="rowBlocked()">
+      </schedule-row-list>
+    </div>
+  } @else {
+    <ng-container *ngTemplateOutlet="editorBody"></ng-container>
+  }
+
+  @if (vizShell) {
+    <!-- Modern look: the reason line, then Close, Cancel and the primary Save. -->
+    <div class="condition-edit-view__footer schedule-page-footer">
+      <span class="dialog-footer-reason" id="task-condition-footer-reason"
+            aria-live="polite">{{footerReason}}</span>
+      <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">_#(Close)</button>
+      <button *ngIf="newTask" type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
+        _#(Cancel)
+      </button>
+      <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
+              [disabled]="saveDisabled"
+              [attr.aria-describedby]="footerReason ? 'task-condition-footer-reason' : null">
+        _#(Save)
+      </button>
+    </div>
+  } @else {
+    <div class="condition-edit-view__footer">
+      <button type="button" class="btn btn-secondary"
+              (click)="changeView(true); listViewChanged.emit(true)"
+              [disabled]="!form.valid || !parentForm.valid">
+        _#(Multiple Schedules)
+      </button>
+      <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
+              [disabled]="!form.valid || !parentForm.valid">
+        _#(Save)
+      </button>
+      <button type="button" class="btn btn-default" (click)="closeEditor.emit(model)">_#(Close)</button>
+      <button *ngIf="newTask" type="button" class="btn btn-default" (click)="cancelTask.emit()">
+        _#(Cancel)
+      </button>
+    </div>
+  }
+</div>
+
+<ng-template #editorBody>
   <ul class="condition-edit-view__type-nav nav nav-pills mb-1">
     <li class="nav-item" *ngFor="let option of enabledOptions">
       <button type="button" class="href-style nav-link condition-edit-view__type-link"
@@ -540,46 +598,7 @@
       </div>
     </div>
   </div>
-
-  @if (vizShell) {
-    <!-- Modern look: Multiple Schedules at the left edge, the reason line, then Close, Cancel and the primary Save. -->
-    <div class="condition-edit-view__footer schedule-page-footer">
-      <button type="button" class="btn btn-secondary"
-              (click)="changeView(true); listViewChanged.emit(true)"
-              [disabled]="!form.valid || !parentForm.valid"
-              [attr.aria-describedby]="footerReason ? 'task-condition-footer-reason' : null">
-        _#(Multiple Schedules)
-      </button>
-      <span class="dialog-footer-reason" id="task-condition-footer-reason"
-            aria-live="polite">{{footerReason}}</span>
-      <button type="button" class="btn btn-secondary" (click)="closeEditor.emit(model)">_#(Close)</button>
-      <button *ngIf="newTask" type="button" class="btn btn-secondary" (click)="cancelTask.emit()">
-        _#(Cancel)
-      </button>
-      <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
-              [disabled]="!form.valid || !parentForm.valid"
-              [attr.aria-describedby]="footerReason ? 'task-condition-footer-reason' : null">
-        _#(Save)
-      </button>
-    </div>
-  } @else {
-    <div class="condition-edit-view__footer">
-      <button type="button" class="btn btn-secondary"
-              (click)="changeView(true); listViewChanged.emit(true)"
-              [disabled]="!form.valid || !parentForm.valid">
-        _#(Multiple Schedules)
-      </button>
-      <button type="button" class="btn btn-primary save_button_id" (click)="save(true)"
-              [disabled]="!form.valid || !parentForm.valid">
-        _#(Save)
-      </button>
-      <button type="button" class="btn btn-default" (click)="closeEditor.emit(model)">_#(Close)</button>
-      <button *ngIf="newTask" type="button" class="btn btn-default" (click)="cancelTask.emit()">
-        _#(Cancel)
-      </button>
-    </div>
-  }
-</div>
+</ng-template>
 
 <ng-template #scheduleDatepickerContent let-datepicker>
   <div class="schedule-datepicker__calendar">
