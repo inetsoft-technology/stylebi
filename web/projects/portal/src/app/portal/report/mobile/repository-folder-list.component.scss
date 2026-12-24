@@ -1,0 +1,222 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// The phone Repository list (Bug #85410). Rows are 48px high with 15px labels (restated here: the
+// phone rule of the tree rows is scoped to the tree's own nodes). Every target is 44px or more.
+// Colours are the shell tokens, so the light and dark shells both follow them.
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
+button {
+  font: inherit;
+  color: var(--inet-text-color);
+  border: 0;
+  cursor: pointer;
+
+  // keyboard focus: a 2px inset ring in the text colour. !important because the AI-assistant bundle
+  // (loaded globally) injects `button:focus-visible { outline: none !important }`; only an !important
+  // rule beats it (the Composer toolbar buttons do the same). Inset so the list's clipping cannot cut it.
+  &:focus-visible {
+    outline: 2px solid var(--inet-text-color) !important;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+}
+
+// no fill of their own: a selected row keeps the fill of the global .bg-portal-node-selected class
+.folder-back,
+.folder-path,
+.folder-row:not(.bg-portal-node-selected) {
+  background-color: transparent;
+}
+
+.folder-title-bar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: var(--inet-space-2);
+}
+
+.folder-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: var(--inet-radius-lg);
+
+  &:hover {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
+  }
+}
+
+.folder-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-inline: var(--inet-space-2);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--inet-text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  // focused by the list after a navigation, never a tab stop
+  &:focus {
+    outline: none;
+  }
+
+  // no back arrow: the title lines up with the row labels
+  &.folder-title-top {
+    padding-inline: var(--inet-space-4);
+  }
+}
+
+// The path of the folder: one line cut from the left, tap to see every ancestor. The text is
+// reversed only to put the cut on the left; the inner bdi keeps the segments in reading order.
+.folder-path {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--inet-space-3) var(--inet-space-4) var(--inet-space-3) 52px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--inet-text-muted-color);
+
+  .folder-path-text {
+    display: block;
+    direction: rtl;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &.folder-path-expanded .folder-path-text {
+    direction: ltr;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+}
+
+.folder-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.folder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.folder-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--inet-space-4);
+  width: calc(100% - 2 * var(--inet-space-2));
+  min-height: 48px;
+  margin: 1px var(--inet-space-2);
+  padding: var(--inet-space-3) var(--inet-space-4);
+  border-radius: var(--inet-radius-xl);
+  text-align: left;
+  -webkit-touch-callout: none;
+
+  &:hover:not(.bg-portal-node-selected) {
+    background-color: var(--inet-list-hover-bg-color);
+  }
+
+  // the open dashboard: the fill comes from the global bg-portal-node-selected class (dark shell included), plus an accent bar, so the cue is not fill alone
+  &.folder-row-selected {
+    &::before {
+      content: '';
+      position: absolute;
+      left: 1px;
+      top: var(--inet-space-4);
+      bottom: var(--inet-space-4);
+      width: 3px;
+      border-radius: 2px;
+      // the accent mixed toward the text colour: at least 3:1 against the selected fill in the light
+      // shell (about 4:1) and the dark shell (about 3.4:1); the plain primary is 2.85:1 in light
+      background: color-mix(in srgb, var(--inet-primary-color) 70%, var(--inet-text-color));
+      pointer-events: none;
+    }
+  }
+}
+
+.folder-row-icon {
+  flex: 0 0 auto;
+}
+
+.folder-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.folder-row-label {
+  font-size: 15px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-row-subtitle {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--inet-text-muted-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-row-favorite {
+  flex: 0 0 auto;
+  font-size: 14px;
+  color: var(--inet-text-muted-color);
+}
+
+// only shows that the row opens a folder; the whole row is the tap target
+.folder-row-chevron {
+  flex: 0 0 auto;
+  color: var(--inet-text-muted-color);
+  pointer-events: none;
+}
+
+.folder-loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--inet-space-6);
+}

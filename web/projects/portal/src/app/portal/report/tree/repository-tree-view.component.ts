@@ -41,6 +41,7 @@ import { ReportTabModel } from "../report-tab-model";
 import { Tool } from "../../../../../../shared/util/tool";
 import { CurrentUserService } from "../../../../../../shared/util/current-user.service";
 import { EnterClickDirective } from "../../../widget/directive/enter-click.directive";
+import { RepositoryFolderListComponent } from "../mobile/repository-folder-list.component";
 
 import { FormsModule } from "@angular/forms";
 
@@ -51,7 +52,7 @@ const GET_PORTAL_TREE_FOLDER = "../api/portal/tree";
     selector: "p-repository-tree-view",
     templateUrl: "./repository-tree-view.component.html",
     styleUrls: ["./repository-tree-view.component.scss"],
-    imports: [FormsModule, EnterClickDirective, RepositoryTreeComponent]
+    imports: [FormsModule, EnterClickDirective, RepositoryTreeComponent, RepositoryFolderListComponent]
 })
 export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDestroy {
    @Input() model: ReportTabModel;
@@ -116,7 +117,8 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
             entry.path = Tool.MY_REPORTS + "/" + entry.path;
          }
 
-         if(entry && this.rootNode) {
+         // the phone folder list has no tree to expand (it follows the open entry by itself)
+         if(entry && this.rootNode && this.repositoryTree) {
             this.repositoryTree.selectAndExpandToPath(entry.path, this.rootNode,
                entry.organization != this.currOrgID);
          }
@@ -140,6 +142,19 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       this.subscriptions.unsubscribe();
    }
 
+   /**
+    * The phone layout in the modern look shows the Repository one folder at a time instead of as an
+    * indented tree (Bug #85410). Classic, a custom theme, the desktop and the dialogs keep the tree.
+    */
+   get folderMode(): boolean {
+      return this.isMobile && GuiTool.isVizShell() &&
+         !document.documentElement.classList.contains("custom-theme");
+   }
+
+   get flatKind(): "search" | "favorites" | null {
+      return this.searchMode ? "search" : this.favoritesMode ? "favorites" : null;
+   }
+
    get currentRootNode(): TreeNodeModel {
       return this.searchMode ? this.searchRootNode :
          this.favoritesMode ? this.favoritesRootNode : this.rootNode;
@@ -150,6 +165,19 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       this.entryOpened.emit(this._selectedEntry);
    }
 
+   folderEntryOpened(entry: RepositoryEntry): void {
+      this._selectedEntry = entry;
+      this.entryOpened.emit(entry);
+   }
+
+   // a favorite folder was tapped in the phone list: back to browsing
+   leaveFlatMode(): void {
+      this.searchString = null;
+      this.searchMode = false;
+      this.favoritesMode = false;
+      LocalStorage.setItem("favorites-tree-mode", "false");
+   }
+
    refreshTree(): void {
       if(this.favoritesMode) {
          this.showFavoritesTree();
@@ -157,7 +185,7 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       else if(this.searchMode) {
          this.search();
       }
-      else {
+      else if(this.repositoryTree) {
          this.repositoryTree.refreshTree();
       }
    }
@@ -224,6 +252,7 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    }
 
    private selectEntry(entry: RepositoryEntry, expandToPath: boolean = false): void {
+      // no repositoryTree on the phone folder list, which reveals the entry's folder by itself
       if(this.repositoryTree && this.rootNode) {
          if(entry) {
             this.selectedNode = GuiTool.findNode(this.rootNode, (node) => {
