@@ -811,7 +811,11 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
             continue;
          }
 
-         if(Tool.equals(rs.getEntry(), entry) && (rs.isEditable() || includeReadOnly)) {
+         // the sheet of a dead browser or node stays until it is recycled, but must not keep
+         // other users from saving for that long (Bug #82355)
+         if(Tool.equals(rs.getEntry(), entry) && (rs.isEditable() || includeReadOnly) &&
+            rs.isBeating(RuntimeSheet.LOCK_HEARTBEAT_TIMEOUT))
+         {
             Principal user = rs.getUser();
             holder = SheetLockHolder.earlier(
                holder, new SheetLockHolder(user == null ? null : user.getName(), key));
