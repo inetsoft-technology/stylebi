@@ -19,6 +19,7 @@ package inetsoft.sree.schedule;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.RMICallThread;
+import inetsoft.sree.internal.SingleNodeRmi;
 import inetsoft.util.ConfigurationContext;
 import inetsoft.util.Tool;
 import inetsoft.util.health.HealthService;
@@ -57,7 +58,8 @@ public class ScheduleServerContext implements ApplicationRunner, ApplicationCont
       }
 
       int port = Integer.parseInt(SreeEnv.getProperty("scheduler.rmi.port"));
-      String host = Tool.getRmiIP();
+      // Bug #85232, single-node mode binds the RMI endpoint to loopback
+      String host = SingleNodeRmi.host(Tool.getRmiIP());
       String name = "//" + host + ':' + port + "/ScheduleServer";
 
       try {

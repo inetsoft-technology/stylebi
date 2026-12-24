@@ -28,6 +28,7 @@ import java.rmi.Naming;
 import java.rmi.Remote;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
+import java.rmi.server.RMIServerSocketFactory;
 
 /**
  * Thread wrapping RMI calls in order to prevent the process from
@@ -40,7 +41,11 @@ public class RMICallThread extends GroupedThread {
    public RMICallThread() {
       super();
 
-      if(SystemUtils.IS_OS_UNIX) {
+      if(SingleNodeRmi.isEnabled()) {
+         // Bug #85232, single-node mode advertises loopback only
+         System.setProperty("java.rmi.server.hostname", SingleNodeRmi.HOST);
+      }
+      else if(SystemUtils.IS_OS_UNIX) {
          System.setProperty("java.rmi.server.hostname", Tool.getIP());
       }
    }
@@ -271,7 +276,9 @@ public class RMICallThread extends GroupedThread {
             registry = LocateRegistry.getRegistry(host, port);
             break;
          case RMI_STARTREG:
-            registry = LocateRegistry.createRegistry(port);
+            RMIServerSocketFactory ssf = SingleNodeRmi.serverSocketFactory();
+            registry = ssf == null ? LocateRegistry.createRegistry(port) :
+               LocateRegistry.createRegistry(port, SingleNodeRmi.clientSocketFactory(), ssf);
             break;
          }
 
