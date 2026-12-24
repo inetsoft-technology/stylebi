@@ -121,11 +121,16 @@ describe("ViewerAppComponent - embedded viewer and the host body (#85352)", () =
       comp.embedViewer = true;
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
+      const emitted = vi.fn();
+      comp.embedThemeIgnored.subscribe(emitted);
+
       comp.processSetRuntimeIdCommand({ runtimeId: "rt1", permissions: [] });
       expect(warn).not.toHaveBeenCalled();
+      expect(emitted).not.toHaveBeenCalled();
 
       comp.processSetRuntimeIdCommand({ runtimeId: "rt2", permissions: [], themeIgnoredClassic: true });
       expect(warn).toHaveBeenCalledTimes(1);
+      expect(emitted).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
          "inetsoft element: theme ignored; the dashboard has no modern look; modernize it to use theme.");
    });

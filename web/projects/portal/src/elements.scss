@@ -31,6 +31,11 @@ inetsoft-chart, inetsoft-crosstab, inetsoft-table, inetsoft-gauge, inetsoft-text
   &[theme="dark" i]:not(:where([theme-ignored])) .viewer-container {
     background-color: var(--inet-viz-paper-dark);
     color-scheme: dark;
+
+    // same error text colour as in _themeable.scss (3.75:1 -> 8.6:1 on the dark surface)
+    .txt-danger {
+      color: #F2A3A3;
+    }
   }
 
   & {

@@ -450,6 +450,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * would have written and the embed element puts it on the host element and the overlay.
     */
    @Output() embedShellState = new EventEmitter<EmbedShellState>();
+   /** Feature #85352: the open reply says the host theme is ignored (classic dashboard). */
+   @Output() embedThemeIgnored = new EventEmitter<void>();
    @Input() viewerOffsetFunc: () => { x: number, y: number, width: number, height: number, scrollLeft: number, scrollTop: number };
    @Output() onAnnotationChanged = new EventEmitter<boolean>();
    @Output() runtimeIdChange = new EventEmitter<string>();
@@ -2747,6 +2749,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       if(this.embedViewer && command.themeIgnoredClassic) {
          console.warn(EMBED_THEME_CLASSIC_WARNING);
+         this.embedThemeIgnored.emit();
       }
 
       this.keepAwakeService.keepAwake(command.runtimeId);

@@ -3213,6 +3213,13 @@ p-data-sources-tree-view .tree-container {
 .viewer-container.viz-modern.viz-dark {
   background-color: var(--inet-viz-paper-dark);
   color-scheme: dark;
+
+  // Error text (.txt-danger, e.g. an embed's error label): the light danger red is 3.75:1 on this
+  // surface; the shell's dark danger text colour ($dark-danger-text in _shell-dark.scss, #F2A3A3)
+  // is 8.6:1 on #1C1B1F.
+  .txt-danger {
+    color: #F2A3A3;
+  }
 }
 
 .dashboard-container, .schedule-tab-content {

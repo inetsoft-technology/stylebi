@@ -49,7 +49,7 @@ import { TooltipService } from "../../widget/tooltip/tooltip.service";
 import { ShadowDomService } from "../shadow-dom.service";
 import { EMBED_VIEWER_URL_MATCHER } from "./embed-viewer-url-matcher";
 import { EmbedShellState, ViewerAppComponent } from "../../vsobjects/viewer-app.component";
-import { EmbedTheme } from "../embed-theme";
+import { EmbedTheme, markEmbedThemeIgnored } from "../embed-theme";
 
 declare const window: any;
 
@@ -133,6 +133,7 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
    @Input()
    set theme(value: string) {
       if(this.embedTheme.set(value)) {
+         this.themeIgnored = false;
          this.applyShellClasses();
          this.reloadViewer();
       }
@@ -144,6 +145,8 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
 
    readonly embedTheme = new EmbedTheme();
    private shellState: EmbedShellState = null;
+   /** The open reply said the theme is ignored (classic dashboard): behave as without it. */
+   private themeIgnored = false;
    reloading = false;
 
    private _hideToolbar: boolean = true;
@@ -368,9 +371,16 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
       this.cdRef.detectChanges();
    }
 
+   /** The dashboard is classic: drop what came from the theme alone, mark the host and overlay. */
+   onEmbedThemeIgnored(): void {
+      this.themeIgnored = true;
+      this.applyShellClasses();
+      this.cdRef.detectChanges();
+   }
+
    /** The attribute if valid, otherwise the org's dark gate on a modern shell, as before. */
    get shellDark(): boolean {
-      const theme = this.embedTheme.value;
+      const theme = this.themeIgnored ? null : this.embedTheme.value;
 
       if(theme != null) {
          return theme === "dark" && (this.shellState == null || this.shellState.modern);
@@ -387,7 +397,7 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
     */
    private applyShellClasses(): void {
       const host: HTMLElement = this.viewContainerRef.element?.nativeElement;
-      const dark = this.shellDark && this.embedTheme.value === "dark";
+      const dark = !this.themeIgnored && this.shellDark && this.embedTheme.value === "dark";
 
       for(const target of [host, this.overlayContainer]) {
          if(!target) {
@@ -396,6 +406,7 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
 
          // the theme alone is known at first paint; a classic dashboard (no modern shell) ignores it
          target.classList.toggle("shell-dark", dark);
+         markEmbedThemeIgnored(target, this.themeIgnored);
 
          if(this.shellState) {
             target.classList.toggle("viz-shell", this.shellState.modern);

@@ -17,6 +17,7 @@
  */
 import { NO_ERRORS_SCHEMA, provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { provideRouter } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { BehaviorSubject } from "rxjs";
@@ -519,6 +520,38 @@ describe("EmbedViewerComponent", () => {
          expect(document.getElementById(OVERLAY_ID).classList.contains("shell-dark")).toBe(false);
          expect(inner().classList.contains("viz-shell-dark")).toBe(false);
          expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+      });
+
+      it("8a/C7: the real flow - viewer-app reports the theme ignored on a modern-gate classic dashboard", () => {
+         create({ theme: "dark", url: "global/dashboard" });
+         fixture.detectChanges();
+         // the org gate is modern, so the shell state alone does not say the dashboard is classic
+         component.onEmbedShellState(state({ modern: true, darkGate: false }));
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+
+         fixture.debugElement.query(By.css("viewer-app")).triggerEventHandler("embedThemeIgnored", undefined);
+
+         const overlay = document.getElementById(OVERLAY_ID);
+         for(const el of [hostOf(), overlay]) {
+            expect(el.classList.contains("shell-dark")).toBe(false);
+            expect(el.hasAttribute("theme-ignored")).toBe(true);
+            expect(el.classList.contains("viz-shell")).toBe(true);
+         }
+         expect(inner().classList.contains("viz-shell-dark")).toBe(false);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+
+         // a later shell state does not bring the dark back
+         component.onEmbedShellState(state({ modern: true, darkGate: false }));
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+
+         // a live change clears the marker and a valid theme works again
+         fixture.componentRef.setInput("theme", "light");
+         fixture.detectChanges();
+         expect(hostOf().hasAttribute("theme-ignored")).toBe(false);
+         expect(overlay.hasAttribute("theme-ignored")).toBe(false);
+         fixture.componentRef.setInput("theme", "dark");
+         fixture.detectChanges();
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
       });
 
       it("15: the shared overlay follows the viewer in use", () => {

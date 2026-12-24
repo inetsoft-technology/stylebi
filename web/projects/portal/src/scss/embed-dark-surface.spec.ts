@@ -84,7 +84,7 @@ describe("embed dark surface (#85352)", () => {
             globalCss.replace(/(@font-face[^}]*})/g, "@at-root{$1}"));
          elementsCss = TAGS.reduce(
             (css, tag) => css.replaceAll(`${tag} :root`, tag).replaceAll(`${tag} body`, tag),
-            compileScss(join(src, "elements.scss"), [web, join(web, "node_modules"), tmp]));
+            compileScss(join(src, "elements.scss"), [tmp, web, join(web, "node_modules")]));
       }
       finally {
          rmSync(tmp, { recursive: true, force: true });
@@ -138,6 +138,32 @@ describe("embed dark surface (#85352)", () => {
       finally {
          host.remove();
       }
+   });
+
+   it.each(TAGS)("4g: %s error text on the dark surface is #F2A3A3, 8.6:1 on #1C1B1F (needs 4.5:1)", (tag) => {
+      const lum = (hex: string) => {
+         const c = [0, 2, 4].map(i => parseInt(hex.substr(i, 2), 16) / 255)
+            .map(x => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      };
+      const ratio = (a: string, b: string) => {
+         const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+         return (hi + 0.05) / (lo + 0.05);
+      };
+      expect(ratio("F2A3A3", "1C1B1F")).toBeGreaterThanOrEqual(4.5);
+
+      const mark = selectorRule(`${tag} .viewer-container.viz-modern.viz-dark .txt-danger`);
+      const attr = selectorRule(`${tag}[theme=dark i]:not(:where([theme-ignored])) .viewer-container .txt-danger`);
+            expect(mark, "mark rule").toBeDefined();
+      expect(attr, "attribute rule").toBeDefined();
+      expect(mark!.body.toLowerCase()).toContain("color: #f2a3a3");
+      expect(attr!.body.toLowerCase()).toContain("color: #f2a3a3");
+
+      // the light surface is not touched
+      expect(rulesOf(elementsCss).flatMap(selectorsOf)
+         .filter(sel => sel.includes(".txt-danger") && sel.startsWith(tag + " ")
+            && !sel.includes("viz-dark") && !sel.includes("theme=dark")
+            && sel.includes(".viewer-container"))).toEqual([]);
    });
 
    it("B1: no compiled selector nests one embed tag inside another", () => {
