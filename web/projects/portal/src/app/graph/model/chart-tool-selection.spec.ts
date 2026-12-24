@@ -88,11 +88,30 @@ describe("drawRegions chrome/data fill split", () => {
       expect(ctx.calls).not.toContain("fill");
    });
 
-   it("fills and strokes for the plot area", () => {
+   it("strokes without filling for the plot area in a modern assembly", () => {
       const ctx = fakeContext();
       ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "plot_area", true);
+      expect(ctx.calls).not.toContain("fill");
+      expect(ctx.calls).toContain("stroke");
+   });
+
+   it("fills and strokes for the plot area when the gate is off", () => {
+      const ctx = fakeContext();
+      ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "plot_area", false);
       expect(ctx.calls).toContain("fill");
       expect(ctx.calls).toContain("stroke");
+   });
+
+   it("outlines a curved (pie) region without filling it in a modern assembly", () => {
+      const ctx = fakeContext();
+      const pie: any = {
+         index: 0, valIdx: 0, centroid: {x: 5, y: 5}, segTypes: [[0, 3, 4]],
+         pts: [[[[0, 0], [5, 0, 10, 5, 10, 10], []]]]
+      };
+      ChartTool.drawRegions(ctx, [pie], 0, 0, 1, undefined, undefined, false, "plot_area", true);
+      expect(ctx.calls).not.toContain("fill");
+      // the halo and the outline
+      expect(ctx.calls.filter(c => c == "stroke").length).toBe(2);
    });
 
    it("keeps the fill for a chrome area when the gate is off", () => {
@@ -119,18 +138,26 @@ describe("drawRegions chrome selection outline", () => {
 
    afterEach(() => host?.remove());
 
-   it("draws a chrome area dashed in the selection-border token", () => {
+   it("draws a chrome area solid in the selection-border token, with no halo", () => {
       const ctx = fakeContext(tokenCanvas());
       ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "legend_content", true);
-      // 6/4 is Chromium's dash for a 2px dashed outline, the composer's outer selection
-      expect(ctx.strokes).toEqual([{style: TOKEN, dash: [6, 4]}]);
+      expect(ctx.strokes).toEqual([{style: TOKEN, dash: []}]);
    });
 
-   it("keeps a data selection solid and off the selection-border token", () => {
+   it("draws a data selection as a halo under an outline in the selection-border token", () => {
       const ctx = fakeContext(tokenCanvas());
       ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "plot_area", true);
+      expect(ctx.strokes.length).toBe(2);
+      expect(ctx.strokes.map(st => st.dash)).toEqual([[], []]);
+      // the halo goes first and is not the outline colour; the outline is on top
+      expect(ctx.strokes[0].style).not.toBe(TOKEN);
+      expect(ctx.strokes[1].style).toBe(TOKEN);
+   });
+
+   it("keeps the legacy data selection, one stroke, off the token when the gate is off", () => {
+      const ctx = fakeContext(tokenCanvas());
+      ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "plot_area", false);
       expect(ctx.strokes.length).toBe(1);
-      expect(ctx.strokes[0].dash).toEqual([]);
       expect(ctx.strokes[0].style).not.toBe(TOKEN);
    });
 
@@ -146,7 +173,7 @@ describe("drawRegions chrome selection outline", () => {
       const ctx = fakeContext();
       ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "legend_content", true);
       // no stylesheet is loaded, so the canvas rule's colour is drawRegions' own default
-      expect(ctx.strokes).toEqual([{style: "#dc581e", dash: [6, 4]}]);
+      expect(ctx.strokes).toEqual([{style: "#dc581e", dash: []}]);
    });
 });
 

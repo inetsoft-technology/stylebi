@@ -229,22 +229,6 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       return !!this.selectionEdges()?.left;
    }
 
-   // The cell the range was last extended to keeps no fill, so it stays identifiable in a range.
-   @HostBinding("class.sel-active") get selActive(): boolean {
-      const last = this.table?.lastSelected;
-
-      if(!last || !this.selectionEdges() || last.row !== this.cell.row ||
-         last.column !== this.cell.col)
-      {
-         return false;
-      }
-
-      const map = this.isHeader ? this.table.selectedHeaders : this.table.selectedData;
-      let count = 0;
-      map.forEach(cols => count += cols ? cols.length : 0);
-      return count > 1;
-   }
-
    constructor(private renderer: Renderer2,
                private elementRef: ElementRef,
                private dropdownService: FixedDropdownService,

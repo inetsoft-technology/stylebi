@@ -243,14 +243,19 @@ describe("themed pages: ring and danger hover derived from the theme (Bug #81984
       expect(declarationsOf(rule.body).get("background-color")).toBe("var(--inet-danger-hover-bg-color)");
    });
 
-   it("keeps the chart canvas selection fill off the ring token", () => {
+   it("draws the chart canvas selection in the selection-border token, with a halo and no fill", () => {
       const themeable = stripComments(read("scss/_themeable.scss"));
-      const body = section(themeable, ".viz-modern .chart-object-canvas {");
+      const light = section(themeable, ".viz-modern .chart-object-canvas {");
+      const dark = section(themeable, ".viz-dark .chart-object-canvas {");
 
-      expect(body).toMatch(/color:\s*var\(--inet-focus-ring-canvas-color\);/);
-      expect(body).not.toContain("--inet-focus-ring-color");
-      // a plain rgba: this canvas's fillStyle drops a color-mix() value (see _viz-tokens.scss)
-      expect(runtimeTokens().get("--inet-focus-ring-canvas-color")).toBe("rgba(217, 122, 26, 0.28)");
+      expect(light).toMatch(/border-color:\s*var\(--inet-viz-assembly-outline\);/);
+      expect(light).toMatch(/outline-color:\s*#fff;/);
+      expect(dark).toMatch(/border-color:\s*var\(--inet-viz-assembly-outline\);/);
+      expect(dark).toMatch(/outline-color:\s*var\(--inet-viz-surface-dark\);/);
+      // the selection has no fill: no `color` declaration is read as one
+      expect(light).not.toMatch(/(^|[\s{;])color:/);
+      expect(dark).not.toMatch(/(^|[\s{;])color:/);
+      expect(light + dark).not.toContain("--inet-focus-ring");
    });
 });
 
