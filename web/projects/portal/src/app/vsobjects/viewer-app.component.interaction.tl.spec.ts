@@ -1400,6 +1400,21 @@ describe("ViewerAppComponent — mobile fit-width start", () => {
       expect(comp.scale).toBeCloseTo(0.4);
    });
 
+   it("never rounds the fitted scale up past the screen width", async () => {
+      const { comp } = await renderComponent();
+      phone(comp, 375);
+      // 375 / 1740 = 0.2155: rounding to 0.22 would make the content 383px wide on a 375px screen
+      comp.viewerRoot = {nativeElement: {clientWidth: 375, clientHeight: 700}};
+      (comp as any).vsObjects = [{visible: true, objectFormat: {top: 0, left: 0, width: 1740, height: 600}}];
+
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      expect(comp.fitMode).toBe("width");
+      expect(comp.scale).toBe(0.21);
+      expect(comp.scale * 1740).toBeLessThanOrEqual(375);
+   });
+
    it("does not enlarge a dashboard that already fits the screen width", async () => {
       const { comp } = await renderComponent();
       phone(comp);
