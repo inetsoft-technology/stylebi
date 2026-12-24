@@ -696,6 +696,37 @@
   }
 }
 
+// Modern look: with the User column showing, the seven percentage widths of the main rules add up to 100% and the
+// 48px checkbox column comes on top, so the table is 48px wider than its box and the Actions cell is cut off at
+// the right edge. Share what is left after the checkbox column instead (they add up to 100% of it). At 1100px
+// and below the pixel widths of the block above apply.
+@media (min-width: 1101px) {
+  :host-context(body.viz-shell) .portal-schedule-task-list .portal-task-list-container .portal-task-list-items
+    .split-pane .schedule-task-list-content > .schedule-task-list-table .table.schedule-task-list-table__grid--owners {
+    // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
+    .tasks-container {
+      width: calc((100% - 48px) * 0.1) !important;
+    }
+
+    .description-container {
+      width: calc((100% - 48px) * 0.16) !important;
+    }
+
+    .status-container,
+    .run-time-container {
+      width: calc((100% - 48px) * 0.1) !important;
+    }
+
+    .schedule-container {
+      width: calc((100% - 48px) * 0.25) !important;
+    }
+
+    .actiones-container {
+      width: calc((100% - 48px) * 0.19) !important;
+    }
+  }
+}
+
 // Modern look (#84939): the list header buttons are 30px controls (13px / 500, the radius token), the
 // Show as List toggle is as wide as its text, and a selected task row carries a 3px accent bar at its left
 // edge and weight 600 on its name besides the fill (the bar of the list and tree rows, #10079). Classic

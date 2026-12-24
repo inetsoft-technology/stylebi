@@ -92,7 +92,8 @@
         <div class="pane data-pane">
           <div class="schedule-task-list-content">
             <div class="schedule-task-list-table">
-              <table class="table table-sm schedule-task-list-table__grid" wScrollableFlexTable [wScrollableSetBodyWidths]="true">
+              <table class="table table-sm schedule-task-list-table__grid"
+                [class.schedule-task-list-table__grid--owners]="showOwners" wScrollableFlexTable [wScrollableSetBodyWidths]="true">
                 <thead class="schedule-task-list-table__head">
                   <tr class="task-row">
                     <th class="select-container">
