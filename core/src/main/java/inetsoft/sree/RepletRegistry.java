@@ -42,6 +42,7 @@ import java.security.MessageDigest;
 import java.security.Principal;
 import java.util.*;
 import java.util.concurrent.locks.Lock;
+import java.util.function.Consumer;
 
 /**
  * RepletRegistry handles registration of replets. It loads the registration
@@ -419,6 +420,13 @@ public class RepletRegistry implements Serializable {
 
       for(String folder : list) {
          if(folder.equals(folderName) || folder.startsWith(prefix)) {
+            // fireEvent is false only for the purge of an organization that is removed, which
+            // is never saved and must not be refused (IdentityService.updateRepletRegistry)
+            if(fireEvent) {
+               checkWritable();
+               addUnsavedFolders(folder, folderName);
+            }
+
             getFolderMap().remove(folder);
             changed = true;
 
@@ -435,6 +443,13 @@ public class RepletRegistry implements Serializable {
                save();
             }
             catch (Exception e) {
+               OrgIdChangeGuard.OrganizationChangingException refusal = findRefusal(e);
+
+               // the folders were not removed, the caller must not report success (Bug #85203)
+               if(refusal != null) {
+                  throw refusal;
+               }
+
                LOG.warn("Failed to save registry", e);
             }
          }
@@ -514,6 +529,8 @@ public class RepletRegistry implements Serializable {
       }
 
       if(!exactDuplicate) {
+         checkWritable();
+         addUnsavedFolders(folder);
          getFolderMap().put(folder, folder);
 
          if(fireEvent) {
@@ -630,6 +647,7 @@ public class RepletRegistry implements Serializable {
          return catalog.getString("common.writeAuthority", Organization.getDefaultOrganizationID());
       }
 
+      checkWritable();
       String oprefix = oldFolderName + "/";
       List<String> all = new ArrayList<>(getFolderMap().keySet());
       boolean changed = false;
@@ -653,6 +671,7 @@ public class RepletRegistry implements Serializable {
     * Rename folder.
     */
    private synchronized void renameFolder(String ofolder, String nfolder, boolean transaction) {
+      addUnsavedFolders(ofolder, nfolder);
       getFolderMap().remove(ofolder);
       getFolderMap().put(nfolder, nfolder);
       FolderContext context = getFolderContextmap().get(ofolder);
@@ -695,6 +714,20 @@ public class RepletRegistry implements Serializable {
     * @param alias folder alias.
     */
    public void setFolderAlias(String name, String alias, boolean fireEvent) {
+      changeFolderContext(name, context -> context.setAlias(alias));
+
+      // outside the monitor, as the listeners must not run under it (Bug #83369)
+      if(fireEvent) {
+         fireEvent("registry_true", RENAME_FOLDER_ALIAS_EVENT, name, alias);
+      }
+   }
+
+   /**
+    * Changes the context of a folder, creating the context if the folder has none.
+    */
+   private synchronized void changeFolderContext(String name, Consumer<FolderContext> change) {
+      checkWritable();
+      addUnsavedFolders(name);
       FolderContext context = getFolderContext(name);
 
       if(context == null) {
@@ -702,11 +735,7 @@ public class RepletRegistry implements Serializable {
          getFolderContextmap().put(name, context);
       }
 
-      context.setAlias(alias);
-
-      if(fireEvent) {
-         fireEvent("registry_true", RENAME_FOLDER_ALIAS_EVENT, name, alias);
-      }
+      change.accept(context);
    }
 
    /**
@@ -732,14 +761,7 @@ public class RepletRegistry implements Serializable {
     * @param description folder descriptions.
     */
    public void setFolderDescription(String name, String description) {
-      FolderContext context = getFolderContext(name);
-
-      if(context == null) {
-         context = new FolderContext(name);
-         getFolderContextmap().put(name, context);
-      }
-
-      context.setDescription(description);
+      changeFolderContext(name, context -> context.setDescription(description));
    }
 
    /**
@@ -764,21 +786,12 @@ public class RepletRegistry implements Serializable {
     * @param name    replet name.
     */
    public void addFolderFavoritesUser(String name, String principal) {
-      FolderContext context = getFolderContext(name);
-
-      if(context == null) {
-         context = new FolderContext(name);
-         getFolderContextmap().put(name, context);
-      }
-
-      context.addFavoritesUser(principal);
+      changeFolderContext(name, context -> context.addFavoritesUser(principal));
    }
 
-   public void deleteFolderFavoritesUser(String name, String principal) {
-      FolderContext context = getFolderContext(name);
-
-      if(context != null) {
-         context.deleteFavoritesUser(principal);
+   public synchronized void deleteFolderFavoritesUser(String name, String principal) {
+      if(getFolderContext(name) != null) {
+         changeFolderContext(name, context -> context.deleteFavoritesUser(principal));
       }
    }
 
@@ -834,6 +847,30 @@ public class RepletRegistry implements Serializable {
    }
 
    private synchronized void save0() throws Exception {
+      try {
+         writeRegistry();
+      }
+      catch(Exception ex) {
+         if(findRefusal(ex) != null) {
+            // another save of this copy already wrote the changes, so they were made
+            if(isStored(unsavedFolders.get())) {
+               unsavedFolders.remove();
+               return;
+            }
+
+            revertUnsavedFolders();
+         }
+
+         // after any other failure the changes are kept for the next save (Bug #76977)
+         unsavedFolders.remove();
+         throw ex;
+      }
+
+      unsavedFolders.remove();
+   }
+
+   private void writeRegistry() throws Exception {
+      assert Thread.holdsLock(this);
       // Bug #79856, a save during or just after an id change of the organization would recreate
       // the registry file that the change moved away, and be lost
       OrgIdChangeGuard.checkWritable(orgID);
@@ -915,6 +952,73 @@ public class RepletRegistry implements Serializable {
          queueEvent("registry_", RELOAD_EVENT, null, null);
          queueEvent("registry_", CHANGE_EVENT, null, null);
       }
+   }
+
+   /**
+    * Refuses a change of this copy during an id change of the organization, before it is made.
+    * The changes the calling thread made and has not saved yet are undone, as its save would be
+    * refused too.
+    */
+   private void checkWritable() {
+      assert Thread.holdsLock(this);
+
+      try {
+         OrgIdChangeGuard.checkWritable(orgID);
+      }
+      catch(OrgIdChangeGuard.OrganizationChangingException ex) {
+         revertUnsavedFolders();
+         throw ex;
+      }
+   }
+
+   private void addUnsavedFolders(String... names) {
+      Set<String> unsaved = unsavedFolders.get();
+
+      if(unsaved == null) {
+         unsaved = new HashSet<>();
+         unsavedFolders.set(unsaved);
+      }
+
+      Collections.addAll(unsaved, names);
+   }
+
+   /**
+    * Determines if the folders are in storage as they are in this copy.
+    */
+   private boolean isStored(Set<String> names) {
+      // an id change moves the file away, and then nothing is stored under this organization
+      return names != null && registryFileExist() &&
+         names.stream().allMatch(name -> storedState.isSame(name, getFolderMap(),
+                                                            getFolderContextmap()));
+   }
+
+   /**
+    * Bug #85203, a refused change must not stay in this copy, where a later save or the copy of
+    * the registry to the new organization would write it. Only the folders that the calling
+    * thread changed are reset to what is stored, the unsaved changes of others are kept
+    * (Bug #76977). The queued events of the calling thread are dropped.
+    */
+   private void revertUnsavedFolders() {
+      Set<String> names = unsavedFolders.get();
+
+      if(names == null) {
+         return;
+      }
+
+      names.forEach(name -> storedState.revert(name, getFolderMap(), getFolderContextmap()));
+      unsavedFolders.remove();
+      Thread thread = Thread.currentThread();
+      pendingEvents.removeIf(event -> event.thread() == thread);
+   }
+
+   private static OrgIdChangeGuard.OrganizationChangingException findRefusal(Throwable ex) {
+      for(Throwable cause = ex; cause != null; cause = cause.getCause()) {
+         if(cause instanceof OrgIdChangeGuard.OrganizationChangingException refusal) {
+            return refusal;
+         }
+      }
+
+      return null;
    }
 
    public synchronized void shutdown() {
@@ -1249,6 +1353,36 @@ public class RepletRegistry implements Serializable {
          return changes;
       }
 
+      boolean isSame(String name, Map<String, String> folders,
+                     Map<String, FolderContext> contexts)
+      {
+         FolderContext stored = this.contexts.get(name);
+         FolderContext context = contexts.get(name);
+         return this.folders.contains(name) == folders.containsKey(name) &&
+            (stored == null && context == null || isSameContext(stored, context));
+      }
+
+      /**
+       * Sets a folder of an in-memory copy back to what is stored.
+       */
+      void revert(String name, Map<String, String> folders, Map<String, FolderContext> contexts) {
+         if(this.folders.contains(name)) {
+            folders.put(name, name);
+         }
+         else {
+            folders.remove(name);
+         }
+
+         FolderContext stored = this.contexts.get(name);
+
+         if(stored != null) {
+            contexts.put(name, copyContext(stored));
+         }
+         else {
+            contexts.remove(name);
+         }
+      }
+
       private static boolean isSameContext(FolderContext context1, FolderContext context2) {
          return context1 != null && context2 != null &&
             Objects.equals(context1.getName(), context2.getName()) &&
@@ -1422,6 +1556,8 @@ public class RepletRegistry implements Serializable {
    private final String orgID;
    // events queued under the monitor, see queueEvent(); guarded by this
    private final List<PendingEvent> pendingEvents = new ArrayList<>();
+   // folders the thread has changed since its last save(), see revertUnsavedFolders()
+   private final ThreadLocal<Set<String>> unsavedFolders = new ThreadLocal<>();
    // folder names -> folder name
    protected Hashtable<String, String> folders = new Hashtable<>();
    // folder name -> a context of a folder
