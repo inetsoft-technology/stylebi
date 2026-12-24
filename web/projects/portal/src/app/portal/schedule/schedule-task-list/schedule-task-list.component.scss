@@ -697,32 +697,36 @@
 }
 
 // Modern look: with the User column showing, the seven percentage widths of the main rules add up to 100% and the
-// 48px checkbox column comes on top, so the table is 48px wider than its box and the Actions cell is cut off at
-// the right edge. Share what is left after the checkbox column instead (they add up to 100% of it). At 1100px
-// and below the pixel widths of the block above apply.
+// 48px checkbox column comes on top, so the Actions cell ends up narrower than its four buttons and the last
+// icon is cut off. These widths add up to 93%, which leaves room for the checkbox column (7% is 48px from a
+// 690px table up). Plain percentages: a calc() that mixes % and px is treated as auto in a table cell, so
+// every column came out equal. At 1100px and below the pixel widths of the block above apply.
 @media (min-width: 1101px) {
   :host-context(body.viz-shell) .portal-schedule-task-list .portal-task-list-container .portal-task-list-items
     .split-pane .schedule-task-list-content > .schedule-task-list-table .table.schedule-task-list-table__grid--owners {
     // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
     .tasks-container {
-      width: calc((100% - 48px) * 0.1) !important;
+      width: 9% !important;
     }
 
     .description-container {
-      width: calc((100% - 48px) * 0.16) !important;
+      width: 14% !important;
     }
 
-    .status-container,
+    .status-container {
+      width: 9% !important;
+    }
+
     .run-time-container {
-      width: calc((100% - 48px) * 0.1) !important;
+      width: 10% !important;
     }
 
     .schedule-container {
-      width: calc((100% - 48px) * 0.25) !important;
+      width: 22% !important;
     }
 
     .actiones-container {
-      width: calc((100% - 48px) * 0.19) !important;
+      width: 20% !important;
     }
   }
 }

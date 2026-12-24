@@ -24,7 +24,8 @@ const read = (name: string): string =>
    readFileSync(join(__dirname, name), "utf-8").replace(/\r\n/g, "\n");
 
 // With the User column the percentage widths added up to 100% and the 48px checkbox column came on
-// top, so the table was 48px wider than its box and the Actions cell was cut off.
+// top, so the Actions cell was narrower than its four buttons and the last icon was cut off. A calc()
+// that mixes % and px is treated as auto in a table cell, so the widths must be plain percentages.
 describe("Schedule task list: column widths with the User column", () => {
    const html = read("schedule-task-list.component.html");
    const scss = read("schedule-task-list.component.scss");
@@ -34,17 +35,22 @@ describe("Schedule task list: column widths with the User column", () => {
          "[class.schedule-task-list-table__grid--owners]=\"showOwners\"");
    });
 
-   it("shares the width left after the checkbox column, in the modern look above 1100px", () => {
+   it("uses plain percentages that leave room for the checkbox column, in the modern look above 1100px", () => {
       const m = scss.match(
          /@media \(min-width: 1101px\) \{\s*:host-context\(body\.viz-shell\)[^{]*schedule-task-list-table__grid--owners \{([\s\S]*?)\n  \}\n\}/);
       expect(m).not.toBeNull();
       const body = m![1];
-      const fractions = [...body.matchAll(/calc\(\(100% - 48px\) \* ([0-9.]+)\)/g)]
-         .map(x => Number(x[1]));
-      // rules in order: Name+User, Description, Status+Last Run End, Schedule, Actions
-      expect(fractions.length).toBe(5);
-      const [tasks, description, shared, schedule, actions] = fractions;
-      const total = tasks * 2 + description + shared * 2 + schedule + actions;
-      expect(Math.round(total * 100)).toBe(100);
+      expect(body).not.toContain("calc(");
+      const widths = [...body.matchAll(/\.([a-z-]+)-container \{\s*width: ([0-9.]+)% !important;/g)]
+         .map(x => [x[1], Number(x[2])] as [string, number]);
+      expect(widths.map(w => w[0])).toEqual(
+         ["tasks", "description", "status", "run-time", "schedule", "actiones"]);
+      const by = Object.fromEntries(widths);
+      // Name and User both use the tasks cell
+      const total = by["tasks"] * 2 + by["description"] + by["status"] + by["run-time"]
+         + by["schedule"] + by["actiones"];
+      expect(total).toBeLessThanOrEqual(93);
+      expect(total).toBeGreaterThanOrEqual(90);
+      expect(by["actiones"]).toBeGreaterThanOrEqual(20);
    });
 });
