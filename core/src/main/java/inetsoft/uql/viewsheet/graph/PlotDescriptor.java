@@ -1040,6 +1040,22 @@ public class PlotDescriptor implements AssetObject, ContentObject {
    }
 
    /**
+    * Check whether a category axis drawn vertically reads top-down in the order of its
+    * dimension's sort, for a sort by value or by a manual order.
+    */
+   public boolean isSortReadsTopDown() {
+      return sortReadsTopDown;
+   }
+
+   /**
+    * Set whether a category axis drawn vertically reads top-down in the order of its
+    * dimension's sort.
+    */
+   public void setSortReadsTopDown(boolean sortReadsTopDown) {
+      this.sortReadsTopDown = sortReadsTopDown;
+   }
+
+   /**
     * Get the zoom factor of this map.
     */
    public double getZoom() {
@@ -1339,6 +1355,8 @@ public class PlotDescriptor implements AssetObject, ContentObject {
          trendLineStyle = Integer.parseInt(val);
       }
 
+      sortReadsTopDown = "true".equals(Tool.getAttribute(node, "sortReadsTopDown"));
+
       if((val = Tool.getAttribute(node, "trendPerColor")) != null) {
          trendPerColor = "true".equals(val);
       }
@@ -1635,6 +1653,11 @@ public class PlotDescriptor implements AssetObject, ContentObject {
       writer.print(" stackValue=\"" + stackValue + "\" ");
       writer.print(" stackMeasures=\"" + stackMeasures + "\" ");
       writer.print(" webMap=\"" + webMap + "\" ");
+
+      if(sortReadsTopDown) {
+         writer.print(" sortReadsTopDown=\"true\" ");
+      }
+
       writer.print(" pointsVisible=\"" + pointsVisible + "\" ");
 
       if(markerShape != null) {
@@ -1792,6 +1815,7 @@ public class PlotDescriptor implements AssetObject, ContentObject {
          stackValue == desc.stackValue &&
          stackMeasures == desc.stackMeasures &&
          webMap == desc.webMap &&
+         sortReadsTopDown == desc.sortReadsTopDown &&
          pointsVisible == desc.pointsVisible &&
          polygonColor == desc.polygonColor &&
          xBandSize == desc.xBandSize &&
@@ -1886,6 +1910,7 @@ public class PlotDescriptor implements AssetObject, ContentObject {
    private boolean stackMeasures = false;
    private CompositeValue<Color> emptyColor = new CompositeValue<>(Color.class, null);
    private boolean webMap = "true".equals(SreeEnv.getProperty("webmap.default"));
+   private boolean sortReadsTopDown = false;
    private String webMapStyle;
    private double zoom = 1;
    private int zoomLevel = -1;
