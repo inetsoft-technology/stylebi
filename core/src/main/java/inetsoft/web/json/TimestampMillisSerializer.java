@@ -20,6 +20,7 @@ package inetsoft.web.json;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
+import inetsoft.uql.viewsheet.internal.SelectionSet;
 import inetsoft.util.Tool;
 
 import java.io.IOException;
@@ -34,7 +35,8 @@ import java.text.SimpleDateFormat;
  * that items that differ only by the milliseconds stay distinguishable on the client (Bug
  * #83267). An integral number that a JavaScript double cannot hold exactly (a Long, BigInteger
  * or whole BigDecimal whose magnitude is at least 2^53) is written as a string so that the
- * client does not round it (Bug #83268). Every other value, including a timestamp with zero
+ * client does not round it (Bug #83268), and so is a BigDecimal fraction with 16 or more
+ * integer digits that a double does not hold (Bug #85402). Every other value, including a timestamp with zero
  * milliseconds and a number in the safe range, is written exactly as the default serialization
  * would write it.
  */
@@ -57,6 +59,9 @@ public class TimestampMillisSerializer extends StdSerializer<Object> {
       }
       else if(isUnsafeIntegral(value)) {
          gen.writeString(toBigInteger(value).toString());
+      }
+      else if(value instanceof BigDecimal && SelectionSet.isExactLargeIntegral(value)) {
+         gen.writeString(((BigDecimal) value).toPlainString());
       }
       else {
          provider.defaultSerializeValue(value, gen);
