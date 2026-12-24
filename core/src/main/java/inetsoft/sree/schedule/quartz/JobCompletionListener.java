@@ -320,12 +320,18 @@ public class JobCompletionListener extends JobListenerSupport {
     * Removes the "Pending" status of the materialized views of a task which will never run.
     */
    private static void removeMVStatus(ScheduleTask task) {
-      Map<String, String> statusMap = Cluster.getInstance().getMap("inetsoft.mv.status.map");
+      try {
+         Map<String, String> statusMap = Cluster.getInstance().getMap("inetsoft.mv.status.map");
 
-      for(int i = 0; i < task.getActionCount(); i++) {
-         if(task.getAction(i) instanceof MVAction action) {
-            statusMap.remove(action.getMVName());
+         for(int i = 0; i < task.getActionCount(); i++) {
+            if(task.getAction(i) instanceof MVAction action) {
+               statusMap.remove(action.getMVName());
+            }
          }
+      }
+      catch(Exception e) {
+         // only the displayed status, the tasks must still be removed
+         LOG.warn("Failed to clear the materialized view status of " + task.getTaskId(), e);
       }
    }
 
