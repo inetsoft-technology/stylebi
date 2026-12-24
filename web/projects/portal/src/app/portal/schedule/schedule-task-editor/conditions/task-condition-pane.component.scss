@@ -320,3 +320,52 @@
   line-height: 17px;
   color: var(--inet-text-muted-color);
 }
+
+// Modern look (#85302): the type pills, the form card and the list of schedules scroll in one region and
+// the footer stays pinned under it. The card stops growing so the list sits one gap (12px) below it;
+// the region ends 12px under the list, and the 12px gap to the footer makes the 24px between the last
+// row and the footer. The 3px padding (taken back by the negative margin) keeps the pills' focus
+// rings from being clipped by the region. Classic keeps its own rules above, which this does not touch.
+:host-context(.viz-shell) > .condition-edit-view > .condition-edit-view__scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 0;
+  margin: -3px -3px 0;
+  padding: 3px 3px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  > .condition-edit-view__type-nav {
+    flex: 0 0 auto;
+  }
+
+  > .card {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  > schedule-row-list {
+    flex: 0 0 auto;
+  }
+}
+
+// Modern look: a schedule the Portal cannot edit (Custom) shows this note in place of the pills and form.
+.condition-edit-view__readonly-note,
+.condition-edit-view__readonly-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.condition-edit-view__readonly-note {
+  font-weight: 500;
+  color: var(--inet-text-color);
+}
+
+.condition-edit-view__readonly-summary {
+  font-weight: 400;
+  color: var(--inet-text-muted-color);
+}

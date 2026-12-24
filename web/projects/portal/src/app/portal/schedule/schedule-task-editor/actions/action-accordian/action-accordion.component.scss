@@ -274,3 +274,11 @@
     color: var(--inet-text-muted-color);
   }
 }
+
+// Modern look (#85302): inside the action pane's one scroll region (the form and the list of actions
+// scroll together) the form does not scroll on its own. The class exists only on the modern pane.
+:host-context(.task-action-pane__scroll) .action-accordion-form {
+  height: auto;
+  flex-grow: 0;
+  overflow: visible;
+}

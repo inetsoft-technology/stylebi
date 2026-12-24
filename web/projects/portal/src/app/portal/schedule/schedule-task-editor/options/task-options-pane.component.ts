@@ -29,7 +29,7 @@ import { FormValidators } from "../../../../../../../shared/util/form-validators
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
 import { GuiTool } from "../../../../common/util/gui-tool";
-import { paneFooterReason } from "../schedule-footer-reason";
+import { paneFooterReason, RowsProblem, rowsProblemReason } from "../schedule-footer-reason";
 import { ExecuteAsDialog } from "../execute-as-dialog/execute-as-dialog.component";
 import { Observable } from "rxjs";
 import { ScheduleTaskDialogModel } from "../../../../../../../shared/schedule/model/schedule-task-dialog-model";
@@ -48,11 +48,21 @@ export class TaskOptionsPane implements OnInit {
 
    /** The modern look's footer line: why Save is disabled, or null while it is enabled. */
    get footerReason(): string | null {
-      if(!this.form || !this.parentForm || (this.form.valid && this.parentForm.valid)) {
+      if(!this.form || !this.parentForm) {
          return null;
       }
 
+      if(this.form.valid && this.parentForm.valid) {
+         // the first incomplete schedule or action (null in the Classic look)
+         return rowsProblemReason(this.rowsProblem, "options");
+      }
+
       return paneFooterReason(this.parentForm, this.form);
+   }
+
+   /** Whether Save is disabled: the form, the Name, or a schedule or action of the task is incomplete. */
+   get saveDisabled(): boolean {
+      return !this.form.valid || !this.parentForm.valid || !!this.rowsProblem;
    }
 
    private readonly defaultYearWindow: number = 10;
@@ -89,6 +99,8 @@ export class TaskOptionsPane implements OnInit {
    @Input() newTask: boolean;
    @Input() timeZoneOptions: TimeZoneModel[];
    @Input() saveTask: () =>  Promise<any>;
+   /** The first incomplete schedule or action of the task, or null; set by the editor in the modern look. */
+   @Input() rowsProblem: RowsProblem | null = null;
    @Output() doneLoading = new EventEmitter<ScheduleTaskDialogModel>();
    @Output() updateTaskName = new EventEmitter<string>();
    @Output() closeEditor = new EventEmitter<TaskOptionsPaneModel>();

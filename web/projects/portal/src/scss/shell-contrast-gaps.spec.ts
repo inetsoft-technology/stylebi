@@ -329,6 +329,8 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
          "a bookmark row action button (#84351): an icon-only button, it holds no text",
       "app/vsobjects/bookmark/vs-bookmark-pane.component.scss: :host-context(.viz-shell) .bookmark-dropdown li.dropdown-item.bookmark-item .bookmark-action-btn.bookmark-remove-btn:hover:not(:disabled), :host-context(.viz-shell) .bookmark-dropdown li.dropdown-item.bookmark-item .bookmark-action-btn.bookmark-remove-btn:active:not(:disabled)":
          "a bookmark row action button (#84351): an icon-only button, it holds no text",
+      "app/portal/schedule/schedule-task-editor/schedule-row-list/schedule-row-list.component.scss: :host-context(.viz-shell) .schedule-row-list__row.is-selected":
+         "the schedule and action list's selected row (#85302): its summary is --inet-text-color; the only muted part is the icon-only delete button, a graphic held to 3:1, not text",
    };
 
    it("covers every component rule that fills a row from a selected-background token", () => {

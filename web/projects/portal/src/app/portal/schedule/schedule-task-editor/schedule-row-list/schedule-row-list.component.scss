@@ -1,0 +1,205 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// The modern look's list of a task's schedules or actions (#85302). The component is drawn only in the
+// modern look; the rules are still gated on .viz-shell so no other look can pick them up. Tokens only.
+:host-context(.viz-shell) {
+  display: block;
+  flex: 0 0 auto;
+
+  .schedule-row-list {
+    --sl-row-h: 40px;
+    --sl-hit: 36px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: 8px;
+    background-color: var(--inet-card-bg-color);
+  }
+
+  .schedule-row-list__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 36px;
+    padding: 0 var(--inet-space-4, 8px) 0 var(--inet-space-5, 12px);
+    background-color: var(--inet-shell-surface-subtle);
+    border-bottom: 1px solid var(--inet-default-border-color);
+  }
+
+  .schedule-row-list__title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--inet-text-color);
+  }
+
+  .schedule-row-list__add {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 var(--inet-space-4, 8px);
+    border: 1px solid transparent;
+    border-radius: var(--inet-radius-md);
+    background: transparent;
+    color: var(--inet-text-color);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+    }
+  }
+
+  .schedule-row-list__rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .schedule-row-list__row {
+    position: relative;
+    min-height: var(--sl-row-h);
+    border-top: 1px solid var(--inet-default-border-color);
+
+    &:first-child {
+      border-top: 0;
+    }
+
+    &:hover {
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+    }
+
+    // after :hover, so the selected row keeps its fill under the pointer
+    &.is-selected {
+      background-color: var(--inet-shell-selected-bg-color);
+      box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+    }
+
+    &.is-selected .schedule-row-list__summary {
+      font-weight: 600;
+    }
+  }
+
+  // the select button spans the whole row so its ring wraps the row; the delete button floats over
+  // its right end
+  .schedule-row-list__select {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--sl-row-h);
+    padding: 8px calc(var(--sl-hit) + 4px) 8px var(--inet-space-5, 12px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-align: left;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    color: var(--inet-text-color);
+    cursor: pointer;
+  }
+
+  .schedule-row-list__summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+
+    b {
+      font-weight: 600;
+    }
+  }
+
+  .schedule-row-list__status {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 17px;
+    font-weight: 500;
+    color: var(--inet-dark-danger-text-color, var(--inet-danger-color-dark));
+  }
+
+  .schedule-row-list__del {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--sl-hit);
+    height: var(--sl-hit);
+    padding: 0;
+    border: 0;
+    border-radius: var(--inet-radius-md);
+    background: transparent;
+    color: var(--inet-text-muted-color);
+    cursor: pointer;
+
+    i {
+      width: 16px;
+      height: 16px;
+      font-size: 16px;
+      line-height: 16px;
+      // the icon font sets its own colour; the glyph follows the button's muted token
+      color: inherit;
+    }
+
+    &:hover {
+      color: var(--inet-text-color);
+      background-color: var(--inet-ui-neutral-hover-bg-color);
+    }
+  }
+
+  // The ring is 2px and inset, drawn around the whole row. !important beats the global
+  // `button:focus-visible { outline: none !important }` reset. --inet-focus-ring-width is 1px in the
+  // shell, so the width is written out here.
+  .schedule-row-list button:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: -2px;
+  }
+
+  @media (forced-colors: active) {
+    .schedule-row-list button:focus-visible {
+      // !important for the same global reset
+      outline: 2px solid Highlight !important;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .schedule-row-list {
+      --sl-row-h: 44px;
+      --sl-hit: 44px;
+    }
+  }
+}

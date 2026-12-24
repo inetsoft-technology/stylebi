@@ -43,6 +43,8 @@ import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { GuiTool } from "../../../common/util/gui-tool";
 import { NotificationsComponent } from "../../../widget/notifications/notifications.component";
+import { RowsProblem } from "./schedule-footer-reason";
+import { actionProblem, conditionProblem } from "./schedule-row-validity";
 import { TaskOptionsPane } from "./options/task-options-pane.component";
 import { TaskActionPane } from "./actions/task-action-pane.component";
 import { TaskConditionPane } from "./conditions/task-condition-pane.component";
@@ -73,9 +75,60 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
    private savedOnce = false;
    private discarded = false;
    isSaving: boolean = false;
+   // The selected schedule and action, kept here because each pane is destroyed when its tab is left
+   // (modern look). Reset when another task loads, kept across a save, clamped to the saved rows.
+   conditionIndex = 0;
+   actionIndex = 0;
+   // Schedules whose start time the user cleared. The model keeps the old time, so this is the only
+   // record; it is dropped with the objects when a save returns new ones.
+   clearedStartTimes = new WeakSet<ScheduleConditionModel>();
+   private lastRowsProblem: RowsProblem | null = null;
 
    get vizShell(): boolean {
       return GuiTool.isVizShell();
+   }
+
+   /**
+    * The first schedule or action that is not complete (modern look), or null. A plain getter over the
+    * model, never a form validator, so nothing changes between the passes of one change detection. The
+    * same object is returned while the problem is the same.
+    */
+   get rowsProblem(): RowsProblem | null {
+      let found: RowsProblem | null = null;
+
+      if(this.vizShell && this.model) {
+         const context = {
+            startTimeEnabled: this.model.startTimeEnabled,
+            timeRangeEnabled: this.model.timeRangeEnabled,
+            timeRanges: this.model.timeRanges,
+            startTimeCleared: (c: ScheduleConditionModel) =>
+               this.clearedStartTimes.has(c as TimeConditionModel)
+         };
+         const conditions = this.model.taskConditionPaneModel?.conditions || [];
+         const actions = this.model.taskActionPaneModel?.actions || [];
+
+         for(let i = 0; !found && i < conditions.length; i++) {
+            const problem = conditionProblem(conditions[i], context);
+            found = problem ? {kind: "condition", index: i, problem} : null;
+         }
+
+         for(let i = 0; !found && i < actions.length; i++) {
+            const problem = actionProblem(actions[i]);
+            found = problem ? {kind: "action", index: i, problem} : null;
+         }
+      }
+
+      const last = this.lastRowsProblem;
+
+      if(found && last && last.kind === found.kind && last.index === found.index &&
+         last.problem === found.problem)
+      {
+         return last;
+      }
+
+      this.lastRowsProblem = found;
+
+      return found;
    }
 
    /**
@@ -131,6 +184,8 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
             this.model.timeZoneOptions = this.timeZoneService.updateTimeZoneOptions(
                this.model.timeZoneOptions, this.model.taskConditionPaneModel.conditions);
             this.originalModel = Tool.clone(model);
+            this.conditionIndex = 0;
+            this.actionIndex = 0;
 
             if(this.newTask) {
                this.model.taskConditionPaneModel.taskDefaultTime = this.model.taskDefaultTime;
@@ -245,7 +300,9 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
    }
 
    resetConditionListView(): void {
-      this.conditionListView = !!this.model && this.model.taskConditionPaneModel.conditions.length > 1;
+      // the modern look shows the schedules in a list under the editor, never as a screen of their own
+      this.conditionListView = !this.vizShell && !!this.model &&
+         this.model.taskConditionPaneModel.conditions.length > 1;
    }
 
    updateTaskName(taskName: string, external: boolean = true): void {
@@ -305,6 +362,11 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
          .toPromise()
          .then((m) => {
             this.model = m;
+            // the saved task may have fewer rows: keep the selection on a row that exists
+            this.conditionIndex = Math.max(0, Math.min(this.conditionIndex,
+               (m.taskConditionPaneModel?.conditions?.length ?? 1) - 1));
+            this.actionIndex = Math.max(0, Math.min(this.actionIndex,
+               (m.taskActionPaneModel?.actions?.length ?? 1) - 1));
             this.model.timeZoneOptions = this.timeZoneService.updateTimeZoneOptions(
                this.model.timeZoneOptions, this.model.taskConditionPaneModel.conditions);
             this.updateConditionModel(m.taskConditionPaneModel);
