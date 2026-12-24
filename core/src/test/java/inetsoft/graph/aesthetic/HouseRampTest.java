@@ -31,6 +31,39 @@ class HouseRampTest {
       }
    }
 
+   @Test
+   void darkStopsAgreeWithTheDarkRule() {
+      assertEquals(joined(deriveDark(AMBER_SOURCE)), new AmberColorFrame().getDarkRamp());
+      assertEquals(joined(deriveDark(TEAL_SOURCE)), new TealColorFrame().getDarkRamp());
+      assertEquals(42, new AmberColorFrame().getDarkRamp().length(), "seven six-digit stops");
+      assertEquals(42, new TealColorFrame().getDarkRamp().length(), "seven six-digit stops");
+   }
+
+   // even a frame switched to the dark stops is stored as the plain ramp
+   @Test
+   void theDarkStopsAreNeverStored() throws Exception {
+      for(HouseSequentialColorFrame dark : new HouseSequentialColorFrame[] {
+         new AmberColorFrame(), new TealColorFrame() })
+      {
+         String light = xml(VisualFrameWrapper.wrap((VisualFrame) dark.clone()));
+         dark.setDark(true);
+         VisualFrameWrapper wrapper = VisualFrameWrapper.wrap(dark);
+         assertEquals(light, xml(wrapper));
+
+         Document doc = Tool.parseXML(new StringReader(xml(wrapper)));
+         VisualFrame parsed =
+            VisualFrameWrapper.createVisualFrame(doc.getDocumentElement()).getVisualFrame();
+         assertSame(dark.getClass(), parsed.getClass());
+         assertFalse(((HouseSequentialColorFrame) parsed).isDark());
+      }
+   }
+
+   private static String xml(VisualFrameWrapper wrapper) {
+      StringWriter buf = new StringWriter();
+      wrapper.writeXML(new PrintWriter(buf));
+      return buf.toString();
+   }
+
    /**
     * Guards cross-wiring: a case label that resolves to the wrong wrapper class. It does not catch
     * a case label that fails to match at all - createWrapper's switch is a fast path and its

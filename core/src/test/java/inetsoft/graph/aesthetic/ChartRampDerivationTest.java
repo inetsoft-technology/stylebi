@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
+import java.util.Arrays;
+import java.util.Collections;
 
 import static inetsoft.graph.aesthetic.ChartRampDerivation.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -109,6 +111,58 @@ class ChartRampDerivationTest {
                        variance[i] + " collapsed toward grey (chroma <= " + CHROMA_FLOOR + ")");
          }
       }
+   }
+
+   @Test
+   void darkRampsRiseAndSpanEnough() {
+      for(String[] ramp : darkRamps()) {
+         for(int i = 1; i < ramp.length; i++) {
+            assertTrue(lightnessOf(Color.decode("#" + ramp[i])) >
+                          lightnessOf(Color.decode("#" + ramp[i - 1])),
+                       "lightness must rise monotonically, broke at stop " + i);
+         }
+
+         double span = lightnessOf(Color.decode("#" + ramp[ramp.length - 1])) -
+            lightnessOf(Color.decode("#" + ramp[0]));
+         assertTrue(span >= 0.30, "lightness span must be at least 0.30, was " + span);
+      }
+   }
+
+   @Test
+   void darkRampsKeepTheHueAndChromaOfTheirSource() {
+      assertHueMatches(reversed(AMBER_SOURCE), deriveDark(AMBER_SOURCE), -1);
+      assertHueMatches(reversed(TEAL_SOURCE), deriveDark(TEAL_SOURCE), -1);
+
+      for(String[] ramp : darkRamps()) {
+         for(String stop : ramp) {
+            assertTrue(chromaOf(stop) > CHROMA_FLOOR, stop + " collapsed toward grey");
+         }
+      }
+   }
+
+   // a map draws its lowest region beside the no-data land; brushing brightens, instead of
+   // receding, a colour under lightness 0.50
+   @Test
+   void darkRampsStartClearOfTheLandAndOfTheBrushingAnchor() {
+      double[] land = OKLab.fromColor(new Color(0x4A484F));
+
+      for(String[] ramp : darkRamps()) {
+         double[] low = OKLab.fromColor(Color.decode("#" + ramp[0]));
+         double delta = Math.sqrt(Math.pow(low[0] - land[0], 2) + Math.pow(low[1] - land[1], 2) +
+                                     Math.pow(low[2] - land[2], 2));
+         assertTrue(delta >= 0.10, ramp[0] + " is " + delta + " from the land");
+         assertTrue(low[0] > 0.50, ramp[0] + " has lightness " + low[0]);
+      }
+   }
+
+   private static String[][] darkRamps() {
+      return new String[][] { deriveDark(AMBER_SOURCE), deriveDark(TEAL_SOURCE) };
+   }
+
+   private static String[] reversed(String[] source) {
+      String[] copy = source.clone();
+      Collections.reverse(Arrays.asList(copy));
+      return copy;
    }
 
    private void assertHueMatches(String[] source, String[] derived, int exemptIndex) {
