@@ -694,11 +694,19 @@ describe("ViewerAppComponent — scrollLeft / scrollTop", () => {
 // ---------------------------------------------------------------------------
 
 describe("ViewerAppComponent — usePagingControl() / isPageControlVisible()", () => {
-   it("usePagingControl should return true for VSCrosstab objectType", async () => {
+   it("usePagingControl should return true for VSChart objectType", async () => {
       const { comp } = await renderComponent();
-      comp.vsObjects = [{ objectType: "VSCrosstab", absoluteName: "Crosstab1" } as any];
+      comp.vsObjects = [{ objectType: "VSChart", absoluteName: "Chart1" } as any];
 
       expect(comp.usePagingControl(0)).toBe(true);
+   });
+
+   it.each(["VSTable", "VSCrosstab", "VSCalcTable"])(
+      "usePagingControl should return false for %s, tables scroll by touch", async (type) => {
+      const { comp } = await renderComponent();
+      comp.vsObjects = [{ objectType: type, absoluteName: "T1" } as any];
+
+      expect(comp.usePagingControl(0)).toBe(false);
    });
 
    it("usePagingControl should return false for VSGauge objectType", async () => {
@@ -710,7 +718,7 @@ describe("ViewerAppComponent — usePagingControl() / isPageControlVisible()", (
 
    it("isPageControlVisible should return true when a paging-enabled assembly is selected", async () => {
       const { comp } = await renderComponent();
-      comp.vsObjects = [{ objectType: "VSTable", absoluteName: "Table1" } as any];
+      comp.vsObjects = [{ objectType: "VSChart", absoluteName: "Chart1" } as any];
       comp.selectedAssemblies = [0];
 
       expect(comp.isPageControlVisible()).toBe(true);
