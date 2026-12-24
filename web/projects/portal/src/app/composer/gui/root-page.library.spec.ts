@@ -235,8 +235,12 @@ describe("the message keys of step 4 (K1-K3)", () => {
       }
    });
 
-   it("K3 should end the message file with the six added lines in the file's CRLF style", () => {
-      expect(raw.endsWith("Could\\ not\\ load\\ the\\ library=Could not load the library\r\n")).toBe(true);
+   it("K3 should have the six added lines in the file's CRLF style, and no line without CR", () => {
+      for(const key of ["Table\\ styles\\ and\\ scripts\\ shared\\ by\\ your\\ dashboards.", "Select\\ an\\ item",
+                        "Items", "{0}\\ script", "{0}\\ scripts", "Could\\ not\\ load\\ the\\ library"]) {
+         expect(raw.split("\r\n").filter(l => l.startsWith(key + "=")).length, key).toBe(1);
+      }
+
       expect(raw.split("\n").filter(line => line.length > 0 && !line.endsWith("\r")).length).toBe(0);
    });
 });
