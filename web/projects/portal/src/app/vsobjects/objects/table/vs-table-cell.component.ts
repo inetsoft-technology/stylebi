@@ -552,8 +552,15 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
       if(TAP_DEBUG) {
          const once = (e: TouchEvent) => {
-            tapDebug("DOC " + e.type + " target=" + (e.target as any)?.tagName +
-               " inDom=" + document.contains(e.target as Node));
+            const path = (e.composedPath?.() || []).slice(0, 7)
+               .map((n: any) => (n.tagName || "?").toLowerCase()).join("<");
+            tapDebug("DOC " + e.type + " cancelable=" + e.cancelable + " path=" + path +
+               " inHost=" + this.elementRef.nativeElement.contains(e.target as Node));
+            const host = this.elementRef.nativeElement as HTMLElement;
+            const native = (ne: Event) => tapDebug("HOST native " + ne.type +
+               " defaultPrevented=" + ne.defaultPrevented);
+            host.addEventListener("touchend", native, {once: true});
+            setTimeout(() => host.removeEventListener("touchend", native), 300);
             document.removeEventListener("touchend", once, true);
             document.removeEventListener("touchcancel", once, true);
          };
