@@ -250,6 +250,16 @@
   padding-right: var(--inet-space-4);
 }
 
+// Modern look: the Bookmark select is capped to the width of the bookmark list under it (540px, like
+// .action-accordion-bookmark-list-col) instead of filling the whole card; every other field of this
+// pane is capped at 600px. Classic keeps the full-width select. `.col` is flex: 1 0 0, so the flex
+// shorthand is reset along with the width.
+:host-context(.viz-shell) .action-accordion-bookmark-select {
+  flex: 0 0 auto;
+  width: min(100%, 540px);
+  max-width: min(100%, 540px);
+}
+
 // Modern look (#84939): the section headings (Bookmarks, Creation Parameters, Alert) and the group labels
 // take the flat caption of the dialogs (.dlg-caption in _bootstrap-override.scss: 11px, 600, .06em,
 // uppercase, muted). Classic keeps the 14px bold headings.
