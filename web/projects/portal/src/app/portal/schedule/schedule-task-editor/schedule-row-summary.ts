@@ -130,7 +130,7 @@ export function defaultSummaryLabels(): SummaryLabels {
                   "_#(js:6th)", "_#(js:7th)", "_#(js:8th)", "_#(js:9th)", "_#(js:10th)",
                   "_#(js:11th)", "_#(js:12th)", "_#(js:13th)", "_#(js:14th)", "_#(js:15th)",
                   "_#(js:16th)", "_#(js:17th)", "_#(js:18th)", "_#(js:19th)", "_#(js:20th)",
-                  "_#(js:21th)", "_#(js:22nd)", "_#(js:23rd)", "_#(js:24th)", "_#(js:25th)",
+                  "_#(js:21st)", "_#(js:22nd)", "_#(js:23rd)", "_#(js:24th)", "_#(js:25th)",
                   "_#(js:26th)", "_#(js:27th)", "_#(js:28th)", "_#(js:29th)",
                   "_#(js:Day before last day)", "_#(js:schedule.row.lastDay)"],
       monthWeeks: ["_#(js:1st)", "_#(js:2nd)", "_#(js:3rd)", "_#(js:4th)", "_#(js:5th)"]
@@ -150,6 +150,8 @@ export interface ConditionSummaryContext {
    offsetOf: (condition: TimeConditionModel) => number;
    /** The readable label of a task, or the name itself when it is not known. */
    taskLabel: (taskName: string) => string;
+   /** The label of a time zone id, from the same options the time zone list shows. */
+   zoneLabel?: (timeZoneId: string) => string;
 }
 
 export interface ActionSummaryContext {
@@ -255,8 +257,9 @@ function join(lead: string, parts: string[]): RowSummary {
 }
 
 /** The zone of a row: its own stored label without a trailing "(local time zone)". */
-export function zoneText(c: TimeConditionModel): string {
-   const zone = (c.timeZoneLabel || c.timeZone || "").trim();
+export function zoneText(c: TimeConditionModel, ctx?: ConditionSummaryContext): string {
+   const zone = (c.timeZoneLabel || (c.timeZone && ctx?.zoneLabel?.(c.timeZone)) || c.timeZone || "")
+      .trim();
 
    return zone.replace(/\s*\(local time zone\)\s*$/i, "").trim();
 }
@@ -320,7 +323,7 @@ export function conditionSummary(condition: ScheduleConditionModel,
    }
 
    const c = condition as TimeConditionModel;
-   const zone = zoneText(c);
+   const zone = zoneText(c, ctx);
 
    switch(c.type) {
    case TimeConditionType.EVERY_DAY: {

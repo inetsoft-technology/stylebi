@@ -124,7 +124,27 @@ export class ScheduleRowList {
    }
 
    focusSelect(index: number): void {
-      this.query<HTMLElement>(`.schedule-row-list__select[data-row="${index}"]`)?.focus();
+      const focus = () =>
+         this.query<HTMLElement>(`.schedule-row-list__select[data-row="${index}"]`)?.focus();
+      focus();
+
+      // A confirm dialog that is still closing gives focus back to the control that opened it when its
+      // window goes away, and the rows are tracked by index, so that control can be the delete button
+      // of the row now at this position. Focus the select button again once the dialog is gone.
+      const doc = this.host.nativeElement.ownerDocument;
+      let tries = 0;
+      const again = () => {
+         if(doc.querySelector("ngb-modal-window") && tries++ < 50) {
+            setTimeout(again, 30);
+         }
+         else {
+            focus();
+         }
+      };
+
+      if(doc.querySelector("ngb-modal-window")) {
+         setTimeout(again, 30);
+      }
    }
 
    focusDelete(index: number): void {

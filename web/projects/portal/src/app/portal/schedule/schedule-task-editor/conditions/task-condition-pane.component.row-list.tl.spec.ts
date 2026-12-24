@@ -31,6 +31,7 @@ import {
    makeWeeklyCondition,
    renderTaskConditionPane,
    resetMocks,
+   UTC_TZ_OPTION,
 } from "./task-condition-pane.test-helpers";
 
 const TWO = () => makeModel({conditions: [makeDailyCondition(), makeWeeklyCondition()]});
@@ -232,6 +233,84 @@ describe("TaskConditionPane, Modern look", () => {
          fixture.detectChanges();
          expect(model.conditions.length).toBe(3);
          expect(document.activeElement).toBe(document.querySelectorAll(".schedule-row-list__del")[1]);
+      });
+   });
+
+   describe("rework round 1 (C1a, C3c, DR14)", () => {
+      it("C1a: a Daily row keeps its Every value when it is loaded back into the editor", async () => {
+         const model = makeModel({conditions: [makeDailyCondition({interval: 3}), makeWeeklyCondition()]});
+         const {comp, fixture} = await renderTaskConditionPane({model});
+         expect(comp.form.get("interval").value).toBe(3);
+         selects()[1].click();
+         fixture.detectChanges();
+         selects()[0].click();
+         fixture.detectChanges();
+         expect(comp.form.get("interval").value).toBe(3);
+         expect((model.conditions[0] as any).interval).toBe(3);
+         expect(comp.rowItems[0].summary.text).toContain("3");
+      });
+
+      it("C1a: weekly and hourly rows keep their stepper value on reselect", async () => {
+         const model = makeModel({
+            conditions: [makeWeeklyCondition({interval: 4}),
+                         makeDailyCondition({type: TimeConditionType.EVERY_HOUR, hourlyInterval: 5,
+                                             daysOfWeek: [1], interval: null})]
+         });
+         const {comp, fixture} = await renderTaskConditionPane({model});
+         selects()[1].click();
+         fixture.detectChanges();
+         expect(comp.form.get("interval").value).toBe(5);
+         selects()[0].click();
+         fixture.detectChanges();
+         expect(comp.form.get("interval").value).toBe(4);
+      });
+
+      it("C3c: deleting an unselected row above the selected one leaves focus on the select button of the " +
+         "row at the deleted position, even when a closing dialog gives focus back later", async () => {
+         vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+         const model = THREE();
+         const {comp, fixture} = await renderTaskConditionPane({model});
+         comp.selectCondition(1);
+         fixture.detectChanges();
+         const window = document.createElement("ngb-modal-window");
+         document.body.appendChild(window);
+         const del = document.querySelectorAll<HTMLElement>(".schedule-row-list__del")[0];
+         comp.deleteConditionAt(0);
+         await Promise.resolve();
+         await Promise.resolve();
+         fixture.detectChanges();
+         // the dialog's own focus restore, after the delete code ran
+         del.focus();
+         window.remove();
+         await new Promise(resolve => setTimeout(resolve, 80));
+         expect(comp.selectedRow).toBe(0);
+         expect(document.activeElement).toBe(selects()[0]);
+      });
+
+      it("DR14: a stored zone without a label shows the label of the zone options in the row", async () => {
+         const model = makeModel({
+            conditions: [makeDailyCondition({timeZone: "America/New_York", timeZoneLabel: null}),
+                         makeWeeklyCondition()]
+         });
+         const {comp} = await renderTaskConditionPane({
+            model,
+            timeZoneOptions: [UTC_TZ_OPTION,
+               {timeZoneId: "America/New_York", label: "Eastern Standard Time", hourOffset: "-05:00",
+                minuteOffset: 0}]
+         });
+         expect(comp.rowItems[0].summary.text).toContain("Eastern Standard Time");
+         expect(comp.rowItems[0].summary.text).not.toContain("America/New_York");
+      });
+
+      it("DR14: the zone stays in the row after a pill switch", async () => {
+         const model = makeModel({
+            conditions: [makeDailyCondition({timeZone: "America/New_York", timeZoneLabel: "Eastern Standard Time"}),
+                         makeWeeklyCondition()]
+         });
+         const {comp} = await renderTaskConditionPane({model});
+         comp.changeConditionType({value: TimeConditionType.EVERY_HOUR});
+         expect(comp.rowItems[0].summary.text).toContain("Eastern Standard Time");
+         expect((model.conditions[0] as any).timeZone).toBe("America/New_York");
       });
    });
 

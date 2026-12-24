@@ -123,6 +123,12 @@ describe("schedule row list scss", () => {
       expect(rule(".schedule-row-list")).not.toMatch(/overflow(-y)?: (auto|scroll)/);
       expect(rule(".schedule-row-list__rows")).not.toMatch(/overflow/);
    });
+
+   it("B5: the delete glyph takes the button's muted token, not the icon font's own colour", () => {
+      const del = rule(".schedule-row-list__del");
+      expect(del).toContain("color: var(--inet-text-muted-color)");
+      expect(del).toMatch(/i \{[\s\S]*?color: inherit;/);
+   });
 });
 
 describe("pane scss: the one scroll region (A2)", () => {
@@ -147,3 +153,4 @@ describe("pane scss: the one scroll region (A2)", () => {
       expect(accordion).toMatch(/:host-context\(\.task-action-pane__scroll\) \.action-accordion-form \{\s+height: auto;\s+flex-grow: 0;\s+overflow: visible;/);
    });
 });
+

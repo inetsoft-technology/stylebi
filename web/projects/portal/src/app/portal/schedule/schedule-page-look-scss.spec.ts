@@ -94,4 +94,15 @@ describe("Schedule page look scss", () => {
       expect(modern).toContain("text-transform: uppercase");
       expect(modern).toContain("color: var(--inet-text-muted-color)");
    });
+
+   it("A1d: at 480px and narrower a footer reason takes its own full-width first line", () => {
+      const css = readFileSync(join(__dirname, "../../../scss/_bootstrap-override.scss"), "utf-8")
+         .replace(/\r\n/g, "\n");
+      const footer = css.slice(css.indexOf(".viz-shell .schedule-page-footer {"));
+      const media = footer.slice(footer.indexOf("@media (max-width: 480px)"));
+
+      expect(media.slice(0, media.indexOf("\n  }\n"))).toMatch(
+         /> \.dialog-footer-reason:not\(:empty\) \{\s*flex: 0 0 100%;\s*order: -1;/);
+   });
 });
+

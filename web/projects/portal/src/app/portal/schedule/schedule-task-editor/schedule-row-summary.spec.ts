@@ -25,6 +25,7 @@ import {
    conditionSummary,
    ConditionSummaryContext,
    describeDays,
+   defaultSummaryLabels,
    describeMonths,
    fillTemplate,
    formatClock,
@@ -308,10 +309,41 @@ describe("schedule row summary (S-*)", () => {
             .toBe("Eastern Standard Time");
       });
 
+      it("DR14: a null label is resolved from the zone id through the zone options", () => {
+         const labels = {"America/New_York": "Eastern Standard Time (local time zone)"};
+         const zoneLabel = (id: string) => labels[id];
+
+         expect(zoneText(time({timeZoneLabel: null}), ctx({zoneLabel}))).toBe("Eastern Standard Time");
+         expect(text(time({timeZoneLabel: null}), ctx({zoneLabel})))
+            .toBe("Daily \u00b7 01:30 \u00b7 Eastern Standard Time");
+         // an id the options do not know still shows the id
+         expect(zoneText(time({timeZoneLabel: null, timeZone: "Europe/Paris"}), ctx({zoneLabel})))
+            .toBe("Europe/Paris");
+         // a stored label wins over the options
+         expect(zoneText(time({timeZoneLabel: "Mine"}), ctx({zoneLabel}))).toBe("Mine");
+      });
+
       it("falls back to the zone id and leaves the part out when there is none", () => {
          expect(zoneText(time({timeZoneLabel: undefined}))).toBe("America/New_York");
          expect(text(time({timeZoneLabel: undefined, timeZone: undefined}))).toBe("Daily \u00b7 01:30");
       });
+   });
+
+   it("C13 / S-M1: the day-of-month ordinals of the builder are 1st, 2nd, 3rd, 11th to 13th, 21st to 23rd", () => {
+      const days = defaultSummaryLabels().monthDays;
+      const ordinal = (n: number) => {
+         const t = n % 100;
+         const suffix = t >= 11 && t <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10 > 3 ? 0 : n % 10];
+
+         return n + suffix;
+      };
+
+      for(let day = 1; day <= 29; day++) {
+         expect(days[day - 1].replace(/^_#\(js:|\)$/g, "")).toBe(ordinal(day));
+      }
+
+      expect(days[20]).toContain("21st");
+      expect(days[22]).toContain("23rd");
    });
 
    it("fills {0} and the catalog's %s$0 forms", () => {

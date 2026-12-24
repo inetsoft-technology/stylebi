@@ -308,7 +308,7 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
       "_#(js:18th)",
       "_#(js:19th)",
       "_#(js:20th)",
-      "_#(js:21th)",
+      "_#(js:21st)",
       "_#(js:22nd)",
       "_#(js:23rd)",
       "_#(js:24th)",
@@ -1053,6 +1053,7 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
 
       this.saveConditionType(this.selectedOption);
       const optionType = option.value;
+      const previous = this.condition;
 
       if(optionType != this.condition.conditionType &&
          optionType != (<TimeConditionModel> this.condition).type)
@@ -1079,8 +1080,31 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
          }
 
          this.condition.label = "_#(js:New Condition)";
+         this.keepTimeZoneOnSwitch(previous);
          this.initForm();
          this.updateTimesAndDates();
+      }
+   }
+
+   /**
+    * Modern look: the default model of the new type has no time zone, so the row of the list showed none
+    * while the form showed the zone. The new type takes the zone of the one it replaces, else the zone
+    * the form shows (#85302).
+    */
+   private keepTimeZoneOnSwitch(previous: ScheduleConditionModel): void {
+      if(!this.vizShell || !this.isTimeCondition(this.condition) || this.timeCondition.timeZone) {
+         return;
+      }
+
+      const old = this.isTimeCondition(previous) ? <TimeConditionModel> previous : null;
+
+      if(old?.timeZone) {
+         this.timeCondition.timeZone = old.timeZone;
+         this.timeCondition.timeZoneLabel = old.timeZoneLabel;
+      }
+      else if(this.localTimeZoneId) {
+         this.timeCondition.timeZone = this.localTimeZoneId;
+         this.timeCondition.timeZoneLabel = this.localTimeZoneLabel || null;
       }
    }
 
@@ -1227,7 +1251,8 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
             this.timeZoneService.calculateTimezoneOffset(c.timeZone) :
             (c.timeZoneOffset ?? this.serverTimeZoneOffset),
          taskLabel: (name) => TaskConditionPane.readableTaskLabel(
-            this.allTasks?.find(t => t.name === name)?.label ?? name)
+            this.allTasks?.find(t => t.name === name)?.label ?? name),
+         zoneLabel: (id) => this.timeZoneOptions?.find(o => o.timeZoneId == id)?.label
       };
       const validityContext: ConditionValidityContext = {
          startTimeEnabled: this.startTimeEnabled,
@@ -1544,8 +1569,12 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
          Validators.required,
          FormValidators.positiveNonZeroIntegerInRange,
       ]);
+      // Modern look: a row loaded back into the editor keeps its Every value, so the form and the
+      // row of the list agree (#85302). A missing or non-positive one still starts at 1.
+      const keep = this.vizShell && Number.isInteger(timeCondition.interval) &&
+         timeCondition.interval > 0;
       this.form.controls["interval"]
-         .reset({value: 1, disabled: timeCondition.weekdayOnly});
+         .reset({value: keep ? timeCondition.interval : 1, disabled: timeCondition.weekdayOnly});
       this.form.controls["interval"].updateValueAndValidity();
    }
 
