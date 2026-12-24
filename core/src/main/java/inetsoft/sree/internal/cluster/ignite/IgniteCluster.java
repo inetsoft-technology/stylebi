@@ -76,7 +76,55 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
     * Creates a new instance of <tt>Cluster</tt>.
     */
    public IgniteCluster() {
-      this(getDefaultConfig(null));
+      this(getStartupConfig());
+   }
+
+   private static IgniteConfiguration getStartupConfig() {
+      checkTlsPolicy(InetsoftConfig.getInstance().getCluster());
+      return getDefaultConfig(null);
+   }
+
+   /**
+    * Checks that a node that is not in single node mode has the cluster TLS settings, or that TLS
+    * has been turned off on purpose with {@code cluster.tlsDisabled}. Without TLS nothing
+    * authenticates a node that joins the cluster.
+    *
+    * @throws IllegalStateException if TLS is required but not completely configured.
+    */
+   static void checkTlsPolicy(ClusterConfig clusterConfig) {
+      if(clusterConfig.isSingleNode()) {
+         return;
+      }
+
+      if(clusterConfig.isTlsDisabled()) {
+         LOG.warn("Cluster TLS is turned off by cluster.tlsDisabled. Nothing authenticates the " +
+                  "nodes that join the cluster: any node that can reach the discovery port " +
+                  "can join it. Configure cluster.caCertificate, cluster.caKey and " +
+                  "cluster.caKeyPassword and remove cluster.tlsDisabled to secure the cluster.");
+         return;
+      }
+
+      List<String> missing = new ArrayList<>();
+
+      if(clusterConfig.getCaCertificate() == null && clusterConfig.getCaCertificateFile() == null) {
+         missing.add("cluster.caCertificate or cluster.caCertificateFile");
+      }
+
+      if(clusterConfig.getCaKey() == null && clusterConfig.getCaKeyFile() == null) {
+         missing.add("cluster.caKey or cluster.caKeyFile");
+      }
+
+      if(clusterConfig.getCaKeyPassword() == null) {
+         missing.add("cluster.caKeyPassword");
+      }
+
+      if(!missing.isEmpty()) {
+         throw new IllegalStateException(
+            "Cluster mode requires TLS, but these settings are missing: " +
+            String.join(", ", missing) + ". Configure them, or set cluster.singleNode to true " +
+            "for a single node, or set cluster.tlsDisabled to true to run the cluster without " +
+            "TLS (any node that can reach the discovery port can then join).");
+      }
    }
 
    IgniteCluster(IgniteConfiguration config) {
@@ -315,10 +363,9 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          }
 
          if(sslContextFactory != null) {
-            ClientConnectorConfiguration clientConnectorConfig = new ClientConnectorConfiguration();
-            clientConnectorConfig.setSslEnabled(true);
-            clientConnectorConfig.setUseIgniteSslContextFactory(false);
-            clientConnectorConfig.setSslContextFactory(sslContextFactory);
+            // a client node joins the discovery ring and talks to the servers, so it needs the
+            // node certificate on its own Ignite configuration like a server node does
+            config.setSslContextFactory(sslContextFactory);
          }
 
          TcpCommunicationSpi communicationSpi = new TcpCommunicationSpi();
