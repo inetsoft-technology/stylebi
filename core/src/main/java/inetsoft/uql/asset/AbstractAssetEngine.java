@@ -2091,6 +2091,13 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          AssetEntry.Type type = entries[i].getType();
          AssetEntry entry2 = new AssetEntry(scope, type, path, user);
          entry2.copyProperties(nentry);
+
+         // Bug #85341, a sheet keeps its own properties. A subfolder is excluded because it's
+         // the nentry of its own children, which would push its properties down onto them.
+         if(!entries[i].isFolder()) {
+            entry2.copyProperties(entries[i]);
+         }
+
          AssetUtil.copyWSInfo(entries[i], entry2);
 
          entry2.setProperty(AssetEntry.SHEET_DESCRIPTION,
@@ -3645,6 +3652,12 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       }
 
       oentry = opfolder.getEntry(oentry);
+
+      // Bug #85341, a rename or move writes a new entry, so keep the stored entry's properties
+      if(!Tool.equals(oentry, nentry)) {
+         copyMissingProperties(oentry, nentry);
+      }
+
       nentry.setProperty(AssetEntry.SHEET_DESCRIPTION,
                          oentry.getProperty(AssetEntry.SHEET_DESCRIPTION));
 
@@ -3705,6 +3718,17 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
 
       if(pendingTransform != null) {
          pendingTransform.completed = true;
+      }
+   }
+
+   /**
+    * Copies the properties that the target entry doesn't already have a value for.
+    */
+   private static void copyMissingProperties(AssetEntry source, AssetEntry target) {
+      for(String key : source.getPropertyKeys()) {
+         if(!AssetEntry.isIgnoredProperty(key) && target.getProperty(key) == null) {
+            target.setProperty(key, source.getProperty(key));
+         }
       }
    }
 
