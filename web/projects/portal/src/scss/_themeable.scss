@@ -3204,6 +3204,17 @@ p-data-sources-tree-view .tree-container {
   --inet-float-label-bg-color: var(--inet-portal-main-panel-bg-color);
 }
 
+// Feature #85352: a dark-marked object embedded alone has no dashboard canvas behind it, and the
+// light canvas above would sit under its dark text. The mark paints the dark paper itself, not
+// --inet-shell-surface-canvas, which is the light canvas in an embed. Under the six embed tags the
+// build makes this (0,3,1), above the rule before it (0,1,1); no !important. The portal viewer's
+// .viewer-container carries neither class, so nothing there matches. The same surface keyed on the
+// host's theme attribute is in elements.scss, where the tag can be named.
+.viewer-container.viz-modern.viz-dark {
+  background-color: var(--inet-viz-paper-dark);
+  color-scheme: dark;
+}
+
 .dashboard-container, .schedule-tab-content {
   background-color: var(--inet-portal-main-panel-bg-color);
   --inet-float-label-bg-color: var(--inet-portal-main-panel-bg-color);

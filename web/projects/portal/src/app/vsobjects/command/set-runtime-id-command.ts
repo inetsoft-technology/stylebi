@@ -30,4 +30,10 @@ export interface SetRuntimeIdCommand extends ViewsheetCommand {
     * The viewsheet permissions.
     */
    permissions: string[];
+
+   /**
+    * True when the host's theme was asked for but not applied because no assembly of the
+    * dashboard carries a modern look.
+    */
+   themeIgnoredClassic?: boolean;
 }

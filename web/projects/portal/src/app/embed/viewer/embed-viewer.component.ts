@@ -48,7 +48,8 @@ import { DialogService } from "../../widget/slide-out/dialog-service.service";
 import { TooltipService } from "../../widget/tooltip/tooltip.service";
 import { ShadowDomService } from "../shadow-dom.service";
 import { EMBED_VIEWER_URL_MATCHER } from "./embed-viewer-url-matcher";
-import { ViewerAppComponent } from "../../vsobjects/viewer-app.component";
+import { EmbedShellState, ViewerAppComponent } from "../../vsobjects/viewer-app.component";
+import { EmbedTheme } from "../embed-theme";
 
 declare const window: any;
 
@@ -124,6 +125,27 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
       return this._scale;
    }
 
+   /**
+    * Feature #85352: the host page's theme, "light" or "dark" (any case). Wins over the
+    * dashboard's own look for this viewer; any other value is ignored. A change re-opens the
+    * dashboard.
+    */
+   @Input()
+   set theme(value: string) {
+      if(this.embedTheme.set(value)) {
+         this.applyShellClasses();
+         this.reloadViewer();
+      }
+   }
+
+   get theme(): string {
+      return this.embedTheme.value;
+   }
+
+   readonly embedTheme = new EmbedTheme();
+   private shellState: EmbedShellState = null;
+   reloading = false;
+
    private _hideToolbar: boolean = true;
    private _hideMiniToolbar: boolean = true;
    private _hideEditActions: boolean = false;
@@ -144,6 +166,7 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
    @ViewChild("embedViewer") embedViewer: ElementRef;
    @ViewChild("viewerApp") viewerApp: ViewerAppComponent;
    overlayContainer: HTMLElement;
+   overlayWrapper: HTMLElement;
 
    private subscriptions: Subscription = new Subscription();
 
@@ -225,12 +248,12 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    ngAfterViewInit(): void {
-      this.tooltipService.container = this.overlayContainer;
-      this.modalConfig.container = this.overlayContainer;
-      this.dropdownService.container = this.overlayContainer;
+      this.tooltipService.container = this.overlayWrapper;
+      this.modalConfig.container = this.overlayWrapper;
+      this.dropdownService.container = this.overlayWrapper;
       // handle dropdown in a dialog outside the bounds of the element
       this.dropdownService.allowPositionOutsideContainer = true;
-      this.dialogService.container = this.overlayContainer;
+      this.dialogService.container = this.overlayWrapper;
    }
 
    ngOnDestroy() {
@@ -326,5 +349,87 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
          this.overlayContainer.id = "inetsoft-viewer-overlay";
          document.body.appendChild(this.overlayContainer);
       }
+
+      // the popups go into a wrapper, so that viz-shell-dark can key on a descendant of the overlay
+      this.overlayWrapper = this.overlayContainer
+         .querySelector<HTMLElement>(":scope > .inetsoft-viewer-overlay-wrapper");
+
+      if(!this.overlayWrapper) {
+         this.overlayWrapper = document.createElement("div");
+         this.overlayWrapper.className = "inetsoft-viewer-overlay-wrapper";
+         this.overlayContainer.appendChild(this.overlayWrapper);
+      }
+   }
+
+   /** The viewer's own look, set by the viewer when the dashboard's view info arrives. */
+   onEmbedShellState(state: EmbedShellState): void {
+      this.shellState = state;
+      this.applyShellClasses();
+      this.cdRef.detectChanges();
+   }
+
+   /** The attribute if valid, otherwise the org's dark gate on a modern shell, as before. */
+   get shellDark(): boolean {
+      const theme = this.embedTheme.value;
+
+      if(theme != null) {
+         return theme === "dark" && (this.shellState == null || this.shellState.modern);
+      }
+
+      return !!this.shellState && this.shellState.modern && this.shellState.darkGate;
+   }
+
+   /**
+    * The classes the viewer used to write to the page body, on the host element and the shared
+    * overlay instead: viz-shell, viz-classic, viz-density-*, accessible, and shell-dark when the
+    * resolved theme is dark. viz-shell-dark keys on descendants only, so it is bound on the first
+    * wrapper (embed-viewer.component.html) and on the overlay's wrapper.
+    */
+   private applyShellClasses(): void {
+      const host: HTMLElement = this.viewContainerRef.element?.nativeElement;
+      const dark = this.embedTheme.value === "dark";
+
+      for(const target of [host, this.overlayContainer]) {
+         if(!target) {
+            continue;
+         }
+
+         // the theme alone is known at first paint, before the dashboard says anything
+         target.classList.toggle("shell-dark", dark);
+
+         if(this.shellState) {
+            target.classList.toggle("viz-shell", this.shellState.modern);
+            target.classList.toggle("viz-classic", !this.shellState.modern);
+            target.classList.remove(
+               "viz-density-comfortable", "viz-density-compact", "viz-density-dense");
+
+            if(this.shellState.density) {
+               target.classList.add(`viz-density-${this.shellState.density}`);
+            }
+
+            target.classList.toggle("accessible", this.shellState.accessible);
+         }
+      }
+
+      this.overlayWrapper?.classList.toggle("viz-shell-dark", this.shellDark);
+   }
+
+   /** The overlay is shared by every viewer on the page: it follows the one in use. */
+   @HostListener("pointerdown")
+   @HostListener("focusin")
+   onViewerActivated(): void {
+      this.applyShellClasses();
+   }
+
+   private reloadViewer(): void {
+      if(!this.viewerApp) {
+         return;
+      }
+
+      // a new runtime through the normal open path: the old viewer-app closes its own
+      this.reloading = true;
+      this.cdRef.detectChanges();
+      this.reloading = false;
+      this.cdRef.detectChanges();
    }
 }

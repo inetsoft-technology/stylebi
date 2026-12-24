@@ -89,3 +89,9 @@ inetsoft-viewer, #inetsoft-viewer-overlay {
     pointer-events: auto;
   }
 }
+
+// Feature #85352: the popups live in this wrapper so that viz-shell-dark can key on a descendant
+// of the overlay; the wrapper itself must not catch the pointer.
+#inetsoft-viewer-overlay > .inetsoft-viewer-overlay-wrapper {
+  display: contents;
+}

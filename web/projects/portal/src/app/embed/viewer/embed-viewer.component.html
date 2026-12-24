@@ -17,10 +17,11 @@
 -->
 
 <div #embedViewer class="embed-viewer"
+  [class.viz-shell-dark]="shellDark"
   [class.data-tip-pop-component-visible]="dataTipPopComponentVisible"
   [style.width.px]="width ? width : null"
   [style.height.px]="height ? height : null">
-  @if (assetId && connected) {
+  @if (assetId && connected && !reloading) {
     <viewer-app #viewerApp
       [style.visibility]="showError ? 'hidden' : 'visible'"
       [assetId]="assetId"
@@ -31,6 +32,8 @@
       [globalLoadingIndicator]="globalLoadingIndicator || hideLoadingIndicator"
       [viewerOffsetFunc]="getViewerOffsetFunc()"
       [embedViewer]="true"
+      [embedTheme]="theme"
+      (embedShellState)="onEmbedShellState($event)"
       (onEmbedError)="onEmbedError($event)"
       (onLoadingStateChanged)="onLoadingStateChanged($event)"
       (onDataTipPopComponentVisible)="onDataTipPopComponentVisible($event)"

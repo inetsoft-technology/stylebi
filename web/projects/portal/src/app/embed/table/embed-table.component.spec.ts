@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { EmbedTheme } from "../embed-theme";
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
 import { TestUtils } from "../../common/test/test-utils";
 import { EmbedAssemblyContextProviderFactory } from "../../vsobjects/context-provider.service";
@@ -167,6 +168,7 @@ describe("EmbedTableComponent hide-chart-title", () => {
       component.setAppSize = () => {};
       component.viewsheetClient = { sendEvent };
       component._hideChartTitle = false;
+      component.embedTheme = new EmbedTheme(); // field initializers do not run off the prototype
 
       if(hide !== undefined) {
          component.hideChartTitle = hide;

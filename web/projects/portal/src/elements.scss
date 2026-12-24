@@ -22,6 +22,15 @@ inetsoft-chart, inetsoft-crosstab, inetsoft-table, inetsoft-gauge, inetsoft-text
   // "<host> body", so the shell state rule lands on the host while the rules that keep content at
   // today's value (they start with :where(:root ...)) never match: the input edge and the shell's
   // control-edge tokens are reset on the host, after the imported sheet.
+  // Feature #85352: the host page asked for dark. Keyed on the attribute so that the first paint
+  // is dark, before the model arrives and binds the mark classes. Written here, not in
+  // _themeable.scss, because the imported sheet is nested under the six tags: a literal tag name
+  // there would compile to a tag inside a tag. (0,2,1), above .viewer-container's (0,1,1).
+  &[theme="dark" i] .viewer-container {
+    background-color: var(--inet-viz-paper-dark);
+    color-scheme: dark;
+  }
+
   & {
     --inet-input-border-color: var(--inet-default-border-color);
     --inet-control-edge-color: initial;
