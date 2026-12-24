@@ -232,8 +232,12 @@ public class RuntimeViewsheet extends RuntimeSheet {
       embed = state.getEmbedTheme() != null;
       embedTheme = VizModernizeUtil.markForTheme(state.getEmbedTheme());
 
-      if(!embed && user != null && FollowPortal.isFollow(vs)) {
-         stampFollow(FollowPortal.effectiveMark(user));
+      // only a runtime that an interactive open stamped is stamped again (an export, a schedule or
+      // a mail open is a viewer runtime too), in the user's own organization
+      followMark = VizModernizeUtil.markForTheme(state.getFollowMark());
+
+      if(!embed && followMark != null && user != null && FollowPortal.isFollow(vs)) {
+         stampFollow(FollowPortal.effectiveMarkOfUser(user));
       }
 
       rep = AnalyticAssistant.getAnalyticAssistant().getAnalyticRepository().unwrap(AssetRepository.class);
@@ -782,6 +786,14 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       if(theme != null && !exportCopy) {
          VizModernizeUtil.applyMarkToMarked(vs, theme);
+      }
+
+      // Bug #85409: and the appearance an interactive open stamped, so that an undo or a redo to a
+      // checkpoint of the other appearance shows the current one
+      VizMark follow = followMark;
+
+      if(follow != null && !embed && (viewer || preview) && !exportCopy) {
+         FollowPortal.stamp(vs, follow);
       }
 
       //if worksheet entry exists but worksheet is unpopulated, reset runtime to repopulate
@@ -3218,6 +3230,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return 0;
       }
 
+      followMark = mark;
+
       Viewsheet sheet = getOriginalSheet();
       int moved = FollowPortal.stamp(sheet, mark);
 
@@ -3233,6 +3247,19 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
 
       return moved;
+   }
+
+   /**
+    * The mark an interactive open stamped a Follow dashboard with, or null. Kept so that a sheet
+    * that replaces this one (undo, redo) gets it again, and saved so that only such a runtime is
+    * stamped again on a restore.
+    */
+   public VizMark getFollowMark() {
+      return followMark;
+   }
+
+   public void setFollowMark(VizMark followMark) {
+      this.followMark = followMark;
    }
 
    /**
@@ -3495,6 +3522,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
       state.setLayoutPoint(layoutPoint);
       state.setEmbedTheme(!embed ? null : embedTheme == null ? "" :
                              embedTheme == VizMark.MODERN_DARK ? "dark" : "light");
+      state.setFollowMark(followMark == null ? null :
+                             followMark == VizMark.MODERN_DARK ? "dark" : "light");
       state.setEmbedAssemblyInfo(embedAssemblyInfos.isEmpty() ? null :
          saveJson(new ArrayList<>(embedAssemblyInfos.values()), mapper));
 
@@ -3536,6 +3565,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
    private Viewsheet originalVs;
    // Feature #85352: the host page's theme for an embedded open, never saved or serialized
    private transient volatile VizMark embedTheme;
+   private transient volatile VizMark followMark;
    // Bug #85409: an embed open, kept in the saved state (the theme above is rebuilt from it)
    private transient volatile boolean embed;
    private VariableTable vars; // viewsheet parameter values if any

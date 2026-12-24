@@ -667,7 +667,7 @@ public abstract class AbstractVSAssembly extends AbstractAssembly implements VSA
 
       // Bug #85409: a state saved while the dashboard showed the dark mark leaves a value that
       // the light seed does not rewrite
-      if(mark == VizMark.MODERN_LIGHT) {
+      if(mark == VizMark.MODERN_LIGHT && FollowPortal.isFollow(getViewsheet())) {
          VizModernizeUtil.restoreStoredLight(after);
       }
    }

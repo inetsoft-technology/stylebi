@@ -57,13 +57,23 @@ import static org.mockito.Mockito.*;
  * issue's criteria, not the code under test.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
+@ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class,
+                                  FollowRestampTest.ThemesConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome(importResources = { "EmbeddedVS1.zip" })
 @Tag("core")
 @Tag("integration")
 class FollowRestampTest {
+   /** No custom theme applied, so the real resolve reaches the organization default. */
+   @org.springframework.context.annotation.Configuration
+   static class ThemesConfiguration {
+      @org.springframework.context.annotation.Bean
+      inetsoft.sree.portal.CustomThemesManager customThemesManager() {
+         return mock(inetsoft.sree.portal.CustomThemesManager.class);
+      }
+   }
+
    @AfterEach
    void reset() {
       SreeEnv.setProperty("viewsheet.modernVisualization", null);
@@ -146,6 +156,85 @@ class FollowRestampTest {
 
       assertEquals(shown, markOf(restored.getViewsheet(), "Text1"),
                    "Always light and Always dark keep their look");
+   }
+
+   // review I2a: an export, schedule or mail open is a viewer runtime too, and was not stamped
+   // by an open for the user's appearance; a restore must not do it either
+   @Test
+   void aRestoredRuntimeThatNoInteractiveOpenStampedIsNotRestamped() throws Exception {
+      RuntimeViewsheet rvs = follow(VizMark.MODERN_LIGHT);
+      rvs.setFollowMark(null);
+
+      RuntimeViewsheet restored;
+
+      try(MockedStatic<FollowPortal> portal = userShows(VizMark.MODERN_DARK)) {
+         restored = restore(rvs);
+      }
+
+      assertNull(restored.getFollowMark());
+      assertEquals(VizMark.MODERN_LIGHT, markOf(restored.getViewsheet(), "Text1"));
+      assertEquals(VizMark.MODERN_LIGHT, markOf(restored.getOriginalViewsheet(), "Text1"));
+   }
+
+   // review I2b: the real resolve (nothing mocked) of the organization default
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void aRestoreResolvesTheOrganizationDefaultItself(boolean orgDark) throws Exception {
+      RuntimeViewsheet rvs = follow(orgDark ? VizMark.MODERN_LIGHT : VizMark.MODERN_DARK);
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, orgDark ? "true" : "false");
+
+      RuntimeViewsheet restored = restore(rvs);
+
+      VizMark want = orgDark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT;
+      assertEquals(want, markOf(restored.getViewsheet(), "Text1"));
+      assertEquals(want, markOf(restored.getOriginalViewsheet(), "Text1"));
+      assertEquals(want, restored.getFollowMark());
+   }
+
+   // review I2b: the user's organization decides, not the thread that happens to run the restore
+   @Test
+   void theAppearanceIsResolvedWithTheUserAsTheThreadPrincipal() throws Exception {
+      RuntimeViewsheet rvs = follow(VizMark.MODERN_LIGHT);
+      Principal user = rvs.getUser();
+      Principal other = new inetsoft.sree.security.SRPrincipal(
+         new inetsoft.sree.security.IdentityID("other", "other-org"));
+      inetsoft.util.ThreadContext.setContextPrincipal(other);
+      List<Principal> seen = new ArrayList<>();
+
+      try(MockedStatic<FollowPortal> portal = mockStatic(FollowPortal.class, CALLS_REAL_METHODS)) {
+         portal.when(() -> FollowPortal.effectiveMark(any(Principal.class))).thenAnswer(inv -> {
+            seen.add(inetsoft.util.ThreadContext.getContextPrincipal());
+            return VizMark.MODERN_LIGHT;
+         });
+         FollowPortal.effectiveMarkOfUser(user);
+      }
+      finally {
+         inetsoft.util.ThreadContext.setContextPrincipal(null);
+      }
+
+      assertEquals(List.of(user), seen);
+   }
+
+   // review I1: undo and redo install a checkpoint taken under the other appearance
+   @Test
+   void aCheckpointOfTheOtherAppearanceShowsTheCurrentOneAfterUndo() throws Exception {
+      RuntimeViewsheet rvs = follow(VizMark.MODERN_DARK);
+      // the checkpoint a selection made while the runtime showed dark
+      Viewsheet darkCheckpoint = (Viewsheet) rvs.getViewsheet().clone();
+
+      assertTrue(rvs.stampFollow(VizMark.MODERN_LIGHT) > 0);
+      assertEquals(VizMark.MODERN_LIGHT, markOf(rvs.getViewsheet(), "Text1"));
+
+      // what restoreCheckpoint does with the checkpoint
+      rvs.setViewsheet((Viewsheet) darkCheckpoint.clone());
+      assertEquals(VizMark.MODERN_LIGHT, markOf(rvs.getViewsheet(), "Text1"), "undo");
+
+      rvs.stampFollow(VizMark.MODERN_DARK);
+      Viewsheet lightCheckpoint = (Viewsheet) rvs.getViewsheet().clone();
+      FollowPortal.stamp(lightCheckpoint, VizMark.MODERN_LIGHT);
+      rvs.setViewsheet(lightCheckpoint);
+      assertEquals(VizMark.MODERN_DARK, markOf(rvs.getViewsheet(), "Text1"), "redo");
+      assertNull(markOf(rvs.getViewsheet(), "Classic"), "a classic assembly stays classic");
    }
 
    // ---- criterion 5g: the embed rule survives a restore ----
@@ -314,6 +403,8 @@ class FollowRestampTest {
       field.set(rvs, original);
       FollowPortal.stamp(vs, stamped);
       FollowPortal.stamp(original, stamped);
+      // the interactive open of part 1 records what it stamped
+      rvs.setFollowMark(stamped);
       return rvs;
    }
 

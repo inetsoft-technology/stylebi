@@ -119,8 +119,15 @@ public class VSLifecycleControllerService {
       // host decides, and for any open that is not the user's own. Before the bookmark is applied,
       // which is rebuilt from this sheet.
       if(followMark != null && !event.isEmbed()) {
-         rvs.stampFollow(FollowPortal.OPEN_DARK.equals(followMark) ? VizMark.MODERN_DARK :
-                            FollowPortal.OPEN_LIGHT.equals(followMark) ? VizMark.MODERN_LIGHT : null);
+         VizMark mark = FollowPortal.OPEN_DARK.equals(followMark) ? VizMark.MODERN_DARK :
+            FollowPortal.OPEN_LIGHT.equals(followMark) ? VizMark.MODERN_LIGHT : null;
+
+         // a shared runtime can be exported from another tab: the export lock, then the monitor
+         synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+            synchronized(rvs) {
+               rvs.stampFollow(mark);
+            }
+         }
       }
 
       dispatcher.sendCommand(null, new SetRuntimeIdCommand(rid));

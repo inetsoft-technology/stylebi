@@ -21,6 +21,7 @@ import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
+import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.web.portal.ShellDarkMode;
@@ -83,6 +84,28 @@ public final class FollowPortal {
          // the canonical light state is always safe to show
          LOG.debug("Could not resolve the shell appearance, using light", e);
          return VizMark.MODERN_LIGHT;
+      }
+   }
+
+   /**
+    * As {@link #effectiveMark(Principal)}, resolved in the user's own organization and not in that
+    * of the thread, which a restore can run on (another node, a globally visible dashboard opened
+    * under the default organization). The thread's principal is the user's while it is resolved.
+    */
+   public static VizMark effectiveMarkOfUser(Principal user) {
+      Principal previous = ThreadContext.getContextPrincipal();
+
+      if(user == null || previous == user) {
+         return effectiveMark(user);
+      }
+
+      ThreadContext.setContextPrincipal(user);
+
+      try {
+         return effectiveMark(user);
+      }
+      finally {
+         ThreadContext.setContextPrincipal(previous);
       }
    }
 
