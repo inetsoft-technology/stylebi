@@ -23,6 +23,8 @@
  *   7.x  a dashboard's folder is revealed and its row highlighted
  *   6.x  search and Favorites are flat lists with the folder path as a second line
  */
+import { readFileSync } from "fs";
+import { join } from "path";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { convertToKey } from "../../../../../../em/src/app/settings/security/users/identity-id";
@@ -304,5 +306,22 @@ describe("RepositoryFolderListComponent folder state", () => {
       component.tapRow(component.rows[1]);
       expect(opened).toHaveBeenCalledWith(entryOf(component.rows[1].node));
       expect(component.rows[1].selected).toBe(true);
+   });
+});
+
+describe("RepositoryFolderListComponent stylesheet (rework 1)", () => {
+   const scss = readFileSync(join(__dirname, "repository-folder-list.component.scss"), "utf-8");
+
+   it("[C-5] the focus ring is !important, so the AI-assistant bundle's button:focus-visible reset cannot hide it", () => {
+      expect(scss).toMatch(/&:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--inet-text-color\) !important/);
+   });
+
+   it("[7.3] no rule gives a selected row a transparent fill; the global selected class paints it", () => {
+      expect(scss).toMatch(/\.folder-row:not\(\.bg-portal-node-selected\)\s*\{\s*background-color:\s*transparent/);
+      expect(scss).not.toMatch(/button\s*\{[^}]*background(-color)?:\s*transparent/);
+   });
+
+   it("[C-6] the accent bar is mixed toward the text colour, not the plain primary", () => {
+      expect(scss).toMatch(/background:\s*color-mix\(in srgb, var\(--inet-primary-color\) 70%, var\(--inet-text-color\)\)/);
    });
 });

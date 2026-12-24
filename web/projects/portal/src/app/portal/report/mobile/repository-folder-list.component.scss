@@ -29,15 +29,24 @@
 button {
   font: inherit;
   color: var(--inet-text-color);
-  background: transparent;
   border: 0;
   cursor: pointer;
 
+  // keyboard focus: a 2px inset ring in the text colour. !important because the AI-assistant bundle
+  // (loaded globally) injects `button:focus-visible { outline: none !important }`; only an !important
+  // rule beats it (the Composer toolbar buttons do the same). Inset so the list's clipping cannot cut it.
   &:focus-visible {
-    outline: 2px solid var(--inet-text-color);
+    outline: 2px solid var(--inet-text-color) !important;
     outline-offset: -2px;
     box-shadow: none;
   }
+}
+
+// no fill of their own: a selected row keeps the fill of the global .bg-portal-node-selected class
+.folder-back,
+.folder-path,
+.folder-row:not(.bg-portal-node-selected) {
+  background-color: transparent;
 }
 
 .folder-title-bar {
@@ -138,7 +147,7 @@ button {
   text-align: left;
   -webkit-touch-callout: none;
 
-  &:hover {
+  &:hover:not(.bg-portal-node-selected) {
     background-color: var(--inet-list-hover-bg-color);
   }
 
@@ -152,7 +161,9 @@ button {
       bottom: var(--inet-space-4);
       width: 3px;
       border-radius: 2px;
-      background: var(--inet-primary-color);
+      // the accent mixed toward the text colour: at least 3:1 against the selected fill in the light
+      // shell (about 4:1) and the dark shell (about 3.4:1); the plain primary is 2.85:1 in light
+      background: color-mix(in srgb, var(--inet-primary-color) 70%, var(--inet-text-color));
       pointer-events: none;
     }
   }
