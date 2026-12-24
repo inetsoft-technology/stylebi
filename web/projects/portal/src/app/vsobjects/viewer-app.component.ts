@@ -125,6 +125,7 @@ import {
 import { SlideOutOptions } from "../widget/slide-out/slide-out-options";
 import { SlideOutService } from "../widget/slide-out/slide-out.service";
 import { AbstractVSActions } from "./action/abstract-vs-actions";
+import { applyFollowPageDark } from "./follow-page-dark";
 import { AssemblyActionFactory } from "./action/assembly-action-factory.service";
 import { AddVSObjectCommand } from "./command/add-vs-object-command";
 import { SetDataFreshnessCommand } from "./command/set-data-freshness-command";
@@ -498,6 +499,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private observedToolbar: Element | null = null;
    vizDensity: string = "dense";
    darkMode: boolean = false;
+   // the dashboard follows the portal appearance; darkMode is then its effective theme
+   private vizFollow: boolean = false;
+   private orgDarkMode: boolean = false;
+   // the page-level dark class currently shows a Follow dashboard's theme, not the org's
+   private followPageDarkApplied: boolean = false;
    exportTypes: { label: string, value: string }[] = [];
    viewsheetLoading: boolean = false;
    preparingData: boolean = false;
@@ -931,6 +937,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    ngOnDestroy(): void {
       this._destroyed = true;
+
+      if(this.followPageDarkApplied) {
+         applyFollowPageDark(this.document.body, !!this.modernVisualization, false,
+                             this.darkMode, this.orgDarkMode);
+         this.followPageDarkApplied = false;
+      }
 
       // Park right away. The client may delay its own destroy (shared filters), and returning to
       // the tab inside that window must still find the runtime.
@@ -3451,6 +3463,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.modernVisualization = command.info["modernVisualization"];
       this.vizDensity = command.info["vizDensity"] ?? "dense";
       this.darkMode = !!command.info["darkMode"];
+      this.vizFollow = !!command.info["vizFollow"];
+      this.orgDarkMode = command.info["orgDarkMode"] == null ?
+         this.darkMode : !!command.info["orgDarkMode"];
       this.fitToWidth = command.info["fitToWidth"];
       this.balancePadding = command.info["balancePadding"];
       this.virtualScroll = command.info["virtualScroll"];
@@ -3506,6 +3521,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          }
 
          body.classList.toggle("viz-shell-dark", modern && this.darkMode);
+      }
+      else if(this.vizFollow || this.followPageDarkApplied) {
+         // the portal shell set the org's class; a Follow dashboard shows its own theme over it,
+         // and the org value comes back when another dashboard is shown or this one is left
+         applyFollowPageDark(this.document.body, !!this.modernVisualization, this.vizFollow,
+                             this.darkMode, this.orgDarkMode);
+         this.followPageDarkApplied = this.vizFollow;
       }
 
       this.pageTabService.updateTabLabel(this.assetId, this.name);

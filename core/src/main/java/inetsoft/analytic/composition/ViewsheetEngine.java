@@ -28,7 +28,10 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.FollowPortal;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
@@ -140,6 +143,26 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
 
          if("true".equals(entry.getProperty("meta"))) {
             viewsheet.getViewsheetInfo().setMetadata(true);
+         }
+
+         // only the interactive open (portal viewer, composer) asks for the user's appearance; the
+         // property is consumed here so a runtime that is reopened or restored later never stamps
+         String followOpen = entry.getProperty(FollowPortal.OPEN_PROPERTY);
+
+         if(followOpen != null) {
+            entry.setProperty(FollowPortal.OPEN_PROPERTY, null);
+            // a design session may write the sheet, so it keeps the stored light state
+            boolean keepLight = !"true".equals(entry.getProperty("viewer"));
+
+            if(FollowPortal.OPEN_DARK.equals(followOpen)) {
+               FollowPortal.stamp(viewsheet, VizMark.MODERN_DARK, keepLight);
+            }
+            else if(FollowPortal.OPEN_LIGHT.equals(followOpen)) {
+               FollowPortal.stamp(viewsheet, VizMark.MODERN_LIGHT, keepLight);
+            }
+            else if("true".equals(followOpen)) {
+               FollowPortal.stamp(viewsheet, user, keepLight);
+            }
          }
 
          RuntimeViewsheet rvs = new RuntimeViewsheet(entry, viewsheet, user,
@@ -1008,6 +1031,16 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
                                                      Map<String, Object> sheetData)
       {
          Viewsheet vs = new Viewsheet(wentry);
+
+         // a new modern dashboard follows the portal and is stored light, whatever the org's dark
+         // switch says; the author's session shows the author's own appearance
+         if(vs.getVSAssemblyInfo().getVizMark() != null) {
+            VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
+            vs.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+            // an author's session writes the sheet, so it keeps the light state
+            FollowPortal.stamp(vs, user, true);
+         }
+
          SheetExtensionSupport.get().initSheet(vs, sheetData);
 
          vs.update(engine.engine, entry, user);

@@ -51,7 +51,8 @@
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { UntypedFormGroup } from "@angular/forms";
-import { render, screen } from "@testing-library/angular";
+import { render, screen, waitFor } from "@testing-library/angular";
+import userEvent from "@testing-library/user-event";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Subject, of } from "rxjs";
 import { HttpClient } from "@angular/common/http";
@@ -92,6 +93,7 @@ function createModel(overrides: Partial<ViewsheetOptionsPaneModel> = {}): Viewsh
       worksheet: false,
       vizModern: false,
       vizDark: false,
+      vizTheme: "light",
       vizDensity: "",
       ...overrides,
    };
@@ -537,7 +539,7 @@ describe("ViewsheetOptionsPane — snapToGrid", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Group 10: visualization controls (vizModern/vizDark/vizDensity)
+// Group 10: visualization controls (vizModern/vizTheme/vizDensity)
 // ---------------------------------------------------------------------------
 
 describe("ViewsheetOptionsPane — visualization controls", () => {
@@ -545,29 +547,63 @@ describe("ViewsheetOptionsPane — visualization controls", () => {
       await renderComponent({ vizModern: true });
 
       expect(screen.getByLabelText("_#(Modern Visualization)")).toBeTruthy();
-      expect(screen.getByLabelText("_#(Dark Mode)")).toBeTruthy();
+      expect(screen.getByLabelText("_#(Theme)")).toBeTruthy();
       expect(screen.getByLabelText("_#(Visualization Density)")).toBeTruthy();
    });
 
-   it("disables Dark while Modern is off", async () => {
-      await renderComponent({ vizModern: false });
-
-      expect((screen.getByLabelText("_#(Dark Mode)") as HTMLInputElement).disabled).toBe(true);
-   });
-
-   it("enables Dark once Modern is on", async () => {
+   it("replaces the Dark Mode switch with a Theme choice of three options", async () => {
       await renderComponent({ vizModern: true });
 
-      expect((screen.getByLabelText("_#(Dark Mode)") as HTMLInputElement).disabled).toBe(false);
+      expect(screen.queryByLabelText("_#(Dark Mode)")).toBeNull();
+      const select = screen.getByLabelText("_#(Theme)") as HTMLSelectElement;
+      const options = Array.from(select.querySelectorAll("option"))
+         .map(o => [o.value, o.textContent.trim()]);
+
+      expect(select.tagName).toBe("SELECT");
+      expect(options).toEqual([["follow", "_#(Follow portal)"],
+                               ["light", "_#(Always light)"],
+                               ["dark", "_#(Always dark)"]]);
    });
 
-   it("clears Dark when Modern is switched off", async () => {
-      const { comp, model } = await renderComponent({ vizModern: true, vizDark: true });
+   it.each(["follow", "light", "dark"] as const)("shows the stored choice %s", async (theme) => {
+      await renderComponent({ vizModern: true, vizTheme: theme });
+      const select = screen.getByLabelText("_#(Theme)") as HTMLSelectElement;
+
+      await waitFor(() => expect(select.value).toBe(theme));
+   });
+
+   it("writes the choice back to the model", async () => {
+      const { model } = await renderComponent({ vizModern: true, vizTheme: "light" });
+      const select = screen.getByLabelText("_#(Theme)") as HTMLSelectElement;
+
+      await userEvent.selectOptions(select, "follow");
+      expect(model.vizTheme).toBe("follow");
+
+      await userEvent.selectOptions(select, "dark");
+      expect(model.vizTheme).toBe("dark");
+   });
+
+   it("disables Theme while Modern is off", async () => {
+      await renderComponent({ vizModern: false });
+
+      expect((screen.getByLabelText("_#(Theme)") as HTMLSelectElement).disabled).toBe(true);
+   });
+
+   it("enables Theme once Modern is on", async () => {
+      await renderComponent({ vizModern: true });
+
+      expect((screen.getByLabelText("_#(Theme)") as HTMLSelectElement).disabled).toBe(false);
+   });
+
+   it("starts at Always light when Modern is switched off and on again", async () => {
+      const { comp, model } = await renderComponent(
+         { vizModern: true, vizDark: true, vizTheme: "follow" });
 
       model.vizModern = false;
       comp.vizModernChanged();
 
       expect(model.vizDark).toBe(false);
+      expect(model.vizTheme).toBe("light");
    });
 
    it("offers Default plus the three tiers for density", async () => {
@@ -598,7 +634,7 @@ describe("ViewsheetOptionsPane — visualization controls", () => {
       await renderComponent({ vizModern: true }, { showVizControls: false });
 
       expect(screen.queryByLabelText("_#(Modern Visualization)")).toBeNull();
-      expect(screen.queryByLabelText("_#(Dark Mode)")).toBeNull();
+      expect(screen.queryByLabelText("_#(Theme)")).toBeNull();
       expect(screen.queryByLabelText("_#(Visualization Density)")).toBeNull();
    });
 

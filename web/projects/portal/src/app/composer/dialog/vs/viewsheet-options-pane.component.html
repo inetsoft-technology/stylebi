@@ -111,17 +111,17 @@
                 <div class="form-text" id="vizModernHint">_#(composer.vs.modernize.optionsHint)</div>
               }
             </div>
-            <div class="col">
-              <div class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" [(ngModel)]="model.vizDark"
-                  [ngModelOptions]="{standalone: true}" id="vizDark" [disabled]="!model.vizModern"/>
-                <label class="form-check-label" for="vizDark">
-                  _#(Dark Mode)
-                </label>
-              </div>
-            </div>
           </div>
           <div class="row shell-form-row--field">
+            <div class="col-4">
+              <label class="form-label" for="vizTheme">_#(Theme)</label>
+              <select class="form-control" id="vizTheme" [(ngModel)]="model.vizTheme"
+                [ngModelOptions]="{standalone: true}" [disabled]="!model.vizModern">
+                <option value="follow">_#(Follow portal)</option>
+                <option value="light">_#(Always light)</option>
+                <option value="dark">_#(Always dark)</option>
+              </select>
+            </div>
             <div class="col-4">
               <label class="form-label" for="vizDensity">_#(Visualization Density)</label>
               <select class="form-control" id="vizDensity" [(ngModel)]="model.vizDensity"

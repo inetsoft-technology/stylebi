@@ -52,6 +52,11 @@ public class ViewsheetInfo implements AssetObject {
    public static final int EMBEDDED_MV = 2;
 
    /**
+    * The vizTheme value of a dashboard that follows the viewer's portal appearance.
+    */
+   public static final String VIZ_THEME_FOLLOW = "follow";
+
+   /**
     * Constructor.
     */
    public ViewsheetInfo() {
@@ -573,6 +578,38 @@ public class ViewsheetInfo implements AssetObject {
    }
 
    /**
+    * The dashboard's theme setting: {@link #VIZ_THEME_FOLLOW} when it follows the viewer's portal
+    * appearance, or null when the dashboard's own mark fixes its look (always light or always dark).
+    */
+   public String getVizTheme() {
+      return vizTheme;
+   }
+
+   public void setVizTheme(String vizTheme) {
+      // whitelisted: only follow is a stored value, anything else reads as "fixed by the mark"
+      this.vizTheme = VIZ_THEME_FOLLOW.equals(vizTheme) ? vizTheme : null;
+   }
+
+   /**
+    * What the stamp for a Follow dashboard remembers (see FollowPortal): the stored light XML and
+    * the stamped XML. Runtime only, never written to the sheet.
+    */
+   public Object getFollowSnapshot() {
+      return followSnapshot;
+   }
+
+   public void setFollowSnapshot(Object followSnapshot) {
+      this.followSnapshot = followSnapshot;
+   }
+
+   /**
+    * Whether the dashboard follows the viewer's portal appearance.
+    */
+   public boolean isVizThemeFollow() {
+      return VIZ_THEME_FOLLOW.equals(vizTheme);
+   }
+
+   /**
     * The identifier of the dashboard this one was created from by a modern copy, or null.
     */
    public String getModernCopyOf() {
@@ -792,6 +829,11 @@ public class ViewsheetInfo implements AssetObject {
          writer.print(" vizDensity=\"" + Tool.escape(vizDensity) + "\"");
       }
 
+      if(vizTheme != null) {
+         // omitted when unset, so a dashboard fixed by its own mark writes the same file as before
+         writer.print(" vizTheme=\"" + Tool.escape(vizTheme) + "\"");
+      }
+
       if(modernCopyOf != null) {
          writer.print(" modernCopyOf=\"" + Tool.escape(modernCopyOf) + "\"");
       }
@@ -867,6 +909,7 @@ public class ViewsheetInfo implements AssetObject {
       }
 
       setVizDensity(Tool.getAttribute(elem, "vizDensity"));
+      setVizTheme(Tool.getAttribute(elem, "vizTheme"));
       setModernCopyOf(Tool.getAttribute(elem, "modernCopyOf"));
 
       this.desc = Tool.decodeNL(Tool.getAttribute(elem, "description"));
@@ -1224,6 +1267,8 @@ public class ViewsheetInfo implements AssetObject {
    private int maxrows = 0;
    private int snapGrid = 20;
    private String vizDensity; // null = inherit the org
+   private transient Object followSnapshot;
+   private String vizTheme; // null = fixed by the dashboard's own mark, "follow" = the viewer's portal
    private String modernCopyOf; // original's identifier, null = not a modern copy
    private boolean template = false;
    private boolean scaleToScreen = false;
