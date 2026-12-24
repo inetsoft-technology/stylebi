@@ -83,7 +83,7 @@ public class SyncChartHandler extends SyncAssemblyHandler {
          targetAssemblyInfo.setUserBarCornerRadius(fromAssemblyInfo.isUserBarCornerRadius());
 
          // the copied plot holds the source's per-type values, maybe the temp chart's
-         ChartVSAssembly tempChart = tempInfo.getTempChart();
+         ChartVSAssembly tempChart = tempInfo != null ? tempInfo.getTempChart() : null;
          targetAssemblyInfo.reseedTypeDefaults(
             fromAssemblyInfo.getVizMark() != null ||
             tempChart != null && tempChart.getVSAssemblyInfo().getVizMark() != null);
@@ -117,7 +117,7 @@ public class SyncChartHandler extends SyncAssemblyHandler {
          }
       }
       catch (Exception e) {
-         LOGGER.info("Sync chart information failed.");
+         LOGGER.info("Sync chart information failed.", e);
       }
    }
 
