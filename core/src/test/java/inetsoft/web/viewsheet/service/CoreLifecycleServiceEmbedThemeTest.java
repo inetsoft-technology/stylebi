@@ -172,33 +172,39 @@ class CoreLifecycleServiceEmbedThemeTest {
    }
 
    @Test
-   void embedAssemblyInfoCarriesTheThemeThroughClusterStateJson() throws Exception {
-      ObjectMapper mapper = new ObjectMapper();
-      EmbedAssemblyInfo info = new EmbedAssemblyInfo();
-      info.setAssemblyName("chart1");
-      info.setTheme("modern-dark");
-
-      EmbedAssemblyInfo copy = mapper.readValue(mapper.writeValueAsString(info),
-                                                EmbedAssemblyInfo.class);
-      assertEquals("modern-dark", copy.getTheme());
-      assertEquals("chart1", copy.getAssemblyName());
+   void theValidThemeIsRememberedOnTheRuntimeForARebuild() {
+      RuntimeViewsheet rvs = runtime(sheet(true));
+      createService().applyEmbedTheme(rvs, event(true, "Dark"));
+      org.mockito.Mockito.verify(rvs).setEmbedTheme(VizMark.MODERN_DARK);
    }
 
    @Test
-   void embedAssemblyInfoWithoutAThemeHasNoThemeFieldAndOldJsonReadsAsAbsent() throws Exception {
+   void noThemeOrAnInvalidOneRemembersNothing() {
+      RuntimeViewsheet rvs = runtime(sheet(true));
+      createService().applyEmbedTheme(rvs, event(true, null));
+      createService().applyEmbedTheme(rvs, event(true, "auto"));
+      createService().applyEmbedTheme(rvs, event(false, "dark"));
+      org.mockito.Mockito.verify(rvs, org.mockito.Mockito.never()).setEmbedTheme(org.mockito.ArgumentMatchers.any());
+   }
+
+   @Test
+   void embedAssemblyInfoJsonRoundTripsAndAnOldJsonWithAThemeFieldStillReads() throws Exception {
       ObjectMapper mapper = new ObjectMapper();
       EmbedAssemblyInfo info = new EmbedAssemblyInfo();
       info.setAssemblyName("chart1");
+      info.setHideChartTitle(true);
 
       String json = mapper.writeValueAsString(info);
       assertFalse(json.contains("theme"));
-      assertNull(mapper.readValue(json, EmbedAssemblyInfo.class).getTheme());
+      EmbedAssemblyInfo copy = mapper.readValue(json, EmbedAssemblyInfo.class);
+      assertEquals("chart1", copy.getAssemblyName());
+      assertTrue(copy.isHideChartTitle());
 
+      // state written by the previous build of this feature carried a theme field
       EmbedAssemblyInfo old = mapper.readValue(
-         "{\"assemblyName\":\"chart1\",\"assemblySize\":null,\"hideChartTitle\":true}",
-         EmbedAssemblyInfo.class);
-      assertNull(old.getTheme());
-      assertTrue(old.isHideChartTitle());
+         "{\"assemblyName\":\"chart1\",\"assemblySize\":null,\"hideChartTitle\":false,"
+            + "\"theme\":\"modern-dark\"}", EmbedAssemblyInfo.class);
+      assertEquals("chart1", old.getAssemblyName());
    }
 
    @Test

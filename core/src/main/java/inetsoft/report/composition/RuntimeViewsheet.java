@@ -765,6 +765,14 @@ public class RuntimeViewsheet extends RuntimeSheet {
       vs.setRuntimeEntry(entry);
       resetViewsheet(this.vs, ovs);
 
+      // Feature #85352: a sheet rebuilt from the original (bookmark, Home) lost the host's theme
+      // stamp; apply it again. Marked assemblies only, idempotent, runtime copy only.
+      VizMark theme = embedTheme;
+
+      if(theme != null && !exportCopy) {
+         VizModernizeUtil.applyMarkToMarked(vs, theme);
+      }
+
       //if worksheet entry exists but worksheet is unpopulated, reset runtime to repopulate
       if(vs.getBaseEntry() != null && vs.getBaseWorksheet() == null) {
          resetRuntime();
@@ -3158,6 +3166,19 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Feature #85352: the host page's theme mark for this runtime (embedded open), or null. It is
+    * applied again to marked assemblies whenever the sheet is replaced by one rebuilt from the
+    * original (bookmark, Home). Not saved and not serialized.
+    */
+   public VizMark getEmbedTheme() {
+      return embedTheme;
+   }
+
+   public void setEmbedTheme(VizMark embedTheme) {
+      this.embedTheme = embedTheme;
+   }
+
+   /**
     * The tracked embed info for one specific assembly. A runtime can have more than one
     * assembly embedded on it at once (e.g. several chart/table cards embedded from the same
     * session, each a different assembly on the SAME shared runtime) - each is tracked
@@ -3454,6 +3475,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // see runWithExportView
    private final transient ThreadLocal<ViewsheetSandbox> exportView = new ThreadLocal<>();
    private Viewsheet originalVs;
+   // Feature #85352: the host page's theme for an embedded open, never saved or serialized
+   private transient volatile VizMark embedTheme;
    private VariableTable vars; // viewsheet parameter values if any
    private boolean viewer; // viewer flag
    private boolean preview; // preview flag

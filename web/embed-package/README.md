@@ -74,6 +74,10 @@ dark look:
 - Only objects that already have a modern look change. A dashboard with no modern look is left
   as it is, and the console shows
   `inetsoft element: theme ignored; the dashboard has no modern look; modernize it to use theme.`
+  With `theme="dark"` the element may show the dark surface for a moment (about a quarter of a
+  second) before the dashboard answers, then returns to the dashboard's own look.
+  Once the theme is ignored, the element sets a `theme-ignored` attribute on itself. It is internal
+  (the dark surface rule reads it); do not set it by hand.
 - An element attached to an already open runtime (a url with a runtime id) ignores `theme`, and
   the console shows
   `inetsoft element: theme ignored; theme is ignored for an element attached to an open runtime.`

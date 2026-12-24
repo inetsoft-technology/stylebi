@@ -32,9 +32,10 @@ inetsoft-chart, inetsoft-crosstab, inetsoft-table, inetsoft-gauge, inetsoft-text
     background-color: var(--inet-viz-paper-dark);
     color-scheme: dark;
 
-    // same error text colour as in _themeable.scss (3.75:1 -> 8.6:1 on the dark surface)
+    // same error text colour as in _themeable.scss (3.75:1 -> 8.6:1 on the dark surface); a theme
+    // that declares --inet-dark-danger-text-color wins
     .txt-danger {
-      color: #F2A3A3;
+      color: var(--inet-dark-danger-text-color, #F2A3A3);
     }
   }
 

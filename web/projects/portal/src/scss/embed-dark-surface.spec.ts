@@ -156,8 +156,8 @@ describe("embed dark surface (#85352)", () => {
       const attr = selectorRule(`${tag}[theme=dark i]:not(:where([theme-ignored])) .viewer-container .txt-danger`);
             expect(mark, "mark rule").toBeDefined();
       expect(attr, "attribute rule").toBeDefined();
-      expect(mark!.body.toLowerCase()).toContain("color: #f2a3a3");
-      expect(attr!.body.toLowerCase()).toContain("color: #f2a3a3");
+      expect(mark!.body.toLowerCase()).toContain("color: var(--inet-dark-danger-text-color, #f2a3a3)");
+      expect(attr!.body.toLowerCase()).toContain("color: var(--inet-dark-danger-text-color, #f2a3a3)");
 
       // the light surface is not touched
       expect(rulesOf(elementsCss).flatMap(selectorsOf)

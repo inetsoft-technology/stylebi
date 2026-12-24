@@ -1828,8 +1828,6 @@ public class CoreLifecycleService {
       }
    }
 
-   // Applies to embedded charts and table-data assemblies (table/crosstab/calc-table); other
-   // assembly types intentionally remain unchanged.
    /**
     * Feature #85352: stamp the host page's theme onto the runtime copy of the dashboard, on the
     * marked assemblies only (a classic assembly is never modernized by a host attribute). Nothing
@@ -1855,10 +1853,14 @@ public class CoreLifecycleService {
          return true;
       }
 
+      // remembered so that a rebuild from the original sheet (bookmark, Home) stamps it again
+      rvs.setEmbedTheme(mark);
       VizModernizeUtil.applyMarkToMarked(vs, mark);
       return false;
    }
 
+   // Applies to embedded charts and table-data assemblies (table/crosstab/calc-table); other
+   // assembly types intentionally remain unchanged.
    private void applyEmbedChartSize(RuntimeViewsheet rvs, VSAssembly assembly) {
       String name = assembly == null ? null : assembly.getAbsoluteName();
 
@@ -3358,8 +3360,6 @@ public class CoreLifecycleService {
          embedAssemblyInfo.setAssemblyName(event.getEmbedAssemblyName());
          embedAssemblyInfo.setAssemblySize(event.getEmbedAssemblySize());
          embedAssemblyInfo.setHideChartTitle(event.isEmbedHideChartTitle());
-         VizMark themeMark = event.isEmbed() ? VizModernizeUtil.markForTheme(event.getEmbedTheme()) : null;
-         embedAssemblyInfo.setTheme(themeMark == null ? null : themeMark.value());
          rvs.putEmbedAssemblyInfo(event.getEmbedAssemblyName(), embedAssemblyInfo);
       }
 

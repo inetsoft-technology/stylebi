@@ -61,22 +61,9 @@ public class EmbedAssemblyInfo {
       this.hideChartTitle = hideChartTitle;
    }
 
-   /**
-    * The host page's theme for this runtime, "light" or "dark" (lower case), or null when the
-    * host asked for none or asked for something else. Runtime-only: the saved sheet is not changed.
-    */
-   public String getTheme() {
-      return theme;
-   }
-
-   public void setTheme(String theme) {
-      this.theme = theme;
-   }
-
    private String assemblyName;
    private Dimension assemblySize;
    private boolean hideChartTitle;
-   private String theme;
 
    public static final class Serializer extends StdSerializer<EmbedAssemblyInfo> {
       public Serializer() {
@@ -101,10 +88,6 @@ public class EmbedAssemblyInfo {
          }
 
          gen.writeBooleanField("hideChartTitle", value.hideChartTitle);
-
-         if(value.theme != null) {
-            gen.writeStringField("theme", value.theme);
-         }
 
          gen.writeEndObject();
       }
@@ -132,8 +115,6 @@ public class EmbedAssemblyInfo {
 
          JsonNode hide = node.get("hideChartTitle");
          assemblyInfo.hideChartTitle = hide != null && hide.asBoolean(false);
-         JsonNode theme = node.get("theme");
-         assemblyInfo.theme = theme == null || theme.isNull() ? null : theme.asText();
          return assemblyInfo;
       }
    }
