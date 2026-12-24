@@ -17,12 +17,14 @@
  */
 package inetsoft.report.io.viewsheet.excel;
 
+import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.execution.RichTitleTable;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
 import inetsoft.report.io.viewsheet.VSExporter;
+import inetsoft.report.io.viewsheet.VSTableDataHelper;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.test.*;
@@ -45,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.*;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.io.ByteArrayInputStream;
@@ -96,9 +99,15 @@ class TableRichTitleExcelTest {
       info.setTitleHeightValue(20);
       addTextBelow();
 
+      if(match) {
+         // rows of three grid rows, so the last one that fits leaves two for the title
+         info.setUserDataRowHeight(true);
+         info.setDataRowHeight(DATA_ROW);
+      }
+
       // some of the heights end inside a spanned cell
       int[] heights = !match ? new int[] { 300 } :
-         kind.equals("SPANNED") ? new int[] { 100, 140 } : new int[] { 140 };
+         kind.equals("SPANNED") ? new int[] { 160, 220 } : new int[] { 160 };
 
       for(int height : heights) {
          info.setPixelSize(new Dimension(400, height));
@@ -172,7 +181,8 @@ class TableRichTitleExcelTest {
    {
       info.setUserTitleHeight(true);
       info.setTitleHeightValue(20);
-      info.setPixelSize(new Dimension(600, 300));
+      // an odd number of grid rows, as the rows of two leave one for the title
+      info.setPixelSize(new Dimension(600, 320));
       addTextBelow();
       sheet.layout();
       VSTableLens lens = chart.box().getVSTableLens("Orders1", false);
@@ -257,6 +267,178 @@ class TableRichTitleExcelTest {
       assertTrue(title.getCellStyle().getWrapText(), "a long line may use the other rows");
       XSSFWorkbook twin = plain(info, 140, match);
       assertEquals(dump(twin, title), dump(rich, title));
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "TABLE,false", "TABLE,true", "FORM,false", "EMBEDDED,true", "CROSSTAB,false",
+                "CROSSTAB,true", "SPANNED,false", "SPANNED,true", "FREEHAND,false",
+                "FREEHAND,true" })
+   void aLongTitleLeavesTheRowsOfAPlainTitle(String kind, boolean shrink) throws Exception {
+      TableDataVSAssemblyInfo info = add(kind, "x");
+      info.setShrinkValue(shrink);
+
+      for(int height : new int[] { 120, 200, 230, 300 }) {
+         info.setPixelSize(new Dimension(300, height));
+         sheet.layout();
+         checkRows(info, 90, 190, 320);
+      }
+   }
+
+   // the writer measures the rows after it set the column widths
+   @ParameterizedTest
+   @CsvSource({ "TABLE,false", "TABLE,true", "CROSSTAB,false", "SPANNED,false", "SPANNED,true",
+                "FREEHAND,false" })
+   void aLongTitleLeavesTheRowsOfWrappedCells(String kind, boolean shrink) throws Exception {
+      TableDataVSAssemblyInfo info = add(kind, "x");
+      info.setShrinkValue(shrink);
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(40);
+      info.setUserHeaderRowHeight(true);
+      info.setHeaderRowHeights(new int[] { 50 });
+      info.setPixelSize(new Dimension(300, 200));
+      sheet.layout();
+      wrapCells(info);
+
+      for(int height = 164; height <= 344; height += 20) {
+         info.setPixelSize(new Dimension(300, height));
+         sheet.layout();
+         checkRows(info, 190);
+      }
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "TABLE", "CROSSTAB", "FREEHAND" })
+   void aTallTitleLeavesTheRowsOfAPlainTitle(String kind) throws Exception {
+      TableDataVSAssemblyInfo info = add(kind, "x", LONG, LONG);
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(90);
+      info.setPixelSize(new Dimension(300, 200));
+      sheet.layout();
+      checkRows(info, 190);
+   }
+
+   private void checkRows(TableDataVSAssemblyInfo info, int... lengths) throws Exception {
+      Dimension size = info.getPixelSize();
+      ((TextRun) info.getRichTitle().getRun("r0")).setValue("x");
+      List<String> expected =
+         rows(plain(info, info.getDrawnTitleHeight(size.width, size.height), true));
+      assertFalse(expected.isEmpty(), "premise: rows");
+
+      for(int length : lengths) {
+         ((TextRun) info.getRichTitle().getRun("r0")).setValue(LONG.substring(0, length));
+         XSSFWorkbook book = export(true);
+         String at = size.height + " high, " + length + " characters";
+         assertTrue(title(book.getSheetAt(0)).getStringCellValue()
+                       .startsWith(LONG.substring(0, length)), "the whole text is in the cell");
+         assertEquals(expected, rows(book), at);
+      }
+   }
+
+   @ParameterizedTest
+   @EnumSource(value = RichTitleTable.class, names = { "TABLE", "CROSSTAB" })
+   void aLongTitleLeavesTheRowsOfATableInAnEmbeddedDashboard(RichTitleTable kind) throws Exception {
+      Viewsheet inner = new Viewsheet();
+      ReflectionTestUtils.invokeMethod(inner, "setBaseWorksheet", sheet.getBaseWorksheet());
+      inner.setEntry(sheet.getRuntimeEntry());
+      inner.createVSAssembly("VS1");
+      sheet.addAssembly(inner);
+      inner.getVSAssemblyInfo().setPixelOffset(new Point(130, 70));
+      ColumnSelection columns = (ColumnSelection) ((TableAssembly) sheet.getBaseWorksheet()
+         .getAssembly(source.getTableName())).getColumnSelection(true).clone();
+      TableDataVSAssembly table = kind.create(
+         inner, "Orders1", new SourceInfo(SourceInfo.ASSET, null, source.getTableName()), columns);
+      TableDataVSAssemblyInfo info = table.getTableDataVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      table.initDefaultFormat();
+      info.setRichTitle(title("x"));
+      info.setPixelOffset(new Point(25, 45));
+      inner.addAssembly(table);
+      assertEquals("VS1.Orders1", info.getAbsoluteName(), "premise");
+
+      for(int height : new int[] { 120, 200 }) {
+         info.setPixelSize(new Dimension(300, height));
+         inner.layout();
+         sheet.layout();
+         checkRows(info, 190);
+      }
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "TABLE,true", "CROSSTAB,true", "FREEHAND,true", "TABLE,false", "CROSSTAB,false" })
+   void aLongTitleIsWholeWhereTheRowsLeaveRoom(String kind, boolean match) throws Exception {
+      String text = LONG.substring(0, 190);
+      TableDataVSAssemblyInfo info = add(kind, text);
+
+      if(info instanceof TableVSAssemblyInfo table) {
+         table.setMaxRows(match ? 2 : 20);
+      }
+
+      info.setPixelSize(new Dimension(300, 300));
+      sheet.layout();
+      Cell title = title(export(match).getSheetAt(0));
+      CellRangeAddress range = merged(title);
+      int rows = ExcelRichTitle.getRowCount(
+         List.of(text), info.getRichTitleFormat().getFont(), 300, 20, 400);
+
+      assertTrue(rows > 3, "premise: more than the lane, " + rows);
+      assertEquals(rows, range.getLastRow() - range.getFirstRow() + 1);
+      assertTrue(title.getCellStyle().getWrapText());
+      assertEquals(VerticalAlignment.CENTER, title.getCellStyle().getVerticalAlignment());
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { 20, 32 })
+   void aCutTitleShowsItsFirstLines(int lane) throws Exception {
+      TableDataVSAssemblyInfo info = add("TABLE", LINES);
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(lane);
+      info.setPixelSize(new Dimension(300, lane == 20 ? 140 : 120));
+      sheet.layout();
+      Cell cut = title(export(true).getSheetAt(0));
+      CellRangeAddress range = merged(cut);
+
+      assertEquals(lane == 20 ? 1 : 2, range.getLastRow() - range.getFirstRow() + 1);
+      assertEquals(String.join("\n", LINES), cut.getStringCellValue());
+      assertTrue(cut.getCellStyle().getWrapText());
+      assertEquals(VerticalAlignment.TOP, cut.getCellStyle().getVerticalAlignment());
+
+      info.setRichTitle(title(LINES[0]));
+      Cell whole = title(export(true).getSheetAt(0));
+      assertEquals(lane != 20, whole.getCellStyle().getWrapText());
+      assertEquals(VerticalAlignment.CENTER, whole.getCellStyle().getVerticalAlignment());
+      assertEquals(whole.getCellStyle().getAlignment(), cut.getCellStyle().getAlignment());
+   }
+
+   // the table is moved down by its free rows, so a title that took them would end below the tabs
+   @ParameterizedTest
+   @ValueSource(strings = { "TABLE", "CROSSTAB", "FREEHAND" })
+   void aShrunkTableInBottomTabsEndsWhereAPlainTitlesDoes(String kind) throws Exception {
+      TableDataVSAssemblyInfo info = add(kind, LONG.substring(0, 190));
+      info.setShrinkValue(true);
+      info.setPixelSize(new Dimension(300, 300));
+
+      if(info instanceof TableVSAssemblyInfo table) {
+         table.setMaxRows(3);
+      }
+
+      TabVSAssembly tab = new TabVSAssembly(sheet, "Tab1");
+      sheet.addAssembly(new TextVSAssembly(sheet, "Other"));
+      tab.setAssemblies(new String[] { "Orders1", "Other" });
+      TabVSAssemblyInfo tabs = (TabVSAssemblyInfo) tab.getInfo();
+      tabs.setSelectedValue("Orders1");
+      tabs.setBottomTabsValue(true);
+      tabs.setPixelOffset(new Point(40, 360));
+      tabs.setPixelSize(new Dimension(300, 20));
+      sheet.addAssembly(tab);
+      sheet.layout();
+      assertTrue(VSTableDataHelper.isShrunkInBottomTabs(
+         (TableDataVSAssembly) sheet.getAssembly("Orders1")), "premise");
+
+      XSSFWorkbook plain = plain(info, info.getDrawnTitleHeight(300, 300), true);
+      XSSFWorkbook rich = export(true);
+      assertEquals(rows(plain), rows(rich));
+      assertEquals(lastRow(plain), lastRow(rich));
+      assertTrue(lastRow(plain) > 10, "premise: moved down, " + lastRow(plain));
    }
 
    @Test
@@ -428,6 +610,63 @@ class TableRichTitleExcelTest {
       return out.toByteArray();
    }
 
+   private void wrapCells(TableDataVSAssemblyInfo info) throws Exception {
+      VSTableLens lens = chart.box().getVSTableLens("Orders1", false);
+
+      for(int c = 0; c < lens.getColCount(); c++) {
+         info.setColumnWidthValue2(c, 40, lens);
+      }
+
+      for(int r = 0; r < Math.min(lens.getRowCount(), 12); r++) {
+         for(int c = 0; c < lens.getColCount(); c++) {
+            TableDataPath path = lens.getTableDataPath(r, c);
+
+            if(path != null) {
+               VSCompositeFormat format = info.getFormatInfo().getFormat(path, false).clone();
+               format.getUserDefinedFormat().setWrappingValue(true);
+               info.getFormatInfo().setFormat(path, format);
+            }
+         }
+      }
+
+      chart.box().resetDataMap("Orders1");
+   }
+
+   // the text of the rows of the first sheet, without the title and empty rows
+   private static List<String> rows(XSSFWorkbook book) {
+      List<String> all = new ArrayList<>();
+
+      for(Row row : book.getSheetAt(0)) {
+         StringBuilder text = new StringBuilder();
+
+         for(Cell cell : row) {
+            String value = FORMATTER.formatCellValue(cell);
+            text.append(value.isBlank() || value.startsWith(TITLE_START) ||
+                        value.startsWith("x\n") ? "" : value + "|");
+         }
+
+         if(!text.isEmpty()) {
+            all.add(text.toString());
+         }
+      }
+
+      return all;
+   }
+
+   private static int lastRow(XSSFWorkbook book) {
+      int last = -1;
+
+      for(Row row : book.getSheetAt(0)) {
+         for(Cell cell : row) {
+            if(!FORMATTER.formatCellValue(cell).isBlank()) {
+               last = Math.max(last, merged(cell).getLastRow());
+            }
+         }
+      }
+
+      return last;
+   }
+
    private static String xml(XSSFWorkbook book) throws Exception {
       StringBuilder all = new StringBuilder();
 
@@ -544,6 +783,13 @@ class TableRichTitleExcelTest {
    private Viewsheet sheet;
    private boolean only;
 
+   private static final int DATA_ROW = 50;
+   private static final String TITLE_START = "Revenue grew";
+   private static final String LONG = TITLE_START +
+      " 12.4% in Q3, driven by the East region, while the West fell short of plan. Orders rose " +
+      "in every segment except Enterprise, where two renewals slipped into the next quarter. " +
+      "Margin held at 31% and churn fell for the third quarter in a row, though the pipeline " +
+      "for Q4 is thinner than it was a year ago at this point of the year";
    private static final String[] LINES = { "Quarterly", "Net revenue", "1234" };
    private static final DataFormatter FORMATTER = new DataFormatter(Locale.US);
 }

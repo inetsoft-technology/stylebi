@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet.excel;
 
+import inetsoft.report.StyleConstants;
 import inetsoft.report.StyleFont;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
@@ -83,10 +84,29 @@ class ExcelRichTitleTest {
    void aTitleOfOneRowKeepsItsFormat() {
       VSCompositeFormat format = new VSCompositeFormat();
 
-      assertSame(format, ExcelRichTitle.getCellFormat(format, 20));
-      assertTrue(ExcelRichTitle.getCellFormat(format, 40).isWrapping());
+      assertSame(format, ExcelRichTitle.getCellFormat(format, 20, false));
+      assertTrue(ExcelRichTitle.getCellFormat(format, 40, false).isWrapping());
       assertFalse(format.isWrapping(), "the table's own format");
-      assertNull(ExcelRichTitle.getCellFormat(null, 40));
+      assertNull(ExcelRichTitle.getCellFormat(null, 40, true));
+   }
+
+   @Test
+   void aCutTitleShowsItsFirstLines() {
+      VSCompositeFormat format = new VSCompositeFormat();
+      format.getUserDefinedFormat().setAlignmentValue(
+         StyleConstants.H_RIGHT | StyleConstants.V_CENTER);
+
+      assertEquals(StyleConstants.H_RIGHT | StyleConstants.V_CENTER,
+                   ExcelRichTitle.getCellFormat(format, 40, false).getAlignment());
+
+      for(int height : new int[] { 20, 40 }) {
+         VSCompositeFormat cut = ExcelRichTitle.getCellFormat(format, height, true);
+         assertTrue(cut.isWrapping(), "height " + height);
+         assertEquals(StyleConstants.H_RIGHT | StyleConstants.V_TOP, cut.getAlignment());
+      }
+
+      assertEquals(StyleConstants.H_RIGHT | StyleConstants.V_CENTER, format.getAlignment(),
+                   "the table's own format");
    }
 
    @Test

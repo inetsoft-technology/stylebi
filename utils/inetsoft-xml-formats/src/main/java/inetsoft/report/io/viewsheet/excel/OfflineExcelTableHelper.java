@@ -90,7 +90,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
       if(info.isRichTitleActive()) {
          text = exporter.getTableTitleText(info);
-         format = ExcelRichTitle.getCellFormat(format, height);
+         format = exporter.getRichTitleCellFormat(info, format, getTitleGridWidth(info), height);
       }
 
       Dimension bounds = new Dimension(totalColumnWidth, height);

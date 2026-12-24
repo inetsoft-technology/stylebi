@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet.excel;
 
+import inetsoft.report.StyleConstants;
 import inetsoft.report.internal.Common;
 import inetsoft.report.io.viewsheet.VSFontHelper;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -89,17 +90,26 @@ final class ExcelRichTitle {
 
    /**
     * Get the format of a title cell of several grid rows, whose text may need more than one line.
+    * @param cut true if the text needs more than the height, so its first lines are shown.
     */
-   static VSCompositeFormat getCellFormat(VSCompositeFormat format, int height) {
-      if(format == null || height <= AssetUtil.defh) {
+   static VSCompositeFormat getCellFormat(VSCompositeFormat format, int height, boolean cut) {
+      if(format == null || height <= AssetUtil.defh && !cut) {
          return format;
       }
 
       format = format.clone();
       format.getUserDefinedFormat().setWrappingValue(true);
+
+      if(cut) {
+         format.getUserDefinedFormat().setAlignmentValue(
+            format.getAlignment() & ~V_ALIGNMENT | StyleConstants.V_TOP);
+      }
+
       return format;
    }
 
+   private static final int V_ALIGNMENT = StyleConstants.V_TOP | StyleConstants.V_CENTER |
+      StyleConstants.V_BOTTOM | StyleConstants.V_BASELINE;
    // measured in Excel 16 with Arial, Segoe UI and Times New Roman of 11, 14 and 20 px, plain and
    // bold: pixels per point of font size, against the text's width per pixel of font size
    private static final double TEXT_WIDTH = 1.44;

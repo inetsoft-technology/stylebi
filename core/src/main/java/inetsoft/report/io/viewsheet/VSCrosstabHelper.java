@@ -316,7 +316,7 @@ public abstract class VSCrosstabHelper extends VSTableDataHelper {
       VSExporter exporter = this.getExporter();
       int rowCount = exporter.isMatchLayout() && info.isShrink() ?
          VSTableHelper.getVisibleRowCount(
-            info, lens, getCardInset(info), getDrawnTitleHeight(info)) : lens.getRowCount();
+            info, lens, getCardInset(info), getMeasuredTitleHeight(info)) : lens.getRowCount();
       int colCount = columnPixelW.length;
       int anchor_x = info.getPixelOffset().x;
       int anchor_y = info.getPixelOffset().y + getDrawnTitleHeight(info);

@@ -523,17 +523,77 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
 
    /**
     * {@inheritDoc}
-    * @return whole grid rows, enough to read every line of the title when there is room. The
-    *         title cell is as wide as the columns.
+    * @return whole grid rows: enough to read every line of the title when there is room, or those
+    *         of the lane with match layout, where the title must not take the rows of the data.
     */
    @Override
    public int getRichTitleHeight(TableDataVSAssemblyInfo info, int cardWidth, int gridWidth,
                                  int maxHeight)
    {
+      int lane = info.getTitleHeight(cardWidth, true);
+
+      if(isMatchLayout() && maxHeight != Integer.MAX_VALUE) {
+         return AssetUtil.defh * ExcelRichTitle.getRowCount(
+            List.of(), null, gridWidth, lane, maxHeight);
+      }
+
+      return getFullTitleHeight(info, gridWidth, lane, maxHeight);
+   }
+
+   /**
+    * Get the height of the grid rows that show every line of a table's rich title.
+    * @param gridWidth the width of the title cell, which is as wide as the columns.
+    * @param lane the least height.
+    */
+   private int getFullTitleHeight(TableDataVSAssemblyInfo info, int gridWidth, int lane,
+                                  int maxHeight)
+   {
       VSCompositeFormat format = info.getRichTitleFormat();
       return AssetUtil.defh * ExcelRichTitle.getRowCount(
          getTableTitleText(info).lines().toList(), format == null ? null : format.getFont(),
-         gridWidth, info.getTitleHeight(cardWidth, true), maxHeight);
+         gridWidth, lane, maxHeight);
+   }
+
+   /**
+    * Get the height a table's rich title takes of the grid rows its data leaves empty.
+    * @param height the height from getRichTitleHeight.
+    * @param gridWidth the width of the title cell.
+    * @param dataRows the grid rows of each table row, as they are written.
+    * @return whole grid rows, 0 when the title needs no more or all rows are taken.
+    */
+   int getTitleGrowth(TableDataVSAssembly table, int height, int gridWidth, int[] dataRows) {
+      // the free space of a table at a bottom tab strip is above it
+      if(!isMatchLayout() || VSTableDataHelper.isShrunkInBottomTabs(table)) {
+         return 0;
+      }
+
+      TableDataVSAssemblyInfo info = table.getTableDataVSAssemblyInfo();
+      int room = info.getPixelSize().height;
+      int free = (int) Math.ceil((double) (room - height) / AssetUtil.defh);
+
+      for(int rows : dataRows) {
+         if(rows > free) {
+            break;
+         }
+
+         free -= rows;
+      }
+
+      return free <= 0 ? 0 : Math.min(
+         free * AssetUtil.defh, getFullTitleHeight(info, gridWidth, height, room) - height);
+   }
+
+   /**
+    * Get the format of the title cell of a table's rich title.
+    * @param gridWidth the width of the title cell.
+    * @param height the height the title is drawn with.
+    */
+   VSCompositeFormat getRichTitleCellFormat(TableDataVSAssemblyInfo info, VSCompositeFormat format,
+                                            int gridWidth, int height)
+   {
+      boolean cut = isMatchLayout() &&
+         getFullTitleHeight(info, gridWidth, height, Integer.MAX_VALUE) > height;
+      return ExcelRichTitle.getCellFormat(format, height, cut);
    }
 
    /**
