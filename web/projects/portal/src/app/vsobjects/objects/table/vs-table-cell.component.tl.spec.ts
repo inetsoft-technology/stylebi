@@ -370,6 +370,38 @@ describe("VSTableCell", () => {
             expect(emitSpy).toHaveBeenCalledWith(down);
          });
 
+         // Angular keeps one handler per event name, and turnOnEditMode owns "touchend" (with
+         // "dblclick"). A separate onTouchEnd HostListener was silently dropped in the browser
+         // while tests that called it directly passed, so the tap must go through this entry.
+         it("should select a short press when the browser calls the touchend handler", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            comp.onTouchStart(start(10, 10));
+            comp.turnOnEditMode({ type: "touchend", ...end(11, 12) } as any);
+
+            expect(emitSpy).toHaveBeenCalledTimes(1);
+         });
+
+         it("should not select from the touchend handler after the finger moved", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            comp.onTouchStart(start(10, 10));
+            comp.turnOnEditMode({ type: "touchend", ...end(10, 80) } as any);
+
+            expect(emitSpy).not.toHaveBeenCalled();
+         });
+
+         it("should not treat a dblclick as a touch end", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            comp.turnOnEditMode({ type: "dblclick" } as any);
+
+            expect(emitSpy).not.toHaveBeenCalled();
+         });
+
          it("should not select when the finger moved, as in a scroll", () => {
             const { comp } = createComponent();
             const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
