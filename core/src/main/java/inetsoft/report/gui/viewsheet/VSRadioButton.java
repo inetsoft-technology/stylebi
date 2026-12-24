@@ -41,16 +41,21 @@ public class VSRadioButton extends VSCompound {
    }
 
    /**
+    * Check if the item at the index is painted as selected.
+    */
+   static boolean isSelected(RadioButtonVSAssemblyInfo info, int index) {
+      Object obj = ListInputVSAssemblyInfo.getInputData(info.getDataType(),
+                                                        info.getValues()[index]);
+      return Tool.equals(obj, info.getSelectedObject());
+   }
+
+   /**
     * Create JRadioButton.
     */
    @Override
    public JComponent createComponent(int index) {
       RadioButtonVSAssemblyInfo info = (RadioButtonVSAssemblyInfo) getAssemblyInfo();
-      Object[] values = info.getValues();
-      String type = info.getDataType();
-      Object obj = ListInputVSAssemblyInfo.getInputData(type, values[index]);
-      boolean selected = Tool.equals(obj, info.getSelectedObject());
-      String icon = selected ? "selectedUpIcon" : "upIcon";
+      String icon = isSelected(info, index) ? "selectedUpIcon" : "upIcon";
       Image img = getTheme().getImage("s|RadioButton", icon, -1, -1);
 
       JLabel com = new JLabel() {
