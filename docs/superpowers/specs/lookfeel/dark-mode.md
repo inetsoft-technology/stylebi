@@ -53,8 +53,9 @@ Key facts:
   value and bright for the highest, for a seeded and for an author-picked ramp. The table is chosen
   when the chart is drawn (`DivergingRamps.drawsDarkRamp`, applied to the render clone of the colour
   frame) and is never stored, so a saved dashboard, a mark switch and a light export follow. A chart
-  that paints its own light surface under the marks keeps the light stops, and contours keep their
-  own rule (`darkDirection`, #83363). The editor's swatches follow `ChartBindingModel.darkRamp`.
+  that paints its own light surface under the marks keeps the light stops, and so does a map on web
+  map tiles, whose brightness is not known (on a dark Mapbox style its highest value stays faint).
+  Contours keep their own rule (`darkDirection`, #83363). The editor's swatches follow `ChartBindingModel.darkRamp`.
   Variance has no dark table: its lightness is flat and tuned for both surfaces.
 - **Tiers protect author choices.** A USER or CSS-tier color outranks the seeded DEFAULT tier, so
   author-set formats survive a mark switch.
