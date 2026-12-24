@@ -1825,9 +1825,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          return;
       }
 
-      // include the bottom/right edge of the content, but ignore the top/left margin so the
-      // content is not shrunk further than needed
-      const widthFit = root.clientWidth / bounds.right;
+      // include the bottom/right edge of the content, but ignore the top margin so the content
+      // is not shrunk further than needed. Reserve a right margin equal to the designed left
+      // margin so the fitted content is balanced and does not touch the right edge.
+      const leftMargin = Math.max(0, bounds.left || 0);
+      const widthFit = root.clientWidth / (bounds.right + leftMargin);
       const fit = this.fitMode === "width" ?
          widthFit : Math.min(widthFit, root.clientHeight / bounds.bottom);
 
