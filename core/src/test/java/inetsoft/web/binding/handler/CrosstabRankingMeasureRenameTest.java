@@ -88,11 +88,37 @@ class CrosstabRankingMeasureRenameTest {
       assertEquals(FIRST, dim.getRankingCol());
    }
 
+   @Test
+   void rankingWithAVariableNFollowsARemovedPercentCalculator() {
+      String prefixed = percent(XConstants.PERCENTAGE_BY_COL).getPrefix() + BASE;
+      VSDimensionRef dim =
+         rankTopN("$(n)", prefixed, measure("Quantity", null), measure("Total", null));
+
+      assertEquals(BASE, dim.getRankingColValue());
+      assertEquals("$(n)", dim.getRankingNValue());
+   }
+
+   @Test
+   void sortByValueFollowsARemovedPercentCalculator() {
+      VSDimensionRef dim = new VSDimensionRef();
+      dim.setGroupColumnValue("State");
+      dim.setSortByColValue(percent(XConstants.PERCENTAGE_BY_COL).getPrefix() + BASE);
+      VSAssemblyInfoHandler.validateTopN(
+         new DataRef[] { dim },
+         new DataRef[] { measure("Quantity", null), measure("Total", null) });
+
+      assertEquals(BASE, dim.getSortByColValue());
+   }
+
    private static VSDimensionRef rank(String rankingCol, DataRef... aggregates) {
+      return rankTopN("2", rankingCol, aggregates);
+   }
+
+   private static VSDimensionRef rankTopN(String n, String rankingCol, DataRef... aggregates) {
       VSDimensionRef dim = new VSDimensionRef();
       dim.setGroupColumnValue("State");
       dim.setRankingOptionValue(XCondition.TOP_N + "");
-      dim.setRankingNValue("2");
+      dim.setRankingNValue(n);
       dim.setRankingColValue(rankingCol);
       VSAssemblyInfoHandler.validateTopN(new DataRef[] { dim }, aggregates);
       return dim;

@@ -21,6 +21,7 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -80,5 +81,10 @@ class PropertyValueValidatorTest {
    })
    void storesLoginAsInLowerCase(String name, String value, String stored) {
       assertEquals(stored, PropertyValueValidator.canonicalize(name, value));
+   }
+
+   @Test
+   void storesADateFormatWithoutSurroundingSpaces() {
+      assertEquals("medium", PropertyValueValidator.canonicalize("format.date", " medium "));
    }
 }

@@ -60,10 +60,19 @@ public final class PropertyValueValidator {
    }
 
    /**
-    * Get the value to store for an accepted value. Login As is only enabled by exactly "on".
+    * Get the value to store for an accepted value. A date format is stored without surrounding
+    * spaces, which a named style doesn't survive. Login As is only enabled by exactly "on".
     */
    public static String canonicalize(String name, String value) {
-      if(name != null && value != null && isProperty(name, LOGIN_AS) &&
+      if(name == null || value == null || value.trim().isEmpty()) {
+         return value;
+      }
+
+      if(DATE_FORMATS.stream().anyMatch(property -> isProperty(name, property))) {
+         return value.trim();
+      }
+
+      if(isProperty(name, LOGIN_AS) &&
          LOGIN_AS_VALUES.contains(value.trim().toLowerCase(Locale.ROOT)))
       {
          return value.trim().toLowerCase(Locale.ROOT);
