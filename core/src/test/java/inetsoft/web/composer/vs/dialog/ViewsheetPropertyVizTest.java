@@ -23,6 +23,7 @@ import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import org.junit.jupiter.api.*;
@@ -91,6 +92,36 @@ class ViewsheetPropertyVizTest {
 
       TextVSAssembly text = (TextVSAssembly) vs.getAssembly("Text1");
       assertEquals(VizMark.MODERN_DARK, text.getVSAssemblyInfo().getVizMark());
+   }
+
+   @Test
+   void theThemeChoiceComesFromTheStoredSettingNotTheStampedMark() {
+      Viewsheet vs = modernSheet(VizMark.MODERN_LIGHT);
+      assertEquals(ViewsheetPropertyDialogService.THEME_LIGHT,
+                   ViewsheetPropertyDialogService.themeOf(vs));
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_DARK);
+      assertEquals(ViewsheetPropertyDialogService.THEME_DARK,
+                   ViewsheetPropertyDialogService.themeOf(vs),
+                   "a saved dark dashboard opens with Always dark");
+
+      vs.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+      assertEquals(ViewsheetPropertyDialogService.THEME_FOLLOW,
+                   ViewsheetPropertyDialogService.themeOf(vs),
+                   "a Follow dashboard stamped dark for the author still reads as Follow");
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
+      assertEquals(ViewsheetPropertyDialogService.THEME_FOLLOW,
+                   ViewsheetPropertyDialogService.themeOf(vs));
+   }
+
+   @Test
+   void aLegacySheetReadsAsAlwaysLight() {
+      Viewsheet vs = new Viewsheet();
+      vs.getVSAssemblyInfo().setVizMark(null);
+
+      assertEquals(ViewsheetPropertyDialogService.THEME_LIGHT,
+                   ViewsheetPropertyDialogService.themeOf(vs));
    }
 
    @Test

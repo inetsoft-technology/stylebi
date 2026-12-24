@@ -320,8 +320,14 @@ public class CoreLifecycleService {
          String vizDensity = SreeEnv.getProperty("viewsheet.density", false, true);
          infoMap.put("vizDensity",
                      vizDensity == null || vizDensity.isEmpty() ? "compact" : vizDensity);
-         infoMap.put("darkMode",
-                     SreeEnv.getBooleanProperty("viewsheet.darkMode", false, true));
+         // a Follow dashboard sends the theme it is showing (the viewer's own appearance when it was
+         // opened for a user, canonical light otherwise); any other dashboard keeps the org setting
+         boolean orgDark = SreeEnv.getBooleanProperty("viewsheet.darkMode", false, true);
+         infoMap.put("darkMode", FollowPortal.pageDark(vs, orgDark));
+         // the portal and the composer shells set the page class from the org value themselves, so
+         // a page showing a Follow dashboard needs to know both, to put the org value back
+         infoMap.put("vizFollow", FollowPortal.isFollow(vs));
+         infoMap.put("orgDarkMode", orgDark);
          // recomputed on every refresh, so the composer's Modernize affordance disappears when the
          // action completes and returns if the user undoes it
          infoMap.put("modernizable",

@@ -6743,13 +6743,17 @@ public final class VSUtil {
    }
 
    /**
-    * Get the viewsheet to serialize into a design asset or an auto-save file. A script set
+    * Get the viewsheet to serialize into a design asset or an auto-save file. A Follow dashboard
+    * (vizTheme = follow) is brought back to the canonical MODERN_LIGHT state first. A script set
     * Tab.bottomTabs runtime value is written to the file by Tab state serialization, and would
     * be restored as the design value on the next open (Bug #82256). Returns the argument itself
     * when no tab carries such an override, otherwise a clone with the runtime values dropped,
     * so the live design viewsheet is not modified.
     */
    public static Viewsheet forDesignPersist(Viewsheet vs) {
+      // a Follow dashboard is always written in its canonical light state, whatever the author's
+      // shell stamped on the live copy
+      vs = FollowPortal.canonical(vs);
       boolean needed = false;
 
       for(Assembly assembly : vs.getAssemblies(true, false)) {

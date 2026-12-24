@@ -84,6 +84,7 @@ import {
 import { ChartTool } from "../../../../graph/model/chart-tool";
 import { ChartService } from "../../../../graph/services/chart.service";
 import { AssemblyActionFactory } from "../../../../vsobjects/action/assembly-action-factory.service";
+import { applyFollowPageDark } from "../../../../vsobjects/follow-page-dark";
 import { AddVSObjectCommand } from "../../../../vsobjects/command/add-vs-object-command";
 import { ClearLoadingCommand } from "../../../../vsobjects/command/clear-loading-command";
 import { CollectParametersCommand } from "../../../../vsobjects/command/collect-parameters-command";
@@ -248,7 +249,10 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    @Input() vsScroll: Point = new Point();
    @Input() containerView: any;
    @Input() set active(active: boolean) {
+      this.paneActive = active !== false;
+
       if(active) {
+         this.applyFollowPage();
          if(this.vsPaneBounds == null && this.vsPane) {
             this.vsPaneBounds = this.vsPane.nativeElement.getBoundingClientRect();
          }
@@ -415,6 +419,10 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    };
 
    private focusedObjectsSubject: Subscription = Subscription.EMPTY;
+   private paneActive = true;
+   private followPage: { modern: boolean, follow: boolean, darkMode: boolean,
+                         orgDarkMode: boolean } = null;
+   private followPageApplied = false;
    private click: boolean = false;
    private confirmExpiredDisplayed: boolean = false;
    private heartbeatSubscription: Subscription = Subscription.EMPTY;
@@ -718,7 +726,24 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       this.scaleService.setScale(this.vs.scale);
    }
 
+   /**
+    * The page-level dark class shows the focused sheet's theme: the author's own appearance for a
+    * Follow dashboard, the org's value for any other (what the composer shell set).
+    */
+   private applyFollowPage(): void {
+      if(this.followPage && this.paneActive) {
+         applyFollowPageDark(document.body, this.followPage.modern, this.followPage.follow,
+                             this.followPage.darkMode, this.followPage.orgDarkMode);
+         this.followPageApplied = this.followPage.follow;
+      }
+   }
+
    ngOnDestroy() {
+      if(this.followPage && this.followPageApplied && this.paneActive) {
+         applyFollowPageDark(document.body, this.followPage.modern, false,
+                             this.followPage.darkMode, this.followPage.orgDarkMode);
+      }
+
       this.unregisterSheetClient?.();
       super.cleanup();
       this.focusedObjectsSubject.unsubscribe();
@@ -899,6 +924,14 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       this.vs.metadata = command.info["metadata"];
       this.vs.messageLevels = command.info["messageLevels"];
       this.vs.snapGrid = command.info["snapGrid"];
+      this.followPage = {
+         modern: !!command.info["modernVisualization"],
+         follow: !!command.info["vizFollow"],
+         darkMode: !!command.info["darkMode"],
+         orgDarkMode: command.info["orgDarkMode"] == null ? !!command.info["darkMode"] :
+            !!command.info["orgDarkMode"]
+      };
+      this.applyFollowPage();
       this.vs.modernizable = !!command.info["modernizable"];
       this.vs.revertable = !!command.info["revertable"];
       this.vs.modernizeAvailable = !!command.info["modernizeAvailable"];

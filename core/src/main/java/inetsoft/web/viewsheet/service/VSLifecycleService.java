@@ -33,6 +33,7 @@ import inetsoft.uql.VariableTable;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.util.XSessionService;
+import inetsoft.uql.viewsheet.internal.FollowPortal;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.GroupedThread;
 import inetsoft.util.audit.Audit;
@@ -94,6 +95,23 @@ public class VSLifecycleService {
                                RuntimeViewsheetRef runtimeViewsheetRef,
                                @Nullable RuntimeViewsheetManager runtimeViewsheetManager,
                                String linkUri)
+      throws Exception
+   {
+      return openViewsheet(event, principal, commandDispatcher, runtimeViewsheetRef,
+                           runtimeViewsheetManager, linkUri, false);
+   }
+
+   /**
+    * @param interactive true only for the user's own open of a dashboard in the portal viewer or
+    *                    the composer; a Follow dashboard is then stamped for the user's
+    *                    appearance. Never true for the scheduler, mail and export opens, which
+    *                    also pass the viewer flag.
+    */
+   public String openViewsheet(OpenViewsheetEvent event, Principal principal,
+                               CommandDispatcher commandDispatcher,
+                               RuntimeViewsheetRef runtimeViewsheetRef,
+                               @Nullable RuntimeViewsheetManager runtimeViewsheetManager,
+                               String linkUri, boolean interactive)
       throws Exception
    {
       boolean orgTempDefaultForGloballyVisible = false;
@@ -167,6 +185,11 @@ public class VSLifecycleService {
 
          if(event.isMeta()) {
             entry.setProperty("meta", "true");
+         }
+
+         // an embed page always renders light, and nothing without a user has an appearance
+         if(interactive && principal != null && !event.isEmbed()) {
+            entry.setProperty(FollowPortal.OPEN_PROPERTY, "true");
          }
 
          return openViewsheet(

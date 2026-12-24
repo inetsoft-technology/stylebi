@@ -186,6 +186,26 @@ public final class VizModernizeUtil {
    }
 
    /**
+    * Take the marks and defaults of a dashboard back to the light state it was stored in, after
+    * {@link #applyMarkToMarked} moved the copy from dark to light: what the dark seed overwrote
+    * and the light seed writes back differently from a never-darkened table is restored.
+    */
+   public static void restoreStoredLight(Viewsheet vs) {
+      for(VSAssemblyInfo info : collect(vs, i -> i instanceof TableDataVSAssemblyInfo)) {
+         ((TableDataVSAssemblyInfo) info).restoreStartingForeground();
+      }
+   }
+
+   /**
+    * Whether {@link #applyMarkToMarked} would touch anything: some own info carries a mark other
+    * than the given one.
+    */
+   public static boolean hasMarkedOtherThan(Viewsheet vs, VizMark mark) {
+      return mark != null &&
+         !collect(vs, info -> info.getVizMark() != null && info.getVizMark() != mark).isEmpty();
+   }
+
+   /**
     * Reset the sheet itself and every assembly of its own, marked or not, to what a new assembly
     * of its type gets under the sheet's mark, or the gate's when the sheet has none: author look
     * values go, the DEFAULT look is today's, and every target is stamped and seeded. Embedded
