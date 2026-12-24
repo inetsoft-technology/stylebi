@@ -60,6 +60,11 @@ brightest thing on screen against the dark surface `#252428`
    render-time substitution. A `SplineColorFrame` is persisted by class name through
    `VisualFrameWrapper`, so a dark variant either does not follow a theme switch (separate classes)
    or reopens the render-time mechanism #5275 withdrew. Neither is worth a second palette axis.
+
+   **Amended 2026-12-23 (#85036): no longer true for Teal and Amber on a dark chart.** They draw a
+   second, derived table there, chosen at render on a clone and never stored, so the class name
+   problem above does not arise. See "Sequential on a dark chart" below and D164 in the chart
+   defaults design. Variance, light and classic charts and contours still draw one table.
 3. **Derive the stops by rule from the handoff, author the output, guard the drift.** Hue and
    relative chroma come from the source; lightness is remapped to clear both surfaces. The derived
    hexes are authored literally and a test asserts the rule still reproduces them — the idiom
@@ -91,6 +96,22 @@ Keep each stop's OKLCH hue and its relative chroma profile from the handoff. Rem
 lightness span into a band where every stop clears both surfaces. The low end stops being a
 near-white tint and becomes a light but chromatic colour; magnitude still reads as lightness over a
 shorter span, with chroma carrying more of the difference.
+
+### Sequential on a dark chart — Amber and Teal (#85036)
+
+One table cannot rise in contrast on both surfaces: on the dark card the shipped stops ran from 8:1
+at the lowest value to 1.4:1 at the highest. `ChartRampDerivation.deriveDark` applies the rule above
+to the same source, read from its dark end, on a band that starts `DARK_DELTA_L` = 0.20 above the
+dark card `#313034` and ends where the light table does.
+
+| | Stops, lowest to highest value | On the card |
+|---|---|---|
+| Teal | `4b6e6b 498781 419e99 33b5ab 69c4bd 9bcec8 bcd2cf` | 2.33 to 8.27 |
+| Amber | `835d3e ae6c35 cc7c27 db943c e0aa6c dabf9c d5cbbf` | 2.25 to 8.19 |
+
+A plain reversal of the light table starts at 1.40, too faint for a bar. 0.20, not the 0.12 of C1,
+keeps the lowest region of a map apart from the no-data land (`#4A484F`), and keeps the lowest stop
+above OKLab lightness 0.50, where brushing would brighten a colour instead of receding it.
 
 ### Diverging — Variance
 
@@ -335,7 +356,7 @@ derived stop that violates a constraint fails the drift guard at build time rath
 | **A house multi-hue ramp** | Multi-hue is the only family left with twelve legacy ramps and no successor, so decision 4 leaves it fully visible to modern charts. Trigger: a decision to author one, at which point the twelve become hideable on the same rule. |
 | **`DensityForm:127`** | A contour chart's default stays Blues. Trigger: the density contour colour item the brushing slice deferred is taken up — both are the same structural problem, a graph-level form with no assembly context. |
 | **`GradientColorFrame` interpolation** | ENGINE §4 also asks that the two-endpoint generator interpolate in OKLCH along the short hue arc with an optional midpoint, measured at `#8A646F` chroma 0.05 versus `#B850B1` at 0.18. Custom survives this slice untouched. Trigger: a report that a custom two-colour ramp goes muddy through its middle. |
-| **Dark-specific ramps** | Closed by decision 2, except for the contour: reopened there by #83363 (chart-defaults design D163). Measured weak on the dark surface for a density contour, whose densest level drew the darkest stop at 1.40:1 on the dark card and 1.04:1 on the dark land, so the peak read as a hole. A marked dark contour now draws the same stops in reverse at render (`ReversedTealColorFrame`, never stored), gated by a saved per-chart `darkDirection` and a light-surface guard. No second palette and no stored dark class: every other Teal user, and every light chart, keeps one stop list light to dark. Trigger for anything further: the same measurement on another Teal user. |
+| **Dark-specific ramps** | Closed by decision 2, except for the contour: reopened there by #83363 (chart-defaults design D163). Measured weak on the dark surface for a density contour, whose densest level drew the darkest stop at 1.40:1 on the dark card and 1.04:1 on the dark land, so the peak read as a hole. A marked dark contour now draws the same stops in reverse at render (`ReversedTealColorFrame`, never stored), gated by a saved per-chart `darkDirection` and a light-surface guard. No second palette and no stored dark class: every other Teal user, and every light chart, keeps one stop list light to dark. Trigger for anything further: the same measurement on another Teal user. **Closed for the sequential ramps by #85036 (D164):** every other dark chart draws Teal and Amber with their own dark table. No dark Variance (owner, 2026-12-23). |
 | **`VisualFrameWrapper:258` `"BluesColorFrameW"`** | Recorded, not fixed. Trigger: any change to that switch for another reason. |
 | **`VizContext.LEGACY`'s identity is overloaded with a second meaning.** | Every no-context overload in this slice defaults to the `VizContext.LEGACY` *singleton*, and seven descriptor sites separately compare identity against that exact instance to mean "this is a report chart": `AxisDescriptor:69`, `LegendDescriptor:75`, `LegendsDescriptor:101`, `PlotDescriptor:74`, `TitleDescriptor:71`, `ChartRefImpl:62`, `GraphTarget:83`. Inert today — no context this slice builds ever reaches a descriptor constructor, and `VizContext.of(VSAssemblyInfo)` on an unmarked assembly returns a freshly constructed instance rather than the `LEGACY` sentinel, so a missed seed site cannot masquerade as a report chart through this path. Trigger: a caller ever hands a filter's or seed site's context to a descriptor constructor — an unmarked real viewsheet chart would then satisfy `ctx == VizContext.LEGACY` and be misclassified as a report chart, losing its viewsheet-specific default formatting. |
 

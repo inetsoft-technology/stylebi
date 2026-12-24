@@ -49,6 +49,13 @@ Key facts:
   restore (`reseedAfterRestore`).
 - **Some values are resolved at render time:** the model flags (`VSObjectModel` `vizDark`),
   `GraphGenerator`, table density and structure.
+- **Teal and Amber draw a second stop table on a dark chart** (Feature #85036), dim for the lowest
+  value and bright for the highest, for a seeded and for an author-picked ramp. The table is chosen
+  when the chart is drawn (`DivergingRamps.drawsDarkRamp`, applied to the render clone of the colour
+  frame) and is never stored, so a saved dashboard, a mark switch and a light export follow. A chart
+  that paints its own light surface under the marks keeps the light stops, and contours keep their
+  own rule (`darkDirection`, #83363). The editor's swatches follow `ChartBindingModel.darkRamp`.
+  Variance has no dark table: its lightness is flat and tuned for both surfaces.
 - **Tiers protect author choices.** A USER or CSS-tier color outranks the seeded DEFAULT tier, so
   author-set formats survive a mark switch.
 - **Browser styling follows the assembly**, not the org: `viz-modern` and `viz-dark` classes sit on
@@ -91,8 +98,9 @@ How it works:
 - Only `MODERN_DARK` infos change, each judged by its own mark, in embedded viewsheets at any depth
   and in the texts of a print layout's header and footer. Unmarked and light content is untouched.
 - Only default colours are written (`VSAssemblyInfo.reseedColors`). Sizes, paddings, positions, legend
-  place, ramps, dimension colours and author-set (USER or CSS tier) colours stay, so the option does
-  not promise an all-white page.
+  place, the stored ramps, dimension colours and author-set (USER or CSS tier) colours stay, so the
+  option does not promise an all-white page. The stops a Teal or Amber draws follow the mark, so the
+  copy draws the light ones.
 - `VizModernizeUtil.hasDarkContent` decides whether the export and Email dialogs offer the choice.
 
 What a change to seeding or export must keep:
@@ -580,8 +588,10 @@ limits (user ruling 2026-12-21, gate B row B2; see Status).
   alternative, switching only the browser-side `vizDark` styling for a viewer, is untested and leaves
   charts and tables as stamped. Not checked: the chart tile endpoint.
 - "Match system" (`prefers-color-scheme`). Nothing follows the OS today.
-- Dark sequential and diverging ramps, and the `--vivid-series-dark-*` / `--family-series-dark-*`
-  palette families (see the Phase 9B plan).
+
+Dropped, not deferred (user, 2026-12-23, #85036): a dark diverging ramp, because Variance is already
+tuned for both surfaces, and the `--vivid-series-dark-*` / `--family-series-dark-*` palette families
+of the Phase 9B plan. The dark sequential ramps shipped; see "How it works today".
 
 ## Validation
 
