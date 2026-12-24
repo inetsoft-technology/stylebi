@@ -89,7 +89,8 @@ public abstract class RuntimeSheet {
     * How long a sheet may go without a heartbeat before it stops holding the edit lock of its
     * asset, in milliseconds. The client sends a heartbeat every 25 seconds, so a live editor is
     * well within it. It is shorter than the heartbeat timeout so that the editor of a dead browser
-    * or node does not block other users until the sheet is recycled (Bug #82355).
+    * or node does not block other users until the sheet is recycled (Bug #82355). Raising
+    * viewsheet.heartbeat.timeout keeps sheets open longer but intentionally does not change this.
     */
    static final long LOCK_HEARTBEAT_TIMEOUT = 120000L;
 
