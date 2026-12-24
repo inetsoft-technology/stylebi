@@ -64,7 +64,7 @@
                   [style.margin-left.px]="i > 0 ? 2 : 0"
                   >
                   <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"
-                    [reversed]="isReversedTeal(frames[i])"></color-cell>
+                    [reversed]="isReversedTeal(frames[i])" [dark]="darkRamp"></color-cell>
                 </div>
               }
             </div>
@@ -99,7 +99,8 @@
                 <div class="visual-cell no-caret"
                   [style.margin-left.px]="i > 0 ? 2 : 0"
                   >
-                  <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"></color-cell>
+                  <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"
+                    [dark]="darkRamp"></color-cell>
                 </div>
               }
             </div>
@@ -180,6 +181,7 @@
                 [assemblyName]="assemblyName"
                 [contourModern]="contourModern"
                 [darkContour]="darkContour"
+                [darkRamp]="darkRamp"
                 (onChangeColorFrame)="changeColorFrame($event)"
                 (openDialog)="dialogOpened = $event"
                 (apply)="openChanged($event)">

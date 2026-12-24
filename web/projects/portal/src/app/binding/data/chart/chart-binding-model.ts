@@ -103,6 +103,8 @@ export class ChartBindingModel extends BindingModel implements ChartAestheticMod
    vizModern?: boolean;
    // a contour on a dark mark with no light surface of its own
    darkContour?: boolean;
+   // the chart draws Teal and Amber with their dark stops
+   darkRamp?: boolean;
    // relation chart
    nodeColorField: AestheticInfo;
    nodeSizeField: AestheticInfo;
