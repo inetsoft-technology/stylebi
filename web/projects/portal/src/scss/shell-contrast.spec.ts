@@ -23,6 +23,7 @@
  * values; nothing is rendered.
  */
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { execPath } from "node:process";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -33,6 +34,11 @@ const app = join(__dirname, "..", "app");
 
 const LIGHT = ":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell";
 const MODERN = ":where(:root:not(.custom-theme)) body.viz-shell";
+const DARK = ":where(:root.shell-dark:not(.custom-theme)) body.viz-shell";
+// the no-fill, light-text editor on a dark dashboard, whose box is the dark viz surface
+const DARK_EDITOR_BOX = ".component-input--no-fill.component-input--light-text";
+const DARK_EDITOR = `${DARK} .component-input:not(.component-input--dark-fill, ` +
+   `.vs-pane.composer-surface--dark ${DARK_EDITOR_BOX})`;
 
 interface Rule {
    selectors: string[];
@@ -123,11 +129,38 @@ describe("modern shell contrast (#85041)", () => {
          expect(tokens).toContain(declaration);
       }
 
-      // declared under no other gate, so every var() reader keeps its fallback elsewhere
+      // declared under no other gate, so every var() reader keeps its fallback elsewhere; the editor's focus border
+      // also has its dark shell rule
       const names = /--inet-(accent-text|accent-edge|shelf-|inline-editor|drag-ghost|console-warning)/;
       const others = rules.filter(r => !r.selectors.includes(LIGHT) && new RegExp(names.source + "[\\w-]*:")
          .test(r.body));
-      expect(others).toEqual([]);
+      expect(others.map(r => r.selectors)).toEqual([[DARK_EDITOR]]);
+   });
+
+   // Bug #85233: the dark shell takes the light shell's focus border on a light editor box, and keeps the template's
+   // fallback on a dark one
+   it("gives the dark shell's in-place text editor a focus border that reads on its box", () => {
+      expect(bodyOf(DARK_EDITOR)).toBe("--inet-inline-editor-focus-color: #B4610F;");
+
+      const html = readFileSync(join(app, "widget/auto-complete/auto-complete-text.component.html"), "utf-8");
+      expect(html).toContain(`[class.component-input--dark-fill]="darkFill"`);
+      const fallback = html.match(/var\(--inet-inline-editor-focus-color, (#[0-9a-f]{6})\)/)[1];
+      const focus = token(DARK_EDITOR, "--inet-inline-editor-focus-color");
+
+      // the excluded box is the one the composer paints dark
+      const darkBox = rules.filter(r => r.selectors.some(s => s.endsWith(`.component-input${DARK_EDITOR_BOX}`)));
+      expect(darkBox.map(r => r.body)).toEqual(["background-color: var(--inet-viz-surface-dark) !important;"]);
+
+      // light boxes: the white default and a light author fill
+      for(const box of ["#FFFFFF", "#FFF4E5"]) {
+         expect(contrast(focus, box), `${focus} on ${box}`).toBeGreaterThanOrEqual(3);
+      }
+
+      // dark boxes: the dark viz surface and a dark author fill keep the better colour
+      for(const box of [token(":root", "--inet-viz-surface-dark"), "#1F3A5F", "#333333"]) {
+         expect(contrast(fallback, box), `${fallback} on ${box}`).toBeGreaterThanOrEqual(3);
+         expect(contrast(fallback, box), box).toBeGreaterThan(contrast(focus, box));
+      }
    });
 
    it.each([

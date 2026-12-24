@@ -18,13 +18,15 @@
 
 // Contrast of text and markers in the modern shell (Bug #85041, WCAG 1.4.3 and 1.4.11).
 //
-// Two gates. $light is the light modern shell only: classic (body.viz-classic), the dark shell, custom
+// Three gates. $light is the light modern shell only: classic (body.viz-classic), the dark shell, custom
 // themes and the EM never match. $modern adds the modern dark shell, for the few rows that fail there
-// too. Component styles load after global.css, so every rule here has to out-specify the rule it
+// too. $dark is the modern dark shell only, for a value that depends on what it is drawn on there.
+// Component styles load after global.css, so every rule here has to out-specify the rule it
 // replaces; where that isn't possible, the component reads a token declared below with today's value
 // as the var() fallback.
 $light-shell: ":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell";
 $modern-shell: ":where(:root:not(.custom-theme)) body.viz-shell";
+$dark-shell: ":where(:root.shell-dark:not(.custom-theme)) body.viz-shell";
 
 // link text in the modern light shell: the accent-text value, written out for Bootstrap's rgb triplet
 $shell-link-text: #9C5813;
@@ -51,6 +53,15 @@ $shell-link-text: #9C5813;
   --bs-link-color-rgb: #{to-rgb($shell-link-text)};
   --bs-link-hover-color: #{$shell-link-text};
   --bs-link-hover-color-rgb: #{to-rgb($shell-link-text)};
+}
+
+// The in-place text editor's focus border in the dark shell: the light shell's colour on a light box. A dark box
+// keeps the template's fallback #f6bb92, which reads better on it: an author's dark fill (marked by the template,
+// .component-input--dark-fill), and the dark viz surface of a no-fill, light-text editor on a dark dashboard
+// (_composer-follow-dashboard.scss).
+#{$dark-shell} .component-input:not(.component-input--dark-fill,
+    .vs-pane.composer-surface--dark .component-input--no-fill.component-input--light-text) {
+  --inet-inline-editor-focus-color: #B4610F;
 }
 
 // the viewer's Clear-filters badge (viewer-app.component.scss): the label of a primary fill

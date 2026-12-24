@@ -223,3 +223,41 @@ describe("AutoCompleteText — the light-text mark [Group 5, Risk 2]", () => {
       }
    });
 });
+
+// In the dark modern shell the focus border is #B4610F unless the editor's own fill is dark (_shell-contrast.scss);
+// the rule reads the class component-input--dark-fill, set below the luminance (about 0.33) where #B4610F and the
+// fallback #f6bb92 have the same contrast. A translucent fill is judged over black (Bug #85233).
+describe("AutoCompleteText — the dark-fill mark [Group 6, Risk 2]", () => {
+   const model = (background: string) => ({ parameters: [], text: "Text", background } as AutoCompleteModel);
+
+   it("onlyADarkOwnFillIsMarked", async () => {
+      const { container, rerender } = await render(AutoCompleteText, {
+         componentInputs: { model: model("") },
+         providers: [{ provide: FixedDropdownService, useValue: { open: vi.fn() } }],
+      });
+      const editor = () => container.querySelector(".component-input") as HTMLElement;
+      const darkFill = () => editor().classList.contains("component-input--dark-fill");
+      expect(darkFill(), "no fill: the white box").toBe(false);
+
+      // the server sends a fill as rgba(r,g,b,alpha) (VSCSSUtil.getBackgroundRGBA)
+      const cases: [string, boolean, string][] = [
+         ["rgba(31,58,95,1.0)", true, "navy (luminance 0.040)"],
+         ["rgba(102,102,102,1.0)", true, "a dark grey (luminance 0.133)"],
+         ["rgba(154,154,154,1.0)", true, "a grey just below the crossover (luminance 0.323)"],
+         ["rgba(157,157,157,1.0)", false, "a grey just above the crossover (luminance 0.337)"],
+         ["rgba(255,244,229,1.0)", false, "a light fill"],
+         ["#1f3a5f", true, "a highlight fill, sent as hex"],
+         ["rgba(255,255,255,0.3)", true, "translucent white: dark over a dark dashboard"],
+         ["rgba(255,255,255,0.8)", false, "nearly opaque white: light over any backdrop"],
+         ["", false, "no fill"],
+         [null, false, "null"],
+         [undefined, false, "undefined"],
+         ["not-a-colour", false, "not a valid colour"],
+      ];
+
+      for(const [background, expected, why] of cases) {
+         await rerender({ componentInputs: { model: model(background) }, partialUpdate: true });
+         expect(darkFill(), `${background}: ${why}`).toBe(expected);
+      }
+   });
+});
