@@ -17,7 +17,6 @@
  */
 package inetsoft.web.admin.content.dataspace;
 
-import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -70,7 +69,7 @@ public class DataSpaceFileSettingsController {
    {
       DataSpace space = this.dataSpace;
       Date time = new Date(space.getLastModified(null, path));
-      SimpleDateFormat sformat = Tool.createGregorianDateFormat(SreeEnv.getProperty("format.date.time"));
+      SimpleDateFormat sformat = Tool.getDateTimeFormat();
       sformat.setTimeZone(TimeZone.getTimeZone(timeZone));
       String lmt = sformat.format(time);
 

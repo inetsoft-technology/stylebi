@@ -38,6 +38,7 @@ import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.*;
+import inetsoft.web.admin.properties.PropertyValueValidator;
 import inetsoft.util.audit.*;
 import inetsoft.util.log.LogLevel;
 import inetsoft.web.RecycleBin;
@@ -1514,6 +1515,20 @@ public class UserTreeService {
                   "em.properties.orgOverrideNotAllowed", property.name()),
                LogLevel.INFO, false);
          }
+
+         // the same rule as EM All Properties. A value already stored is posted back unchanged,
+         // and doesn't block the save.
+         if((siteAdmin || propertyNames.contains(property.name())) &&
+            !Tool.equals(property.value(),
+                         SreeEnv.getProperty(orgPrefix + property.name(), false, false)))
+         {
+            String problem = PropertyValueValidator.findProblem(
+               property.name(), property.value(), principal);
+
+            if(problem != null) {
+               throw new MessageException(problem, LogLevel.INFO, false);
+            }
+         }
       }
 
       OrganizationManager.runInOrgScope(oldOrg.getId(), () -> {
@@ -1525,7 +1540,8 @@ public class UserTreeService {
                continue;
             }
 
-            SreeEnv.setProperty(property.name(), property.value(), true);
+            SreeEnv.setProperty(property.name(), PropertyValueValidator.canonicalize(
+               property.name(), property.value()), true);
             saveProperties = true;
          }
 
