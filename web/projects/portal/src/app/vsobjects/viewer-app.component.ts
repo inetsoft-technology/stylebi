@@ -542,6 +542,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    // viewer-chosen zoom that scales the content to the viewer area (client side only): "screen"
    // fits the whole content, "width" fits the width and leaves vertical scrolling
    fitMode: "screen" | "width" | null = null;
+   // phone-width viewer of a dashboard without a device layout: the first time the content
+   // bounds are known the viewer starts in fit-width instead of cropping the desktop layout
+   private autoFitPending = false;
+   private autoFitDone = false;
    fitToWidth: boolean = false;
    balancePadding: boolean = false;
    //is open the formatPane
@@ -589,6 +593,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    // range shared by the zoom presets, the custom zoom field and fit to screen
    static readonly MIN_ZOOM = 0.2;
    static readonly MAX_ZOOM = 2.0;
+   // a phone viewport: below this CSS width a dashboard without a device layout starts fitted
+   static readonly AUTO_FIT_MAX_VIEWPORT_WIDTH = 768;
    readonly minZoomPercent = ViewerAppComponent.MIN_ZOOM * 100;
    readonly maxZoomPercent = ViewerAppComponent.MAX_ZOOM * 100;
    public cancelled = false;
@@ -1788,6 +1794,26 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.scale = this.clampZoom(Number((percent / 100).toFixed(2)));
       this.scaleService.setScale(this.scale);
       input.value = String(this.zoomPercent);
+   }
+
+   /**
+    * Arm the one-time fit-width start. scaleToScreen is also what the server sets when a
+    * device layout was applied (ViewsheetLayout.apply), so a false value on a phone means the
+    * desktop layout is shown as designed and would otherwise be cropped at the right edge.
+    */
+   private updateAutoFit(): void {
+      if(this.autoFitDone) {
+         return;
+      }
+
+      this.autoFitPending = this.mobileDevice && !this.embed && !this.preview &&
+         !this.scaleToScreen &&
+         window.innerWidth < ViewerAppComponent.AUTO_FIT_MAX_VIEWPORT_WIDTH;
+   }
+
+   /** The zoom menu of the mobile toolbar (the desktop zoom menu is not rendered on mobile). */
+   isMobileZoomVisible(): boolean {
+      return this.mobileDevice && !this.isPermissionForbidden("Zoom");
    }
 
    zoomLayout(zoom: ZoomOptions): void {
@@ -3418,6 +3444,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.showAnnotations = command.annotation;
       this.isMetadata = command.info["isMetadata"];
       this.scaleToScreen = command.info["scaleToScreen"];
+      this.updateAutoFit();
       this.viewsheetBackground = command.info["viewsheetBackground"];
       this.name = command.assemblyInfo["name"];
       this.accessible = command.info["accessible"];
@@ -4145,6 +4172,20 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             bounds.right = Math.max(bounds.right, left + width);
             return bounds;
          }, {top: NaN, left: NaN, bottom: 0, right: 0});
+      }
+
+      if(this.autoFitPending && this.allAssemblyBounds.right > 0) {
+         // a manual zoom made before the content arrived wins
+         this.autoFitPending = false;
+         this.autoFitDone = true;
+
+         // only to shrink a dashboard that is wider than the screen; a narrower one stays at 100%
+         const root = this.viewerRoot?.nativeElement;
+         const needed = this.allAssemblyBounds.right + Math.max(0, this.allAssemblyBounds.left || 0);
+
+         if(this.fitMode === null && this.scale === 1 && !!root && needed > root.clientWidth) {
+            this.fitMode = "width";
+         }
       }
 
       if(this.fitToScreen) {
@@ -4986,6 +5027,14 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             visible: () => this.isRefreshViewsheetVisible(),
             enabled: () => true,
             action: () => this.refreshViewsheetByUser(),
+         },
+         {
+            id: () => "mobile zoom",
+            label: () => "_#(js:Zoom)",
+            icon: () => "zoom-in-icon",
+            visible: () => this.isMobileZoomVisible(),
+            enabled: () => true,
+            action: () => null,
          },
          {
             id: () => "mobile email",

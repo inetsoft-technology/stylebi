@@ -308,11 +308,42 @@
         </li>
       </ul>
     </ng-template>
+    <ng-template #mobileZoomDropdown>
+      <div class="dropdown-pane view-zoom view-zoom-pane zoom-menu mobile-zoom-menu py-2">
+        <button class="dropdown-item zoom-option" *ngIf="isFitZoomVisible()"
+                (click)="zoomLayout(zoomOptions.ZOOM_FIT_WIDTH)"
+                [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_FIT_WIDTH)"
+                [attr.aria-current]="isZoomItemSelected(zoomOptions.ZOOM_FIT_WIDTH) ? 'true' : null">
+          _#(Fit to Width)
+        </button>
+        <button class="dropdown-item zoom-option" *ngIf="isFitZoomVisible()"
+                (click)="zoomLayout(zoomOptions.ZOOM_FIT)"
+                [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_FIT)"
+                [attr.aria-current]="isZoomItemSelected(zoomOptions.ZOOM_FIT) ? 'true' : null">
+          _#(Fit to Screen)
+        </button>
+        <button class="dropdown-item zoom-option" (click)="zoomLayout(zoomOptions.ZOOM_60)"
+                [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_60)"
+                [attr.aria-current]="isZoomItemSelected(zoomOptions.ZOOM_60) ? 'true' : null">
+          60%
+        </button>
+        <button class="dropdown-item zoom-option" (click)="zoomLayout(zoomOptions.ZOOM_100)"
+                [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_100)"
+                [attr.aria-current]="isZoomItemSelected(zoomOptions.ZOOM_100) ? 'true' : null">
+          100%
+        </button>
+        <button class="dropdown-item zoom-option" (click)="zoomLayout(zoomOptions.ZOOM_140)"
+                [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_140)"
+                [attr.aria-current]="isZoomItemSelected(zoomOptions.ZOOM_140) ? 'true' : null">
+          140%
+        </button>
+      </div>
+    </ng-template>
     <div *ngIf="mobileDevice && !mobileToolbarVisible" class="d-flex">
       <ng-container *ngIf="!!showingActions">
         <ng-container  *ngFor="let group of showingActions">
           <ng-container *ngFor="let action of group.actions">
-            <button *ngIf="action.visible() && action.id() != 'mobile social sharing'"
+            <button *ngIf="action.visible() && action.id() != 'mobile social sharing' && action.id() != 'mobile zoom'"
                     type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
                     [disabled]="!action.enabled()" (click)="action.action()">
               <i [class]="action.icon()" [class.icon-disabled] = "!action.enabled()" aria-hidden="true"></i>
@@ -322,6 +353,13 @@
                     type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
                     [disabled]="!action.enabled()"
                     [fixedDropdown]="shareDropdown" dropdownPlacement="bottom">
+              <i [class]="action.icon()" [class.icon-disabled] = "!action.enabled()" aria-hidden="true"></i>
+              <span class="visually-hidden" [innerHTML]="action.label()"></span>
+            </button>
+            <button *ngIf="action.visible() && action.id() == 'mobile zoom'"
+                    type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
+                    [disabled]="!action.enabled()"
+                    [fixedDropdown]="mobileZoomDropdown" dropdownPlacement="bottom">
               <i [class]="action.icon()" [class.icon-disabled] = "!action.enabled()" aria-hidden="true"></i>
               <span class="visually-hidden" [innerHTML]="action.label()"></span>
             </button>
@@ -338,12 +376,22 @@
           <ng-template #dropdownMenu>
             <div class="dropdown-pane mobile-dropdown py-2" *ngIf="group">
               <ng-container *ngFor="let action of group.actions">
-                <div class="action-item" *ngIf="action.id() != 'mobile social sharing'">
+                <div class="action-item" *ngIf="action.id() != 'mobile social sharing' && action.id() != 'mobile zoom'">
                   <a *ngIf="action.visible()" class="dropdown-item" (click)="action.action()">
                     <div class="d-flex align-contents-center align-items-center">
                       <i [class]="action.icon()" aria-hidden="true"></i>
                       <span class="px-2" [innerHTML]="action.label()"></span>
                     </div>
+                  </a>
+                </div>
+                <div class="action-item" *ngIf="action.id() == 'mobile zoom'" blockMouse>
+                  <a *ngIf="action.visible()" class="dropdown-item"
+                     [fixedDropdown]="mobileZoomDropdown" dropdownPlacement="bottom">
+                    <div class="d-flex align-contents-center align-items-center">
+                      <i [class]="action.icon()" aria-hidden="true"></i>
+                      <span class="px-2" [innerHTML]="action.label()"></span>
+                    </div>
+                    <i class="mat-menu-submenu-icon" aria-hidden="true"></i>
                   </a>
                 </div>
                 <div class="action-item" *ngIf="action.id() == 'mobile social sharing'" blockMouse>

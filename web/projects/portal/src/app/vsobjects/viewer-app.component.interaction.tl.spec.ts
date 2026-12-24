@@ -1362,3 +1362,111 @@ describe("ViewerAppComponent — #85033 lightExport request parameter", () => {
          ["//../export/viewsheet/rt-1?match=true&current=true&previewPrintLayout=true"]);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Mobile zoom menu and the fit-width start of a dashboard without a device layout
+// ---------------------------------------------------------------------------
+
+describe("ViewerAppComponent — mobile fit-width start", () => {
+   const widthDescriptor = Object.getOwnPropertyDescriptor(window, "innerWidth");
+
+   afterEach(() => {
+      if(widthDescriptor) {
+         Object.defineProperty(window, "innerWidth", widthDescriptor);
+      }
+      else {
+         delete (window as any).innerWidth;
+      }
+   });
+
+   function phone(comp: any, innerWidth = 412) {
+      Object.defineProperty(window, "innerWidth", {configurable: true, value: innerWidth});
+      comp.mobileDevice = true;
+      comp.embed = false;
+      comp.preview = false;
+      comp.scaleToScreen = false;
+      comp.viewerRoot = {nativeElement: {clientWidth: 400, clientHeight: 700}};
+      comp.vsObjects = [{visible: true, objectFormat: {top: 0, left: 0, width: 1000, height: 600}}];
+   }
+
+   it("fits the width the first time the content is known", async () => {
+      const { comp } = await renderComponent();
+      phone(comp);
+
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      expect(comp.fitMode).toBe("width");
+      expect(comp.scale).toBeCloseTo(0.4);
+   });
+
+   it("does not enlarge a dashboard that already fits the screen width", async () => {
+      const { comp } = await renderComponent();
+      phone(comp);
+      (comp as any).vsObjects = [{visible: true, objectFormat: {top: 0, left: 0, width: 300, height: 600}}];
+
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      expect(comp.fitMode).toBeNull();
+      expect(comp.scale).toBe(1);
+   });
+
+   it("does not fit when a device layout was applied (scaleToScreen)", async () => {
+      const { comp } = await renderComponent();
+      phone(comp);
+      comp.scaleToScreen = true;
+
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      expect(comp.fitMode).toBeNull();
+      expect(comp.scale).toBe(1);
+   });
+
+   it("does not fit on a wide viewport, on a desktop browser or in embed", async () => {
+      const { comp } = await renderComponent();
+      phone(comp, 1024);
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+      expect(comp.fitMode).toBeNull();
+
+      phone(comp);
+      comp.mobileDevice = false;
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+      expect(comp.fitMode).toBeNull();
+
+      phone(comp);
+      comp.embed = true;
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+      expect(comp.fitMode).toBeNull();
+   });
+
+   it("applies once: a manual zoom afterwards is kept when the info arrives again", async () => {
+      const { comp } = await renderComponent();
+      phone(comp);
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      comp.zoomLayout(ZoomOptions.ZOOM_100);
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      expect(comp.fitMode).toBeNull();
+      expect(comp.scale).toBe(1);
+   });
+
+   it("shows the mobile zoom button only on a mobile device without the Zoom permission block",
+      async () => {
+         const { comp } = await renderComponent();
+         comp.mobileDevice = false;
+         expect(comp.isMobileZoomVisible()).toBe(false);
+
+         comp.mobileDevice = true;
+         comp.setMobileToolbarActions();
+         expect(comp.isMobileZoomVisible()).toBe(true);
+         expect(comp.mobileToolbarActions[0].actions.some(a => a.id() === "mobile zoom")).toBe(true);
+      });
+});
