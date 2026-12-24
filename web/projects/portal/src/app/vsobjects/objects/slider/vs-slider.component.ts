@@ -129,9 +129,10 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
       ));
 
       // Put the value label beside the handle only when it cannot fit above it without
-      // overlap: handle half height (16.5) - 1px + the part of a 1em line box holding glyphs.
+      // overlap: handle half height (16.5) + the part of a 1em line box holding glyphs,
+      // less a half pixel that glyph rounding leaves blank.
       const fontSize = /(\d+(?:\.\d+)?)px/.exec(this.model.objectFormat.font || "");
-      this.labelBeside = this.verticalCenter < 15.5 + 0.7 * (fontSize ? Number(fontSize[1]) : 11);
+      this.labelBeside = this.verticalCenter < 16 + 0.72 * (fontSize ? Number(fontSize[1]) : 11);
 
       // calculate the tick size
       this.tickSize = GuiTool.measureText("|", this.getFont());

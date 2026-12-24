@@ -100,10 +100,10 @@
   display: block;
   position: absolute;
   transform: translateX(-50%);
-  // Above the handle, 4px clear of it when there is room. On a short slider it
+  // Above the handle, well clear of it when there is room. On a short slider it
   // moves down, but only the blank 0.12em above the glyphs may leave the
   // component's top edge. --slider-wrapper-top equals verticalCenter (set in TS).
-  top: max(calc(-1 * var(--slider-handle-height) / 2 - 4px - 1em),
+  top: max(calc(-1 * var(--slider-handle-height) / 2 - 9px - 1em),
            calc(-1 * var(--slider-wrapper-top) - 0.12em));
   padding: 0;
   border-radius: var(--slider-label-border-radius);

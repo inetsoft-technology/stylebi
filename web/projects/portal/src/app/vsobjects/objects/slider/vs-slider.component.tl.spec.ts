@@ -108,15 +108,23 @@ describe("VSSlider", () => {
          expect(withHeight(h).labelBeside).toBe(true);
       });
 
-      it.each([60, 80, 120])("should keep the label above the handle at height %i", (h) => {
+      it.each([61, 80, 120])("should keep the label above the handle at height %i", (h) => {
          expect(withHeight(h).labelBeside).toBe(false);
       });
 
-      // the cut-over follows the font size: 24px => verticalCenter < 32.3
+      // the cut-over follows the font size: 11px => verticalCenter < 23.92, 12px => < 24.64
+      it.each([["11px Arial", 59, 60], ["12px Arial", 60, 61]])(
+         "should cut over between the two heights for %s", (font, beside, above) =>
+      {
+         expect(withHeight(beside, font).labelBeside).toBe(true);
+         expect(withHeight(above, font).labelBeside).toBe(false);
+      });
+
+      // 24px => verticalCenter < 33.28
       it("should move a large label beside the handle on a taller slider", () => {
          const font = "bold 24px Roboto, arial";
-         expect(withHeight(68, font).labelBeside).toBe(true);
-         expect(withHeight(69, font).labelBeside).toBe(false);
+         expect(withHeight(69, font).labelBeside).toBe(true);
+         expect(withHeight(70, font).labelBeside).toBe(false);
       });
 
       it("should assume an 11px label when the font has no size", () => {
