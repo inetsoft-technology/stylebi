@@ -464,6 +464,19 @@ public class OpenViewsheetEvent implements Serializable {
       this.embedHideChartTitle = embedHideChartTitle;
    }
 
+   /**
+    * Gets the host page's theme attribute, as the page wrote it.
+    *
+    * @return "light", "dark" (any case), another value that is then ignored, or null for none.
+    */
+   public String getEmbedTheme() {
+      return embedTheme;
+   }
+
+   public void setEmbedTheme(String embedTheme) {
+      this.embedTheme = embedTheme;
+   }
+
    public Dimension getMaxModeSize() {
       return maxModeSize;
    }
@@ -548,6 +561,7 @@ public class OpenViewsheetEvent implements Serializable {
    private Dimension embedAssemblySize;
    private boolean embed;
    private boolean embedHideChartTitle;
+   private String embedTheme;
    private Dimension maxModeSize;
    // a HashMap so that the event stays serializable
    private final HashMap<String, Object> extensionAttributes = new HashMap<>();
