@@ -28,6 +28,8 @@ import inetsoft.web.portal.ShellDarkMode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.w3c.dom.Element;
+
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -123,7 +125,7 @@ public final class FollowPortal {
       {
          String light = xml(vs);
          int moved = stamp(vs, mark);
-         vs.getViewsheetInfo().setFollowSnapshot(new Snapshot(light, normalize(xml(vs))));
+         vs.getViewsheetInfo().setFollowSnapshot(new Snapshot(light, xml(vs)));
          return moved;
       }
 
@@ -141,20 +143,38 @@ public final class FollowPortal {
       return VizModernizeUtil.applyMarkToMarked(vs, mark);
    }
 
-   private static Viewsheet storedLight(Viewsheet vs) {
-      if(!(vs.getViewsheetInfo().getFollowSnapshot() instanceof Snapshot snap) ||
-         !snap.dark.equals(normalize(xml(vs))))
-      {
+   /**
+    * The sheet written from the stored light state and the current sheet, see {@link FollowMerge}.
+    * Null when this copy has no snapshot or anything fails; the caller then re-seeds.
+    */
+   private static Viewsheet merged(Viewsheet vs, Viewsheet reseeded) {
+      if(!(vs.getViewsheetInfo().getFollowSnapshot() instanceof Snapshot snap)) {
          return null;
       }
 
       try {
-         Viewsheet stored = new Viewsheet();
-         stored.parseXML(Tool.parseXML(new StringReader(snap.light)).getDocumentElement());
-         return stored;
+         Element light = Tool.parseXML(new StringReader(snap.light)).getDocumentElement();
+         Element dark = Tool.parseXML(new StringReader(snap.dark)).getDocumentElement();
+         // an assembly added since the stamp was created under the dark mark
+         VizModernizeUtil.refreshLightDefaults(reseeded, FollowMerge.assemblyNames(dark), () -> {
+            try {
+               Viewsheet host = new Viewsheet();
+               host.parseXML(light);
+               return host;
+            }
+            catch(Exception e) {
+               LOG.debug("Could not read the stored light state", e);
+               return null;
+            }
+         });
+         Element current = Tool.parseXML(new StringReader(xml(vs))).getDocumentElement();
+         Element seeded = Tool.parseXML(new StringReader(xml(reseeded))).getDocumentElement();
+         Viewsheet out = new Viewsheet();
+         out.parseXML(FollowMerge.merge(light, dark, current, seeded));
+         return out;
       }
       catch(Exception e) {
-         LOG.debug("Could not restore the stored light state", e);
+         LOG.debug("Could not merge the stored light state", e);
          return null;
       }
    }
@@ -167,11 +187,6 @@ public final class FollowPortal {
       return buf.toString();
    }
 
-   // the save time is not a change of the sheet
-   private static String normalize(String xml) {
-      return xml.replaceFirst(" modified=\"\\d*\"", "");
-   }
-
    private record Snapshot(String light, String dark) implements java.io.Serializable {
    }
 
@@ -182,16 +197,14 @@ public final class FollowPortal {
     * keeps its look.
     */
    public static Viewsheet canonical(Viewsheet vs) {
-      if(!isFollow(vs) || !VizModernizeUtil.hasMarkedOtherThan(vs, VizMark.MODERN_LIGHT)) {
+      // a copy that was stamped for a dark shell is written from the stored light state even when
+      // nothing carries a dark mark any more: the look values the stamp wrote outlive a mark
+      boolean stamped = isFollow(vs) && vs.getViewsheetInfo().getFollowSnapshot() != null;
+
+      if(!isFollow(vs) ||
+         !stamped && !VizModernizeUtil.hasMarkedOtherThan(vs, VizMark.MODERN_LIGHT))
+      {
          return vs;
-      }
-
-      // nothing changed since the stamp: the file is exactly what was loaded. Re-seeding a dark
-      // copy back to light cannot give that, because a seed does not undo every default it wrote
-      Viewsheet stored = storedLight(vs);
-
-      if(stored != null) {
-         return stored;
       }
 
       Viewsheet copy = vs.clone();
@@ -203,6 +216,11 @@ public final class FollowPortal {
 
       VizModernizeUtil.applyMarkToMarked(copy, VizMark.MODERN_LIGHT);
       VizModernizeUtil.restoreStoredLight(copy);
-      return copy;
+
+      // a seed does not undo every default the dark stamp wrote (a format's defined flags), so
+      // what the author did not change since the stamp is taken from the stored light state, and
+      // only a place the author changed keeps the re-seeded value
+      Viewsheet merged = merged(vs, copy);
+      return merged != null ? merged : copy;
    }
 }

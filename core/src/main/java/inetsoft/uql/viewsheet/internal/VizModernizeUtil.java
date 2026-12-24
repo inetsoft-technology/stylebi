@@ -23,7 +23,10 @@ import inetsoft.uql.CompositeValue;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.TabVSAssembly;
+import inetsoft.report.TableDataPath;
 import inetsoft.uql.viewsheet.VSAssembly;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.VSFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.AxisDescriptor;
 import inetsoft.uql.viewsheet.graph.CandleVSChartInfo;
@@ -49,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -193,6 +197,78 @@ public final class VizModernizeUtil {
    public static void restoreStoredLight(Viewsheet vs) {
       for(VSAssemblyInfo info : collect(vs, i -> i instanceof TableDataVSAssemblyInfo)) {
          ((TableDataVSAssemblyInfo) info).restoreStartingForeground();
+      }
+   }
+
+   /**
+    * Give the assemblies that are not in the given set the DEFAULT look a new light assembly of
+    * their type gets, which the light seed alone does not give an assembly created under a dark
+    * mark (it leaves the defined flags the dark seed wrote). Only DEFAULT tiers change. The
+    * supplier gives the stored light sheet, on which each assembly's twin is created.
+    */
+   public static void refreshLightDefaults(Viewsheet vs, Set<String> except,
+                                           java.util.function.Supplier<Viewsheet> lightHost)
+   {
+      Viewsheet host = null;
+
+      for(Assembly assembly : vs.getAssemblies(true)) {
+         if(!(assembly instanceof VSAssembly vsa) || vsa.getVSAssemblyInfo() == null) {
+            continue;
+         }
+
+         VSAssemblyInfo info = vsa.getVSAssemblyInfo();
+
+         if(info.getVizMark() == null || info.isEmbedded() || info.getName() == null ||
+            except.contains(info.getName()) || info.chromeSlots().isEmpty())
+         {
+            continue;
+         }
+
+         if(host == null) {
+            // the stored light sheet: a new assembly is created on it as the light session would
+            host = lightHost.get();
+         }
+
+         VSAssemblyInfo twin = lightTwin(vsa, host);
+         VizMark was = info.getVizMark();
+
+         if(twin == null) {
+            ChromeReset.refreshDefaults(info, ChromeReset.freshDefaults(info, VizMark.MODERN_LIGHT));
+         }
+         else {
+            // the DEFAULT tier is the twin's as it is, flags included, which a copy of the values
+            // cannot reproduce
+            for(TableDataPath path : twin.getFormatInfo().getPaths()) {
+               VSCompositeFormat from = twin.getFormatInfo().getFormat(path);
+               VSCompositeFormat to = info.getFormatInfo().getFormat(path);
+
+               if(from != null && to != null) {
+                  to.setDefaultFormat((VSFormat) from.getDefaultFormat().clone());
+               }
+            }
+         }
+
+         info.setVizMark(was);
+      }
+   }
+
+   // an assembly of the type created the way the composer creates one, on a light host
+   private static VSAssemblyInfo lightTwin(VSAssembly assembly, Viewsheet host) {
+      if(host == null) {
+         return null;
+      }
+
+      try {
+         VSAssembly twin = assembly.getClass().getConstructor(Viewsheet.class, String.class)
+            .newInstance(host, assembly.getName());
+         twin.getVSAssemblyInfo().initDefaultFormat();
+         // the sheet completes an assembly's formats when it takes it in
+         host.addAssembly(twin);
+         host.removeAssembly(twin.getName());
+         return twin.getVSAssemblyInfo();
+      }
+      catch(Exception | LinkageError e) {
+         return null;
       }
    }
 

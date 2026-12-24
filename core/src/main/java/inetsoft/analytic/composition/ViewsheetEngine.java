@@ -1025,7 +1025,8 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
          if(vs.getVSAssemblyInfo().getVizMark() != null) {
             VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
             vs.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
-            FollowPortal.stamp(vs, user);
+            // an author's session writes the sheet, so it keeps the light state
+            FollowPortal.stamp(vs, user, true);
          }
 
          SheetExtensionSupport.get().initSheet(vs, sheetData);
