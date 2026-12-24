@@ -91,6 +91,35 @@ export const NARROW_HEADER_ICON_WIDTH = 100;
 export const CAPSULE_ROOM_ONE = 28;
 export const CAPSULE_ROOM_TWO = 50;
 
+// TEMPORARY tap diagnostics, shown only when the page was opened with ?tapdebug=1
+const TAP_DEBUG = /[?&]tapdebug=1/.test(window.location.search);
+const tapDebugLines: string[] = [];
+
+function tapDebug(line: string): void {
+   if(!TAP_DEBUG) {
+      return;
+   }
+
+   let box = document.getElementById("tap-debug-box");
+
+   if(!box) {
+      box = document.createElement("div");
+      box.id = "tap-debug-box";
+      box.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;" +
+         "background:rgba(0,0,0,.8);color:#0f0;font:11px monospace;padding:4px;" +
+         "pointer-events:none;white-space:pre";
+      document.body.appendChild(box);
+   }
+
+   tapDebugLines.push(line);
+
+   if(tapDebugLines.length > 8) {
+      tapDebugLines.shift();
+   }
+
+   box.textContent = tapDebugLines.join("\n");
+}
+
 @Component({
     selector: "vs-table-cell,[vs-table-cell]",
     templateUrl: "vs-table-cell.component.html",
@@ -514,6 +543,9 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       this.touchStartInfo = touch
          ? {event, x: touch.clientX, y: touch.clientY, time: Date.now()} : null;
 
+      tapDebug("start touches=" + (event.touches?.length) + " x=" +
+         Math.round(touch?.clientX) + " y=" + Math.round(touch?.clientY));
+
       if(!touch) {
          this.onDown(event);
       }
@@ -524,6 +556,15 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       const start = this.touchStartInfo;
       this.touchStartInfo = null;
       const touch = event.changedTouches?.[0];
+
+      if(start && touch) {
+         tapDebug("end dx=" + Math.round(touch.clientX - start.x) + " dy=" +
+            Math.round(touch.clientY - start.y) + " ms=" + (Date.now() - start.time) +
+            " limit=" + VSTableCell.TAP_MAX_MOVE + "px/" + VSTableCell.TAP_MAX_MS + "ms");
+      }
+      else {
+         tapDebug("end without start, start=" + !!start + " touch=" + !!touch);
+      }
 
       if(start && touch &&
          Math.hypot(touch.clientX - start.x, touch.clientY - start.y) <=
@@ -536,11 +577,13 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
    @HostListener("touchcancel")
    onTouchCancel(): void {
+      tapDebug("CANCEL");
       this.touchStartInfo = null;
    }
 
    @HostListener("click", ["$event"])
    onDown(event: MouseEvent|TouchEvent): void {
+      tapDebug("onDown " + event.type + " table.selected=" + (this.table as any)?.selected);
       if(!(this.drillIcon && event.target === this.drillIcon.nativeElement
            || event instanceof MouseEvent && GuiTool.isMobileDevice()))
       {
