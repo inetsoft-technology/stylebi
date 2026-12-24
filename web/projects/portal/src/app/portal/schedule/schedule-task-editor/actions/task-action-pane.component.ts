@@ -647,11 +647,12 @@ export class TaskActionPane implements OnInit, AfterViewInit {
          dashboardMap: this.model.dashboardMap,
          formats: this.model.vsMailFormats
       };
+      // the selected row is judged by its own action form; the task Name (parentForm) is not part of it
       const selected = this.selectedRow;
       const items = (this.model.actions || []).map((a, i) => ({
          summary: actionSummary(a, context),
          attention: a?.actionType === "ViewsheetAction" &&
-            (i === selected && !!this.form && !this.isValid() || !!actionProblem(a))
+            (i === selected && !!this.form ? !this.form.valid : !!actionProblem(a))
       }));
       this._rowItems = stableRows(this._rowItems, items);
 

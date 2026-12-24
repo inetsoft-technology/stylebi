@@ -105,4 +105,3 @@ describe("Schedule page look scss", () => {
          /> \.dialog-footer-reason:not\(:empty\) \{\s*flex: 0 0 100%;\s*order: -1;/);
    });
 });
-

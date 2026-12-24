@@ -68,6 +68,8 @@ export interface SummaryLabels {
    afterTask: string;
    noDays: string;
    noDay: string;
+   /** The suffix of the local time zone's label, as the time zone list appends it. */
+   localTimeZone?: string;
    noMonths: string;
    noTask: string;
    noStartTime: string;
@@ -110,6 +112,7 @@ export function defaultSummaryLabels(): SummaryLabels {
       afterTask: "_#(js:schedule.row.after)",
       noDays: "_#(js:no days chosen)",
       noDay: "_#(js:no day chosen)",
+      localTimeZone: "_#(js:em.scheduler.localtimezone)",
       noMonths: "_#(js:no months chosen)",
       noTask: "_#(js:no task chosen)",
       noStartTime: "_#(js:no start time)",
@@ -256,12 +259,20 @@ function join(lead: string, parts: string[]): RowSummary {
    return {lead, rest, text: rest ? lead + SUMMARY_SEPARATOR + rest : lead};
 }
 
-/** The zone of a row: its own stored label without a trailing "(local time zone)". */
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The zone of a row: its own stored label without the trailing " (local time zone)" the time zone list
+ * appends. The suffix is the localized one (em.scheduler.localtimezone, as time-zone.service.ts adds it);
+ * the English one is stripped too.
+ */
 export function zoneText(c: TimeConditionModel, ctx?: ConditionSummaryContext): string {
    const zone = (c.timeZoneLabel || (c.timeZone && ctx?.zoneLabel?.(c.timeZone)) || c.timeZone || "")
       .trim();
+   const suffixes = [ctx?.labels?.localTimeZone ?? "_#(js:em.scheduler.localtimezone)",
+                     "local time zone"].filter(x => !!x).map(escapeRegExp);
 
-   return zone.replace(/\s*\(local time zone\)\s*$/i, "").trim();
+   return zone.replace(new RegExp("\\s*\\((?:" + suffixes.join("|") + ")\\)\\s*$", "i"), "").trim();
 }
 
 /** The start time of a Daily, Weekly or Monthly row: the range's label, the clock, or no start time. */

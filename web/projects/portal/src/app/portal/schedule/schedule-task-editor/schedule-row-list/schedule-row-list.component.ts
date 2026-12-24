@@ -138,7 +138,12 @@ export class ScheduleRowList {
             setTimeout(again, 30);
          }
          else {
-            focus();
+            // only when focus is still where the closing dialog left it; never steal a move of the user's
+            const active = doc.activeElement;
+
+            if(!active || active === doc.body || active.classList.contains("schedule-row-list__del")) {
+               focus();
+            }
          }
       };
 

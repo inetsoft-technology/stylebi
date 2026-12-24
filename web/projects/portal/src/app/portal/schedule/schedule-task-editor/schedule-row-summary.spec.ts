@@ -323,6 +323,19 @@ describe("schedule row summary (S-*)", () => {
          expect(zoneText(time({timeZoneLabel: "Mine"}), ctx({zoneLabel}))).toBe("Mine");
       });
 
+      it("DR14: the localized local-time-zone suffix is stripped, and the English one too", () => {
+         const fr = ctx({labels: {...EN, localTimeZone: "zone horaire locale"}});
+
+         expect(zoneText(time({timeZoneLabel: "Heure de l'Est (zone horaire locale)"}), fr))
+            .toBe("Heure de l'Est");
+         expect(zoneText(time({timeZoneLabel: "Eastern Standard Time (local time zone)"}), fr))
+            .toBe("Eastern Standard Time");
+         // regex characters in the translation are literal
+         const odd = ctx({labels: {...EN, localTimeZone: "loc.(x)+"}});
+         expect(zoneText(time({timeZoneLabel: "UTC (loc.(x)+)"}), odd)).toBe("UTC");
+         expect(zoneText(time({timeZoneLabel: "UTC (locAAx)+)"}), odd)).toBe("UTC (locAAx)+)");
+      });
+
       it("falls back to the zone id and leaves the part out when there is none", () => {
          expect(zoneText(time({timeZoneLabel: undefined}))).toBe("America/New_York");
          expect(text(time({timeZoneLabel: undefined, timeZone: undefined}))).toBe("Daily \u00b7 01:30");

@@ -20,6 +20,9 @@
  * "Multiple Actions" button. Criteria ids (A1-A6, B6, C1-C5, D4) are in the test names.
  */
 import { screen } from "@testing-library/angular";
+import { UntypedFormControl, Validators } from "@angular/forms";
+import { server } from "@test-mocks/server";
+import { http, HttpResponse } from "msw";
 import { Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComponentTool } from "../../../../common/util/component-tool";
@@ -55,6 +58,27 @@ afterEach(() => {
 });
 
 describe("TaskActionPane, Modern look", () => {
+   describe("rework round 3 (NA-sel)", () => {
+      it("NA-sel: an invalid task Name disables Save but does not flag a complete selected action", async () => {
+         server.use(
+            http.get("*/api/portal/schedule/task/action/bookmarks", () => HttpResponse.json([])),
+            http.get("*/api/portal/schedule/task/action/viewsheet/highlights", () => HttpResponse.json([])),
+            http.get("*/api/portal/schedule/task/action/hasPrintLayout", () => HttpResponse.json(false)),
+            http.get("*/api/portal/schedule/task/action/viewsheet/parameters", () => HttpResponse.json([])),
+            http.get("*/api/portal/schedule/task/action/viewsheet/tableDataAssemblies",
+                     () => HttpResponse.json([])));
+         const model = makeModel({actions: [makeAction({sheet: "1^128^__NULL__^Examples/Census"} as any)]});
+         const {comp, fixture, parentForm} = await renderTaskActionPane(model);
+         parentForm.addControl("name", new UntypedFormControl("", Validators.required));
+         fixture.detectChanges();
+
+         expect(comp.form.valid).toBe(true);
+         expect(comp.saveDisabled).toBe(true);
+         expect(comp.rowItems[0].attention).toBe(false);
+         expect(document.querySelector(".schedule-row-list__status")).toBeNull();
+      });
+   });
+
    describe("one editor with a list under it (A1, A5)", () => {
       it("never shows the old list screen and has no Multiple Actions button", async () => {
          const {comp} = await renderTaskActionPane(THREE());
