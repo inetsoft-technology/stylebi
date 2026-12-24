@@ -3340,15 +3340,21 @@ p-data-sources-tree-view .tree-container {
 }
 
 // Phone layout of the Repository tab (chosen by user agent, see GuiTool.isMobileDevice): keep the touch
-// targets the tab had before the modern rows, 36px for a row, the Search button and the star, instead of
-// the 32 / 24 / 30px of the desktop panel. The field and the rows keep their look and edges.
+// targets the tab had before the modern rows, 36px for the Search button and the star (rows are larger, below),
+// instead of the 32 / 24 / 30px of the desktop panel. The field and the rows keep their look and edges.
 .viz-shell p-repository-mobile-view p-repository-tree-view {
   --tree-search-btn-size: 36px;
   --tree-search-btn-pad: var(--inet-space-4);
   --tree-search-btn-start: var(--inet-space-2);
 
+  // rows are 48px tall with 15px labels, the touch size of the iOS / Android list guidelines (44 / 48)
   .tree-node.tree-node-hover {
+    min-height: 48px;
     padding-block: var(--inet-space-3);
+
+    .tree-node-label {
+      font-size: 15px;
+    }
   }
 
   .repository-tree-toolbar > ul.nav:nth-of-type(2) .nav-link {

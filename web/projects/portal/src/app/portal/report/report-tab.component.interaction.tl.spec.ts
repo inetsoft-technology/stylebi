@@ -33,6 +33,8 @@
  */
 
 import { waitFor } from "@testing-library/angular";
+import { TestBed } from "@angular/core/testing";
+import { PageTabService } from "../../viewer/services/page-tab.service";
 import { NavigationEnd } from "@angular/router";
 import { http, HttpResponse } from "msw";
 
@@ -83,6 +85,16 @@ describe("ReportTabComponent - interaction", () => {
          expect(mobileView.activePane).toBe("Repository");
          expect(notifications.danger).toHaveBeenCalledWith("boom");
          expect(comp.openedEntrys).toEqual([]);
+      });
+
+      it("should return the mobile view to the repository pane when the viewer is closed", () => {
+         const { comp } = createReportTabComponent();
+         const mobileView = attachReportTabMobileView(comp);
+         mobileView.activePane = "Viewer";
+
+         TestBed.inject(PageTabService).onViewerClosed.next();
+
+         expect(mobileView.activePane).toBe("Repository");
       });
 
       it("should dispatch INFO message commands to notifications", () => {

@@ -94,6 +94,7 @@ class FakePageTabService {
    _tabs: TabInfoModel[] = [];
    currentTab: TabInfoModel = null;
    onRefreshPage = new Subject<TabInfoModel>();
+   onViewerClosed = new Subject<void>();
 
    get tabs(): TabInfoModel[] {
       return this._tabs;

@@ -45,6 +45,7 @@ import { CurrentUser } from "../current-user";
 import { CurrentRouteService } from "../services/current-route.service";
 import { HideNavService } from "../services/hide-nav.service";
 import { HistoryBarService } from "../services/history-bar.service";
+import { PageTabService } from "../../viewer/services/page-tab.service";
 import { DashboardTabStateService } from "../../common/viewsheet-client/dashboard-tab-state.service";
 import { CollapseRepositoryTreeService } from "./desktop/collapse-repository-tree.service.component";
 import { ReportTabModel } from "./report-tab-model";
@@ -119,6 +120,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
                private collapseTreeService: CollapseRepositoryTreeService,
                private assetLoadingService: AssetLoadingService,
                private aiAssistantService: AiAssistantService,
+               private pageTabService: PageTabService,
                private dashboardTabState?: DashboardTabStateService,
                private dropdownService?: FixedDropdownService)
    {
@@ -141,6 +143,14 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
             }
          }
       ));
+
+      // on mobile only the viewer pane shows; once its dashboard is closed, return to the
+      // repository tree instead of leaving an empty workspace
+      this.subscriptions.add(this.pageTabService.onViewerClosed.subscribe(() => {
+         if(this.mobileView) {
+            this.mobileView.activePane = "Repository";
+         }
+      }));
 
       // ngOnInit may not be called if component is reused
       this.subscriptions.add(router.events.subscribe(event => {
