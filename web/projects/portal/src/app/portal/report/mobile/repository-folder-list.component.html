@@ -1,0 +1,67 @@
+<!--
+  ~ This file is part of StyleBI.
+  ~ Copyright (C) 2024  InetSoft Technology
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  -->
+@if (!flat) {
+  <div class="folder-title-bar">
+    @if (canGoBack) {
+      <button type="button" class="folder-back" title="_#(Back)" aria-label="_#(Back)"
+              (click)="back()">
+        <i class="chevron-left-icon icon-size-medium" aria-hidden="true"></i>
+      </button>
+    }
+    <h2 class="folder-title" [class.folder-title-top]="!canGoBack">{{title}}</h2>
+  </div>
+  @if (canGoBack) {
+    <button type="button" class="folder-path" [class.folder-path-expanded]="pathExpanded"
+            [attr.aria-expanded]="pathExpanded" (click)="togglePath()">
+      <span class="folder-path-text"><bdi dir="ltr">{{pathText}}</bdi></span>
+    </button>
+  }
+}
+<div class="folder-scroll">
+  <ul class="folder-list" [attr.aria-label]="flat ? (flatKind === 'search' ? '_#(Search)' : '_#(Favorites)') : title">
+    @for (row of rows; track row.node) {
+      <li>
+        <button type="button" class="folder-row" [class.bg-portal-node-selected]="row.selected"
+                [class.folder-row-selected]="row.selected"
+                [class.folder-row-two-line]="!!row.subtitle"
+                [attr.aria-current]="row.selected ? 'true' : null"
+                (click)="tapRow(row)">
+          <span class="folder-row-icon" [ngClass]="row.iconClass" aria-hidden="true"></span>
+          <span class="folder-row-text">
+            <span class="folder-row-label">{{row.label}}</span>
+            @if (row.subtitle) {
+              <span class="folder-row-subtitle">{{row.subtitle}}</span>
+            }
+          </span>
+          @if (row.favorite) {
+            <i class="star-icon folder-row-favorite" aria-hidden="true"></i>
+            <span class="visually-hidden">_#(Favorites)</span>
+          }
+          @if (row.folder) {
+            <i class="chevron-right-icon icon-size-small folder-row-chevron" aria-hidden="true"></i>
+          }
+        </button>
+      </li>
+    }
+  </ul>
+  @if (loading) {
+    <div class="folder-loading">
+      <i class="loading-icon--spin icon-size-large loading-icon" aria-hidden="true"></i>
+    </div>
+  }
+</div>

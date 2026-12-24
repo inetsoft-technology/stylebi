@@ -50,21 +50,28 @@
 </div>
 <span class="visually-hidden" role="heading" aria-label="_#(viewer.welcomePage.mainDes)"></span>
 <div class="repository-tree">
-  <repository-tree  [root]="currentRootNode" [showRoot]="currentRootNode?.type !== 'None'" [class.mobile-tree]="isMobile"
-    [showContextMenu]="true" [isMobile]="isMobile"
-    [expandAll]="searchMode ? false : model.expandAllNodes"
-    [showTooltip]="true" [showFavoriteIcon]="true"
-    [initExpanded]="searchMode"
-    [multiSelect]="!searchMode && !favoritesMode"
-    [draggable]="model.dragAndDrop"
-    [selectedNode]="selectedNode"
-    [autoRefreshEnabled]="!searchMode && !favoritesMode"
-    [isFavoritesTree]="favoritesMode"
-    [searchMode]="searchMode"
-    (nodeClicked)="nodeSelected($event)" (entryDeleted)="entryDeleted.emit($event)"
-    (autoRefreshTriggered)="refreshTree()" (editViewsheet)="editViewsheet.emit($event)"
-    (updateRootNode)="updateRootNode($event)">
-  </repository-tree>
+  @if (folderMode) {
+    <p-repository-folder-list [rootNode]="rootNode" [flatRoot]="currentRootNode !== rootNode ? currentRootNode : null"
+      [flatKind]="flatKind" [selectedEntry]="selectedEntry"
+      (entryOpened)="folderEntryOpened($event)" (flatExited)="leaveFlatMode()">
+    </p-repository-folder-list>
+  } @else {
+    <repository-tree  [root]="currentRootNode" [showRoot]="currentRootNode?.type !== 'None'" [class.mobile-tree]="isMobile"
+      [showContextMenu]="true" [isMobile]="isMobile"
+      [expandAll]="searchMode ? false : model.expandAllNodes"
+      [showTooltip]="true" [showFavoriteIcon]="true"
+      [initExpanded]="searchMode"
+      [multiSelect]="!searchMode && !favoritesMode"
+      [draggable]="model.dragAndDrop"
+      [selectedNode]="selectedNode"
+      [autoRefreshEnabled]="!searchMode && !favoritesMode"
+      [isFavoritesTree]="favoritesMode"
+      [searchMode]="searchMode"
+      (nodeClicked)="nodeSelected($event)" (entryDeleted)="entryDeleted.emit($event)"
+      (autoRefreshTriggered)="refreshTree()" (editViewsheet)="editViewsheet.emit($event)"
+      (updateRootNode)="updateRootNode($event)">
+    </repository-tree>
+  }
 </div>
 @if (loading) {
   <div class="tree-loading-icon">
