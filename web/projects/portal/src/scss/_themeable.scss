@@ -2279,6 +2279,14 @@ wizard-binding-tree .bg-node-selected {
   border-left-width: 0;
 }
 
+// The Repository splitter does not change its fill on hover; the global rule only adds a soft edge shadow. The
+// Schedule splitter filled the whole band with a grey on hover (the component's own rule), which brought the
+// framed rail back. Keep the white band and the shared shadow.
+:where(:root:not(.custom-theme)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal:is(:hover, :active) {
+  background-color: var(--inet-shell-surface-default);
+  box-shadow: 3px 0 3px 0 var(--inet-default-border-color);
+}
+
 // the gutter's side lines: the hairline in light, the subtle surface (as today) in dark
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
   border-left-color: var(--inet-shell-border-default);

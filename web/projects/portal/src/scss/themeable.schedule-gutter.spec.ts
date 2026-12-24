@@ -39,4 +39,12 @@ describe("Schedule splitter gutter", () => {
       expect(scss).toMatch(
          /body\.viz-shell \.portal-schedule-task-list \.portal-task-list-items \.data-pane\.data-pane \{\s*background-color: var\(--inet-shell-surface-canvas\);/);
    });
+
+   it("keeps the band white on hover and adds only the shared edge shadow", () => {
+      const m = scss.match(
+         /\.portal-schedule-task-list \.portal-task-list-items split-pane \.gutter\.gutter-horizontal\.gutter-horizontal:is\(:hover, :active\) \{([^}]*)\}/);
+      expect(m).not.toBeNull();
+      expect(m![1]).toContain("background-color: var(--inet-shell-surface-default);");
+      expect(m![1]).toContain("box-shadow: 3px 0 3px 0 var(--inet-default-border-color);");
+   });
 });
