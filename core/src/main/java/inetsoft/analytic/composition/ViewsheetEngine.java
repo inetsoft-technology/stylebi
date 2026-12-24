@@ -149,7 +149,8 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
          // property is consumed here so a runtime that is reopened or restored later never stamps
          if("true".equals(entry.getProperty(FollowPortal.OPEN_PROPERTY))) {
             entry.setProperty(FollowPortal.OPEN_PROPERTY, null);
-            FollowPortal.stamp(viewsheet, user);
+            // a design session may write the sheet, so it keeps the stored light state
+            FollowPortal.stamp(viewsheet, user, !"true".equals(entry.getProperty("viewer")));
          }
 
          RuntimeViewsheet rvs = new RuntimeViewsheet(entry, viewsheet, user,

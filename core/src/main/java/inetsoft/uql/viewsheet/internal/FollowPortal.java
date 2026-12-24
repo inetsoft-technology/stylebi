@@ -21,12 +21,16 @@ import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
+import inetsoft.util.Tool;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.web.portal.ShellDarkMode;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.security.Principal;
 
 /**
@@ -94,8 +98,36 @@ public final class FollowPortal {
     * a dashboard that is not Follow or when there is no user. Returns how many infos moved.
     */
    public static int stamp(Viewsheet vs, Principal user) {
+      return stamp(vs, user, false);
+   }
+
+   /**
+    * As above. With keepLight (a design session that can write the sheet) a stamp that moves a
+    * sheet to dark first remembers the stored light state, see {@link #canonical}.
+    */
+   public static int stamp(Viewsheet vs, Principal user, boolean keepLight) {
       // checked first: nothing else needs the shell appearance resolved
-      return user == null || !isFollow(vs) ? 0 : stamp(vs, effectiveMark(user));
+      if(user == null || !isFollow(vs)) {
+         return 0;
+      }
+
+      return stamp(vs, effectiveMark(user), keepLight);
+   }
+
+   /**
+    * Stamp with the given mark; with keepLight, a move to dark remembers the stored light state.
+    */
+   public static int stamp(Viewsheet vs, VizMark mark, boolean keepLight) {
+      if(keepLight && isFollow(vs) && mark == VizMark.MODERN_DARK &&
+         VizModernizeUtil.hasMarkedOtherThan(vs, mark))
+      {
+         String light = xml(vs);
+         int moved = stamp(vs, mark);
+         vs.getViewsheetInfo().setFollowSnapshot(new Snapshot(light, normalize(xml(vs))));
+         return moved;
+      }
+
+      return stamp(vs, mark);
    }
 
    /**
@@ -109,6 +141,40 @@ public final class FollowPortal {
       return VizModernizeUtil.applyMarkToMarked(vs, mark);
    }
 
+   private static Viewsheet storedLight(Viewsheet vs) {
+      if(!(vs.getViewsheetInfo().getFollowSnapshot() instanceof Snapshot snap) ||
+         !snap.dark.equals(normalize(xml(vs))))
+      {
+         return null;
+      }
+
+      try {
+         Viewsheet stored = new Viewsheet();
+         stored.parseXML(Tool.parseXML(new StringReader(snap.light)).getDocumentElement());
+         return stored;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not restore the stored light state", e);
+         return null;
+      }
+   }
+
+   private static String xml(Viewsheet vs) {
+      StringWriter buf = new StringWriter();
+      PrintWriter writer = new PrintWriter(buf);
+      vs.writeXML(writer);
+      writer.flush();
+      return buf.toString();
+   }
+
+   // the save time is not a change of the sheet
+   private static String normalize(String xml) {
+      return xml.replaceFirst(" modified=\"\\d*\"", "");
+   }
+
+   private record Snapshot(String light, String dark) implements java.io.Serializable {
+   }
+
    /**
     * The sheet to write for a design asset or an auto-save: the sheet itself unless it is a
     * Follow dashboard holding a mark other than MODERN_LIGHT, otherwise a clone brought back to
@@ -118,6 +184,14 @@ public final class FollowPortal {
    public static Viewsheet canonical(Viewsheet vs) {
       if(!isFollow(vs) || !VizModernizeUtil.hasMarkedOtherThan(vs, VizMark.MODERN_LIGHT)) {
          return vs;
+      }
+
+      // nothing changed since the stamp: the file is exactly what was loaded. Re-seeding a dark
+      // copy back to light cannot give that, because a seed does not undo every default it wrote
+      Viewsheet stored = storedLight(vs);
+
+      if(stored != null) {
+         return stored;
       }
 
       Viewsheet copy = vs.clone();

@@ -591,6 +591,18 @@ public class ViewsheetInfo implements AssetObject {
    }
 
    /**
+    * What the stamp for a Follow dashboard remembers (see FollowPortal): the stored light XML and
+    * the stamped XML. Runtime only, never written to the sheet.
+    */
+   public Object getFollowSnapshot() {
+      return followSnapshot;
+   }
+
+   public void setFollowSnapshot(Object followSnapshot) {
+      this.followSnapshot = followSnapshot;
+   }
+
+   /**
     * Whether the dashboard follows the viewer's portal appearance.
     */
    public boolean isVizThemeFollow() {
@@ -1255,6 +1267,7 @@ public class ViewsheetInfo implements AssetObject {
    private int maxrows = 0;
    private int snapGrid = 20;
    private String vizDensity; // null = inherit the org
+   private transient Object followSnapshot;
    private String vizTheme; // null = fixed by the dashboard's own mark, "follow" = the viewer's portal
    private String modernCopyOf; // original's identifier, null = not a modern copy
    private boolean template = false;

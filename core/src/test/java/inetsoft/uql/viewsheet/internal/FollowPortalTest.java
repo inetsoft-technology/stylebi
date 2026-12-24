@@ -29,6 +29,8 @@ import inetsoft.util.Tool;
 import inetsoft.web.portal.ShellDarkMode;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -349,6 +351,91 @@ class FollowPortalTest {
       if(FollowPortal.stamp(vs, VizMark.MODERN_LIGHT) != 0) {
          problems.add(tag + " second light stamp touched something");
       }
+   }
+
+   /**
+    * The real sequence: a saved dashboard is loaded from its file, stamped dark for the author's
+    * shell, and written again. The file must equal the one a light shell writes.
+    */
+   @Test
+   void aLoadedDashboardStampedDarkIsWrittenAsTheLightFileWas() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(Class<?> type : TYPES) {
+         if(type == PageBreakVSAssembly.class) {
+            continue; // has no default constructor, so a file cannot be loaded
+         }
+
+         Viewsheet built = build(type, true);
+         built.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+         String file = xml(built);
+
+         Viewsheet loaded = load(file);
+         String lightSaved = xml(loaded);
+         FollowPortal.stamp(loaded, VizMark.MODERN_DARK, true);
+         String written = xml(VSUtil.forDesignPersist(loaded));
+
+         String lightAgain = xml(load(lightSaved));
+
+         if(!canon(lightAgain).equals(canon(written))) {
+            problems.add(nameOf(type) + ": " + diffs(lightAgain, written) + " NOW " +
+                            diffs(written, lightAgain));
+         }
+      }
+
+      assertTrue(problems.isEmpty(), problems.toString());
+   }
+
+   /**
+    * Saved example dashboards (classic, many assemblies) taken through what the Composer does:
+    * Modern on and Follow in the dialog, a save, a load, the dark stamp, a save again.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "follow-table.xml" })
+   void aSavedClassicDashboardMadeFollowIsWrittenAsTheLightFileWas(String resource) throws Exception {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      String saved;
+
+      try(java.io.InputStream in = getClass().getResourceAsStream(resource)) {
+         saved = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+      }
+
+      Element root = Tool.parseXML(new StringReader(saved)).getDocumentElement();
+      Viewsheet vs = new Viewsheet();
+      vs.parseXML((Element) root.getElementsByTagName("assembly").item(0));
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
+      vs.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+      String lightFile = xml(vs);
+
+      Viewsheet loaded = load(lightFile);
+      String lightSaved = xml(loaded);
+      FollowPortal.stamp(loaded, VizMark.MODERN_DARK, true);
+      String written = xml(VSUtil.forDesignPersist(loaded));
+
+      // what the light shell's save would hold once read back; one more read-write is needed
+      // because a few empty dynamic values (a combo box's min date) are not byte stable
+      String lightAgain = xml(load(lightSaved));
+      assertEquals(canon(lightAgain), canon(written), diffs(lightAgain, written));
+      assertEquals(VizMark.MODERN_DARK, loaded.getVSAssemblyInfo().getVizMark(),
+                   "the live copy stays dark");
+
+      // an edit after the stamp is written canonical too, by re-seeding
+      loaded.getViewsheetInfo().setDescription("edited after the stamp");
+      String edited = xml(VSUtil.forDesignPersist(loaded));
+      assertTrue(edited.contains("modern-light"));
+      assertFalse(edited.contains("modern-dark"));
+      assertTrue(edited.contains("edited after the stamp"));
+   }
+
+   /** The toolbar action order is a set order, which differs between two clones. */
+   private static String canon(String xml) {
+      return xml.replaceAll("<!\\[CDATA\\[[A-Za-z_^ ]*Toolbar:fixed\\]\\]>", "<TB/>");
+   }
+
+   private Viewsheet load(String file) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.parseXML(Tool.parseXML(new StringReader(file)).getDocumentElement());
+      return vs;
    }
 
    // ---- helpers ----
