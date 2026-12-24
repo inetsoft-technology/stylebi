@@ -85,6 +85,11 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 
+  // focused by the list after a navigation, never a tab stop
+  &:focus {
+    outline: none;
+  }
+
   // no back arrow: the title lines up with the row labels
   &.folder-title-top {
     padding-inline: var(--inet-space-4);

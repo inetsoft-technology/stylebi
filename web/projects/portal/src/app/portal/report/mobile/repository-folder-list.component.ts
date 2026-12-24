@@ -17,8 +17,10 @@
  */
 import { NgClass } from "@angular/common";
 import {
+   AfterViewChecked,
    ChangeDetectorRef,
    Component,
+   ElementRef,
    EventEmitter,
    Input,
    OnChanges,
@@ -69,7 +71,7 @@ export interface FolderRow {
     styleUrls: ["./repository-folder-list.component.scss"],
     imports: [NgClass]
 })
-export class RepositoryFolderListComponent implements OnChanges, OnDestroy {
+export class RepositoryFolderListComponent implements OnChanges, OnDestroy, AfterViewChecked {
    /** The repository root; its children are the top level. */
    @Input() set rootNode(node: TreeNodeModel) {
       if(node === this._root) {
@@ -120,11 +122,17 @@ export class RepositoryFolderListComponent implements OnChanges, OnDestroy {
    private navToken = 0;
    private flatToken = 0;
    private pending = 0;
+   private rowsKey: any[] = null;
+   private rowsFlat = false;
+   private rowsCache: FolderRow[] = [];
+   // where focus goes after the next view update: set by a tap or key inside the list only
+   private pendingFocus: {row: TreeNodeModel} | "title" | null = null;
    private subscription = new Subscription();
 
    constructor(private repositoryTreeService: RepositoryTreeService,
                currentUserService: CurrentUserService,
-               private changeRef: ChangeDetectorRef)
+               private changeRef: ChangeDetectorRef,
+               private hostRef: ElementRef<HTMLElement>)
    {
       this.subscription.add(currentUserService.getPortalCurrentUser().subscribe(user => {
          this.currOrgID = user?.name?.orgID ?? null;
@@ -138,6 +146,27 @@ export class RepositoryFolderListComponent implements OnChanges, OnDestroy {
       if(changes.flatRoot || changes.flatKind) {
          this.rebuildFlat();
       }
+   }
+
+   // The focused button is destroyed when the list changes: focus the title after going into a folder,
+   // the row just left after going back (the title when that row is not there).
+   ngAfterViewChecked(): void {
+      const target = this.pendingFocus;
+
+      if(!target) {
+         return;
+      }
+
+      this.pendingFocus = null;
+      const host = this.hostRef.nativeElement;
+      let element: HTMLElement = null;
+
+      if(target !== "title") {
+         const index = this.rows.findIndex(r => r.node === target.row);
+         element = index < 0 ? null : host.querySelectorAll<HTMLElement>(".folder-row")[index];
+      }
+
+      (element ?? host.querySelector<HTMLElement>(".folder-title"))?.focus();
    }
 
    ngOnDestroy(): void {
@@ -173,12 +202,24 @@ export class RepositoryFolderListComponent implements OnChanges, OnDestroy {
          .join(SEPARATOR);
    }
 
+   /**
+    * The rows to show. Built again only when the folder, its children, the flat results or the
+    * highlighted entry change, not on every change-detection pass (Bug #85410 review 2).
+    */
    get rows(): FolderRow[] {
-      if(this.flat) {
-         return this.flatRows;
+      const current = this.state?.current;
+      const key = this.flat ? [this.flatRows, this.lastOpened] :
+         [current, current?.children, current?.children?.length, this.lastOpened];
+
+      if(!this.rowsKey || this.rowsFlat !== this.flat || key.some((k, i) => k !== this.rowsKey[i])) {
+         this.rowsKey = key;
+         this.rowsFlat = this.flat;
+         this.rowsCache = this.flat ?
+            this.flatRows.map(row => ({...row, selected: !row.folder && this.isOpened(row.node.data)})) :
+            (current?.children ?? []).map(node => this.createRow(node, ""));
       }
 
-      return (this.state?.current?.children ?? []).map(node => this.createRow(node, ""));
+      return this.rowsCache;
    }
 
    togglePath(): void {
@@ -186,7 +227,10 @@ export class RepositoryFolderListComponent implements OnChanges, OnDestroy {
    }
 
    back(): void {
+      const left = this.state?.current;
+
       if(this.state && this.state.back()) {
+         this.pendingFocus = left ? {row: left} : "title";
          this.pathExpanded = false;
          this.navToken++;
          this.remember();
@@ -208,6 +252,7 @@ export class RepositoryFolderListComponent implements OnChanges, OnDestroy {
       }
 
       this.state.open(row.node);
+      this.pendingFocus = "title";
       this.pathExpanded = false;
       this.navToken++;
       this.remember();

@@ -23,7 +23,7 @@
         <i class="chevron-left-icon icon-size-medium" aria-hidden="true"></i>
       </button>
     }
-    <h2 class="folder-title" [class.folder-title-top]="!canGoBack">{{title}}</h2>
+    <h2 class="folder-title" tabindex="-1" [class.folder-title-top]="!canGoBack">{{title}}</h2>
   </div>
   @if (canGoBack) {
     <button type="button" class="folder-path" [class.folder-path-expanded]="pathExpanded"

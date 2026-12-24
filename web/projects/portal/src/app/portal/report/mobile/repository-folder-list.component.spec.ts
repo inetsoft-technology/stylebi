@@ -298,6 +298,67 @@ describe("RepositoryFolderListComponent folder state", () => {
       expect(rows[1].querySelector(".folder-row-chevron")).toBeNull();
    });
 
+   it("[review 1] after opening a folder focus is on the title; after Back it returns to the row left", async () => {
+      create();
+      document.body.appendChild(fixture.nativeElement);
+      await settle();
+
+      try {
+         const first = fixture.nativeElement.querySelectorAll(".folder-row")[0] as HTMLElement;
+         first.focus();
+         first.click();
+         await settle();
+         expect(component.title).toBe("F1");
+         expect(document.activeElement).toBe(fixture.nativeElement.querySelector(".folder-title"));
+         expect(fixture.nativeElement.querySelector(".folder-title").getAttribute("tabindex")).toBe("-1");
+
+         (fixture.nativeElement.querySelector(".folder-back") as HTMLElement).click();
+         await settle();
+         expect(component.canGoBack).toBe(false);
+         expect(document.activeElement).toBe(fixture.nativeElement.querySelectorAll(".folder-row")[0]);
+      }
+      finally {
+         fixture.nativeElement.remove();
+      }
+   });
+
+   it("[review 1] focus is not taken on first render, by a reveal or by search results", async () => {
+      create();
+      document.body.appendChild(fixture.nativeElement);
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      outside.focus();
+
+      try {
+         await settle();
+         expect(document.activeElement).toBe(outside);
+         fixture.componentRef.setInput("selectedEntry",
+            dashboard("F1/F2/Pipeline", "Pipeline").data as RepositoryEntry);
+         await settle();
+         expect(component.title).toBe("F2");
+         expect(document.activeElement).toBe(outside);
+      }
+      finally {
+         fixture.nativeElement.remove();
+         outside.remove();
+      }
+   });
+
+   it("[review 2] the rows are built once per state, not on every change-detection pass", async () => {
+      create();
+      await settle();
+      const rows = component.rows;
+      const calls = service.getCSSIcon.mock.calls.length;
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(component.rows).toBe(rows);
+      expect(service.getCSSIcon.mock.calls.length).toBe(calls);
+
+      component.tapRow(component.rows[0]);
+      await settle();
+      expect(component.rows).not.toBe(rows);
+   });
+
    it("[3.x] tapping a dashboard emits it to open", async () => {
       create();
       await settle();
