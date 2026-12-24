@@ -47,6 +47,7 @@ class RepletRegistryRefusedWriteTest {
    void setUp(TestInfo info) throws Exception {
       orgId = "bug85203_" + info.getTestMethod().orElseThrow().getName().toLowerCase();
       request = Executors.newSingleThreadExecutor();
+      otherRequest = Executors.newSingleThreadExecutor();
       registry = new RepletRegistry(orgId) {
          @Override
          public void save() throws Exception {
@@ -63,6 +64,7 @@ class RepletRegistryRefusedWriteTest {
    @AfterEach
    void tearDown() {
       request.shutdownNow();
+      otherRequest.shutdownNow();
       endChange(false);
       OrgIdChangeGuard.clear(orgId);
       registry.shutdown();
@@ -96,7 +98,7 @@ class RepletRegistryRefusedWriteTest {
    @Test
    void refusedRemoveIsReportedAndNotAnnounced() throws Exception {
       addAndSave("victim");
-      List<String> events = listen();
+      List<String> events = listenForRemovals();
       begin();
 
       assertRefused(() -> registry.removeFolder("victim", true, true));
@@ -109,7 +111,7 @@ class RepletRegistryRefusedWriteTest {
    @Test
    void removeRefusedAtItsSaveIsUndone() throws Exception {
       addAndSave("victim");
-      List<String> events = listen();
+      List<String> events = listenForRemovals();
       changeBeforeSave = true;
 
       assertRefused(() -> registry.removeFolder("victim", true, true));
@@ -194,14 +196,55 @@ class RepletRegistryRefusedWriteTest {
       assertFalse(registry.isFolder("purged"), "the refusal brought the purged folder back");
    }
 
+   @Test
+   void favoriteUndoneByAnotherThreadsRefusalIsNotReportedAsAdded() throws Exception {
+      addAndSave("shared");
+      onThread(request, () -> registry.addFolderFavoritesUser("shared", "userA"));
+      onThread(otherRequest, () -> registry.addFolderFavoritesUser("shared", "userB"));
+      begin();
+
+      assertRefused(request, registry::save);
+      assertRefused(otherRequest, registry::save);
+
+      assertEquals("", registry.getFolderFavoritesUser("shared"));
+   }
+
+   @Test
+   void descriptionOfFolderUndoneByAnotherThreadsRefusalIsNotReportedAsSet() throws Exception {
+      addAndSave("kept");
+      onThread(request, () -> registry.addFolder("added"));
+      onThread(otherRequest, () -> registry.setFolderDescription("added", "description"));
+      begin();
+
+      assertRefused(request, () -> registry.setFolderAlias("kept", "alias"));
+      assertRefused(otherRequest, registry::save);
+   }
+
+   @Test
+   void changesOfTwoThreadsToOneFolderAlreadyWrittenAreNotReportedAsRefused() throws Exception {
+      addAndSave("shared");
+      onThread(request, () -> registry.addFolderFavoritesUser("shared", "userA"));
+      onThread(otherRequest, () -> registry.addFolderFavoritesUser("shared", "userB"));
+      registry.save();
+      begin();
+
+      onThread(request, registry::save);
+      onThread(otherRequest, registry::save);
+   }
+
    private void addAndSave(String folder) throws Exception {
       registry.addFolder(folder);
       registry.save();
    }
 
-   private List<String> listen() {
+   /** Records the removals only, the file watcher fires reload and change events on its own. */
+   private List<String> listenForRemovals() {
       List<String> events = new CopyOnWriteArrayList<>();
-      listener = event -> events.add(event.getPropertyName());
+      listener = event -> {
+         if(RepletRegistry.REMOVE_FOLDER_EVENT.equals(event.getPropertyName())) {
+            events.add(event.getPropertyName());
+         }
+      };
       registry.addPropertyChangeListener(listener);
       return events;
    }
@@ -228,15 +271,23 @@ class RepletRegistryRefusedWriteTest {
    }
 
    private void onRequestThread(Action action) throws Exception {
-      request.submit(() -> {
+      onThread(request, action);
+   }
+
+   private void onThread(ExecutorService thread, Action action) throws Exception {
+      thread.submit(() -> {
          action.run();
          return null;
       }).get(1, TimeUnit.MINUTES);
    }
 
    private void assertRefused(Action action) {
+      assertRefused(request, action);
+   }
+
+   private void assertRefused(ExecutorService thread, Action action) {
       ExecutionException ex =
-         assertThrows(ExecutionException.class, () -> onRequestThread(action));
+         assertThrows(ExecutionException.class, () -> onThread(thread, action));
       Throwable cause = ex.getCause();
 
       // save() wraps a refusal of the file write
@@ -256,6 +307,7 @@ class RepletRegistryRefusedWriteTest {
    private volatile boolean changeBeforeSave;
    private RepletRegistry registry;
    private ExecutorService request;
+   private ExecutorService otherRequest;
    // held here, the registry only keeps a weak reference
    private PropertyChangeListener listener;
 }

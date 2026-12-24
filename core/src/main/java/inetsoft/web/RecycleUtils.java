@@ -943,6 +943,7 @@ public final class RecycleUtils {
 
          if(parent.isRepositoryFolder()) {
             registry.addFolder(parent.getPath());
+            registry.save();
          }
 
          parent = parent.getParent();
