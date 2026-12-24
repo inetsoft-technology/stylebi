@@ -47,7 +47,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * clone of the live sheet).
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
+@ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class,
+                              inetsoft.test.SwapperTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
@@ -118,6 +119,98 @@ class FollowBookmarkTest {
                          diffs(xml(fromDark), xml(fromLight)) + " BUT LIGHT-SAVED HAS " +
                          diffs(xml(fromLight), xml(fromDark)));
       }
+   }
+
+   // 3a, 3b, 3d, V11: the canonical light copy of an export of a Follow dashboard seen dark draws
+   // the colours of one that was never darkened, for every assembly type (the effective text and
+   // fill of the object and of every part format, the selection list items among them)
+   @Test
+   void theCanonicalLightExportCopyHasTheColoursOfANeverDarkenedSheet() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(Class<?> type : TYPES) {
+         if(type == PageBreakVSAssembly.class) {
+            continue;
+         }
+
+         String n = nameOf(type);
+         Viewsheet built = build(type, false);
+         built.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+         // a stored dashboard: written and read back, as the viewer's open does
+         Viewsheet base = load(xml(built));
+         Viewsheet shownDark = (Viewsheet) base.clone();
+         FollowPortal.stamp(shownDark, VizMark.MODERN_DARK);
+         Viewsheet copy = (Viewsheet) shownDark.clone();
+
+         assertTrue(FollowPortal.needsCanonicalLight(copy));
+         FollowPortal.toCanonicalLight(copy);
+         base.updateCSSFormat(null, null);
+         copy.updateCSSFormat(null, null);
+
+         List<String> want = colours(base, n);
+         List<String> got = colours(copy, n);
+
+         if(!want.equals(got)) {
+            problems.add(n + " draws " + got + " but a never darkened sheet " + want);
+         }
+
+         if(FollowPortal.needsCanonicalLight(copy)) {
+            problems.add(n + " still has a mark other than light");
+         }
+      }
+
+      assertTrue(problems.isEmpty(), problems.toString());
+   }
+
+   private static Viewsheet load(String file) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.parseXML(inetsoft.util.Tool.parseXML(new java.io.StringReader(file)).getDocumentElement());
+      return vs;
+   }
+
+   // 3a: the items of a selection list that a view run formatted under the dark mark are drawn
+   // with the light ink in the canonical light copy (the defect found in the dark viewer's export)
+   @Test
+   void theItemsOfASelectionListAreDrawnLightInTheCanonicalExportCopy() {
+      Viewsheet vs = build(SelectionListVSAssembly.class, false);
+      vs.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+      SelectionListVSAssemblyInfo info =
+         (SelectionListVSAssemblyInfo) vs.getAssembly("SelectionList").getVSAssemblyInfo();
+      FollowPortal.stamp(vs, VizMark.MODERN_DARK);
+      String darkInk = VSObjectChromeDefaults.darkForegroundValue();
+      SelectionList items = new SelectionList();
+      SelectionValue item = new SelectionValue("East", "East");
+      VSCompositeFormat format = new VSCompositeFormat();
+      format.getDefaultFormat().setForegroundValue(darkInk, true);
+      item.setFormat(format);
+      items.addSelectionValue(item);
+      info.setSelectionList(items);
+      Viewsheet copy = (Viewsheet) vs.clone();
+
+      FollowPortal.toCanonicalLight(copy);
+
+      SelectionListVSAssemblyInfo drawn =
+         (SelectionListVSAssemblyInfo) copy.getAssembly("SelectionList").getVSAssemblyInfo();
+      SelectionValue drawnItem = drawn.getSelectionList().getSelectionValue(0);
+      assertNotEquals(darkInk, drawnItem.getFormat().getDefaultFormat().getForegroundValue(),
+                      "the item text is not the dark ink");
+      assertEquals(darkInk, item.getFormat().getDefaultFormat().getForegroundValue(),
+                   "the viewer's own item is not changed");
+   }
+
+   private static List<String> colours(Viewsheet vs, String n) {
+      VSAssemblyInfo info = vs.getAssembly(n).getVSAssemblyInfo();
+      List<String> out = new ArrayList<>();
+      out.add("<object> " + info.getFormat().getForeground() + "/" +
+                 info.getFormat().getBackground());
+
+      for(TableDataPath p : info.getFormatInfo().getPaths()) {
+         VSCompositeFormat f = info.getFormatInfo().getFormat(p);
+         out.add(p + " " + f.getForeground() + "/" + f.getBackground());
+      }
+
+      Collections.sort(out);
+      return out;
    }
 
    // 1d: Home is the state the runtime was opened in, and the open is stamped for the user

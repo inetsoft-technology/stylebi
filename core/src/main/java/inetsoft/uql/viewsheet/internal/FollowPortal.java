@@ -172,7 +172,11 @@ public final class FollowPortal {
          return 0;
       }
 
-      int moved = VizModernizeUtil.applyMarkToMarked(copy, VizMark.MODERN_LIGHT);
+      // The light-export reseed, not only the mark move: a view run under the dark mark left
+      // formats in the items of a selection list or tree (and of an input list) that a mark move
+      // does not rewrite, so their text kept the dark ink on the light card (Bug #85409)
+      int moved = VizModernizeUtil.applyLightForExport(copy);
+      moved += VizModernizeUtil.applyMarkToMarked(copy, VizMark.MODERN_LIGHT);
       VizModernizeUtil.restoreStoredLight(copy);
       return moved;
    }
