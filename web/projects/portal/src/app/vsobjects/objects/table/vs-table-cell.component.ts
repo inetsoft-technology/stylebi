@@ -502,7 +502,43 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       });
    }
 
+   // A finger that lands on a cell may be starting a scroll, so a touch selects the cell only
+   // when it ends as a short press that has hardly moved.
+   private static readonly TAP_MAX_MOVE = 10;
+   private static readonly TAP_MAX_MS = 500;
+   private touchStartInfo: {event: TouchEvent, x: number, y: number, time: number} = null;
+
    @HostListener("touchstart", ["$event"])
+   onTouchStart(event: TouchEvent): void {
+      const touch = event.touches?.[0];
+      this.touchStartInfo = touch
+         ? {event, x: touch.clientX, y: touch.clientY, time: Date.now()} : null;
+
+      if(!touch) {
+         this.onDown(event);
+      }
+   }
+
+   @HostListener("touchend", ["$event"])
+   onTouchEnd(event: TouchEvent): void {
+      const start = this.touchStartInfo;
+      this.touchStartInfo = null;
+      const touch = event.changedTouches?.[0];
+
+      if(start && touch &&
+         Math.hypot(touch.clientX - start.x, touch.clientY - start.y) <=
+            VSTableCell.TAP_MAX_MOVE &&
+         Date.now() - start.time <= VSTableCell.TAP_MAX_MS)
+      {
+         this.onDown(start.event);
+      }
+   }
+
+   @HostListener("touchcancel")
+   onTouchCancel(): void {
+      this.touchStartInfo = null;
+   }
+
    @HostListener("click", ["$event"])
    onDown(event: MouseEvent|TouchEvent): void {
       if(!(this.drillIcon && event.target === this.drillIcon.nativeElement

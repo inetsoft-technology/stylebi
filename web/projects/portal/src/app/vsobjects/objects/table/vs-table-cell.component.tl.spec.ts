@@ -343,6 +343,69 @@ describe("VSTableCell", () => {
          expect(emitSpy).toHaveBeenCalledWith(expect.objectContaining({ target: {} }));
       });
 
+      describe("touch", () => {
+         const start = (x: number, y: number) =>
+            ({ target: {}, touches: [{ clientX: x, clientY: y }] } as any);
+         const end = (x: number, y: number) =>
+            ({ target: {}, changedTouches: [{ clientX: x, clientY: y }] } as any);
+
+         it("should not select on touchstart alone", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            comp.onTouchStart(start(10, 10));
+
+            expect(emitSpy).not.toHaveBeenCalled();
+         });
+
+         it("should select on a short press that has not moved", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+            const down = start(10, 10);
+
+            comp.onTouchStart(down);
+            comp.onTouchEnd(end(12, 13));
+
+            expect(emitSpy).toHaveBeenCalledTimes(1);
+            expect(emitSpy).toHaveBeenCalledWith(down);
+         });
+
+         it("should not select when the finger moved, as in a scroll", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            comp.onTouchStart(start(10, 10));
+            comp.onTouchEnd(end(10, 60));
+
+            expect(emitSpy).not.toHaveBeenCalled();
+         });
+
+         it("should not select a long press", () => {
+            const now = vi.spyOn(Date, "now");
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            now.mockReturnValue(1000);
+            comp.onTouchStart(start(10, 10));
+            now.mockReturnValue(1800);
+            comp.onTouchEnd(end(10, 10));
+            now.mockRestore();
+
+            expect(emitSpy).not.toHaveBeenCalled();
+         });
+
+         it("should not select after the touch is cancelled", () => {
+            const { comp } = createComponent();
+            const emitSpy = vi.spyOn(comp.onSelectCell, "emit");
+
+            comp.onTouchStart(start(10, 10));
+            comp.onTouchCancel();
+            comp.onTouchEnd(end(10, 10));
+
+            expect(emitSpy).not.toHaveBeenCalled();
+         });
+      });
+
       it("should emit link metadata on clickLink", () => {
          const { comp } = createComponent({
             cell: { hyperlinks: [{ href: "/detail" } as any] },
