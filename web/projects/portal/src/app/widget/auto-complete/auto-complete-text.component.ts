@@ -44,6 +44,12 @@ import { TinyColor } from "@ctrl/tinycolor";
 const DARK_SURFACE_LUMINANCE = new TinyColor("#252428").getLuminance();
 const LIGHT_TEXT_CROSSOVER = Math.sqrt(1.05 * (DARK_SURFACE_LUMINANCE + 0.05)) - 0.05;
 
+// In the dark modern shell the focus border is #B4610F unless the editor's own fill is dark, where the template's
+// fallback #f6bb92 has the better contrast (_shell-contrast.scss). A fill of relative luminance between the two
+// colours' luminances has the same contrast with both at sqrt((La + 0.05) * (Lb + 0.05)) - 0.05, about 0.33.
+const FOCUS_CROSSOVER = Math.sqrt((new TinyColor("#B4610F").getLuminance() + 0.05) *
+   (new TinyColor("#f6bb92").getLuminance() + 0.05)) - 0.05;
+
 @Component({
     selector: "auto-complete-text",
     templateUrl: "auto-complete-text.component.html",
@@ -88,6 +94,22 @@ export class AutoCompleteText implements OnInit {
    get lightText(): boolean {
       const color = new TinyColor(this.model?.color ?? "");
       return color.isValid && color.getLuminance() > LIGHT_TEXT_CROSSOVER;
+   }
+
+   /**
+    * True when the editor has a fill of its own that is dark for the focus border, which marks the editor with
+    * component-input--dark-fill. What lies behind a translucent fill isn't known here, so it is judged over black,
+    * the darkest it can be: the border only changes where the new colour reads better over any backdrop.
+    */
+   get darkFill(): boolean {
+      const color = new TinyColor(this.model?.background ?? "");
+
+      if(!color.isValid) {
+         return false;
+      }
+
+      const { r, g, b, a } = color.toRgb();
+      return new TinyColor({ r: r * a, g: g * a, b: b * a }).getLuminance() < FOCUS_CROSSOVER;
    }
 
    ngOnInit(): void {
