@@ -34,6 +34,7 @@ import java.io.PrintWriter;
 import java.sql.Timestamp;
 import java.text.Format;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -54,8 +55,8 @@ public class DrillFilterInfo implements Cloneable {
    /**
     * Set Drill Action Condition. This is accumulative. If more than one setDrillFilterConditionList
     * is called on a field, a subsequent call of setDrillFilterConditionList() with null will only
-    * remove one drill condition. The later conditions on a field has precendence over conditions
-    * set from earlier calls on the same field.
+    * remove the latest one. All the conditions of a field apply, since each drill down selects
+    * from the rows kept by the earlier ones.
     * @param field the name of the drill down field. For example, if drill from state to city,
     *              the field will be city, and condition will be something like (state = 'NJ').
     * @param drillCondition add a drill condition or remove if condition is null or empty.
@@ -107,19 +108,59 @@ public class DrillFilterInfo implements Cloneable {
    }
 
    /**
-    * Check if the latest condition of a field is a joint condition with copies under other
-    * fields. A crosstab path condition also constrains several fields, but has no copies.
+    * Undo the latest drill of each of the fields, for the drill up of a selection. One drill
+    * down writes one condition per field (or copies of one joint condition), so the latest
+    * condition of each field is removed, newest first. A condition is kept if it, or a copy of
+    * it, is under a field of a newer drill, so that a joint condition doesn't make the fields
+    * remove an older drill too (bug #84131).
     */
-   public boolean hasJointCopies(String field) {
-      ConditionList conds = getDrillFilterConditionList(field);
-
-      if(!isJointCondition(conds)) {
-         return false;
-      }
-
+   public void removeLatestConditions(Collection<String> fields) {
       synchronized(drillConds) {
-         return drillConds.stream()
-            .anyMatch(d -> !field.equals(d.field) && conds.equals(d.conditions));
+         Set<String> found = new HashSet<>();
+         List<DrillCondition> latest = drillConds.stream()
+            .filter(d -> fields.contains(d.field) && found.add(d.field))
+            .collect(Collectors.toList());
+         Set<String> blocked = new HashSet<>();
+         List<String> removed = new ArrayList<>();
+
+         // decide before anything is removed, the copies of a condition are needed
+         for(DrillCondition drill : latest) {
+            Set<String> keys = new HashSet<>();
+            keys.add(drill.field);
+
+            if(isJointCondition(drill.conditions)) {
+               drillConds.stream()
+                  .filter(d -> drill.conditions.equals(d.conditions))
+                  .forEach(d -> keys.add(d.field));
+            }
+
+            if(Collections.disjoint(blocked, keys)) {
+               removed.add(drill.field);
+            }
+
+            blocked.addAll(keys);
+         }
+
+         removed.forEach(field -> setDrillFilterConditionList(field, null));
+      }
+   }
+
+   /**
+    * Remove, with all of their copies, the joint conditions that match the filter, however old.
+    * A crosstab path condition also constrains several fields, but has no copies and is kept.
+    */
+   public void removeJointConditions(Predicate<ConditionList> filter) {
+      synchronized(drillConds) {
+         List<ConditionList> joints = drillConds.stream()
+            .filter(d -> isJointCondition(d.conditions) && drillConds.stream()
+               .anyMatch(o -> !o.field.equals(d.field) && d.conditions.equals(o.conditions)))
+            .map(d -> d.conditions)
+            .filter(filter)
+            .collect(Collectors.toList());
+
+         if(drillConds.removeIf(d -> joints.contains(d.conditions))) {
+            allConds = null;
+         }
       }
    }
 
@@ -272,19 +313,24 @@ public class DrillFilterInfo implements Cloneable {
       }
 
       ConditionList conds = new ConditionList();
-      List<ConditionList> joints = new ArrayList<>();
+      List<ConditionList> applied = new ArrayList<>();
+      List<DrillCondition> drills;
 
-      for(String field : getFields()) {
-         ConditionList filter = getDrillFilterConditionList(field).clone();
+      synchronized(drillConds) {
+         drills = new ArrayList<>(drillConds);
+      }
 
+      // every drill applies, not only the latest one of a field: a later selection that lacks
+      // a field of an older joint condition doesn't repeat its restriction (bug #84131)
+      for(DrillCondition drill : drills) {
          // a joint condition is stored under each of its fields, apply it once
-         if(isJointCondition(filter)) {
-            if(joints.contains(filter)) {
-               continue;
-            }
-
-            joints.add(filter);
+         if(applied.contains(drill.conditions)) {
+            continue;
          }
+
+         applied.add(drill.conditions);
+         // the merge changes the levels of the items
+         ConditionList filter = drill.conditions.clone();
 
          if(conds.isEmpty()) {
             conds = filter;
@@ -321,7 +367,8 @@ public class DrillFilterInfo implements Cloneable {
       if(filters != null) {
          NodeList drills = Tool.getChildNodesByTagName(filters, "drill_filter");
 
-         for(int i = 0; i < drills.getLength(); i++) {
+         // written newest first, and each one is added in front of the earlier ones
+         for(int i = drills.getLength() - 1; i >= 0; i--) {
             Element drill = (Element) drills.item(i);
             ConditionList condList = new ConditionList();
 

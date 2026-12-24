@@ -87,10 +87,15 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
       List<String> fields = drillAction.getFields();
 
       if(drillAction.isDrillUp()) {
+         List<VSDimensionRef> refs = new ArrayList<>();
+
          for(String field : fields) {
-            VSDimensionRef ref = (VSDimensionRef) getFieldByName(info, field);
-            removeDrillFilter(ref, assembly.getViewsheet());
+            if(getFieldByName(info, field) instanceof VSDimensionRef ref) {
+               refs.add(ref);
+            }
          }
+
+         removeDrillFilter(refs, assembly.getViewsheet());
       }
       else {
          processDrillDownFilter(selection, fields, assembly);
@@ -150,11 +155,12 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
     * Get the drill filter conditions of a selection whose points are not the cartesian product of
     * the values of the drilled fields. The condition of the whole selection (one AND per point,
     * OR between the points) is stored under the key of every drilled field, so drill up of any
-    * of the fields removes it (see {@link DrillFilterInfo#isJointCondition}).
+    * of the fields removes it (see {@link DrillFilterInfo#isJointCondition}). The points may
+    * have different fields, e.g. legend Others (G, V) plus legend abc (V only).
     *
     * @return the conditions by key, or null if the per field conditions select exactly the
-    * selection: less than two fields, the points are a product (the usual single bar, or the
-    * Others/abc bar), a range selection, or a point that doesn't have all the fields.
+    * selection: less than two fields, all points have the same fields and are a product (the
+    * usual single bar, or the Others/abc bar), or a logical range selection.
     */
    private Map<String, ConditionList> getJointDrillConditions(VSSelection selection,
                                                               List<String> fields,
@@ -162,7 +168,8 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
                                                               ChartVSAssemblyInfo assemblyInfo,
                                                               VSChartInfo chartInfo)
    {
-      if(selection.getRange() != VSSelection.NONE_RANGE) {
+      // a physical range (dragged box) has the discrete values of each point, like clicks
+      if(selection.getRange() == VSSelection.LOGICAL_RANGE) {
          return null;
       }
 
@@ -170,6 +177,8 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
       // that NULL and '' stay different
       Set<Map<String, VSFieldValue>> points = new LinkedHashSet<>();
       Map<String, Set<VSFieldValue>> values = new LinkedHashMap<>();
+      Set<String> pointFields = null;
+      boolean sameFields = true;
 
       for(int i = 0; i < selection.getPointCount(); i++) {
          VSPoint point = selection.getPoint(i);
@@ -191,8 +200,11 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
             continue;
          }
 
-         if(!values.isEmpty() && !values.keySet().equals(projected.keySet())) {
-            return null;
+         if(pointFields == null) {
+            pointFields = projected.keySet();
+         }
+         else {
+            sameFields &= pointFields.equals(projected.keySet());
          }
 
          projected.forEach((field, value) ->
@@ -210,7 +222,7 @@ public class VSChartDrillHandler extends BaseDrillHandler<ChartVSAssembly, Chart
          product *= set.size();
       }
 
-      if(points.size() == product) {
+      if(sameFields && points.size() == product) {
          return null;
       }
 
