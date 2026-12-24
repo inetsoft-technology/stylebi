@@ -2287,6 +2287,12 @@ wizard-binding-tree .bg-node-selected {
   box-shadow: 3px 0 3px 0 var(--inet-default-border-color);
 }
 
+// No line between the Show as List button and the tree: the Repository tab has none between its search box and
+// its tree.
+:where(:root:not(.custom-theme)) body.viz-shell .portal-schedule-task-list .portal-task-list-items .data-tree-pane .schedule-view-toggle {
+  border-bottom-width: 0;
+}
+
 // the gutter's side lines: the hairline in light, the subtle surface (as today) in dark
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
   border-left-color: var(--inet-shell-border-default);

@@ -47,4 +47,9 @@ describe("Schedule splitter gutter", () => {
       expect(m![1]).toContain("background-color: var(--inet-shell-surface-default);");
       expect(m![1]).toContain("box-shadow: 3px 0 3px 0 var(--inet-default-border-color);");
    });
+
+   it("has no line under the Show as List button, in the modern look only", () => {
+      expect(scss).toMatch(
+         /\.portal-task-list-items \.data-tree-pane \.schedule-view-toggle \{\s*border-bottom-width: 0;\s*\}/);
+   });
 });
