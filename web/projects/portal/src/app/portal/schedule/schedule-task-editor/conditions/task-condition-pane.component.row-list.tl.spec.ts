@@ -302,6 +302,28 @@ describe("TaskConditionPane, Modern look", () => {
          expect(comp.rowItems[0].summary.text).not.toContain("America/New_York");
       });
 
+      it("C11 / NA-H: clicking the Hourly pill on a new task's Daily row does not flag the row while the form is valid", async () => {
+         const model = makeModel({conditions: [makeDailyCondition({hour: 1, minute: 30})]});
+         const {comp, fixture} = await renderTaskConditionPane({
+            model,
+            timeRanges: [{name: "Overnight", startTime: "00:00:00", endTime: "06:00:00", defaultRange: true} as any]
+         });
+         comp.newTask = true;
+         fixture.detectChanges();
+         const pill = Array.from(document.querySelectorAll<HTMLElement>(".condition-edit-view__type-link"))
+            .find(e => e.textContent.includes("_#(js:Hourly)"));
+         pill.click();
+         fixture.detectChanges();
+         await fixture.whenStable();
+         await new Promise(resolve => setTimeout(resolve, 50));
+         fixture.detectChanges();
+         expect(comp.form.valid).toBe(true);
+         expect(comp.rowItems[0].attention).toBe(false);
+         expect(comp.clearedStartTimes.has(model.conditions[0] as any)).toBe(false);
+         expect(document.querySelector(".schedule-row-list__status")).toBeNull();
+         expect((document.querySelector(".save_button_id") as HTMLButtonElement).disabled).toBe(false);
+      });
+
       it("DR14: the zone stays in the row after a pill switch", async () => {
          const model = makeModel({
             conditions: [makeDailyCondition({timeZone: "America/New_York", timeZoneLabel: "Eastern Standard Time"}),

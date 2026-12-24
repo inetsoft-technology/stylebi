@@ -1264,9 +1264,10 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
          this.conditionIndex;
       const items = (this.model.conditions || []).map((c, i) => ({
          summary: conditionSummary(c, summaryContext),
+         // the selected row is judged by its real form alone (a stale client-only mark must not flag a
+         // valid form, #85302 NA-sel); every other row by the pure check
          attention: c?.conditionType !== "UserCondition" &&
-            (i === selected && !!this.form && !this.form.valid ||
-             !!conditionProblem(c, validityContext))
+            (i === selected && !!this.form ? !this.form.valid : !!conditionProblem(c, validityContext))
       }));
       this._rowItems = stableRows(this._rowItems, items);
 
