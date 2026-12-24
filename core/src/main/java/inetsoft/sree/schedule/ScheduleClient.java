@@ -169,6 +169,13 @@ public class ScheduleClient {
          args.add("-Dscheduler.plugin.directory=" + config.getPluginDirectory());
       }
 
+      // Bug #85232: the scheduler is a member of the server's cluster, so it must run in the
+      // same mode even when the server got singleNode from a system property, which the
+      // child process does not inherit (environment variables and inetsoft.yaml are shared)
+      if(!opts.contains("-DinetsoftConfig.cluster.singleNode=")) {
+         args.add("-DinetsoftConfig.cluster.singleNode=" + config.getCluster().isSingleNode());
+      }
+
       if("true".equals(SreeEnv.getProperty("debug.scheduler"))) {
          args.add("-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5007");
       }
