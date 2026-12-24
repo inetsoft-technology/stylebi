@@ -161,6 +161,41 @@ describe.each(KINDS)("Embed %s theme attribute", (kind, Cls) => {
       expect(console.warn).toHaveBeenCalledWith(EMBED_THEME_CLASSIC_WARNING);
    });
 
+   it("8a: once the theme is reported ignored (classic), the host carries theme-ignored; a changed theme clears it", () => {
+      const host = document.createElement("div");
+      component.elementRef = { nativeElement: host };
+      component.theme = "dark";
+      component.openViewsheet0();
+      expect(host.hasAttribute("theme-ignored")).toBe(false);
+
+      component.processSetRuntimeIdCommand({ runtimeId: "rt1", permissions: [], themeIgnoredClassic: true });
+      expect(host.hasAttribute("theme-ignored")).toBe(true);
+
+      // same effective value: still ignored
+      component.theme = "DARK";
+      expect(host.hasAttribute("theme-ignored")).toBe(true);
+
+      // live change: the marker is cleared so a valid theme can work again
+      component.theme = "light";
+      expect(host.hasAttribute("theme-ignored")).toBe(false);
+   });
+
+   it("8a: a reply without the flag leaves the host unmarked", () => {
+      const host = document.createElement("div");
+      component.elementRef = { nativeElement: host };
+      component.theme = "dark";
+      component.processSetRuntimeIdCommand({ runtimeId: "rt1", permissions: [], themeIgnoredClassic: false });
+      expect(host.hasAttribute("theme-ignored")).toBe(false);
+   });
+
+   it("8b: an element attached by runtime id marks the host ignored", () => {
+      const host = document.createElement("div");
+      component.elementRef = { nativeElement: host };
+      component.inputRuntimeId = "rt-x";
+      component.theme = "dark";
+      expect(host.hasAttribute("theme-ignored")).toBe(true);
+   });
+
    it("13: changing the attribute on an open element releases the old runtime and opens a new one", () => {
       component.theme = "dark";
       component.openViewsheet0();

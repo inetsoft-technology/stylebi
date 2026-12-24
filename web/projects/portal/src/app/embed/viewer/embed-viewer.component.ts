@@ -387,14 +387,14 @@ export class EmbedViewerComponent implements OnInit, OnDestroy, AfterViewInit {
     */
    private applyShellClasses(): void {
       const host: HTMLElement = this.viewContainerRef.element?.nativeElement;
-      const dark = this.embedTheme.value === "dark";
+      const dark = this.shellDark && this.embedTheme.value === "dark";
 
       for(const target of [host, this.overlayContainer]) {
          if(!target) {
             continue;
          }
 
-         // the theme alone is known at first paint, before the dashboard says anything
+         // the theme alone is known at first paint; a classic dashboard (no modern shell) ignores it
          target.classList.toggle("shell-dark", dark);
 
          if(this.shellState) {

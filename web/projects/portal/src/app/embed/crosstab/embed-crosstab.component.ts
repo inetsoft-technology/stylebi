@@ -115,10 +115,10 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
     */
    @Input()
    set theme(value: string) {
-      const changed = this.embedTheme.set(value);
+      const changed = this.embedTheme.set(value, this.elementRef?.nativeElement);
 
       if(this.inputRuntimeId) {
-         this.embedTheme.warnRuntimeId();
+         this.embedTheme.warnRuntimeId(this.elementRef?.nativeElement);
       }
       else if(changed) {
          this.reopenForTheme();
@@ -372,7 +372,7 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
       this.runtimeId = command.runtimeId;
 
       if(command.themeIgnoredClassic) {
-         this.embedTheme.warnClassic();
+         this.embedTheme.warnClassic(this.elementRef?.nativeElement);
       }
 
       if(this.themeReopenPending) {
@@ -524,7 +524,7 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
 
    private openViewsheet(): void {
       if(this.inputRuntimeId) {
-         this.embedTheme.warnRuntimeId();
+         this.embedTheme.warnRuntimeId(this.elementRef?.nativeElement);
          this.viewsheetClient.runtimeId = this.inputRuntimeId;
          this.runtimeId = this.inputRuntimeId;
          this.subscriptions.add(this.viewsheetClient.whenConnected()

@@ -508,6 +508,19 @@ describe("EmbedViewerComponent", () => {
          expect(hostOf().classList.contains("shell-dark")).toBe(true);
       });
 
+      it("8a: theme dark on a classic dashboard stays unchanged: no shell-dark, no viz-shell-dark", () => {
+         create({ theme: "dark" });
+         fixture.detectChanges();
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+
+         component.onEmbedShellState(state({ modern: false, density: null }));
+
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+         expect(document.getElementById(OVERLAY_ID).classList.contains("shell-dark")).toBe(false);
+         expect(inner().classList.contains("viz-shell-dark")).toBe(false);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+      });
+
       it("15: the shared overlay follows the viewer in use", () => {
          create({ theme: "dark" });
          fixture.detectChanges();

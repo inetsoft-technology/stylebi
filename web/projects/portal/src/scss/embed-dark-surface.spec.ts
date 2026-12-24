@@ -61,6 +61,8 @@ const selectorsOf = (rule: Rule): string[] => rule.selector.split(/,(?![^\[]*\])
 
 // (ids, classes+attributes+pseudo-classes, types) of a compound-selector chain without :is/:where
 const specificity = (selector: string): [number, number, number] => {
+   // :not(:where(x)) counts as nothing: the argument of :where has zero specificity
+   selector = selector.replace(/:not\(:where\([^)]*\)\)/g, "");
    const ids = (selector.match(/#[\w-]+/g) ?? []).length;
    const classes = (selector.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length;
    const types = (selector.replace(/\[[^\]]*\]/g, "").match(/(^|[\s>+~])[a-z][\w-]*/g) ?? []).length;
@@ -104,12 +106,38 @@ describe("embed dark surface (#85352)", () => {
    });
 
    it.each(TAGS)("D2/B1: %s gets the attribute selector as a host selector, not a tag inside a tag", (tag) => {
-      const rule = selectorRule(`${tag}[theme=dark i] .viewer-container`);
+      const rule = selectorRule(`${tag}[theme=dark i]:not(:where([theme-ignored])) .viewer-container`);
 
       expect(rule, "the attribute rule in elements.css").toBeDefined();
       expect(rule!.body).toContain("background-color: var(--inet-viz-paper-dark)");
       expect(rule!.body).toContain("color-scheme: dark");
       expect(rule!.body).not.toContain("!important");
+   });
+
+   it("8a: the attribute rule stops matching once the host carries theme-ignored; a change clears it", () => {
+      const tag = "inetsoft-table";
+      const css = `${tag}[theme=dark i]:not(:where([theme-ignored])) .viewer-container`;
+      const host = document.createElement(tag);
+      const inner = document.createElement("div");
+      inner.className = "viewer-container";
+      host.appendChild(inner);
+      document.body.appendChild(host);
+
+      try {
+         host.setAttribute("theme", "dark");
+         expect(inner.matches(css)).toBe(true);
+         host.setAttribute("theme-ignored", "");
+         expect(inner.matches(css)).toBe(false);
+         host.removeAttribute("theme-ignored");
+         expect(inner.matches(css)).toBe(true);
+         host.setAttribute("theme", "DARK");
+         expect(inner.matches(css)).toBe(true);
+         host.setAttribute("theme", "light");
+         expect(inner.matches(css)).toBe(false);
+      }
+      finally {
+         host.remove();
+      }
    });
 
    it("B1: no compiled selector nests one embed tag inside another", () => {
@@ -121,7 +149,7 @@ describe("embed dark surface (#85352)", () => {
    it("D3: specificity - existing (0,1,1), attribute (0,2,1), mark (0,3,1)", () => {
       const tag = "inetsoft-table";
       expect(specificity(`${tag} .viewer-container`)).toEqual([0, 1, 1]);
-      expect(specificity(`${tag}[theme="dark" i] .viewer-container`)).toEqual([0, 2, 1]);
+      expect(specificity(`${tag}[theme="dark" i]:not(:where([theme-ignored])) .viewer-container`)).toEqual([0, 2, 1]);
       expect(specificity(`${tag} .viewer-container.viz-modern.viz-dark`)).toEqual([0, 3, 1]);
 
       // and the rule they beat is the one that paints the light canvas under the tag
@@ -138,7 +166,7 @@ describe("embed dark surface (#85352)", () => {
       expect(body).not.toContain("--inet-shell-surface-canvas");
 
       const elements = read(join(src, "elements.scss"));
-      const attr = elements.slice(elements.indexOf('&[theme="dark" i] .viewer-container {'));
+      const attr = elements.slice(elements.indexOf('&[theme="dark" i]:not(:where([theme-ignored])) .viewer-container {'));
       expect(attr.slice(0, attr.indexOf("}"))).not.toContain("--inet-shell-surface-canvas");
       expect(attr.slice(0, attr.indexOf("}"))).toContain("var(--inet-viz-paper-dark)");
    });

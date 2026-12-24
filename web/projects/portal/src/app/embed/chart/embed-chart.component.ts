@@ -125,10 +125,10 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
     */
    @Input()
    set theme(value: string) {
-      const changed = this.embedTheme.set(value);
+      const changed = this.embedTheme.set(value, this.elementRef?.nativeElement);
 
       if(this.inputRuntimeId) {
-         this.embedTheme.warnRuntimeId();
+         this.embedTheme.warnRuntimeId(this.elementRef?.nativeElement);
       }
       else if(changed) {
          this.reopenForTheme();
@@ -411,7 +411,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       this.runtimeId = command.runtimeId;
 
       if(command.themeIgnoredClassic) {
-         this.embedTheme.warnClassic();
+         this.embedTheme.warnClassic(this.elementRef?.nativeElement);
       }
 
       if(this.themeReopenPending) {
@@ -580,7 +580,7 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
 
    private openViewsheet(): void {
       if(this.inputRuntimeId) {
-         this.embedTheme.warnRuntimeId();
+         this.embedTheme.warnRuntimeId(this.elementRef?.nativeElement);
          this.viewsheetClient.runtimeId = this.inputRuntimeId;
          this.runtimeId = this.inputRuntimeId;
          this.subscriptions.add(this.viewsheetClient.whenConnected()

@@ -27,6 +27,26 @@ export const EMBED_THEME_CLASSIC_WARNING =
 export const EMBED_THEME_RUNTIME_ID_WARNING =
    "inetsoft element: theme ignored; theme is ignored for an element attached to an open runtime.";
 
+/**
+ * Host attribute set once the theme is known to be ignored for this element (classic dashboard,
+ * attached runtime). The dark-surface attribute rule excludes it, so the element looks exactly as
+ * it does without a theme attribute. Cleared whenever the theme attribute changes.
+ */
+export const EMBED_THEME_IGNORED_ATTR = "theme-ignored";
+
+export function markEmbedThemeIgnored(host: HTMLElement, ignored: boolean): void {
+   if(!host || typeof host.setAttribute !== "function") {
+      return;
+   }
+
+   if(ignored) {
+      host.setAttribute(EMBED_THEME_IGNORED_ATTR, "");
+   }
+   else {
+      host.removeAttribute(EMBED_THEME_IGNORED_ATTR);
+   }
+}
+
 export function embedThemeInvalidWarning(value: string): string {
    return "inetsoft element: theme=\"" + value + "\" is not supported; use \"light\" or " +
       "\"dark\". Following the dashboard.";
@@ -56,7 +76,7 @@ export class EmbedTheme {
    }
 
    /** Sets the attribute value; returns true when the effective theme changed. */
-   set(raw: string): boolean {
+   set(raw: string, host?: HTMLElement): boolean {
       const before = this.value;
       this.raw = raw;
 
@@ -64,16 +84,24 @@ export class EmbedTheme {
          console.warn(embedThemeInvalidWarning(raw));
       }
 
-      return before !== this.value;
+      const changed = before !== this.value;
+
+      if(changed) {
+         markEmbedThemeIgnored(host, false);
+      }
+
+      return changed;
    }
 
-   warnRuntimeId(): void {
+   warnRuntimeId(host?: HTMLElement): void {
       if(this.present) {
+         markEmbedThemeIgnored(host, true);
          console.warn(EMBED_THEME_RUNTIME_ID_WARNING);
       }
    }
 
-   warnClassic(): void {
+   warnClassic(host?: HTMLElement): void {
+      markEmbedThemeIgnored(host, true);
       console.warn(EMBED_THEME_CLASSIC_WARNING);
    }
 }
