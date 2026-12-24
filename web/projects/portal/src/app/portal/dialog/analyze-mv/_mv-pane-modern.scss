@@ -73,6 +73,51 @@
     text-align: left;
   }
 
+  // The sort mark SortColumnDirective appends is the same up/down chevron pair as the schedule task
+  // list header, not the lines-and-arrow glyph, so one sort state reads the same everywhere. The
+  // icon is created at run time without the view attribute, hence ::ng-deep. The active direction
+  // is the strong chevron, the other stays faint.
+  th ::ng-deep .sort-column-sort-icon {
+    // !important beats the inline display: inline-block that SortColumnDirective sets
+    display: inline-flex !important;
+    position: relative;
+    width: 10px;
+    height: 12px;
+    margin-left: 4px;
+    vertical-align: middle;
+    color: var(--inet-text-muted-color);
+    font-size: 0;
+
+    &::before,
+    &::after {
+      position: absolute;
+      left: 0;
+      font-family: inherit;
+      font-size: 9px;
+      line-height: 1;
+    }
+
+    &::before {
+      content: "\2303";
+      top: -1px;
+    }
+
+    &::after {
+      content: "\2304";
+      bottom: -1px;
+    }
+
+    &.sort-ascending-icon::before,
+    &.sort-descending-icon::after {
+      opacity: 1;
+    }
+
+    &.sort-ascending-icon::after,
+    &.sort-descending-icon::before {
+      opacity: 0.22;
+    }
+  }
+
   th[tabindex]:focus-visible {
     // the global outline reset is !important, so the 1px ring is an inset shadow
     outline: none;
