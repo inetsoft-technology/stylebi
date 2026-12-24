@@ -31,6 +31,7 @@ import inetsoft.uql.XTable;
 import inetsoft.uql.table.XSwappableTable;
 import inetsoft.uql.util.Drivers;
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.viewsheet.internal.SelectionSet;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.profile.ProfileUtils;
@@ -1660,7 +1661,8 @@ public class FormulaTableLens extends AbstractTableLens
          // convert to declared type. ignore array (47059).
          if(types[col] != null && !(result instanceof Object[]) && result != null &&
             !types[col].equals(result.getClass()) &&
-            !(!forceType && Double.class.equals(types[col]) && isLargeWhole(result)))
+            !(!forceType && Double.class.equals(types[col]) &&
+               (isLargeWhole(result) || SelectionSet.isExactLargeIntegral(result))))
          {
             Object nresult = Tool.getData(types[col], result);
 

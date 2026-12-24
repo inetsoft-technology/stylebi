@@ -20,6 +20,7 @@ package inetsoft.report.gui.viewsheet;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CheckBoxVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.ListInputVSAssemblyInfo;
 import inetsoft.util.Tool;
 
 import javax.swing.*;
@@ -56,7 +57,7 @@ public class VSCheckBox extends VSCompound {
          selected.add(arr[i]);
       }
 
-      String icon = selected.contains(Tool.getData(type, values[index])) ||
+      String icon = selected.contains(ListInputVSAssemblyInfo.getInputData(type, values[index])) ||
          selected.contains(Tool.toString(values[index]))
          ? "selectedUpIcon" : "upIcon";
       Image img = getTheme().getImage("s|CheckBox", icon, -1, -1);

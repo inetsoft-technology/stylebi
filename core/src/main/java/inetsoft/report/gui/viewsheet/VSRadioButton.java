@@ -20,6 +20,7 @@ package inetsoft.report.gui.viewsheet;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.RadioButtonVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.ListInputVSAssemblyInfo;
 import inetsoft.util.Tool;
 
 import javax.swing.*;
@@ -47,7 +48,7 @@ public class VSRadioButton extends VSCompound {
       RadioButtonVSAssemblyInfo info = (RadioButtonVSAssemblyInfo) getAssemblyInfo();
       Object[] values = info.getValues();
       String type = info.getDataType();
-      Object obj = Tool.getData(type, values[index]);
+      Object obj = ListInputVSAssemblyInfo.getInputData(type, values[index]);
       boolean selected = Tool.equals(obj, info.getSelectedObject());
       String icon = selected ? "selectedUpIcon" : "upIcon";
       Image img = getTheme().getImage("s|RadioButton", icon, -1, -1);

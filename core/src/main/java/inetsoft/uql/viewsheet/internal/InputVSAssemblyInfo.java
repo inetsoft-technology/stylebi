@@ -722,7 +722,10 @@ public abstract class InputVSAssemblyInfo extends VSAssemblyInfo {
          }
       }
 
-      return Tool.getPersistentData(type, val, strictNull);
+      // the saved text is exact, so a big number of a double typed list is not rounded when
+      // the selection or the items are read back (bug #85402)
+      Object big = ListInputVSAssemblyInfo.getBigDoubleData(type, val);
+      return big != null ? big : Tool.getPersistentData(type, val, strictNull);
    }
 
    protected static final java.util.regex.Pattern TIMESTAMP_MILLIS_PATTERN =
