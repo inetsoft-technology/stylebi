@@ -1813,12 +1813,12 @@ wizard-binding-tree .bg-node-selected {
 }
 
 // Modern selection on the chart canvas: drawRegions reads `border-color` as the outline and
-// `outline-color` as the halo under a data selection (the canvas draws no outline of its own, so
-// the property only carries the colour). The selection has no fill. Chrome areas read the outline
-// token directly. The default rule above is the legacy look and is untouched.
+// `--inet-viz-selection-halo` as the halo under a data selection. The selection has no fill.
+// Chrome areas read the outline token directly. The default rule above is the legacy look and is
+// untouched.
 .viz-modern .chart-object-canvas {
   border-color: var(--inet-viz-assembly-outline);
-  outline-color: #fff;
+  --inet-viz-selection-halo: #fff;
 }
 
 // Dark only. The halo is the card surface, so the teal outline stays apart from the marks it lands
@@ -1827,7 +1827,7 @@ wizard-binding-tree .bg-node-selected {
 // resolving to the white halo.
 .viz-dark .chart-object-canvas {
   border-color: var(--inet-viz-assembly-outline);
-  outline-color: var(--inet-viz-surface-dark);
+  --inet-viz-selection-halo: var(--inet-viz-surface-dark);
 }
 
 .collapse-pane-button {
