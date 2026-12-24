@@ -295,6 +295,11 @@ public class JobCompletionListener extends JobListenerSupport {
       boolean mvStopped = task != null && status == Scheduler.Status.INTERRUPTED &&
          isBackgroundMVTask(task);
 
+      // a stopped task is removed below, so the actions it didn't reach never run
+      if(mvStopped) {
+         removeMVStatus(task);
+      }
+
       // Bug #81816, a stage 2 background MV task runs only after stage 1 FINISHED, so when stage 1
       // is stopped or fails it can never run and would be left behind for good
       if(task != null && (mvStopped || status == Scheduler.Status.FAILED) &&
@@ -308,6 +313,19 @@ public class JobCompletionListener extends JobListenerSupport {
       {
          removeTask(taskName, principal);
          deleteJob(context, key);
+      }
+   }
+
+   /**
+    * Removes the "Pending" status of the materialized views of a task which will never run.
+    */
+   private static void removeMVStatus(ScheduleTask task) {
+      Map<String, String> statusMap = Cluster.getInstance().getMap("inetsoft.mv.status.map");
+
+      for(int i = 0; i < task.getActionCount(); i++) {
+         if(task.getAction(i) instanceof MVAction action) {
+            statusMap.remove(action.getMVName());
+         }
       }
    }
 
@@ -347,6 +365,7 @@ public class JobCompletionListener extends JobListenerSupport {
             {
                removeTask(jobKey.getName(), principal);
                deleteJob(context, jobKey);
+               removeMVStatus(dependant);
             }
          }
       }

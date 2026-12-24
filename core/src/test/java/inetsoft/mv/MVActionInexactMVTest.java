@@ -27,6 +27,7 @@ import inetsoft.test.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.util.CancelledException;
 import inetsoft.util.ThreadContext;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +38,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.security.Principal;
 import java.util.*;
@@ -158,6 +160,45 @@ class MVActionInexactMVTest {
       assertEquals(small.getName(), found.getName());
       assertNull(mgr.getSubMV(entry, "SUBBIG", null, null),
                  "a sub MV with rounded long values is not used");
+   }
+
+   /** Bug #85328: the source viewsheet of the MV does not exist, so nothing is built. */
+   @Test
+   void anMVActionWhichBuildsNothingLeavesTheDefUnsuccessful() throws Exception {
+      MVDef def = newDef("ORPHAN");
+      long updated = def.getLastUpdateTime();
+      MVManager mgr = MVManager.getManager();
+      mgr.add(def, false);
+      names.add(def.getName());
+
+      // the real creator returns false, the task does not fail
+      new MVAction(def).run(null);
+
+      MVDef stored = mgr.get(def.getName());
+      assertFalse(stored.isSuccess());
+      assertEquals(updated, stored.getLastUpdateTime());
+   }
+
+   @Test
+   void aCreatorCancelledBeforeItBuildsIsACancellation() throws Exception {
+      MVDef def = newDef("CANCEL");
+      MVManager mgr = MVManager.getManager();
+      mgr.add(def, false);
+      names.add(def.getName());
+
+      try(MockedStatic<MVTool> tool = mockStatic(MVTool.class, CALLS_REAL_METHODS)) {
+         MVCreator creator = mock(MVCreator.class);
+         when(creator.isCancelled()).thenReturn(true);
+         tool.when(() -> MVTool.newMVCreator(any(MVDef.class))).thenReturn(creator);
+
+         Method create = MVAction.class.getDeclaredMethod("createMV", Principal.class,
+                                                          MVDef.class);
+         create.setAccessible(true);
+         InvocationTargetException e = assertThrows(
+            InvocationTargetException.class,
+            () -> create.invoke(new MVAction(def), null, def));
+         assertInstanceOf(CancelledException.class, e.getCause());
+      }
    }
 
    /**
