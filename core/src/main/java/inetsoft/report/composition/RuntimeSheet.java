@@ -86,6 +86,14 @@ public abstract class RuntimeSheet {
    public static final long DEFAULT_HEARTBEAT_TIMEOUT = 180000L;
 
    /**
+    * How long a sheet may go without a heartbeat before it stops holding the edit lock of its
+    * asset, in milliseconds. The client sends a heartbeat every 25 seconds, so a live editor is
+    * well within it. It is shorter than the heartbeat timeout so that the editor of a dead browser
+    * or node does not block other users until the sheet is recycled (Bug #82355).
+    */
+   static final long LOCK_HEARTBEAT_TIMEOUT = 120000L;
+
+   /**
     * Get the heartbeat timeout in milliseconds. A runtime sheet is considered
     * timed out if no heartbeat has been received within this window. Defaults
     * to DEFAULT_HEARTBEAT_TIMEOUT; configurable via the "viewsheet.heartbeat.timeout"
@@ -254,6 +262,17 @@ public abstract class RuntimeSheet {
       if(updateAccessTime) {
          accessed = heartbeat;
       }
+   }
+
+   /**
+    * Check if a heartbeat was received within the specified time. An open composer tab sends
+    * one every 25 seconds, so a runtime sheet that has been quiet for longer was most likely
+    * abandoned by a reload or a closed tab and is only waiting to time out.
+    *
+    * @param within the window, in milliseconds.
+    */
+   public boolean isBeating(long within) {
+      return System.currentTimeMillis() - heartbeat <= within;
    }
 
    /**
