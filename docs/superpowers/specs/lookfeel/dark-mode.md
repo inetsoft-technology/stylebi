@@ -77,6 +77,9 @@ Decision: **exports follow the stamp.**
 - Excel cannot paint a background, so it substitutes the legacy near-black ink
   (`AbstractVSExporter.paintsPageBackground()` and `applyDarkOptOutInPlace`).
 - Print layouts and legacy reports skip the dark substitution (`VsToReportConverter`).
+- A print layout does not paint the default dark page, so a dark chart exported as designed stands on
+  white paper. Its light text is faint there, and since #85036 so are the highest values of a Teal or
+  Amber ramp. Use the light PDF export for paper. A page colour the author set is painted.
 - Scheduled and emailed output uses the same exporters (`ViewsheetAction` has no mark or gate reads
   of its own), so it follows the stamp too.
 - This keeps the guarantee the resolvers are built on: live view and every export resolve the same
