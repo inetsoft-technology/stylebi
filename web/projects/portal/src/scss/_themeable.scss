@@ -505,16 +505,12 @@ legend + .shell-form-row--checkbox {
 }
 
 // Modern table, crosstab and freehand table: the selected cells read as one outlined shape. Each
-// cell draws only the sides facing an unselected cell (classes set by vs-table-cell), solid, with a
-// light fill; the cell the range was last extended to keeps no fill, so it stays identifiable.
+// cell draws only the sides facing an unselected cell (classes set by vs-table-cell), solid and
+// inset, with no fill: the same outline as the selection list's keyboard focus and a selected chart
+// mark or axis label.
 .viz-modern .selected-table-cell .table-cell-relative-container:before {
   border-style: solid !important;
   border-width: 0 !important;
-  background: color-mix(in srgb, var(--inet-viz-assembly-outline) 14%, transparent);
-}
-
-.viz-modern .selected-table-cell.sel-active .table-cell-relative-container:before {
-  background: transparent;
 }
 
 .viz-modern .selected-table-cell.sel-edge-t .table-cell-relative-container:before {
@@ -1816,26 +1812,22 @@ wizard-binding-tree .bg-node-selected {
   border-color: #dc581e;
 }
 
-// Selection binds to the shipped focus family: a selection is a focus state, and #dc581e was an
-// orphan orange in no palette. --inet-focus-ring-canvas-color is the focus family's ~30% alpha orange, which
-// is what the old fill was approximating (not --inet-focus-ring-color: a themed ring is solid, Bug #81984). drawRegions reads `color` as its fill and `border-color`
-// as its stroke from this rule's computed style. Chrome areas take --inet-viz-assembly-outline instead.
+// Modern selection on the chart canvas: drawRegions reads `border-color` as the outline and
+// `outline-color` as the halo under a data selection (the canvas draws no outline of its own, so
+// the property only carries the colour). The selection has no fill. Chrome areas read the outline
+// token directly. The default rule above is the legacy look and is untouched.
 .viz-modern .chart-object-canvas {
-  color: var(--inet-focus-ring-canvas-color);
-  border-color: var(--inet-primary-color);
+  border-color: var(--inet-viz-assembly-outline);
+  outline-color: #fff;
 }
 
-// Dark only. The accent above is the light #D97A1A in both modes, so a dark card drew a light
-// orange over its own marks. Dark moves to the selected family, agreeing with a selected title,
-// and to that family's ink rather than its border: the stroke lands on the marks, and
-// --inet-viz-selected-border sits dE 0.072 from Modern Dark's own teal, under the 0.106 line, so a
-// selection stroked with it would not read apart from the data. The ink clears at 0.114. Light
-// keeps the accent deliberately -- the family's light border is 1.43:1 on a white plot.
-// Must stay after the .viz-modern rule above: the two tie on specificity, and a dark assembly
-// carries both classes, so only source order keeps dark from resolving to the light accent.
+// Dark only. The halo is the card surface, so the teal outline stays apart from the marks it lands
+// on without a light ring on a dark card. Must stay after the .viz-modern rule above: the two tie on
+// specificity, and a dark assembly carries both classes, so only source order keeps dark from
+// resolving to the white halo.
 .viz-dark .chart-object-canvas {
-  color: var(--inet-viz-selected-fill-dark);
-  border-color: var(--inet-viz-selected-text);
+  border-color: var(--inet-viz-assembly-outline);
+  outline-color: var(--inet-viz-surface-dark);
 }
 
 .collapse-pane-button {

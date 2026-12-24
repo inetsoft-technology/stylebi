@@ -614,21 +614,19 @@ describe("VSTableCell selection outline (modern look)", () => {
       return comp;
    }
 
-   it("marks only the outer sides of a range and the last cell as active", () => {
+   it("marks only the outer sides of a range", () => {
       const tl = selected(1, 1);
       expect([tl.selEdgeTop, tl.selEdgeRight, tl.selEdgeBottom, tl.selEdgeLeft])
          .toEqual([true, false, false, true]);
-      expect(tl.selActive).toBe(false);
 
       const br = selected(2, 2);
       expect([br.selEdgeTop, br.selEdgeRight, br.selEdgeBottom, br.selEdgeLeft])
          .toEqual([false, true, true, false]);
-      expect(br.selActive).toBe(true);
    });
 
    it("adds nothing without the modern mark or when the cell is not selected", () => {
       const classic = selected(1, 1, { vizModern: false });
-      expect(classic.selEdgeTop || classic.selEdgeLeft || classic.selActive).toBe(false);
+      expect(classic.selEdgeTop || classic.selEdgeLeft).toBe(false);
 
       const unselected = selected(1, 1);
       unselected.selected = false;

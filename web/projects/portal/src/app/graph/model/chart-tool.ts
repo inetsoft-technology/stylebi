@@ -763,11 +763,12 @@ export namespace ChartTool {
       return !!areaName && CHROME_AREAS.has(areaName);
    }
 
-   // Chromium's dash for a 2px dashed outline, which the composer's outer selection draws
-   const CHROME_SELECTION_DASH: number[] = [6, 4];
-
    // stroke width of a drawn selection
    const SELECTION_LINE_WIDTH = 2;
+
+   // extra width of the halo drawn under a modern data selection, so the outline reads against any
+   // series colour: the halo edge shows 1.5px either side of the 2px outline
+   const SELECTION_HALO_EXTRA = 3;
 
    interface VisibleBounds {
       left: number;
@@ -853,7 +854,8 @@ export namespace ChartTool {
     * @param offsetX the distance this context is shifted from its origin.
     * @param offsetY the distance this context is shifted from its origin.
     * @param areaName the area being drawn, used to decide whether the selection is chrome
-    *                 (stroke only) or data (stroke plus fill). Omitted means data.
+    *                 (outline only) or data (outline over a halo in a modern assembly; the
+    *                 legacy look fills both). Omitted means data.
     * @param canvasRect the canvas's bounding rect when the caller already measured it, to avoid
     *                   a layout per canvas when many are painted together. Measured here if omitted.
     * @param vizModern the drawn assembly's own resolved modern-visualization mark; not the org
@@ -947,22 +949,45 @@ export namespace ChartTool {
          context.fillStyle = fillStyle;
          context.strokeStyle = strokeStyle;
 
-         // Chrome selections (axis, legend, title) are stroke-only: the outline says "selected"
-         // without covering the labels the user selected the axis in order to read, and it does not
-         // scale its weight with the size of the band. Data selections keep the fill — marking
-         // values is what a fill is for. Gate-off keeps the old behaviour for both.
+         // A modern selection is one look everywhere: a solid 2px outline in the assembly's
+         // selection-border token, no fill (the selection list's focus is the reference). A data
+         // selection also gets a halo under the outline, because marks come in any colour and an
+         // outline alone disappears on a series of its own hue. The gate-off look keeps the fill.
          const strokeOnly = vizModern && ChartTool.isChromeArea(areaName);
+         const drawFill = !vizModern;
+         let haloStyle: string = null;
 
-         // chrome selections match the assembly's outer selection outline: same token, dashed
-         if(strokeOnly) {
+         if(vizModern) {
             const outline = canvasCssStyle.getPropertyValue("--inet-viz-assembly-outline").trim();
 
             if(outline) {
                context.strokeStyle = outline;
             }
+
+            if(!strokeOnly) {
+               // the halo colour rides on the canvas rule's outline-color (the card surface); an
+               // outline-color that is just the text colour means no rule set it
+               haloStyle = canvasCssStyle.outlineColor && canvasCssStyle.outlineColor != canvasCssStyle.color
+                  ? canvasCssStyle.outlineColor : "#ffffff";
+            }
          }
 
-         context.setLineDash(strokeOnly ? CHROME_SELECTION_DASH : []);
+         context.setLineDash([]);
+
+         // one stroke for a path: the halo first when there is one, then the outline over it
+         const strokeSelection = () => {
+            if(haloStyle) {
+               const outlineStyle = context.strokeStyle;
+               context.save();
+               context.strokeStyle = haloStyle;
+               context.lineWidth = SELECTION_LINE_WIDTH + SELECTION_HALO_EXTRA;
+               context.stroke();
+               context.restore();
+               context.strokeStyle = outlineStyle;
+            }
+
+            context.stroke();
+         };
 
          // inverse of the transform and translate above
          const visibleBounds = strokeOnly ?
@@ -1022,11 +1047,11 @@ export namespace ChartTool {
                         && (outerOffset != null || innerOffset != null);
 
                      if(needsClip) {
-                        if(!strokeOnly) {
+                        if(drawFill) {
                            context.fill();
                         }
 
-                        context.stroke();
+                        strokeSelection();
 
                         // compute full-bar bounds from whichever offset is available
                         const { ex, ey, ew, eh } = computeStackedBarFullBounds(
@@ -1045,11 +1070,11 @@ export namespace ChartTool {
                            context.beginPath();
                            drawRoundedBar(context, ex, ey, ew, eh, r, dir ^ 1);
 
-                           if(!strokeOnly) {
+                           if(drawFill) {
                               context.fill();
                            }
 
-                           context.stroke();
+                           strokeSelection();
                            context.restore();
                         }
                         else if(outerOffset != null) {
@@ -1060,11 +1085,11 @@ export namespace ChartTool {
                            context.beginPath();
                            drawRoundedBar(context, ex, ey, ew, eh, r, dir);
 
-                           if(!strokeOnly) {
+                           if(drawFill) {
                               context.fill();
                            }
 
-                           context.stroke();
+                           strokeSelection();
                            context.restore();
                         }
                         else if(innerOffset != null) {
@@ -1075,11 +1100,11 @@ export namespace ChartTool {
                            context.beginPath();
                            drawRoundedBar(context, ex, ey, ew, eh, r, dir ^ 1);
 
-                           if(!strokeOnly) {
+                           if(drawFill) {
                               context.fill();
                            }
 
-                           context.stroke();
+                           strokeSelection();
                            context.restore();
                         }
 
@@ -1148,11 +1173,11 @@ export namespace ChartTool {
                }
             }
 
-            if(!strokeOnly) {
+            if(drawFill) {
                context.fill();
             }
 
-            context.stroke();
+            strokeSelection();
          }
 
          // Draw curved regions (donuts/pies) with fill + stroke
@@ -1198,11 +1223,11 @@ export namespace ChartTool {
 
             context.setTransform(1, 0, 0, 1, 0, 0);
 
-            if(!strokeOnly) {
+            if(drawFill) {
                context.fill();
             }
 
-            context.stroke();
+            strokeSelection();
          }
 
          // a direct draw wipes the canvas: the overlay goes back on top afterwards
