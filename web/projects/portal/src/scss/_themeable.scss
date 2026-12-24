@@ -2265,6 +2265,12 @@ wizard-binding-tree .bg-node-selected {
   --schedule-task-list-gutter-bg: var(--inet-shell-surface-default);
 }
 
+// The Repository splitter has one line, on its right. The Schedule splitter drew a second one on its left, which made a
+// framed rail between the tree and the table that the Repository tab does not have.
+:where(:root:not(.custom-theme)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
+  border-left-width: 0;
+}
+
 // the gutter's side lines: the hairline in light, the subtle surface (as today) in dark
 :where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
   border-left-color: var(--inet-shell-border-default);

@@ -1,0 +1,37 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const scss = readFileSync(join(__dirname, "_themeable.scss"), "utf-8").replace(/\r\n/g, "\n");
+
+// The Repository splitter has a single line on its right; the Schedule splitter drew one on each side,
+// which looked like a framed rail that the Repository tab does not have.
+describe("Schedule splitter gutter", () => {
+   it("drops the left line in the modern look only", () => {
+      const m = scss.match(
+         /:where\(:root:not\(\.custom-theme\)\) body\.viz-shell \.portal-schedule-task-list \.portal-task-list-items split-pane \.gutter\.gutter-horizontal\.gutter-horizontal \{\s*border-left-width: 0;\s*\}/);
+      expect(m).not.toBeNull();
+   });
+
+   it("keeps the right line", () => {
+      expect(scss).toMatch(/\.gutter\.gutter-horizontal\.gutter-horizontal \{\s*border-left-color: var\(--inet-shell-border-default\);\s*border-right-color: var\(--inet-shell-border-default\);/);
+   });
+});
