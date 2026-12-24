@@ -128,6 +128,8 @@ class FollowBookmarkTest {
    void theCanonicalLightExportCopyHasTheColoursOfANeverDarkenedSheet() throws Exception {
       List<String> problems = new ArrayList<>();
 
+      // a sheet saved from the light shell holds Dialog fonts, one saved from the dark shell Roboto
+      for(boolean dialog : new boolean[] { true, false }) {
       for(Class<?> type : TYPES) {
          if(type == PageBreakVSAssembly.class) {
             continue;
@@ -136,6 +138,23 @@ class FollowBookmarkTest {
          String n = nameOf(type);
          Viewsheet built = build(type, false);
          built.getViewsheetInfo().setVizTheme(ViewsheetInfo.VIZ_THEME_FOLLOW);
+
+         if(dialog) {
+            VSAssemblyInfo info = built.getAssembly(n).getVSAssemblyInfo();
+            info.getFormat().getDefaultFormat().setFontValue(new Font("Dialog", Font.BOLD, 11));
+
+            for(TableDataPath path : info.getFormatInfo().getPaths()) {
+               info.getFormatInfo().getFormat(path).getDefaultFormat()
+                  .setFontValue(new Font("Dialog", Font.BOLD, 11));
+            }
+
+            // the title of a titled assembly, which a light-shell save stores as Dialog-BOLD-11
+            if(info instanceof TitledVSAssemblyInfo) {
+               info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat()
+                  .setFontValue(new Font("Dialog", Font.BOLD, 11));
+            }
+         }
+
          // a stored dashboard: written and read back, as the viewer's open does
          Viewsheet base = load(xml(built));
          Viewsheet shownDark = (Viewsheet) base.clone();
@@ -151,12 +170,13 @@ class FollowBookmarkTest {
          List<String> got = colours(copy, n);
 
          if(!want.equals(got)) {
-            problems.add(n + " draws " + got + " but a never darkened sheet " + want);
+            problems.add((dialog ? "Dialog " : "Roboto ") + n + " draws " + got + " but a never darkened sheet " + want);
          }
 
          if(FollowPortal.needsCanonicalLight(copy)) {
             problems.add(n + " still has a mark other than light");
          }
+      }
       }
 
       assertTrue(problems.isEmpty(), problems.toString());
@@ -192,6 +212,8 @@ class FollowBookmarkTest {
       SelectionListVSAssemblyInfo drawn =
          (SelectionListVSAssemblyInfo) copy.getAssembly("SelectionList").getVSAssemblyInfo();
       SelectionValue drawnItem = drawn.getSelectionList().getSelectionValue(0);
+      assertEquals(copy.getAssembly("SelectionList").getVSAssemblyInfo().getFormat().getFont(),
+                   info.getFormat().getFont(), "fonts are not rewritten");
       assertNotEquals(darkInk, drawnItem.getFormat().getDefaultFormat().getForegroundValue(),
                       "the item text is not the dark ink");
       assertEquals(darkInk, item.getFormat().getDefaultFormat().getForegroundValue(),
@@ -202,11 +224,11 @@ class FollowBookmarkTest {
       VSAssemblyInfo info = vs.getAssembly(n).getVSAssemblyInfo();
       List<String> out = new ArrayList<>();
       out.add("<object> " + info.getFormat().getForeground() + "/" +
-                 info.getFormat().getBackground());
+                 info.getFormat().getBackground() + " " + info.getFormat().getFont());
 
       for(TableDataPath p : info.getFormatInfo().getPaths()) {
          VSCompositeFormat f = info.getFormatInfo().getFormat(p);
-         out.add(p + " " + f.getForeground() + "/" + f.getBackground());
+         out.add(p + " " + f.getForeground() + "/" + f.getBackground() + " " + f.getFont());
       }
 
       Collections.sort(out);
