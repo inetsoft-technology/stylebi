@@ -840,6 +840,9 @@ public class ScheduleClient {
          server = "localhost";
       }
 
+      // Bug #85232, in single-node mode the scheduler RMI endpoint is on loopback only
+      server = SingleNodeRmi.host(server);
+
       String name = "//" + server + ":" + getSchedulerPort() +"/ScheduleServer";
       RMICallThread rct = new RMICallThread();
       return (Schedule) rct.lookup(name, 1500L, false);
