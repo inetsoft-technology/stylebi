@@ -457,7 +457,8 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
                   }
                }
                // opened by others?
-               else if(rs2.isEditable()) {
+               // a silent sheet does not hold the lock, as in findLocalLockHolder
+               else if(rs2.isEditable() && rs2.isBeating(RuntimeSheet.LOCK_HEARTBEAT_TIMEOUT)) {
                   if(!rs2.isRuntime()) {
                      // keep the identity key; it is compared with getLockOwner(entry) and
                      // formatted for display where shown (Bug #76998)
@@ -775,7 +776,8 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
 
    /**
     * Get the lock owner: the user of the editable runtime sheet of the entry that was opened
-    * first, on any node of the cluster.
+    * first, on any node of the cluster. A sheet without a heartbeat for
+    * {@link RuntimeSheet#LOCK_HEARTBEAT_TIMEOUT} is skipped.
     * @param entry the specified asset entry.
     */
    @Override
@@ -796,7 +798,8 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
 
    /**
     * Find the lock holder of an entry among the runtime sheets of this node, the editable sheet
-    * of the entry that was opened first.
+    * of the entry that was opened first and had a heartbeat within
+    * {@link RuntimeSheet#LOCK_HEARTBEAT_TIMEOUT}.
     * @param entry           the specified asset entry.
     * @param includeReadOnly <tt>true</tt> to count the sheets that are not editable too.
     * @return the lock holder, or <tt>null</tt> if no sheet of this node holds the lock.

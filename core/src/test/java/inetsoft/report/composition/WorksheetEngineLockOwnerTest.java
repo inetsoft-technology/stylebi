@@ -183,6 +183,23 @@ class WorksheetEngineLockOwnerTest {
       assertEquals(name("u1"), engine.getLockOwner(entry("w")));
    }
 
+   @Test
+   void aSyncOpenIsReadOnlyWhileTheOtherEditorIsAlive() throws Exception {
+      AssetEntry stored = stored("sync-live");
+      put("lock-3", "u1", true, stored);
+
+      assertFalse(syncOpen(stored).isEditable());
+   }
+
+   @Test
+   void aSyncOpenIsEditableWhenTheOtherEditorIsSilent() throws Exception {
+      AssetEntry stored = stored("sync-silent");
+      put("lock-3", "u1", true, stored);
+      silentFor("lock-3", RuntimeSheet.LOCK_HEARTBEAT_TIMEOUT + 1_000L);
+
+      assertTrue(syncOpen(stored).isEditable());
+   }
+
    // ---- the other nodes ----
 
    @Test
@@ -261,6 +278,21 @@ class WorksheetEngineLockOwnerTest {
    }
 
    // ---- helpers ----
+
+   private AssetEntry stored(String path) throws Exception {
+      AssetEntry entry = entry(path);
+      engine.setWorksheet(new Worksheet(), entry, null, true, true);
+      return entry;
+   }
+
+   private RuntimeSheet syncOpen(AssetEntry stored) throws Exception {
+      AssetEntry opening = (AssetEntry) stored.clone();
+      opening.setProperty("sync", "true");
+      // no principal: the permission checks pass, and it is a different user from the holder
+      String id = engine.openWorksheet(opening, null);
+      ids.add(id);
+      return engine.getSheetDirect(id);
+   }
 
    private void silentFor(String id, long millis) {
       engine.getSheetDirect(id).heartbeat = System.currentTimeMillis() - millis;
