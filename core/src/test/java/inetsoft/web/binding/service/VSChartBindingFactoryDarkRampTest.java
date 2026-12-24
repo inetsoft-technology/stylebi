@@ -56,6 +56,11 @@ class VSChartBindingFactoryDarkRampTest {
       SreeEnv.setProperty("viewsheet.modernVisualization", null);
       SreeEnv.setProperty("viewsheet.darkMode", null);
       SreeEnv.setProperty("viewsheet.density", null);
+      SreeEnv.setProperty("webmap.service", null);
+      SreeEnv.setProperty("mapbox.user", null);
+      SreeEnv.setProperty("mapbox.token", null);
+      SreeEnv.setProperty("mapbox.style", null);
+      SreeEnv.setProperty("google.maps.key", null);
    }
 
    @Test
@@ -95,6 +100,23 @@ class VSChartBindingFactoryDarkRampTest {
       info(map).getChartDescriptor().getPlotDescriptor().setEmptyColor(
          new Color(0xD6D2C8), CompositeValue.Type.USER);
       assertFalse(darkRamp(map));
+   }
+
+   @Test
+   void aMapOnWebMapTilesDoesNot() {
+      ChartVSAssembly map = chart(GraphTypes.CHART_MAP, VizMark.MODERN_DARK);
+      info(map).getChartDescriptor().getPlotDescriptor().setWebMap(true);
+      assertTrue(darkRamp(map), "no service: the dark land");
+
+      SreeEnv.setProperty("mapbox.user", "user");
+      SreeEnv.setProperty("mapbox.token", "token");
+      SreeEnv.setProperty("mapbox.style", "style");
+      SreeEnv.setProperty("google.maps.key", "key");
+
+      for(String service : new String[] { "googlemaps", "mapbox" }) {
+         SreeEnv.setProperty("webmap.service", service);
+         assertFalse(darkRamp(map), service);
+      }
    }
 
    @Test

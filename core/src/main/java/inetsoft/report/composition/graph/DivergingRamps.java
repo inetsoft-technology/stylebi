@@ -26,6 +26,7 @@ import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartInfo;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.PlotDescriptor;
+import inetsoft.uql.viewsheet.graph.VSMapInfo;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
 import inetsoft.uql.viewsheet.internal.PageMarkCheck;
@@ -72,7 +73,8 @@ public final class DivergingRamps {
 
    /**
     * Whether a chart draws Teal and Amber with their dark stops: a dark mark and no light surface
-    * painted by the chart under its marks. A contour never does; it has drawsDarkDirection.
+    * painted by the chart under its marks. A map on web map tiles doesn't either: Google's are
+    * always light, and a Mapbox style is unknown. A contour never does; it has drawsDarkDirection.
     *
     * @param size the graph size for the web map test, or null to show no size message.
     */
@@ -83,8 +85,17 @@ public final class DivergingRamps {
          return false;
       }
 
+      // isFacet of a map is that of its last draw, and true before the first; on a facet the tiles
+      // are not drawn, so without this a first draw would miss them. X/Y dimensions still count
+      if(info instanceof VSMapInfo && desc != null && desc.getPlotDescriptor().isWebMap()) {
+         info = ((VSMapInfo) info).clone();
+         info.setFacet(false);
+      }
+
       Color surface = markSurface(info, desc, card, ctx, size);
-      return surface == null || PageMarkCheck.isDark(surface);
+      // a map always has a land colour, so one without a surface draws on web map tiles
+      return surface == null ? !GraphTypes.isGeo(info.getChartType()) :
+         PageMarkCheck.isDark(surface);
    }
 
    /**
@@ -154,7 +165,7 @@ public final class DivergingRamps {
       return plotBg != null ? plotBg : cardBg;
    }
 
-   // exact class, so a subclass or another ramp draws as stored; an author's pick draws as picked.
+   // exact class, so a subclass or another ramp never diverges, and neither does an author's pick.
    // substitute's own rule: it reads a render clone, whose aesthetic-ref wrapper may be null
    private static boolean isSeededTeal(VisualFrame frame, VisualFrameWrapper wrapper) {
       if(frame == null || frame.getClass() != TealColorFrame.class) {

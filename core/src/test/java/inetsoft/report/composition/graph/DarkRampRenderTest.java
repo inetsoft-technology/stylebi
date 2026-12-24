@@ -46,6 +46,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -77,7 +78,8 @@ class DarkRampRenderTest {
    void reset() {
       for(String name : new String[] { "viewsheet.modernVisualization", "viewsheet.darkMode",
                                        "viewsheet.density", "webmap.service", "mapbox.user",
-                                       "mapbox.token", "mapbox.style", "map.empty.color" })
+                                       "mapbox.token", "mapbox.style", "google.maps.key",
+                                       "map.empty.color" })
       {
          SreeEnv.setProperty(name, null);
       }
@@ -430,11 +432,135 @@ class DarkRampRenderTest {
 
       desc.getPlotDescriptor().setWebMap(true);
       assertFalse(draws(GraphTypes.CHART_MAP, desc, null), "no web map service: the land");
-      SreeEnv.setProperty("webmap.service", "mapbox");
+      desc.getPlotDescriptor().setEmptyColor(new Color(0x4A484F), CompositeValue.Type.USER);
+      assertTrue(draws(GraphTypes.CHART_MAP, desc, null), "no web map service: the dark land");
+   }
+
+   // D6: the tiles are the surface, Google's are light and a Mapbox style is unknown
+   @ParameterizedTest
+   @ValueSource(strings = { "googlemaps", "mapbox" })
+   void aMapOnWebMapTilesKeepsTheLightStops(String service) {
+      for(boolean points : new boolean[] { false, true }) {
+         for(LinearColorFrameWrapper wrapper : List.of(new TealColorFrameWrapper(),
+                                                       author(new AmberColorFrameWrapper())))
+         {
+            webMapService(null);
+            ChartVSAssemblyInfo info = info(map(points, wrapper), VizMark.MODERN_DARK);
+            info.getChartDescriptor().getPlotDescriptor().setWebMap(true);
+            assertMapDraws(wrapper, info, null, true);
+
+            webMapService(service);
+            assertMapDraws(wrapper, info, null, false);
+            assertMapDraws(wrapper, info, new Dimension(600, 400), false);
+            // over the service's size limit the chart draws its own dark land
+            assertMapDraws(wrapper, info, new Dimension(1300, 400), true);
+         }
+      }
+
+      // the first draw of a new map, whose facet flag is not known yet
+      LinearColorFrameWrapper wrapper = new TealColorFrameWrapper();
+      ChartVSAssemblyInfo fresh = info(map(false, wrapper), VizMark.MODERN_DARK);
+      fresh.getChartDescriptor().getPlotDescriptor().setWebMap(true);
+      assertTrue(fresh.getVSChartInfo().isFacet(), "premise: not drawn yet");
+      assertMapDraws(wrapper, fresh, null, false);
+
+      // a facet draws its land, not tiles
+      ChartVSAssemblyInfo facet = info(map(false, wrapper), VizMark.MODERN_DARK);
+      facet.getVSChartInfo().addXField(dim("City"));
+      facet.getChartDescriptor().getPlotDescriptor().setWebMap(true);
+      assertTrue(DivergingRamps.drawsDarkRamp(
+         facet.getVSChartInfo(), facet.getChartDescriptor(), facet.getFormat(),
+         VizContext.of(VizMark.MODERN_DARK), null));
+
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getPlotDescriptor().setWebMap(true);
+      assertFalse(draws(GraphTypes.CHART_MAP, desc, null));
+      assertTrue(draws(GraphTypes.CHART_BAR, desc, null), "only a map has tiles");
+   }
+
+   // a contour map on tiles keeps following its mark (#83363)
+   @ParameterizedTest
+   @ValueSource(strings = { "googlemaps", "mapbox" })
+   void aContourMapOnWebMapTilesKeepsItsOwnRule(String service) {
+      webMapService(service);
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getPlotDescriptor().setWebMap(true);
+      VSMapInfo map = new VSMapInfo();
+      map.setChartType(GraphTypes.CHART_MAP_CONTOUR);
+      TealColorFrameWrapper flagged = new TealColorFrameWrapper();
+      flagged.setDarkDirection(true);
+      VizContext dark = VizContext.of(VizMark.MODERN_DARK);
+
+      map.setFacet(false);
+      Color surface = DivergingRamps.contourSurface(map, desc, null, dark, null);
+      assertNull(surface);
+      assertTrue(DivergingRamps.drawsDarkDirection(flagged, GraphTypes.CHART_MAP_CONTOUR, dark,
+                                                   surface));
+      assertFalse(draws(GraphTypes.CHART_MAP_CONTOUR, desc, null));
+   }
+
+   private static void webMapService(String service) {
+      SreeEnv.setProperty("webmap.service", service);
+      SreeEnv.setProperty("google.maps.key", "key");
       SreeEnv.setProperty("mapbox.user", "user");
       SreeEnv.setProperty("mapbox.token", "token");
       SreeEnv.setProperty("mapbox.style", "style");
-      assertTrue(draws(GraphTypes.CHART_MAP, desc, null), "web map tiles follow the mark");
+   }
+
+   // the ramp on the marks and in the legend; the floor of a default Teal on regions is kept
+   private static void assertMapDraws(LinearColorFrameWrapper wrapper, ChartVSAssemblyInfo info,
+                                      Dimension size, boolean dark)
+   {
+      Object[][] rows = {
+         { "State", "City", VAR_FIELD }, { "California", "Los Angeles", 1.0 },
+         { "New York", "New York", 5.0 }, { "Texas", "Dallas", 9.0 } };
+      GraphGenerator gen = GraphGenerator.getGenerator(
+         info, null, new DefaultDataSet(rows), new VariableTable(), null, XSourceInfo.NONE, size);
+      EGraph graph = gen.createEGraph();
+      HouseSequentialColorFrame expected = wrapper instanceof TealColorFrameWrapper ?
+         new TealColorFrame() : new AmberColorFrame();
+      expected.setDark(dark);
+      List<LinearColorFrame> frames = new ArrayList<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         LinearColorFrame frame = linear(graph.getElement(i).getColorFrame());
+
+         if(frame != null) {
+            frames.add(frame);
+         }
+      }
+
+      assertFalse(frames.isEmpty(), "premise: the map draws a ramp");
+      VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(gen.getData(), 0, 0, 600, 400);
+      frames.add((LinearColorFrame) legend(vgraph).getVisualFrame());
+
+      for(LinearColorFrame frame : frames) {
+         double low = frame instanceof AutoDivergingColorFrame auto ? auto.getLowStop() : 0;
+
+         for(double t : POSITIONS) {
+            assertEquals(expected.getColor(low + (1 - low) * t), frame.getColor(t), "at " + t);
+         }
+      }
+   }
+
+   // a map of states, or of cities as points
+   private static VSMapInfo map(boolean points, LinearColorFrameWrapper ramp) {
+      VSMapInfo map = new VSMapInfo();
+      map.setMeasureMapType("U.S.");
+      VSChartGeoRef geo = new VSChartGeoRef(new AttributeRef(null, points ? "City" : "State"));
+      geo.setGroupColumnValue(points ? "City" : "State");
+      geo.setDataType(XSchema.STRING);
+      geo.getGeographicOption().setLayerValue(points ? "1001" : "2");
+      map.addGeoField(geo);
+      map.addRTGeoField(geo);
+
+      if(!points) {
+         ((StaticShapeFrame) map.getShapeFrame()).setShape(GShape.NIL);
+      }
+
+      map.setChartType(GraphTypes.CHART_MAP);
+      map.setColorField(colorRef(ramp));
+      return map;
    }
 
    private static VSCompositeFormat card(int alpha) {
