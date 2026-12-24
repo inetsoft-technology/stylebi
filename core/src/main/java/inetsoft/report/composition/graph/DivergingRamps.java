@@ -40,8 +40,9 @@ import java.util.Set;
 
 /**
  * A marked chart draws its seeded Teal as a ramp that turns diverging when its data crosses zero,
- * and a dark contour draws it in reverse. The stored frame stays the seeded Teal; only the render
- * clone is replaced.
+ * and a dark contour draws it in reverse. Any other dark chart draws Teal and Amber, seeded or
+ * picked, with their dark stops, so that the high values are the bright ones. The stored frame stays
+ * as it is; only the render clone is changed or replaced.
  */
 public final class DivergingRamps {
    private DivergingRamps() {
@@ -50,15 +51,40 @@ public final class DivergingRamps {
    /**
     * The frame to draw for a render clone of a colour frame: an auto-diverging Teal in place of
     * an unflagged seeded Teal on a marked chart, otherwise the frame itself.
+    *
+    * @param frame    a clone, never the stored frame; a dark chart changes its stops.
+    * @param darkRamp whether the chart draws the dark stops, from drawsDarkRamp.
     */
    public static VisualFrame substitute(VisualFrame frame, VisualFrameWrapper wrapper,
-                                        VizContext ctx)
+                                        VizContext ctx, boolean darkRamp)
    {
-      if(ctx == null || !ctx.modern || !isSeededTeal(frame, wrapper)) {
+      if(ctx == null || !ctx.modern) {
          return frame;
       }
 
-      return AutoDivergingColorFrame.from((TealColorFrame) frame);
+      if(darkRamp && frame instanceof HouseSequentialColorFrame) {
+         ((HouseSequentialColorFrame) frame).setDark(true);
+      }
+
+      return isSeededTeal(frame, wrapper) ?
+         AutoDivergingColorFrame.from((TealColorFrame) frame) : frame;
+   }
+
+   /**
+    * Whether a chart draws Teal and Amber with their dark stops: a dark mark and no light surface
+    * painted by the chart under its marks. A contour never does; it has drawsDarkDirection.
+    *
+    * @param size the graph size for the web map test, or null to show no size message.
+    */
+   public static boolean drawsDarkRamp(ChartInfo info, ChartDescriptor desc,
+                                       VSCompositeFormat card, VizContext ctx, Dimension size)
+   {
+      if(ctx == null || !ctx.dark || info == null || GraphTypes.isContour(info.getChartType())) {
+         return false;
+      }
+
+      Color surface = markSurface(info, desc, card, ctx, size);
+      return surface == null || PageMarkCheck.isDark(surface);
    }
 
    /**
@@ -85,14 +111,24 @@ public final class DivergingRamps {
 
    /**
     * The opaque surface a contour chart paints under its contour, or null when it paints none of
-    * its own and the contour follows the mark. A contour map paints its land, unless it draws on
-    * web map tiles. A scatter contour paints the plot background, else an author's or the CSS's
-    * card background; the default card tint is not one.
+    * its own and the contour follows the mark.
     *
     * @param size the graph size for the web map test, or null to show no size message.
     */
    public static Color contourSurface(ChartInfo info, ChartDescriptor desc,
                                       VSCompositeFormat card, VizContext ctx, Dimension size)
+   {
+      return markSurface(info, desc, card, ctx, size);
+   }
+
+   /**
+    * The opaque surface a chart paints under its marks, or null when it paints none of its own and
+    * the marks follow the chart's mark. A map paints its land, unless it draws on web map tiles.
+    * Any other chart paints the plot background, else an author's or the CSS's card background;
+    * the default card tint is not one.
+    */
+   private static Color markSurface(ChartInfo info, ChartDescriptor desc,
+                                    VSCompositeFormat card, VizContext ctx, Dimension size)
    {
       if(info == null || desc == null || ctx == null) {
          return null;
@@ -100,7 +136,7 @@ public final class DivergingRamps {
 
       PlotDescriptor plot = desc.getPlotDescriptor();
 
-      if(GraphTypes.isMapContour(info.getChartType())) {
+      if(GraphTypes.isGeo(info.getChartType())) {
          if(MapGenerator.isWebMap(info, desc, size)) {
             return null;
          }

@@ -17,10 +17,16 @@
  */
 package inetsoft.report.script.viewsheet;
 
+import inetsoft.graph.aesthetic.AmberColorFrame;
+import inetsoft.graph.aesthetic.ColorFrame;
 import inetsoft.graph.aesthetic.TealColorFrame;
+import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.test.*;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
@@ -88,6 +94,27 @@ class RampScriptAuthorTest {
       AestheticRef ref = scriptable.getChartInfo().getColorField();
       assertInstanceOf(TealColorFrameWrapper.class, ref.getVisualFrameWrapper());
       assertTrue(((LinearColorFrameWrapper) ref.getVisualFrameWrapper()).isAuthorRamp());
+   }
+
+   // Feature #85036: it is the chart's stored ramp, so a dark chart draws its dark stops, and keeps
+   // the settings the script gave the frame
+   @Test
+   void aScriptRampDrawsTheDarkStopsOnADarkChart() {
+      info.setVizMark(VizMark.MODERN_DARK);
+      AmberColorFrame amber = new AmberColorFrame();
+      amber.setMinAlpha(0.5);
+      new VSChartBindingScriptable(scriptable).setColorFrame(amber);
+
+      DefaultDataSet data = new DefaultDataSet(new Object[][] {
+         { "state", "sales" }, { "NJ", 1.0 }, { "NY", 9.0 } });
+      ColorFrame drawn = GraphGenerator.getGenerator(
+         info, null, data, new VariableTable(), null, XSourceInfo.NONE, null)
+         .createEGraph().getElement(0).getColorFrame();
+
+      assertSame(AmberColorFrame.class, drawn.getClass());
+      assertTrue(((AmberColorFrame) drawn).isDark());
+      assertEquals(0.5, ((AmberColorFrame) drawn).getMinAlpha());
+      assertFalse(amber.isDark(), "the stored frame stays as the script wrote it");
    }
 
    private ChartVSAssemblyInfo info;

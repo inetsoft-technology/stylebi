@@ -160,6 +160,20 @@ public class VSColorFrameStrategy implements VSFrameStrategy {
    }
 
    /**
+    * Set whether Teal and Amber draw their dark stops.
+    */
+   void setDarkRamp(boolean darkRamp) {
+      this.darkRamp = darkRamp;
+   }
+
+   /**
+    * Whether Teal and Amber draw their dark stops.
+    */
+   boolean isDarkRamp() {
+      return darkRamp;
+   }
+
+   /**
     * Set the funnel stage whose colour values follow funnel order, and whether the funnel keeps
     * its colours to itself.
     */
@@ -186,4 +200,5 @@ public class VSColorFrameStrategy implements VSFrameStrategy {
    private final VizContext ctx;
    private XDimensionRef funnelStage;
    private boolean funnelStandalone;
+   private boolean darkRamp;
 }

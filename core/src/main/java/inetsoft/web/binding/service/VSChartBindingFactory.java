@@ -86,6 +86,9 @@ public class VSChartBindingFactory extends VSBindingFactory<ChartVSAssembly, Cha
       VizContext ctx = VizContext.of(info);
       chartBinding.setVizModern(ctx.modern);
       chartBinding.setDarkContour(isDarkContour(vsChartInfo, info, ctx));
+      // read from the design descriptor, with no graph size, as for the contour
+      chartBinding.setDarkRamp(DivergingRamps.drawsDarkRamp(
+         vsChartInfo, info.getChartDescriptor(), info.getFormat(), ctx, null));
       return applyColorsToFrame(chartBinding, assembly);
    }
 
