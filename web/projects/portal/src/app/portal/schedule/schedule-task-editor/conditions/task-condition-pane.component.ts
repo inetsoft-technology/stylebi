@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { Subscription } from "rxjs";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
    AfterViewInit,
@@ -25,6 +26,7 @@ import {
    inject,
    Input,
    OnChanges,
+   OnDestroy,
    OnInit,
    Output,
    SimpleChanges,
@@ -89,7 +91,16 @@ dayjs.extend(utc);
     styleUrls: ["./task-condition-pane.component.scss"],
     imports: [NgIf, NgFor, NgSwitch, NgSwitchCase, NgTemplateOutlet, ScheduleRowList, FormsModule, ReactiveFormsModule, StartTimeEditor, NgbTimepicker, NgbInputDatepicker, NgbDatepickerMonth, EditableTableComponent, CustomSelectComponent, NumberStepperComponent]
 })
-export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
+export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit, OnDestroy {
+   private formStatusSub: Subscription;
+   private redrawQueued = false;
+   private destroyed = false;
+
+   ngOnDestroy(): void {
+      this.destroyed = true;
+      this.formStatusSub?.unsubscribe();
+   }
+
    get vizShell(): boolean {
       return GuiTool.isVizShell();
    }
@@ -864,7 +875,10 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
          this.model.taskDefaultTime = !!data && data.valid;
       }
 
-      this.markStartTime(!!data && (!data.startTimeSelected || !!data.startTime));
+      // an hourly condition has its own start and end times; the start-time control is not shown for
+      // it, so its blank value is not a cleared start time
+      const hourly = (<TimeConditionModel> this.condition)?.type === TimeConditionType.EVERY_HOUR;
+      this.markStartTime(hourly || !!data && (!data.startTimeSelected || !!data.startTime));
    }
 
    /**
@@ -1561,6 +1575,41 @@ export class TaskConditionPane implements OnInit, OnChanges, AfterViewInit {
       else if(this.vizShell) {
          this.form = new UntypedFormGroup({});
       }
+
+      this.watchFormStatus();
+   }
+
+   /**
+    * Modern look: the list's "Needs attention" reads the form, which can turn valid after the last
+    * change-detection pass (a control settles outside the zone after a pill switch), leaving the row
+    * flagged on a valid form until something else redraws. A status change redraws the pane once.
+    */
+   private watchFormStatus(): void {
+      this.formStatusSub?.unsubscribe();
+      this.formStatusSub = null;
+
+      if(!this.vizShell || !this.form) {
+         return;
+      }
+
+      let drawnValid = this.form.valid;
+      this.formStatusSub = this.form.statusChanges.subscribe(() => {
+         // only a change of validity redraws; a redraw that itself touches the form cannot loop
+         if(this.redrawQueued || this.form.valid === drawnValid) {
+            return;
+         }
+
+         drawnValid = this.form.valid;
+
+         this.redrawQueued = true;
+         Promise.resolve().then(() => {
+            this.redrawQueued = false;
+
+            if(!this.destroyed) {
+               this.changeDetector.detectChanges();
+            }
+         });
+      });
    }
 
    private addIntervalControl(): void {

@@ -324,6 +324,22 @@ describe("TaskConditionPane, Modern look", () => {
          expect((document.querySelector(".save_button_id") as HTMLButtonElement).disabled).toBe(false);
       });
 
+      it("C11 / NA-H: the row stops reading Needs attention when the form turns valid without a change-detection pass", async () => {
+         const model = makeModel({conditions: [makeDailyCondition({interval: 2})]});
+         const {comp, fixture} = await renderTaskConditionPane({model});
+         const interval = comp.form.get("interval");
+         interval.setValue(0);
+         fixture.detectChanges();
+         expect(comp.form.valid).toBe(false);
+         expect(document.querySelector(".schedule-row-list__status")).not.toBeNull();
+         // the control settles later, outside any pass (no fixture.detectChanges here)
+         interval.setValue(2);
+         await Promise.resolve();
+         await Promise.resolve();
+         expect(comp.form.valid).toBe(true);
+         expect(document.querySelector(".schedule-row-list__status")).toBeNull();
+      });
+
       it("DR14: the zone stays in the row after a pill switch", async () => {
          const model = makeModel({
             conditions: [makeDailyCondition({timeZone: "America/New_York", timeZoneLabel: "Eastern Standard Time"}),
