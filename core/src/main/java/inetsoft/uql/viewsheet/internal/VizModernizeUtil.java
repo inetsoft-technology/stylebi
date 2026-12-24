@@ -28,6 +28,7 @@ import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.VSFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.graph.AxisDescriptor;
 import inetsoft.uql.viewsheet.graph.CandleVSChartInfo;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
@@ -139,7 +140,17 @@ public final class VizModernizeUtil {
     * changes appearance the moment the gate opens, and clearing a mark has no such hazard.
     */
    public static int revert(Viewsheet vs) {
-      return applyMark(vs, null);
+      int count = applyMark(vs, null);
+
+      // a classic dashboard has no appearance to follow; a later Modernize must not be re-stamped
+      ViewsheetInfo info = vs.getViewsheetInfo();
+
+      if(info != null) {
+         info.setVizTheme(null);
+         info.setFollowSnapshot(null);
+      }
+
+      return count;
    }
 
    /**

@@ -48,6 +48,13 @@ public final class FollowPortal {
     */
    public static final String OPEN_PROPERTY = "_followPortal";
 
+   /**
+    * Values of {@link #OPEN_PROPERTY}: the appearance the caller already resolved in the user's own
+    * organization. Plain "true" asks the engine to resolve it for the opening user.
+    */
+   public static final String OPEN_DARK = "dark";
+   public static final String OPEN_LIGHT = "light";
+
    private FollowPortal() {
    }
 

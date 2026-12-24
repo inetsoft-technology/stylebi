@@ -147,10 +147,22 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
 
          // only the interactive open (portal viewer, composer) asks for the user's appearance; the
          // property is consumed here so a runtime that is reopened or restored later never stamps
-         if("true".equals(entry.getProperty(FollowPortal.OPEN_PROPERTY))) {
+         String followOpen = entry.getProperty(FollowPortal.OPEN_PROPERTY);
+
+         if(followOpen != null) {
             entry.setProperty(FollowPortal.OPEN_PROPERTY, null);
             // a design session may write the sheet, so it keeps the stored light state
-            FollowPortal.stamp(viewsheet, user, !"true".equals(entry.getProperty("viewer")));
+            boolean keepLight = !"true".equals(entry.getProperty("viewer"));
+
+            if(FollowPortal.OPEN_DARK.equals(followOpen)) {
+               FollowPortal.stamp(viewsheet, VizMark.MODERN_DARK, keepLight);
+            }
+            else if(FollowPortal.OPEN_LIGHT.equals(followOpen)) {
+               FollowPortal.stamp(viewsheet, VizMark.MODERN_LIGHT, keepLight);
+            }
+            else if("true".equals(followOpen)) {
+               FollowPortal.stamp(viewsheet, user, keepLight);
+            }
          }
 
          RuntimeViewsheet rvs = new RuntimeViewsheet(entry, viewsheet, user,

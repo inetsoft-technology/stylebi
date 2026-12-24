@@ -34,6 +34,7 @@ import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.viewsheet.internal.FollowPortal;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.GroupedThread;
 import inetsoft.util.audit.Audit;
@@ -118,6 +119,16 @@ public class VSLifecycleService {
       String originalOrg = null;
 
       try {
+         // resolved here, in the user's own organization: a globally visible default-org
+         // dashboard is opened under the default org below, whose lock and default are not the user's
+         String followMark = null;
+
+         // an embed page always renders light, and nothing without a user has an appearance
+         if(interactive && principal != null && !event.isEmbed()) {
+            followMark = FollowPortal.effectiveMark(principal) == VizMark.MODERN_DARK ?
+               FollowPortal.OPEN_DARK : FollowPortal.OPEN_LIGHT;
+         }
+
          String orgID = ((XPrincipal) principal).getOrgId();
          AssetEntry entry = AssetEntry.createAssetEntry(event.getEntryId(), orgID);
 
@@ -187,9 +198,8 @@ public class VSLifecycleService {
             entry.setProperty("meta", "true");
          }
 
-         // an embed page always renders light, and nothing without a user has an appearance
-         if(interactive && principal != null && !event.isEmbed()) {
-            entry.setProperty(FollowPortal.OPEN_PROPERTY, "true");
+         if(followMark != null) {
+            entry.setProperty(FollowPortal.OPEN_PROPERTY, followMark);
          }
 
          return openViewsheet(

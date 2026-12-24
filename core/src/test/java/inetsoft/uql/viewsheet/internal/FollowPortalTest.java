@@ -286,6 +286,18 @@ class FollowPortalTest {
    };
 
    @Test
+   void revertToClassicEndsFollowingThePortal() {
+      Viewsheet vs = followSheet();
+      assertTrue(FollowPortal.isFollow(vs));
+
+      VizModernizeUtil.revert(vs);
+
+      assertFalse(FollowPortal.isFollow(vs),
+                  "a classic dashboard follows nothing, so a later Modernize is not re-stamped");
+      assertNull(vs.getViewsheetInfo().getVizTheme());
+   }
+
+   @Test
    void stampingKeepsAuthorValuesAndGeometryInBothDirections() {
       List<String> problems = new ArrayList<>();
 
