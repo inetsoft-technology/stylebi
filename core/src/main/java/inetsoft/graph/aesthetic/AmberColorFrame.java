@@ -17,20 +17,24 @@
  */
 package inetsoft.graph.aesthetic;
 
-import inetsoft.graph.rgb.AbstractSplineColorFrame;
-
 /**
- * A sequential house ramp, tuned to clear both the light canvas and the dark surface. Its stops are
- * derived rather than picked; ChartRampDerivation holds the rule and HouseRampTest pins this table
- * to it.
+ * A sequential house ramp, tuned to clear both the light canvas and the dark surface. A dark chart
+ * draws the second table, where the high values are the bright ones; light and classic charts and
+ * contours draw the first. The stops are derived rather than picked; ChartRampDerivation holds the
+ * rules and HouseRampTest pins both tables to them.
  *
  * @version 15.0
  * @author InetSoft Technology
  */
-public class AmberColorFrame extends AbstractSplineColorFrame {
+public class AmberColorFrame extends HouseSequentialColorFrame {
    @Override
    protected String[] getColorRamps() {
       return new String[] { "d5cbbfd8bc97d7a367c98737b16b208b55285a3f29" };
+   }
+
+   @Override
+   protected String getDarkRamp() {
+      return "835d3eae6c35cc7c27db943ce0aa6cdabf9cd5cbbf";
    }
 
    private static final long serialVersionUID = 1L;

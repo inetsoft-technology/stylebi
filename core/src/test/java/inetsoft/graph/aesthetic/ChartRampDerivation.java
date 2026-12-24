@@ -3,6 +3,8 @@ package inetsoft.graph.aesthetic;
 import inetsoft.graph.internal.OKLab;
 
 import java.awt.Color;
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * Derives the house ramps' stops from each ramp's fixed source hues below, keeping hue and relative
@@ -15,6 +17,15 @@ public final class ChartRampDerivation {
 
    public static final Color LIGHT_SURFACE = new Color(0xF8F7F4);
    public static final Color DARK_SURFACE = new Color(0x252428);
+
+   /** The dark card a chart paints on, VSObjectChromeDefaults.cardComposite. */
+   public static final Color DARK_CARD = new Color(0x313034);
+   /**
+    * How far a dark ramp's lowest stop sits above the dark card in OKLab lightness. More than the
+    * clearance of DELTA_L_MIN, so that the lowest region of a map differs from the no-data land and
+    * a brushed low value recedes instead of brightening.
+    */
+   public static final double DARK_DELTA_L = 0.20;
 
    /** Every stop clears both surfaces by at least this much OKLab lightness. */
    public static final double DELTA_L_MIN = 0.12;
@@ -65,16 +76,33 @@ public final class ChartRampDerivation {
     * becomes an achromatic mark rather than an absent one.
     */
    public static String[] derive(String[] sourceHex, Kind kind) {
+      double[][] lch = toLCH(sourceHex);
+      return kind == Kind.SEQUENTIAL ?
+         deriveSequential(lch, bandLow() + EPSILON, bandHigh() - EPSILON) : deriveDiverging(lch);
+   }
+
+   /**
+    * The rule for a sequential ramp on a dark chart, dim to bright: the sequential rule, reading
+    * the source from its dark end, on a band from DARK_DELTA_L above the dark card to the same high
+    * end. The brightest stop is therefore the palest stop of the light table.
+    */
+   public static String[] deriveDark(String[] sourceHex) {
+      double[][] lch = toLCH(sourceHex);
+      Collections.reverse(Arrays.asList(lch));
+      return deriveSequential(lch, lightnessOf(DARK_CARD) + DARK_DELTA_L, bandHigh() - EPSILON);
+   }
+
+   private static double[][] toLCH(String[] sourceHex) {
       double[][] lch = new double[sourceHex.length][];
 
       for(int i = 0; i < sourceHex.length; i++) {
          lch[i] = OKLab.toLCH(OKLab.fromColor(Color.decode("#" + sourceHex[i])));
       }
 
-      return kind == Kind.SEQUENTIAL ? deriveSequential(lch) : deriveDiverging(lch);
+      return lch;
    }
 
-   private static String[] deriveSequential(double[][] lch) {
+   private static String[] deriveSequential(double[][] lch, double low, double high) {
       double srcLo = Double.MAX_VALUE;
       double srcHi = -Double.MAX_VALUE;
       double srcCMax = 0;
@@ -89,7 +117,7 @@ public final class ChartRampDerivation {
 
       for(int i = 0; i < lch.length; i++) {
          double t = (lch[i][0] - srcLo) / (srcHi - srcLo);
-         double l = (bandLow() + EPSILON) + t * ((bandHigh() - EPSILON) - (bandLow() + EPSILON));
+         double l = low + t * (high - low);
          double hue = lch[i][2];
          double share = srcCMax == 0 ? 0 : lch[i][1] / srcCMax;
 

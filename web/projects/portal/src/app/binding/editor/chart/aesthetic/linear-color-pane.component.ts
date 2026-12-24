@@ -42,6 +42,8 @@ export class LinearColorPane implements OnInit {
    @Input() contourModern: boolean = false;
    // a contour on a dark mark with no light surface: its seeded Teal is drawn mirrored
    @Input() darkContour: boolean = false;
+   // the chart draws Teal and Amber with their dark stops
+   @Input() darkRamp: boolean = false;
    @Output() onChangeColorFrame: EventEmitter<any> = new EventEmitter<any>();
    @Output() apply: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() openDialog: EventEmitter<boolean> = new EventEmitter<boolean>();
@@ -225,6 +227,14 @@ export class LinearColorPane implements OnInit {
     */
    get multiHueVisible(): boolean {
       return this.visibleMultiHue.length > 0;
+   }
+
+   get tealSrc(): string {
+      return this.darkRamp ? "assets/Teal_dark.png" : "assets/Teal.png";
+   }
+
+   get amberSrc(): string {
+      return this.darkRamp ? "assets/Amber_dark.png" : "assets/Amber.png";
    }
 
    /**

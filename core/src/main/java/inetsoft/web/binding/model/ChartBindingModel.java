@@ -698,6 +698,18 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
       this.darkContour = darkContour;
    }
 
+   /**
+    * Whether the chart draws Teal and Amber with their dark stops, so its editor shows the dark
+    * swatches. Output only.
+    */
+   public boolean isDarkRamp() {
+      return darkRamp;
+   }
+
+   public void setDarkRamp(boolean darkRamp) {
+      this.darkRamp = darkRamp;
+   }
+
    @Override
    public AestheticInfo getNodeColorField() {
       return nodeColorField;
@@ -745,6 +757,7 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
    private boolean hasDateComparison;
    private boolean vizModern;
    private boolean darkContour;
+   private boolean darkRamp;
    private int chartType = GraphTypes.CHART_AUTO;
    private int rtChartType = GraphTypes.CHART_AUTO;
    private String mapType = "";

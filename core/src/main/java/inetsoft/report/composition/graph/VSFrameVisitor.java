@@ -411,8 +411,9 @@ public class VSFrameVisitor {
       frame = (VisualFrame) frame.clone();
 
       if(strategy instanceof VSColorFrameStrategy) {
+         VSColorFrameStrategy colors = (VSColorFrameStrategy) strategy;
          frame = DivergingRamps.substitute(frame, tref.getVisualFrameWrapper(),
-                                           ((VSColorFrameStrategy) strategy).getVizContext());
+                                           colors.getVizContext(), colors.isDarkRamp());
       }
 
       Comparator<Object> funnelOrder = getFunnelOrder(col, frame);

@@ -17,17 +17,21 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
-import inetsoft.graph.aesthetic.BluesColorFrame;
+import inetsoft.graph.aesthetic.*;
+import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.graph.ChartFormatDefaults;
+import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import inetsoft.uql.CompositeValue;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
-import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.*;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.DataSpace;
 import inetsoft.util.css.CSSDictionary;
@@ -438,6 +442,40 @@ class VizLightExportTest {
                    copied.getChartDescriptor().getPlotDescriptor().getXGridColor());
       assertEquals(Map.of("NJ", Color.CYAN), copy.getDimensionColors("state"));
       assertEquals(List.of(Color.GREEN), copy.getSharedPalette("state"));
+   }
+
+   // Feature #85036: the dark stops are chosen at draw, so the copy draws the light ones
+   @Test
+   void aRampDrawsItsLightStopsOnCopies() {
+      for(LinearColorFrameWrapper ramp : List.of(new TealColorFrameWrapper(),
+                                                 new AmberColorFrameWrapper()))
+      {
+         ramp.setAuthorRamp(ramp instanceof AmberColorFrameWrapper);
+         Viewsheet vs = sheet(VizMark.MODERN_DARK);
+         VSChartInfo cinfo = chart(vs, "Chart", GraphTypes.CHART_BAR).getVSChartInfo();
+         VSAestheticRef color = new VSAestheticRef();
+         color.setDataRef(measure("sales"));
+         color.setRTDataRef(measure("sales"));
+         color.setVisualFrameWrapper(ramp);
+         cinfo.setColorField(color);
+
+         Viewsheet copy = lighten(vs);
+
+         HouseSequentialColorFrame drawn = drawnRamp(info(copy, "Chart"));
+         assertFalse(drawn.isDark());
+         assertEquals(((LinearColorFrame) ramp.getVisualFrame()).getColor(1.0),
+                      drawn.getColor(1.0));
+         assertTrue(drawnRamp(info(vs, "Chart")).isDark(), "the original still draws dark");
+      }
+   }
+
+   private static HouseSequentialColorFrame drawnRamp(ChartVSAssemblyInfo info) {
+      DefaultDataSet data = new DefaultDataSet(new Object[][] {
+         { "state", "Sum(sales)" }, { "NJ", 1.0 }, { "NY", 9.0 } });
+      ColorFrame frame = GraphGenerator.getGenerator(
+         info, null, data, new VariableTable(), null, XSourceInfo.NONE, null)
+         .createEGraph().getElement(0).getColorFrame();
+      return assertInstanceOf(HouseSequentialColorFrame.class, frame);
    }
 
    // F2: what the clone of a chart shares with the live one

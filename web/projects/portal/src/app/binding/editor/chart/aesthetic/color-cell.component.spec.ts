@@ -160,3 +160,31 @@ describe("ColorCell reversed [#83363]", () => {
       expect(img(false).classList.contains("color-cell__img--reversed")).toBe(false);
    });
 });
+
+// Feature #85036: a dark chart's cell shows Teal and Amber with the dark stops
+describe("ColorCell dark [#85036]", () => {
+   function darkImageOf(frame: models.ColorFrameModel): string {
+      const cell = new ColorCell();
+      cell.frameModel = frame;
+      cell.dark = true;
+      return cell.imageSrc;
+   }
+
+   it("shows the dark tiles of Teal and Amber, which exist", () => {
+      for(const [frame, src] of [
+         [new models.TealColorModel(), "assets/color_Teal_dark.png"],
+         [new models.AmberColorModel(), "assets/color_Amber_dark.png"]
+      ] as [models.ColorFrameModel, string][]) {
+         expect(darkImageOf(frame)).toBe(src);
+         expect(existsSync(join(assets, "..", src))).toBe(true);
+      }
+   });
+
+   it("shows the same tile for any other ramp", () => {
+      for(const frame of [new models.VarianceColorModel(), new models.BluesColorModel(),
+                          new models.CategoricalColorModel()])
+      {
+         expect(darkImageOf(frame)).toBe(imageOf(frame));
+      }
+   });
+});

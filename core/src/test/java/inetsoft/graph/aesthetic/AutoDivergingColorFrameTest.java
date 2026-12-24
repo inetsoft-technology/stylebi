@@ -33,6 +33,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -408,5 +410,86 @@ class AutoDivergingColorFrameTest {
       assertSame(sign, copy.getSignData());
       assertEquals(frame, copy);
       assertEquals(frame.getColor((Object) 1.0), copy.getColor((Object) 1.0));
+   }
+
+   private static AutoDivergingColorFrame darkFrame(DataSet data) {
+      TealColorFrame teal = darkTeal();
+      teal.setField(FIELD);
+      AutoDivergingColorFrame frame = AutoDivergingColorFrame.from(teal);
+      frame.init(data);
+      return frame;
+   }
+
+   private static TealColorFrame darkTeal() {
+      TealColorFrame teal = new TealColorFrame();
+      teal.setDark(true);
+      return teal;
+   }
+
+   @Test
+   void aDarkFrameDrawsTheDarkTeal() {
+      AutoDivergingColorFrame frame = darkFrame(data(1, 5));
+      assertTrue(frame.isDark());
+      assertFalse(frame.isDiverging());
+
+      for(double t : new double[] { 0, 0.5, 1 }) {
+         assertEquals(darkTeal().getColor(t), frame.getColor(t));
+         assertNotEquals(new TealColorFrame().getColor(t), frame.getColor(t));
+      }
+
+      frame.setLowStop(0.25);
+      assertEquals(darkTeal().getColor(0.25), frame.getColor(0.0));
+   }
+
+   @Test
+   void aDarkFrameDivergesToTheSameVariance() {
+      AutoDivergingColorFrame frame = darkFrame(data(-2, 6));
+      assertTrue(frame.isDiverging());
+
+      for(double t : new double[] { 0, 0.5, 1 }) {
+         assertEquals(new VarianceColorFrame().getColor(t), frame.getColor(t));
+      }
+
+      // a later positive range returns to the dark stops
+      frame.setScale(null);
+      frame.init(data(1, 5));
+      assertEquals(darkTeal().getColor(0.3), frame.getColor(0.3));
+   }
+
+   @Test
+   void copiesOfADarkFrameStayDark() throws Exception {
+      AutoDivergingColorFrame frame = darkFrame(data(1, 5));
+      AutoDivergingColorFrame copy = (AutoDivergingColorFrame) frame.clone();
+      assertTrue(copy.isDark());
+      assertEquals(frame, copy);
+      assertEquals(frame.getColor(0.2), copy.getColor(0.2));
+      assertNotEquals(frame, frame(data(1, 5)), "a light and a dark frame draw differently");
+
+      ByteArrayOutputStream buf = new ByteArrayOutputStream();
+
+      try(ObjectOutputStream out = new ObjectOutputStream(buf)) {
+         out.writeObject(darkTeal());
+      }
+
+      try(ObjectInputStream in =
+             new ObjectInputStream(new ByteArrayInputStream(buf.toByteArray())))
+      {
+         TealColorFrame read = (TealColorFrame) in.readObject();
+         assertTrue(read.isDark());
+         assertEquals(darkTeal().getColor(0.2), read.getColor(0.2));
+      }
+   }
+
+   @Test
+   void switchingACloneLeavesTheOriginalAlone() {
+      TealColorFrame stored = new TealColorFrame();
+      TealColorFrame clone = (TealColorFrame) stored.clone();
+      clone.setDark(true);
+      assertFalse(stored.isDark());
+      assertEquals(new TealColorFrame().getColor(0.0), stored.getColor(0.0));
+      assertEquals(darkTeal().getColor(0.0), clone.getColor(0.0));
+
+      clone.setDark(false);
+      assertEquals(stored.getColor(0.0), clone.getColor(0.0));
    }
 }

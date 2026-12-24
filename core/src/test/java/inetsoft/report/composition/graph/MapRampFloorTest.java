@@ -127,6 +127,29 @@ class MapRampFloorTest {
       assertSame(TealColorFrame.class, frame.getClass());
    }
 
+   @Test
+   void aDarkMapFloorsTheDarkRamp() {
+      TealColorFrame dark = new TealColorFrame();
+      dark.setDark(true);
+      AutoDivergingColorFrame frame = auto(polygonFrame(map(true, false, GraphTypes.CHART_MAP),
+                                                        VizMark.MODERN_DARK, positive(), false,
+                                                        false));
+      assertEquals(0.25, frame.getLowStop());
+      assertEquals(dark.getColor(0.25), frame.getColor(0.0));
+      assertEquals(dark.getColor(1.0), frame.getColor(1.0));
+
+      LinearColorFrame author = linear(polygonFrame(map(true, false, GraphTypes.CHART_MAP),
+                                                    VizMark.MODERN_DARK, positive(), true,
+                                                    false));
+      assertSame(TealColorFrame.class, author.getClass());
+      assertEquals(dark.getColor(0.0), author.getColor(0.0));
+
+      AutoDivergingColorFrame brushed = auto(polygonFrame(map(true, false, GraphTypes.CHART_MAP),
+                                                          VizMark.MODERN_DARK, positive(), false,
+                                                          true));
+      assertEquals(dark.getColor(0.25), brushed.getColor(0.0));
+   }
+
    // the highest low stop of the auto ramps the elements draw, empty when none draws
    private static OptionalDouble lowStop(VSMapInfo map, Object[][] rows) {
       EGraph graph = graph(map, VizMark.MODERN_LIGHT, rows, false, false);

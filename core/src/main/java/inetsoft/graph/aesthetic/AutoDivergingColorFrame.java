@@ -23,7 +23,6 @@ import inetsoft.graph.visual.ElementVO;
 
 import java.awt.*;
 import java.util.Objects;
-import java.util.stream.IntStream;
 
 /**
  * A Teal that draws the diverging ramp, centred on zero, when its data crosses zero. The decision
@@ -35,7 +34,7 @@ import java.util.stream.IntStream;
  */
 public class AutoDivergingColorFrame extends TealColorFrame {
    /**
-    * Create a frame with the field, legend spec, scale option and scale of a Teal.
+    * Create a frame with the field, legend spec, scale option, scale and stops of a Teal.
     */
    public static AutoDivergingColorFrame from(TealColorFrame teal) {
       AutoDivergingColorFrame frame = new AutoDivergingColorFrame();
@@ -46,6 +45,8 @@ public class AutoDivergingColorFrame extends TealColorFrame {
       if(teal.getScale() != null) {
          frame.setScale(teal.getScale().clone());
       }
+
+      frame.setDark(teal.isDark());
 
       return frame;
    }
@@ -133,7 +134,7 @@ public class AutoDivergingColorFrame extends TealColorFrame {
 
       if(diverge != diverging || !colorsSet) {
          setColors(parse(diverge ? new VarianceColorFrame().getColorRamps()[0] :
-                            getColorRamps()[0]));
+                            getStops()));
          colorsSet = true;
       }
 
@@ -193,12 +194,6 @@ public class AutoDivergingColorFrame extends TealColorFrame {
       }
 
       return new double[] { min, max };
-   }
-
-   private static Color[] parse(String s) {
-      return IntStream.range(0, s.length() / 6)
-         .mapToObj(i -> new Color(Integer.parseInt(s.substring(i * 6, (i + 1) * 6), 16)))
-         .toArray(Color[]::new);
    }
 
    private boolean diverging = false;

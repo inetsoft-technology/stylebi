@@ -327,6 +327,9 @@ public abstract class GraphGenerator {
             String vsrc = GraphUtil.getVisualSource(chart);
 
             cstrategy = new VSColorFrameStrategy(info, vizContext);
+            // the visitor clones the frames as it is built, so decide first
+            cstrategy.setDarkRamp(DivergingRamps.drawsDarkRamp(
+               info, desc, chartFormat, vizContext, graphSize));
             XDimensionRef funnelStage = info instanceof VSChartInfo ?
                FunnelColorOrder.stage(vizContext, (VSChartInfo) info) : null;
 
@@ -1643,7 +1646,8 @@ public abstract class GraphGenerator {
 
          colorFrame = (ColorFrame) rinfo.getNodeColorField().getVisualFrame().clone();
          colorFrame = (ColorFrame) DivergingRamps.substitute(
-            colorFrame, rinfo.getNodeColorField().getVisualFrameWrapper(), vizContext);
+            colorFrame, rinfo.getNodeColorField().getVisualFrameWrapper(), vizContext,
+            cstrategy.isDarkRamp());
          colorFrame.setField(rinfo.getNodeColorField().getFullName());
 
          // the plot data may hold brushed rows only, so decide the sign on all data

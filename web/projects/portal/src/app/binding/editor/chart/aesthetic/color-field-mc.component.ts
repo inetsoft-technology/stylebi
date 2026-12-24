@@ -231,6 +231,11 @@ export class ColorFieldMc extends AestheticFieldMc {
       return !!this.bindingModel?.darkContour;
    }
 
+   /** The chart draws Teal and Amber with their dark stops. */
+   get darkRamp(): boolean {
+      return !!this.bindingModel?.darkRamp;
+   }
+
    /** A Teal the dark contour draws in reverse, shown mirrored. */
    isReversedTeal(frame: VisualFrameModel): boolean {
       return this.darkContour && !!frame?.clazz?.endsWith(".TealColorModel") &&

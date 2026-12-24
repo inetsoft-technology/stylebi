@@ -794,3 +794,59 @@ describe("LinearColorDropdown - mirrored menu thumbnail [#83363]", () => {
          .contains("color-thumbnail--reversed")).toBe(false);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Feature #85036: a dark chart's pane shows Teal and Amber with the dark stops
+// ---------------------------------------------------------------------------
+
+describe("LinearColorPane - dark ramps [#85036]", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderDark(frame: V.ColorFrameModel, shell: boolean, darkRamp: boolean) {
+      document.body.classList.toggle("viz-shell", shell);
+      server.use(
+         http.get(HIDDEN_LINEAR_FRAMES_URI, () => HttpResponse.json(ALL_HIDDEN))
+      );
+      const result = await renderPane(frame, { vsId: "vs1", assemblyName: "Chart1", darkRamp });
+
+      await waitFor(() => {
+         expect(result.fixture.componentInstance.hiddenFrames).toEqual(ALL_HIDDEN);
+      });
+      result.fixture.detectChanges();
+      return result;
+   }
+
+   function rampImages(container: HTMLElement, shell: boolean): string[] {
+      return Array.from(container.querySelectorAll(`${shell ? ".linear-pane__strip" : ".color-strip"} img`))
+         .map(i => i.getAttribute("src"));
+   }
+
+   for(const shell of [true, false]) {
+      it(`shows the dark swatches in the rows, before and after a pick (shell ${shell})`, async () => {
+         const { container, fixture } = await renderDark(new V.VarianceColorModel(), shell, true);
+         const dark = ["assets/Teal_dark.png", "assets/Amber_dark.png", "assets/Variance.png"];
+         expect(rampImages(container, shell)).toEqual(dark);
+
+         await userEvent.click(radioByLabel(AMBER));
+         fixture.detectChanges();
+         expect(radioByLabel(AMBER)).toBeChecked();
+         expect(rampImages(container, shell)).toEqual(dark);
+      });
+
+      it(`shows today's swatches without the input (shell ${shell})`, async () => {
+         const { container } = await renderDark(new V.TealColorModel(), shell, false);
+         expect(rampImages(container, shell))
+            .toEqual(["assets/Teal.png", "assets/Amber.png", "assets/Variance.png"]);
+      });
+
+      it(`tells the single-hue dropdown in the family layout (shell ${shell})`, async () => {
+         const { fixture } = await renderDark(new V.BluesColorModel(), shell, true);
+         const single = dropdowns(fixture)[0];
+         expect(single.colorFrames).toContain("TealColorModel");
+         expect(single.dark).toBe(true);
+         expect(single.getSrc("TealColorModel")).toBe("assets/Teal_dark.png");
+         expect(single.getSrc("AmberColorModel")).toBe("assets/Amber_dark.png");
+         expect(single.getSrc("BluesColorModel")).toBe("assets/Blues.png");
+      });
+   }
+});

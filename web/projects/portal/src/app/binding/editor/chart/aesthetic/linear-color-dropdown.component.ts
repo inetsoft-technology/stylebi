@@ -31,6 +31,8 @@ export class LinearColorDropdown {
    @Input() colorFrames: string[] = [];
    // the menu thumbnail drawn mirrored, for a Teal a dark contour draws in reverse
    @Input() reversedFrame: string = null;
+   // show Teal and Amber with the stops a dark chart draws
+   @Input() dark: boolean = false;
    @Output() colorFrameChange: EventEmitter<string> = new EventEmitter<string>();
 
    get imageSrc(): string {
@@ -44,7 +46,7 @@ export class LinearColorDropdown {
    getSrc(frame: string): string {
       switch(frame) {
       case "AmberColorModel":
-         return "assets/Amber.png";
+         return this.dark ? "assets/Amber_dark.png" : "assets/Amber.png";
       case "BluesColorModel":
          return "assets/Blues.png";
       case "BrBGColorModel":
@@ -92,7 +94,7 @@ export class LinearColorDropdown {
       case "RdYlBuColorModel":
          return "assets/RdYlBu.png";
       case "TealColorModel":
-         return "assets/Teal.png";
+         return this.dark ? "assets/Teal_dark.png" : "assets/Teal.png";
       case "VarianceColorModel":
          return "assets/Variance.png";
       case "YlGnBuColorModel":

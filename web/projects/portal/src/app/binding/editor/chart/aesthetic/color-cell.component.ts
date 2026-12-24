@@ -75,6 +75,10 @@ export class ColorCell extends AestheticIconCell {
     * Mirror the ramp image, for a Teal that a dark contour draws in reverse.
     */
    @Input() reversed: boolean = false;
+   /**
+    * Show Teal and Amber with the stops a dark chart draws.
+    */
+   @Input() dark: boolean = false;
 
    get frameType() {
       if(!this.frameModel) {
@@ -189,9 +193,9 @@ export class ColorCell extends AestheticIconCell {
          return "assets/color_YlOrRd.png";
       // the modern ramps: Teal is what a measure on Color gets in a modern dashboard
       case "TealColorModel":
-         return "assets/color_Teal.png";
+         return this.dark ? "assets/color_Teal_dark.png" : "assets/color_Teal.png";
       case "AmberColorModel":
-         return "assets/color_Amber.png";
+         return this.dark ? "assets/color_Amber_dark.png" : "assets/color_Amber.png";
       case "VarianceColorModel":
          return "assets/color_Variance.png";
       default:

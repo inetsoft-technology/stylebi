@@ -589,3 +589,55 @@ describe("ColorFieldMc - dark contour Teal [#83363]", () => {
       expect(fixture.componentInstance.darkContour).toBe(false);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Feature #85036: the shelf cell and the pane of a dark chart show the dark ramps
+// ---------------------------------------------------------------------------
+
+describe("ColorFieldMc - dark ramps [#85036]", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   function rampModel(darkRamp: boolean, targetField = "colorField") {
+      const bindingModel = TestUtils.createMockChartBindingModel();
+      bindingModel.chartType = GraphTypes.CHART_BAR;
+      const aggr = TestUtils.createMockChartAggregateRef("Sum(qty)");
+      aggr.measure = true;
+      bindingModel.yfields = [aggr];
+      (<any> bindingModel)[targetField] =
+         <any> { fullName: "Sum(qty)", dataInfo: aggr, frame: new TealColorModel() };
+      bindingModel.vizModern = true;
+      bindingModel.darkRamp = darkRamp;
+      return bindingModel;
+   }
+
+   function shelfSrc(container: HTMLElement): string {
+      return container.querySelector(".visual-cell-container color-cell img").getAttribute("src");
+   }
+
+   for(const shell of [true, false]) {
+      for(const darkRamp of [true, false]) {
+         it(`shows the dark tile only for a dark chart (shell ${shell}, dark ${darkRamp})`, async () => {
+            document.body.classList.toggle("viz-shell", shell);
+            const { container } = await renderColorFieldMc(rampModel(darkRamp));
+            expect(shelfSrc(container as HTMLElement))
+               .toBe(darkRamp ? "assets/color_Teal_dark.png" : "assets/color_Teal.png");
+         });
+      }
+   }
+
+   it("shows the dark tile for a relation chart's node colour", async () => {
+      const { container } = await renderColorFieldMc(rampModel(true, "nodeColorField"),
+                                                     { targetField: "nodeColorField" });
+      expect(shelfSrc(container as HTMLElement)).toBe("assets/color_Teal_dark.png");
+   });
+
+   it("passes darkRamp to the linear pane", async () => {
+      document.body.classList.add("viz-shell");
+      const { container, fixture } = await renderColorFieldMc(rampModel(true));
+      await openColorDropdown(container as HTMLElement, fixture);
+      await waitFor(() => {
+         expect(document.querySelector("linear-color-pane linear-color-dropdown img")
+            .getAttribute("src")).toBe("assets/Teal_dark.png");
+      });
+   });
+});
