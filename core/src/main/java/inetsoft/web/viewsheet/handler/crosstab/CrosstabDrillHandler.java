@@ -123,12 +123,13 @@ public class CrosstabDrillHandler
    private void processDrillUpFilter(CrosstabVSAssembly assembly,
                                      CrosstabDrillFilterAction drillAction)
    {
-      drillAction.getFields().stream().distinct().forEach(field -> {
-         VSDimensionRef fieldRef = getDataRefByField(assembly.getCrosstabTree(),
-            Arrays.asList(assembly.getBindingRefs()), field);
-         // using assembly.getViewsheet() for get embedded assemblies
-         removeDrillFilter(fieldRef, assembly.getViewsheet());
-      });
+      List<VSDimensionRef> fieldRefs = drillAction.getFields().stream().distinct()
+         .map(field -> getDataRefByField(assembly.getCrosstabTree(),
+            Arrays.asList(assembly.getBindingRefs()), field))
+         .filter(Objects::nonNull)
+         .collect(Collectors.toList());
+      // using assembly.getViewsheet() for get embedded assemblies
+      removeDrillFilter(fieldRefs, assembly.getViewsheet());
    }
 
    private ConditionList createDrillCondition(RuntimeViewsheet rvs, CrosstabVSAssembly assembly,

@@ -17,6 +17,7 @@
  */
 package inetsoft.web.viewsheet.handler.crosstab;
 
+import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.internal.binding.AssetNamedGroupInfo;
 import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
 import inetsoft.test.BaseTestConfiguration;
@@ -28,14 +29,21 @@ import inetsoft.uql.ConditionList;
 import inetsoft.uql.XCondition;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XNamedGroupInfo;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.web.viewsheet.model.CrosstabDrillFilterAction;
+import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -105,5 +113,57 @@ class CrosstabDrillHandlerTest {
       ExpertNamedGroupInfo info = new ExpertNamedGroupInfo();
       ConditionList result = CrosstabDrillHandler.getGroupCondition(info, regionColumn(), "NoSuch");
       assertTrue(result.isEmpty());
+   }
+
+   /** Bug #84131, both drills of the same header apply, drill up removes the latest one. */
+   @Test
+   void sameHeaderDrilledTwiceThenDrillUp() throws Exception {
+      VSDimensionRef city = new VSDimensionRef(cityColumn());
+      city.setGroupColumnValue("City");
+      city.setDataType(XSchema.STRING);
+      Viewsheet vs = new Viewsheet();
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, "Crosstab1");
+      VSCrosstabInfo info = new VSCrosstabInfo();
+      info.setDesignRowHeaders(new DataRef[] { city });
+      info.setRuntimeRowHeaders(new DataRef[] { city });
+      crosstab.setVSCrosstabInfo(info);
+      vs.addAssembly(crosstab);
+      CrosstabDrillHandler handler = new CrosstabDrillHandler(
+         mock(ViewsheetService.class), null, mock(RuntimeViewsheetRef.class));
+
+      handler.updateDrillFilterAssemblyCondition(
+         Map.of("City.self", cityCondition("Newark", "Trenton")), crosstab);
+      handler.updateDrillFilterAssemblyCondition(
+         Map.of("City.self", cityCondition("Newark")), crosstab);
+
+      String both = crosstab.getAllDrillFilterConditions().toString();
+      assertTrue(both.contains("Newark") && both.contains("Trenton"), both);
+
+      String field = crosstab.getCrosstabTree().getFieldName(city);
+      CrosstabDrillFilterAction action = mock(CrosstabDrillFilterAction.class);
+      when(action.isDrillUp()).thenReturn(true);
+      when(action.getFields()).thenReturn(List.of(field));
+      handler.processDrillFilter(crosstab, action, null, null, null);
+
+      assertEquals(cityCondition("Newark", "Trenton"), crosstab.getAllDrillFilterConditions());
+   }
+
+   private static ColumnRef cityColumn() {
+      ColumnRef ref = new ColumnRef(new AttributeRef("City"));
+      ref.setDataType(XSchema.STRING);
+      return ref;
+   }
+
+   private static ConditionList cityCondition(String... cities) {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setOperation(XCondition.ONE_OF);
+
+      for(String city : cities) {
+         cond.addValue(city);
+      }
+
+      ConditionList conds = new ConditionList();
+      conds.append(new ConditionItem(cityColumn(), cond, 0));
+      return conds;
    }
 }
