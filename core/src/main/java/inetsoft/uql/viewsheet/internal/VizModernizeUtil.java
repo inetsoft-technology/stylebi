@@ -148,6 +148,44 @@ public final class VizModernizeUtil {
    }
 
    /**
+    * The mark a host page asks for with its theme attribute: light or dark, compared ignoring case.
+    * Null for anything else, so an unsupported value stamps nothing and the dashboard is followed.
+    */
+   public static VizMark markForTheme(String theme) {
+      if(theme == null) {
+         return null;
+      }
+
+      String value = theme.trim();
+
+      if("light".equalsIgnoreCase(value)) {
+         return VizMark.MODERN_LIGHT;
+      }
+
+      if("dark".equalsIgnoreCase(value)) {
+         return VizMark.MODERN_DARK;
+      }
+
+      return null;
+   }
+
+   /**
+    * Move every assembly that already carries a mark to this mark, and leave the unmarked ones
+    * as they are. Unlike {@link #applyMark}, a classic assembly is not modernized: the host's theme
+    * only chooses between the looks a dashboard already has. Author-set values survive, since the
+    * seeding only rewrites defaults. Returns how many were touched; a sheet with no mark is not
+    * changed. Assemblies of an embedded viewsheet are skipped, as for every other mark move.
+    */
+   public static int applyMarkToMarked(Viewsheet vs, VizMark mark) {
+      if(mark == null) {
+         return 0;
+      }
+
+      return moveMark(vs, mark, collect(vs, info -> info.getVizMark() != null &&
+                                                    info.getVizMark() != mark));
+   }
+
+   /**
     * Reset the sheet itself and every assembly of its own, marked or not, to what a new assembly
     * of its type gets under the sheet's mark, or the gate's when the sheet has none: author look
     * values go, the DEFAULT look is today's, and every target is stamped and seeded. Embedded

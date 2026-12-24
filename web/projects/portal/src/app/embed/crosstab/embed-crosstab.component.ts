@@ -79,6 +79,8 @@ import { InteractService } from "../../widget/interact/interact.service";
 import { EmbedErrorCommand } from "../embed-error-command";
 import { AdhocFilterService } from "../../vsobjects/objects/data-tip/adhoc-filter.service";
 
+import { EmbedTheme } from "../embed-theme";
+
 const OPEN_VS_URI: string = "/events/open";
 const CLOSE_VIEWSHEET_SOCKET_URI: string = "/events/composer/viewsheet/close";
 const TOUCH_ASSET_URI: string = "/events/composer/touch-asset";
@@ -105,6 +107,31 @@ declare const window: any;
 })
 export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, OnDestroy, AfterViewInit {
    @Input() url: string;
+
+   /**
+    * Feature #85352: the host page's theme, "light" or "dark" (any case). Stamped on this
+    * element's runtime copy only; any other value is ignored and the dashboard is followed. Not
+    * used for an element attached to an open runtime. A change re-opens the element's runtime.
+    */
+   @Input()
+   set theme(value: string) {
+      const changed = this.embedTheme.set(value, this.elementRef?.nativeElement);
+
+      if(this.inputRuntimeId) {
+         this.embedTheme.warnRuntimeId(this.elementRef?.nativeElement);
+      }
+      else if(changed) {
+         this.reopenForTheme();
+      }
+   }
+
+   get theme(): string {
+      return this.embedTheme.value;
+   }
+
+   private readonly embedTheme = new EmbedTheme();
+   private themeOpenSent = false;
+   private themeReopenPending = false;
 
    /**
     * Opens the assembly without its title (the host page already shows a title of its own).
@@ -344,6 +371,16 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
       this.viewsheetClient.runtimeId = command.runtimeId;
       this.runtimeId = command.runtimeId;
 
+      if(command.themeIgnoredClassic) {
+         this.embedTheme.warnClassic(this.elementRef?.nativeElement);
+      }
+
+      if(this.themeReopenPending) {
+         // the theme changed while the open was in flight: replace that runtime
+         this.reopenForTheme();
+         return;
+      }
+
       // A newly opened embedded assembly may need an explicit refresh to apply the
       // requested assembly size after the runtime is established.
       if(this.assemblyName && !this.inputRuntimeId) {
@@ -487,6 +524,7 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
 
    private openViewsheet(): void {
       if(this.inputRuntimeId) {
+         this.embedTheme.warnRuntimeId(this.elementRef?.nativeElement);
          this.viewsheetClient.runtimeId = this.inputRuntimeId;
          this.runtimeId = this.inputRuntimeId;
          this.subscriptions.add(this.viewsheetClient.whenConnected()
@@ -534,6 +572,29 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
    }
 
    /**
+    * Feature #85352: a changed theme attribute opens a new runtime through the normal open
+    * path and releases the old one. Before the open is sent nothing is needed, the open reads
+    * the value; while it is in flight the replacement waits for the runtime id.
+    */
+   private reopenForTheme(): void {
+      if(!this.themeOpenSent || this.inputRuntimeId || !this.assetId) {
+         return;
+      }
+
+      if(!this.runtimeId) {
+         this.themeReopenPending = true;
+         return;
+      }
+
+      this.themeReopenPending = false;
+      this.closeViewsheetOnServer();
+      this.viewsheetClient.runtimeId = null;
+      this.runtimeId = null;
+      this.vsObject = null;
+      this.openViewsheet0();
+   }
+
+   /**
     * Requests that the server open the viewsheet.
     */
    private openViewsheet0(): void {
@@ -544,6 +605,8 @@ export class EmbedCrosstabComponent extends CommandProcessor implements OnInit, 
       event.embed = true;
       event.embedAssemblyName = this.assemblyName;
       event.embedAssemblySize = this.assemblySize;
+      event.embedTheme = this.embedTheme.value;
+      this.themeOpenSent = true;
       event.embedHideChartTitle = this._hideChartTitle;
       event.disableParameterSheet = true;
 

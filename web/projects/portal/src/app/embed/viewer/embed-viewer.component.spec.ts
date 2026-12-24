@@ -17,6 +17,7 @@
  */
 import { NO_ERRORS_SCHEMA, provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { provideRouter } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { BehaviorSubject } from "rxjs";
@@ -392,15 +393,196 @@ describe("EmbedViewerComponent", () => {
          second.destroy();
       });
 
-      it("shows dialogs, dropdowns and tooltips inside the overlay container", () => {
+      it("shows dialogs, dropdowns and tooltips inside the overlay's wrapper (#85352)", () => {
          create();
          fixture.detectChanges();
 
+         // the wrapper is the overlay's child, so viz-shell-dark can key on a descendant of it
          const overlay = document.getElementById(OVERLAY_ID);
-         expect(tooltipService.container).toBe(overlay);
-         expect(dropdownService.container).toBe(overlay);
+         const wrapper = overlay.querySelector(":scope > .inetsoft-viewer-overlay-wrapper");
+         expect(wrapper).not.toBeNull();
+         expect(tooltipService.container).toBe(wrapper);
+         expect(dropdownService.container).toBe(wrapper);
          expect(dropdownService.allowPositionOutsideContainer).toBe(true);
-         expect(dialogService.container).toBe(overlay);
+         expect(dialogService.container).toBe(wrapper);
+      });
+
+      it("keeps one wrapper when a second viewer joins the overlay", () => {
+         create();
+         fixture.detectChanges();
+         const second = TestBed.createComponent(EmbedViewerComponent);
+         second.detectChanges();
+
+         expect(document.querySelectorAll("." + "inetsoft-viewer-overlay-wrapper").length).toBe(1);
+         second.destroy();
+      });
+   });
+
+   // Feature #85352
+   describe("host theme and shell classes", () => {
+      const state = (over: any = {}) => ({
+         modern: true, density: "dense", accessible: false, darkGate: false, ...over
+      });
+      const hostOf = () => fixture.nativeElement as HTMLElement;
+      const wrapper = () => document.querySelector("#" + OVERLAY_ID + " > .inetsoft-viewer-overlay-wrapper");
+      const inner = () => hostOf().querySelector(".embed-viewer");
+
+      it("14a: writes no class to the page body, only to the host and the overlay", () => {
+         create();
+         fixture.detectChanges();
+         const before = document.body.className;
+
+         component.onEmbedShellState(state({ density: "compact", accessible: true, darkGate: true }));
+
+         expect(document.body.className).toBe(before);
+         for(const el of [hostOf(), document.getElementById(OVERLAY_ID)]) {
+            expect(el.classList.contains("viz-shell")).toBe(true);
+            expect(el.classList.contains("viz-classic")).toBe(false);
+            expect(el.classList.contains("viz-density-compact")).toBe(true);
+            expect(el.classList.contains("accessible")).toBe(true);
+            // no attribute: shell-dark is not written, the gate dark only moves viz-shell-dark as before
+            expect(el.classList.contains("shell-dark")).toBe(false);
+         }
+      });
+
+      it("B3: with no attribute the org dark gate still gives viz-shell-dark, on the wrappers", () => {
+         create();
+         fixture.detectChanges();
+
+         component.onEmbedShellState(state({ darkGate: true }));
+
+         expect(inner().classList.contains("viz-shell-dark")).toBe(true);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(true);
+         expect(hostOf().classList.contains("viz-shell-dark")).toBe(false);
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+      });
+
+      it("D25: a classic gate writes viz-classic instead of viz-shell", () => {
+         create();
+         fixture.detectChanges();
+
+         component.onEmbedShellState(state({ modern: false, density: null }));
+
+         expect(hostOf().classList.contains("viz-classic")).toBe(true);
+         expect(hostOf().classList.contains("viz-shell")).toBe(false);
+         expect(hostOf().className).not.toContain("viz-density");
+      });
+
+      it("14c/D26: theme dark puts shell-dark on the host and the overlay, viz-shell-dark on the wrappers", () => {
+         create({ theme: "Dark" });
+         fixture.detectChanges();
+         component.onEmbedShellState(state());
+
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+         expect(document.getElementById(OVERLAY_ID).classList.contains("shell-dark")).toBe(true);
+         expect(inner().classList.contains("viz-shell-dark")).toBe(true);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(true);
+         expect(hostOf().classList.contains("viz-shell-dark")).toBe(false);
+      });
+
+      it("D8: theme light wins over a dark org gate", () => {
+         create({ theme: "LIGHT" });
+         fixture.detectChanges();
+         component.onEmbedShellState(state({ darkGate: true }));
+
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+         expect(inner().classList.contains("viz-shell-dark")).toBe(false);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+      });
+
+      it("7b: an unsupported theme is ignored and follows the dashboard, with the warning", () => {
+         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+         create({ theme: "auto" });
+         fixture.detectChanges();
+         component.onEmbedShellState(state({ darkGate: true }));
+
+         expect(warn).toHaveBeenCalledWith(
+            'inetsoft element: theme="auto" is not supported; use "light" or "dark". Following the dashboard.');
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+         expect(inner().classList.contains("viz-shell-dark")).toBe(true);
+      });
+
+      it("first paint: the attribute alone gives shell-dark before the dashboard says anything", () => {
+         create({ theme: "dark" });
+         fixture.detectChanges();
+
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+      });
+
+      it("8a: theme dark on a classic dashboard stays unchanged: no shell-dark, no viz-shell-dark", () => {
+         create({ theme: "dark" });
+         fixture.detectChanges();
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+
+         component.onEmbedShellState(state({ modern: false, density: null }));
+
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+         expect(document.getElementById(OVERLAY_ID).classList.contains("shell-dark")).toBe(false);
+         expect(inner().classList.contains("viz-shell-dark")).toBe(false);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+      });
+
+      it("8a/C7: the real flow - viewer-app reports the theme ignored on a modern-gate classic dashboard", () => {
+         create({ theme: "dark", url: "global/dashboard" });
+         fixture.detectChanges();
+         // the org gate is modern, so the shell state alone does not say the dashboard is classic
+         component.onEmbedShellState(state({ modern: true, darkGate: false }));
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+
+         fixture.debugElement.query(By.css("viewer-app")).triggerEventHandler("embedThemeIgnored", undefined);
+
+         const overlay = document.getElementById(OVERLAY_ID);
+         for(const el of [hostOf(), overlay]) {
+            expect(el.classList.contains("shell-dark")).toBe(false);
+            expect(el.hasAttribute("theme-ignored")).toBe(true);
+            expect(el.classList.contains("viz-shell")).toBe(true);
+         }
+         expect(inner().classList.contains("viz-shell-dark")).toBe(false);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+
+         // a later shell state does not bring the dark back
+         component.onEmbedShellState(state({ modern: true, darkGate: false }));
+         expect(hostOf().classList.contains("shell-dark")).toBe(false);
+
+         // a live change clears the marker and a valid theme works again
+         fixture.componentRef.setInput("theme", "light");
+         fixture.detectChanges();
+         expect(hostOf().hasAttribute("theme-ignored")).toBe(false);
+         expect(overlay.hasAttribute("theme-ignored")).toBe(false);
+         fixture.componentRef.setInput("theme", "dark");
+         fixture.detectChanges();
+         expect(hostOf().classList.contains("shell-dark")).toBe(true);
+      });
+
+      it("15: the shared overlay follows the viewer in use", () => {
+         create({ theme: "dark" });
+         fixture.detectChanges();
+         component.onEmbedShellState(state());
+         const overlay = document.getElementById(OVERLAY_ID);
+         expect(overlay.classList.contains("shell-dark")).toBe(true);
+
+         const second = TestBed.createComponent(EmbedViewerComponent);
+         second.componentRef.setInput("theme", "light");
+         second.detectChanges();
+         second.componentInstance.onViewerActivated();
+         expect(overlay.classList.contains("shell-dark")).toBe(false);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(false);
+
+         component.onViewerActivated();
+         expect(overlay.classList.contains("shell-dark")).toBe(true);
+         expect(wrapper().classList.contains("viz-shell-dark")).toBe(true);
+         second.destroy();
+      });
+
+      it("13: changing the theme on a live viewer re-creates the viewer (a new open)", () => {
+         create({ url: "global/dashboard" });
+         fixture.detectChanges();
+         const reload = vi.spyOn(component as any, "reloadViewer");
+
+         fixture.componentRef.setInput("theme", "dark");
+         fixture.componentRef.setInput("theme", "DARK");
+
+         expect(reload).toHaveBeenCalledTimes(1);
       });
    });
 

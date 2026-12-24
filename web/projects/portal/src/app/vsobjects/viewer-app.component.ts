@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { EMBED_THEME_CLASSIC_WARNING } from "../embed/embed-theme";
 import { NgIf, NgFor } from "@angular/common";
 import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle } from "@ng-bootstrap/ng-bootstrap";
 import { HttpClient, HttpParams } from "@angular/common/http";
@@ -307,6 +308,14 @@ export interface ScrollViewportRect {
    height: number;
 }
 
+/** What the embedded viewer would have written to the page body (Feature #85352). */
+export interface EmbedShellState {
+   modern: boolean;
+   density: string | null;
+   accessible: boolean;
+   darkGate: boolean;
+}
+
 @Component({
     selector: "viewer-app",
     templateUrl: "viewer-app.component.html",
@@ -431,6 +440,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    @Input() hideMiniToolbar: boolean = false;
    @Input() globalLoadingIndicator: boolean = false;
    @Input() embedViewer: boolean = false;
+   /**
+    * Feature #85352: the host page's valid theme ("light" or "dark"), for the embedded viewer
+    * only; sent in the open request and stamped on the runtime copy.
+    */
+   @Input() embedTheme: string = null;
+   /**
+    * Feature #85352: the embedded viewer writes no class to the host page's body. It says what it
+    * would have written and the embed element puts it on the host element and the overlay.
+    */
+   @Output() embedShellState = new EventEmitter<EmbedShellState>();
+   /** Feature #85352: the open reply says the host theme is ignored (classic dashboard). */
+   @Output() embedThemeIgnored = new EventEmitter<void>();
    @Input() viewerOffsetFunc: () => { x: number, y: number, width: number, height: number, scrollLeft: number, scrollTop: number };
    @Output() onAnnotationChanged = new EventEmitter<boolean>();
    @Output() runtimeIdChange = new EventEmitter<string>();
@@ -813,7 +834,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       if(this.embed) {
          this.handleDataTipPopComponentChanges();
-         const overlayContainer = document.getElementById("inetsoft-viewer-overlay");
+         const overlayContainer = document.querySelector<HTMLElement>(
+            "#inetsoft-viewer-overlay > .inetsoft-viewer-overlay-wrapper") ??
+            document.getElementById("inetsoft-viewer-overlay");
 
          if(overlayContainer) {
             this.dialogService.container = overlayContainer;
@@ -2723,6 +2746,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
       this.viewsheetClient.runtimeId = command.runtimeId;
       this.runtimeId = command.runtimeId;
+
+      if(this.embedViewer && command.themeIgnoredClassic) {
+         console.warn(EMBED_THEME_CLASSIC_WARNING);
+         this.embedThemeIgnored.emit();
+      }
+
       this.keepAwakeService.keepAwake(command.runtimeId);
       this.runtimeIdChange.emit(command.runtimeId);
       command.permissions = command.permissions || [];
@@ -3419,12 +3448,22 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          this.setServerUpdateInterval();
       }
 
-      if(this.accessible && !this.inPortal) {
+      if(this.embedViewer) {
+         // the host page's body is not ours to write; the standalone viewer page keeps it
+         this.embedShellState.emit({
+            modern: !!this.modernVisualization,
+            density: ["comfortable", "compact", "dense"].includes(this.vizDensity)
+               ? this.vizDensity : null,
+            accessible: !!this.accessible,
+            darkGate: !!this.darkMode
+         });
+      }
+      else if(this.accessible && !this.inPortal) {
          const body: HTMLElement = this.document.body;
          body.classList.add("accessible");
       }
 
-      if(!this.inPortal) {
+      if(!this.inPortal && !this.embedViewer) {
          const body: HTMLElement = this.document.body;
          const modern: boolean = !!this.modernVisualization;
          // Org-level shell state only. Assembly chrome keys off "viz-modern" on the
@@ -3722,6 +3761,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       event.fullScreenId = this.fullscreenId;
       event.runtimeViewsheetId = runtimeId;
       event.embed = this.contextProvider.embed;
+
+      if(this.embedViewer && this.embedTheme) {
+         event.embedTheme = this.embedTheme;
+      }
 
       if(!!this.fullscreenId && !this.viewsheetClient.runtimeId) {
          this.viewsheetClient.runtimeId = this.fullscreenId;

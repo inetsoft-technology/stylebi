@@ -1828,6 +1828,37 @@ public class CoreLifecycleService {
       }
    }
 
+   /**
+    * Feature #85352: stamp the host page's theme onto the runtime copy of the dashboard, on the
+    * marked assemblies only (a classic assembly is never modernized by a host attribute). Nothing
+    * is stamped without an embed open, without an attribute, or for a value that is not light or
+    * dark. The stamp is never saved: the runtime holds its own copy of the sheet.
+    *
+    * @return true when a valid theme was asked for but no assembly carries a mark, so nothing
+    *         changed and the client should say the dashboard has no modern look.
+    */
+   boolean applyEmbedTheme(RuntimeViewsheet rvs, OpenViewsheetEvent event) {
+      if(!event.isEmbed()) {
+         return false;
+      }
+
+      VizMark mark = VizModernizeUtil.markForTheme(event.getEmbedTheme());
+      Viewsheet vs = rvs.getViewsheet();
+
+      if(mark == null || vs == null) {
+         return false;
+      }
+
+      if(!VizModernizeUtil.hasMarked(vs)) {
+         return true;
+      }
+
+      // remembered so that a rebuild from the original sheet (bookmark, Home) stamps it again
+      rvs.setEmbedTheme(mark);
+      VizModernizeUtil.applyMarkToMarked(vs, mark);
+      return false;
+   }
+
    // Applies to embedded charts and table-data assemblies (table/crosstab/calc-table); other
    // assembly types intentionally remain unchanged.
    private void applyEmbedChartSize(RuntimeViewsheet rvs, VSAssembly assembly) {
@@ -3310,7 +3341,10 @@ public class CoreLifecycleService {
       ChangedAssemblyList.ReadyListener rlistener = clist.getReadyListener();
       rvs.setSocketSessionId(dispatcher.getSessionId());
       rvs.setSocketUserName(dispatcher.getUserName());
-      dispatcher.sendCommand(null, new SetRuntimeIdCommand(id, getPermissions(rvs, user)));
+      SetRuntimeIdCommand runtimeIdCommand = new SetRuntimeIdCommand(id, getPermissions(rvs, user));
+      // Feature #85352: the host's theme goes onto this runtime's copy before the first refresh
+      runtimeIdCommand.setThemeIgnoredClassic(applyEmbedTheme(rvs, event));
+      dispatcher.sendCommand(null, runtimeIdCommand);
       setExportType(rvs, dispatcher);
       setComposedDashboard(rvs, dispatcher);
 

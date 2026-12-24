@@ -87,6 +87,19 @@ public class SetRuntimeIdCommand implements ViewsheetCommand {
       this.permissions = permissions;
    }
 
+   /**
+    * Whether the host page's theme was not applied because no assembly of the dashboard carries
+    * a modern look, so the client can say so in the console.
+    */
+   public boolean isThemeIgnoredClassic() {
+      return themeIgnoredClassic;
+   }
+
+   public void setThemeIgnoredClassic(boolean themeIgnoredClassic) {
+      this.themeIgnoredClassic = themeIgnoredClassic;
+   }
+
    private String runtimeId;
    private Set<String> permissions;
+   private boolean themeIgnoredClassic;
 }

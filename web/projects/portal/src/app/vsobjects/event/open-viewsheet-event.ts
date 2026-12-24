@@ -165,6 +165,12 @@ export class OpenViewsheetEvent implements ViewsheetEvent {
    public embedHideChartTitle: boolean = false;
 
    /**
+    * The host page's theme attribute ("light" or "dark"); null for none. Stamped on the runtime
+    * copy only, never saved.
+    */
+   public embedTheme: string = null;
+
+   /**
     * wiz crated sheet.
     */
    public wizSheet: boolean = false;

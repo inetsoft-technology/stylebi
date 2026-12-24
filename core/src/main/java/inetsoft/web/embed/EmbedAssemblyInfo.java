@@ -88,6 +88,7 @@ public class EmbedAssemblyInfo {
          }
 
          gen.writeBooleanField("hideChartTitle", value.hideChartTitle);
+
          gen.writeEndObject();
       }
    }

@@ -3204,6 +3204,27 @@ p-data-sources-tree-view .tree-container {
   --inet-float-label-bg-color: var(--inet-portal-main-panel-bg-color);
 }
 
+// Feature #85352: a dark-marked object embedded alone has no dashboard canvas behind it, and the
+// light canvas above would sit under its dark text. The mark paints the dark paper itself, not
+// --inet-shell-surface-canvas, which is the light canvas in an embed. Under the six embed tags the
+// build makes this (0,3,1), above the rule before it (0,1,1); no !important. The portal viewer's
+// .viewer-container carries neither class, so nothing there matches. The same surface keyed on the
+// host's theme attribute is in elements.scss, where the tag can be named.
+.viewer-container.viz-modern.viz-dark {
+  background-color: var(--inet-viz-paper-dark);
+  color-scheme: dark;
+}
+
+// Error text (.txt-danger, e.g. an embed's error label) on that surface: the light danger red is
+// 3.75:1 on it. --inet-dark-danger-text-color is only declared under shell-dark, so the shell's dark
+// danger text colour ($dark-danger-text in _shell-dark.scss, #F2A3A3, 8.6:1 on #1C1B1F) is the
+// fallback. A theme that declares --inet-dark-danger-text-color keeps its own colour through the
+// variable. (A :where(:root:not(.custom-theme)) guard is not usable here: under the embed tags it
+// would need a :root inside the tag and never match.)
+.viewer-container.viz-modern.viz-dark .txt-danger {
+  color: var(--inet-dark-danger-text-color, #F2A3A3);
+}
+
 .dashboard-container, .schedule-tab-content {
   background-color: var(--inet-portal-main-panel-bg-color);
   --inet-float-label-bg-color: var(--inet-portal-main-panel-bg-color);
