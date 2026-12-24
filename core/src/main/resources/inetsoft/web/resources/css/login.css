@@ -31,7 +31,9 @@
   --ln-bg:          var(--inet-navbar-bg-color,            #424242); /* right panel + body overflow */
   --ln-left:        var(--inet-main-panel-bg-color,        #ffffff); /* left/form panel */
   --ln-surface:     var(--inet-main-panel-bg-color,        #ffffff); /* input default bg */
-  --ln-surface-hi:  var(--inet-portal-side-panel-bg-color, #f9f9f9); /* input hover bg */
+  /* input hover and banner bg: a light tint of the text colour on the panel, so it stays readable
+     on any theme (the side panel colour stays light in a theme that only darkens the main panel) */
+  --ln-surface-hi:  color-mix(in srgb, var(--ln-text) 3%, var(--ln-left));
 
   /* Text */
   --ln-text:        var(--inet-text-color,  #212529);
@@ -182,14 +184,14 @@ body {
   color: var(--ln-text);
 }
 
-/* M3 Expressive headline — dark on light */
+/* M3 Expressive headline */
 .login-left .card-header {
   background: transparent;
   border: none;
   padding: 0 0 36px 0;
   font-size: 2rem;
   font-weight: 700;
-  color: var(--inet-dark-color, #202020);
+  color: var(--ln-text);
   letter-spacing: -0.03em;
   line-height: 1.15;
   animation: loginItemIn 0.5s 0.10s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -516,7 +518,7 @@ body {
 
 .login-left .loginBanner {
   border: 1px solid var(--ln-border);
-  background: var(--inet-portal-side-panel-bg-color, #f9f9f9);
+  background: var(--ln-surface-hi);
   color: var(--ln-text);
   border-radius: var(--m3-shape-xs);
   padding: 14px 16px;
