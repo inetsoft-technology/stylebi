@@ -2265,6 +2265,14 @@ wizard-binding-tree .bg-node-selected {
   --schedule-task-list-gutter-bg: var(--inet-shell-surface-default);
 }
 
+// The right side of the Schedule list sits on the canvas, as the Repository tab's does: the white rail and its
+// single line end at the splitter, and the table card (its own white surface) floats on the canvas. The white
+// pane with the card inside it left a wide white gap beside the rail.
+:where(:root:not(.custom-theme)) body.viz-shell .portal-schedule-task-list .portal-task-list-items .data-pane.data-pane {
+  background-color: var(--inet-shell-surface-canvas);
+  --inet-float-label-bg-color: var(--inet-shell-surface-canvas);
+}
+
 // The Repository splitter has one line, on its right. The Schedule splitter drew a second one on its left, which made a
 // framed rail between the tree and the table that the Repository tab does not have.
 :where(:root:not(.custom-theme)) body.viz-shell .portal-schedule-task-list .portal-task-list-items split-pane .gutter.gutter-horizontal.gutter-horizontal {
