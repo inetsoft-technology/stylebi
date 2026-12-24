@@ -34,4 +34,9 @@ describe("Schedule splitter gutter", () => {
    it("keeps the right line", () => {
       expect(scss).toMatch(/\.gutter\.gutter-horizontal\.gutter-horizontal \{\s*border-left-color: var\(--inet-shell-border-default\);\s*border-right-color: var\(--inet-shell-border-default\);/);
    });
+
+   it("puts the right side of the list on the canvas, as the Repository tab does", () => {
+      expect(scss).toMatch(
+         /body\.viz-shell \.portal-schedule-task-list \.portal-task-list-items \.data-pane\.data-pane \{\s*background-color: var\(--inet-shell-surface-canvas\);/);
+   });
 });
