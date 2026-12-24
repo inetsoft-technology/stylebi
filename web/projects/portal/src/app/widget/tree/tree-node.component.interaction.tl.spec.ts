@@ -183,6 +183,32 @@ describe("Group 2 — touchstartListener / touchendListener", () => {
       }
    });
 
+   it("should cancel the follow-up mouse click after a quick tap", async () => {
+      const { comp } = await renderTreeNode({ componentProperties: { nodeSelectable: true } });
+      const evt = makeMockEvent({ cancelable: true });
+      comp.touchstartListener(evt);
+      comp.touchendListener(evt);
+      expect(evt.preventDefault).toHaveBeenCalled();
+   });
+
+   it("should NOT cancel the click when the touch is on the toggle element", async () => {
+      const { comp } = await renderTreeNode({ componentProperties: { nodeSelectable: true } });
+      const evt = makeMockEvent({ cancelable: true, target: (comp as any).toggleElement.nativeElement });
+      comp.touchstartListener(evt);
+      comp.touchendListener(evt);
+      expect(evt.preventDefault).not.toHaveBeenCalled();
+   });
+
+   it("should NOT cancel the click when the touch is on the actions icon", async () => {
+      const { comp } = await renderTreeNode({ componentProperties: { nodeSelectable: true } });
+      const icon = document.createElement("i");
+      icon.className = "menu-trigger";
+      const evt = makeMockEvent({ cancelable: true, target: icon });
+      comp.touchstartListener(evt);
+      comp.touchendListener(evt);
+      expect(evt.preventDefault).not.toHaveBeenCalled();
+   });
+
    it("should emit onContextmenu after 500ms long-press on repository tree", async () => {
       const tree = makeTreeMock();
       tree.isSelectedNode = vi.fn().mockReturnValue(true);
