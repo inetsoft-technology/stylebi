@@ -96,6 +96,7 @@ import java.util.List;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -1478,11 +1479,12 @@ public abstract class AbstractVSExporter implements VSExporter {
       synchronized(getExportLock()) {
          // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            if(light) {
+            Consumer<Viewsheet> look = getExportLook(box);
+
+            if(look != null) {
                // drawn from a private view of the sandbox, which nobody else reads or changes. The
                // colours go in before CSS and scripts run, which then win over them
-               export0(box.createExportView(VizModernizeUtil::applyLightForExport), box, sheet, index,
-                       helper, false);
+               export0(box.createExportView(look), box, sheet, index, helper, false);
             }
             else {
                export0(box, box, sheet, index, helper, cloneVs);
@@ -1533,7 +1535,8 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(rvs != null && viewsheet.getAssemblies() != null) {
-            if(light) {
+            if(box != source) {
+               // a private view of the sandbox, see getExportLook
                refreshLightAnnotations(box, source);
             }
             else {
@@ -2074,6 +2077,39 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected final boolean isLightExport() {
       return light;
+   }
+
+   /**
+    * The change that a private copy of the sheet needs before this export draws it, or null when
+    * the export draws the sheet as it is. It lightens dark content when the option asks for it
+    * (PDF), and brings a Follow dashboard that shows its viewer's dark look back to the canonical
+    * light state, as a scheduled run draws it, in every format that has a look. Always dark and
+    * Always light dashboards keep what they show.
+    */
+   protected final Consumer<Viewsheet> getExportLook(ViewsheetSandbox box) {
+      boolean follow = drawsLook() && box != null && FollowPortal.needsCanonicalLight(box.getViewsheet());
+
+      if(!light && !follow) {
+         return null;
+      }
+
+      return copy -> {
+         if(follow) {
+            FollowPortal.toCanonicalLight(copy);
+         }
+
+         if(light) {
+            VizModernizeUtil.applyLightForExport(copy);
+         }
+      };
+   }
+
+   /**
+    * Whether this format draws the colours of a dashboard. A data only format has no look to
+    * bring back to the canonical light state.
+    */
+   protected boolean drawsLook() {
+      return true;
    }
 
    /**

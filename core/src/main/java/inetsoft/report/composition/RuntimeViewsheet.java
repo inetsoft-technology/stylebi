@@ -225,6 +225,17 @@ public class RuntimeViewsheet extends RuntimeSheet {
       preview = state.isPreview();
       needRefresh = state.isNeedsRefresh();
       mode = state.getMode();
+
+      // Bug #85409: an embed keeps what the host page decided, every other runtime of a Follow
+      // dashboard shows its user's appearance as of now, not the one it was saved with. Before the
+      // initial state and the sandbox are made from the sheets.
+      embed = state.getEmbedTheme() != null;
+      embedTheme = VizModernizeUtil.markForTheme(state.getEmbedTheme());
+
+      if(!embed && user != null && FollowPortal.isFollow(vs)) {
+         stampFollow(FollowPortal.effectiveMark(user));
+      }
+
       rep = AnalyticAssistant.getAnalyticAssistant().getAnalyticRepository().unwrap(AssetRepository.class);
 
       //need to recover worksheet before setting box
@@ -3179,6 +3190,52 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Whether this runtime was opened by the embed API. An embed is never stamped with its
+    * viewer's appearance: the host page's theme attribute decides, and a Follow dashboard with no
+    * valid attribute stays in the canonical light state. Saved with the runtime, so that a restore
+    * keeps the rule.
+    */
+   public boolean isEmbed() {
+      return embed;
+   }
+
+   public void setEmbed(boolean embed) {
+      this.embed = embed;
+   }
+
+   /**
+    * Show a Follow dashboard in the viewing user's appearance, for a runtime that is kept and
+    * given back (a parked tab, a restore): the live sheet and the original sheet that Home and the
+    * bookmarks are rebuilt from are moved to the mark, as the open of a new runtime does. Marked
+    * assemblies only, and an assembly already in that mark is not touched, so author-set values,
+    * sizes and positions stay. Does nothing for an embed, which the host decides, for a design
+    * runtime, for a dashboard that is not Follow, or for no mark.
+    *
+    * @return how many infos moved.
+    */
+   public int stampFollow(VizMark mark) {
+      if(mark == null || embed || !(viewer || preview)) {
+         return 0;
+      }
+
+      Viewsheet sheet = getOriginalSheet();
+      int moved = FollowPortal.stamp(sheet, mark);
+
+      if(originalVs != null && originalVs != sheet) {
+         moved += FollowPortal.stamp(originalVs, mark);
+      }
+
+      if(moved > 0 && originalVs != null && ibookmark != null) {
+         // the initial state that Home returns to carries the stamp as well
+         ibookmark = new VSBookmark();
+         ibookmark.addBookmark(VSBookmark.INITIAL_STATE, originalVs, VSBookmarkInfo.PRIVATE, false,
+                               true);
+      }
+
+      return moved;
+   }
+
+   /**
     * The tracked embed info for one specific assembly. A runtime can have more than one
     * assembly embedded on it at once (e.g. several chart/table cards embedded from the same
     * session, each a different assembly on the SAME shared runtime) - each is tracked
@@ -3436,6 +3493,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
 
       state.setLayoutPoint(layoutPoint);
+      state.setEmbedTheme(!embed ? null : embedTheme == null ? "" :
+                             embedTheme == VizMark.MODERN_DARK ? "dark" : "light");
       state.setEmbedAssemblyInfo(embedAssemblyInfos.isEmpty() ? null :
          saveJson(new ArrayList<>(embedAssemblyInfos.values()), mapper));
 
@@ -3477,6 +3536,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
    private Viewsheet originalVs;
    // Feature #85352: the host page's theme for an embedded open, never saved or serialized
    private transient volatile VizMark embedTheme;
+   // Bug #85409: an embed open, kept in the saved state (the theme above is rebuilt from it)
+   private transient volatile boolean embed;
    private VariableTable vars; // viewsheet parameter values if any
    private boolean viewer; // viewer flag
    private boolean preview; // preview flag

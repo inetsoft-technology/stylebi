@@ -154,6 +154,30 @@ public final class FollowPortal {
    }
 
    /**
+    * Whether a Follow dashboard is showing a look other than the canonical light one, so that an
+    * export, print or email of it must be drawn from {@link #toCanonicalLight}. False for any
+    * other dashboard: an Always dark one exports dark, an Always light one light.
+    */
+   public static boolean needsCanonicalLight(Viewsheet vs) {
+      return isFollow(vs) && VizModernizeUtil.hasMarkedOtherThan(vs, VizMark.MODERN_LIGHT);
+   }
+
+   /**
+    * Bring a private copy of a Follow dashboard (an export's, never a live sheet) to the canonical
+    * light state, as a scheduled run draws it. Does nothing to any other dashboard. Returns how
+    * many infos moved.
+    */
+   public static int toCanonicalLight(Viewsheet copy) {
+      if(!isFollow(copy)) {
+         return 0;
+      }
+
+      int moved = VizModernizeUtil.applyMarkToMarked(copy, VizMark.MODERN_LIGHT);
+      VizModernizeUtil.restoreStoredLight(copy);
+      return moved;
+   }
+
+   /**
     * The sheet written from the stored light state and the current sheet, see {@link FollowMerge}.
     * Null when this copy has no snapshot or anything fails; the caller then re-seeds.
     */

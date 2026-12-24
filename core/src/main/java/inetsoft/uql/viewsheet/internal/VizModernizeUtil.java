@@ -212,6 +212,17 @@ public final class VizModernizeUtil {
    }
 
    /**
+    * As above for the info of one assembly whose state was restored while it shows the light mark
+    * (Bug #85409): a bookmark saved under the dark mark writes the starting black text of a table
+    * back as defined, which the light seed does not undo.
+    */
+   public static void restoreStoredLight(VSAssemblyInfo info) {
+      if(info instanceof TableDataVSAssemblyInfo) {
+         ((TableDataVSAssemblyInfo) info).restoreStartingForeground();
+      }
+   }
+
+   /**
     * Give the assemblies that are not in the given set the DEFAULT look a new light assembly of
     * their type gets, which the light seed alone does not give an assembly created under a dark
     * mark (it leaves the defined flags the dark seed wrote). Only DEFAULT tiers change. The

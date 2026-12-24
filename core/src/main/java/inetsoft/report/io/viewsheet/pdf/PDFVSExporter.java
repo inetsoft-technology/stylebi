@@ -57,6 +57,7 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.*;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * The class is used to export pdf.
@@ -213,8 +214,10 @@ public class PDFVSExporter extends AbstractVSExporter {
          // a failing component script is skipped while the print layout reads its data, as in
          // the canvas export (Bug #81796)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            if(isLightExport()) {
-               exportLightPrintLayout(box, layoutBox);
+            Consumer<Viewsheet> look = getExportLook(box);
+
+            if(look != null) {
+               exportLightPrintLayout(box, layoutBox, look);
             }
             else {
                exportPrintLayout(box, viewsheet, layoutBox, playout);
@@ -235,11 +238,12 @@ public class PDFVSExporter extends AbstractVSExporter {
     * Exports the print layout from a light copy of the sheet, in a private view of its sandbox. The
     * as designed export below works on the sheet itself.
     */
-   private void exportLightPrintLayout(ViewsheetSandbox box, ViewsheetSandbox layoutBox)
+   private void exportLightPrintLayout(ViewsheetSandbox box, ViewsheetSandbox layoutBox,
+                                      Consumer<Viewsheet> look)
       throws Exception
    {
       synchronized(getExportLock()) {
-         ViewsheetSandbox view = box.createExportView(VizModernizeUtil::applyLightForExport);
+         ViewsheetSandbox view = box.createExportView(look);
          ViewsheetSandbox layoutView = layoutBox == box ? view :
             view.getSandbox(layoutBox.getViewsheet().getAbsoluteName());
          Viewsheet viewsheet = layoutView.getViewsheet();
