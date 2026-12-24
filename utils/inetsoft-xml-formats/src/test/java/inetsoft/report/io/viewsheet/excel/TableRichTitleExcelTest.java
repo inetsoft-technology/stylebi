@@ -47,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.*;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.io.ByteArrayInputStream;
@@ -330,6 +331,35 @@ class TableRichTitleExcelTest {
          assertTrue(title(book.getSheetAt(0)).getStringCellValue()
                        .startsWith(LONG.substring(0, length)), "the whole text is in the cell");
          assertEquals(expected, rows(book), at);
+      }
+   }
+
+   @ParameterizedTest
+   @EnumSource(value = RichTitleTable.class, names = { "TABLE", "CROSSTAB" })
+   void aLongTitleLeavesTheRowsOfATableInAnEmbeddedDashboard(RichTitleTable kind) throws Exception {
+      Viewsheet inner = new Viewsheet();
+      ReflectionTestUtils.invokeMethod(inner, "setBaseWorksheet", sheet.getBaseWorksheet());
+      inner.setEntry(sheet.getRuntimeEntry());
+      inner.createVSAssembly("VS1");
+      sheet.addAssembly(inner);
+      inner.getVSAssemblyInfo().setPixelOffset(new Point(130, 70));
+      ColumnSelection columns = (ColumnSelection) ((TableAssembly) sheet.getBaseWorksheet()
+         .getAssembly(source.getTableName())).getColumnSelection(true).clone();
+      TableDataVSAssembly table = kind.create(
+         inner, "Orders1", new SourceInfo(SourceInfo.ASSET, null, source.getTableName()), columns);
+      TableDataVSAssemblyInfo info = table.getTableDataVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      table.initDefaultFormat();
+      info.setRichTitle(title("x"));
+      info.setPixelOffset(new Point(25, 45));
+      inner.addAssembly(table);
+      assertEquals("VS1.Orders1", info.getAbsoluteName(), "premise");
+
+      for(int height : new int[] { 120, 200 }) {
+         info.setPixelSize(new Dimension(300, height));
+         inner.layout();
+         sheet.layout();
+         checkRows(info, 190);
       }
    }
 
