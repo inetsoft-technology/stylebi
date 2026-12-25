@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {SelectionModel} from "@angular/cdk/collections";
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import {Component, OnDestroy, OnInit} from "@angular/core";
 import {MatDialog, MatDialogConfig} from "@angular/material/dialog";
 import {MatSnackBarConfig} from "@angular/material/snack-bar";
@@ -32,6 +32,7 @@ import {ExpandableRowTableInfo} from "../../../../common/util/table/expandable-r
 import {MessageDialog, MessageDialogType} from "../../../../common/util/message-dialog";
 import {ColumnInfo} from "../../../../common/util/table/column-info";
 import {TableModel} from "../../../../common/util/table/table-model";
+import {ErrorHandlerService} from "../../../../common/util/error/error-handler.service";
 import {PageHeaderService} from "../../../../page-header/page-header.service";
 import {CreateMvResponse} from "../../../../../../../shared/util/model/mv/create-mv-response";
 import {MvExceptionsDialogComponent} from "../../repository/mv-exceptions-dialog/mv-exceptions-dialog.component";
@@ -112,7 +113,8 @@ export class MvManagementViewComponent implements OnInit, OnDestroy {
    constructor(private pageTitle: PageHeaderService,
                private http: HttpClient,
                private dialog: MatDialog,
-               private mvChangeService: MVChangeService)
+               private mvChangeService: MVChangeService,
+               private errorService: ErrorHandlerService)
    {
       this.mvSmallDeviceExpandingColumns = {
          "_#(js:Asset)": "sheets"
@@ -397,7 +399,11 @@ export class MvManagementViewComponent implements OnInit, OnDestroy {
                }
             });
          },
-         () => this.loading = false
+         (error: HttpErrorResponse) => {
+            this.loading = false;
+            this.refreshMVList();
+            this.errorService.showDialog(error);
+         }
       );
    }
 
