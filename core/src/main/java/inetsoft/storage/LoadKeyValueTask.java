@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.Serializable;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * {@code LoadKeyValueTask} is a cluster singleton task that loads the content of a key-value store
@@ -147,6 +148,15 @@ public class LoadKeyValueTask<T extends Serializable>
 
       int missing = missingKeys.size();
 
+      // every new storage instance of the store loads again, so the same refusal comes back; it is
+      // reported once per state and again only after REPEAT_INTERVAL
+      if(!shouldReport(missingKeys)) {
+         LoggerFactory.getLogger(LoadKeyValueTask.class).debug(
+            "Not reloading key-value storage '{}' again, {} of {} map entries are not in the " +
+            "key-value engine", getId(), missing, map.size());
+         return true;
+      }
+
       LoggerFactory.getLogger(LoadKeyValueTask.class).warn(
          "Not reloading key-value storage '{}': the distributed map has {} entries, {} of which " +
          "are not in the key-value engine of this node ({} entries). The engine may not be " +
@@ -166,6 +176,37 @@ public class LoadKeyValueTask<T extends Serializable>
       }
 
       return true;
+   }
+
+   /**
+    * Checks if a refusal is new, that is, the keys missing from the engine differ from the last
+    * refusal of this store on this node, or the last one was reported more than
+    * {@link #REPEAT_INTERVAL} ago.
+    */
+   private boolean shouldReport(Set<String> missingKeys) {
+      long now = System.currentTimeMillis();
+      int fingerprint = new TreeSet<>(missingKeys).hashCode();
+      boolean[] report = { false };
+
+      REFUSALS.compute(getId(), (k, last) -> {
+         if(last == null || last.fingerprint != fingerprint ||
+            now - last.time >= REPEAT_INTERVAL || now < last.time)
+         {
+            report[0] = true;
+            return new Refusal(fingerprint, now);
+         }
+
+         return last;
+      });
+
+      return report[0];
+   }
+
+   /**
+    * Forgets the refusals that were reported, so that the next one is reported again.
+    */
+   static void resetRefusals() {
+      REFUSALS.clear();
    }
 
    /**
@@ -266,5 +307,10 @@ public class LoadKeyValueTask<T extends Serializable>
       refMap.putAll(temp);
    }
 
+   private record Refusal(int fingerprint, long time) {
+   }
+
+   private static final long REPEAT_INTERVAL = 60L * 60L * 1000L;
+   private static final Map<String, Refusal> REFUSALS = new ConcurrentHashMap<>();
    private final boolean external;
 }

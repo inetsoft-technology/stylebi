@@ -25,6 +25,7 @@ import inetsoft.sree.internal.cluster.*;
 import inetsoft.test.*;
 import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.util.BlobIndexedStorage;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -231,7 +232,7 @@ class LoadKeyValueTaskReloadTest {
       engine.put(id, "a", "1");
       List<RefusedLoadMessage> messages = new ArrayList<>();
       MessageListener listener = messageCollector(messages);
-      Logger logger = (Logger) LoggerFactory.getLogger(KeyValueStorageManager.class);
+      Logger logger = (Logger) LoggerFactory.getLogger(LoadKeyValueTask.class);
       ListAppender<ILoggingEvent> log = new ListAppender<>();
       log.start();
       cluster.addMessageListener(listener);
@@ -257,6 +258,67 @@ class LoadKeyValueTaskReloadTest {
       assertEquals(1, message.getEngineSize());
       assertTrue(log.list.stream().anyMatch(
          e -> e.getLevel() == Level.WARN && e.getFormattedMessage().contains(id)));
+   }
+
+   /**
+    * Bug #85264: the same refusal of a store is reported once, even when every new storage
+    * instance loads it again, and again when the missing keys change.
+    */
+   @Test
+   void repeatedRefusalIsReportedOnce() {
+      String id = "reload85264Repeat";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      map.put("b", "2");
+      engine.put(id, "a", "1");
+      List<RefusedLoadMessage> messages = new ArrayList<>();
+      MessageListener listener = messageCollector(messages);
+      cluster.addMessageListener(listener);
+
+      try {
+         new LoadKeyValueTask<String>(id).run();
+         new LoadKeyValueTask<String>(id).run();
+         new LoadKeyValueTask<String>(id).run();
+         assertEquals(1, messages.size());
+
+         map.put("c", "3");
+         new LoadKeyValueTask<String>(id).run();
+         new LoadKeyValueTask<String>(id).run();
+         assertEquals(2, messages.size());
+         assertEquals(2, messages.get(1).getMissingCount());
+      }
+      finally {
+         cluster.removeMessageListener(listener);
+      }
+
+      assertEquals(Map.of("a", "1", "b", "2", "c", "3"), new HashMap<>(map));
+   }
+
+   /**
+    * Bug #85264: the storage manager logs a refusal reported by another node, but not the one
+    * the task already logged on its own node.
+    */
+   @Test
+   void managerLogsOnlyRefusalsOfOtherNodes() throws Exception {
+      String id = "reload85264Manager";
+      Logger logger = (Logger) LoggerFactory.getLogger(KeyValueStorageManager.class);
+      ListAppender<ILoggingEvent> log = new ListAppender<>();
+      log.start();
+
+      try(KeyValueStorageManager manager = new KeyValueStorageManager(engine, cluster)) {
+         logger.addAppender(log);
+         cluster.sendMessage(new RefusedLoadMessage(id, cluster.getLocalMember(), 2, 1, 1));
+         assertEquals(0, log.list.size(), "refusal of this node logged again");
+
+         cluster.sendMessage(new RefusedLoadMessage(id, "other-node", 2, 1, 1));
+      }
+      finally {
+         logger.detachAppender(log);
+      }
+
+      // the context's own manager listens too, so each manager logs it once
+      assertTrue(log.list.stream().anyMatch(
+         e -> e.getLevel() == Level.WARN && e.getFormattedMessage().contains("other-node")));
    }
 
    /**
@@ -342,11 +404,24 @@ class LoadKeyValueTaskReloadTest {
          map.put("file", blob("file", "d1", 10L, time));
          map.put("folder", blob("folder", null, 0L, time));
 
-         assertThrows(FileNotFoundException.class, () -> storage.rename("file", "file2"));
+         FileNotFoundException e = assertThrows(
+            FileNotFoundException.class, () -> storage.rename("file", "file2"));
+         assertTrue(e.getMessage().contains("not in the key-value engine"), e.getMessage());
          assertThrows(FileNotFoundException.class, () -> storage.rename("folder", "folder2"));
+         e = assertThrows(FileNotFoundException.class, () -> storage.copy("file", "file3"));
+         assertTrue(e.getMessage().contains("not in the key-value engine"), e.getMessage());
+
+         // a path the map does not have either keeps the plain message
+         e = assertThrows(FileNotFoundException.class, () -> storage.rename("none", "none2"));
+         assertEquals("none", e.getMessage());
       }
 
       assertEquals(Set.of("file", "folder"), new HashSet<>(map.keySet()));
+   }
+
+   @BeforeEach
+   void resetRefusals() {
+      LoadKeyValueTask.resetRefusals();
    }
 
    private void openBlobStorage(String id) throws Exception {
