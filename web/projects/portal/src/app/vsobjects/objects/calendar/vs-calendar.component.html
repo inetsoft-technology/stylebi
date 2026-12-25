@@ -29,6 +29,7 @@
     VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
     [popZIndex]="model.objectFormat.zIndex">
     <date-field [model]="model" [interactive]="dateFieldInteractive"
+      [safeFont]="model.objectFormat.font"
       [serverMessage]="dateFieldMessage"
       (commit)="onDateFieldCommit($event)" (clear)="onDateFieldClear()"></date-field>
   </div>

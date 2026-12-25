@@ -86,6 +86,20 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
       }
    }
 
+   // author-set formats (Bug #85437): the box takes the object's own text colour and background
+   // and the title's colour; a value the author did not set stays with the mark's tokens
+   @HostBinding("style.--df-text") get authorText(): string {
+      return this.model?.objectFormat?.foreground || null;
+   }
+
+   @HostBinding("style.--df-surface") get authorSurface(): string {
+      return this.model?.objectFormat?.background || null;
+   }
+
+   @HostBinding("style.--df-muted") get authorTitle(): string {
+      return this.model?.titleFormat?.foreground || null;
+   }
+
    @HostBinding("class.viz-modern") get vizModern() { return !!this.model?.vizModern; }
    @HostBinding("class.viz-dark") get vizDark() { return !!this.model?.vizDark; }
    @HostBinding("class.viz-density-dense") get dense() { return this.density === "dense"; }

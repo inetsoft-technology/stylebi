@@ -23,6 +23,7 @@ import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { DynamicValueModel, ValueTypes } from "../../../vsobjects/model/dynamic-value-model";
 
 import { DynamicValueEditorComponent } from "../../../widget/date-type-editor/dynamic-value-editor.component";
+import { QUICK_RANGE_IDS, quickRangeLabel } from "../../../vsobjects/objects/calendar/date-field-format";
 
 @Component({
     selector: "calendar-advanced-pane",
@@ -44,9 +45,76 @@ export class CalendarAdvancedPane implements OnInit {
    @Input() assemblyName: string = null;
    @Output() viewMode = new EventEmitter<number>();
    @Output() showType = new EventEmitter<number>();
+   @Output() control = new EventEmitter<string>();
+   readonly quickRangeIds: string[] = QUICK_RANGE_IDS;
+   // the list that was on before Quick ranges was switched off, so switching it on restores it
+   private lastBuiltIns: string[] = null;
 
    ngOnInit() {
       this.initForm();
+   }
+
+   /** the Control is the Date field (a model of an older server has no control and is Classic) */
+   get dateField(): boolean {
+      return this.model?.dateControl === "field";
+   }
+
+   get dateRange(): boolean {
+      return this.model.viewMode === 2;
+   }
+
+   get quickRangesOn(): boolean {
+      return !!this.model.quickRangeBuiltIns && this.model.quickRangeBuiltIns.length > 0;
+   }
+
+   /** the master switch and the Quick ranges controls show only for a Date range */
+   get quickRangeSwitchVisible(): boolean {
+      return this.dateField && this.dateRange && !!this.model.quickRangeBuiltIns;
+   }
+
+   get quickRangeControlsVisible(): boolean {
+      return this.quickRangeSwitchVisible && this.quickRangesOn;
+   }
+
+   quickRangeName(id: string): string {
+      return quickRangeLabel(id);
+   }
+
+   isBuiltInOn(id: string): boolean {
+      return !!this.model.quickRangeBuiltIns && this.model.quickRangeBuiltIns.includes(id);
+   }
+
+   changeControl(kind: string) {
+      // switching Control keeps the size and the stored Show as value: nothing else changes here
+      this.model.dateControl = kind;
+      this.control.emit(kind);
+   }
+
+   setQuickRangesOn(on: boolean) {
+      if(on) {
+         this.model.quickRangeBuiltIns = this.lastBuiltIns && this.lastBuiltIns.length > 0 ?
+            [...this.lastBuiltIns] : [...QUICK_RANGE_IDS];
+      }
+      else {
+         this.lastBuiltIns = [...(this.model.quickRangeBuiltIns || [])];
+         this.model.quickRangeBuiltIns = [];
+         this.model.defaultQuickRange = null;
+      }
+   }
+
+   setBuiltIn(id: string, on: boolean) {
+      const current = this.model.quickRangeBuiltIns || [];
+      // the stored order is the display order
+      this.model.quickRangeBuiltIns = QUICK_RANGE_IDS.filter(
+         i => i === id ? on : current.includes(i));
+
+      if(!on && this.model.defaultQuickRange === id) {
+         this.model.defaultQuickRange = null;
+      }
+   }
+
+   changeDefaultQuickRange(id: string) {
+      this.model.defaultQuickRange = id || null;
    }
 
    changeShowType(type: number) {
@@ -57,7 +125,8 @@ export class CalendarAdvancedPane implements OnInit {
    changeViewMode(value: number) {
       this.model.viewMode = value;
 
-      if(value == 2) {
+      // a Date field never forces Submit on Change off
+      if(value == 2 && !this.dateField) {
          this.model.submitOnChange = false;
       }
 

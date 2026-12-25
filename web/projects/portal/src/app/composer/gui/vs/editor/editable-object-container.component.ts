@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { clampDateFieldSize } from "./date-field-min-size";
 import {
    AfterViewInit,
    ChangeDetectorRef,
@@ -358,7 +359,9 @@ export class EditableObjectContainer extends AbstractActionComponent
          const borderExcess = Tool.getMarginSize(this.vsObject.objectFormat.border.bottom)
             + Tool.getMarginSize(this.vsObject.objectFormat.border.top);
 
-         if(obj.dropdownCalendar) {
+         // a Date field has no dropdown body shift: its panel is appended under the page body
+         // (Bug #85437), so it stands on the strip like a non-dropdown calendar
+         if(obj.dropdownCalendar && !obj.dateField) {
             if(obj.calendarsShown) {
                return top - VSUtil.CALENDAR_BODY_HEIGHT - borderExcess;
             }
@@ -376,7 +379,8 @@ export class EditableObjectContainer extends AbstractActionComponent
       if(this.vsObject.objectType === "VSCalendar") {
          const obj = this.vsObject as any;
 
-         if(obj.dropdownCalendar) {
+         // a Date field keeps its stored object height, a smaller one renders clipped at the bottom
+         if(obj.dropdownCalendar && !obj.dateField) {
             if(this.containerBottomTabs && obj.calendarsShown) {
                return obj.titleFormat.height + VSUtil.CALENDAR_BODY_HEIGHT;
             }
@@ -807,6 +811,8 @@ export class EditableObjectContainer extends AbstractActionComponent
       return !r1.intersects(r2);
    }
 
+   private resizeStartSize: {width: number, height: number} = null;
+
    onResizeStart(event: any): void {
       // When resizing, deselect all other items.
       this.viewsheet.currentFocusedAssemblies = [this.vsObject];
@@ -821,6 +827,9 @@ export class EditableObjectContainer extends AbstractActionComponent
       if(this.vsObject.objectType == "VSText" && (<VSTextModel> this.vsObject).autoSize) {
          this.vsObject.objectFormat.height = event.target.clientHeight;
       }
+
+      this.resizeStartSize = {width: this.vsObject.objectFormat.width,
+                              height: this.vsObject.objectFormat.height};
    }
 
    onResizeMove(event: any): void {
@@ -936,6 +945,7 @@ export class EditableObjectContainer extends AbstractActionComponent
          this.vsObject.objectFormat.top += Math.abs(event.dy) * scale * dir;
       }
 
+      this.limitDateFieldSize(event);
       this.changeDetectorRef.detectChanges();
       // force change detection for OnPush comp
       this.objectComponent.resized();
@@ -945,6 +955,35 @@ export class EditableObjectContainer extends AbstractActionComponent
       }
 
       this.onResize.emit({event: event, model: this.vsObject});
+   }
+
+   /**
+    * A Date field is not resized below its minimum width (120) or the closed field height (26 /
+    * 30 / 20). A dimension the resize did not change keeps its stored value, so a smaller stored
+    * height is never changed by a width-only resize (Bug #85437).
+    */
+   private limitDateFieldSize(event: any): void {
+      const model = this.vsObject as any;
+
+      if(this.vsObject.objectType !== "VSCalendar" || !model.dateField || !this.resizeStartSize) {
+         return;
+      }
+
+      const format = this.vsObject.objectFormat;
+      const clamped = clampDateFieldSize(format.width, format.height,
+         this.resizeStartSize.width, this.resizeStartSize.height, model);
+
+      // an edge that moves with the resize (left, top) moves back by what the limit gave back
+      if(event.deltaRect.left != 0) {
+         format.left -= clamped.width - format.width;
+      }
+
+      if(event.deltaRect.top != 0) {
+         format.top -= clamped.height - format.height;
+      }
+
+      format.width = clamped.width;
+      format.height = clamped.height;
    }
 
    onResizeEnd(): void {

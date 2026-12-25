@@ -160,7 +160,7 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    @Input()
    set model(value: VSCalendarModel) {
       this._model = value;
-      this._model.objectHeight = this._model.dropdownCalendar
+      this._model.objectHeight = this._model.dropdownCalendar && !this._model.dateField
          ? this._model.titleFormat?.height : this._model.objectFormat.height;
       this.updateSelectedTitle();
    }

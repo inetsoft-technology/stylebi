@@ -753,6 +753,7 @@ public class VSWizardBindingHandler {
          CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) assembly.getInfo();
          info.setDataRef(refs[0]);
          info.setTableName(source.getSource());
+         applyWizardCalendarDefaults(info);
       }
 
       if(assembly != null) {
@@ -761,6 +762,14 @@ public class VSWizardBindingHandler {
       }
 
       return assembly;
+   }
+
+   /**
+    * A calendar the wizard creates on a modern dashboard is a Date field like one created in the
+    * Composer; on a legacy dashboard nothing changes (Bug #85437).
+    */
+   static void applyWizardCalendarDefaults(CalendarVSAssemblyInfo info) {
+      info.applyDateFieldCreationDefaults();
    }
 
    // For filter assembly, should not add the same date group to it.
@@ -2960,7 +2969,10 @@ public class VSWizardBindingHandler {
          info.setPixelSize(new Dimension(350, height));
       }
       else if(info instanceof CalendarVSAssemblyInfo) {
-         info.setPixelSize(new Dimension(450, 250));
+         // a Date field keeps the closed field size it was created with (Bug #85437)
+         if(!((CalendarVSAssemblyInfo) info).isDateField()) {
+            info.setPixelSize(new Dimension(450, 250));
+         }
       }
    }
 

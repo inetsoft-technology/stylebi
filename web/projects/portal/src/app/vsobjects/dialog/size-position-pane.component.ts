@@ -17,7 +17,7 @@
  */
 import { Component, Input, OnInit } from "@angular/core";
 import { SizePositionPaneModel } from "../model/size-position-pane-model";
-import { UntypedFormControl, UntypedFormGroup, Validators, FormsModule, ReactiveFormsModule } from "@angular/forms";
+import { AbstractControl, UntypedFormControl, UntypedFormGroup, ValidationErrors, ValidatorFn, Validators, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { FormValidators } from "../../../../../shared/util/form-validators";
 
 
@@ -35,6 +35,20 @@ export class SizePositionPane implements OnInit {
    @Input() isViewsheet: boolean = false;
    @Input() layoutObject: boolean = false;
    @Input() showScaleVertical: boolean = false;
+   // a minimum width and height (a Date field, Bug #85437); a stored value that is smaller is
+   // not refused until the author edits it
+   @Input() set minWidth(value: number) {
+      this._minWidth = value;
+      this.refreshMinimum("width", value);
+   }
+
+   @Input() set minHeight(value: number) {
+      this._minHeight = value;
+      this.refreshMinimum("height", value);
+   }
+
+   private _minWidth: number = null;
+   private _minHeight: number = null;
    showCellHeight: boolean;
    showTitleHeight: boolean;
    showTitleHeightFollow: boolean;
@@ -111,6 +125,41 @@ export class SizePositionPane implements OnInit {
       }
    }
 
+   private refreshMinimum(name: string, min: number): void {
+      const control = this.form?.controls[name];
+
+      if(!control) {
+         return;
+      }
+
+      if(this.minimumValidators[name]) {
+         control.removeValidators(this.minimumValidators[name]);
+      }
+
+      this.minimumValidators[name] = SizePositionPane.minimumValidator(min, this.stored[name]);
+      control.addValidators(this.minimumValidators[name]);
+      control.updateValueAndValidity();
+   }
+
+   private minimumValidators: {[name: string]: ValidatorFn} = {};
+   // the size the dialog was opened with
+   private stored: {[name: string]: number} = {};
+
+   /** Refuse a value below the minimum, except the stored value itself, which is left alone. */
+   static minimumValidator(min: number, stored: number): ValidatorFn {
+      return (control: AbstractControl): ValidationErrors | null => {
+         const value = control.value;
+
+         if(min == null || value === null || value === undefined || value === "" ||
+            isNaN(+value) || +value >= min || +value === stored)
+         {
+            return null;
+         }
+
+         return {min: {min: min, actual: +value}};
+      };
+   }
+
    titleHeightFollowChanged(follows: boolean): void {
       this.model.titleHeightFollowsDensity = follows;
       this.setEnabled("titleHeight", !follows && this.titleHeightEnable);
@@ -149,7 +198,10 @@ export class SizePositionPane implements OnInit {
       this.showTitleHeightFollow = this.model.titleHeightFollowsDensity != null;
       this.showCellHeightFollow = this.model.cellHeightFollowsDensity != null;
       this.showSizeFollow = this.model.sizeFollowsDensity != null;
+      this.stored = {width: this.model.width, height: this.model.height};
       this.initForm();
+      this.refreshMinimum("width", this._minWidth);
+      this.refreshMinimum("height", this._minHeight);
    }
 
    get layoutEnabled(): boolean {

@@ -41,6 +41,7 @@ import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.dir
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { DATE_FIELD_MIN_WIDTH } from "../../gui/vs/editor/date-field-min-size";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/calendar-property-dialog-model/checkTrap/";
 const SINGLE_CALENDAR_MODE: number = 1;
@@ -82,6 +83,9 @@ export class CalendarPropertyDialog extends PropertyDialog implements OnInit {
    generalTab: string = "calendar-property-dialog-general-tab";
    scriptTab: string = "calendar-property-dialog-script-tab";
    formValid = () => this.form && this.form.valid;
+   // the closed field height of this calendar (26 / 30 / 20), set by the action handler
+   dateFieldHeight: number = 26;
+   readonly dateFieldMinWidth: number = DATE_FIELD_MIN_WIDTH;
 
    public constructor(protected uiContextService: UIContextService,
                       protected propertyDialogService: PropertyDialogService,
@@ -113,13 +117,27 @@ export class CalendarPropertyDialog extends PropertyDialog implements OnInit {
       this.uiContextService.setDefaultTab("calendar-property-dialog", tab);
    }
 
+   get dateField(): boolean {
+      return this.model?.calendarAdvancedPaneModel?.dateControl === "field";
+   }
+
    changeShowType(type: number) {
+      // a Date field is the closed field whatever Show as says: nothing changes the height
+      if(this.dateField) {
+         return;
+      }
+
       // default height when switching from dropdown mode is 9 rows
       this.model.calendarGeneralPaneModel.sizePositionPaneModel.height =
          type == DROPDOWN_SHOW_TYPE ? DEFAULT_HEIGHT : DEFAULT_HEIGHT * 9;
    }
 
    changeViewMode(mode: number) {
+      // a Mode change of a Date field never changes the width or the height
+      if(this.dateField) {
+         return;
+      }
+
       let width: number = this.model.calendarGeneralPaneModel.sizePositionPaneModel.width;
       width = mode == DOUBLE_CALENDAR_MODE ? width * 2 : Math.ceil(width / 2);
       this.model.calendarGeneralPaneModel.sizePositionPaneModel.width = width;

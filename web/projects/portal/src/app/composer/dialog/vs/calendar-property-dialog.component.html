@@ -30,7 +30,8 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName"
+            [minWidth]="dateField ? dateFieldMinWidth : null" [minHeight]="dateField ? dateFieldHeight : null">
           </calendar-general-pane>
         </ng-template>
       </ng-container>
