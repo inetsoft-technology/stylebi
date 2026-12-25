@@ -24,7 +24,9 @@ package inetsoft.sree.security;
  */
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.mv.MVWorksheetStorage;
 import inetsoft.report.LibManager;
+import inetsoft.uql.asset.EmbeddedTableStorage;
 import inetsoft.sree.RepletRegistry;
 import inetsoft.sree.RepletRegistryManager;
 import inetsoft.sree.internal.DataCycleManager;
@@ -226,6 +228,36 @@ class OrgIdChangeUnfinishedRecoveryTest {
          "em.security.orgRecoveryFailed", oldId, newId);
       assertTrue(Tool.peekUserMessages().stream().anyMatch(m -> expected.equals(m.getMessage())),
                  () -> "messages: " + Tool.peekUserMessages());
+   }
+
+   // what can still be read is moved, and a lost file does not remove the copy that the
+   // interrupted run had already made
+   @Test
+   void resumeMovesReadableContentAndKeepsEarlierCopies() throws Exception {
+      setUpOrganization("b85358n", "b85358o");
+      String kept = putIndexEntry(oldId, "kept");
+      putBlob("__library", "script/copied", new LibManager.Metadata());
+      putBlob("__pdata", "data/kept", new EmbeddedTableStorage.Metadata());
+      putBlob("__mvws", "lost/mvws", new MVWorksheetStorage.Metadata());
+      // the interrupted run copied the script, then its source file was removed
+      identityService.copyStorages(new Organization(oldId), new Organization(newId), true);
+      deleteFiles(oldId, "__library", "__mvws");
+      journalFailedRename();
+
+      identityService.recoverInterruptedOrganizationOperations(admin);
+
+      assertTrue(OrgOperationJournal.getInstance().list().isEmpty());
+      assertTrue(indexedStorage.contains(kept.replace(oldId, newId), newId));
+      assertEquals("content of script/copied", readBlob("__library", "script/copied"));
+      assertEquals("content of data/kept", readBlob("__pdata", "data/kept"));
+   }
+
+   private String readBlob(String suffix, String path) throws Exception {
+      try(InputStream input = blobStorageManager.getStorage(newId + suffix, false)
+         .getInputStream(path))
+      {
+         return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+      }
    }
 
    private void setUpOrganization(String from, String to) throws Exception {
