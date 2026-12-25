@@ -46,11 +46,15 @@ import inetsoft.uql.viewsheet.RectangleVSAssembly;
 import inetsoft.uql.viewsheet.SelectionListVSAssembly;
 import inetsoft.uql.viewsheet.ShapeVSAssembly;
 import inetsoft.uql.viewsheet.TableDataVSAssembly;
+import inetsoft.uql.viewsheet.TableVSAssembly;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
+import inetsoft.report.composition.FormTableLens;
 import inetsoft.uql.viewsheet.TabVSAssembly;
 import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import inetsoft.web.wiz.service.RenderNotReadyException;
 import inetsoft.uql.viewsheet.internal.TabVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
@@ -64,11 +68,15 @@ import inetsoft.web.composer.vs.objects.event.ResizeVSObjectTitleEvent;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 import java.awt.Dimension;
 import java.awt.Point;
 import java.security.Principal;
+import inetsoft.report.composition.WorksheetService;
+import inetsoft.util.script.ScriptException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -261,6 +269,80 @@ class ViewsheetEditServiceTest {
       verify(refreshService, never()).refreshVsAssemblyView(any(), any(), any(), any(), any());
    }
 
+   /**
+    * Bug #80147: {@code edit op:"refresh"} reported ok but a data-bound assembly stayed on the
+    * pre-change rows after the worksheet source changed. The per-assembly refresh re-executes the
+    * assembly, but the sandbox serves its query result from a cache that is discarded only when
+    * the runtime's touch timestamp moves past the entry's creation time, and only the whole-sheet
+    * refresh advanced it. The timestamps must move, on both the runtime and the sandbox, before
+    * the assembly is re-executed, or the re-execution reads the cached stale table.
+    */
+   @Test
+   void refreshAdvancesTheTouchTimestampsBeforeReExecutingTheAssembly() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      VSRefreshService refreshService = mock(VSRefreshService.class);
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvs, readerReturning(new AssemblyNode("Chart1", "Chart", 0, 0, 400, 300, 0, null, true)),
+         refreshService);
+      long before = System.currentTimeMillis();
+
+      service.apply("tok", principal(), request("refresh", "Chart1"), "linkUri1");
+
+      ArgumentCaptor<Long> rvsTs = ArgumentCaptor.forClass(Long.class);
+      ArgumentCaptor<Long> boxTs = ArgumentCaptor.forClass(Long.class);
+      InOrder order = inOrder(box, rvs, refreshService);
+      order.verify(box).lockWrite();
+      order.verify(rvs).setTouchTimestamp(rvsTs.capture());
+      order.verify(box).setTouchTimestamp(boxTs.capture());
+      order.verify(box).unlockWrite();
+      order.verify(refreshService).refreshVsAssembly(eq("rt1"), any(), any(), eq("linkUri1"),
+                                                     any(Principal.class));
+      assertTrue(rvsTs.getValue() >= before, "the runtime timestamp must be advanced to now");
+      assertEquals(rvsTs.getValue(), boxTs.getValue());
+   }
+
+   /**
+    * Bug #80147, selection assemblies: the values a selection list/tree shows are kept in the
+    * sandbox's table metadata, which a timestamp bump does not clear, so refreshing the
+    * selection must drop the metadata of every table it filters.
+    */
+   @Test
+   void refreshingASelectionDropsTheCachedMetadataOfItsTables() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      Viewsheet vs = mock(Viewsheet.class);
+      SelectionListVSAssembly list = mock(SelectionListVSAssembly.class);
+      when(list.getTableNames()).thenReturn(List.of("Orders", "Returns"));
+      when(vs.getAssembly("List1")).thenReturn(list);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvs, readerReturning(new AssemblyNode("List1", "SelectionList", 0, 0, 100, 100, 0, null,
+                                               true)),
+         mock(VSRefreshService.class));
+
+      service.apply("tok", principal(), request("refresh", "List1"), "");
+
+      verify(box).resetTableMetaData("Orders");
+      verify(box).resetTableMetaData("Returns");
+   }
+
+   @Test
+   void refreshingAChartLeavesTheSelectionMetadataAlone() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvs, readerReturning(new AssemblyNode("Chart1", "Chart", 0, 0, 400, 300, 0, null, true)),
+         mock(VSRefreshService.class));
+
+      service.apply("tok", principal(), request("refresh", "Chart1"), "");
+
+      verify(box, never()).resetTableMetaData(any());
+   }
+
    @Test
    void refreshRequiresAnAssemblyAndFailsLoudWithoutOne() {
       ViewsheetEditService service = serviceWithRefresh(mock(ViewsheetReadService.class),
@@ -292,6 +374,28 @@ class ViewsheetEditServiceTest {
                                               any(), eq("linkUri1"));
       verify(refreshService, never()).refreshVsAssembly(any(), any(), any(), any(), any());
       assertFalse(captor.getValue().confirmed());
+   }
+
+   /**
+    * Bug #81549: the Layout dropdown only learns the layout list from SetViewsheetInfoCommand, so
+    * refresh_viewsheet must push it to the paired browser after the sheet refresh. Sending it
+    * through the mutation dispatcher only captured it (it never reached the Composer), so the push
+    * must go through the session service's broadcast.
+    */
+   @Test
+   void refreshViewsheetPushesTheViewsheetInfoToThePairedBrowser() throws Exception {
+      VSRefreshService refreshService = mock(VSRefreshService.class);
+      ViewsheetSessionService sessions = mutatingSessions();
+      ViewsheetEditService service = serviceWithRefresh(sessions, mock(ViewsheetReadService.class),
+                                                        refreshService);
+
+      service.apply("tok", principal(), request("refresh_viewsheet", null), "linkUri1");
+
+      InOrder order = inOrder(refreshService, sessions);
+      order.verify(refreshService).refreshViewsheet(eq("rt1"), any(VSRefreshEvent.class),
+                                                    any(Principal.class), any(), eq("linkUri1"));
+      order.verify(sessions).broadcastViewsheetInfo(any(RuntimeViewsheet.class), eq("rt1"),
+                                                    any(Principal.class));
    }
 
    @Test
@@ -925,6 +1029,91 @@ class ViewsheetEditServiceTest {
    }
 
    @Test
+   void alignCenterCentersEveryAssemblyOnTheSetsHorizontalMidpoint() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("align", List.of("A", "B"), "center"), "");
+
+      MoveVSObjectEvent[] moves = capturedMoves(objects);
+      assertEquals(40, moves[0].getxOffset(), "A spans the whole set so it stays put");
+      assertEquals(100, moves[1].getxOffset(), "B centred on x = 140");
+      assertEquals(160, moves[1].getyOffset(), "align center must not change y");
+   }
+
+   @Test
+   void alignMiddleCentersEveryAssemblyOnTheSetsVerticalMidpoint() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("align", List.of("A", "B"), "Middle"), "");
+
+      MoveVSObjectEvent[] moves = capturedMoves(objects);
+      assertEquals(130, moves[0].getyOffset(), "set spans y 40..280, midpoint 160, A is 60 high");
+      assertEquals(100, moves[1].getyOffset(), "B is 120 high so y = 160 - 60");
+      assertEquals(40, moves[0].getxOffset(), "align middle must not change x");
+   }
+
+   @Test
+   void resizeToMaxWidthGivesEveryAssemblyTheWidestWidthAndKeepsPositions() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("resize_to", List.of("A", "B"), "max_width"), "");
+
+      ArgumentCaptor<ResizeVSObjectEvent> captor =
+         ArgumentCaptor.forClass(ResizeVSObjectEvent.class);
+      verify(objects, times(1)).resizeObject(eq("rt1"), captor.capture(),
+                                             any(Principal.class), any(), anyString());
+      ResizeVSObjectEvent event = captor.getValue();
+      assertEquals("B", event.getName(), "A already has the widest width");
+      assertEquals(200, event.getWidth());
+      assertEquals(120, event.getHeight(), "height unchanged");
+      assertEquals(100, event.getxOffset());
+      assertEquals(160, event.getyOffset());
+   }
+
+   @Test
+   void resizeToMinHeightShrinksTheTallerAssemblies() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("resize_to", List.of("A", "B"), "min_height"), "");
+
+      ArgumentCaptor<ResizeVSObjectEvent> captor =
+         ArgumentCaptor.forClass(ResizeVSObjectEvent.class);
+      verify(objects).resizeObject(eq("rt1"), captor.capture(), any(Principal.class), any(),
+                                   anyString());
+      assertEquals("B", captor.getValue().getName());
+      assertEquals(60, captor.getValue().getHeight());
+      assertEquals(80, captor.getValue().getWidth());
+   }
+
+   @Test
+   void resizeToRejectsAnUnknownAxis() {
+      ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> service.apply("tok", principal(),
+                             arrange("resize_to", List.of("A", "B"), "widest"), ""));
+      assertTrue(thrown.getMessage().contains("widest"));
+      assertTrue(thrown.getMessage().contains("max_width"));
+   }
+
+   @Test
    void distributeHorizontallySpreadsTheMiddleAssembliesEvenly() throws Exception {
       ComposerObjectService objects = mock(ComposerObjectService.class);
       ViewsheetReadService reader = readerReturning(
@@ -1019,8 +1208,7 @@ class ViewsheetEditServiceTest {
    @Test
    void moveFromContainerAcceptsTheContainerTheAssemblyIsActuallyIn() throws Exception {
       ComposerObjectService objects = mock(ComposerObjectService.class);
-      ViewsheetEditService service = serviceWith(objects, readerReturning(
-         new AssemblyNode("Text1", "Text", 10, 10, 100, 20, 0, "Group1", true)));
+      ViewsheetEditService service = serviceWith(objects, movingOutOf("Group1"));
       EditRequest request = new EditRequest("move_from_container", "Text1", 20, 30, null, null,
                                             null, null, null, "Group1", null, null, null, null);
 
@@ -1031,6 +1219,101 @@ class ViewsheetEditServiceTest {
    }
 
    // ------------------------------------------------------------------------------------------
+   /** The model before the move (in the container) and after (out of it), one read each. */
+   private static ViewsheetReadService movingOutOf(String container) {
+      ViewsheetReadService reader = mock(ViewsheetReadService.class);
+      AssemblyNode in = new AssemblyNode("Text1", "Text", 30, 30, 100, 20, 0, container, true);
+      AssemblyNode out = new AssemblyNode("Text1", "Text", 20, 400, 100, 20, 0, null, true);
+      when(reader.read(any())).thenReturn(new ViewsheetModel("vs", List.of(in)),
+                                          new ViewsheetModel("vs", List.of(out)));
+      return reader;
+   }
+
+   private static EditRequest moveOut(String assembly, int x, int y) {
+      return new EditRequest("move_from_container", assembly, x, y, null, null, null, null, null,
+                             null, null, null, null, null);
+   }
+
+   /**
+    * Bug #79913: a point inside a Selection Container's rectangle is "dropped back in" -- the
+    * Composer service returns without removing it, and the call used to report "Applied".
+    */
+   @Test
+   void moveFromContainerWithAPointInsideASelectionContainerFailsLoudNamingTheCause() {
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("CurrentSelection1", "CurrentSelection", 20, 20, 200, 120, 0, null, true),
+         new AssemblyNode("Text1", "Text", 30, 30, 100, 20, 0, "CurrentSelection1", true));
+      ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class), reader);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> service.apply("tok", principal(), moveOut("Text1", 40, 60), ""));
+
+      assertTrue(thrown.getMessage().contains("CurrentSelection1"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("(40, 60)"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("inside"), thrown.getMessage());
+   }
+
+   @Test
+   void moveFromContainerWithAPointOutsideTheContainerSucceeds() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects, movingOutOf("CurrentSelection1"));
+
+      service.apply("tok", principal(), moveOut("Text1", 20, 400), "");
+
+      verify(objects).moveFromContainer(eq("rt1"), any(), any(Principal.class), any(),
+                                        anyString());
+   }
+
+   /** The Composer service returns silently for an assembly in no container (omitted 'container'). */
+   @Test
+   void moveFromContainerOnAnAssemblyInNoContainerFailsLoudInsteadOfApplied() {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects, readerReturning(
+         new AssemblyNode("Text1", "Text", 10, 10, 100, 20, 0, null, true)));
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> service.apply("tok", principal(), moveOut("Text1", 20, 30), ""));
+
+      assertTrue(thrown.getMessage().contains("not in any container"), thrown.getMessage());
+      verifyNoInteractions(objects);
+   }
+
+   /**
+    * A Group container's inside point legitimately repositions the child within the group, so it
+    * is not refused -- but it is reported as a warning, never as having left the group.
+    */
+   @Test
+   void moveFromContainerInsideAGroupRepositionsAndWarnsInsteadOfFailing() throws Exception {
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("Group1", "GroupContainer", 20, 20, 200, 120, 0, null, true),
+         new AssemblyNode("Text1", "Text", 30, 30, 100, 20, 0, "Group1", true));
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      CapturingCommandDispatcher dispatcher = mock(CapturingCommandDispatcher.class);
+      doAnswer(invocation -> {
+         ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+         mutation.run(null, "rt1", dispatcher);
+         return null;
+      }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      doAnswer(invocation -> {
+         ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+         mutation.run(null, "rt1", dispatcher);
+         return null;
+      }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
+      ViewsheetEditService service = new ViewsheetEditService(
+         sessions, objects, mock(ClipboardControllerService.class),
+         mock(VSObjectPropertyService.class), reader, mock(ComposerGroupService.class),
+         mock(GroupingService.class), mock(VSRefreshService.class),
+         mock(CoreLifecycleService.class));
+
+      service.apply("tok", principal(), moveOut("Text1", 40, 60), "");
+
+      ArgumentCaptor<inetsoft.web.viewsheet.command.MessageCommand> captor =
+         ArgumentCaptor.forClass(inetsoft.web.viewsheet.command.MessageCommand.class);
+      verify(dispatcher).sendCommand(eq("Text1"), captor.capture());
+      assertTrue(captor.getValue().getMessage().contains("still in Group 'Group1'"));
+   }
+
    // Regression tests for VAR-001 (Redmine #76629): move/resize/resize_title/move_from_container
    // never checked LockableVSAssembly.islocked(), unlike align/distribute (see
    // alignExcludesALockedAssemblyFromBothTheMovedSetAndTheReferenceEdge below) -- a locked
@@ -1116,8 +1399,13 @@ class ViewsheetEditServiceTest {
       ShapeVSAssembly unlocked = mock(ShapeVSAssembly.class);
       when(unlocked.islocked()).thenReturn(false);
       RuntimeViewsheet rvs = runtimeWith("Rect1", unlocked);
-      ViewsheetEditService service = serviceWithRuntime(rvs, readerReturning(
-         new AssemblyNode("Rect1", "Rectangle", 10, 10, 80, 40, 0, null, true)), objects);
+      ViewsheetReadService reader = mock(ViewsheetReadService.class);
+      when(reader.read(any())).thenReturn(
+         new ViewsheetModel("vs", List.of(
+            new AssemblyNode("Rect1", "Rectangle", 10, 10, 80, 40, 0, "Group1", true))),
+         new ViewsheetModel("vs", List.of(
+            new AssemblyNode("Rect1", "Rectangle", 20, 30, 80, 40, 0, null, true))));
+      ViewsheetEditService service = serviceWithRuntime(rvs, reader, objects);
 
       EditRequest request = "move".equals(op) ? edit("move", "Rect1", 50, 60)
          : "resize".equals(op) ? sized("resize", "Rect1", 200, 100)
@@ -1504,6 +1792,126 @@ class ViewsheetEditServiceTest {
       verifyNoInteractions(groups);
    }
 
+   /** Bug #79619: ungroup on an assembly that is not a group used to report ok and do nothing. */
+   @Test
+   void ungroupOnAPlainAssemblyFailsLoudInsteadOfSilentlyDoingNothing() {
+      ComposerGroupService groups = mock(ComposerGroupService.class);
+      RuntimeViewsheet rvs = runtimeWith("Text1", mock(VSAssembly.class));
+      ViewsheetEditService service = serviceWithRuntime(rvs, readerReturning(new AssemblyNode(
+         "Text1", "Text", 0, 0, 100, 20, 0, null, true)), mock(ComposerObjectService.class));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> service.apply("tok", principal(), request("ungroup", "Text1"), ""));
+
+      assertTrue(thrown.getMessage().contains("Text1"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("not a Group"), thrown.getMessage());
+      verifyNoInteractions(groups);
+   }
+
+   /** A child of a Tab is not in a group either; the message points at move_from_container. */
+   @Test
+   void ungroupOnAChildOfATabPointsAtMoveFromContainer() {
+      VSAssembly tab = mock(TabVSAssembly.class);
+      when(tab.getName()).thenReturn("Tab1");
+      VSAssembly child = mock(VSAssembly.class);
+      when(child.getContainer()).thenReturn(tab);
+      RuntimeViewsheet rvs = runtimeWith("Text1", child);
+      ViewsheetEditService service = serviceWithRuntime(rvs, readerReturning(new AssemblyNode(
+         "Text1", "Text", 0, 0, 100, 20, 0, "Tab1", true)), mock(ComposerObjectService.class));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> service.apply("tok", principal(), request("ungroup", "Text1"), ""));
+
+      assertTrue(thrown.getMessage().contains("Text1"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("move_from_container"), thrown.getMessage());
+   }
+
+   /** Control: a real group, and a child of a group (which ungroups its parent), still succeed. */
+   @Test
+   void ungroupStillSucceedsForAGroupAndForAChildOfAGroup() throws Exception {
+      ComposerGroupService groups = mock(ComposerGroupService.class);
+      VSAssembly group = mock(GroupContainerVSAssembly.class);
+      VSAssembly child = mock(VSAssembly.class);
+      when(child.getContainer()).thenReturn(group);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      Viewsheet vs = mock(Viewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(vs.getAssembly("Group1")).thenReturn(group);
+      when(vs.getAssembly("Text1")).thenReturn(child);
+      ViewsheetEditService service = serviceWithRuntimeAndGroups(rvs, readerReturning(
+         new AssemblyNode("Group1", "GroupContainer", 0, 0, 200, 200, 0, null, true),
+         new AssemblyNode("Text1", "Text", 0, 0, 100, 20, 0, "Group1", true)), groups);
+
+      service.apply("tok", principal(), request("ungroup", "Group1"), "");
+      service.apply("tok", principal(), request("ungroup", "Text1"), "");
+
+      verify(groups).ungroup(eq("rt1"), eq("Group1"), anyString(), any(Principal.class), any());
+      verify(groups).ungroup(eq("rt1"), eq("Text1"), anyString(), any(Principal.class), any());
+   }
+
+   /** Bug #79619: a negative x/y is refused by add (sized or not), paste and move_from_container. */
+   @Test
+   void addWithANegativePositionIsRefusedBeforeCreatingAnything() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects);
+
+      for(Integer[] size : new Integer[][]{ { null, null }, { 100, 30 } }) {
+         EditRequest request = new EditRequest("add", null, -50, -40, size[0], size[1], null,
+                                               null, null, null, null, null, 111, null);
+         Exception thrown = assertThrows(IllegalArgumentException.class,
+            () -> service.apply("tok", principal(), request, ""));
+
+         assertTrue(thrown.getMessage().contains("'x'") && thrown.getMessage().contains("'y'"),
+                    thrown.getMessage());
+      }
+
+      verify(objects, never()).addNewObject(anyString(), any(), any(Principal.class), any(),
+                                            anyString());
+      verify(objects, never()).resizeObject(anyString(), any(), any(Principal.class), any(),
+                                            anyString());
+   }
+
+   @Test
+   void addAtANonNegativePositionStillWorks() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects);
+      EditRequest request = new EditRequest("add", null, 10, 20, null, null, null, null, null,
+                                            null, null, null, 111, null);
+
+      service.apply("tok", principal(), request, "");
+
+      verify(objects).addNewObject(eq("rt1"), any(), any(Principal.class), any(), anyString());
+   }
+
+   @Test
+   void pasteWithANegativePositionIsRefusedAndPastesNothing() throws Exception {
+      ClipboardControllerService clipboard = mock(ClipboardControllerService.class);
+      ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class), clipboard);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> service.apply("tok", principal(), edit("paste", null, -70, -60), ""));
+
+      assertTrue(thrown.getMessage().contains("'x'"), thrown.getMessage());
+      verifyNoInteractions(clipboard);
+   }
+
+   @Test
+   void moveFromContainerWithANegativePositionIsRefusedAndMovesNothing() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects, readerReturning(
+         new AssemblyNode("Text1", "Text", 10, 10, 100, 20, 0, "Group1", true)));
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> service.apply("tok", principal(), edit("move_from_container", "Text1", -30, -20),
+                             ""));
+
+      assertTrue(thrown.getMessage().contains("'x'"), thrown.getMessage());
+      verify(objects, never()).moveFromContainer(anyString(), any(), any(Principal.class), any(),
+                                                 anyString());
+   }
+
    @Test
    void groupAsTabRejectsFewerThanTwoAssemblies() {
       ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class));
@@ -1747,15 +2155,91 @@ class ViewsheetEditServiceTest {
          .filter(n -> n.name().equals("A")).findFirst().orElseThrow().selectedPage());
    }
 
+   /** Bug #82401: a Selection Container may wrap a single filter; only none at all is refused. */
    @Test
-   void groupAsSelectionContainerRejectsFewerThanTwoAssemblies() {
+   void groupAsSelectionContainerRefusesNullOrEmptyAssemblies() {
       ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class));
+
+      for(List<String> names : Arrays.asList(null, List.<String>of())) {
+         Exception thrown = assertThrows(
+            IllegalArgumentException.class,
+            () -> service.apply("tok", principal(),
+               arrange("group_as_selection_container", names, null), ""));
+         assertTrue(thrown.getMessage().contains("at least one assembly name"),
+                    thrown.getMessage());
+      }
+   }
+
+   /** A repeated name would add the same child to the container twice. */
+   @Test
+   void groupAsSelectionContainerRefusesDuplicateNamesBeforeCreatingAnything() throws Exception {
+      GroupingService grouping = mock(GroupingService.class);
+      CoreLifecycleService coreLifecycleService = mock(CoreLifecycleService.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetEditService service = serviceWithRuntimeAndGrouping(
+         rvs, readerReturning(), grouping, coreLifecycleService);
 
       Exception thrown = assertThrows(
          IllegalArgumentException.class,
          () -> service.apply("tok", principal(),
-            arrange("group_as_selection_container", List.of("A"), null), ""));
-      assertTrue(thrown.getMessage().contains("two"));
+            arrange("group_as_selection_container", List.of("A", "A"), null), ""));
+
+      assertTrue(thrown.getMessage().contains("distinct"), thrown.getMessage());
+      verifyNoInteractions(grouping, coreLifecycleService);
+   }
+
+   /** Bug #82401: one filter is enough; the container holds that child and is reflowed. */
+   @Test
+   void groupAsSelectionContainerAcceptsASingleFilter() throws Exception {
+      GroupingService grouping = mock(GroupingService.class);
+      CoreLifecycleService coreLifecycleService = mock(CoreLifecycleService.class);
+      VSAssembly a = mock(SelectionListVSAssembly.class);
+      CurrentSelectionVSAssembly container = mock(CurrentSelectionVSAssembly.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      Viewsheet vs = mock(Viewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(vs.getAssembly("A")).thenReturn(a);
+      when(vs.getPixelPositionInViewsheet(any())).thenAnswer(inv -> new Point(10, 20));
+      when(vs.getPixelSize(any())).thenAnswer(inv -> new Dimension(100, 100));
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "SelectionList", 10, 20, 100, 100, 0, null, true));
+      ViewsheetEditService service = serviceWithRuntimeAndGrouping(rvs, reader, grouping,
+         coreLifecycleService);
+
+      try(MockedStatic<VSEventUtil> vsEventUtil = mockStatic(VSEventUtil.class)) {
+         vsEventUtil.when(() ->
+            VSEventUtil.createVSAssembly(rvs, AbstractSheet.CURRENTSELECTION_ASSET))
+            .thenReturn(container);
+
+         service.apply("tok", principal(),
+                       arrange("group_as_selection_container", List.of("A"), null), "");
+      }
+
+      verify(container).setPixelOffset(new Point(10, 20));
+      verify(container).setPixelSize(new Dimension(100, 100));
+      verify(coreLifecycleService).addDeleteVSObject(eq(rvs), eq(container), any());
+      verify(grouping).groupComponents(eq(rvs), eq(container), eq(a), eq(true), anyString(), any());
+      verify(container).layout();
+      verify(coreLifecycleService).refreshVSAssembly(eq(rvs), eq(container), any());
+      verifyNoMoreInteractions(grouping);
+   }
+
+   /** Bug #82401: add type 128 (CURRENTSELECTION_ASSET) reaches addNewObject, creating an empty container. */
+   @Test
+   void addSelectionContainerTypeDelegatesToAddNewObject() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects);
+      EditRequest request = new EditRequest("add", null, 40, 60, null, null, null, null,
+                                            null, null, null, null,
+                                            AbstractSheet.CURRENTSELECTION_ASSET, null);
+
+      service.apply("tok", principal(), request, "");
+
+      ArgumentCaptor<AddNewVSObjectEvent> captor =
+         ArgumentCaptor.forClass(AddNewVSObjectEvent.class);
+      verify(objects).addNewObject(eq("rt1"), captor.capture(), any(Principal.class), any(),
+                                   anyString());
+      assertEquals(128, captor.getValue().getType());
    }
 
    /**
@@ -1826,6 +2310,7 @@ class ViewsheetEditServiceTest {
       verify(coreLifecycleService).addDeleteVSObject(eq(rvs), eq(container), any());
       verify(grouping).groupComponents(eq(rvs), eq(container), eq(a), eq(true), anyString(), any());
       verify(grouping).groupComponents(eq(rvs), eq(container), eq(b), eq(true), anyString(), any());
+      verify(container).layout();
       verifyNoMoreInteractions(grouping);
    }
 
@@ -2192,6 +2677,152 @@ class ViewsheetEditServiceTest {
       assertNull(result.assembly());
    }
 
+   /** A sheet with one Form table whose already-built lens holds a pending edit. */
+   private static RuntimeViewsheet rvsWithPendingFormTable(ViewsheetSandbox box, boolean changed) {
+      TableVSAssembly table = mock(TableVSAssembly.class);
+      TableVSAssemblyInfo info = mock(TableVSAssemblyInfo.class);
+      when(info.isForm()).thenReturn(true);
+      doReturn(info).when(table).getInfo();
+      when(table.getAbsoluteName()).thenReturn("AdminTable");
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssemblies(true)).thenReturn(new inetsoft.uql.asset.Assembly[] { table });
+      FormTableLens lens = mock(FormTableLens.class);
+      when(lens.isChanged()).thenReturn(changed);
+      when(box.getCachedFormTableLens("AdminTable")).thenReturn(lens);
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      return rvs;
+   }
+
+   /**
+    * Bug #80482: refresh_viewsheet protects a Form table's pending edits before the refresh runs
+    * and clears the protection afterwards (fails without either call in refreshWholeSheet).
+    */
+   @Test
+   void refreshViewsheetProtectsPendingFormEditsAroundTheRefresh() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VSRefreshService refreshService = mock(VSRefreshService.class);
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, true), mock(ViewsheetReadService.class), refreshService);
+
+      service.apply("tok", principal(), request("refresh_viewsheet", null), "");
+
+      InOrder order = inOrder(box, refreshService);
+      order.verify(box).addScriptChangedForm("AdminTable");
+      order.verify(refreshService).refreshViewsheet(eq("rt1"), any(VSRefreshEvent.class),
+                                                    any(Principal.class), any(), anyString());
+      order.verify(box).clearScriptChangedFormSet();
+      verify(box, never()).getFormTableLens(anyString());
+   }
+
+   @Test
+   void refreshViewsheetClearsTheProtectionWhenTheRefreshThrows() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VSRefreshService refreshService = mock(VSRefreshService.class);
+      doThrow(new IllegalStateException("boom")).when(refreshService)
+         .refreshViewsheet(anyString(), any(VSRefreshEvent.class), any(Principal.class), any(),
+                           anyString());
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, true), mock(ViewsheetReadService.class), refreshService);
+
+      assertThrows(Exception.class,
+                   () -> service.apply("tok", principal(), request("refresh_viewsheet", null), ""));
+
+      verify(box).addScriptChangedForm("AdminTable");
+      verify(box).clearScriptChangedFormSet();
+   }
+
+   @Test
+   void refreshViewsheetLeavesAFormTableWithoutPendingEditsUnprotected() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, false), mock(ViewsheetReadService.class),
+         mock(VSRefreshService.class));
+
+      service.apply("tok", principal(), request("refresh_viewsheet", null), "");
+
+      verify(box, never()).addScriptChangedForm(anyString());
+      verify(box).clearScriptChangedFormSet();
+   }
+
+   /**
+    * Bug #80876: the per-assembly refresh also re-executes (and so drops) a Form table's pending
+    * edits; it protects them before the refresh and clears the protection afterwards.
+    */
+   @Test
+   void refreshProtectsPendingFormEditsAroundTheAssemblyRefresh() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VSRefreshService refreshService = mock(VSRefreshService.class);
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, true),
+         readerReturning(new AssemblyNode("AdminTable", "Table", 0, 0, 400, 300, 0, null, true)),
+         refreshService);
+
+      service.apply("tok", principal(), request("refresh", "AdminTable"), "");
+
+      InOrder order = inOrder(box, refreshService);
+      order.verify(box).addScriptChangedForm("AdminTable");
+      order.verify(refreshService).refreshVsAssembly(eq("rt1"), any(RefreshVSAssemblyEvent.class),
+                                                     any(), anyString(), any(Principal.class));
+      order.verify(box).clearScriptChangedFormSet();
+      verify(box, never()).getFormTableLens(anyString());
+   }
+
+   @Test
+   void refreshClearsTheProtectionWhenTheAssemblyRefreshThrows() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VSRefreshService refreshService = mock(VSRefreshService.class);
+      doThrow(new IllegalStateException("boom")).when(refreshService)
+         .refreshVsAssembly(anyString(), any(RefreshVSAssemblyEvent.class), any(), anyString(),
+                            any(Principal.class));
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, true),
+         readerReturning(new AssemblyNode("AdminTable", "Table", 0, 0, 400, 300, 0, null, true)),
+         refreshService);
+
+      assertThrows(Exception.class,
+                   () -> service.apply("tok", principal(), request("refresh", "AdminTable"), ""));
+
+      verify(box).addScriptChangedForm("AdminTable");
+      verify(box).clearScriptChangedFormSet();
+   }
+
+   /** A protected Form table is not reloaded, so the result must say so (no silent ok). */
+   @Test
+   void refreshWarnsThatAProtectedFormTableWasNotReloaded() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, true),
+         readerReturning(new AssemblyNode("AdminTable", "Table", 0, 0, 400, 300, 0, null, true)),
+         mock(VSRefreshService.class));
+
+      List<String> warnings =
+         service.apply("tok", principal(), request("refresh", "AdminTable"), "").warnings();
+
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.get(0).contains("AdminTable"), warnings.get(0));
+      assertTrue(warnings.get(0).contains("pending (not yet applied) row edits"), warnings.get(0));
+      assertTrue(warnings.get(0).contains("NOT reloaded"), warnings.get(0));
+   }
+
+   @Test
+   void refreshWithNoPendingFormEditsAddsNoWarningAndProtectsNothing() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      ViewsheetEditService service = serviceWithRuntimeAndRefresh(
+         rvsWithPendingFormTable(box, false),
+         readerReturning(new AssemblyNode("AdminTable", "Table", 0, 0, 400, 300, 0, null, true)),
+         mock(VSRefreshService.class));
+
+      List<String> warnings =
+         service.apply("tok", principal(), request("refresh", "AdminTable"), "").warnings();
+
+      assertTrue(warnings.isEmpty(), warnings.toString());
+      verify(box, never()).addScriptChangedForm(anyString());
+      verify(box).clearScriptChangedFormSet();
+   }
+
    @Test
    void refreshViewsheetReturnsTheWarningsMutateReturned() throws Exception {
       ViewsheetEditService service = serviceWarning(
@@ -2255,23 +2886,73 @@ class ViewsheetEditServiceTest {
                       .warnings());
    }
 
+   /**
+    * Bug #79623: a script that fails while the refresh resets the sheet is only recorded in
+    * ASSET_EXCEPTIONS; refresh_viewsheet must hand it back as a warning (fails without the
+    * collect() wrap in refreshWholeSheet).
+    */
+   @Test
+   void refreshViewsheetReportsAScriptFailureRecordedDuringTheRefresh() throws Exception {
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      doAnswer(invocation -> {
+         WorksheetService.ASSET_EXCEPTIONS.get().add(new ScriptException(
+            "Script execution error in assembly: T\nTo fix: define F\nScript failed:\n" +
+            "ReferenceError: F is not defined"));
+         return new ArrayList<String>();
+      }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      doAnswer(invocation -> {
+         WorksheetService.ASSET_EXCEPTIONS.get().add(new ScriptException(
+            "Script execution error in assembly: T\nTo fix: define F\nScript failed:\n" +
+            "ReferenceError: F is not defined"));
+         return new ArrayList<String>();
+      }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
+      ViewsheetEditService service = new ViewsheetEditService(
+         sessions, mock(ComposerObjectService.class), mock(ClipboardControllerService.class),
+         mock(VSObjectPropertyService.class), mock(ViewsheetReadService.class),
+         mock(ComposerGroupService.class), mock(GroupingService.class),
+         mock(VSRefreshService.class), mock(CoreLifecycleService.class));
+
+      List<String> warnings =
+         service.apply("tok", principal(), request("refresh_viewsheet", null), "").warnings();
+
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.get(0).contains("assembly: T"), warnings.get(0));
+      assertTrue(warnings.get(0).contains("F is not defined"), warnings.get(0));
+   }
+
    /** Exposes {@code refreshService} -- for the refresh op tests. */
    private static ViewsheetEditService serviceWithRefresh(ViewsheetReadService reader,
                                                           VSRefreshService refreshService)
    {
+      return serviceWithRefresh(mutatingSessions(), reader, refreshService);
+   }
+
+   private static ViewsheetSessionService mutatingSessions() {
       ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
 
       try {
          doAnswer(invocation -> {
             ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
-            mutation.run(null, "rt1", null);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
       }
 
+      return sessions;
+   }
+
+   private static ViewsheetEditService serviceWithRefresh(ViewsheetSessionService sessions,
+                                                          ViewsheetReadService reader,
+                                                          VSRefreshService refreshService)
+   {
       return new ViewsheetEditService(sessions, mock(ComposerObjectService.class),
                                       mock(ClipboardControllerService.class),
                                       mock(VSObjectPropertyService.class), reader,
@@ -2307,6 +2988,11 @@ class ViewsheetEditServiceTest {
             mutation.run(rvs, "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -2317,6 +3003,66 @@ class ViewsheetEditServiceTest {
                                       mock(ComposerGroupService.class),
                                       mock(GroupingService.class),
                                       mock(VSRefreshService.class),
+                                      mock(CoreLifecycleService.class));
+   }
+
+   /** Runs the mutation against a supplied runtime with a supplied refresh service. */
+   private static ViewsheetEditService serviceWithRuntimeAndRefresh(
+      RuntimeViewsheet rvs, ViewsheetReadService reader, VSRefreshService refreshService)
+   {
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+
+      try {
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
+      return new ViewsheetEditService(sessions, mock(ComposerObjectService.class),
+                                      mock(ClipboardControllerService.class),
+                                      mock(VSObjectPropertyService.class), reader,
+                                      mock(ComposerGroupService.class),
+                                      mock(GroupingService.class), refreshService,
+                                      mock(CoreLifecycleService.class));
+   }
+
+   /** Runs the mutation against a supplied runtime with a supplied (verifiable) group service. */
+   private static ViewsheetEditService serviceWithRuntimeAndGroups(RuntimeViewsheet rvs,
+                                                                   ViewsheetReadService reader,
+                                                                   ComposerGroupService groups)
+   {
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+
+      try {
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
+      return new ViewsheetEditService(sessions, mock(ComposerObjectService.class),
+                                      mock(ClipboardControllerService.class),
+                                      mock(VSObjectPropertyService.class), reader, groups,
+                                      mock(GroupingService.class), mock(VSRefreshService.class),
                                       mock(CoreLifecycleService.class));
    }
 
@@ -2353,6 +3099,11 @@ class ViewsheetEditServiceTest {
             mutation.run(rvs, "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -2376,9 +3127,14 @@ class ViewsheetEditServiceTest {
       try {
          doAnswer(invocation -> {
             ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
-            mutation.run(null, "rt1", null);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -2402,9 +3158,14 @@ class ViewsheetEditServiceTest {
       try {
          doAnswer(invocation -> {
             ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
-            mutation.run(null, "rt1", null);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
             return warnings;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
+            return warnings;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);

@@ -21,12 +21,14 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.TableLayout;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.FormTableLens;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.SortInfo;
@@ -55,6 +57,8 @@ import inetsoft.web.binding.model.table.CalcTableBindingModel;
 import inetsoft.web.binding.model.table.CrosstabBindingModel;
 import inetsoft.web.binding.model.table.TableBindingModel;
 import inetsoft.web.viewsheet.command.MessageCommand;
+import inetsoft.web.viewsheet.command.UpdateSortInfoCommand;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.binding.service.VSBindingService;
@@ -64,8 +68,10 @@ import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.wiz.binding.model.ColumnLabelEntry;
 import inetsoft.web.wiz.binding.model.ColumnVisibilityEntry;
 import inetsoft.web.wiz.binding.model.FieldRef;
+import inetsoft.web.wiz.viewsheet.EmbeddedTableFlag;
 import inetsoft.web.wiz.viewsheet.TableLensGuard;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
+import inetsoft.web.wiz.viewsheet.WizDateFormatOverNumeric;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -89,7 +95,6 @@ import java.util.function.Consumer;
  */
 @Service
 public class TableBindingService {
-   @Autowired
    public TableBindingService(ViewsheetSessionService sessions,
                               VSBindingService binding,
                               VSBindingModelService bindingModelService,
@@ -97,6 +102,20 @@ public class TableBindingService {
                               HideColumnsDialogService hideColumnsService,
                               VSAssemblyInfoHandler assemblyInfoHandler)
    {
+      this(sessions, binding, bindingModelService, refModelService, hideColumnsService,
+           assemblyInfoHandler, null);
+   }
+
+   @Autowired
+   public TableBindingService(ViewsheetSessionService sessions,
+                              VSBindingService binding,
+                              VSBindingModelService bindingModelService,
+                              DataRefModelFactoryService refModelService,
+                              HideColumnsDialogService hideColumnsService,
+                              VSAssemblyInfoHandler assemblyInfoHandler,
+                              CoreLifecycleService coreLifecycleService)
+   {
+      this.coreLifecycleService = coreLifecycleService;
       this.sessions = sessions;
       this.binding = binding;
       this.bindingModelService = bindingModelService;
@@ -127,7 +146,11 @@ public class TableBindingService {
                                     fields == null ? 0 : fields.size());
          String livePercentageBy = livePercentageByValue(assembly);
          TableBindingMutator.drainNotes();
+         Set<String> numericBefore = numericOutputsBefore(assembly, model, rvs, source);
          TableBindingMutator.setShelf(model, shelf, fields, rvs, source, refModelService);
+         refuseNewNumericUnderObjectDateFormat(assembly, assemblyName, numericBefore, model, rvs,
+                                              source);
+         TableBindingMutator.refuseUnsupportedCalculatorTarget(model);
          relayUnhiddenNotes(assemblyName, assembly, shelf, fields, dispatcher);
          TableBindingMutator.preserveUntouchedPercentageBy(model, livePercentageBy);
          relayNotes(assemblyName, dispatcher);
@@ -288,10 +311,10 @@ public class TableBindingService {
          String resolved = resolveTable(rvs, model, table, assemblyName);
 
          if(!force) {
-            requireNoBoundFields(model, assemblyName, resolved);
+            requireNoBoundFields(rvs, model, assemblyName, resolved);
          }
          else {
-            discardBoundFields(rvs, model, resolved);
+            discardBoundFields(rvs, model, assemblyName, resolved);
          }
 
          // Only type, prefix and source survive the trip back: VSBindingService.updateSourceInfo
@@ -356,8 +379,8 @@ public class TableBindingService {
     * Refuses to discard bound fields. The columns on a shelf belong to the source that was set
     * when they were added, so repointing invalidates all of them.
     */
-   private static void requireNoBoundFields(BaseTableBindingModel model, String assemblyName,
-                                            String table)
+   private static void requireNoBoundFields(RuntimeViewsheet rvs, BaseTableBindingModel model,
+                                            String assemblyName, String table)
    {
       if(BindingSources.alreadyPointedAt(model, table)) {
          return;
@@ -377,6 +400,13 @@ public class TableBindingService {
          if(count > 0) {
             populated.add(count + " on " + shelf);
          }
+      }
+
+      // Bug #79331: a Table's hidden columns are bound too, but live outside the model.
+      int hidden = hiddenColumnsOf(rvs, assemblyName).getAttributeCount();
+
+      if(hidden > 0) {
+         populated.add(hidden + " hidden");
       }
 
       if(!populated.isEmpty()) {
@@ -408,7 +438,7 @@ public class TableBindingService {
     * {@code setShelf} overload already has everywhere else it is used).
     */
    private static void discardBoundFields(RuntimeViewsheet rvs, BaseTableBindingModel model,
-                                         String table)
+                                         String assemblyName, String table)
    {
       if(BindingSources.alreadyPointedAt(model, table)) {
          return;
@@ -445,6 +475,29 @@ public class TableBindingService {
       // A kept dimension's by-value sort/ranking now survives the discard (bug #77025 R1), so one
       // that named an aggregate this repoint discarded must not be left pointing at it.
       TableBindingMutator.clearDanglingAggregateReferences(model, aggregatesBefore);
+
+      // Bug #79331: a Table's hidden columns are not in the model, so the loop above never saw
+      // them. Drop the ones the new source lacks, matched by column (refKey), not by alias; the
+      // factory's removeUnboundSorts then drops their sorts. Like a shown field, a hidden calc
+      // field or expression column never resolves in the source's columns and is dropped too.
+      ColumnSelection hidden = hiddenColumnsOf(rvs, assemblyName);
+
+      for(int i = hidden.getAttributeCount() - 1; i >= 0; i--) {
+         String column = refKey(hidden.getAttribute(i));
+
+         if(availableColumns.stream().noneMatch(
+            c -> c.equalsIgnoreCase(column) || c.equalsIgnoreCase(unqualified(column))))
+         {
+            hidden.removeAttribute(i);
+         }
+      }
+   }
+
+   /** A Table's hidden columns, or an empty selection for any other assembly. */
+   private static ColumnSelection hiddenColumnsOf(RuntimeViewsheet rvs, String assemblyName) {
+      return rvs.getViewsheet().getAssembly(assemblyName) instanceof TableVSAssembly table
+         ? ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).getHiddenColumns()
+         : new ColumnSelection();
    }
 
    /**
@@ -552,6 +605,8 @@ public class TableBindingService {
             List<String> full = table == null || position == null || field == null
                ? null : fullDetailsOrder(table, field.column());
 
+            Set<String> numericBefore = numericOutputsBefore(table, model, rvs, source);
+
             if(full == null) {
                TableBindingMutator.addField(model, shelf, field, position, rvs, source,
                                             refModelService);
@@ -579,6 +634,9 @@ public class TableBindingService {
 
             TableBindingMutator.addField(model, shelf, field, shownPosition, rvs, source,
                                          refModelService);
+            // Before restampHiddenPositions, the one write below that touches the live Table.
+            refuseNewNumericUnderObjectDateFormat(table, assemblyName, numericBefore, model, rvs,
+                                                  source);
             full.add(position, field.column());
             restampHiddenPositions(table, full);
          });
@@ -693,11 +751,19 @@ public class TableBindingService {
             // selection directly instead, the same way setFieldVisibility operates on it.
             if(table != null && isHidden(table, column)) {
                TableBindingMutator.requireShelf(model, shelf);
+               // Bug #79493: validate index against the full order before touching anything.
+               List<String> hiddenFull = fullDetailsOrder(table, null);
+               requireFullOrderIndex(hiddenFull, index, column, shelf);
                removeHiddenColumn(table, column);
+               // The other hidden columns' recorded positions are absolute slots in the full
+               // order, so they shift down by one when this column leaves it.
+               hiddenFull.removeIf(n -> n.equalsIgnoreCase(column));
+               restampHiddenPositions(table, hiddenFull);
                return;
             }
 
             List<String> full = table == null ? null : fullDetailsOrder(table, null);
+            requireFullOrderIndex(full, index, column, shelf);
 
             Integer shownIndex = index;
 
@@ -727,6 +793,36 @@ public class TableBindingService {
                restampHiddenPositions(table, full);
             }
          });
+   }
+
+   /**
+    * Refuses an {@code index} that is not the position of {@code column} in {@code full}, the
+    * full (shown and hidden) order {@code get_table_binding} reports -- a details column is bound
+    * once, so that position is the only valid index. Bug #79493. A no-op when there is no hidden
+    * column ({@code full == null}; the mutator validates the shown-only index), when no index is
+    * given, or when {@code column} is not in {@code full} (the caller's own not-found error).
+    */
+   private static void requireFullOrderIndex(List<String> full, Integer index, String column,
+                                             String shelf)
+   {
+      if(full == null || index == null) {
+         return;
+      }
+
+      int position = -1;
+
+      for(int i = 0; i < full.size(); i++) {
+         if(full.get(i).equalsIgnoreCase(column)) {
+            position = i;
+            break;
+         }
+      }
+
+      if(position >= 0 && index != position) {
+         throw new IllegalArgumentException(
+            "'index' " + index + " is not a position of '" + column + "' on the " + shelf +
+            " shelf. It is bound at: [" + position + "] " + column + ".");
+      }
    }
 
    /**
@@ -871,6 +967,9 @@ public class TableBindingService {
                (bound.isEmpty() ? "(nothing)" : String.join(", ", bound)) +
                ". Add it with add_table_field or set_table_fields first.");
          }
+
+         refuseUnhidingNumericUnderObjectDateFormat((TableVSAssembly) liveAssembly,
+                                                    assemblyName, column, visible);
 
          List<String> newAvailable = new ArrayList<>(current.availableColumns());
          List<String> newHidden = new ArrayList<>(current.hiddenColumns());
@@ -1025,7 +1124,7 @@ public class TableBindingService {
                // Bug #78850: hiding is per rendered lens column, but an aggregate renders in
                // several (one per cols value, plus grand totals/subtotals) when side by side, and
                // all measures share ONE column when stacked.
-               if(aggregate && isStackedMeasures(crossInfo)) {
+               if(aggregate && isStackedMeasures(crosstab)) {
                   errors.add(
                      "'" + requestedNames.get(i) + "' cannot be hidden on its own: this " +
                      "crosstab stacks its measures as rows (summarySideBySide is false), so " +
@@ -1038,12 +1137,13 @@ public class TableBindingService {
                List<SetTableHeaderAliasHandler.HeaderCell> cells = new ArrayList<>();
 
                if(aggregate) {
-                  cells.addAll(
-                     SetTableHeaderAliasHandler.findHeaderCells(lens, ref, target.index()));
+                  cells.addAll(SetTableHeaderAliasHandler.findHeaderCells(
+                     lens, ref, target.index(),
+                     headerOccurrence(crossInfo, target.shelf(), target.index())));
                }
                else {
                   SetTableHeaderAliasHandler.HeaderCell first =
-                     SetTableHeaderAliasHandler.findHeaderCell(lens, ref, target.index());
+                     SetTableHeaderAliasHandler.findHeaderCell(lens, ref, target.index(), 0);
 
                   if(first != null) {
                      cells.add(first);
@@ -1120,9 +1220,9 @@ public class TableBindingService {
     * this class: {@code sinfo} round-trips through {@code TableDataVSAssemblyInfo}'s real
     * {@code writeContents}/{@code parseContents} XML pair, not a runtime-only field.
     *
-    * <p>Form tables are refused for now -- the interactive path's form branch
-    * ({@code box.sortFormTableLens} plus an {@code UpdateSortInfoCommand}) needs a live
-    * {@code ViewsheetSandbox} form-lens refresh this call does not drive.
+    * <p>A Form table in a runtime (Preview/viewer) session is sorted in place instead, see
+    * {@link #sortFormTable}; pending form edits are kept. A Form table in the Design tab has no
+    * lens and takes this path unchanged.
     */
    public List<String> setColumnSort(String sessionToken, Principal user, String assemblyName,
                              String column, String direction, String linkUri) throws Exception
@@ -1141,22 +1241,22 @@ public class TableBindingService {
                "rendered column).");
          }
 
-         if(table.getVSAssemblyInfo() instanceof TableVSAssemblyInfo tinfo && tinfo.isForm()) {
-            throw new IllegalArgumentException(
-               "'" + assemblyName + "' is a form table -- set_table_column_sort does not " +
-               "support form tables yet.");
+         boolean formRuntime = rvs.isRuntime() &&
+            table.getVSAssemblyInfo() instanceof TableVSAssemblyInfo tinfo && tinfo.isForm();
+
+         if(formRuntime) {
+            requireFormLens(rvs, assemblyName);
          }
 
          // A hidden column is still bound and its sort still applies; it just lives in the
          // separate hidden-columns selection, so resolve over shown then hidden.
          ColumnSelection columns = table.getColumnSelection();
          ColumnSelection hidden = table.getHiddenColumns();
-         DataRef ref = resolveSortColumn(columns, column);
-         ref = ref != null ? ref : resolveSortColumn(hidden, column);
+         DataRef ref = resolveSortColumn(columns, hidden, column);
 
          if(ref == null) {
-            List<String> bound = boundColumnNames(columns);
-            bound.addAll(boundColumnNames(hidden).stream().map(n -> n + " (hidden)").toList());
+            List<String> bound = sortColumnDescriptions(columns);
+            bound.addAll(sortColumnDescriptions(hidden).stream().map(n -> n + " (hidden)").toList());
             throw new IllegalArgumentException(
                "'" + column + "' is not bound on '" + assemblyName + "'. It holds: " +
                (bound.isEmpty() ? "(nothing)" : String.join(", ", bound)) + ".");
@@ -1174,6 +1274,11 @@ public class TableBindingService {
                wrapped.setDataType(ref.getDataType());
                base = wrapped;
             }
+         }
+
+         if(formRuntime) {
+            sortFormTable(rvs, table, assemblyName, column, base, order, dispatcher);
+            return;
          }
 
          // Mutate a CLONE, not the assembly's own live info -- table.getVSAssemblyInfo()
@@ -1208,6 +1313,97 @@ public class TableBindingService {
    }
 
    /**
+    * The Form-table branch of {@link #setColumnSort}, mirroring the native header click
+    * ({@code BaseTableSortColumnService.tableSortColumn}'s form branch): the new single-column
+    * {@link SortInfo} is set on the live assembly WITHOUT {@code apply()}/execute, and only the
+    * live {@link FormTableLens}'s display order ({@code rowMap}) is rebuilt in place. Routing
+    * through {@code apply()} would flag INPUT_DATA_CHANGED, and the re-execute would drop the
+    * cached lens together with every pending insert/edit/delete (the #80482/#80876 class).
+    * The lens holds one sort column, so a new sort replaces an earlier one; {@code none}
+    * returns the lens to its build order.
+    */
+   private void sortFormTable(RuntimeViewsheet rvs, TableVSAssembly table, String assemblyName,
+                              String column, DataRef base, int order, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      SortRef sortRef = new SortRef(base);
+      sortRef.setOrder(order);
+
+      if(table.getVisibleColumns().indexOfAttribute(sortRef) < 0) {
+         throw new IllegalArgumentException(
+            "'" + column + "' is a hidden column of form table '" + assemblyName + "'; a form " +
+            "table can only be sorted by a shown column. Show it with set_table_field_" +
+            "visibility first.");
+      }
+
+      SortInfo previous = table.getSortInfo();
+      SortInfo sinfo = new SortInfo();
+      List<String> replaced = new ArrayList<>();
+
+      if(previous != null) {
+         for(SortRef old : previous.getSorts()) {
+            if(old.getDataRef() != null && old.getOrder() != StyleConstants.SORT_NONE &&
+               !Objects.equals(old.getDataRef().getName(), base.getName()))
+            {
+               replaced.add(old.getDataRef().getName());
+            }
+         }
+      }
+
+      if(order != StyleConstants.SORT_NONE) {
+         sortRef.setPosition(0);
+         sinfo.addSort(sortRef);
+      }
+
+      table.setSortInfo(sinfo);
+      rvs.getViewsheetSandbox().get().sortFormTableLens(assemblyName, sortRef);
+
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      ColumnSelection selection = info.getColumnSelection();
+      int columnCount = info.getColumnCount();
+      int[] sortOrders = new int[columnCount];
+      int[] sortPositions = new int[columnCount];
+
+      for(int i = 0; i < columnCount; i++) {
+         DataRef dataRef = selection.getAttribute(i);
+         SortRef columnSort = dataRef instanceof ColumnRef columnRef ?
+            sinfo.getSort(columnRef.getDataRef()) : null;
+         sortOrders[i] = columnSort == null ? XConstants.SORT_NONE : columnSort.getOrder();
+         sortPositions[i] = columnSort == null ? -1 : 0;
+      }
+
+      dispatcher.sendCommand(assemblyName, UpdateSortInfoCommand.builder()
+         .sortOrders(sortOrders).sortPositions(sortPositions).build());
+
+      if(coreLifecycleService != null) {
+         coreLifecycleService.loadTableLens(rvs, assemblyName, null, dispatcher);
+      }
+
+      if(!replaced.isEmpty()) {
+         MessageCommand command = new MessageCommand();
+         command.setType(MessageCommand.Type.WARNING);
+         command.setMessage(
+            "A form table sorts by one column: this sort replaced the earlier sort on " +
+            String.join(", ", replaced) + ". Pending form edits were kept and row indexes now " +
+            "follow the new display order.");
+         dispatcher.sendCommand(assemblyName, command);
+      }
+   }
+
+   private static void requireFormLens(RuntimeViewsheet rvs, String assemblyName)
+      throws Exception
+   {
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+      if(box.isEmpty() || box.get().getFormTableLens(assemblyName) == null) {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' has no runtime form table data in this pairing (its " +
+            "viewsheet sandbox is missing or disposed). Reconnect the Preview or viewer " +
+            "pairing and retry.");
+      }
+   }
+
+   /**
     * Maps {@code direction} to {@link StyleConstants}'s {@code SORT_ASC}/{@code SORT_DESC}/
     * {@code SORT_NONE} -- the only three states a plain Table's {@link SortRef} ever takes.
     * Case-folded and a couple of natural spellings accepted (ascending/descending), but unlike
@@ -1230,26 +1426,103 @@ public class TableBindingService {
       };
    }
 
-   /** Case-insensitive column-name lookup, matching this class's other by-name resolutions. */
-   private static DataRef resolveSortColumn(ColumnSelection columns, String column) {
-      if(columns == null) {
-         return null;
-      }
+   /**
+    * Resolves a column by attribute first (exact case, then case-insensitive), then by label. A
+    * single exact-case attribute match wins; otherwise a request that names one column by
+    * attribute and another by label is refused as ambiguous instead of silently picking the
+    * first in column order.
+    */
+   private static DataRef resolveSortColumn(ColumnSelection shown, ColumnSelection hidden,
+                                            String column)
+   {
+      List<DataRef> all = new ArrayList<>();
 
-      Enumeration<DataRef> refs = columns.getAttributes();
+      for(ColumnSelection columns : new ColumnSelection[] { shown, hidden }) {
+         if(columns != null) {
+            Enumeration<DataRef> refs = columns.getAttributes();
 
-      while(refs.hasMoreElements()) {
-         DataRef ref = refs.nextElement();
-         String name = ref.getName();
-
-         if(name != null &&
-            (name.equalsIgnoreCase(column) || unqualified(name).equalsIgnoreCase(column)))
-         {
-            return ref;
+            while(refs.hasMoreElements()) {
+               all.add(refs.nextElement());
+            }
          }
       }
 
-      return null;
+      List<DataRef> byAttribute = new ArrayList<>();
+      List<DataRef> byLabel = new ArrayList<>();
+
+      for(DataRef ref : all) {
+         String attribute = sortAttributeName(ref);
+
+         if(attribute != null && (attribute.equalsIgnoreCase(column) ||
+            unqualified(attribute).equalsIgnoreCase(column)))
+         {
+            byAttribute.add(ref);
+         }
+         else if(ref instanceof ColumnRef columnRef && columnRef.getAlias() != null &&
+            columnRef.isApplyingAlias() &&
+            (ref.getName().equalsIgnoreCase(column) ||
+               unqualified(ref.getName()).equalsIgnoreCase(column)))
+         {
+            byLabel.add(ref);
+         }
+      }
+
+      // a single exact-case attribute match wins over any label or case-insensitive hit
+      List<DataRef> exact = byAttribute.stream()
+         .filter(r -> sortAttributeName(r).equals(column) ||
+            unqualified(sortAttributeName(r)).equals(column))
+         .toList();
+
+      if(exact.size() == 1) {
+         return exact.get(0);
+      }
+
+      if(byAttribute.size() == 1 && byLabel.isEmpty()) {
+         return byAttribute.get(0);
+      }
+
+      if(byAttribute.isEmpty() && byLabel.size() == 1) {
+         return byLabel.get(0);
+      }
+
+      if(byAttribute.isEmpty() && byLabel.isEmpty()) {
+         return null;
+      }
+
+      List<String> candidates = new ArrayList<>();
+      byAttribute.forEach(r -> candidates.add(describeSortColumn(r) + " by attribute"));
+      byLabel.forEach(r -> candidates.add(describeSortColumn(r) + " by label"));
+      throw new IllegalArgumentException(
+         "'" + column + "' is ambiguous: it matches " + String.join("; ", candidates) +
+         ". Use the attribute name with its exact case to pick the column by attribute, " +
+         "or rename the label.");
+   }
+
+   private static String sortAttributeName(DataRef ref) {
+      return ref instanceof ColumnRef columnRef ? columnRef.getDataRef().getName() :
+         ref.getName();
+   }
+
+   /** The attribute, followed by its label in parentheses when the column carries one. */
+   private static String describeSortColumn(DataRef ref) {
+      String attribute = sortAttributeName(ref);
+
+      return attribute.equals(ref.getName()) ? attribute :
+         attribute + " (labelled '" + ref.getName() + "')";
+   }
+
+   private static List<String> sortColumnDescriptions(ColumnSelection columns) {
+      List<String> names = new ArrayList<>();
+
+      if(columns != null) {
+         Enumeration<DataRef> refs = columns.getAttributes();
+
+         while(refs.hasMoreElements()) {
+            names.add(describeSortColumn(refs.nextElement()));
+         }
+      }
+
+      return names;
    }
 
    private static List<String> boundColumnNames(ColumnSelection columns) {
@@ -1334,21 +1607,41 @@ public class TableBindingService {
          boolean hadInput = (labels != null && !labels.isEmpty()) ||
                             (entries != null && !entries.isEmpty());
          Map<String, String> remainingLabels = labels;
+         List<ColumnLabelEntry> remainingEntries = entries;
          List<PendingHiddenLabel> pendingHidden = List.of();
 
-         if(table != null && labels != null && !labels.isEmpty()) {
-            HiddenLabelResolution resolution = resolveHiddenColumnLabels(table, labels);
+         // Bug #80016: an entry's index is the get_table_binding position (shown and hidden), and
+         // an entry naming a hidden column goes through the same hidden-label path as 'labels'.
+         Map<String, String> hiddenFromEntries = new LinkedHashMap<>();
+
+         if(table != null && entries != null && !entries.isEmpty()) {
+            remainingEntries = splitHiddenLabelEntries(table, model, labels, entries,
+                                                       hiddenFromEntries);
+         }
+
+         if(table != null && ((labels != null && !labels.isEmpty()) ||
+                              !hiddenFromEntries.isEmpty()))
+         {
+            Map<String, String> combined = new LinkedHashMap<>();
+
+            if(labels != null) {
+               combined.putAll(labels);
+            }
+
+            combined.putAll(hiddenFromEntries);
+            HiddenLabelResolution resolution = resolveHiddenColumnLabels(table, combined);
             remainingLabels = resolution.remaining();
             pendingHidden = resolution.pending();
          }
 
          boolean hasRemaining = (remainingLabels != null && !remainingLabels.isEmpty()) ||
-                                (entries != null && !entries.isEmpty());
+                                (remainingEntries != null && !remainingEntries.isEmpty());
          TableBindingMutator.ColumnLabelWrite write;
 
          if(hasRemaining || !hadInput) {
             try {
-               write = TableBindingMutator.setColumnLabels(model, remainingLabels, entries);
+               write = TableBindingMutator.setColumnLabels(model, remainingLabels,
+                                                       remainingEntries);
             }
             catch(IllegalArgumentException e) {
                throw withHiddenColumns(e, table, "Bound columns: ");
@@ -1394,6 +1687,77 @@ public class TableBindingService {
       });
 
       return new TableWrite(applied, warnings);
+   }
+
+   /**
+    * Bug #80016: aligns {@code set_column_labels}'s {@code entries[].index} on a Table with the
+    * full (shown and hidden) order {@code get_table_binding} reports, the way {@link #removeField}
+    * does since #79493. An entry naming a hidden column (with or without an index) is moved into
+    * {@code hiddenOut} -- label by column -- so it takes the same hidden-label path as {@code
+    * labels}, which {@link TableBindingMutator#setColumnLabels} cannot resolve; every other
+    * entry is returned with its index translated to the shown-only index the mutator reads.
+    * A hidden column named twice (in {@code labels} and an entry, or in two entries) is refused
+    * rather than letting one label silently replace the other.
+    */
+   private static List<ColumnLabelEntry> splitHiddenLabelEntries(
+      TableVSAssembly table, BaseTableBindingModel model, Map<String, String> labels,
+      List<ColumnLabelEntry> entries, Map<String, String> hiddenOut)
+   {
+      List<String> full = fullDetailsOrder(table, null);
+      List<ColumnLabelEntry> remaining = new ArrayList<>();
+
+      for(ColumnLabelEntry entry : entries) {
+         if(entry == null || entry.column() == null || !isHidden(table, entry.column())) {
+            remaining.add(entry == null ? null : withShownIndex(table, full, entry));
+            continue;
+         }
+
+         String shelf = entry.shelf() == null || entry.shelf().isBlank() ? "details" : entry.shelf();
+         TableBindingMutator.requireShelf(model, shelf);
+         requireFullOrderIndex(full, entry.index(), entry.column(), shelf);
+
+         boolean duplicate = hiddenOut.keySet().stream()
+            .anyMatch(k -> k.equalsIgnoreCase(entry.column())) ||
+            (labels != null && labels.keySet().stream()
+               .anyMatch(k -> k.equalsIgnoreCase(entry.column())));
+
+         if(duplicate) {
+            throw new IllegalArgumentException(
+               "'" + entry.column() + "' is hidden and is labelled more than once in this " +
+               "request -- give it one label, in 'labels' or in one 'entries' item.");
+         }
+
+         hiddenOut.put(entry.column(), entry.label());
+      }
+
+      return remaining;
+   }
+
+   private static ColumnLabelEntry withShownIndex(TableVSAssembly table, List<String> full,
+                                                  ColumnLabelEntry entry)
+   {
+      Integer index = entry.index();
+
+      if(full == null || index == null) {
+         return entry;
+      }
+
+      String shelf = entry.shelf() == null || entry.shelf().isBlank() ? "details" : entry.shelf();
+      requireFullOrderIndex(full, index, entry.column(), shelf);
+
+      if(index < 0 || index >= full.size() || !full.get(index).equalsIgnoreCase(entry.column())) {
+         return entry;
+      }
+
+      int shownIndex = 0;
+
+      for(String name : full.subList(0, index)) {
+         if(!isHidden(table, name)) {
+            shownIndex++;
+         }
+      }
+
+      return new ColumnLabelEntry(entry.shelf(), entry.column(), shownIndex, entry.label());
    }
 
    /**
@@ -1748,6 +2112,7 @@ public class TableBindingService {
       List<String> errors = new ArrayList<>();
       List<DataRef> clearRefs = new ArrayList<>();
       List<Integer> clearIdx = new ArrayList<>();
+      List<TableDataPath> clearPaths = new ArrayList<>();
       List<TableDataPath> setPaths = new ArrayList<>();
       List<String> setLabels = new ArrayList<>();
 
@@ -1775,7 +2140,11 @@ public class TableBindingService {
             continue;
          }
 
-         if(target.label().isEmpty()) {
+         // An empty label clears the alias. Clearing by name reaches every measure of that name,
+         // so a measure sharing its name with another is cleared at its own resolved paths.
+         boolean clearing = target.label().isEmpty();
+
+         if(clearing && !sharesAggregateName(crossInfo, target.shelf(), ref)) {
             clearRefs.add(ref);
             clearIdx.add(target.index());
             continue;
@@ -1787,9 +2156,39 @@ public class TableBindingService {
                "its header cannot be resolved to a cell");
          }
 
-         TableDataPath path = SetTableHeaderAliasHandler.findHeaderPath(lens, ref, target.index());
+         // Bug #79249: an aggregate's header renders under one TableDataPath per row/column
+         // nesting level (detail, each subtotal, grand total), and a format only reaches cells
+         // whose path is equal, so the label must be written at every one of them. Dimension
+         // headers are a single positional "Cell [r,c]" path.
+         List<TableDataPath> paths;
 
-         if(path == null) {
+         boolean sharedHeader = false;
+
+         if("aggregates".equals(target.shelf())) {
+            int occurrence = headerOccurrence(crossInfo, target.shelf(), target.index());
+            paths = SetTableHeaderAliasHandler.findHeaderPaths(
+               lens, ref, target.index(), occurrence);
+
+            // No separate summary-header row/column: the copies render one shared header, so a
+            // later copy has no path of its own and resolves to the first copy's.
+            if(paths.isEmpty()) {
+               paths = SetTableHeaderAliasHandler.findSharedCopyHeaderPaths(
+                  lens, ref, occurrence);
+               sharedHeader = !paths.isEmpty();
+            }
+
+            if(!paths.isEmpty()) {
+               paths = SetTableHeaderAliasHandler.withUnrenderedLevels(
+                  paths, crossInfo.isSummarySideBySide());
+            }
+         }
+         else {
+            TableDataPath path =
+               SetTableHeaderAliasHandler.findHeaderPath(lens, ref, target.index(), 0);
+            paths = path == null ? List.of() : List.of(path);
+         }
+
+         if(paths.isEmpty()) {
             errors.add(
                "Could not find '" + target.shelf() + "[" + target.index() + "]' on the " +
                "rendered header of '" + crosstab.getAbsoluteName() + "' -- it may not currently " +
@@ -1797,8 +2196,38 @@ public class TableBindingService {
             continue;
          }
 
-         setPaths.add(path);
-         setLabels.add(target.label());
+         if(sharedHeader && clearing) {
+            errors.add(
+               "'" + target.shelf() + "[" + target.index() + "]' shares one header with the " +
+               "first copy of " + ((VSAggregateRef) ref).getFullName() + " on '" +
+               crosstab.getAbsoluteName() + "' (this crosstab renders no separate header per " +
+               "copy), so clearing it would clear the label of every copy. Clear it through " +
+               "the first copy's index instead.");
+            continue;
+         }
+
+         if(clearing) {
+            clearPaths.addAll(paths);
+            continue;
+         }
+
+         for(TableDataPath path : paths) {
+            for(int i = 0; i < setPaths.size(); i++) {
+               if(setPaths.get(i).equals(path) && !setLabels.get(i).equals(target.label())) {
+                  errors.add(
+                     "'" + target.shelf() + "[" + target.index() + "]' cannot get the label '" +
+                     target.label() + "': its copies share one header on '" +
+                     crosstab.getAbsoluteName() + "' and the labels differ ('" +
+                     setLabels.get(i) + "' vs '" + target.label() + "'). Give every copy the " +
+                     "same label, or show the copies under a column dimension or stacked " +
+                     "(summarySideBySide false), where each copy has its own header.");
+                  break;
+               }
+            }
+
+            setPaths.add(path);
+            setLabels.add(target.label());
+         }
       }
 
       if(!errors.isEmpty()) {
@@ -1808,6 +2237,8 @@ public class TableBindingService {
       for(int i = 0; i < clearRefs.size(); i++) {
          ClearTableHeaderAliasHandler.clearAlias(clearRefs.get(i), formatInfo, clearIdx.get(i));
       }
+
+      ClearTableHeaderAliasHandler.clearAliasAt(clearPaths, formatInfo);
 
       for(int i = 0; i < setPaths.size(); i++) {
          SetTableHeaderAliasHandler.setAliasWithHeaderDuality(
@@ -1830,8 +2261,16 @@ public class TableBindingService {
     * {@code true} when this crosstab lays several measures out as rows ({@code
     * summarySideBySide} off, more than one aggregate), so they share one measure-name column
     * rather than each owning rendered columns.
+    *
+    * <p>With neither a row nor a column dimension the measures are drawn as separate columns
+    * whatever {@code summarySideBySide} says, so that layout is not stacked. The exception is a
+    * crosstab a period calendar is bound to: the engine adds a row dimension for the duration of
+    * the render and removes it afterwards, so no header list shows it by the time this runs and
+    * it is treated as stacked.
     */
-   private static boolean isStackedMeasures(VSCrosstabInfo crossInfo) {
+   static boolean isStackedMeasures(CrosstabVSAssembly crosstab) {
+      VSCrosstabInfo crossInfo = crosstab.getVSCrosstabInfo();
+
       if(crossInfo.isSummarySideBySide()) {
          return false;
       }
@@ -1844,7 +2283,17 @@ public class TableBindingService {
          }
       }
 
-      return count > 1;
+      if(count <= 1) {
+         return false;
+      }
+
+      return !isEmpty(crossInfo.getRowHeaders()) || !isEmpty(crossInfo.getColHeaders()) ||
+         crosstab.supportPeriod() &&
+            VSUtil.getPeriodCalendar(crosstab.getViewsheet(), crosstab.getTableName()) != null;
+   }
+
+   private static boolean isEmpty(DataRef[] refs) {
+      return refs == null || refs.length == 0;
    }
 
    private static DataRef liveCrosstabRef(VSCrosstabInfo crossInfo, String shelf, int index) {
@@ -1856,16 +2305,43 @@ public class TableBindingService {
             DataRef[] cols = crossInfo.getColHeaders();
             return index >= 0 && index < cols.length ? cols[index] : null;
          default:
-            List<DataRef> aggregates = new ArrayList<>();
-
-            for(DataRef agg : crossInfo.getAggregates()) {
-               if(!VSUtil.isFake(agg)) {
-                  aggregates.add(agg);
-               }
-            }
-
+            List<DataRef> aggregates = liveAggregates(crossInfo);
             return index >= 0 && index < aggregates.size() ? aggregates.get(index) : null;
       }
+   }
+
+   private static List<DataRef> liveAggregates(VSCrosstabInfo crossInfo) {
+      List<DataRef> aggregates = new ArrayList<>();
+
+      for(DataRef agg : crossInfo.getAggregates()) {
+         if(!VSUtil.isFake(agg)) {
+            aggregates.add(agg);
+         }
+      }
+
+      return aggregates;
+   }
+
+   private static boolean sharesAggregateName(VSCrosstabInfo crossInfo, String shelf, DataRef ref)
+   {
+      if(!"aggregates".equals(shelf) || !(ref instanceof VSAggregateRef aggregate)) {
+         return false;
+      }
+
+      return liveAggregates(crossInfo).stream()
+         .filter(other -> other instanceof VSAggregateRef o &&
+                 Objects.equals(o.getFullName(), aggregate.getFullName()))
+         .count() > 1;
+   }
+
+   /**
+    * Which of the same-named measures {@code shelf[index]} is, for locating its rendered header:
+    * two measures on one column with one formula render under one name and the lens numbers the
+    * later ones. {@code 0} for a dimension, which is addressed by position.
+    */
+   private static int headerOccurrence(VSCrosstabInfo crossInfo, String shelf, int index) {
+      return "aggregates".equals(shelf)
+         ? SetTableHeaderAliasHandler.occurrence(liveAggregates(crossInfo), index) : 0;
    }
 
    /**
@@ -2317,12 +2793,23 @@ public class TableBindingService {
 
             if(Objects.equals(column, val == null ? null : val.toString()) &&
                !matches.contains(col) &&
-               (headerPaths == null || headerPaths.contains(lastPathSegment(lens, row, col))))
+               (headerPaths == null ||
+                isAggregateHeader(headerPaths, lastPathSegment(lens, row, col))))
             {
                matches.add(col);
             }
          }
       }
+   }
+
+   /**
+    * Whether a header path segment renders one of {@code aggregateNames}: the name itself, or
+    * the name the lens suffixes ({@code "Sum(X).1"}) on a second measure of the same column and
+    * formula. Without the suffixed form, that second measure's label cell is not recognized.
+    */
+   private static boolean isAggregateHeader(Set<String> aggregateNames, String segment) {
+      return segment != null && aggregateNames.stream()
+         .anyMatch(name -> ClearTableHeaderAliasHandler.isAggregateSegment(name, segment));
    }
 
    private static String lastPathSegment(VSTableLens lens, int row, int col) {
@@ -2403,7 +2890,7 @@ public class TableBindingService {
          VSAssembly liveAssembly = rvs.getViewsheet().getAssembly(assemblyName);
 
          if(liveAssembly instanceof TableVSAssembly table) {
-            enrichTableVisibility(table, shelfFields);
+            TableBindingMutator.enrichTableVisibility(table, shelfFields, refModelService);
          }
       }
 
@@ -2591,12 +3078,15 @@ public class TableBindingService {
                boolean aggregate = "aggregates".equals(shelf);
                List<SetTableHeaderAliasHandler.HeaderCell> cells = new ArrayList<>();
 
+               int occurrence = headerOccurrence(crossInfo, shelf, i);
+
                if(aggregate) {
-                  cells.addAll(SetTableHeaderAliasHandler.findHeaderCells(lens, ref, i));
+                  cells.addAll(
+                     SetTableHeaderAliasHandler.findHeaderCells(lens, ref, i, occurrence));
                }
                else {
                   SetTableHeaderAliasHandler.HeaderCell first =
-                     SetTableHeaderAliasHandler.findHeaderCell(lens, ref, i);
+                     SetTableHeaderAliasHandler.findHeaderCell(lens, ref, i, occurrence);
 
                   if(first != null) {
                      cells.add(first);
@@ -2604,6 +3094,18 @@ public class TableBindingService {
                }
 
                if(cells.isEmpty()) {
+                  // Copies that render one shared header (no separate summary-header row) have
+                  // no cell of their own, but still read the shared label.
+                  List<TableDataPath> shared = aggregate ?
+                     SetTableHeaderAliasHandler.findSharedCopyHeaderPaths(lens, ref, occurrence) :
+                     List.of();
+                  String sharedLabel = shared.isEmpty() ? null :
+                     readAlias(formatInfo, shared.get(0));
+
+                  if(sharedLabel != null) {
+                     fields.set(i, withLabel(fields.get(i), sharedLabel));
+                  }
+
                   continue;
                }
 
@@ -2614,9 +3116,20 @@ public class TableBindingService {
                   field = withLabel(field, label);
                }
 
+               if(aggregate) {
+                  String coverage = labelCoverageNote(
+                     formatInfo,
+                     SetTableHeaderAliasHandler.findHeaderPaths(lens, ref, i, occurrence),
+                     ref instanceof VSAggregateRef agg ? agg.getFullName() : field.column());
+
+                  if(coverage != null) {
+                     notes.add(coverage);
+                  }
+               }
+
                // Bug #78850: stacked measures share one column, so no single measure has a
                // visibility of its own -- leave it unreported rather than read all-hidden.
-               if(aggregate && isStackedMeasures(crossInfo)) {
+               if(aggregate && isStackedMeasures(crosstab)) {
                   fields.set(i, field);
                   continue;
                }
@@ -2647,6 +3160,43 @@ public class TableBindingService {
       }
    }
 
+   /**
+    * Bug #79331: a measure label is one MESSAGE_FORMAT per rendered header path (detail, each
+    * subtotal level, grand total), and a reshape can leave some of them without it -- a reorder
+    * creates subtotal paths no old path maps to, and a format map over 200 entries prunes
+    * vacated paths. The {@code label} read-back takes the first path, so say when it does not
+    * cover the rest. {@code null} when every rendered path carries the same label, or none does.
+    */
+   static String labelCoverageNote(FormatInfo formatInfo, List<TableDataPath> paths,
+                                   String measure)
+   {
+      if(paths.size() < 2) {
+         return null;
+      }
+
+      Map<String, Integer> counts = new LinkedHashMap<>();
+
+      for(TableDataPath path : paths) {
+         String alias = readAlias(formatInfo, path);
+
+         if(alias != null) {
+            counts.merge(alias, 1, Integer::sum);
+         }
+      }
+
+      String first = readAlias(formatInfo, paths.get(0));
+      String label = first != null ? first : counts.entrySet().stream()
+         .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+
+      if(label == null || counts.get(label) == paths.size()) {
+         return null;
+      }
+
+      return "label '" + label + "' on " + measure + " covers " + counts.get(label) + " of " +
+         paths.size() + " rendered header paths (detail, subtotal and grand-total levels); " +
+         "re-run set_column_labels to label the rest.";
+   }
+
    private static String readAlias(FormatInfo formatInfo, TableDataPath path) {
       VSCompositeFormat format = formatInfo.getFormat(path);
       VSFormat ufmt = format == null ? null : format.getUserDefinedFormat();
@@ -2663,108 +3213,11 @@ public class TableBindingService {
    }
 
    /**
-    * Marks each {@code details} shelf {@link FieldRef} with whether its column currently renders,
-    * per {@link TableVSAssemblyInfo#getHiddenColumns()} -- the read side of {@link
-    * #setFieldVisibility}. {@code get_table_binding} was blind to this state before (see
-    * bug-76807): {@link TableBindingMutator#read} only ever reads {@code
-    * TableBindingModel.getDetails()}, which has no visibility concept of its own.
-    *
-    * <p>A hidden column is <em>absent</em> from {@code details} to begin with -- {@link
-    * TableBindingModel}'s constructor builds it only from {@link
-    * TableVSAssembly#getColumnSelection()}, the shown side, disjoint by construction from {@code
-    * getHiddenColumns()}. So this does not just re-mark the existing list: it merges in every
-    * hidden column {@code details} is missing, at the position {@link
-    * HideColumnsDialogService#getOrderedColumns} recorded for it. Without this merge a hidden
-    * field vanishes from {@code get_table_binding} instead of reporting {@code visible: false}
-    * -- the exact silent-disappearance class of bug bug-76807 exists to close, just reopened on
-    * the read side.
-    *
-    * <p>The resulting {@code details} index is the column's slot in the <em>full</em> (shown and
-    * hidden) order, and {@link #addField}'s {@code position} on a Table reads the same order, so
-    * an index read here and written back names the same slot. Hidden positions are absolute
-    * indexes into that order: they are re-stamped by {@code addField} and {@code removeField} but not
-    * when shown columns are reordered, inserted or removed by other writes, so a column shown again later may land beside a
-    * different neighbour than the one it was hidden next to.
-    */
-   private void enrichTableVisibility(TableVSAssembly table,
-                                       Map<String, List<FieldRef>> shelfFields)
-   {
-      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
-      ColumnSelection hiddenCols = info.getHiddenColumns();
-      Set<String> hidden = new HashSet<>();
-      Enumeration<DataRef> refs = hiddenCols.getAttributes();
-
-      while(refs.hasMoreElements()) {
-         DataRef href = refs.nextElement();
-         hidden.add(refKey(href));
-      }
-
-      List<FieldRef> details = shelfFields.get("details");
-      List<FieldRef> enriched = details == null ? new ArrayList<>() : new ArrayList<>(details);
-      Set<String> present = new HashSet<>();
-
-      for(int i = 0; i < enriched.size(); i++) {
-         FieldRef field = enriched.get(i);
-         present.add(field.column());
-         enriched.set(i, withVisibility(field, !hidden.contains(field.column())));
-      }
-
-      Map<String, FieldRef> hiddenFields = new LinkedHashMap<>();
-      Enumeration<DataRef> hiddenRefs = hiddenCols.getAttributes();
-
-      while(hiddenRefs.hasMoreElements()) {
-         DataRef ref = hiddenRefs.nextElement();
-
-         if(present.contains(refKey(ref))) {
-            continue;
-         }
-
-         ColumnRef col = (ColumnRef) ref.clone();
-         col.setApplyingAlias(false);
-         ColumnRefModel model = (ColumnRefModel) refModelService.createDataRefModel(col);
-         hiddenFields.put(refKey(ref),
-                          withVisibility(TableBindingMutator.fieldOf(model, "details"), false));
-      }
-
-      // a hidden column reads back at the position it will return to when shown
-      List<FieldRef> ordered = new ArrayList<>();
-      Map<String, FieldRef> byName = new HashMap<>();
-
-      for(FieldRef field : enriched) {
-         byName.put(field.column(), field);
-      }
-
-      for(DataRef ref : HideColumnsDialogService.getOrderedColumns(info.getColumnSelection(),
-                                                                   hiddenCols))
-      {
-         FieldRef field = byName.remove(refKey(ref));
-
-         if(field == null) {
-            field = hiddenFields.remove(refKey(ref));
-         }
-
-         if(field != null) {
-            ordered.add(field);
-         }
-      }
-
-      for(FieldRef field : enriched) {
-         if(byName.containsKey(field.column())) {
-            ordered.add(field);
-         }
-      }
-
-      ordered.addAll(hiddenFields.values());
-      shelfFields.put("details", ordered);
-   }
-
-   /**
     * The key {@link FieldRef#column()} reports a Table column under: the column's own name,
     * entity-qualified when it has an entity, never its alias.
     */
    private static String refKey(DataRef ref) {
-      return ref instanceof ColumnRef column && column.getDataRef() != null
-         ? column.getDataRef().getName() : ref.getName();
+      return TableBindingMutator.refKey(ref);
    }
 
    /**
@@ -2878,6 +3331,105 @@ public class TableBindingService {
    }
 
    /**
+    * Bug #79342: a whole-assembly date/time format reaches every cell with no format of its own,
+    * so a numeric column or aggregate bound under it renders as an epoch-millisecond date
+    * (1970-01-01). The numeric outputs the binding model holds before the write, or null when
+    * the assembly has no such format and nothing needs checking.
+    */
+   static Set<String> numericOutputsBefore(VSAssembly assembly, BaseTableBindingModel model,
+                                           RuntimeViewsheet rvs,
+                                           inetsoft.uql.asset.SourceInfo source)
+   {
+      if(!(assembly instanceof TableDataVSAssembly) ||
+         WizDateFormatOverNumeric.objectDateFormat(assembly.getVSAssemblyInfo()) == null)
+      {
+         return null;
+      }
+
+      return plannedNumericOutputs(assembly, model, rvs, source);
+   }
+
+   private static Set<String> plannedNumericOutputs(VSAssembly assembly,
+                                                    BaseTableBindingModel model,
+                                                    RuntimeViewsheet rvs,
+                                                    inetsoft.uql.asset.SourceInfo source)
+   {
+      Set<String> ownFormat = assembly instanceof TableVSAssembly table
+         ? WizDateFormatOverNumeric.ownDetailFormatHeaders(table) : Set.of();
+
+      try {
+         return WizDateFormatOverNumeric.plannedNumericOutputs(
+            model, ownFormat,
+            column -> FieldRefFactory.dimensionDataType(model, rvs, source, column));
+      }
+      catch(RuntimeException e) {
+         // A model entry that cannot be typed here: unknown, so the check fails open.
+         return Set.of();
+      }
+   }
+
+   /**
+    * Showing a hidden numeric Table column renders a new numeric output, which a whole-object
+    * date format would turn into 1970-01-01 dates. Checked before the show is written.
+    */
+   private static void refuseUnhidingNumericUnderObjectDateFormat(TableVSAssembly table,
+                                                                  String assemblyName,
+                                                                  String column, boolean visible)
+   {
+      String dateFormat = WizDateFormatOverNumeric.objectDateFormat(table.getVSAssemblyInfo());
+
+      if(!visible || dateFormat == null) {
+         return;
+      }
+
+      Enumeration<DataRef> hidden =
+         ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).getHiddenColumns().getAttributes();
+
+      while(hidden.hasMoreElements()) {
+         DataRef ref = hidden.nextElement();
+
+         if(refKey(ref).equalsIgnoreCase(column) &&
+            WizDateFormatOverNumeric.isNumericWithoutOwnFormat(table, ref))
+         {
+            throw new IllegalArgumentException(WizDateFormatOverNumeric.refusalMessage(
+               assemblyName, dateFormat, List.of(column)));
+         }
+      }
+   }
+
+   /**
+    * Refuses a binding write that would add a numeric output to an assembly whose whole-object
+    * format is a date/time format. Judged on the planned binding model, before it is applied, so
+    * a refused write changes nothing; only outputs the write adds are counted, so a numeric
+    * column already under the format never blocks an unrelated write. A column that does not
+    * exist yet cannot be given its own format first, hence the advice to change the object
+    * format instead.
+    *
+    * @param numericBefore the result of {@link #numericOutputsBefore}, taken before the mutation
+    */
+   static void refuseNewNumericUnderObjectDateFormat(VSAssembly assembly, String assemblyName,
+                                                     Set<String> numericBefore,
+                                                     BaseTableBindingModel model,
+                                                     RuntimeViewsheet rvs,
+                                                     inetsoft.uql.asset.SourceInfo source)
+   {
+      if(numericBefore == null) {
+         return;
+      }
+
+      String dateFormat = WizDateFormatOverNumeric.objectDateFormat(assembly.getVSAssemblyInfo());
+      List<String> added = new ArrayList<>(plannedNumericOutputs(assembly, model, rvs, source));
+      added.removeAll(numericBefore);
+
+      if(dateFormat == null || added.isEmpty()) {
+         return;
+      }
+
+      throw new IllegalArgumentException(
+         WizDateFormatOverNumeric.refusalMessage(assemblyName, dateFormat, added));
+   }
+
+   /**
     * Reports what the mutator reset on its own as WARNING messages, so the caller is told rather
     * than finding a sort or ranking gone (bug #77025 review F1).
     */
@@ -2936,7 +3488,11 @@ public class TableBindingService {
             ? data.getSourceInfo() : null;
          String livePercentageBy = livePercentageByValue(assembly);
          TableBindingMutator.drainNotes();
+         Set<String> numericBefore = numericOutputsBefore(assembly, model, rvs, source);
          mutation.accept(model, rvs, source);
+         refuseNewNumericUnderObjectDateFormat(assembly, assemblyName, numericBefore, model, rvs,
+                                              source);
+         TableBindingMutator.refuseUnsupportedCalculatorTarget(model);
          relayUnhiddenNotes(assemblyName, assembly, shelf, unhiddenCandidates, dispatcher);
          TableBindingMutator.preserveUntouchedPercentageBy(model, livePercentageBy);
          relayNotes(assemblyName, dispatcher);
@@ -2993,6 +3549,7 @@ public class TableBindingService {
          String livePercentageBy = preservePercentageBy ? livePercentageByValue(assembly) : null;
          TableBindingMutator.drainNotes();
          mutation.accept(rvs, model);
+         TableBindingMutator.refuseUnsupportedCalculatorTarget(model);
          relayNotes(assemblyName, dispatcher);
 
          if(preservePercentageBy) {
@@ -3020,7 +3577,9 @@ public class TableBindingService {
     * <ul>
     *   <li>{@link ApplyVSAssemblyInfoEvent#setClearVacatedAliases} -- the same {@code
     *   processClearAliasFormat} native drag-and-drop passes, which clears every path left
-    *   behind once survivors have been re-keyed (a removal, and the shift it leaves);</li>
+    *   behind once survivors have been re-keyed (a removal, and the shift it leaves), except a
+    *   summary header path of a measure still bound (bug #79331, {@code
+    *   ClearTableHeaderAliasHandler.clearVacatedKeepingBoundMeasures});</li>
     *   <li>{@link #clearLabelsOfRowsLeaving} before the write, for what the processor never
     *   sees: a row moved to cols (no branch in {@code syncCornerPath}) and a one-call replace
     *   ({@code buildMap}'s runtime-ID fallback maps the dropped row onto the newcomer).</li>
@@ -3078,6 +3637,9 @@ public class TableBindingService {
       event.setClearVacatedAliases(true);
       event.setUngroupDimensions(ungroup);
       bindingModelService.setBinding(runtimeId, event, user, dispatcher);
+      // Bug #80479: a flagged embedded table bound to a worksheet table must read it raw, not
+      // through the mirror built while it was unbound
+      EmbeddedTableFlag.unwrap(rvs, assemblyName);
    }
 
    /**
@@ -3346,6 +3908,7 @@ public class TableBindingService {
       }
    }
 
+   private final CoreLifecycleService coreLifecycleService;
    private final ViewsheetSessionService sessions;
    private final VSBindingService binding;
    private final VSBindingModelService bindingModelService;

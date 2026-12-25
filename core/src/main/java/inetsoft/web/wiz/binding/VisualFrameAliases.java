@@ -17,6 +17,8 @@
  */
 package inetsoft.web.wiz.binding;
 
+import inetsoft.uql.viewsheet.graph.aesthetic.ImageShapes;
+import inetsoft.uql.viewsheet.graph.aesthetic.ShapeFrameWrapper;
 import inetsoft.util.CoreTool;
 import inetsoft.web.binding.model.ColorMapModel;
 import inetsoft.web.binding.model.graph.aesthetic.*;
@@ -188,7 +190,7 @@ public final class VisualFrameAliases {
          }
          case "size" -> {
             switch(type) {
-               case "static" -> keys.add("size");
+               case "static" -> keys.addAll(List.of("size", "auto"));
                // Both graduated size frames map their values onto the same smallest..largest
                // range -- the two-handle slider in the Composer's binding-size pane. It lives on
                // SizeFrameModel, so it is the same pair for linear and categorical alike; there
@@ -345,6 +347,7 @@ public final class VisualFrameAliases {
       if(frame instanceof StaticSizeModel model) {
          out.put("type", "static");
          out.put("size", model.getSize());
+         out.put("auto", !model.isChanged());
          return out;
       }
 
@@ -554,9 +557,43 @@ public final class VisualFrameAliases {
             "A static shape frame needs a 'shape', e.g. {type: \"static\", shape: \"circle\"}.");
       }
 
+      requireKnownShape(shape);
       StaticShapeModel model = new StaticShapeModel();
       model.setShape(shape);
       return model;
+   }
+
+   /**
+    * Refuses a shape the renderer cannot resolve. The frame wrappers store whatever
+    * {@code ShapeFrameWrapper.getGShape} returns, which is null for an unknown name, so an
+    * unchecked name is accepted and then the category's marks vanish (Bug #80341). A geometric
+    * code (900-916) or a built-in / uploaded image name resolves; the image list is the calling
+    * organization's, so the caller's principal must be the thread context principal.
+    */
+   private static void requireKnownShape(String name) {
+      // built-ins are answered from static tables; only other names need the uploaded-shape
+      // lookup, which reads the organization's shapes folder
+      if(name != null &&
+         (ShapeFrameWrapper.getGeometricShape(name) != null ||
+          ImageShapes.getBuiltins().contains(name) ||
+          ShapeFrameWrapper.getGShape(name) != null))
+      {
+         return;
+      }
+
+      String available;
+
+      try {
+         available = String.join(", ", ImageShapes.getShapeNames());
+      }
+      catch(RuntimeException e) {
+         available = "(unavailable)";
+      }
+
+      throw new IllegalArgumentException(
+         "Unknown shape '" + name + "': no such image shape file exists. Available image " +
+         "shapes: " + available + ". Geometric shapes are the codes 900-916. Upload a custom " +
+         "shape through the Composer's shape picker first.");
    }
 
    private static VisualFrameModel categoricalShape(Map<String, Object> spec) {
@@ -567,6 +604,8 @@ public final class VisualFrameAliases {
             "A categorical shape frame needs a non-empty 'shapes' list.");
       }
 
+      // checked before anything is built, so a bad name in any slot writes nothing
+      shapes.forEach(VisualFrameAliases::requireKnownShape);
       CategoricalShapeModel model = new CategoricalShapeModel();
       model.setShapes(shapes.toArray(new String[0]));
       // CategoricalShapeFrameModelFactory ends its update with setChanged(model.isChanged()),
@@ -621,12 +660,36 @@ public final class VisualFrameAliases {
       return model;
    }
 
+   /**
+    * The Composer's static size pane has an "Auto" checkbox that sends a model with
+    * {@code changed=false}; {@code SizeFrameModelFactory} then resets the user-tier value so the
+    * chart falls back to its default size. {@code size: "auto"} and {@code auto: true} are the two
+    * natural spellings of that, and both build the same unchanged model.
+    */
    private static VisualFrameModel staticSize(Map<String, Object> spec) {
+      Object rawSize = spec == null ? null : spec.get("size");
+      boolean sizeAuto = rawSize != null && "auto".equalsIgnoreCase(String.valueOf(rawSize).trim());
+      Boolean autoFlag = bool(spec, "auto");
+      boolean auto = sizeAuto || Boolean.TRUE.equals(autoFlag);
+
+      if(auto) {
+         if(rawSize != null && !sizeAuto) {
+            throw new IllegalArgumentException(
+               "A static size frame cannot be both 'auto' and have a numeric 'size' (" + rawSize +
+               "); give one or the other.");
+         }
+
+         StaticSizeModel model = new StaticSizeModel();
+         model.setChanged(false);
+         return model;
+      }
+
       Double size = number(spec, "size");
 
       if(size == null) {
          throw new IllegalArgumentException(
-            "A static size frame needs a numeric 'size', e.g. {type: \"static\", size: 8}.");
+            "A static size frame needs a numeric 'size' or size \"auto\", e.g. " +
+            "{type: \"static\", size: 8} or {type: \"static\", size: \"auto\"}.");
       }
 
       StaticSizeModel model = new StaticSizeModel();
@@ -637,6 +700,7 @@ public final class VisualFrameAliases {
       model.setChanged(true);
       return model;
    }
+
 
    private static VisualFrameModel lineFrame(Map<String, Object> spec, String type) {
       return switch(type) {
@@ -769,6 +833,12 @@ public final class VisualFrameAliases {
 
       StaticColorModel model = new StaticColorModel();
       model.setColor(normalizeColor(color));
+      // ColorFrameModelFactory ends its update with setChanged(model.isChanged()), so a model left
+      // at the default false stores the colour as "not set by the user". GraphGenerator then
+      // darkens point/line elements (and a Gantt milestone) by 0.75 and keeps a per-measure
+      // legend. An agent write is by definition a deliberate change, as the Composer's colour
+      // pane sends changed=true.
+      model.setChanged(true);
       return model;
    }
 
@@ -819,19 +889,19 @@ public final class VisualFrameAliases {
       List<String> colors = strList(spec, "colors");
       Map<String, Object> mapping = mapping(spec);
       Boolean colorValueFrame = bool(spec, "colorValueFrame");
+      Boolean share = shareColors(spec);
 
-      // Tested for presence: any explicit colorValueFrame satisfies this precondition. A frame
-      // built without colors is completed from the channel's existing palette by
-      // ChartAestheticMutator.carryCategoricalColors, so false on its own switches the checkbox
-      // off and keeps the palette, exactly as unchecking it in the Composer does.
-      if(colors.isEmpty() && mapping.isEmpty() && colorValueFrame == null) {
+      // Tested for presence: any explicit checkbox (colorValueFrame, shareColors) satisfies this
+      // precondition. A frame built without colors is completed from the channel's existing
+      // palette by ChartAestheticMutator.carryCategoricalColors, so a checkbox on its own flips
+      // just that checkbox and keeps the palette, exactly as clicking it in the Composer does.
+      if(colors.isEmpty() && mapping.isEmpty() && !anyExplicit(colorValueFrame, share)) {
          throw new IllegalArgumentException(
             "A categorical colour frame needs a non-empty 'colors' list, a 'mapping' of value to " +
-            "colour, or an explicit 'colorValueFrame' true/false, e.g. " +
+            "colour, or an explicit 'colorValueFrame' or 'shareColors' true/false, e.g. " +
             "{type: \"categorical\", mapping: {\"East\": \"#4E79A7\"}}.");
       }
 
-      Boolean share = shareColors(spec);
       CategoricalColorModel model = new CategoricalColorModel();
 
       if(!colors.isEmpty()) {
@@ -878,6 +948,11 @@ public final class VisualFrameAliases {
       }
 
       return model;
+   }
+
+   /** Whether the spec set at least one of the categorical pane's checkboxes explicitly. */
+   private static boolean anyExplicit(Boolean... checkboxes) {
+      return Arrays.stream(checkboxes).anyMatch(Objects::nonNull);
    }
 
    /**

@@ -19,6 +19,7 @@ package inetsoft.web.admin.ai.identities;
 
 import inetsoft.web.admin.security.*;
 import inetsoft.sree.security.*;
+import inetsoft.uql.util.Identity;
 import inetsoft.util.Tool;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
@@ -51,6 +52,11 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class IdentityChangePlanServiceTest {
    @Mock private SecurityService securityService;
+   private static boolean existsByDefault(IdentityID id) {
+      return "host-org".equals(id.getOrgID()) && !id.getName().contains("^");
+   }
+
+   private final java.util.Set<String> deniedResources = new java.util.HashSet<>();
    @Mock private SecurityEngine securityEngine;
    @Mock private Principal user;
    @Mock private OrganizationManager orgManager;
@@ -61,13 +67,26 @@ class IdentityChangePlanServiceTest {
    private MockedStatic<Tool> tool;
 
    @BeforeEach void setUp() {
-      service = new IdentityChangePlanService(securityService, securityEngine);
+      service = new IdentityChangePlanService(securityService, securityEngine,
+                                              mock(IdentityService.class));
 
       // resolve() refuses outright without a writable provider. Built before the stub because the
       // constructor registers a listener on the mock, which Mockito rejects mid-stubbing.
       SecurityProvider writable =
          new TestSecurityProvider(editableAuthentication, authorizationProvider);
       lenient().when(securityEngine.getSecurityProvider()).thenReturn(writable);
+      // Bug #79562: member references must resolve at preview; by default every one exists and
+      // is administrable, tests override per case.
+      ((AbstractSecurityProvider) writable).setCheckPermissionStrategy(
+         (principal, type, resource, action) -> !deniedResources.contains(resource));
+      lenient().when(editableAuthentication.getUser(any(IdentityID.class)))
+         .thenAnswer(inv -> existsByDefault(inv.getArgument(0)) ? mock(User.class) : null);
+      lenient().when(editableAuthentication.getGroup(any(IdentityID.class)))
+         .thenAnswer(inv -> existsByDefault(inv.getArgument(0)) ? mock(Group.class) : null);
+      lenient().when(editableAuthentication.getRole(any(IdentityID.class)))
+         .thenAnswer(inv -> existsByDefault(inv.getArgument(0)) ? mock(Role.class) : null);
+      lenient().when(editableAuthentication.getAllRoles(any(IdentityID[].class)))
+         .thenReturn(new IdentityID[0]);
       orgManagerStatic = mockStatic(OrganizationManager.class, withSettings().lenient());
       orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
       lenient().when(orgManager.getCurrentOrgID()).thenReturn("host-org");
@@ -222,6 +241,76 @@ class IdentityChangePlanServiceTest {
       assertEquals(1, plan.changes().size());
    }
 
+   @Test void resolveRefusesRoleCreateThatIsBothSysAdminAndOrgAdmin() throws Exception {
+      when(securityService.getRole(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such role"));
+      IdentityChangeRequest change = createRole("Both Role");
+      change.getSpec().setSysAdmin(true);
+      change.getSpec().setOrgAdmin(true);
+
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class, () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(e.getMessage().contains("spec.sysAdmin"));
+      assertTrue(e.getMessage().contains("spec.orgAdmin"));
+   }
+
+   @Test void resolveAllowsRoleCreateWithSysAdminAlone() throws Exception {
+      when(securityService.getRole(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such role"));
+      IdentityChangeRequest change = createRole("Sys Role");
+      change.getSpec().setSysAdmin(true);
+
+      assertEquals(1, service.resolve(request("task", List.of(change)), user).changes().size());
+   }
+
+   private SecurityRole roleWithFlags(boolean sysAdmin, boolean orgAdmin) throws Exception {
+      IdentityID id = new IdentityID("Viewer", "host-org");
+      SecurityRole existing = existingRole(id);
+      existing.setSysAdmin(sysAdmin);
+      existing.setOrgAdmin(orgAdmin);
+      when(securityService.getRole(eq(id), eq(user))).thenReturn(existing);
+      return existing;
+   }
+
+   private ResolvedPlan resolveRoleUpdate(Boolean sysAdmin, Boolean orgAdmin, String description)
+      throws Exception
+   {
+      IdentitySpec spec = new IdentitySpec();
+      spec.setSysAdmin(sysAdmin);
+      spec.setOrgAdmin(orgAdmin);
+      spec.setDescription(description);
+      return service.resolve(request("task", List.of(updateRole("Viewer", spec))), user);
+   }
+
+   @Test void resolveRefusesRoleUpdateAddingOrgAdminToSysAdminRole() throws Exception {
+      roleWithFlags(true, false);
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class, () -> resolveRoleUpdate(null, true, null));
+      assertTrue(e.getMessage().contains("spec.sysAdmin"));
+      assertTrue(e.getMessage().contains("spec.orgAdmin"));
+   }
+
+   @Test void resolveRefusesRoleUpdateAddingSysAdminToOrgAdminRole() throws Exception {
+      roleWithFlags(false, true);
+      assertThrows(IllegalArgumentException.class, () -> resolveRoleUpdate(true, null, null));
+   }
+
+   @Test void resolveAllowsUnrelatedEditOnRoleThatAlreadyHasBothFlags() throws Exception {
+      roleWithFlags(true, true);
+      assertEquals(1, resolveRoleUpdate(null, null, "New description").changes().size());
+      assertEquals(1, resolveRoleUpdate(true, null, "Restated").changes().size());
+   }
+
+   @Test void resolveAllowsClearingOneFlagOnRoleThatAlreadyHasBothFlags() throws Exception {
+      roleWithFlags(true, true);
+      assertEquals(1, resolveRoleUpdate(null, false, null).changes().size());
+   }
+
+   @Test void resolveAllowsSwappingTheFlagOnARole() throws Exception {
+      roleWithFlags(true, false);
+      assertEquals(1, resolveRoleUpdate(false, true, null).changes().size());
+   }
+
    @Test void resolveAllowsPropertiesOnOrganizationCreate() throws Exception {
       when(securityService.getOrganization(any(), eq(user)))
          .thenThrow(new MissingResourceException("no such organization"));
@@ -230,6 +319,91 @@ class IdentityChangePlanServiceTest {
 
       ResolvedPlan plan = service.resolve(request("task", List.of(change)), user);
       assertEquals(1, plan.changes().size());
+   }
+
+   private static IdentityChangeRequest orgPropsUpdate(String id, PropertyModel... props) {
+      IdentitySpec spec = new IdentitySpec();
+      spec.setProperties(Arrays.asList(props));
+      return updateOrganization(id, spec);
+   }
+
+   private static PropertyModel prop(String name, String value) {
+      return PropertyModel.builder().name(name).value(value).build();
+   }
+
+   @Test void resolveRefusesGlobalOnlyPropertyOnOrganizationCreate() throws Exception {
+      IdentityChangeRequest change = createOrganization("org1", "Org One");
+      change.getSpec().setProperties(List.of(prop("qa.ok", "1"), prop("swapper.count", "2")));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(e.getMessage().contains("changes[0].spec.properties[1]"), e.getMessage());
+      assertTrue(e.getMessage().contains("swapper.count"), e.getMessage());
+   }
+
+   @Test void resolveRefusesGlobalOnlyPropertyOnOrganizationUpdate() throws Exception {
+      when(securityService.getOrganization(eq("host-org"), eq(user)))
+         .thenReturn(existingOrganization("host-org"));
+      IdentityChangeRequest change = orgPropsUpdate("host-org", prop("swapper.count", "2"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(e.getMessage().contains("changes[0].spec.properties[0]"), e.getMessage());
+      assertTrue(e.getMessage().contains("swapper.count"), e.getMessage());
+   }
+
+   @Test void resolveAllowsOrdinaryAndOlapSecurityPropertiesOnOrganizationUpdate()
+      throws Exception
+   {
+      when(securityService.getOrganization(eq("host-org"), eq(user)))
+         .thenReturn(existingOrganization("host-org"));
+      IdentityChangeRequest change = orgPropsUpdate(
+         "host-org", prop("qa.org.ordinary", "1"), prop("olap.security.enabled", "true"));
+
+      assertEquals(1, service.resolve(request("task", List.of(change)), user).changes().size());
+   }
+
+   @Test void resolveAllowsOrganizationUpdateWithPropertiesOmitted() throws Exception {
+      SecurityOrganization existing = existingOrganization("host-org");
+      existing.setProperties(List.of(prop("swapper.count", "2")));
+      when(securityService.getOrganization(eq("host-org"), eq(user))).thenReturn(existing);
+      IdentitySpec spec = new IdentitySpec();
+      spec.setOrgName("Renamed");
+
+      assertEquals(1, service.resolve(
+         request("task", List.of(updateOrganization("host-org", spec))), user).changes().size());
+   }
+
+   @Test void resolveAllowsResubmittingStoredGlobalOnlyPropertyWithSameValue() throws Exception {
+      SecurityOrganization existing = existingOrganization("host-org");
+      existing.setProperties(List.of(prop("swapper.count", "2")));
+      when(securityService.getOrganization(eq("host-org"), eq(user))).thenReturn(existing);
+      IdentityChangeRequest change = orgPropsUpdate(
+         "host-org", prop("swapper.count", "2"), prop("qa.org.ordinary", "1"));
+
+      assertEquals(1, service.resolve(request("task", List.of(change)), user).changes().size());
+   }
+
+   @Test void resolveRefusesStoredGlobalOnlyPropertyWithChangedValue() throws Exception {
+      SecurityOrganization existing = existingOrganization("host-org");
+      existing.setProperties(List.of(prop("swapper.count", "2")));
+      when(securityService.getOrganization(eq("host-org"), eq(user))).thenReturn(existing);
+      IdentityChangeRequest change = orgPropsUpdate("host-org", prop("swapper.count", "3"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(e.getMessage().contains("swapper.count"), e.getMessage());
+   }
+
+   @Test void resolveReportsMissingOrganizationBeforeGlobalOnlyPropertyRefusal() throws Exception {
+      when(securityService.getOrganization(eq("nope"), eq(user)))
+         .thenThrow(new MissingResourceException("no such organization"));
+      IdentityChangeRequest change = orgPropsUpdate("nope", prop("swapper.count", "2"));
+
+      Exception e = assertThrows(Exception.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertFalse(String.valueOf(e.getMessage()).contains("cannot be set for an organization"),
+                  e.getMessage());
    }
 
    @Test void resolveAllowsMemberFieldsOnGroupCreate() throws Exception {
@@ -619,6 +793,115 @@ class IdentityChangePlanServiceTest {
       assertTrue(plan.changes().get(0).recognized());
    }
 
+   // -------------------------------------------------------------------------
+   // Bug #79564: deactivating the calling user
+   // -------------------------------------------------------------------------
+
+   private ResolvedPlan resolveUserActive(String callerKey, String id, Boolean active, String name)
+      throws Exception
+   {
+      lenient().when(user.getName()).thenReturn(callerKey);
+      IdentityID target = new IdentityID("admin", "host-org");
+      lenient().when(securityService.getUser(eq(target), eq(user)))
+         .thenReturn(existingUser(target));
+      IdentitySpec spec = new IdentitySpec();
+      spec.setActive(active);
+      spec.setName(name);
+      return service.resolve(request("task", List.of(updateUser(id, spec))), user);
+   }
+
+   private void assertDeactivationRefused(String callerKey, String id, String name) {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> resolveUserActive(callerKey, id, false, name));
+      assertTrue(ex.getMessage().contains("changes[0].spec.active"));
+      assertTrue(ex.getMessage().contains("calling user"));
+   }
+
+   @Test void resolveUpdateRefusesDeactivatingTheCallingUser() {
+      assertDeactivationRefused("admin~;~host-org", "admin", null);
+   }
+
+   @Test void resolveUpdateRefusesDeactivatingTheCallingUserByKeyFormId() {
+      assertDeactivationRefused("admin~;~host-org", "admin~;~host-org", null);
+   }
+
+   @Test void resolveUpdateRefusesDeactivatingAndRenamingTheCallingUser() {
+      assertDeactivationRefused("admin~;~host-org", "admin", "admin2");
+   }
+
+   @Test void resolveUpdateAllowsActivatingTheCallingUser() throws Exception {
+      assertEquals(1,
+         resolveUserActive("admin~;~host-org", "admin", true, null).changes().size());
+   }
+
+   @Test void resolveUpdateAllowsDeactivatingAnotherUser() throws Exception {
+      IdentityID bob = new IdentityID("bob", "host-org");
+      lenient().when(user.getName()).thenReturn("admin~;~host-org");
+      when(securityService.getUser(eq(bob), eq(user))).thenReturn(existingUser(bob));
+      IdentitySpec spec = new IdentitySpec();
+      spec.setActive(false);
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(updateUser("bob", spec))), user);
+      assertTrue(plan.changes().get(0).proposedValue().contains("active=false"));
+   }
+
+   @Test void resolveUpdateAllowsDeactivatingTheSameNameInAnotherOrganization() throws Exception {
+      // The caller is admin in another organization; admin in the current one is a different user.
+      assertEquals(1,
+         resolveUserActive("admin~;~other-org", "admin", false, null).changes().size());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #82220: deleting the calling user
+   // -------------------------------------------------------------------------
+
+   private void assertDeleteCallerRefused(String callerKey, String id) throws Exception {
+      lenient().when(user.getName()).thenReturn(callerKey);
+      lenient().when(securityService.getUser(any(IdentityID.class), eq(user)))
+         .thenAnswer(inv -> existingUser(inv.getArgument(0)));
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(deleteUser(id))), user));
+      assertTrue(ex.getMessage().contains("changes[0].id"));
+      assertTrue(ex.getMessage().contains("calling user"));
+      assertTrue(ex.getMessage().contains("admin"));
+   }
+
+   @Test void resolveDeleteRefusesTheCallingUserByBareName() throws Exception {
+      assertDeleteCallerRefused("admin~;~host-org", "admin");
+   }
+
+   @Test void resolveDeleteRefusesTheCallingUserByKeyFormId() throws Exception {
+      assertDeleteCallerRefused("admin~;~host-org", "admin~;~host-org");
+   }
+
+   @Test void resolveDeleteRefusesTheCallingUserByOrgQualifiedId() throws Exception {
+      assertDeleteCallerRefused("admin~;~host-org", "admin:host-org");
+   }
+
+   @Test void resolveDeleteRefusesTheCallingUserByCaretId() throws Exception {
+      assertDeleteCallerRefused("admin~;~host-org", "admin^host-org");
+   }
+
+   @Test void resolveDeleteAllowsDeletingAnotherUser() throws Exception {
+      IdentityID bob = new IdentityID("bob", "host-org");
+      lenient().when(user.getName()).thenReturn("admin~;~host-org");
+      when(securityService.getUser(eq(bob), eq(user))).thenReturn(existingUser(bob));
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(deleteUser("bob"))), user);
+      assertEquals(1, plan.changes().size());
+      assertTrue(plan.changes().get(0).recognized());
+   }
+
+   @Test void resolveDeleteAllowsTheSameNameInAnotherOrganization() throws Exception {
+      // The caller is admin in another organization; admin in the current one is a different user.
+      IdentityID other = new IdentityID("admin", "host-org");
+      lenient().when(user.getName()).thenReturn("admin~;~other-org");
+      when(securityService.getUser(eq(other), eq(user))).thenReturn(existingUser(other));
+
+      assertEquals(1,
+         service.resolve(request("task", List.of(deleteUser("admin"))), user).changes().size());
+   }
+
    @Test void resolveUpdateProducesADiffLimitedToTheTouchedField() throws Exception {
       IdentityID id = new IdentityID("bob", "host-org");
       SecurityUser existing = existingUser(id);
@@ -871,6 +1154,108 @@ class IdentityChangePlanServiceTest {
       assertEquals("USER|bob~;~host-org", update.changes().get(0).property());
    }
 
+   @Test void resolveDeleteDisclosesTheResourcesLeftWithAnEmptyPermissionSet() throws Exception {
+      IdentityID id = new IdentityID("bob", "host-org");
+      IdentityService identityService = mock(IdentityService.class);
+      service = new IdentityChangePlanService(securityService, securityEngine, identityService);
+      when(securityService.getUser(eq(id), eq(user))).thenReturn(existingUser(id));
+      when(identityService.findEmptiedPermissions(eq(Identity.USER), eq(id), any()))
+         .thenReturn(List.of("DASHBOARD / (org host-org)"));
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(deleteUser("bob"))), user);
+
+      String description = plan.changes().get(0).description();
+      assertTrue(description.contains("DASHBOARD / (org host-org)"), description);
+      assertTrue(description.startsWith("delete user "), description);
+   }
+
+   /**
+    * A resource granted only to {@code grantees}: a delete names it when every other grantee is
+    * already deleted by an earlier change of the plan.
+    */
+   private IdentityService coGranteeScan(int[] types, IdentityID[] grantees) {
+      IdentityService identityService = mock(IdentityService.class);
+      service = new IdentityChangePlanService(securityService, securityEngine, identityService);
+      when(identityService.findEmptiedPermissions(anyInt(), any(), any())).thenAnswer(inv -> {
+         int type = inv.getArgument(0);
+         IdentityID id = inv.getArgument(1);
+         java.util.Map<Integer, java.util.Set<Permission.PermissionIdentity>> gone = inv.getArgument(2);
+
+         for(int i = 0; i < grantees.length; i++) {
+            boolean self = types[i] == type && grantees[i].equals(id);
+
+            if(!self && !gone.getOrDefault(types[i], java.util.Set.of())
+               .contains(new Permission.PermissionIdentity(grantees[i])))
+            {
+               return List.<String>of();
+            }
+         }
+
+         return List.of("VIEWSHEET a/b (org host-org)");
+      });
+      return identityService;
+   }
+
+   @Test void resolveDeleteOfTwoCoGranteeUsersNamesTheResourceOnTheLastDelete() throws Exception {
+      IdentityID a = new IdentityID("a", "host-org");
+      IdentityID b = new IdentityID("b", "host-org");
+      coGranteeScan(new int[] { Identity.USER, Identity.USER }, new IdentityID[] { a, b });
+      when(securityService.getUser(eq(a), eq(user))).thenReturn(existingUser(a));
+      when(securityService.getUser(eq(b), eq(user))).thenReturn(existingUser(b));
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(deleteUser("a"), deleteUser("b"))), user);
+
+      assertFalse(plan.changes().get(0).description().contains("VIEWSHEET a/b"));
+      assertTrue(plan.changes().get(1).description().contains("VIEWSHEET a/b (org host-org)"));
+   }
+
+   @Test void resolveDeleteOfUserAndGroupCoGranteesNamesTheResourceOnTheLastDelete()
+      throws Exception
+   {
+      IdentityID a = new IdentityID("a", "host-org");
+      IdentityID g = new IdentityID("g", "host-org");
+      coGranteeScan(new int[] { Identity.USER, Identity.GROUP }, new IdentityID[] { a, g });
+      when(securityService.getUser(eq(a), eq(user))).thenReturn(existingUser(a));
+      when(securityService.getGroup(eq(g), eq(user))).thenReturn(existingGroup(g));
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(deleteUser("a"), deleteGroup("g"))), user);
+
+      assertFalse(plan.changes().get(0).description().contains("VIEWSHEET a/b"));
+      assertTrue(plan.changes().get(1).description().contains("VIEWSHEET a/b (org host-org)"));
+   }
+
+   @Test void resolveDeleteGroupAndRoleDiscloseTheEmptiedResources() throws Exception {
+      IdentityID g = new IdentityID("g", "host-org");
+      IdentityID r = new IdentityID("r", "host-org");
+      IdentityService identityService = mock(IdentityService.class);
+      service = new IdentityChangePlanService(securityService, securityEngine, identityService);
+      when(securityService.getGroup(eq(g), eq(user))).thenReturn(existingGroup(g));
+      when(securityService.getRole(eq(r), eq(user))).thenReturn(existingRole(r));
+      when(identityService.findEmptiedPermissions(eq(Identity.GROUP), eq(g), any()))
+         .thenReturn(List.of("VIEWSHEET g/1 (org host-org)"));
+      when(identityService.findEmptiedPermissions(eq(Identity.ROLE), eq(r), any()))
+         .thenReturn(List.of("VIEWSHEET r/1 (org host-org)"));
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(deleteGroup("g"), deleteRole("r"))), user);
+
+      assertTrue(plan.changes().get(0).description().contains("VIEWSHEET g/1 (org host-org)"));
+      assertTrue(plan.changes().get(1).description().contains("VIEWSHEET r/1 (org host-org)"));
+   }
+
+   @Test void resolveDeleteHasNoPermissionImpactWhenNothingIsLeftEmpty() throws Exception {
+      IdentityID id = new IdentityID("bob", "host-org");
+      service = new IdentityChangePlanService(securityService, securityEngine,
+                                              mock(IdentityService.class));
+      when(securityService.getUser(eq(id), eq(user))).thenReturn(existingUser(id));
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(deleteUser("bob"))), user);
+
+      assertFalse(plan.changes().get(0).description().contains("permission impact"));
+   }
+
    @Test void resolveAcceptsAnotherExistingOrgAndRefusesAnUnknownOne() throws Exception {
       IdentityID id = new IdentityID("bob", "other-org");
       when(editableAuthentication.getOrganization("other-org")).thenReturn(mock(Organization.class));
@@ -998,6 +1383,18 @@ class IdentityChangePlanServiceTest {
       change.setVerb("delete");
       change.setUnitType("user");
       change.setId(id);
+      return change;
+   }
+
+   private static IdentityChangeRequest deleteGroup(String id) {
+      IdentityChangeRequest change = deleteUser(id);
+      change.setUnitType("group");
+      return change;
+   }
+
+   private static IdentityChangeRequest deleteRole(String id) {
+      IdentityChangeRequest change = deleteUser(id);
+      change.setUnitType("role");
       return change;
    }
 
@@ -1205,6 +1602,8 @@ class IdentityChangePlanServiceTest {
    @Test void userCreateResolvesGroupsAndRoles() throws Exception {
       when(securityService.getUser(any(), eq(user)))
          .thenThrow(new MissingResourceException("no such user"));
+      when(securityService.projectNewUserRoles(any(), any(), eq(user)))
+         .thenAnswer(inv -> inv.getArgument(1));
       IdentityChangeRequest change = createUser("bob");
       change.getSpec().setGroups(new java.util.ArrayList<>(List.of("g^host-org")));
       change.getSpec().setRoles(new java.util.ArrayList<>(List.of("r:host-org")));
@@ -1213,7 +1612,50 @@ class IdentityChangePlanServiceTest {
          .changes().get(0).proposedValue();
 
       assertTrue(proposed.contains("groups=g;"), proposed);
-      assertTrue(proposed.contains("roles=r;"), proposed);
+      assertTrue(proposed.contains("roles=r~;~host-org;"), proposed);
+   }
+
+   // Bug #79563: the plan of a user create shows the roles the create will really give
+   @Test void userCreateWithoutRolesShowsTheDefaultRolesTheCreateWillSeed() throws Exception {
+      when(securityService.getUser(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such user"));
+      when(securityService.projectNewUserRoles(any(), isNull(), eq(user)))
+         .thenReturn(List.of(new IdentityID("Everyone", "host-org")));
+
+      String proposed = service.resolve(request("task", List.of(createUser("bob"))), user)
+         .changes().get(0).proposedValue();
+
+      assertTrue(proposed.contains("roles=Everyone~;~host-org;"), proposed);
+   }
+
+   @Test void userCreateRolesAreWhatTheSharedComputationReturnsNotTheRawSpec() throws Exception {
+      when(securityService.getUser(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such user"));
+      // a caller without root role ADMIN: the explicit role is ignored by the create
+      when(securityService.projectNewUserRoles(any(), any(), eq(user)))
+         .thenReturn(List.of(new IdentityID("Everyone", "host-org")));
+      IdentityChangeRequest change = createUser("bob");
+      change.getSpec().setRoles(new java.util.ArrayList<>(List.of("r:host-org")));
+
+      String proposed = service.resolve(request("task", List.of(change)), user)
+         .changes().get(0).proposedValue();
+
+      assertTrue(proposed.contains("roles=Everyone~;~host-org;"), proposed);
+      assertFalse(proposed.contains("r~;~"), proposed);
+   }
+
+   @Test void userCreatePlanDoesNotFailWhenTheRoleComputationThrows() throws Exception {
+      when(securityService.getUser(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such user"));
+      when(securityService.projectNewUserRoles(any(), any(), eq(user)))
+         .thenThrow(new IllegalStateException("not editable"));
+      IdentityChangeRequest change = createUser("bob");
+      change.getSpec().setRoles(new java.util.ArrayList<>(List.of("r:host-org")));
+
+      String proposed = service.resolve(request("task", List.of(change)), user)
+         .changes().get(0).proposedValue();
+
+      assertTrue(proposed.contains("roles=r~;~host-org;"), proposed);
    }
 
    @Test void roleCreateResolvesInheritedRolesAssignedUsersAndAssignedGroups() throws Exception {
@@ -1254,5 +1696,518 @@ class IdentityChangePlanServiceTest {
             updateGroup("team", memberUsers("admin:other-org")))), user));
 
       assertTrue(ex.getMessage().contains("memberUsers"), ex.getMessage());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #79562: member references apply would silently drop are refused at preview
+   // -------------------------------------------------------------------------
+
+   private static IdentityID hostId(String name) {
+      return new IdentityID(name, "host-org");
+   }
+
+   private void noSuch(String kind, String name) {
+      IdentityID id = hostId(name);
+
+      if("group".equals(kind)) {
+         lenient().when(editableAuthentication.getGroup(eq(id))).thenReturn(null);
+      }
+      else if("user".equals(kind)) {
+         lenient().when(editableAuthentication.getUser(eq(id))).thenReturn(null);
+      }
+      else {
+         lenient().when(editableAuthentication.getRole(eq(id))).thenReturn(null);
+      }
+   }
+
+   private IllegalArgumentException refusal(IdentityChangeRequest... changes) {
+      return assertThrows(IllegalArgumentException.class,
+                          () -> service.resolve(request("task", List.of(changes)), user));
+   }
+
+   private void creatable() throws Exception {
+      lenient().when(securityService.getUser(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such user"));
+      lenient().when(securityService.getGroup(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such group"));
+      lenient().when(securityService.getRole(any(), eq(user)))
+         .thenThrow(new MissingResourceException("no such role"));
+   }
+
+   @Test void userGroupsNonexistentIsRefusedNamingFieldAndValue() throws Exception {
+      creatable();
+      noSuch("group", "nosuch");
+      IdentityChangeRequest c = createUser("bob");
+      c.getSpec().setGroups(new java.util.ArrayList<>(List.of("ok", "nosuch")));
+
+      String msg = refusal(c).getMessage();
+      assertTrue(msg.contains("changes[0].spec.groups[1]"), msg);
+      assertTrue(msg.contains("nosuch"), msg);
+   }
+
+   @Test void everyMemberFieldRefusesANonexistentReference() throws Exception {
+      creatable();
+      noSuch("user", "ghost");
+      noSuch("group", "ghost");
+      noSuch("role", "ghost");
+
+      IdentityChangeRequest ur = createUser("bob");
+      ur.getSpec().setRoles(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(ur).getMessage().contains("changes[0].spec.roles[0]"));
+
+      IdentityChangeRequest g1 = createGroup("t1");
+      g1.getSpec().setParentGroups(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(g1).getMessage().contains("spec.parentGroups[0]"));
+      IdentityChangeRequest g2 = createGroup("t2");
+      g2.getSpec().setMemberUsers(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(g2).getMessage().contains("spec.memberUsers[0]"));
+      IdentityChangeRequest g3 = createGroup("t3");
+      g3.getSpec().setMemberGroups(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(g3).getMessage().contains("spec.memberGroups[0]"));
+
+      IdentityChangeRequest r1 = createRole("r1");
+      r1.getSpec().setInheritedRoles(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(r1).getMessage().contains("spec.inheritedRoles[0]"));
+      IdentityChangeRequest r2 = createRole("r2");
+      r2.getSpec().setAssignedUsers(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(r2).getMessage().contains("spec.assignedUsers[0]"));
+      IdentityChangeRequest r3 = createRole("r3");
+      r3.getSpec().setAssignedGroups(new java.util.ArrayList<>(List.of("ghost")));
+      assertTrue(refusal(r3).getMessage().contains("spec.assignedGroups[0]"));
+   }
+
+   @Test void referenceToAGroupCreatedLaterInThePlanIsRefusedWithAnOrderingHint() throws Exception {
+      creatable();
+      noSuch("group", "G");
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setGroups(new java.util.ArrayList<>(List.of("G")));
+
+      String msg = refusal(u, createGroup("G")).getMessage();
+      assertTrue(msg.contains("changes[0].spec.groups[0]"), msg);
+      assertTrue(msg.contains("created later"), msg);
+   }
+
+   @Test void referenceToAGroupCreatedEarlierInThePlanIsAccepted() throws Exception {
+      creatable();
+      noSuch("group", "G");
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setGroups(new java.util.ArrayList<>(List.of("G")));
+
+      assertEquals(2, service.resolve(request("task", List.of(createGroup("G"), u)), user)
+                      .changes().size());
+   }
+
+   @Test void referenceToAnIdentityDeletedEarlierInThePlanIsRefused() throws Exception {
+      creatable();
+      when(securityService.getGroup(eq(hostId("G")), eq(user)))
+         .thenReturn(existingGroup(hostId("G")));
+      IdentityChangeRequest del = new IdentityChangeRequest();
+      del.setVerb("delete");
+      del.setUnitType("group");
+      del.setId("G");
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setGroups(new java.util.ArrayList<>(List.of("G")));
+
+      assertTrue(refusal(del, u).getMessage().contains("deleted earlier"));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #80008: a name renamed away earlier in the plan is refused as a later reference
+   // -------------------------------------------------------------------------
+
+   private IdentityChangeRequest renameTo(String unit, String id, String newName)
+      throws Exception
+   {
+      IdentitySpec spec = new IdentitySpec();
+      spec.setName(newName);
+      IdentityChangeRequest c = "group".equals(unit) ? updateGroup(id, spec) :
+         "user".equals(unit) ? updateUser(id, spec) : updateRole(id, spec);
+
+      if("group".equals(unit)) {
+         when(securityService.getGroup(eq(hostId(id)), eq(user)))
+            .thenReturn(existingGroup(hostId(id)));
+      }
+      else if("user".equals(unit)) {
+         when(securityService.getUser(eq(hostId(id)), eq(user)))
+            .thenReturn(existingUser(hostId(id)));
+      }
+      else {
+         when(securityService.getRole(eq(hostId(id)), eq(user)))
+            .thenReturn(existingRole(hostId(id)));
+      }
+
+      return c;
+   }
+
+   private IdentityChangeRequest userInGroup(String name, String group) {
+      IdentityChangeRequest u = createUser(name);
+      u.getSpec().setGroups(new java.util.ArrayList<>(List.of(group)));
+      return u;
+   }
+
+   @Test void referenceToAGroupRenamedAwayEarlierInThePlanIsRefused() throws Exception {
+      creatable();
+      IdentityChangeRequest rename = renameTo("group", "G", "G2");
+
+      String msg = refusal(rename, userInGroup("bob", "G")).getMessage();
+      assertTrue(msg.contains("changes[1].spec.groups[0]") && msg.contains("\"G\"") &&
+                 msg.contains("renamed earlier"), msg);
+   }
+
+   @Test void renameAloneAndReferenceToTheNotRenamedGroupStillPreview() throws Exception {
+      creatable();
+      assertEquals(1, service.resolve(request("task", List.of(renameTo("group", "G", "G2"))),
+                                      user).changes().size());
+      assertEquals(1, service.resolve(request("task", List.of(userInGroup("bob", "G"))),
+                                      user).changes().size());
+   }
+
+   @Test void referenceBeforeTheRenameIsStillValid() throws Exception {
+      creatable();
+      IdentityChangeRequest rename = renameTo("group", "G", "G2");
+
+      assertEquals(2, service.resolve(request("task", List.of(userInGroup("bob", "G"), rename)),
+                                      user).changes().size());
+   }
+
+   @Test void noOpRenameRecordsNothing() throws Exception {
+      creatable();
+      IdentityChangeRequest rename = renameTo("group", "G", " G ");
+
+      assertEquals(2, service.resolve(request("task", List.of(rename, userInGroup("bob", "G"))),
+                                      user).changes().size());
+   }
+
+   @Test void aSwapThatReusesTheOldNameClearsTheRenamedAwayEntry() throws Exception {
+      creatable();
+      IdentityChangeRequest first = renameTo("group", "A", "B");
+      IdentityChangeRequest second = renameTo("group", "C", "A");
+
+      assertEquals(3, service.resolve(request("task", List.of(first, second, userInGroup("bob", "A"))),
+                                      user).changes().size());
+   }
+
+   @Test void renamedAwayGroupIsRefusedInParentGroupsAndAssignedGroups() throws Exception {
+      creatable();
+      IdentityChangeRequest rename = renameTo("group", "G", "G2");
+
+      IdentityChangeRequest g1 = createGroup("t1");
+      g1.getSpec().setParentGroups(new java.util.ArrayList<>(List.of("G")));
+      assertTrue(refusal(rename, g1).getMessage().contains("changes[1].spec.parentGroups[0]"));
+
+      IdentityChangeRequest r = createRole("r1");
+      r.getSpec().setAssignedGroups(new java.util.ArrayList<>(List.of("G")));
+      assertTrue(refusal(rename, r).getMessage().contains("changes[1].spec.assignedGroups[0]"));
+   }
+
+   @Test void renamedAwayUserIsRefusedInMemberUsers() throws Exception {
+      creatable();
+      IdentityChangeRequest rename = renameTo("user", "bob", "bobby");
+      IdentityChangeRequest g = createGroup("t1");
+      g.getSpec().setMemberUsers(new java.util.ArrayList<>(List.of("bob")));
+
+      String msg = refusal(rename, g).getMessage();
+      assertTrue(msg.contains("changes[1].spec.memberUsers[0]") && msg.contains("renamed earlier"), msg);
+   }
+
+   @Test void renamedAwayRoleIsRefusedInUserRolesAndInheritedRoles() throws Exception {
+      creatable();
+      IdentityChangeRequest rename = renameTo("role", "dev", "developer");
+
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setRoles(new java.util.ArrayList<>(List.of("dev")));
+      assertTrue(refusal(rename, u).getMessage().contains("changes[1].spec.roles[0]"));
+
+      IdentityChangeRequest r = createRole("r1");
+      r.getSpec().setInheritedRoles(new java.util.ArrayList<>(List.of("dev")));
+      assertTrue(refusal(rename, r).getMessage().contains("changes[1].spec.inheritedRoles[0]"));
+   }
+
+   @Test void referenceTheCallerCannotAdministerIsRefused() throws Exception {
+      creatable();
+      deniedResources.add(hostId("locked").convertToKey());
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setGroups(new java.util.ArrayList<>(List.of("locked")));
+
+      String msg = refusal(u).getMessage();
+      assertTrue(msg.contains("changes[0].spec.groups[0]") && msg.contains("not administrable"), msg);
+
+      IdentityChangeRequest r = createRole("r1");
+      r.getSpec().setAssignedUsers(new java.util.ArrayList<>(List.of("locked")));
+      assertTrue(refusal(r).getMessage().contains("not administrable"));
+   }
+
+   @Test void roleReferencesAreNotAdminChecked() throws Exception {
+      creatable();
+      deniedResources.add(hostId("somerole").convertToKey());
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setRoles(new java.util.ArrayList<>(List.of("somerole")));
+
+      assertEquals(1, service.resolve(request("task", List.of(u)), user).changes().size());
+   }
+
+   @Test void circularParentGroupIsRefused() throws Exception {
+      IdentityID team = hostId("team");
+      when(securityService.getGroup(eq(team), eq(user))).thenReturn(existingGroup(team));
+      Group child = mock(Group.class);
+      when(child.getGroups()).thenReturn(new String[] { "team" });
+      when(editableAuthentication.getGroup(eq(hostId("child")))).thenReturn(child);
+
+      IdentitySpec spec = new IdentitySpec();
+      spec.setParentGroups(new java.util.ArrayList<>(List.of("child")));
+
+      String msg = refusal(updateGroup("team", spec)).getMessage();
+      assertTrue(msg.contains("changes[0].spec.parentGroups[0]") && msg.contains("circular"), msg);
+
+      IdentitySpec self = new IdentitySpec();
+      self.setParentGroups(new java.util.ArrayList<>(List.of("team")));
+      assertTrue(refusal(updateGroup("team", self)).getMessage().contains("circular"));
+   }
+
+   @Test void updateKeepsAStoredNonAdministrableMemberButRefusesANewOne() throws Exception {
+      IdentityID team = hostId("team");
+      SecurityGroup stored = existingGroup(team);
+      stored.setMemberUsers(List.of("bob"));
+      when(securityService.getGroup(eq(team), eq(user))).thenReturn(stored);
+      deniedResources.add(hostId("bob").convertToKey());
+      deniedResources.add(hostId("carol").convertToKey());
+
+      assertEquals(1, service.resolve(request("task",
+         List.of(updateGroup("team", memberUsers("bob")))), user).changes().size());
+
+      String msg = refusal(updateGroup("team", memberUsers("bob", "carol"))).getMessage();
+      assertTrue(msg.contains("memberUsers[1]") && msg.contains("carol"), msg);
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #79562 review r1: inherited sysadmin role, root ROLE gate, caller-org lookup
+   // -------------------------------------------------------------------------
+
+   @Test void roleThatInheritsASystemAdministratorRoleIsRefusedForANonSiteAdmin() throws Exception {
+      creatable();
+      IdentityID admin = new IdentityID("Administrator", null);
+      when(editableAuthentication.getAllRoles(any(IdentityID[].class)))
+         .thenReturn(new IdentityID[] { admin });
+      when(editableAuthentication.isSystemAdministratorRole(any(IdentityID.class)))
+         .thenAnswer(inv -> admin.equals(inv.getArgument(0)));
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setRoles(new java.util.ArrayList<>(List.of("powerRole")));
+
+      String msg = refusal(u).getMessage();
+      assertTrue(msg.contains("changes[0].spec.roles[0]") && msg.contains("system administrator"), msg);
+
+      when(orgManager.isSiteAdmin(user)).thenReturn(true);
+      assertEquals(1, service.resolve(request("task", List.of(u)), user).changes().size());
+   }
+
+   @Test void createUserAndGroupRefuseExplicitRolesWithoutRootRolePermission() throws Exception {
+      creatable();
+      deniedResources.add(SecurityService.getIdentityRootResorucePath());
+      IdentityChangeRequest u = createUser("bob");
+      u.getSpec().setRoles(new java.util.ArrayList<>(List.of("r")));
+      String msg = refusal(u).getMessage();
+      assertTrue(msg.contains("changes[0].spec.roles") && msg.contains("role-administration"), msg);
+
+      IdentityChangeRequest g = createGroup("team");
+      g.getSpec().setRoles(new java.util.ArrayList<>(List.of("r")));
+      assertTrue(refusal(g).getMessage().contains("role-administration"));
+
+      // no explicit roles: nothing is dropped, so the plan is accepted
+      assertEquals(1, service.resolve(request("task", List.of(createUser("amy"))), user)
+                      .changes().size());
+   }
+
+   @Test void createGroupCircularMemberGroupIsRefused() throws Exception {
+      creatable();
+      Group parent = mock(Group.class);
+      when(parent.getGroups()).thenReturn(new String[] { "m" });
+      when(editableAuthentication.getGroup(eq(hostId("p")))).thenReturn(parent);
+      IdentityChangeRequest g = createGroup("newg");
+      g.getSpec().setParentGroups(new java.util.ArrayList<>(List.of("p")));
+      g.getSpec().setMemberGroups(new java.util.ArrayList<>(List.of("m")));
+
+      String msg = refusal(g).getMessage();
+      assertTrue(msg.contains("changes[0].spec.memberGroups[0]") && msg.contains("circular"), msg);
+   }
+
+   @Test void updateUserKeepsAStoredGroupButRefusesANewUnadministrableOne() throws Exception {
+      IdentityID bob = hostId("bob");
+      SecurityUser stored = existingUser(bob);
+      stored.setGroups(List.of("old"));
+      when(securityService.getUser(eq(bob), eq(user))).thenReturn(stored);
+      deniedResources.add(hostId("old").convertToKey());
+      deniedResources.add(hostId("new").convertToKey());
+
+      IdentitySpec keep = new IdentitySpec();
+      keep.setGroups(new java.util.ArrayList<>(List.of("old")));
+      assertEquals(1, service.resolve(request("task", List.of(updateUser("bob", keep))), user)
+                      .changes().size());
+
+      IdentitySpec add = new IdentitySpec();
+      add.setGroups(new java.util.ArrayList<>(List.of("old", "new")));
+      String msg = refusal(updateUser("bob", add)).getMessage();
+      assertTrue(msg.contains("changes[0].spec.groups[1]") && msg.contains("not administrable"), msg);
+   }
+
+   @Test void createGroupMemberGroupsAreLookedUpInTheCallersOrganization() throws Exception {
+      creatable();
+      when(user.getName()).thenReturn(new IdentityID("caller", "other-org").convertToKey());
+      IdentityChangeRequest g = createGroup("team");
+      // "m" exists in host-org (the group's org) but not in other-org (the caller's, as apply
+      // resolves it), so apply would drop it
+      g.getSpec().setMemberGroups(new java.util.ArrayList<>(List.of("m")));
+
+      String msg = refusal(g).getMessage();
+      assertTrue(msg.contains("changes[0].spec.memberGroups[0]") && msg.contains("other-org"), msg);
+   }
+
+   /** Bug #79575: names, aliases and org fields EM's editors refuse are refused at preview. */
+   @Nested
+   class EmCharacterRules {
+      private static final String USER_BAD = "~`!#%^*=[]\\;,/{}|\":<>?()";
+      private static final String GROUP_BAD = "~`!#%^*=[]\\;,/{}|\":<>?";
+
+      private IllegalArgumentException refused(IdentityChangeRequest change) {
+         return assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("task", List.of(change)), user));
+      }
+
+      @Test void createUserRefusesEveryUserNameCharacter() {
+         for(char c : USER_BAD.toCharArray()) {
+            String msg = refused(createUser("qa" + c + "x")).getMessage();
+            assertTrue(msg.contains("spec.name") && msg.contains(String.valueOf(c)), msg);
+         }
+      }
+
+      @Test void createGroupAndRoleRefuseEveryGroupNameCharacter() {
+         for(char c : GROUP_BAD.toCharArray()) {
+            for(IdentityChangeRequest change :
+               List.of(createGroup("qa" + c + "x"), createRole("qa" + c + "x")))
+            {
+               String msg = refused(change).getMessage();
+               assertTrue(msg.contains("spec.name") && msg.contains(String.valueOf(c)), msg);
+            }
+         }
+      }
+
+      @Test void createWithTheReportedNamesAndAliasIsRefused() {
+         assertTrue(refused(createUser("qa,d#probe")).getMessage().contains("spec.name"));
+         assertTrue(refused(createGroup("qa;d/probe-group")).getMessage().contains("spec.name"));
+         IdentityChangeRequest change = createUser("qa-alias-probe");
+         change.getSpec().setAlias("qa<d>probe");
+         assertTrue(refused(change).getMessage().contains("spec.alias"));
+      }
+
+      @Test void aliasRefusesAPeriodButAUserNameAllowsIt() throws Exception {
+         when(securityService.getUser(any(), eq(user)))
+            .thenThrow(new MissingResourceException("no such user"));
+         IdentityChangeRequest change = createUser("jo.smith");
+         change.getSpec().setAlias("J. Smith");
+         assertTrue(refused(change).getMessage().contains("spec.alias"));
+         change.getSpec().setAlias("J Smith");
+         assertEquals("USER|jo.smith~;~host-org",
+            service.resolve(request("task", List.of(change)), user).changes().get(0).property());
+      }
+
+      @Test void legalGroupAndRoleNamesWithParenthesesAndPeriodPass() throws Exception {
+         when(securityService.getGroup(any(), eq(user)))
+            .thenThrow(new MissingResourceException("no such group"));
+         when(securityService.getRole(any(), eq(user)))
+            .thenThrow(new MissingResourceException("no such role"));
+         assertDoesNotThrow(
+            () -> service.resolve(request("task", List.of(createGroup("Sales (EU) v1.2"))), user));
+         assertDoesNotThrow(
+            () -> service.resolve(request("task", List.of(createRole("Analyst (Sr)"))), user));
+      }
+
+      @Test void renameToABadNameIsRefused() {
+         for(IdentityChangeRequest change : List.of(
+            updateUser("bob", specWithName("bob,x#y")),
+            updateGroup("team", specWithName("team;x")),
+            updateRole("analyst", specWithName("an/alyst"))))
+         {
+            assertTrue(refused(change).getMessage().contains("spec.name"));
+         }
+      }
+
+      @Test void aliasChangeToABadAliasIsRefused() throws Exception {
+         IdentityID id = new IdentityID("bob", "host-org");
+         when(securityService.getUser(eq(id), eq(user))).thenReturn(existingUser(id));
+         IdentitySpec spec = new IdentitySpec();
+         spec.setAlias("a<b>");
+         assertTrue(refused(updateUser("bob", spec)).getMessage().contains("spec.alias"));
+      }
+
+      @Test void existingBadNameAndAliasStayUpdatableWhenUnchanged() throws Exception {
+         IdentityID id = new IdentityID("j,smith#1", "host-org");
+         SecurityUser existing = existingUser(id);
+         existing.setAlias("J<S>");
+         lenient().when(editableAuthentication.getUser(eq(id))).thenReturn(mock(User.class));
+         lenient().when(securityService.getUser(eq(id), eq(user))).thenReturn(existing);
+         IdentitySpec spec = new IdentitySpec();
+         spec.setName("j,smith#1");
+         spec.setAlias("J<S>");
+         spec.setActive(false);
+
+         assertDoesNotThrow(() -> service.resolve(
+            request("task", List.of(updateUser("j,smith#1", spec))), user));
+      }
+
+      @Test void deleteOfABadNameIsUnaffected() throws Exception {
+         IdentityID id = new IdentityID("j,smith#1", "host-org");
+         lenient().when(editableAuthentication.getUser(eq(id))).thenReturn(mock(User.class));
+         lenient().when(securityService.getUser(eq(id), eq(user))).thenReturn(existingUser(id));
+         assertDoesNotThrow(() -> service.resolve(
+            request("task", List.of(deleteUser("j,smith#1"))), user));
+      }
+
+      @Test void organizationCreateRefusesABadIdAndABadName() {
+         assertTrue(refused(createOrganization("qa/d#org", "Org")).getMessage()
+                       .contains("spec.id"));
+         assertTrue(refused(createOrganization("qa-org", "qa<d>org")).getMessage()
+                       .contains("spec.orgName"));
+         assertTrue(refused(createOrganization("qa-org", "Org.One")).getMessage()
+                       .contains("spec.orgName"));
+      }
+
+      @Test void organizationChangeRefusesABadIdAndABadName() throws Exception {
+         lenient().when(securityService.getOrganization(eq("org1"), eq(user)))
+            .thenReturn(existingOrganization("org1"));
+         lenient().when(securityService.getOrganizations(eq(user))).thenReturn(organizationList("org1"));
+         IdentitySpec badId = new IdentitySpec();
+         badId.setId("org_2");
+         assertTrue(refused(updateOrganization("org1", badId)).getMessage().contains("spec.id"));
+         IdentitySpec badName = new IdentitySpec();
+         badName.setOrgName("Org (2)");
+         assertTrue(refused(updateOrganization("org1", badName)).getMessage()
+                       .contains("spec.orgName"));
+      }
+
+      @Test void existingBadOrganizationNameStaysUpdatableWhenUnchanged() throws Exception {
+         SecurityOrganization existing = existingOrganization("org1");
+         existing.setName("Org (One).");
+         when(securityService.getOrganization(eq("org1"), eq(user))).thenReturn(existing);
+         IdentitySpec spec = new IdentitySpec();
+         spec.setOrgName("Org (One).");
+         assertDoesNotThrow(() -> service.resolve(
+            request("task", List.of(updateOrganization("org1", spec))), user));
+      }
+
+      @Test void ordinaryNamesAndOrganizationIdsPass() throws Exception {
+         when(securityService.getUser(any(), eq(user)))
+            .thenThrow(new MissingResourceException("no such user"));
+         when(securityService.getOrganization(anyString(), eq(user)))
+            .thenThrow(new MissingResourceException("no such org"));
+         assertDoesNotThrow(() -> service.resolve(
+            request("task", List.of(createUser("qa-name-ok-probe"))), user));
+         assertDoesNotThrow(() -> service.resolve(
+            request("task", List.of(createOrganization("qa-org-1", "Org One"))), user));
+      }
+
+      private IdentitySpec specWithName(String name) {
+         IdentitySpec spec = new IdentitySpec();
+         spec.setName(name);
+         return spec;
+      }
    }
 }

@@ -18,10 +18,13 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.uql.viewsheet.*;
 import inetsoft.web.binding.VSScriptableService;
+import inetsoft.web.wiz.pairing.PairingException;
+import inetsoft.web.wiz.pairing.WizAgentTestSupport;
 import inetsoft.web.wiz.script.model.AssemblyContext;
 import inetsoft.web.wiz.script.model.ScriptContext;
-import org.junit.jupiter.api.Tag;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -29,7 +32,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@Tag("core")
+@WizAgentTestSupport
 // CONTROLLER NOTE: keep @Tag("core") if it works — this test mocks RuntimeViewsheet and overrides
 // describeAssemblies, so it may never touch Spring. But Task 2 hit exactly this and had to switch:
 // if these tests error with "ShutdownException: Spring application context is not available",
@@ -56,6 +59,53 @@ class ScriptContextServiceTest {
    private static final List<AssemblyContext> FULL = List.of(
       new AssemblyContext("Chart1", "chart", true, List.of("graph"), "CHART_TREE"),
       new AssemblyContext("Table1", "table", true, List.of("table"), "TABLE_TREE"));
+
+   private static final List<AssemblyContext> WITH_CLICKABLE = List.of(
+      new AssemblyContext("Chart1", "chart", true, List.of("graph"), "CHART_TREE"),
+      new AssemblyContext("Table1", "table", true, List.of("table"), "TABLE_TREE"),
+      new AssemblyContext("Gauge1", "gauge", true, List.of("gauge"), "GAUGE_TREE"),
+      new AssemblyContext("Text1", "text", true, List.of("text"), "TEXT_TREE"));
+
+   /** A runtime viewsheet holding real assemblies, so the onClick capability check is the real one. */
+   private static RuntimeViewsheet realAssemblies() {
+      Viewsheet vs = new Viewsheet();
+      vs.addAssembly(new ChartVSAssembly(vs, "Chart1"));
+      vs.addAssembly(new TableVSAssembly(vs, "Table1"));
+      vs.addAssembly(new GaugeVSAssembly(vs, "Gauge1"));
+      vs.addAssembly(new TextVSAssembly(vs, "Text1"));
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      return rvs;
+   }
+
+   @Test
+   void onClickContextIsRefusedForAnAssemblyThatCannotReceiveOne() {
+      ScriptContextService service = serviceReturning(WITH_CLICKABLE);
+      RuntimeViewsheet rvs = realAssemblies();
+
+      for(String name : List.of("Chart1", "Table1", "Gauge1")) {
+         PairingException ex = assertThrows(PairingException.class, () -> service.context(
+            rvs, ScriptTarget.of(ScriptTarget.Kind.ASSEMBLY_ON_CLICK, name)));
+         assertEquals("Assembly does not support onClick: " + name, ex.getMessage());
+      }
+   }
+
+   @Test
+   void onClickContextForAMissingAssemblyStillSaysNotFound() {
+      ScriptContextService service = serviceReturning(WITH_CLICKABLE);
+
+      PairingException ex = assertThrows(PairingException.class, () -> service.context(
+         realAssemblies(), ScriptTarget.of(ScriptTarget.Kind.ASSEMBLY_ON_CLICK, "Nope1")));
+      assertEquals("Assembly not found: Nope1", ex.getMessage());
+   }
+
+   @Test
+   void mainContextOfANonClickableAssemblyIsStillAllowed() throws Exception {
+      ScriptContext ctx = serviceReturning(WITH_CLICKABLE).context(
+         realAssemblies(), ScriptTarget.of(ScriptTarget.Kind.ASSEMBLY_MAIN, "Chart1"));
+
+      assertEquals("Chart1", ctx.assemblies().get(0).name());
+   }
 
    @Test
    void withATargetReturnsOnlyThatAssembly() throws Exception {
@@ -93,31 +143,39 @@ class ScriptContextServiceTest {
     * "scope the returned surface to a target's kind".
     *
     * <p>{@code event} resolves from {@code ViewsheetScope}'s vmap
-    * ({@code ViewsheetScope.java:368}) and is only ever populated while an onClick is executing.
-    * Listing it for onInit tells the caller a variable is available that is always null there —
-    * the same always-null-field defect #4618 fixed by removing {@code BindableField.role}.
+    * ({@code ViewsheetScope.java:368}) and is attached only while an interaction-triggered script
+    * runs. The viewsheet onLoad script and assembly scripts re-run in that window (null on the
+    * initial load), so they list {@code event}; onInit runs only at load and an onClick script
+    * is fed no event, and listing it there promises an always-null variable, the same always-null-field defect #4618 fixed by removing {@code BindableField.role}.
     */
    @Test
-   void reportsEventOnlyForTheKindThatActuallyReceivesOne() throws Exception {
-      ScriptContextService service = serviceReturning(FULL);
-      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+   void reportsEventOnlyForTheKindsThatCanReceiveOne() throws Exception {
+      ScriptContextService service = serviceReturning(WITH_CLICKABLE);
+      RuntimeViewsheet rvs = realAssemblies();
 
       ScriptContext onClick = service.context(
-         rvs, ScriptTarget.of(ScriptTarget.Kind.ASSEMBLY_ON_CLICK, "Table1"));
-      assertTrue(onClick.contextVars().contains("event"));
+         rvs, ScriptTarget.of(ScriptTarget.Kind.ASSEMBLY_ON_CLICK, "Text1"));
+      assertFalse(onClick.contextVars().contains("event"),
+                  "a click attaches only mouseX/mouseY, never an event; listing it promises a null");
 
-      for(ScriptTarget.Kind kind : List.of(ScriptTarget.Kind.VIEWSHEET_ON_INIT,
-                                           ScriptTarget.Kind.VIEWSHEET_ON_LOAD))
-      {
-         ScriptContext ctx = service.context(rvs, ScriptTarget.of(kind, null));
-         assertFalse(ctx.contextVars().contains("event"),
-                     kind + " never receives an event; listing it promises a null");
-         assertTrue(ctx.contextVars().contains("thisViewsheet"), kind.toString());
-      }
+      ScriptContext onLoad = service.context(
+         rvs, ScriptTarget.of(ScriptTarget.Kind.VIEWSHEET_ON_LOAD, null));
+      assertTrue(onLoad.contextVars().contains("event"),
+                 "onLoad re-runs on interactions, which attach an event: " + onLoad.contextVars());
+      assertTrue(onLoad.contextVars().contains("thisViewsheet"));
+
+      ScriptContext onInit = service.context(
+         rvs, ScriptTarget.of(ScriptTarget.Kind.VIEWSHEET_ON_INIT, null));
+      assertFalse(onInit.contextVars().contains("event"),
+                  "onInit runs only at load and never receives an event; listing it promises a null");
+      assertTrue(onInit.contextVars().contains("thisViewsheet"));
 
       ScriptContext main = service.context(
          rvs, ScriptTarget.of(ScriptTarget.Kind.ASSEMBLY_MAIN, "Table1"));
-      assertFalse(main.contextVars().contains("event"));
+      assertTrue(main.contextVars().contains("event"),
+                 "an assembly script re-runs inside the same interaction window as onLoad: " +
+                 main.contextVars());
+      assertTrue(main.contextVars().contains("thisViewsheet"));
    }
 
    /** With no target the caller has not said which context, so report the union, not a guess. */

@@ -26,6 +26,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.admin.content.repository.ContentRepositoryTreeService;
@@ -64,13 +65,18 @@ public class EMScheduleBatchActionController {
       this.emActionServiceProxy = emActionServiceProxy;
    }
 
-   @Secured(
+   @Secured({
+      @RequiredPermission(
+         resourceType = ResourceType.SCHEDULER,
+         resource = "*",
+         actions = ResourceAction.ACCESS
+      ),
       @RequiredPermission(
          resourceType = ResourceType.EM_COMPONENT,
          resource = "settings/schedule/tasks",
          actions = ResourceAction.ACCESS
       )
-   )
+   })
    @GetMapping("/api/em/schedule/batch-action/scheduled-tasks")
    public ScheduleTaskList getScheduledTasks(
       @RequestParam("taskName") String taskId,
@@ -122,25 +128,35 @@ public class EMScheduleBatchActionController {
       return builder.addAllTasks(taskModels).build();
    }
 
-   @Secured(
+   @Secured({
+      @RequiredPermission(
+         resourceType = ResourceType.SCHEDULER,
+         resource = "*",
+         actions = ResourceAction.ACCESS
+      ),
       @RequiredPermission(
          resourceType = ResourceType.EM_COMPONENT,
          resource = "settings/schedule/tasks",
          actions = ResourceAction.ACCESS
       )
-   )
+   })
    @GetMapping("/api/em/schedule/batch-action/query-tree")
    public LabeledAssetEntries getQueryTree(Principal principal) throws Exception {
       return getWorksheets(principal);
    }
 
-   @Secured(
+   @Secured({
+      @RequiredPermission(
+         resourceType = ResourceType.SCHEDULER,
+         resource = "*",
+         actions = ResourceAction.ACCESS
+      ),
       @RequiredPermission(
          resourceType = ResourceType.EM_COMPONENT,
          resource = "settings/schedule/tasks",
          actions = ResourceAction.ACCESS
       )
-   )
+   })
    @GetMapping("/api/em/schedule/batch-action/parameters")
    public BatchParameterListModel getParameters(@RequestParam("taskName") String taskName,
                                                 Principal principal) throws Exception
@@ -216,13 +232,18 @@ public class EMScheduleBatchActionController {
       }
    }
 
-   @Secured(
+   @Secured({
+      @RequiredPermission(
+         resourceType = ResourceType.SCHEDULER,
+         resource = "*",
+         actions = ResourceAction.ACCESS
+      ),
       @RequiredPermission(
          resourceType = ResourceType.EM_COMPONENT,
          resource = "settings/schedule/tasks",
          actions = ResourceAction.ACCESS
       )
-   )
+   })
    @PostMapping("/api/em/schedule/batch-action/query-columns")
    public QueryColumnsModel getQueryColumns(@RequestBody AssetEntry entry,
                                             Principal principal) throws Exception
@@ -338,6 +359,7 @@ public class EMScheduleBatchActionController {
       else {
          return entries.getOrDefault(parentEntry, Collections.emptyList())
             .stream()
+            .filter(entry -> !WizUtil.isHiddenSessionCopy(entry))
             .filter(entry -> checkPermission(entry, principal) && (entry.getType().isFolder() || entry.getType().isWorksheet()))
             .sorted()
             .map(entry -> {

@@ -103,6 +103,9 @@ public final class VSDefaultRecommendationFactory implements VSRecommendationFac
 
       // don't recommend chart/crosstab when > 9 so no need to get cardinality
       if(entries.length <= 9 && box.isPresent() && !box.get().isCancelled(ts)) {
+         // date cardinality is derived from startDate/endDate, which only this call writes;
+         // without it every date dimension reads cardinality 0 for any caller but the wizard
+         WizardRecommenderUtil.refreshStartEndDate(box.get(), entries, temporaryInfo);
          WizardRecommenderUtil.refreshCardinalityAndHierarchy(box.get(), temporaryInfo, entries);
       }
 

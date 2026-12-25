@@ -55,12 +55,44 @@ public class ViewsheetAction extends ScheduleAction {
     * @param action the action object being represented.
     */
    public ViewsheetAction(inetsoft.sree.schedule.ViewsheetAction action) {
+      this(action, null);
+   }
+
+   /**
+    * Reads {@code action} without throwing for a stored value this DTO cannot represent: a Save
+    * to Disk format id with no {@link Format} constant (or outside the format table), an email
+    * file format with no constant, or an action with no bookmarks. Each skipped format is added
+    * to {@code skipped}; the rest of the action is read as usual. The strict constructor is
+    * unchanged and still throws.
+    *
+    * @param action  the action object being represented.
+    * @param skipped receives one entry per stored format that could not be represented.
+    */
+   public static ViewsheetAction lenient(inetsoft.sree.schedule.ViewsheetAction action,
+                                         List<SkippedFormat> skipped)
+   {
+      return new ViewsheetAction(action, Objects.requireNonNull(skipped));
+   }
+
+   private ViewsheetAction(inetsoft.sree.schedule.ViewsheetAction action,
+                           List<SkippedFormat> skipped)
+   {
       setActionType(ActionType.VIEWSHEET);
       setViewsheet(action.getViewsheet());
 
-      setBookmarkName(action.getBookmarks()[0]);
-      setBookmarkNames(Arrays.asList(action.getBookmarks()));
-      setBookmarkUsers(Arrays.asList(action.getBookmarkUsers()));
+      final String[] bookmarks = action.getBookmarks();
+
+      if(skipped == null || (bookmarks != null && bookmarks.length > 0)) {
+         setBookmarkName(bookmarks[0]);
+      }
+
+      if(skipped == null || bookmarks != null) {
+         setBookmarkNames(Arrays.asList(bookmarks));
+      }
+
+      if(skipped == null || action.getBookmarkUsers() != null) {
+         setBookmarkUsers(Arrays.asList(action.getBookmarkUsers()));
+      }
 
       // defensive: bookmarkTypes should always be populated parallel to bookmarks/bookmarkUsers
       // by the write side (see convertAction(ViewsheetAction)), but guard against a null/empty
@@ -72,8 +104,6 @@ public class ViewsheetAction extends ScheduleAction {
                              .collect(Collectors.toList()));
       }
 
-      populateSaveToServerFormats(action);
-
       if(action.getEmails() != null && !action.getEmails().isEmpty()) {
          getEmails().addAll(Arrays.asList(action.getEmails().split(",")));
       }
@@ -83,12 +113,20 @@ public class ViewsheetAction extends ScheduleAction {
          setNotifyIfFailed(action.isNotifyError());
          setNotifyLink(action.isLink());
       }
-      if(action.getFileFormat() != null && !action.getFileFormat().isEmpty()) {
-         setFormat(Format.valueOf(action.getFileFormat().toUpperCase()));
-      }
+      boolean emailFormatSkipped = false;
 
       if(action.getFileFormat() != null && !action.getFileFormat().isEmpty()) {
-         setFormat(Format.valueOf(action.getFileFormat().toUpperCase()));
+         try {
+            setFormat(Format.valueOf(action.getFileFormat().toUpperCase()));
+         }
+         catch(IllegalArgumentException e) {
+            if(skipped == null) {
+               throw e;
+            }
+
+            emailFormatSkipped = true;
+            skipped.add(new SkippedFormat(SkippedFormat.EMAIL_FORMAT, null, action.getFileFormat()));
+         }
       }
 
       if(action.getRepletRequest() != null) {
@@ -106,7 +144,13 @@ public class ViewsheetAction extends ScheduleAction {
       setHtmlMessage(action.isMessageHtml());
       setCCAddresses(action.getCCAddresses());
       setBCCAddresses(action.getBCCAddresses());
-      setEmailMatch(action.isMatchLayout());
+
+      // isMatchLayout() looks the email format up in the scheduler's own table and throws for
+      // a format that table lacks, so it is not asked for one the DTO could not represent
+      if(!emailFormatSkipped) {
+         setEmailMatch(action.isMatchLayout());
+      }
+
       setEmailExpandSelections(action.isExpandSelections());
       setEmailOnlyDataComponents(action.isOnlyDataComponents());
       setExportAllTabbedTables(action.isExportAllTabbedTables());
@@ -119,7 +163,7 @@ public class ViewsheetAction extends ScheduleAction {
          setEmailCSVConfig(new CSVConfig(action.getEmailCSVConfig()));
       }
 
-      populateSaveToServerFormats(action);
+      populateSaveToServerFormats(action, skipped);
       setSaveToServerMatch(action.isSaveToServerMatch());
       setSaveToServerExpandSelections(action.isSaveToServerExpandSelections());
       setSaveToServerOnlyDataComponents(action.isSaveToServerOnlyDataComponents());
@@ -139,7 +183,9 @@ public class ViewsheetAction extends ScheduleAction {
       }
    }
 
-   private void populateSaveToServerFormats(inetsoft.sree.schedule.ViewsheetAction action) {
+   private void populateSaveToServerFormats(inetsoft.sree.schedule.ViewsheetAction action,
+                                            List<SkippedFormat> skipped)
+   {
       final int[] saveFormats = action.getSaveFormats();
 
       if(saveFormats.length > 0) {
@@ -147,13 +193,50 @@ public class ViewsheetAction extends ScheduleAction {
       }
 
       for(int saveFormat : saveFormats) {
-         final String format = FileFormatInfo.EXPORT_ALL_NAMES[saveFormat];
+         final String format;
+         final Format apiFormat;
 
-         if(format != null) {
+         if(skipped == null) {
+            format = FileFormatInfo.EXPORT_ALL_NAMES[saveFormat];
+            apiFormat = format == null ? null : Format.valueOf(format.toUpperCase());
+         }
+         else {
+            format = saveFormat >= 0 && saveFormat < FileFormatInfo.EXPORT_ALL_NAMES.length ?
+               FileFormatInfo.EXPORT_ALL_NAMES[saveFormat] : null;
+            Format found = null;
+
+            try {
+               found = format == null ? null : Format.valueOf(format.toUpperCase());
+            }
+            catch(IllegalArgumentException e) {
+               // reported below
+            }
+
+            apiFormat = found;
+
+            if(apiFormat == null) {
+               skipped.add(new SkippedFormat(SkippedFormat.SAVE_FORMAT, saveFormat, null));
+            }
+         }
+
+         if(apiFormat != null) {
             final ServerPathInfo info = action.getFilePathInfo(saveFormat);
-            saveToServerFilePaths.add(new SaveToServerFilePath(Format.valueOf(format.toUpperCase()), info));
+            saveToServerFilePaths.add(new SaveToServerFilePath(apiFormat, info));
          }
       }
+   }
+
+   /**
+    * A stored format of an action that the API cannot represent, reported by {@link
+    * #lenient(inetsoft.sree.schedule.ViewsheetAction, List)}.
+    *
+    * @param kind     {@link #SAVE_FORMAT} or {@link #EMAIL_FORMAT}.
+    * @param formatId the Save to Disk format id, {@code null} for an email format.
+    * @param value    the email file format text, {@code null} for a Save to Disk format.
+    */
+   public record SkippedFormat(String kind, Integer formatId, String value) {
+      public static final String SAVE_FORMAT = "saveFormat";
+      public static final String EMAIL_FORMAT = "emailFormat";
    }
 
    private void populateAlerts(inetsoft.sree.schedule.ViewsheetAction action) {

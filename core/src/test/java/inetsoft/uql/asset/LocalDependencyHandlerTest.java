@@ -24,8 +24,13 @@ package inetsoft.uql.asset;
  * the file-level comment doesn't have to be rewritten every time a new scenario is added.
  */
 
+import inetsoft.report.BaseLayout;
+import inetsoft.report.CellBinding;
 import inetsoft.report.LibManager;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.report.TableCellBinding;
+import inetsoft.report.TableLayout;
+import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -37,6 +42,8 @@ import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.asset.sync.RenameTransformObject;
 import inetsoft.uql.erm.XEntity;
 import inetsoft.uql.erm.XLogicalModel;
+import inetsoft.uql.viewsheet.CalcTableVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +60,11 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,6 +75,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -242,6 +254,78 @@ class LocalDependencyHandlerTest {
                       .toList());
    }
 
+   /*
+    * Bug #79718: a viewsheet that calls a library function only from its onInit or onLoad script
+    * was not recorded as a dependent of the function, so renaming the function never visited it.
+    */
+   @Test
+   void viewsheetOnInitAndOnLoadAreRegisteredAsDependentsOfTheFunctions() throws Exception {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "79718/vs", null);
+      Viewsheet vs = new Viewsheet();
+      vs.getViewsheetInfo().setOnInit(SCRIPT_NAME + "(1);");
+      vs.getViewsheetInfo().setOnLoad(HELPER_SCRIPT_NAME + "(2);");
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateSheetDependencies(vs, sheet, true, false);
+      }
+
+      assertEquals(List.of(sheet.toIdentifier()),
+                   capturedDependencies(scriptEntry(SCRIPT_NAME).toIdentifier()));
+      assertEquals(List.of(sheet.toIdentifier()),
+                   capturedDependencies(scriptEntry(HELPER_SCRIPT_NAME).toIdentifier()));
+   }
+
+   /**
+    * Bug #80071: a viewsheet that calls a library function only from a calc table formula cell
+    * was not recorded as a dependent of the function, so renaming or deleting it never saw it.
+    */
+   @Test
+   void calcTableFormulaCellIsRegisteredAsDependentOfTheFunction() throws Exception {
+      ThreadContext.setContextPrincipal(mockPrincipal());
+      LibManager manager = mock(LibManager.class);
+      when(manager.findScriptName(anyString())).thenAnswer(
+         invocation -> invocation.getArgument(0));
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "80071/vs", null);
+      TableLayout layout = new TableLayout();
+      layout.setColCount(2);
+      BaseLayout.Region region = layout.new Region();
+      region.setRowCount(1);
+      layout.addRegion(new DefaultTableLens(new Object[][] { { "A" }, { 1 } })
+                          .getDescriptor().getRowDataPath(0), region);
+      layout.setCellBinding(0, 0, new TableCellBinding(
+         CellBinding.BIND_FORMULA, SCRIPT_NAME + "(field['x'])"));
+      // a text cell is not script
+      layout.setCellBinding(0, 1, new TableCellBinding(
+         CellBinding.BIND_TEXT, HELPER_SCRIPT_NAME + "(2)"));
+      Viewsheet vs = new Viewsheet();
+      CalcTableVSAssembly calc = new CalcTableVSAssembly(vs, "CalcTable1");
+      calc.setTableLayout(layout);
+      vs.addAssembly(calc);
+
+      try(MockedStatic<LibManagerProvider> provider = mockStatic(LibManagerProvider.class)) {
+         LibManagerProvider libManagerProvider = mock(LibManagerProvider.class);
+         provider.when(LibManagerProvider::getInstance).thenReturn(libManagerProvider);
+         when(libManagerProvider.getManager()).thenReturn(manager);
+
+         handler.updateSheetDependencies(vs, sheet, true, false);
+      }
+
+      assertEquals(List.of(sheet.toIdentifier()),
+                   capturedDependencies(scriptEntry(SCRIPT_NAME).toIdentifier()));
+      verify(dependencyStorageService, never())
+         .put(eq(scriptEntry(HELPER_SCRIPT_NAME).toIdentifier()), any());
+   }
+
    private AssetEntry scriptEntry(String name) {
       return new AssetEntry(AssetRepository.COMPONENT_SCOPE, AssetEntry.Type.SCRIPT, name, null);
    }
@@ -296,6 +380,132 @@ class LocalDependencyHandlerTest {
       return ws;
    }
 
+   /*
+    * Bug #79060: updateWorksheetDependencies() recorded the worksheet -> worksheet edge only for an
+    * outer MirrorTableAssembly. The variable, named group, condition and date range mirrors also
+    * implement MirrorAssembly and are created with the mirrored worksheet's entry, and
+    * Worksheet.getOuterDependents() already walks all of them, but the reverse index never got
+    * their edge. A rename or move of the source worksheet then never reached the mirroring
+    * worksheet. The cause varies with the mirror type (every MirrorAssembly implementor); only the
+    * index writer was narrower than the worksheet model.
+    */
+   @Test
+   void outerVariableMirrorIsIndexed() throws Exception {
+      assertMirrorIndexed(MirrorKind.VARIABLE);
+   }
+
+   @Test
+   void outerNamedGroupMirrorIsIndexed() throws Exception {
+      assertMirrorIndexed(MirrorKind.NAMED_GROUP);
+   }
+
+   @Test
+   void outerConditionMirrorIsIndexed() throws Exception {
+      assertMirrorIndexed(MirrorKind.CONDITION);
+   }
+
+   @Test
+   void outerDateRangeMirrorIsIndexed() throws Exception {
+      assertMirrorIndexed(MirrorKind.DATE_RANGE);
+   }
+
+   @Test
+   void outerTableMirrorIsStillIndexed() throws Exception {
+      assertMirrorIndexed(MirrorKind.TABLE);
+   }
+
+   @Test
+   void outerMirrorsAreRemovedForEveryType() throws Exception {
+      for(MirrorKind kind : MirrorKind.values()) {
+         reset(dependencyStorageService);
+         DependenciesInfo stored = new DependenciesInfo();
+         stored.setDependencies(new ArrayList<>(List.of(worksheet("W2"))));
+         when(dependencyStorageService.get(worksheet("W1").toIdentifier())).thenReturn(stored);
+
+         handler.updateSheetDependencies(worksheetWithMirror(kind, true), worksheet("W2"), false);
+
+         assertTrue(capturedDependencies(worksheet("W1").toIdentifier()).isEmpty(),
+                    kind + ": W2 should no longer depend on W1");
+      }
+   }
+
+   @Test
+   void innerMirrorIsNotIndexed() throws Exception {
+      handler.updateSheetDependencies(worksheetWithMirror(MirrorKind.VARIABLE, false),
+                                      worksheet("W2"), true);
+
+      verify(dependencyStorageService, never()).put(eq(worksheet("W1").toIdentifier()), any());
+   }
+
+   @Test
+   void outerMirrorWithoutAnEntryIsSkipped() throws Exception {
+      MirrorVariableAssembly mirror = mock(MirrorVariableAssembly.class);
+      when(mirror.isOuterMirror()).thenReturn(true);
+      when(mirror.getEntry()).thenReturn(null);
+      Worksheet ws = mock(Worksheet.class);
+      when(ws.getAssemblies()).thenReturn(new Assembly[] { mirror });
+
+      handler.updateSheetDependencies(ws, worksheet("W2"), true);
+
+      verify(dependencyStorageService, never()).put(any(), any());
+   }
+
+   private void assertMirrorIndexed(MirrorKind kind) throws Exception {
+      Worksheet ws = worksheetWithMirror(kind, true);
+      // the writer must agree with the model walk it was narrower than
+      assertEquals(List.of(worksheet("W1")), List.of(ws.getOuterDependents()));
+
+      handler.updateSheetDependencies(ws, worksheet("W2"), true);
+
+      assertEquals(List.of(worksheet("W2").toIdentifier()),
+                   capturedDependencies(worksheet("W1").toIdentifier()));
+   }
+
+   private enum MirrorKind { VARIABLE, NAMED_GROUP, CONDITION, DATE_RANGE, TABLE }
+
+   /**
+    * Creates a worksheet holding one mirror of worksheet "W1" of the given kind, built from the
+    * real mirror class over a real base assembly (the table mirror is a mock, as above).
+    */
+   private Worksheet worksheetWithMirror(MirrorKind kind, boolean outer) {
+      Worksheet src = new Worksheet();
+      Worksheet ws = new Worksheet();
+      AssetEntry entry = worksheet("W1");
+      WSAssembly mirror;
+
+      switch(kind) {
+      case VARIABLE:
+         DefaultVariableAssembly variable = new DefaultVariableAssembly(src, "var");
+         variable.setVariable(new AssetVariable());
+         mirror = new MirrorVariableAssembly(ws, "mirrorVar", entry, outer, variable);
+         break;
+      case NAMED_GROUP:
+         mirror = new MirrorNamedGroupAssembly(
+            ws, "mirrorGroup", entry, outer, new DefaultNamedGroupAssembly(src, "group"));
+         break;
+      case CONDITION:
+         mirror = new MirrorConditionAssembly(
+            ws, "mirrorCondition", entry, outer, new DefaultConditionAssembly(src, "cond"));
+         break;
+      case DATE_RANGE:
+         mirror = new MirrorDateRangeAssembly(
+            ws, "mirrorRange", entry, outer, new DefaultDateRangeAssembly(src, "range"));
+         break;
+      default:
+         MirrorTableAssembly table = mock(MirrorTableAssembly.class);
+         when(table.isOuterMirror()).thenReturn(outer);
+         when(table.getEntry()).thenReturn(entry);
+         when(table.getColumnSelection(false)).thenReturn(new ColumnSelection());
+         Worksheet mocked = mock(Worksheet.class);
+         when(mocked.getAssemblies()).thenReturn(new Assembly[] { table });
+         when(mocked.getOuterDependents()).thenReturn(new AssetEntry[] { entry });
+         return mocked;
+      }
+
+      ws.addAssembly(mirror);
+      return ws;
+   }
+
    private AssetEntry worksheet(String name) {
       return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, name, null);
    }
@@ -322,6 +532,134 @@ class LocalDependencyHandlerTest {
       }
 
       return model;
+   }
+
+   /*
+    * Bug #80472: deleteDependencies() visits every key of the dependency store and used to rewrite
+    * each one that has dependents, even when the deleted asset is not among them. Only keys that
+    * actually list the deleted asset should be written.
+    */
+   @Test
+   void deleteDependenciesOnlyWritesKeysThatListTheEntry() throws Exception {
+      AssetEntry deleted = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "deleted", null);
+      AssetEntry other = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "other", null);
+      DependenciesInfo listing = new DependenciesInfo();
+      listing.setDependencies(new ArrayList<>(List.of(deleted, other)));
+      DependenciesInfo unrelated = new DependenciesInfo();
+      unrelated.setDependencies(new ArrayList<>(List.of(other)));
+      when(dependencyStorageService.getKeys(any())).thenReturn(java.util.Set.of("A", "B"));
+      when(dependencyStorageService.get("A")).thenReturn(listing);
+      when(dependencyStorageService.get("B")).thenReturn(unrelated);
+
+      handler.deleteDependencies(deleted);
+
+      verify(dependencyStorageService).put(eq("A"), any());
+      verify(dependencyStorageService, never()).put(eq("B"), any());
+      assertEquals(List.of(other), listing.getDependencies());
+      assertEquals(List.of(other), unrelated.getDependencies());
+   }
+
+   /*
+    * Bug #81546: renaming a folder updated the dependency store once per renamed sheet, each time
+    * scanning every key (N sheets x K keys reads). The batch overload rewrites the store in a
+    * single pass: one key listing, one read per key, one write per changed key.
+    */
+   @Test
+   void batchRenameScansTheDependencyStoreOnce() throws Exception {
+      int sheets = 20;
+      int keys = 200;
+      Map<AssetObject, AssetObject> renames = new LinkedHashMap<>();
+
+      for(int i = 0; i < sheets; i++) {
+         renames.put(sheet("old" + i), sheet("new" + i));
+      }
+
+      Set<String> keyNames = new LinkedHashSet<>();
+      DependenciesInfo[] infos = new DependenciesInfo[keys];
+
+      for(int k = 0; k < keys; k++) {
+         String name = "K" + k;
+         keyNames.add(name);
+         infos[k] = new DependenciesInfo();
+         // even keys list one renamed sheet, odd keys list none; key 0 lists several
+         List<AssetObject> list = new ArrayList<>(List.of(sheet("untouched")));
+
+         if(k == 0) {
+            list.add(sheet("old1"));
+            list.add(sheet("old2"));
+            list.add(sheet("old3"));
+         }
+         else if(k % 2 == 0) {
+            list.add(sheet("old" + (k % sheets)));
+         }
+
+         infos[k].setDependencies(list);
+         when(dependencyStorageService.get(name)).thenReturn(infos[k]);
+      }
+
+      when(dependencyStorageService.getKeys(any())).thenReturn(keyNames);
+
+      handler.updateDependencies(renames);
+
+      verify(dependencyStorageService, times(1)).getKeys(any());
+      verify(dependencyStorageService, times(keys)).get(anyString());
+      verify(dependencyStorageService, times(keys / 2)).put(anyString(), any());
+      verify(dependencyStorageService, never()).put(eq("K1"), any());
+      assertEquals(List.of(sheet("untouched"), sheet("new1"), sheet("new2"), sheet("new3")),
+                   infos[0].getDependencies());
+   }
+
+   // a key that lists several renamed sheets is written once with all of them replaced
+   @Test
+   void batchRenameWritesAKeyOnceForSeveralSheets() throws Exception {
+      DependenciesInfo info = new DependenciesInfo();
+      info.setDependencies(new ArrayList<>(List.of(sheet("a"), sheet("b"))));
+      info.setEmbedDependencies(new ArrayList<>(List.of(sheet("a"))));
+      when(dependencyStorageService.getKeys(any())).thenReturn(Set.of("K"));
+      when(dependencyStorageService.get("K")).thenReturn(info);
+
+      handler.updateDependencies(Map.of(sheet("a"), sheet("a2"), sheet("b"), sheet("b2")));
+
+      verify(dependencyStorageService, times(1)).put(eq("K"), any());
+      assertEquals(List.of(sheet("a2"), sheet("b2")), info.getDependencies());
+      assertEquals(List.of(sheet("a2")), info.getEmbedDependencies());
+   }
+
+   // an overlapping map (a -> b, b -> c) replaces each element once, by its original identifier
+   @Test
+   void batchRenameDoesNotChainOverlappingRenames() throws Exception {
+      DependenciesInfo info = new DependenciesInfo();
+      info.setDependencies(new ArrayList<>(List.of(sheet("a"), sheet("b"))));
+      when(dependencyStorageService.getKeys(any())).thenReturn(Set.of("K"));
+      when(dependencyStorageService.get("K")).thenReturn(info);
+
+      handler.updateDependencies(Map.of(sheet("a"), sheet("b"), sheet("b"), sheet("c")));
+
+      assertEquals(List.of(sheet("b"), sheet("c")), info.getDependencies());
+   }
+
+   // the single pair method behaves as before: it replaces the entry and writes only that key
+   @Test
+   void singleRenameStillReplacesTheEntry() throws Exception {
+      DependenciesInfo listing = new DependenciesInfo();
+      listing.setDependencies(new ArrayList<>(List.of(sheet("a"))));
+      DependenciesInfo unrelated = new DependenciesInfo();
+      unrelated.setDependencies(new ArrayList<>(List.of(sheet("z"))));
+      when(dependencyStorageService.getKeys(any())).thenReturn(Set.of("A", "B"));
+      when(dependencyStorageService.get("A")).thenReturn(listing);
+      when(dependencyStorageService.get("B")).thenReturn(unrelated);
+
+      handler.updateDependencies(sheet("a"), sheet("a2"));
+
+      verify(dependencyStorageService).put(eq("A"), any());
+      verify(dependencyStorageService, never()).put(eq("B"), any());
+      assertEquals(List.of(sheet("a2")), listing.getDependencies());
+   }
+
+   private AssetEntry sheet(String name) {
+      return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, name, null);
    }
 
    private String identifier(AssetEntry.Type type, String name) {

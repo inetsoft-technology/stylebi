@@ -55,7 +55,69 @@ public class GeoApplyResponse {
       this.runtimeId = runtimeId;
    }
 
+   /** Number of manual mappings that were stored on the chart. */
+   public Integer getApplied() {
+      return applied;
+   }
+
+   public void setApplied(Integer applied) {
+      this.applied = applied;
+   }
+
+   /**
+    * Requested targets that were refused (not a feature of the map type, or ambiguous); their
+    * source values stay unmatched. Empty when every target was accepted.
+    */
+   public List<RejectedTarget> getRejectedTargets() {
+      return rejectedTargets;
+   }
+
+   public void setRejectedTargets(List<RejectedTarget> rejectedTargets) {
+      this.rejectedTargets = rejectedTargets;
+   }
+
+   public static class RejectedTarget {
+      public RejectedTarget() {
+      }
+
+      public RejectedTarget(String value, String target, String reason) {
+         this.value = value;
+         this.target = target;
+         this.reason = reason;
+      }
+
+      public String getValue() {
+         return value;
+      }
+
+      public void setValue(String value) {
+         this.value = value;
+      }
+
+      public String getTarget() {
+         return target;
+      }
+
+      public void setTarget(String target) {
+         this.target = target;
+      }
+
+      public String getReason() {
+         return reason;
+      }
+
+      public void setReason(String reason) {
+         this.reason = reason;
+      }
+
+      private String value;
+      private String target;
+      private String reason;
+   }
+
    private String status;
    private List<String> stillUnmatched;
+   private Integer applied;
+   private List<RejectedTarget> rejectedTargets;
    private String runtimeId;
 }

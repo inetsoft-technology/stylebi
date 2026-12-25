@@ -34,11 +34,18 @@ import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.model.condition.ConditionExpression;
+import inetsoft.web.composer.model.condition.ConditionModel;
+import inetsoft.web.composer.model.condition.ConditionValueModel;
+import inetsoft.web.composer.model.condition.JunctionOperatorModel;
 import inetsoft.web.composer.model.condition.ConditionUtil;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class NamedGroupInfoModel implements Serializable {
    public NamedGroupInfoModel() {
@@ -271,6 +278,108 @@ public class NamedGroupInfoModel implements Serializable {
       conditionList.append(new JunctionOperator(JunctionOperator.AND, level));
       conditionList.append(new ConditionItem(attribute, end, level));
    }
+
+   /**
+    * The {group name -> member values} of an EXPERT group whose every group is a plain
+    * membership list -- positive EQUAL_TO / NULL ("" member) / ONE_OF conditions on the given
+    * column, OR-joined at level 0 -- or null when the group is anything else (or in any doubt).
+    * Values come from the conditions, as the flat {@code groups} list drops the "" member.
+    * This is the shape a chart's value group takes once a chart write has promoted it to an
+    * EXPERT group, so the wiz read side and the Composer group operations both recognize it
+    * through here.
+    *
+    * @param column the dimension's own column name the conditions must be on.
+    */
+   public Map<String, List<Object>> plainMembership(String column) {
+      if(getType() != XNamedGroupInfo.EXPERT_NAMEDGROUP_INFO || getConditions() == null ||
+         getConditions().isEmpty() || column == null)
+      {
+         return null;
+      }
+
+      Map<String, List<Object>> result = new LinkedHashMap<>();
+
+      for(ConditionExpression ce : getConditions()) {
+         Object[] list = ce == null ? null : ce.getList();
+
+         if(ce == null || ce.getName() == null || list == null || list.length == 0 ||
+            list.length % 2 == 0)
+         {
+            return null;
+         }
+
+         List<Object> values = new ArrayList<>();
+
+         for(int i = 0; i < list.length; i++) {
+            if(i % 2 == 1) {
+               if(!(list[i] instanceof JunctionOperatorModel junction) ||
+                  junction.getType() != JunctionOperator.OR || junction.getLevel() != 0)
+               {
+                  return null;
+               }
+
+               continue;
+            }
+
+            if(!(list[i] instanceof ConditionModel cond) || cond.isNegated() ||
+               cond.getLevel() != 0 || cond.getField() == null ||
+               !column.equals(cond.getField().getName()))
+            {
+               return null;
+            }
+
+            ConditionValueModel[] cvs = cond.getValues();
+
+            if(cond.getOperation() == XCondition.NULL) {
+               if(cvs != null && cvs.length > 0) {
+                  return null;
+               }
+
+               values.add("");
+            }
+            else if(cond.getOperation() == XCondition.EQUAL_TO ||
+                    cond.getOperation() == XCondition.ONE_OF)
+            {
+               if(cvs == null || cvs.length == 0 ||
+                  cond.getOperation() == XCondition.EQUAL_TO && cvs.length != 1)
+               {
+                  return null;
+               }
+
+               for(ConditionValueModel cv : cvs) {
+                  if(cv == null || !ConditionValueModel.VALUE.equals(cv.getType())) {
+                     return null;
+                  }
+
+                  values.add(plainValue(cv.getValue()));
+               }
+            }
+            else {
+               return null;
+            }
+         }
+
+         result.put(ce.getName(), values);
+      }
+
+      return result;
+   }
+
+   /** Strips the JDBC date/time escape ({d '..'}, {t '..'}, {ts '..'}) a date member reads as. */
+   private static Object plainValue(Object value) {
+      if(value instanceof String str) {
+         Matcher matcher = JDBC_ESCAPE.matcher(str.trim());
+
+         if(matcher.matches()) {
+            return matcher.group(1);
+         }
+      }
+
+      return value;
+   }
+
+   private static final Pattern JDBC_ESCAPE =
+      Pattern.compile("\\{(?:d|t|ts)\\s+'([^']*)'\\}");
 
    public void addOriginalExpertCondition(ConditionExpression conditionExpression) {
       if(conditionExpression == null || conditionExpression.getName() == null) {

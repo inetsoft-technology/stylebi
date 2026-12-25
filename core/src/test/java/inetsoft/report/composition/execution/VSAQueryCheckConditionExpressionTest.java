@@ -72,6 +72,22 @@ class VSAQueryCheckConditionExpressionTest {
       assertTrue(error.contains("undefinedFn"), error);
    }
 
+   /** The list guard tests {@code instanceof Object[]}, as ConditionGroup does at refresh time. */
+   @Test
+   void evaluatedListIsAnObjectArray() throws Exception {
+      VSAQuery.ExpressionResult result =
+         VSAQuery.evaluateConditionExpression("['CA','NY']", sandbox());
+
+      assertNull(result.error());
+      Object[] list = assertInstanceOf(Object[].class, result.value());
+      assertArrayEquals(new Object[] { "CA", "NY" }, list);
+   }
+
+   @Test
+   void evaluatedScalarIsReturnedAsIs() throws Exception {
+      assertEquals("NY", VSAQuery.evaluateConditionExpression("'NY'", sandbox()).value());
+   }
+
    @Test
    void goodExpressionReturnsNull() throws Exception {
       assertNull(VSAQuery.checkConditionExpression("10 + 1", sandbox()));
@@ -80,6 +96,20 @@ class VSAQueryCheckConditionExpressionTest {
    @Test
    void unboundParameterIsNotAFalseWarning() throws Exception {
       assertNull(VSAQuery.checkConditionExpression("parameter.foo + 1", sandbox()));
+   }
+
+   /**
+    * Bug #79976: the engine maps JS null/undefined and NaN/Infinity to a Java null, with no error,
+    * which is what set_condition's null-result warning keys on.
+    */
+   @Test
+   void nullUndefinedAndNaNEvaluateToJavaNullWithoutAnError() throws Exception {
+      for(String exp : new String[] { "null", "undefined", "0/0", "1/0" }) {
+         VSAQuery.ExpressionResult result = VSAQuery.evaluateConditionExpression(exp, sandbox());
+
+         assertNull(result.error(), exp);
+         assertNull(result.value(), exp);
+      }
    }
 
    /** A SyntaxError thrown while running is a runtime error, possibly transient: warn only. */

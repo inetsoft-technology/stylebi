@@ -22,6 +22,8 @@ import inetsoft.uql.rest.pagination.*;
 import inetsoft.uql.tabular.*;
 import inetsoft.sree.SreeEnv;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @View(vertical = true, value = {
@@ -108,13 +110,26 @@ public class ServiceNowQuery extends EndpointJsonQuery<ServiceNowEndpoint> {
       final PaginationType pageType = endpoint.getPageType();
 
       if(endpoint.isPaged()) {
-         if(pageType == PaginationType.OFFSET){
+         if(pageType == PaginationType.OFFSET && isChangeApi(endpoint)) {
+            // The Change Management API reads from record 1, not 0, and ends every list with a
+            // {"__meta": ...} element, so that element is not counted as a record. A page that
+            // is not full is the last one: the Change API has no empty page to wait for.
             paginationSpec = PaginationSpec.builder()
                .type(PaginationType.OFFSET)
                .offsetParam(PaginationParamType.QUERY, "sysparm_offset")
                .maxResultsPerPageParam(PaginationParamType.QUERY, "sysparm_limit")
                .maxResultsPerPage(1000)
-               .baseRecordLength(1)
+               .recordCountPath(CHANGE_API_RECORD_COUNT_PATH)
+               .stopOnShortPage(true)
+               .build();
+         }
+         else if(pageType == PaginationType.OFFSET) {
+            paginationSpec = PaginationSpec.builder()
+               .type(PaginationType.OFFSET)
+               .offsetParam(PaginationParamType.QUERY, "sysparm_offset")
+               .maxResultsPerPageParam(PaginationParamType.QUERY, "sysparm_limit")
+               .maxResultsPerPage(1000)
+               .zeroBasedPageIndex(true)
                .recordCountPath("$.result.length()")
                .build();
          }
@@ -125,7 +140,6 @@ public class ServiceNowQuery extends EndpointJsonQuery<ServiceNowEndpoint> {
                .maxResultsPerPageParam(PaginationParamType.QUERY, "sysparm_per_page")
                .maxResultsPerPage(100)
                .recordCountPath("$.result.length()")
-               .baseRecordLength(1)
                .build();
          }
       }
@@ -136,6 +150,23 @@ public class ServiceNowQuery extends EndpointJsonQuery<ServiceNowEndpoint> {
       }
    }
 
+   /**
+    * The Change Management API appends a trailing {@code {"__meta": {...}}} element (encoded
+    * query and paging info) to the {@code result} array. Left in place it loads as an extra,
+    * empty row, so drop an element whose only key is {@code __meta}. Records that merely carry
+    * a {@code __meta} key beside other fields are kept.
+    */
+   @Override
+   public List<String> resolveExcludedJsonPaths() {
+      List<String> paths = new ArrayList<>(super.resolveExcludedJsonPaths());
+
+      if(!paths.contains(META_ELEMENT_PATH)) {
+         paths.add(META_ELEMENT_PATH);
+      }
+
+      return paths;
+   }
+
    @Override
    public Map<String, ServiceNowEndpoint> getEndpointMap() {
       if("true".equals(SreeEnv.getProperty("debug.endpoints"))) {
@@ -144,6 +175,20 @@ public class ServiceNowQuery extends EndpointJsonQuery<ServiceNowEndpoint> {
 
       return Singleton.INSTANCE.endpoints;
    }
+
+   private static boolean isChangeApi(ServiceNowEndpoint endpoint) {
+      final String suffix = endpoint.getSuffix();
+      return suffix != null && suffix.startsWith(CHANGE_API_PREFIX);
+   }
+
+   private static final String CHANGE_API_PREFIX = "/sn_chg_rest/";
+
+   /** Selects the elements of {@code result} that are not the trailing {@code __meta} element. */
+   static final String CHANGE_API_RECORD_COUNT_PATH =
+      "$.result[?(!(@.__meta && @.length()==1))]";
+
+   private static final String META_ELEMENT_PATH =
+      "$.result[?(@.__meta && @.length()==1)]";
 
    enum Singleton {
       INSTANCE;

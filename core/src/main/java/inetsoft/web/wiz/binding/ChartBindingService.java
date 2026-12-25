@@ -18,15 +18,26 @@
 package inetsoft.web.wiz.binding;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.calc.ValueOfCalc;
+import inetsoft.report.internal.graph.ChangeChartProcessor;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.XAggregateRef;
+import inetsoft.uql.viewsheet.VSDataRef;
+import inetsoft.uql.viewsheet.XDimensionRef;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.graph.AbstractCalc;
 import inetsoft.uql.viewsheet.graph.AestheticRef;
+import inetsoft.uql.viewsheet.graph.CandleChartInfo;
 import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.ChartBindable;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.GanttChartInfo;
 import inetsoft.uql.viewsheet.graph.GanttVSChartInfo;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.PlotDescriptor;
@@ -38,8 +49,11 @@ import inetsoft.web.binding.controller.SwapXYBindingService;
 import inetsoft.web.binding.event.ChangeChartRefEvent;
 import inetsoft.web.binding.event.ChangeChartTypeEvent;
 import inetsoft.web.binding.event.ChangeSeparateStatusEvent;
+import inetsoft.web.binding.model.BDimensionRefModel;
 import inetsoft.web.binding.model.BindingModel;
 import inetsoft.web.binding.model.ChartBindingModel;
+import inetsoft.web.binding.model.GroupCondition;
+import inetsoft.web.binding.model.NamedGroupInfoModel;
 import inetsoft.web.binding.model.graph.AestheticInfo;
 import inetsoft.web.binding.model.graph.ChartAggregateRefModel;
 import inetsoft.web.binding.model.graph.ChartDimensionRefModel;
@@ -57,7 +71,12 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Chart data-binding mutations: shelves, chart type, and axis swap.
@@ -99,11 +118,18 @@ public class ChartBindingService {
    public List<String> setShelf(String sessionToken, Principal user, String assemblyName, String shelf,
                         List<FieldRef> fields, String sourceTable, String linkUri) throws Exception
    {
-      return sessions.mutate(sessionToken, user,
-         ChartRenderCheck.checked(assemblyName, (rvs, runtimeId, dispatcher) -> {
+      List<String> notes = new ArrayList<>();
+      List<String> warnings = mutateReportingNotes(sessions, sessionToken, user,
+         ChartRenderCheck.checked(assemblyName, scriptExpressions(fields),
+            (rvs, runtimeId, dispatcher) -> {
          ChartVSAssembly chart = requireChart(rvs, assemblyName);
          ChartBindingModel model = (ChartBindingModel) binding.createModel(chart);
          applySource(model, sourceTable);
+         List<ChartHyperlinkCarry.Saved> links =
+            ChartHyperlinkCarry.snapshot(chart.getVSChartInfo(), shelf);
+         ChartHighlightSweep.Snapshot highlights =
+            ChartHighlightSweep.snapshot(chart.getVSChartInfo());
+         List<ChartAxisCarry.Saved> axes = ChartAxisCarry.snapshot(chart.getVSChartInfo(), shelf);
          ChartBindingMutator.setShelf(
             model, shelf, fields, rvs,
             BindingSources.effective(chart.getSourceInfo(), model.getSource()), refModelService,
@@ -113,11 +139,26 @@ public class ChartBindingService {
          event.setName(assemblyName);
          event.setFieldType(shelf);
          event.setModel(model);
+         Set<String> measuresBefore = measureNames(chart.getVSChartInfo());
+
+         if("x".equals(shelf) || "y".equals(shelf)) {
+            fixParetoSorting(model, chart.getVSChartInfo());
+         }
+
          refService.changeChartRef(runtimeId, event, user, dispatcher, linkUri);
+         fixNewMeasureColors(requireChart(rvs, assemblyName).getVSChartInfo(), measuresBefore);
+
+         Set<String> reported = new HashSet<>();
+         notes.addAll(ChartHyperlinkCarry.reapply(
+            requireChart(rvs, assemblyName).getVSChartInfo(), shelf, links, reported));
+         notes.addAll(ChartHighlightSweep.sweep(
+            requireChart(rvs, assemblyName).getVSChartInfo(), highlights, reported));
+         reapplyAxes(rvs, assemblyName, shelf, axes);
 
          try {
             requireCalculatorsResolved(requireChart(rvs, assemblyName).getVSChartInfo(), shelf,
                                        fields);
+            requireCalculatorShiftsLand(requireChart(rvs, assemblyName).getVSChartInfo());
          }
          catch(IllegalArgumentException e) {
             // The write is already committed here and mutate() does not undo a thrown mutation.
@@ -135,6 +176,160 @@ public class ChartBindingService {
             throw new IllegalArgumentException(refusalMessage(e.getMessage(), restored), e);
          }
       }));
+
+      return withNotes(warnings, notes);
+   }
+
+   /** Full names of the aggregates currently bound on x/y, or empty when there is no chart info. */
+   static Set<String> measureNames(VSChartInfo info) {
+      Set<String> names = new java.util.HashSet<>();
+
+      if(info != null) {
+         ChartRef[] refs = info.getModelRefs(false);
+
+         if(refs != null) {
+            for(ChartRef ref : refs) {
+               if(ref instanceof ChartAggregateRef) {
+                  names.add(ref.getFullName());
+               }
+            }
+         }
+      }
+
+      return names;
+   }
+
+   /**
+    * Bug #81513: a pareto chart sorts its last dimension by the last measure, descending, as the
+    * Composer does on every drop ({@code ChangeChartDataProcessor} -> {@code fixParetoSorting}).
+    * The sort is written on the model, before {@code changeChartRef} executes the chart: a value
+    * sort applies at query time, so fixing it on the chart afterwards left the cached data in the
+    * ascending order. A no-op for any other chart type; a named group's specific order is kept.
+    */
+   static void fixParetoSorting(ChartBindingModel model, VSChartInfo info) {
+      if(model == null || info == null ||
+         new ChangeChartProcessor().getRTChartType(info) != GraphTypes.CHART_PARETO)
+      {
+         return;
+      }
+
+      ChartDimensionRefModel dimension = lastRef(model.getXFields(), model.getYFields(),
+                                                 ChartDimensionRefModel.class);
+      ChartAggregateRefModel aggregate = lastRef(model.getYFields(), model.getXFields(),
+                                                 ChartAggregateRefModel.class);
+
+      if(dimension == null || aggregate == null) {
+         return;
+      }
+
+      dimension.setSortByCol(((XAggregateRef) aggregate.createDataRef()).getFullName(false));
+
+      if((dimension.getOrder() & XConstants.SORT_SPECIFIC) == 0 ||
+         dimension.getNamedGroupInfo() == null)
+      {
+         dimension.setOrder(XConstants.SORT_VALUE_DESC);
+      }
+   }
+
+   private static <T> T lastRef(List<ChartRefModel> first, List<ChartRefModel> second,
+                                Class<T> type)
+   {
+      for(List<ChartRefModel> refs : java.util.Arrays.asList(first, second)) {
+         if(refs != null) {
+            for(int i = refs.size() - 1; i >= 0; i--) {
+               if(type.isInstance(refs.get(i))) {
+                  return type.cast(refs.get(i));
+               }
+            }
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * Bug #81444: gives each measure this write added its own palette colour, as the Composer's
+    * drag-and-drop does ({@code ChartDndHandler} -> {@code GraphUtil.fixStaticColorFrame}).
+    * {@code toChartRef} builds every measure with the same default static colour, and the
+    * render-time fix only repairs a runtime copy (and is skipped on a multi-style chart), so
+    * without this the stored binding gave every measure one colour. Measures that were already
+    * bound keep what they had.
+    */
+   static void fixNewMeasureColors(VSChartInfo info, Set<String> measuresBefore) {
+      if(info == null || measuresBefore == null) {
+         return;
+      }
+
+      ChartRef[] refs = info.getModelRefs(false);
+
+      if(refs == null) {
+         return;
+      }
+
+      for(ChartRef ref : refs) {
+         if(ref instanceof ChartAggregateRef aggregate &&
+            !measuresBefore.contains(ref.getFullName()))
+         {
+            GraphUtil.fixStaticColorFrame(aggregate, info, null);
+         }
+      }
+   }
+
+   /**
+    * Bug #81636: puts the axis descriptors the shelf write dropped back on the refs that stayed,
+    * then rebuilds the runtime refs and discards the cached graph, which was drawn from the
+    * default descriptors and would otherwise keep serving them.
+    */
+   private static void reapplyAxes(RuntimeViewsheet rvs, String assemblyName, String shelf,
+                                   List<ChartAxisCarry.Saved> saved)
+      throws Exception
+   {
+      ChartVSAssembly chart = requireChart(rvs, assemblyName);
+      VSChartInfo info = chart.getVSChartInfo();
+
+      if(!ChartAxisCarry.reapply(info, shelf, saved)) {
+         return;
+      }
+
+      ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).resetRuntimeValues();
+      info.clearRuntime();
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+      if(box != null) {
+         box.updateAssembly(chart.getAbsoluteName());
+         box.clearGraph(chart.getAbsoluteName());
+      }
+   }
+
+   /**
+    * The {@code "=script"} values a write carries (column, aggregate, date level), for the refusal
+    * that names the expression when one of them does not parse or fails to evaluate (bug #79503).
+    */
+   public static List<String> scriptExpressions(FieldRef... fields) {
+      return scriptExpressions(fields == null ? List.<FieldRef>of() : java.util.Arrays.asList(fields));
+   }
+
+   /** @see #scriptExpressions(FieldRef...) */
+   public static List<String> scriptExpressions(List<FieldRef> fields) {
+      List<String> expressions = new ArrayList<>();
+
+      if(fields != null) {
+         for(FieldRef field : fields) {
+            if(field == null) {
+               continue;
+            }
+
+            for(String value : new String[] { field.column(), field.aggregate(),
+                                              field.dateLevel() })
+            {
+               if(value != null && value.startsWith("=") && !expressions.contains(value)) {
+                  expressions.add(value);
+               }
+            }
+         }
+      }
+
+      return expressions;
    }
 
    /** Appends whether the refused write was undone -- "not applied" only when it really was. */
@@ -178,6 +373,123 @@ public class ChartBindingService {
    }
 
    /**
+    * Post-write check (bug #81687): a CHANGE/VALUE calculator with a Previous Year/Quarter/Week/
+    * Month shift looks the shifted date up among its dimension's own values, so a shift that is
+    * not a whole number of that dimension's date buckets (year with from 5/6/7, quarter with 6/7,
+    * month with 6) matches nothing and every cell renders blank. Run on the final chart info so
+    * the order the calculator and the level were written in does not matter; the same rule the
+    * crosstab enforces. Calculators with no named dimension, or whose dimension is not found, are
+    * never refused.
+    */
+   public static void requireCalculatorShiftsLand(VSChartInfo info) {
+      if(info == null) {
+         return;
+      }
+
+      List<ChartAggregateRef> aggregates = new ArrayList<>();
+
+      for(ChartRef[] refs : new ChartRef[][] {info.getXFields(), info.getYFields()}) {
+         for(ChartRef ref : refs == null ? new ChartRef[0] : refs) {
+            if(ref instanceof ChartAggregateRef aggregate) {
+               aggregates.add(aggregate);
+            }
+         }
+      }
+
+      List<ChartAggregateRef> aesthetic = info.getAestheticAggregateRefs(false);
+
+      if(aesthetic != null) {
+         aggregates.addAll(aesthetic);
+      }
+
+      List<ChartRef> single = new ArrayList<>();
+
+      if(info instanceof CandleChartInfo candle) {
+         single.addAll(java.util.Arrays.asList(
+            candle.getOpenField(), candle.getHighField(), candle.getLowField(),
+            candle.getCloseField()));
+      }
+
+      if(info instanceof GanttChartInfo gantt) {
+         single.addAll(java.util.Arrays.asList(
+            gantt.getStartField(), gantt.getEndField(), gantt.getMilestoneField()));
+      }
+
+      for(ChartRef ref : single) {
+         if(ref instanceof ChartAggregateRef aggregate) {
+            aggregates.add(aggregate);
+         }
+      }
+
+      ChartBindable bound = info instanceof GanttVSChartInfo gantt &&
+         gantt.getStartField() instanceof ChartBindable start ? start : info;
+
+      for(AestheticRef channel : new AestheticRef[] {
+         bound.getColorField(), bound.getShapeField(), bound.getSizeField(),
+         bound.getTextField()})
+      {
+         if(channel != null && channel.getDataRef() instanceof ChartAggregateRef aggregate) {
+            aggregates.add(aggregate);
+         }
+      }
+
+      for(ChartAggregateRef aggregate : aggregates) {
+         if(!(aggregate.getCalculator() instanceof ValueOfCalc calc) ||
+            calc.getFrom() < ValueOfCalc.PREVIOUS_YEAR || calc.getFrom() > ValueOfCalc.PREVIOUS_MONTH)
+         {
+            continue;
+         }
+
+         String target = calc.getColumnName();
+
+         if(target == null || target.isBlank() || AbstractCalc.ROW_INNER.equals(target.trim()) ||
+            AbstractCalc.COLUMN_INNER.equals(target.trim()))
+         {
+            continue;
+         }
+
+         List<ChartRef> dims = new ArrayList<>();
+
+         for(ChartRef[] refs : new ChartRef[][] {
+            info.getXFields(), info.getYFields(), info.getGroupFields()})
+         {
+            for(ChartRef ref : refs == null ? new ChartRef[0] : refs) {
+               if(ref instanceof XDimensionRef && ref instanceof VSDataRef) {
+                  dims.add(ref);
+               }
+            }
+         }
+
+         // The exact full name; a bare column name (a chart not yet fixed up by the runtime, as
+         // the create route builds it) only when it names one dimension.
+         List<ChartRef> named = dims.stream()
+            .filter(d -> target.trim().equalsIgnoreCase(((VSDataRef) d).getFullName())).toList();
+
+         if(named.isEmpty()) {
+            List<ChartRef> bare = dims.stream()
+               .filter(d -> target.trim().equalsIgnoreCase(((VSDataRef) d).getName())).toList();
+            named = bare.size() == 1 ? bare : List.of();
+         }
+
+         for(ChartRef ref : named) {
+            XDimensionRef dim = (XDimensionRef) ref;
+            VSDataRef data = (VSDataRef) ref;
+
+            if(CalculatorShift.smallerThanBucket(dim.getDateLevel(), calc.getFrom())) {
+               throw new IllegalArgumentException(
+                  "calculateInfo.from " + calc.getFrom() + " (" +
+                  CalculatorShift.previousName(calc.getFrom()) + ") on " +
+                  aggregate.getFullName() + " cannot be computed: its calculator dimension '" +
+                  data.getFullName() + "' is bound at " +
+                  DateLevels.name(String.valueOf(dim.getDateLevel())) + ", a bucket the " +
+                  CalculatorShift.previousName(calc.getFrom()) + " shift does not land on, so " +
+                  "every cell would be blank. " + CalculatorShift.advice(calc.getFrom()));
+            }
+         }
+      }
+   }
+
+   /**
     * Post-write read-back for an aesthetic channel (bug #78751): the same refusal as the shelf
     * write, applied to the calculator of the measure now bound on {@code channel}.
     */
@@ -199,9 +511,225 @@ public class ChartBindingService {
          default -> null;
       };
 
+      requireAestheticCalculatorResolvedOn(info, aesthetic, field);
+   }
+
+   /**
+    * {@link #requireAestheticCalculatorResolved(VSChartInfo, String, FieldRef)} for a field that
+    * lives somewhere other than the chart-level slot (bug #80332: one measure's own field on a
+    * multi-style chart), which that lookup would not find and so would silently pass.
+    *
+    * @param aesthetic the runtime ref now bound where the field was written.
+    */
+   static void requireAestheticCalculatorResolvedOn(VSChartInfo info, AestheticRef aesthetic,
+                                                    FieldRef field)
+   {
+      if(info == null || field == null) {
+         return;
+      }
+
       if(aesthetic != null && aesthetic.getDataRef() instanceof XAggregateRef aggregate) {
          CalculatorColumnRefs.requireResolved(info, field.calculateInfo(), aggregate.getCalculator());
       }
+   }
+
+   /**
+    * Post-write read-back (bug #79666): a named group sent on an aesthetic dimension must still be
+    * on the channel after the runtime processed the write.
+    * {@code ChangeChartProcessor.syncNamedGroup} makes an aesthetic ref take the named group of a
+    * shelf dimension on the same column, so when that shelf dimension is plain the group is
+    * overwritten with none and the write would otherwise be reported as success with no grouping.
+    */
+   static void requireAestheticNamedGroupKept(VSChartInfo info, String channel, FieldRef field) {
+      if(info == null || field == null || !"dimension".equalsIgnoreCase(field.type())) {
+         return;
+      }
+
+      boolean groupSent = field.namedGroupValues() != null ||
+         field.namedGroup() != null && !field.namedGroup().isBlank();
+
+      if(!groupSent) {
+         return;
+      }
+
+      ChartBindable bound = info instanceof GanttVSChartInfo gantt &&
+         gantt.getStartField() instanceof ChartBindable start ? start : info;
+      AestheticRef aesthetic = switch(channel == null ? "" : channel.toLowerCase()) {
+         case "color" -> bound.getColorField();
+         case "shape" -> bound.getShapeField();
+         case "size" -> bound.getSizeField();
+         case "text" -> bound.getTextField();
+         default -> null;
+      };
+
+      requireAestheticNamedGroupKeptOn(aesthetic, channel, field);
+   }
+
+   /**
+    * {@link #requireAestheticNamedGroupKept(VSChartInfo, String, FieldRef)} for a field that lives
+    * somewhere other than the chart-level slot (bug #80332: one measure's own field).
+    *
+    * @param aesthetic the runtime ref now bound where the field was written.
+    */
+   static void requireAestheticNamedGroupKeptOn(AestheticRef aesthetic, String channel,
+                                                FieldRef field)
+   {
+      if(field == null || !"dimension".equalsIgnoreCase(field.type())) {
+         return;
+      }
+
+      boolean groupSent = field.namedGroupValues() != null ||
+         field.namedGroup() != null && !field.namedGroup().isBlank();
+
+      if(!groupSent) {
+         return;
+      }
+
+      if(aesthetic != null && aesthetic.getDataRef() instanceof XDimensionRef dimension &&
+         dimension.getNamedGroupInfo() == null)
+      {
+         throw new IllegalArgumentException(
+            "The named group on '" + field.column() + "' was not applied to the " + channel +
+            " channel: the same column is already bound on a chart shelf without a group, and a " +
+            "chart keeps one grouping per column, so the shelf's wins. Put the named group on " +
+            "that shelf dimension with set_chart_shelf first (the " + channel + " channel then " +
+            "follows it), or bind the " + channel + " channel without a named group.");
+      }
+   }
+
+   /**
+    * Pre-write check (bug #80062): a named group sent on an aesthetic dimension must not differ
+    * from the group of a shelf (x/y/group) dimension on the same column.
+    * {@code ChangeChartProcessor.syncNamedGroup} copies the shelf group onto the aesthetic ref
+    * whenever the two differ, so the sent group would be replaced silently by the shelf's and the
+    * write reported as success. A chart keeps one grouping per column; the shelf's wins, so the
+    * write is refused instead. Groups are compared structurally (group names and member values,
+    * order ignored), so sending the identical group on the shelf and the channel stays allowed.
+    * A shelf dimension without a group is left to {@link #requireAestheticNamedGroupKept}.
+    *
+    * @param model the chart model after the aesthetic field was applied, before it is written
+    */
+   static void requireAestheticNamedGroupAgreesWithShelf(ChartBindingModel model, String channel,
+                                                         FieldRef field)
+   {
+      requireAestheticNamedGroupAgreesWithShelf(
+         model, channel, field,
+         model == null || channel == null
+            ? null : ChartAestheticMutator.read(model, channel.toLowerCase()));
+   }
+
+   /**
+    * @param aesthetic the field as written, wherever it lives: the chart-level slot for the
+    *        three-argument form, or (bug #80332) one measure's own slot, which that form would not
+    *        find and so would silently pass.
+    */
+   static void requireAestheticNamedGroupAgreesWithShelf(ChartBindingModel model, String channel,
+                                                         FieldRef field, AestheticInfo aesthetic)
+   {
+      if(model == null || field == null || channel == null ||
+         !"dimension".equalsIgnoreCase(field.type()))
+      {
+         return;
+      }
+
+      boolean groupSent = field.namedGroupValues() != null ||
+         field.namedGroup() != null && !field.namedGroup().isBlank();
+
+      if(!groupSent) {
+         return;
+      }
+
+      if(aesthetic == null || !(aesthetic.getDataInfo() instanceof BDimensionRefModel sent) ||
+         !hasNamedGroup(sent.getNamedGroupInfo()))
+      {
+         return;
+      }
+
+      List<ChartRefModel> shelves = new ArrayList<>();
+
+      if(model.getXFields() != null) {
+         shelves.addAll(model.getXFields());
+      }
+
+      if(model.getYFields() != null) {
+         shelves.addAll(model.getYFields());
+      }
+
+      if(model.getGroupFields() != null) {
+         shelves.addAll(model.getGroupFields());
+      }
+
+      for(ChartRefModel shelf : shelves) {
+         if(!(shelf instanceof BDimensionRefModel dimension) ||
+            !hasNamedGroup(dimension.getNamedGroupInfo()) ||
+            !ChartBindingMutator.matches(dimension, field) ||
+            namedGroupSignature(sent.getNamedGroupInfo())
+               .equals(namedGroupSignature(dimension.getNamedGroupInfo())))
+         {
+            continue;
+         }
+
+         throw new IllegalArgumentException(
+            "The named group sent for the " + channel + " channel on '" + field.column() + "' (" +
+            describeNamedGroup(sent.getNamedGroupInfo()) + ") conflicts with the group on the " +
+            "chart shelf's '" + field.column() + "' (" +
+            describeNamedGroup(dimension.getNamedGroupInfo()) + "): a chart keeps one grouping " +
+            "per column and the shelf's wins, so the " + channel + " channel would silently " +
+            "show the shelf's group instead. Change the group on the shelf with set_chart_shelf " +
+            "first (the " + channel + " channel then follows it), or send the identical group " +
+            "for the " + channel + " channel.");
+      }
+   }
+
+   /**
+    * Whether a dimension model carries a group. {@code BDimensionRefModel} always builds a model,
+    * so an ungrouped dimension yields an empty one (no groups, no name), not null.
+    */
+   private static boolean hasNamedGroup(NamedGroupInfoModel group) {
+      return group != null &&
+         (group.getName() != null || group.getGroups() != null && !group.getGroups().isEmpty());
+   }
+
+   /** Order-insensitive content of a named group: its group names and their member values. */
+   private static Object namedGroupSignature(NamedGroupInfoModel group) {
+      Map<String, Set<String>> members = new TreeMap<>();
+
+      if(group.getGroups() != null) {
+         for(GroupCondition condition : group.getGroups()) {
+            Set<String> values = new TreeSet<>();
+
+            if(condition.getValue() != null) {
+               for(Object value : condition.getValue()) {
+                  values.add(String.valueOf(value));
+               }
+            }
+
+            members.put(String.valueOf(condition.getName()), values);
+         }
+      }
+
+      // A group with no members (a worksheet named group, referenced by name) is identified by
+      // its kind and name instead.
+      return members.isEmpty()
+         ? List.of(group.getType(), String.valueOf(group.getName()))
+         : members;
+   }
+
+   private static String describeNamedGroup(NamedGroupInfoModel group) {
+      Object signature = namedGroupSignature(group);
+
+      if(signature instanceof Map<?, ?> members) {
+         StringBuilder text = new StringBuilder();
+
+         for(Map.Entry<?, ?> entry : members.entrySet()) {
+            text.append(text.length() == 0 ? "" : "; ").append(entry.getKey()).append(": ")
+               .append(entry.getValue());
+         }
+
+         return text.toString();
+      }
+
+      return "named group '" + group.getName() + "'";
    }
 
    /**
@@ -338,6 +866,16 @@ public class ChartBindingService {
 
       if(geoFields != null && !geoFields.isEmpty()) {
          populated.add(geoFields.size() + " on geo");
+      }
+
+      if(!populated.isEmpty() && model.getSource() == null) {
+         // Orphaned by a data-source swap: the fields remain but no source owns them, so the
+         // "belong to its current source" wording below would be false.
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' has fields bound (" + String.join(", ", populated) +
+            ") but no source set. Pointing it at '" + table + "' keeps the fields the new " +
+            "table has and drops the ones it lacks. Pass force: true to do that deliberately, " +
+            "or bind the fields you want after the source is set.");
       }
 
       if(!populated.isEmpty()) {
@@ -505,17 +1043,25 @@ public class ChartBindingService {
     * start/end/milestone. A null {@code field} clears it.
     *
     * <p>Goes through the same {@code changeChartRef} event as the list shelves, so the 13
-    * snapshotted aesthetic fields are preserved identically.
+    * snapshotted chart-level aesthetic fields are preserved identically. A Gantt start/milestone
+    * measure's own colour/shape/size/text fields are not chart-level; {@link
+    * ChartBindingMutator#setSingleShelf} carries them onto the replacement measure.
     */
    public List<String> setSingleShelf(String sessionToken, Principal user, String assemblyName,
                               String shelf, FieldRef field, String sourceTable, String linkUri)
       throws Exception
    {
-      return sessions.mutate(sessionToken, user,
-         ChartRenderCheck.checked(assemblyName, (rvs, runtimeId, dispatcher) -> {
+      List<String> notes = new ArrayList<>();
+      List<String> warnings = mutateReportingNotes(sessions, sessionToken, user,
+         ChartRenderCheck.checked(assemblyName, scriptExpressions(field),
+            (rvs, runtimeId, dispatcher) -> {
          ChartVSAssembly chart = requireChart(rvs, assemblyName);
          ChartBindingModel model = (ChartBindingModel) binding.createModel(chart);
          applySource(model, sourceTable);
+         List<ChartHyperlinkCarry.Saved> links =
+            ChartHyperlinkCarry.snapshot(chart.getVSChartInfo(), shelf);
+         ChartHighlightSweep.Snapshot highlights =
+            ChartHighlightSweep.snapshot(chart.getVSChartInfo());
          ChartBindingMutator.setSingleShelf(
             model, shelf, field, rvs,
             BindingSources.effective(chart.getSourceInfo(), model.getSource()), refModelService,
@@ -526,7 +1072,30 @@ public class ChartBindingService {
          event.setFieldType(shelf);
          event.setModel(model);
          refService.changeChartRef(runtimeId, event, user, dispatcher, linkUri);
+
+         try {
+            requireCalculatorShiftsLand(requireChart(rvs, assemblyName).getVSChartInfo());
+         }
+         catch(IllegalArgumentException e) {
+            boolean restored = false;
+
+            try {
+               restored = rvs.restoreCurrentCheckpoint();
+            }
+            catch(RuntimeException ignore) {
+            }
+
+            throw new IllegalArgumentException(refusalMessage(e.getMessage(), restored), e);
+         }
+
+         Set<String> reported = new HashSet<>();
+         notes.addAll(ChartHyperlinkCarry.reapply(
+            requireChart(rvs, assemblyName).getVSChartInfo(), shelf, links, reported));
+         notes.addAll(ChartHighlightSweep.sweep(
+            requireChart(rvs, assemblyName).getVSChartInfo(), highlights, reported));
       }));
+
+      return withNotes(warnings, notes);
    }
 
    /**
@@ -539,13 +1108,26 @@ public class ChartBindingService {
                        String column, Integer index, DimensionSortRanking.Sort sort,
                        String linkUri) throws Exception
    {
+      return setSort(sessionToken, user, assemblyName, shelf, column, index, sort, null, linkUri);
+   }
+
+   /**
+    * @param forMeasure the measure of a multi-style chart whose own colour/shape/size/text field
+    *                   is sorted, or null
+    */
+   public List<String> setSort(String sessionToken, Principal user, String assemblyName,
+                               String shelf, String column, Integer index,
+                               DimensionSortRanking.Sort sort, String forMeasure,
+                               String linkUri) throws Exception
+   {
       List<String> notes = new ArrayList<>();
       List<String> warnings = sessions.mutate(sessionToken, user,
          ChartRenderCheck.checked(assemblyName, (rvs, runtimeId, dispatcher) -> {
          ChartVSAssembly chart = requireChart(rvs, assemblyName);
          ChartBindingModel model = (ChartBindingModel) binding.createModel(chart);
          notes.addAll(ChartBindingMutator.setSort(
-            model, shelf, column, index, sort, isMultiAesthetic(chart)));
+            model, shelf, column, index, sort, isMultiAesthetic(chart), forMeasure,
+            ChartAestheticAgentService.perMeasureFrameChannels(chart)));
 
          ChangeChartRefEvent event = new ChangeChartRefEvent();
          event.setName(assemblyName);
@@ -562,6 +1144,33 @@ public class ChartBindingService {
       return info != null && info.isMultiAesthetic();
    }
 
+   /**
+    * The one way a chart write that can rebuild a measure ({@code ChartBindingMutator.setShelf},
+    * {@code setSingleShelf}, {@code ChartAestheticMutator.setField}/{@code setMeasureField}/
+    * {@code setGanttField}) goes through {@code sessions.mutate}: the mutator's own notes (a
+    * calculator reset by a formula change, bug #80648) are drained around the whole mutation and
+    * returned with its warnings, so a call site cannot forget them.
+    */
+   static List<String> mutateReportingNotes(ViewsheetSessionService sessions, String sessionToken,
+                                            Principal user,
+                                            ViewsheetSessionService.Mutation mutation)
+      throws Exception
+   {
+      List<String> notes = new ArrayList<>();
+      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         ChartBindingMutator.drainNotes();
+
+         try {
+            mutation.run(rvs, runtimeId, dispatcher);
+         }
+         finally {
+            notes.addAll(ChartBindingMutator.drainNotes());
+         }
+      });
+
+      return withNotes(warnings, notes);
+   }
+
    private static List<String> withNotes(List<String> warnings, List<String> notes) {
       List<String> all = new ArrayList<>(warnings == null ? List.of() : warnings);
       all.addAll(notes);
@@ -573,13 +1182,24 @@ public class ChartBindingService {
                           String column, Integer index, DimensionSortRanking.Ranking ranking,
                           String linkUri) throws Exception
    {
+      return setRanking(sessionToken, user, assemblyName, shelf, column, index, ranking, null,
+                        linkUri);
+   }
+
+   /** @see #setSort(String, Principal, String, String, String, Integer, DimensionSortRanking.Sort, String, String) */
+   public List<String> setRanking(String sessionToken, Principal user, String assemblyName,
+                                  String shelf, String column, Integer index,
+                                  DimensionSortRanking.Ranking ranking, String forMeasure,
+                                  String linkUri) throws Exception
+   {
       List<String> notes = new ArrayList<>();
       List<String> warnings = sessions.mutate(sessionToken, user,
          ChartRenderCheck.checked(assemblyName, (rvs, runtimeId, dispatcher) -> {
          ChartVSAssembly chart = requireChart(rvs, assemblyName);
          ChartBindingModel model = (ChartBindingModel) binding.createModel(chart);
          notes.addAll(ChartBindingMutator.setRanking(
-            model, shelf, column, index, ranking, isMultiAesthetic(chart)));
+            model, shelf, column, index, ranking, isMultiAesthetic(chart), forMeasure,
+            ChartAestheticAgentService.perMeasureFrameChannels(chart)));
 
          ChangeChartRefEvent event = new ChangeChartRefEvent();
          event.setName(assemblyName);

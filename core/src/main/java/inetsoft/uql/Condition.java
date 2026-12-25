@@ -27,13 +27,13 @@ import inetsoft.uql.schema.*;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.*;
 import inetsoft.util.pojava.datetime.DateTime;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import java.io.PrintWriter;
-import java.sql.Timestamp;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -608,6 +608,7 @@ public class Condition extends AbstractCondition {
          }
 
          List<Object> currentSortedValues = sortedValues;
+         boolean unsafeForBinarySearch = false;
 
          // optimization, avoid iterative search. (54486)
          if(sortedValues == null || !Tool.equals(Tool.getDataType(value), type)) {
@@ -624,9 +625,23 @@ public class Condition extends AbstractCondition {
                }
             }
 
+            // a numeric probe is compared numerically against string elements, so the
+            // elements must be sorted in numeric order too or binarySearch misses (80356)
+            if(value instanceof Number && !normalizeNumericStrings(currentSortedValues)) {
+               unsafeForBinarySearch = true;
+            }
+
             Collections.sort(currentSortedValues, comp);
 
-            if(value != null && !"".equals(value)) {
+            // only cache a list whose normalization matches the condition type, otherwise a
+            // later probe of the declared type would reuse a list sorted in the wrong order
+            boolean numericType = XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
+               XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type) ||
+               XSchema.DOUBLE.equals(type) || XSchema.FLOAT.equals(type);
+
+            if(value != null && !"".equals(value) && !unsafeForBinarySearch &&
+               (value instanceof Number) == numericType)
+            {
                sortedValues = currentSortedValues;
             }
          }
@@ -636,7 +651,11 @@ public class Condition extends AbstractCondition {
 
          String valueType = Tool.getDataType(value);
 
-         if(!Tool.equals(valueType, type) && sortedValues != null &&
+         if(unsafeForBinarySearch) {
+            final Object currentValue = value;
+            result = currentSortedValues.stream().anyMatch(sv -> comp.compare(currentValue, sv) == 0);
+         }
+         else if(!Tool.equals(valueType, type) && sortedValues != null &&
             sortedValues.size() > 0 && !Tool.equals(Tool.getDataType(sortedValues.get(0)), valueType))
          {
             final Object currentValue = value;
@@ -741,8 +760,8 @@ public class Condition extends AbstractCondition {
                   result = ((String) value).startsWith((String) obj);
                }
                else {
-                  String value2 = ((String) value).toLowerCase();
-                  String obj2 = ((String) obj).toLowerCase();
+                  String value2 = ((String) value).toLowerCase(Locale.ROOT);
+                  String obj2 = ((String) obj).toLowerCase(Locale.ROOT);
                   result = value2.startsWith(obj2);
                }
             }
@@ -771,8 +790,8 @@ public class Condition extends AbstractCondition {
                   result = ((String) value).contains((String) obj);
                }
                else {
-                  String value2 = ((String) value).toLowerCase();
-                  String obj2 = ((String) obj).toLowerCase();
+                  String value2 = ((String) value).toLowerCase(Locale.ROOT);
+                  String obj2 = ((String) obj).toLowerCase(Locale.ROOT);
                   result = value2.contains(obj2);
                }
             }
@@ -822,6 +841,12 @@ public class Condition extends AbstractCondition {
       return isNegated() ? !result : result;
    }
 
+   /**
+    * Translate a LIKE pattern to a regex. The wildcards are the union of the SQL LIKE
+    * wildcards and the legacy in-memory one: '%' matches any string, '_' and '?' each match
+    * exactly one character. The SQL path translates '?' to '_' (see ConditionListHandler)
+    * so both paths select the same rows. Every other character is matched literally.
+    */
    public static Pattern getLikePattern(String obj, boolean caseSensitive) {
       StringBuilder regex = new StringBuilder();
       regex.append('^');
@@ -834,7 +859,10 @@ public class Condition extends AbstractCondition {
             regex.append(".*");
             break;
 
+         case '_':
          case '?':
+            // single-char wildcard; '?' must be mapped explicitly, otherwise it would be
+            // read as a regex quantifier
             regex.append(".");
             break;
 
@@ -1430,19 +1458,6 @@ public class Condition extends AbstractCondition {
    }
 
    /**
-    * Get the date(only includes year, month and day) from a calendar.
-    */
-   private long getDate(Calendar cal) {
-      int year = cal.get(Calendar.YEAR);
-      int month = cal.get(Calendar.MONTH);
-      int day = cal.get(Calendar.DAY_OF_MONTH);
-      cal.clear();
-      cal.set(year, month, day);
-
-      return cal.getTimeInMillis();
-   }
-
-   /**
     * Calculates the date range relative to the time provided.
     *
     * @param timeInMillis  the time to base the range on
@@ -1488,25 +1503,11 @@ public class Condition extends AbstractCondition {
     }
 
    private boolean isBoolMonth(int from, int to, Date value, Date now) {
-      boolean isTimestamp = false;
-
-      if(value instanceof Timestamp) {
-         isTimestamp = true;
-      }
-      else if(value == null) {
+      if(value == null) {
          return false;
       }
 
-      long date = value.getTime();
-      CALENDAR.setTime(now);
-      CALENDAR.add(Calendar.MONTH, -to + 1);
-      long date1 =
-         isTimestamp ? CALENDAR.getTimeInMillis() : getDate(CALENDAR);
-
-      CALENDAR.setTime(now);
-      CALENDAR.add(Calendar.MONTH, from);
-      long date2 = isTimestamp ? CALENDAR.getTimeInMillis() : getDate(CALENDAR);
-      return date1 <= date && date2 >= date;
+      return DateCondition.isInMonthsWindow(value.getTime(), now.getTime(), from, to);
    }
 
    /**
@@ -1572,6 +1573,28 @@ public class Condition extends AbstractCondition {
     */
    public boolean isOptimized() {
       return optimized;
+   }
+
+   /**
+    * Convert numeric-looking string elements to Double in place.
+    * @return false if a string looks numeric but could not be parsed, in which case the list
+    * can not be ordered consistently with numeric probes and must be scanned linearly.
+    */
+   private static boolean normalizeNumericStrings(List<Object> list) {
+      for(int i = 0; i < list.size(); i++) {
+         Object obj = list.get(i);
+
+         if(obj instanceof String && NumberUtils.isCreatable((String) obj)) {
+            try {
+               list.set(i, Double.valueOf(((String) obj).trim()));
+            }
+            catch(NumberFormatException ex) {
+               return false;
+            }
+         }
+      }
+
+      return true;
    }
 
    /**

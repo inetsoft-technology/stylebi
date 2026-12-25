@@ -145,6 +145,24 @@ class ScheduleFolderChangePlanServiceTest {
       assertTrue(ex.getMessage().contains("folderName"));
    }
 
+   @Test void resolveCreateThrowsOnCharactersOutsideTheEmWhitelist() {
+      for(String name : List.of("QA-FD2\\x", "QA-FD2\"q%<", "a<b", "a%b", "a\"b", "a\\b")) {
+         ScheduleFolderChangePlanRequest req = request("task", List.of(createChange(null, name)));
+
+         IllegalArgumentException ex =
+            assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user), name);
+         assertTrue(ex.getMessage().contains("folderName"), name);
+         assertTrue(ex.getMessage().contains("not allowed"), name);
+      }
+   }
+
+   @Test void resolveCreateAcceptsEveryEmWhitelistedCharacter() throws Exception {
+      String name = "Ab 1$&?#!*`;>|~={}()@+_:.,'-[]中";
+      ScheduleFolderChangePlanRequest req = request("task", List.of(createChange(null, name)));
+
+      assertEquals(name, service.resolve(req, user).changes().get(0).property());
+   }
+
    @Test void resolveCreateThrowsWhenFolderAlreadyExists() throws Exception {
       when(folderGateway.folderExists("NewFolder")).thenReturn(true);
       ScheduleFolderChangePlanRequest req = request("task", List.of(createChange(null, "NewFolder")));
@@ -179,7 +197,8 @@ class ScheduleFolderChangePlanServiceTest {
       assertNotNull(change.proposedValue());
       assertEquals("low", change.risk());
       assertEquals("storage", change.snapshotScope());
-      assertTrue(plan.requiresStorageBackup());
+      // Bug #80650: a create-only plan makes a new folder with a live undo -- no snapshot needed.
+      assertFalse(plan.requiresStorageBackup());
       // Unconditional for the whole area (design §4), independent of this entry's own low risk.
       assertTrue(plan.requiresAgentSignoff());
       assertNotNull(plan.planHash());
@@ -225,6 +244,17 @@ class ScheduleFolderChangePlanServiceTest {
       IllegalArgumentException ex =
          assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
       assertTrue(ex.getMessage().contains("root"));
+   }
+
+   @Test void resolveRenameThrowsOnLeafOutsideTheEmWhitelist() {
+      for(String newPath : List.of("QA-FD2\\x", "Parent/QA-FD2\"q%<", "B%")) {
+         ScheduleFolderChangePlanRequest req = request("task", List.of(renameChange("A", newPath)));
+
+         IllegalArgumentException ex =
+            assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user), newPath);
+         assertTrue(ex.getMessage().contains("newPath"), newPath);
+         assertTrue(ex.getMessage().contains("not allowed"), newPath);
+      }
    }
 
    @Test void resolveRenameThrowsWhenSourceDoesNotExist() throws Exception {
@@ -546,6 +576,182 @@ class ScheduleFolderChangePlanServiceTest {
       ResolvedPlan plan = service.resolve(req, user);
 
       assertEquals("low", plan.changes().get(0).risk());
+      // no stub says the owner is inherited, so this empty folder does not prove an exact undo
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test void resolveDeleteThrowsWhenAnOutsideTaskWaitsOnAContainedTask() throws Exception {
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(1);
+      when(folderGateway.listContainedTaskIds("A")).thenReturn(List.of("admin:T1"));
+      when(folderGateway.findWaitingTask(eq(List.of("admin:T1")), any()))
+         .thenReturn(new AdminScheduleFolderGateway.WaitingTask("admin:W", "admin:T1"));
+      ScheduleFolderChangePlanRequest req = request("delete", List.of(deleteChangeForce("A")));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("changes[0].path"));
+      assertTrue(ex.getMessage().contains("admin:W"));
+      assertTrue(ex.getMessage().contains("waits on \"admin:T1\""));
+   }
+
+   @Test void resolveDeleteIgnoresWaitersTheGatewayDoesNotReport() throws Exception {
+      // a waiter inside the same folder is filtered by the gateway (findWaitingTask returns null)
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(2);
+      when(folderGateway.listContainedTaskIds("A")).thenReturn(List.of("admin:T1", "admin:W"));
+
+      ResolvedPlan plan = service.resolve(request("delete", List.of(deleteChangeForce("A"))), user);
+
+      assertEquals("high", plan.changes().get(0).risk());
+   }
+
+   @Test void resolveDeletePassesTasksDeletedByAnEarlierFolderDeleteAsDeletedEarlier()
+      throws Exception
+   {
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.findFolder("B")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks(any())).thenReturn(1);
+      when(folderGateway.listContainedTaskIds("A")).thenReturn(List.of("admin:W"));
+      when(folderGateway.listContainedTaskIds("B")).thenReturn(List.of("admin:T1"));
+
+      service.resolve(request("delete", List.of(deleteChangeForce("A"), deleteChangeForce("B"))),
+                      user);
+
+      verify(folderGateway).findWaitingTask(eq(List.of("admin:T1")),
+                                            argThat(s -> s.contains("admin:W")));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #81072: snapshot decision of a folder delete (exact undo = recreate the leaf)
+   // -------------------------------------------------------------------------
+
+   private void stubEmptyFolder(int childEntries, boolean grant, boolean ownerInherited)
+      throws Exception
+   {
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(0);
+      when(folderGateway.countChildEntries("A")).thenReturn(childEntries);
+      when(folderGateway.hasExplicitFolderPermission("A")).thenReturn(grant);
+      when(folderGateway.isOwnerInherited("A")).thenReturn(ownerInherited);
+   }
+
+   private ResolvedPlan resolveDelete() throws Exception {
+      return service.resolve(request("delete", List.of(deleteChange("A"))), user);
+   }
+
+   @Test void emptyFolderDeleteSkipsTheSnapshotWhenAllFourConditionsHold() throws Exception {
+      stubEmptyFolder(0, false, true);
+
+      assertFalse(resolveDelete().requiresStorageBackup());
+   }
+
+   @Test void emptyFolderDeleteKeepsTheSnapshotWhenAnySubfolderRemains() throws Exception {
+      // containedTaskCount is 0 (only an empty subfolder), but the recursive delete removes that
+      // subfolder and the rollback recreates only the leaf
+      stubEmptyFolder(1, false, true);
+
+      assertTrue(resolveDelete().requiresStorageBackup());
+   }
+
+   @Test void emptyFolderDeleteKeepsTheSnapshotWhenTheFolderHasAnExplicitGrant() throws Exception {
+      stubEmptyFolder(0, true, true);
+
+      assertTrue(resolveDelete().requiresStorageBackup());
+   }
+
+   @Test void emptyFolderDeleteKeepsTheSnapshotWhenTheOwnerIsNotInherited() throws Exception {
+      stubEmptyFolder(0, false, false);
+
+      assertTrue(resolveDelete().requiresStorageBackup());
+   }
+
+   @Test void nonEmptyFolderDeleteKeepsTheSnapshot() throws Exception {
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(2);
+      when(folderGateway.countChildEntries("A")).thenReturn(2);
+      when(folderGateway.isOwnerInherited("A")).thenReturn(true);
+
+      assertTrue(service.resolve(request("delete", List.of(deleteChangeForce("A"))), user)
+                    .requiresStorageBackup());
+   }
+
+   @Test void aSkippableDeleteMixedWithAKeepVerbKeepsTheSnapshot() throws Exception {
+      stubEmptyFolder(0, false, true);
+      when(folderGateway.findFolder("B")).thenReturn(new AssetFolder());
+      when(folderGateway.folderExists("C")).thenReturn(false);
+
+      assertTrue(service.resolve(request("mixed",
+         List.of(deleteChange("A"), renameChange("B", "C"))), user).requiresStorageBackup());
+   }
+
+   /** The delete removes what the same plan creates under it, and the rollback recreates only A. */
+   @Test void aCreateUnderTheDeletedFolderInTheSamePlanKeepsTheSnapshot() throws Exception {
+      stubEmptyFolder(0, false, true);
+      when(folderGateway.folderExists("A/B")).thenReturn(false);
+
+      assertTrue(service.resolve(request("mixed",
+         List.of(createChange("A", "B"), deleteChange("A"))), user).requiresStorageBackup());
+      assertTrue(service.resolve(request("mixed",
+         List.of(deleteChange("A"), createChange("A", "B"))), user).requiresStorageBackup());
+   }
+
+   @Test void aSkippableDeleteMixedWithACreateSkipsTheSnapshot() throws Exception {
+      stubEmptyFolder(0, false, true);
+      when(folderGateway.folderExists("NewFolder")).thenReturn(false);
+
+      assertFalse(service.resolve(request("mixed",
+         List.of(createChange(null, "NewFolder"), deleteChange("A"))), user)
+                     .requiresStorageBackup());
+   }
+
+   @Test void renameMoveAndMoveTaskKeepTheSnapshot() throws Exception {
+      lenient().when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      lenient().when(folderGateway.folderExists("B")).thenReturn(false);
+      lenient().when(folderGateway.findFolder("T")).thenReturn(new AssetFolder());
+      lenient().when(folderGateway.folderExists("T")).thenReturn(true);
+      lenient().when(folderGateway.taskExists("task1")).thenReturn(true);
+      lenient().when(folderGateway.getTaskPath("task1")).thenReturn("/");
+
+      assertTrue(service.resolve(request("r", List.of(renameChange("A", "B"))), user)
+                    .requiresStorageBackup());
+      assertTrue(service.resolve(request("m", List.of(moveChange("A", "T"))), user)
+                    .requiresStorageBackup());
+      assertTrue(service.resolve(request("mt", List.of(moveTaskChange("task1", "T"))), user)
+                    .requiresStorageBackup(),
+                 "moveTask stays out of this change: setScheduleTask resets the task permission");
+   }
+
+   @Test void deleteHashChangesWithEachHiddenSnapshotInput() throws Exception {
+      stubEmptyFolder(0, false, true);
+      String base = resolveDelete().planHash();
+
+      stubEmptyFolder(0, false, true);
+      assertEquals(base, resolveDelete().planHash());
+
+      stubEmptyFolder(1, false, true);
+      String childEntries = resolveDelete().planHash();
+      stubEmptyFolder(0, true, true);
+      String grant = resolveDelete().planHash();
+      stubEmptyFolder(0, false, false);
+      String owner = resolveDelete().planHash();
+
+      assertEquals(4, new java.util.HashSet<>(List.of(base, childEntries, grant, owner)).size(),
+                   "each input of the snapshot decision must be part of the plan hash");
+   }
+
+   @Test void resolveMixedCreateAndDeleteKeepsStorageBackup() throws Exception {
+      when(folderGateway.folderExists("NewFolder")).thenReturn(false);
+      when(folderGateway.resolveInheritedOwner("/")).thenReturn(null);
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(0);
+      ScheduleFolderChangePlanRequest req = request(
+         "mixed", List.of(createChange(null, "NewFolder"), deleteChange("A")));
+
+      ResolvedPlan plan = service.resolve(req, user);
+
+      assertEquals(2, plan.changes().size());
+      assertTrue(plan.requiresStorageBackup());
    }
 
    // -------------------------------------------------------------------------
@@ -628,5 +834,71 @@ class ScheduleFolderChangePlanServiceTest {
       ScheduleFolderChangeRequest change = deleteChange(path);
       change.setForce(true);
       return change;
+   }
+
+   // -------------------------------------------------------------------------
+   // bug #80007: a rename/move landing path counts toward the per-submission duplicate rule
+   // -------------------------------------------------------------------------
+
+   private void assertDuplicateOfN(List<ScheduleFolderChangeRequest> changes) {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", changes), user));
+      assertTrue(ex.getMessage().contains("duplicate") && ex.getMessage().contains("\"N\""),
+                 ex.getMessage());
+   }
+
+   private void stubFolders(String... paths) throws Exception {
+      for(String p : paths) {
+         lenient().when(folderGateway.findFolder(p)).thenReturn(new AssetFolder());
+      }
+   }
+
+   @Test void renameThenCreateOfTheSamePathIsRefused() throws Exception {
+      stubFolders("A");
+      assertDuplicateOfN(List.of(renameChange("A", "N"), createChange("/", "N")));
+   }
+
+   @Test void createThenRenameToTheSamePathIsRefused() throws Exception {
+      stubFolders("A");
+      assertDuplicateOfN(List.of(createChange("/", "N"), renameChange("A", "N")));
+   }
+
+   @Test void twoRenamesToTheSamePathAreRefused() throws Exception {
+      stubFolders("A", "B");
+      assertDuplicateOfN(List.of(renameChange("A", "N"), renameChange("B", "N")));
+   }
+
+   @Test void twoMovesLandingOnTheSamePathAreRefused() throws Exception {
+      stubFolders("X/N", "Y/N");
+      lenient().when(folderGateway.folderExists("T")).thenReturn(true);
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task",
+            List.of(moveChange("X/N", "T"), moveChange("Y/N", "T"))), user));
+      assertTrue(ex.getMessage().contains("duplicate") && ex.getMessage().contains("\"T/N\""),
+                 ex.getMessage());
+   }
+
+   @Test void moveThenCreateOfTheSameLandingPathIsRefused() throws Exception {
+      stubFolders("X/N");
+      lenient().when(folderGateway.folderExists("T")).thenReturn(true);
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task",
+            List.of(moveChange("X/N", "T"), createChange("T", "N"))), user));
+      assertTrue(ex.getMessage().contains("duplicate") && ex.getMessage().contains("\"T/N\""),
+                 ex.getMessage());
+   }
+
+   @Test void renameAloneAndCreateAloneStillPlan() throws Exception {
+      stubFolders("A");
+      assertEquals(1, service.resolve(request("task", List.of(renameChange("A", "N"))), user)
+         .changes().size());
+      assertEquals(1, service.resolve(request("task", List.of(createChange("/", "N"))), user)
+         .changes().size());
+   }
+
+   @Test void noOpRenameDoesNotClaimTheTargetTwice() throws Exception {
+      stubFolders("A");
+      assertEquals(1, service.resolve(request("task", List.of(renameChange("A", "A"))), user)
+         .changes().size());
    }
 }

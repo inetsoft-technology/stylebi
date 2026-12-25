@@ -40,6 +40,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
+import inetsoft.util.log.LogLevel;
 import inetsoft.util.swap.XSwapUtil;
 import org.apache.commons.codec.binary.Base64;
 import org.slf4j.Logger;
@@ -405,9 +406,48 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
     * Refresh this mv def.
     */
    public void updateLastUpdateTime() {
+      updateLastUpdateTime(System.currentTimeMillis());
+   }
+
+   /**
+    * Stamp this def after a create finished. An incremental update stores the time its read
+    * started in the MV file (Bug #79854); use that instead of now() so a row inserted while it
+    * ran is selected by the next update, and never move the stamp backwards past
+    * {@code current}. Anything else (a full build) keeps the end stamp.
+    * @param previous the stamp before the create started.
+    * @param current  the stamp the manager holds now.
+    */
+   public void updateLastUpdateTimeAfterCreate(long previous, long current) {
+      long stored = getStoredUpdateTime(mvname);
+      updateLastUpdateTime(stored > previous ? Math.max(stored, current)
+                              : System.currentTimeMillis());
+   }
+
+   /**
+    * Get the last update time stored in the MV file, or -1 if it can't be read.
+    */
+   static long getStoredUpdateTime(String name) {
+      try {
+         MV mv = MVStorage.getInstance().get(MVStorage.getFile(name));
+         MVDef def = mv == null ? null : mv.getDef();
+         return def == null ? -1L : def.getLastUpdateTime();
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to read the last update time of materialized view {}", name, ex);
+         return -1L;
+      }
+   }
+
+   /**
+    * Refresh this mv def with the time the update started reading its source (Bug #79854).
+    * The stamp is the lower bound of the next incremental update (MV.LastUpdateTime), so it
+    * must not be later than the moment the update's data was read, or a row inserted while the
+    * update runs is never appended.
+    * @param time the time to store unless the "data.cache.ts" session info overrides it.
+    */
+   public void updateLastUpdateTime(long time) {
       Object value = ThreadContext.getSessionInfo("data.cache.ts");
-      this.lastUpdateTime = value instanceof Number ? ((Number) value).longValue()
-         : System.currentTimeMillis();
+      this.lastUpdateTime = value instanceof Number ? ((Number) value).longValue() : time;
    }
 
    /**
@@ -576,6 +616,17 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
    }
 
    /**
+    * Get the number of bytes that follow the last update time in the file block, as read from
+    * or written to the file (Bug #79854). It is not derived from the in-memory shareable flag:
+    * a file damaged by the old MV.updateDef reads back shareable=false but keeps the 4 byte
+    * string it was written with.
+    * @return the byte count, or -1 if this def was neither read from nor written to a file.
+    */
+   public int getBytesAfterStamp() {
+      return bytesAfterStamp;
+   }
+
+   /**
     * Get the file position.
     */
    public long getFilePosition() {
@@ -722,7 +773,37 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
     */
    public Worksheet getWorksheet() {
       MVContainer container = getContainer();
-      return container == null ? null : container.ws;
+
+      if(container == null) {
+         return null;
+      }
+
+      Worksheet ws = container.ws;
+
+      if(ws == null) {
+         ws = reloadWorksheet(container);
+      }
+
+      return ws;
+   }
+
+   /**
+    * Reload the worksheet of a registered MV from the storage it was persisted to, after it was
+    * cleared from the container (persistAndClearWorksheet). The analysis of a viewsheet that
+    * shares a registered MV returns that registered definition, so its container is cleared
+    * too. The worksheet is kept in the container once reloaded.
+    */
+   private synchronized Worksheet reloadWorksheet(MVContainer container) {
+      if(container.ws == null && MVManager.getManager().containsMV(this)) {
+         try {
+            container.ws = parseWorksheet();
+         }
+         catch(Exception ex) {
+            LOG.debug("Failed to reload the MV worksheet: {}", mvname, ex);
+         }
+      }
+
+      return container.ws;
    }
 
    /**
@@ -839,6 +920,126 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
 
    public MVMetaData getMetaData() {
       return data;
+   }
+
+   /**
+    * Check if an expression column of the table this MV was built from has been edited in the
+    * specified worksheet since the MV was built. Returns false if it can't be told.
+    *
+    * @param ws the current worksheet holding the bound table.
+    */
+   public boolean isExpressionChanged(Worksheet ws) {
+      TableAssembly table = getBoundTable(ws);
+      return table != null && isExpressionChanged(table.getColumnSelection(true));
+   }
+
+   /**
+    * Check if an expression column of the table this MV was built from has a different
+    * expression in the specified column selection than when the MV was built. The columns
+    * stored in the MV metadata are those of the (mirror) table the MV was built on, which hold
+    * a plain attribute for an expression column, so the expression is read from the worksheet
+    * the MV was built from. Returns false if it can't be told.
+    *
+    * @param current the current column selection of the table this MV was built from.
+    */
+   public boolean isExpressionChanged(ColumnSelection current) {
+      TableAssembly table = getBoundTable(getWorksheet());
+      return table != null &&
+         MVMetaData.isExpressionChanged(table.getColumnSelection(true), current);
+   }
+
+   /**
+    * Get the bound table, the table the viewsheet's table is based on, from a worksheet. The
+    * viewsheet moves the bound table under a mirror table of the same name (named with the
+    * outer table suffix), the expression columns are in the table under the mirror.
+    */
+   private TableAssembly getBoundTable(Worksheet ws) {
+      return getBoundTable(ws, otname);
+   }
+
+   private static TableAssembly getBoundTable(Worksheet ws, String name) {
+      Assembly table = ws == null || name == null ? null : ws.getAssembly(name);
+
+      if(table instanceof MirrorTableAssembly) {
+         String inner = ((MirrorTableAssembly) table).getAssemblyName();
+
+         if(inner != null && inner.equals(name + Viewsheet.OUTER_TABLE_SUFFIX)) {
+            table = ws.getAssembly(inner);
+         }
+      }
+
+      return table instanceof TableAssembly ? (TableAssembly) table : null;
+   }
+
+   /**
+    * Record the fingerprint of the definition of the worksheet table this MV is built from.
+    *
+    * @param table the name of the table in the viewsheet's worksheet, which is the bound table
+    *              except for the tables the analysis derives from it (association MV).
+    * @param key   the fingerprint, from {@link MVDefinitionKey#create}, of the pristine table.
+    */
+   public void setDefinitionKey(String table, String key) {
+      data.setDefinitionKey(table, key);
+   }
+
+   /**
+    * Check if this MV is stale, which is when the table it was built from has been edited since
+    * then: an expression column, or anything else that defines the data of the table.
+    *
+    * @param ws the current worksheet holding the bound table.
+    */
+   public boolean isStale(Worksheet ws) {
+      // the definition needs no worksheet snapshot, check it first
+      return isDefinitionChanged(ws) || isExpressionChanged(ws);
+   }
+
+   /**
+    * Check if this MV is stale.
+    *
+    * @param table the current table this MV was built from.
+    */
+   public boolean isStale(TableAssembly table) {
+      return table != null && (isDefinitionChanged(table) ||
+         isExpressionChanged(table.getColumnSelection(true)));
+   }
+
+   /**
+    * Check if the definition of the table this MV was built from (the source, conditions,
+    * joins, aggregates, ...) is different in the specified worksheet from when the MV was
+    * analyzed. Returns false if it can't be told, e.g. an MV analyzed before the definition was
+    * recorded.
+    *
+    * @param ws the current worksheet holding the bound table.
+    */
+   public boolean isDefinitionChanged(Worksheet ws) {
+      String name = data == null || data.getDefinitionTable() == null ? otname :
+         data.getDefinitionTable();
+      return isDefinitionChanged(getBoundTable(ws, name));
+   }
+
+   /**
+    * Check if the definition of the table this MV was built from is different from the
+    * specified table.
+    */
+   public boolean isDefinitionChanged(TableAssembly table) {
+      String key = data == null ? null : data.getDefinitionKey();
+
+      if(key == null || table == null) {
+         return false;
+      }
+
+      String current = MVDefinitionKey.create(table);
+      return current != null && !key.equals(current);
+   }
+
+   /**
+    * Check if the definition of the table this MV and another MV were built from is the same.
+    * It is the same if it can't be told.
+    */
+   private boolean isDefinitionShareable(MVDef def) {
+      String key = data == null ? null : data.getDefinitionKey();
+      String key2 = def.data == null ? null : def.data.getDefinitionKey();
+      return key == null || key2 == null || key.equals(key2);
    }
 
    /**
@@ -1395,6 +1596,13 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
                aref = aggr.createAggregateRef(null);
             }
 
+            if(aref == null || aref.getDataRef() == null) {
+               throw new MessageException(
+                  Catalog.getCatalog().getString(
+                     "mv.vs.aggregate.unresolved", aggr.getName(), assembly.getName()),
+                  LogLevel.ERROR);
+            }
+
             boolean aggc = VSUtil.isAggregateCalc(aref.getDataRef());
 
             if(aggc && aggr.getDataRef() instanceof CalculateRef &&
@@ -1593,6 +1801,7 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
 
       buf.putLong(lastUpdateTime);
       writeString(buf, shareable + "");
+      bytesAfterStamp = getStringLength(shareable + "");
 
       XSwapUtil.flip(buf);
 
@@ -1669,6 +1878,7 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
       if(buf.remaining() > 0) {
          pre_v11_2 = false;
          lastUpdateTime = buf.getLong();
+         bytesAfterStamp = buf.remaining();
       }
       else {
          pre_v11_2 = true;
@@ -2450,7 +2660,11 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
          // (52564, 60857)
          (getColumnsSize(getColumns()) == getColumnsSize(def.getColumns()) ||
             def.isColumnsShareable(def.getBoundTable())) &&
-         Tool.equals(getParentVsIds(), def.getParentVsIds());
+         Tool.equals(getParentVsIds(), def.getParentVsIds()) &&
+         // the table definition (filter, join, expression, ...) is the same (Bug #81366). the
+         // columns and the plan don't tell, e.g. the plan is not compared for a bypass VPM MV
+         // and doesn't hold a javascript expression
+         isDefinitionShareable(def);
    }
 
    private boolean columnRefsMatch(MVDef def) {
@@ -2605,7 +2819,14 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
    /**
     * Get the worksheet file name.
     */
-   private String getWorksheetPath() {
+   public String getWorksheetPath() {
+      return getWorksheetPath(mvname);
+   }
+
+   /**
+    * Get the worksheet file name of the MV with the specified name.
+    */
+   public static String getWorksheetPath(String mvname) {
       return Tool.getUniqueName(mvname, 61) + ".ws";
    }
 
@@ -2625,6 +2846,23 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
          catch(Exception e) {
             LOG.warn("Failed to persist MV worksheet for {}", mvname, e);
          }
+      }
+   }
+
+   /**
+    * Drop the in-memory worksheet from this definition before it is sent to another cluster
+    * node, when the registered MV already holds the worksheet in storage. The worksheet graph
+    * can contain classes loaded only by a data source plugin class loader (e.g. a
+    * TabularQuery), which the receiving node's marshaller cannot resolve. The receiver
+    * restores the worksheet from the MV manager (which parses it through the plugin loader).
+    * Call this only on a clone; the container is replaced by a copy on clone, so the
+    * original definition is not affected.
+    */
+   public void detachWorksheetForDispatch() {
+      MVContainer c = this.container;
+
+      if(c != null && c.ws != null && MVManager.getManager().containsMV(this)) {
+         c.ws = null;
       }
    }
 
@@ -2700,6 +2938,21 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
          if(LOG.isDebugEnabled()) {
             LOG.debug("Failed to remove MV worksheet, it does not exist: " + getWorksheetPath());
          }
+      }
+      catch(IOException e) {
+         LOG.warn("Failed to remove MV worksheet", e);
+      }
+   }
+
+   /**
+    * Remove the ws file from the specified organization's storage.
+    */
+   public void removeWorksheet(String orgID) {
+      try {
+         MVWorksheetStorage.getInstance().removeWorksheet(getWorksheetPath(), orgID);
+      }
+      catch(FileNotFoundException ignore) {
+         // already removed
       }
       catch(IOException e) {
          LOG.warn("Failed to remove MV worksheet", e);
@@ -2959,6 +3212,7 @@ public final class MVDef implements Comparable, XMLSerializable, Serializable, C
    private MVMetaData data;
    private boolean incremental = false;
    private boolean shareable = true;
+   private transient int bytesAfterStamp = -1;
    private Identity[] users = null; // user of this mv
    private List<String> parentVsIds = null; // parent vs identifiers
    private transient boolean changed = false; // check if is changed

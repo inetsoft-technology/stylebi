@@ -21,6 +21,7 @@ import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.*;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.*;
+import inetsoft.sree.security.ldap.LdapAuthenticationProvider;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.util.*;
 import inetsoft.util.*;
@@ -35,6 +36,8 @@ import org.springframework.stereotype.Service;
 import java.io.*;
 import java.security.Principal;
 import java.util.*;
+import inetsoft.web.wiz.security.SSOTokenService;
+import inetsoft.web.wiz.security.WizTokenDenylist;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -553,6 +556,13 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
     * @param principal it represents an entity
     */
    private void logout(Principal principal) {
+      // A principal that counts as logged in only by its tag (a verified wiz token) or by
+      // ignoreLogin was never registered as a login. Its client info carries the session id of the
+      // user's real browser session, so letting it through would end that session.
+      if(isLoginByTagOnly(principal)) {
+         return;
+      }
+
       if((principal instanceof SRPrincipal) && isLogin(principal)) {
          synchronized(this) {
             removeLoggedInUser(((SRPrincipal) principal).getUser());
@@ -1161,7 +1171,7 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
       throws SRSecurityException
    {
       if(isSecurityEnabled()) {
-         if(!isLogin(principal)) {
+         if(!isLogin(principal) || isLoginByTagOnly(principal)) {
             String user = (principal == null) ?
                "This user" :
                IdentityID.getIdentityIDFromKey(principal.getName()).getLabel();
@@ -1187,6 +1197,21 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
             (VirtualAuthenticationProvider) vprovider.getAuthenticationProvider();
          vaprovider.addUser(admin);
       }
+   }
+
+   /**
+    * Gets the <code>SecurityProvider</code> object used by this system without taking the
+    * engine's init lock. The engine holds that lock while it tears providers down, and tearing
+    * down a Database provider takes its cache locks, so code that looks a provider up while
+    * holding those locks (the Database cache service) must use this method. It may return a
+    * provider that an init in progress is about to replace.
+    *
+    * @return a <code>SecurityProvider</code> instance or <code>null</code>
+    *         if no security provider is defined
+    */
+   public SecurityProvider peekSecurityProvider() {
+      SecurityProvider p = provider;
+      return isSecurityEnabled() && p != null ? p : vprovider;
    }
 
    /**
@@ -1239,6 +1264,22 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
       }
 
       return Optional.empty();
+   }
+
+   /**
+    * Gets the names of the configured authentication providers that are LDAP or Active Directory
+    * providers.
+    *
+    * @return the provider names in chain order, empty if there are none or security is not
+    *         initialized.
+    */
+   public List<String> getLdapAuthenticationProviderNames() {
+      return getAuthenticationChain()
+         .map(chain -> chain.getProviders().stream()
+            .filter(LdapAuthenticationProvider.class::isInstance)
+            .map(AuthenticationProvider::getProviderName)
+            .toList())
+         .orElse(List.of());
    }
 
    /**
@@ -1528,6 +1569,16 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
    }
 
    /**
+    * Whether {@code principal} passes {@link #isLogin} only because of its wiz tag or
+    * ignoreLogin, not because it is a registered login. Such a principal is trusted for the
+    * requests it authenticated, but it cannot end the user's login or change the user's password.
+    */
+   private boolean isLoginByTagOnly(Principal principal) {
+      return principal instanceof SRPrincipal sr &&
+         (sr.isIgnoreLogin() || SRPrincipal.isWizPrincipal(sr));
+   }
+
+   /**
     * Check whether this user has logged in or not.
     */
    private boolean isLogin(Principal principal) {
@@ -1733,7 +1784,24 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
 
    @EventListener(SessionLoggedOutEvent.class)
    public void loggedOut(SessionLoggedOutEvent event) {
-      logout(event.getPrincipal());
+      Principal principal = event.getPrincipal();
+
+      // The wiz tokens issued to this browser session stop working with it
+      // (the token's clientSession claim is the browser session of the principal's client info,
+      // not XPrincipal.getSessionID(), which is generated separately)
+      if(principal instanceof SRPrincipal sr && !isLoginByTagOnly(principal) &&
+         sr.getUser() != null && sr.getUser().getSession() != null)
+      {
+         try {
+            WizTokenDenylist.revokeSession(sr.getUser().getSession(), System.currentTimeMillis() +
+               TimeUnit.HOURS.toMillis(SSOTokenService.SSO_TOKEN_EXPIRATION_HOURS));
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to revoke the wiz tokens of a logged out session", e);
+         }
+      }
+
+      logout(principal);
    }
 
    @Override
@@ -1871,8 +1939,8 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
    private static final Lock touchLock = new ReentrantLock();
    private static final int MAX_PROVIDER_RETRIES = 5;
    private static final long INITIAL_RETRY_DELAY_MS = 1000L;
-   private SecurityProvider provider = null;
-   private SecurityProvider vprovider = null;
+   private volatile SecurityProvider provider = null;
+   private volatile SecurityProvider vprovider = null;
    private SecurityProvider vpm_provider = null;
    private Map<ClientInfo, SRPrincipal> users;
    private final Set<LoginListener> loginListeners = new LinkedHashSet<>();

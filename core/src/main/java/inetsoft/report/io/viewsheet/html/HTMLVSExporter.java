@@ -273,8 +273,9 @@ public class HTMLVSExporter extends AbstractVSExporter {
       VSAssemblyInfo info = assembly.getVSAssemblyInfo();
 
       if(info != null) {
-         Object value = assembly.getSelectedObject() != null ?
-            assembly.getSelectedObject() : null;
+         Object value = assembly.getSelectedObject();
+         String text = value == null ? null : helper.getTextInputString(assembly, value);
+         text = ((TextInputVSAssemblyInfo) info).getExportText(text);
          Rectangle2D widgetBounds = writeInputLabel(info);
 
          if(widgetBounds != null && isZeroSize(widgetBounds))
@@ -283,7 +284,7 @@ public class HTMLVSExporter extends AbstractVSExporter {
          }
 
          Rectangle2D bounds = widgetBounds != null ? widgetBounds : helper.getBounds(info);
-         helper.writeTextInput(writer, bounds, assembly, getTextFormat(info), value, info.getZIndex());
+         helper.writeTextInput(writer, bounds, assembly, getTextFormat(info), text, info.getZIndex());
       }
    }
 
@@ -315,8 +316,9 @@ public class HTMLVSExporter extends AbstractVSExporter {
 
          Rectangle2D bounds = helper.getBounds(info);
          Hyperlink.Ref ref = info.getHyperlinkRef();
-         helper.writeText(writer, bounds, getTextFormat(info), txt, ref, autoSize,
-                          info.getPadding(), shadow, info.getZIndex());
+         // author-written text (Text assembly, chart title, warning text) is markup
+         helper.writeMarkupText(writer, bounds, getTextFormat(info), txt, ref, autoSize,
+                                info.getPadding(), shadow, info.getZIndex());
       }
    }
 
@@ -372,6 +374,8 @@ public class HTMLVSExporter extends AbstractVSExporter {
       VSCompositeFormat format = getCalendarTitleFormat(info);
       String txt = info.getDisplayValue();
       Rectangle2D bounds = helper.getBounds(info);
+      // deliberately escaped although the viewer renders it as html: it is a computed
+      // date range, i.e. a value, not an author-written title
       helper.writeText(writer, bounds, format, txt, null, false, null, false, info.getZIndex());
    }
 

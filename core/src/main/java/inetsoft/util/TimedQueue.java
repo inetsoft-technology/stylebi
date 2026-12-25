@@ -160,7 +160,7 @@ public class TimedQueue {
       @Override
       public int compareTo(Object o) {
          try {
-            return (int) (time - ((TimedRunnable) o).time);
+            return Long.compare(time, ((TimedRunnable) o).time);
          }
          catch(Exception ex) {
             return -1;
@@ -221,6 +221,17 @@ public class TimedQueue {
                }
 
                queue.notifyAll();
+
+               // wait in the same block that computed nap, otherwise an add() between
+               // the two is not seen and a newer, earlier entry waits out the old nap
+               if(task == null) {
+                  try {
+                     queue.wait(nap);
+                  }
+                  catch(InterruptedException ex) {
+                     break;
+                  }
+               }
             }
 
             int priority = getPriority();
@@ -229,16 +240,6 @@ public class TimedQueue {
                if(task != null) {
                   setPriority(task.getPriority());
                   task.run();
-               }
-               else {
-                  synchronized(queue) {
-                     try {
-                        queue.wait(nap);
-                     }
-                     catch(InterruptedException ex) {
-                        break;
-                     }
-                  }
                }
             }
             catch(Throwable ex) {

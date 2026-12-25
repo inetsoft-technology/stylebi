@@ -22,6 +22,7 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.region.ChartArea;
+import inetsoft.report.TableDataPath;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
@@ -69,12 +70,12 @@ class FormatPainterServiceTest {
                                          objectModelService, bindingService,
                                          vsLayoutService);
 
-      when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class)))
+      lenient().when(viewsheetEngine.getViewsheet(anyString(), nullable(Principal.class)))
          .thenReturn(rvs);
-      when(rvs.getViewsheet()).thenReturn(viewsheet);
-      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(viewsheetSandbox));
-      doNothing().when(graphPair).waitInit();
-      when(viewsheetSandbox.getVGraphPair(anyString(), anyBoolean(), nullable(Dimension.class)))
+      lenient().when(rvs.getViewsheet()).thenReturn(viewsheet);
+      lenient().when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(viewsheetSandbox));
+      lenient().doNothing().when(graphPair).waitInit();
+      lenient().when(viewsheetSandbox.getVGraphPair(anyString(), anyBoolean(), nullable(Dimension.class)))
          .thenReturn(graphPair);
 
       chart = new ChartVSAssembly(viewsheet, "Chart1");
@@ -84,7 +85,7 @@ class FormatPainterServiceTest {
       ChartDescriptor chartDescriptor = new ChartDescriptor();
       chart.setChartDescriptor(chartDescriptor);
 
-      when(viewsheet.getAssembly("Chart1")).thenReturn(chart);
+      lenient().when(viewsheet.getAssembly("Chart1")).thenReturn(chart);
    }
 
    @Test
@@ -196,6 +197,54 @@ class FormatPainterServiceTest {
    }
 
    /**
+    * Bug #81452: on a multi-style chart Composer's Format pane addresses all measures with the
+    * "(all)" entry, which is never a bound field. The plugin-oriented unresolved-field guard must
+    * not reject it.
+    */
+   @Test
+   void acceptsTheAllMeasuresEntryOnAMultiStyleChart() throws Exception {
+      when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
+
+      VSChartInfo chartInfo = chart.getVSChartInfo();
+      chartInfo.setMultiStyles(true);
+      when(chartRegionHandler.getChartBindable(any(), anyString())).thenReturn(chartInfo);
+
+      VSObjectFormatInfoModel format = new VSObjectFormatInfoModel();
+      format.setFormat("currency");
+      format.setFormatSpec("$#,##0");
+
+      FormatVSObjectEvent event = new FormatVSObjectEvent();
+      event.setObjects(new String[0]);
+      event.setCharts(new String[]{ "Chart1" });
+      event.setRegions(new String[]{ "text" });
+      event.setColumnNames(new String[][]{ { "(all)" } });
+      event.setIndexes(new int[][]{ { -1 } });
+      event.setFormat(format);
+
+      assertDoesNotThrow(() -> service.setFormat("Viewsheet1", event, null, dispatcher, ""));
+   }
+
+   /**
+    * Bug #81452: the "(all)" sentinel is only valid on a multi-style chart; on a single-style
+    * chart it is still an unbound field and must keep being refused.
+    */
+   @Test
+   void stillRefusesTheAllMeasuresEntryOnASingleStyleChart() {
+      when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
+
+      FormatVSObjectEvent event = new FormatVSObjectEvent();
+      event.setObjects(new String[0]);
+      event.setCharts(new String[]{ "Chart1" });
+      event.setRegions(new String[]{ "text" });
+      event.setColumnNames(new String[][]{ { "(all)" } });
+      event.setIndexes(new int[][]{ { -1 } });
+      event.setFormat(new VSObjectFormatInfoModel());
+
+      assertThrows(IllegalArgumentException.class,
+         () -> service.setFormat("Viewsheet1", event, null, dispatcher, ""));
+   }
+
+   /**
     * VBS-005 correction #1: {@code info.getDCBIndingRef()} only searches
     * {@code getRuntimeDateComparisonRefs()}, not the full runtime-field lookup
     * {@code getChartBindable()} itself falls back to
@@ -234,6 +283,162 @@ class FormatPainterServiceTest {
       assertSame(originalPlotFormat,
                 chart.getChartDescriptor().getPlotDescriptor().getTextFormat(),
                 "a resolved field must write its own text format, not the plot's shared default");
+   }
+
+   /**
+    * Bug #80443 sub-gap 1 refutation finding: the {@code RIGHT_Y_AXIS} branch of
+    * {@code getChartRegionFormat} skipped the null/empty-columnName pre-resolution the
+    * {@code BOTTOM_X_AXIS}/{@code TOP_X_AXIS}/{@code LEFT_Y_AXIS} branches all do, which a
+    * separated/trellis chart's {@code axisLabel2} write would have exposed as a write under a
+    * null column key instead of the real axis's slot.
+    */
+   @Test
+   void resolvesTheColumnNameForTheRightYAxisLikeTheLeftYAxis() throws Exception {
+      AxisDescriptor axisDescriptor = new AxisDescriptor();
+
+      doReturn(axisDescriptor).when(chartRegionHandler)
+         .getAxisDescriptor(nullable(VSChartInfo.class), nullable(ChartArea.class),
+                            nullable(String.class), anyInt(), nullable(String.class));
+
+      GetVSObjectFormatEvent event = new GetVSObjectFormatEvent();
+      event.setName("Chart1");
+      event.setRegion("right_y_axis");
+      event.setDimensionColumn(true);
+      event.setIndex(0);
+      event.setColumnName("");
+
+      service.getFormat("Viewsheet1", event, null, dispatcher);
+
+      verify(chartRegionHandler).getAxisColumnName(any(), any(), eq("right_y_axis"), anyInt());
+   }
+
+   /**
+    * Bug #80849: a whole-region reset (no indexes, no format model) on a legend title used to be
+    * skipped silently, leaving the user-defined color in place.
+    */
+   @Test
+   void resetClearsTheLegendTitleUserFormatWhenNoIndexesAreGiven() throws Exception {
+      when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
+      CompositeTextFormat titleFormat = new CompositeTextFormat();
+      titleFormat.getUserDefinedFormat().setColor(Color.RED, true);
+      chart.getChartDescriptor().getLegendsDescriptor().setTitleTextFormat(titleFormat);
+
+      service.setFormat("Viewsheet1", wholeRegionEvent("legend_title", null, true), null,
+                        dispatcher, "");
+
+      CompositeTextFormat format =
+         chart.getChartDescriptor().getLegendsDescriptor().getTitleTextFormat();
+      assertFalse(format.getUserDefinedFormat().isColorDefined());
+      assertNotEquals(Color.RED, format.getColor());
+   }
+
+   /**
+    * Bug #80849: the same whole-region reset on an axis label region.
+    */
+   @Test
+   void resetClearsTheAxisLabelUserFormatWhenNoIndexesAreGiven() throws Exception {
+      when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
+      chart.getVSChartInfo().setSeparatedGraph(false);
+      AxisDescriptor axisDescriptor = new AxisDescriptor();
+      axisDescriptor.getAxisLabelTextFormat().getUserDefinedFormat().setColor(Color.RED, true);
+
+      doReturn(axisDescriptor).when(chartRegionHandler)
+         .getAxisDescriptor(nullable(VSChartInfo.class), nullable(ChartArea.class),
+                            nullable(String.class), anyInt(), nullable(String.class));
+
+      service.setFormat("Viewsheet1", wholeRegionEvent("left_y_axis", null, true), null,
+                        dispatcher, "");
+
+      CompositeTextFormat format = axisDescriptor.getAxisLabelTextFormat();
+      assertFalse(format.getUserDefinedFormat().isColorDefined());
+      assertNotEquals(Color.RED, format.getColor());
+   }
+
+   /**
+    * Bug #80849: a non-reset whole-region write still applies the given format.
+    */
+   @Test
+   void writeAppliesTheLegendTitleFormatWhenNoIndexesAreGiven() throws Exception {
+      when(viewsheet.getLayoutInfo()).thenReturn(new LayoutInfo());
+      VSObjectFormatInfoModel model = new VSObjectFormatInfoModel();
+      model.setColor("#ff0000");
+
+      service.setFormat("Viewsheet1", wholeRegionEvent("legend_title", model, false), null,
+                        dispatcher, "");
+
+      CompositeTextFormat format =
+         chart.getChartDescriptor().getLegendsDescriptor().getTitleTextFormat();
+      assertTrue(format.getUserDefinedFormat().isColorDefined());
+      assertEquals(Color.RED, format.getColor());
+   }
+
+   // the event shape ViewsheetFormatService builds for a whole axis/legend region
+   private static FormatVSObjectEvent wholeRegionEvent(String region,
+                                                       VSObjectFormatInfoModel format,
+                                                       boolean reset)
+   {
+      FormatVSObjectEvent event = new FormatVSObjectEvent();
+      event.setObjects(new String[0]);
+      event.setCharts(new String[]{ "Chart1" });
+      event.setRegions(new String[]{ region });
+      event.setColumnNames(new String[][]{ { "" } });
+      event.setIndexes(new int[1][]);
+      event.setFormat(format);
+      event.setReset(reset);
+      return event;
+   }
+
+   @Test
+   void getFormatToleratesUnloadablePresenterOnText() throws Exception {
+      assertUnloadablePresenterTolerated(new TextVSAssembly(viewsheet, "Text1"), "Text1");
+   }
+
+   @Test
+   void getFormatToleratesUnloadablePresenterOnTable() throws Exception {
+      assertUnloadablePresenterTolerated(new TableVSAssembly(viewsheet, "Table1"), "Table1");
+   }
+
+   @Test
+   void getFormatReportsLoadablePresenterWithLabel() throws Exception {
+      SetCurrentFormatCommand cmd =
+         readObjectFormat(new TextVSAssembly(viewsheet, "Text1"), "Text1",
+                          "inetsoft.report.painter.BooleanPresenter");
+
+      assertEquals("inetsoft.report.painter.BooleanPresenter",
+                   cmd.getModel().getPresenter());
+      assertNotEquals("inetsoft.report.painter.BooleanPresenter",
+                      cmd.getModel().getPresenterLabel());
+   }
+
+   private void assertUnloadablePresenterTolerated(VSAssembly assembly, String name)
+      throws Exception
+   {
+      String cls = "com.acme.NoSuchPresenter";
+      SetCurrentFormatCommand cmd = readObjectFormat(assembly, name, cls);
+
+      assertEquals(cls, cmd.getModel().getPresenter());
+      assertEquals(cls, cmd.getModel().getPresenterLabel());
+      assertFalse(cmd.getModel().isPresenterHasDescriptors());
+   }
+
+   private SetCurrentFormatCommand readObjectFormat(VSAssembly assembly, String name,
+                                                    String presenterClass)
+      throws Exception
+   {
+      TableDataPath path = new TableDataPath(-1, TableDataPath.OBJECT);
+      VSCompositeFormat fmt = new VSCompositeFormat();
+      fmt.getUserDefinedFormat().setPresenter(
+         new inetsoft.report.internal.table.PresenterRef(presenterClass));
+      assembly.getVSAssemblyInfo().getFormatInfo().setFormat(path, fmt);
+      lenient().when(viewsheet.getAssembly(name)).thenReturn(assembly);
+
+      GetVSObjectFormatEvent event = new GetVSObjectFormatEvent();
+      event.setName(name);
+
+      service.getFormat("Viewsheet1", event, null, dispatcher);
+
+      verify(dispatcher).sendCommand(argCaptor.capture());
+      return argCaptor.getValue();
    }
 
    @Captor ArgumentCaptor<SetCurrentFormatCommand> argCaptor;

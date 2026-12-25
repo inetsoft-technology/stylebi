@@ -1896,7 +1896,7 @@ public class LayoutTool {
             }
 
             String gexpr = createScalarGroupExpression(gfields[i]);
-            uniqueGroups.add("\"" + cnames[i] + "\"," + gexpr);
+            uniqueGroups.add("\"" + Tool.escapeJavascript(cnames[i]) + "\"," + gexpr);
          }
 
          cond.append("inGroups([");
@@ -3604,11 +3604,70 @@ public class LayoutTool {
       return col;
    }
 
+   private static int indexOfQuote(String str) {
+      int single = str.indexOf('\'');
+      int dbl = str.indexOf('"');
+      return single == -1 ? dbl : dbl == -1 ? single : Math.min(single, dbl);
+   }
+
+   /**
+    * Cut a script down to its first call, dropping anything chained after the matching closing
+    * parenthesis, e.g. toList(data['*'],'field=a').map(function(v) { return v; }) becomes
+    * toList(data['*'],'field=a'). Parentheses inside quoted strings are not counted. The value
+    * is returned unchanged if it has no balanced call.
+    */
+   private static String dropChainedCalls(String value) {
+      int left = value.indexOf('(');
+
+      if(left < 0) {
+         return value;
+      }
+
+      int depth = 0;
+      char quote = 0;
+
+      for(int i = left; i < value.length(); i++) {
+         char c = value.charAt(i);
+
+         if(quote != 0) {
+            if(c == '\\') {
+               i++;
+            }
+            else if(c == quote) {
+               quote = 0;
+            }
+         }
+         else if(c == '\'' || c == '"') {
+            quote = c;
+         }
+         else if(c == '(') {
+            depth++;
+         }
+         else if(c == ')' && --depth == 0) {
+            return value.substring(0, i + 1);
+         }
+      }
+
+      return value;
+   }
+
+   /**
+    * Get the column name from a script like data['name@group:$value'].
+    *
+    * @return the real column name (without the escape backslashes written by escapeColName),
+    * or null if the script is not a data[] expression.
+    */
    public static String getFieldNameByScript(String value) {
       String prefix = "data['";
+      // an escaped char (\' \@ \, ...) in the name must not be taken for a delimiter below
+      boolean encoded = value != null && value.indexOf('\\') >= 0;
+
+      if(encoded) {
+         value = NamedCellRange.encodeEscaped(value);
+      }
 
       if(value != null && !value.startsWith(prefix)) {
-         value = getOriginalColumn(value);
+         value = getOriginalColumn(dropChainedCalls(value));
       }
 
       // like data['Customer:State'],'sort=asc'
@@ -3623,18 +3682,38 @@ public class LayoutTool {
 
          // find field, date['*@ or date['col@
          if(fname.startsWith("*")) {
-            idx = value.indexOf("field=");
+            String key = "field=";
+            idx = value.indexOf(key);
 
             if(idx == -1) {
-               idx = value.indexOf("fields=");
+               key = "fields=";
+               idx = value.indexOf(key);
             }
 
             if(idx != -1) {
-               fname = value.substring(idx + 6);
-               idx = fname.indexOf(",");
+               fname = value.substring(idx + key.length());
+               int end = fname.indexOf(",");
+               int quote = indexOfQuote(fname);
 
-               if(idx != -1) {
-                  fname = fname.substring(0, idx);
+               // a value already cut at its last parenthesis keeps the text of a chained call
+               // after the closing quote of the option string
+               if(quote != -1 && (end == -1 || quote < end)) {
+                  end = quote;
+               }
+
+               if(end != -1) {
+                  fname = fname.substring(0, end);
+               }
+               else {
+                  // the option is the last one in the quoted option string, drop the closing
+                  // quote (the closing parenthesis is already removed by getOriginalColumn)
+                  int len = fname.length();
+
+                  while(len > 0 && "'\" 	".indexOf(fname.charAt(len - 1)) >= 0) {
+                     len--;
+                  }
+
+                  fname = fname.substring(0, len);
                }
             }
             else {
@@ -3658,7 +3737,7 @@ public class LayoutTool {
             }
          }
 
-         return fname;
+         return encoded ? NamedCellRange.decodeEscaped(fname) : fname;
       }
 
       return null;

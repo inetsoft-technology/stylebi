@@ -137,12 +137,19 @@ public class XMLAHandler extends XHandler {
    }
 
    /**
+    * Escape a value interpolated as XML text into a request body.
+    */
+   private static String xml(String value) {
+      return XMLAUtil.encodingXML(value, XMLAUtil.encoding1);
+   }
+
+   /**
     * Retrieve cubes within the connector's domain.
     * @return an XNode containing the Cubes.
     * @throws Exception
     */
    private Collection getCubes() throws Exception {
-      String restrictions = "<CATALOG_NAME>" + datasource.getCatalogName() +
+      String restrictions = "<CATALOG_NAME>" + xml(datasource.getCatalogName()) +
          "</CATALOG_NAME>";
       Collection cubes = discover(XMLAUtil.CUBES_REQUEST, restrictions);
       Iterator it = cubes.iterator();
@@ -164,8 +171,8 @@ public class XMLAHandler extends XHandler {
     */
    private Collection getDimensions(Cube cube) throws Exception {
       String cubeName = cube.getName();
-      String restrictions = "<CATALOG_NAME>" + datasource.getCatalogName() +
-         "</CATALOG_NAME> <CUBE_NAME>" + cubeName + "</CUBE_NAME>";
+      String restrictions = "<CATALOG_NAME>" + xml(datasource.getCatalogName()) +
+         "</CATALOG_NAME> <CUBE_NAME>" + xml(cubeName) + "</CUBE_NAME>";
       Collection dims = discover(XMLAUtil.DIMENSIONS_REQUEST, restrictions);
       Iterator it = dims.iterator();
       List dimensions = new ArrayList();
@@ -188,6 +195,7 @@ public class XMLAHandler extends XHandler {
             hdim.setParentCaption(dim.getCaption());
             hdim.setHierCaption(hierarchy[3]);
             hdim.setUserDefined((origin & MD_USER_DEFINED) != 0);
+            hdim.setParentChild(DiscoverHandler.isParentChild(hierarchy));
             hdim.setLevels(getLevels(hdim.getUniqueName(), hierarchy[2], cubeName));
             dimensions.add(hdim);
          }
@@ -204,8 +212,8 @@ public class XMLAHandler extends XHandler {
     * @throws Exception
    */
    private Collection getMeasures(String cubeName) throws Exception {
-      String restrictions = "<CATALOG_NAME>" + datasource.getCatalogName() +
-         "</CATALOG_NAME> <CUBE_NAME>" + cubeName + "</CUBE_NAME>";
+      String restrictions = "<CATALOG_NAME>" + xml(datasource.getCatalogName()) +
+         "</CATALOG_NAME> <CUBE_NAME>" + xml(cubeName) + "</CUBE_NAME>";
 
       return discover(XMLAUtil.MEASURES_REQUEST, restrictions);
    }
@@ -221,9 +229,9 @@ public class XMLAHandler extends XHandler {
     */
    private Collection getHierarchies(String dimName, String cubeName)
                                      throws Exception {
-      String restrictions = "<CATALOG_NAME>" + datasource.getCatalogName() +
-         "</CATALOG_NAME> <CUBE_NAME>" + cubeName + "</CUBE_NAME>" +
-         " <DIMENSION_UNIQUE_NAME>" + dimName + "</DIMENSION_UNIQUE_NAME>";
+      String restrictions = "<CATALOG_NAME>" + xml(datasource.getCatalogName()) +
+         "</CATALOG_NAME> <CUBE_NAME>" + xml(cubeName) + "</CUBE_NAME>" +
+         " <DIMENSION_UNIQUE_NAME>" + xml(dimName) + "</DIMENSION_UNIQUE_NAME>";
 
       return discover(XMLAUtil.HIERARCHIES_REQUEST, restrictions);
    }
@@ -240,12 +248,12 @@ public class XMLAHandler extends XHandler {
     */
    private Collection getLevels(String dimName, String hierarchyName,
                                 String cubeName) throws Exception {
-      String restrictions = "<CATALOG_NAME>" + datasource.getCatalogName() +
-         "</CATALOG_NAME> <CUBE_NAME>" + cubeName + "</CUBE_NAME>" +
-         " <DIMENSION_UNIQUE_NAME>" + dimName + "</DIMENSION_UNIQUE_NAME>";
+      String restrictions = "<CATALOG_NAME>" + xml(datasource.getCatalogName()) +
+         "</CATALOG_NAME> <CUBE_NAME>" + xml(cubeName) + "</CUBE_NAME>" +
+         " <DIMENSION_UNIQUE_NAME>" + xml(dimName) + "</DIMENSION_UNIQUE_NAME>";
 
       if(hierarchyName != null) {
-         restrictions += " <HIERARCHY_UNIQUE_NAME>" + hierarchyName +
+         restrictions += " <HIERARCHY_UNIQUE_NAME>" + xml(hierarchyName) +
             "</HIERARCHY_UNIQUE_NAME>";
       }
 
@@ -272,16 +280,16 @@ public class XMLAHandler extends XHandler {
       String dimName = dim.getUniqueName();
       StringBuilder buffer = new StringBuilder();
       buffer.append("<CATALOG_NAME>");
-      buffer.append(ds.getCatalogName());
+      buffer.append(xml(ds.getCatalogName()));
       buffer.append("</CATALOG_NAME> <CUBE_NAME>");
-      buffer.append(cubeName);
+      buffer.append(xml(cubeName));
       buffer.append("</CUBE_NAME> <DIMENSION_UNIQUE_NAME>");
-      buffer.append(dimName);
+      buffer.append(xml(dimName));
       buffer.append("</DIMENSION_UNIQUE_NAME>");
 
       if(dim instanceof HierDimension) {
          buffer.append("<HIERARCHY_UNIQUE_NAME>");
-         buffer.append(((HierDimension) dim).getHierarchyUniqueName());
+         buffer.append(xml(((HierDimension) dim).getHierarchyUniqueName()));
          buffer.append("</HIERARCHY_UNIQUE_NAME>");
       }
 
@@ -289,7 +297,7 @@ public class XMLAHandler extends XHandler {
          DimMember level = XMLAUtil.getLevel(
             query, cubeName, query.getMemberRef(0));
          buffer.append("<LEVEL_UNIQUE_NAME>");
-         buffer.append(level.getUniqueName());
+         buffer.append(xml(level.getUniqueName()));
          buffer.append("</LEVEL_UNIQUE_NAME>");
       }
 
@@ -307,7 +315,7 @@ public class XMLAHandler extends XHandler {
     */
    private String[] getCatalogs(String catalogName) throws Exception {
       String restrictions = catalogName == null ? "" :
-         "<CATALOG_NAME>" + catalogName + "</CATALOG_NAME>";
+         "<CATALOG_NAME>" + xml(catalogName) + "</CATALOG_NAME>";
       Collection c = discover(XMLAUtil.CATALOGS_REQUEST, restrictions);
       String[] catalogs = new String[c.size()];
       c.toArray(catalogs);
@@ -343,12 +351,12 @@ public class XMLAHandler extends XHandler {
       body.append("</RestrictionList></Restrictions>");
       body.append("<Properties><PropertyList>");
       body.append("<DataSourceInfo>");
-      body.append(ds.getDatasourceInfo());
+      body.append(xml(ds.getDatasourceInfo()));
       body.append("</DataSourceInfo>");
 
       if(restrictions != null && restrictions.trim().length() > 0) {
          body.append("<Catalog>");
-         body.append(ds.getCatalogName());
+         body.append(xml(ds.getCatalogName()));
          body.append("</Catalog>");
       }
 
@@ -380,6 +388,21 @@ public class XMLAHandler extends XHandler {
    }
 
    /**
+    * Advances the parser. A body the parser rejects as markup (for example an HTML page served
+    * with status 200) came from an endpoint that answered but is not an XMLA endpoint, so it is
+    * reported as an endpoint error. An IOException (a truncated or reset stream) is a transfer
+    * failure and is left to propagate unchanged.
+    */
+   private static int nextState(XMLAParser parser) throws Exception {
+      try {
+         return parser.next();
+      }
+      catch(RuntimeException ex) {
+         throw new EndpointErrorException(ex.getMessage());
+      }
+   }
+
+   /**
     * Parse xml content to discovered object list.
     */
    private static void parseXML(String reqType, List list, XMLAParser parser)
@@ -391,7 +414,7 @@ public class XMLAHandler extends XHandler {
       handler.objList = list;
       handler.setXMLPParser(parser);
 
-      while((state = parser.next()) != XMLAParser.END_DOCUMENT) {
+      while((state = nextState(parser)) != XMLAParser.END_DOCUMENT) {
          switch(state) {
          case XMLAParser.START_TAG:
             handler.startElement();
@@ -667,12 +690,12 @@ public class XMLAHandler extends XHandler {
       body.append("</Statement></Command>");
       body.append("<Properties><PropertyList>");
       body.append("<DataSourceInfo>");
-      body.append(datasource.getDatasourceInfo());
+      body.append(xml(datasource.getDatasourceInfo()));
       body.append("</DataSourceInfo>");
       body.append("<Format>");
       body.append(format);
       body.append("</Format><Catalog>");
-      body.append(datasource.getCatalogName());
+      body.append(xml(datasource.getCatalogName()));
       body.append("</Catalog>");
       body.append("<AxisFormat>TupleFormat</AxisFormat>");
       body.append("</PropertyList></Properties>");
@@ -817,7 +840,10 @@ public class XMLAHandler extends XHandler {
          return null;
       }
 
-      if("OK".equals(conn.getResponseMessage())) {
+      // the reason phrase is optional (RFC 9112), so decide on the status code
+      int status = conn.getResponseCode();
+
+      if(status == HttpURLConnection.HTTP_OK) {
          try {
             BufferedInputStream input =
                new BufferedInputStream(conn.getInputStream());
@@ -830,10 +856,26 @@ public class XMLAHandler extends XHandler {
          }
       }
       else {
-         throw new RuntimeException(
+         throw new EndpointErrorException(
             Catalog.getCatalog().getString(
-               "viewer.viewsheet.cube.actionErr", conn.getResponseMessage()));
+               "viewer.viewsheet.cube.actionErr", getErrorDetail(status, conn.getResponseMessage())));
       }
+   }
+
+   /**
+    * Thrown when the XMLA endpoint was reached and answered with an error, as opposed to a
+    * failure to reach it at all: a non-OK HTTP status, an error or SOAP fault in a 200 body, or a
+    * 200 body that is not XMLA markup.
+    */
+   public static final class EndpointErrorException extends RuntimeException {
+      public EndpointErrorException(String message) {
+         super(message);
+      }
+   }
+
+   private static String getErrorDetail(int status, String message) {
+      return message == null || message.isEmpty() ? "HTTP " + status :
+         "HTTP " + status + " " + message;
    }
 
    /**

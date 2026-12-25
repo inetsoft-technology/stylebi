@@ -292,6 +292,8 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
          return null;
       }
 
+      // only the design ranges: a script write that grows the backing array adds placeholder
+      // entries that must not be shown in the property dialog or stored back by it (#81550)
       String[] arr = new String[Math.min(rangeDesignCount, rangeValues.length)];
 
       for(int i = 0; i < arr.length; i++) {
@@ -1078,6 +1080,13 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
 
       bindingChanged = false;
 
+      // a non-default target only marks the gauge as customized while the range is still set;
+      // once any of max/min/increments is cleared the automatic scale applies. The auto scale
+      // stores its increments in the user fields, so clearing only max/min is the natural
+      // partial clear and the increments stay non-null (#79996)
+      boolean rangeCleared = maxValue.getDValue() == null || minValue.getDValue() == null ||
+         majorIncValue.getDValue() == null || minorIncValue.getDValue() == null;
+
       // if the values have been set explicitly, don't change
       try {
          if(maxValue.getDValue() != null &&
@@ -1088,7 +1097,7 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
             defMajor != Double.parseDouble(majorIncValue.getDValue()) ||
             minorIncValue.getDValue() != null &&
             defMinor != Double.parseDouble(minorIncValue.getDValue()) ||
-            targetValue.getDValue() != null &&
+            !rangeCleared && targetValue.getDValue() != null &&
             80 != Double.parseDouble(targetValue.getDValue()))
          {
             setDefaultValueFormat(getMax(), getMajorInc());

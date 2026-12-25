@@ -89,6 +89,8 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    @SuppressWarnings("unused")
    public void setPath(String path) {
       this.path = path;
+      detectedEncoding = null;
+      detectedFrom = null;
    }
 
    /**
@@ -107,6 +109,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setExcelSheet(String excelSheet) {
       this.excelSheet = excelSheet;
+      clearDefaultedFlagWhenNamed(excelSheet);
 
       try {
          this.loadColumns();
@@ -118,14 +121,14 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    /**
     * A second, scalar route to the same {@link #excelSheet} field as {@link #getExcelSheet()} --
     * the tabular catalog SPI's "scalar alias for a Kind B identity property" pattern (see the
-    * {@code tabular-catalog-spi-connector} SKILL). {@code excelSheet} cannot be written through
-    * {@code TabularQueryContractSupport.applyQueryContract}: it carries a {@code tagsMethod}
-    * ({@link #getExcelSheetNames()}), and that method answers {@code [""]} -- never the real sheet
-    * name -- until a file has been downloaded onto THIS query instance, which a freshly-built query
-    * never has. This property carries {@code @Property} but is deliberately kept OUT of
-    * {@code @View}, has no {@code @PropertyEditor}, and above all no {@code tagsMethod} -- that
-    * absence is the entire point, since a {@code tagsMethod} is exactly what makes
-    * {@code excelSheet} unwritable. Membership in the query's settable-property set comes from
+    * {@code tabular-catalog-spi-connector} SKILL). {@code excelSheet} carries a {@code tagsMethod}
+    * ({@link #getExcelSheetNames()}) that answers {@code [""]} -- never the real sheet name --
+    * until a file has been downloaded onto THIS query instance, which a freshly-built query never
+    * has. {@code TabularQueryContractSupport.applyQueryContract} treats such a blank-only list as
+    * "choices not loaded" and writes the value without checking it, so both properties write the
+    * same field. This property carries {@code @Property} but is deliberately kept OUT of
+    * {@code @View} and has no {@code @PropertyEditor} or {@code tagsMethod}, so the catalog's
+    * {@code params} name the sheet without depending on that list. Membership in the query's settable-property set comes from
     * {@code @Property} alone, not from {@code @View} (see {@code TabularSchemaExtractor#extract}:
     * "properties the {@code @View} annotation never mentions are still settable").
     *
@@ -141,7 +144,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     * always applied AFTER {@code excelSheet}, for any query and any {@code @View} layout -- pinned
     * by {@code OneDriveQueryExcelSheetAliasPrecedenceTest}, not left as an assumption.
     */
-   @Property(label = "Sheet Name")
+   @Property(label = "Sheet Name", aliasOf = "excelSheet")
    public String getExcelSheetName() {
       return excelSheet;
    }
@@ -156,6 +159,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setExcelSheetName(String excelSheetName) {
       this.excelSheet = excelSheetName;
+      clearDefaultedFlagWhenNamed(excelSheetName);
    }
 
    /**
@@ -178,6 +182,31 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    }
 
    /**
+    * The charset to read the downloaded text file with: the explicit {@link #getEncoding()} if set,
+    * else the one detected from the file, else {@code UTF8}. Deliberately not {@link #getEncoding()}
+    * itself, which is a persisted, user-visible property that a catalog-built query leaves unset.
+    * The detection is cached per downloaded temp file, so a re-download is detected again.
+    */
+   String resolveEncoding() {
+      if(encoding != null && !encoding.isEmpty()) {
+         return CSVInfo.canonicalEncoding(encoding);
+      }
+
+      File file = temp;
+
+      if(file == null) {
+         return "UTF8";
+      }
+
+      if(detectedEncoding == null || !file.equals(detectedFrom)) {
+         detectedEncoding = CSVInfo.detectTextEncoding(file);
+         detectedFrom = file;
+      }
+
+      return detectedEncoding;
+   }
+
+   /**
     * Get the text delimiter.
     */
    @Property(label = "Text Delimiter")
@@ -189,7 +218,9 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
          initDelimiter();
       }
 
-      return delimiter;
+      // Until the file is downloaded nothing can be detected and no fallback is stored (see
+      // initDelimiter), so a later read, after the download, still detects the real delimiter.
+      return this.delimiter == null || this.delimiter.isEmpty() ? "," : this.delimiter;
    }
 
    /**
@@ -335,6 +366,39 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
       this.setOutputColumns(cols);
    }
 
+   /**
+    * Why this query is not a well-formed request yet, or {@code null} when it is. A downloaded
+    * multi-sheet workbook whose sheet was never named is ambiguous: the first sheet is only a
+    * default {@link #getExcelSheetNames()} pinned, so a table built from it would silently hold the
+    * wrong sheet's rows. Read by {@code TabularQueryContractSupport.applyQueryContract} once the
+    * query is filled; {@code excelSheetName} is the key a caller can write to name the sheet.
+    */
+   public String getAmbiguousSheetRefusal() {
+      if(path == null || temp == null || !temp.exists()) {
+         return null;
+      }
+
+      // Pins a blank sheet to the first one and sets excelSheetDefaulted, so this does not depend on
+      // an earlier read of the sheet list having done it.
+      String[] sheets = getExcelSheetNames();
+
+      if(!excelSheetDefaulted || sheets == null || sheets.length <= 1) {
+         return null;
+      }
+
+      var ds = getDataSource();
+      return OneDriveFileUtil.describeMultiSheetWorkbook(
+         ds == null ? null : ds.getName(), path, sheets) +
+         "; name the sheet to use with queryParams.excelSheetName.";
+   }
+
+   /** A blank value names no sheet, so it must not end the "only defaulted" state. */
+   private void clearDefaultedFlagWhenNamed(String sheet) {
+      if(sheet != null && !sheet.isBlank()) {
+         excelSheetDefaulted = false;
+      }
+   }
+
    public File getTempFile() {
       return temp;
    }
@@ -375,8 +439,9 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             }
          }
 
-         if(this.excelSheet == null || this.excelSheet.isEmpty()) {
+         if(this.excelSheet == null || this.excelSheet.isBlank()) {
             this.excelSheet = sheets[0];
+            this.excelSheetDefaulted = true;
          }
       }
 
@@ -480,12 +545,17 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             dlimit = csvInfo.getDelimiter() + "";
          }
 
-         if(!dlimit.equals("\t")) {
+         // A detected tab is kept as the delimiter; readers that check isTab() first still
+         // honor the explicit flag, and the others read the tab from here.
+         if(!dlimit.isEmpty()) {
             this.delimiter = dlimit;
          }
       }
 
-      if(this.delimiter == null || this.delimiter.isEmpty()) {
+      // Store the comma fallback only once a file was downloaded and detection had its chance,
+      // never because nothing was downloaded yet. Reflective property reads, such as the schema
+      // extractor's, reach this method before the path is even set and before the download.
+      if((this.delimiter == null || this.delimiter.isEmpty()) && temp != null) {
          this.delimiter = ",";
       }
    }
@@ -646,7 +716,12 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    private String path;
    private File temp;
    private String excelSheet = null;
+   // true while excelSheet only holds the first sheet getExcelSheetNames() defaulted it to
+   private transient boolean excelSheetDefaulted = false;
    private String encoding;
+   // cache of resolveEncoding(), valid for the temp file it was detected from
+   private transient String detectedEncoding;
+   private transient File detectedFrom;
    private String delimiter;
    private boolean tab = false;
    private boolean unpivotData = false;

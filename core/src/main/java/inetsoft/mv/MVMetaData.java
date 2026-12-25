@@ -19,6 +19,7 @@ package inetsoft.mv;
 
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.viewsheet.CalculateRef;
@@ -273,6 +274,26 @@ public class MVMetaData implements XMLSerializable, Serializable, Cloneable {
       this.wsMVPlan = wsMVPlan;
    }
 
+   /**
+    * Get the fingerprint of the definition of the worksheet table this MV was built from, taken
+    * when the MV was analyzed. It's null for an MV analyzed before it was recorded.
+    */
+   public String getDefinitionKey() {
+      return definitionKey;
+   }
+
+   /**
+    * Get the name of the table in the viewsheet's worksheet the definition key is of.
+    */
+   public String getDefinitionTable() {
+      return definitionTable;
+   }
+
+   public void setDefinitionKey(String table, String key) {
+      this.definitionTable = table;
+      this.definitionKey = key;
+   }
+
    public boolean isSharedBy(MVMetaData data) {
       SHARE_HINT.remove();
 
@@ -356,6 +377,8 @@ public class MVMetaData implements XMLSerializable, Serializable, Cloneable {
       breakColumn = Tool.getChildValueByTagName(tag, "breakColumn");
       plan = Tool.getChildValueByTagName(tag, "plan");
       wsMVPlan = Tool.getChildValueByTagName(tag, "wsMVPlan");
+      definitionTable = Tool.getChildValueByTagName(tag, "definitionTable");
+      definitionKey = Tool.getChildValueByTagName(tag, "definitionKey");
       List<String> arr = parseArray(tag, "sheetIds", "sheetId");
 
       for(String str : arr) {
@@ -435,6 +458,8 @@ public class MVMetaData implements XMLSerializable, Serializable, Cloneable {
       writeCDATA(writer, "breakColumn", breakColumn);
       writeCDATA(writer, "plan", plan);
       writeCDATA(writer, "wsMVPlan", wsMVPlan);
+      writeCDATA(writer, "definitionTable", definitionTable);
+      writeCDATA(writer, "definitionKey", definitionKey);
       writeArray(writer, "sheetIds", "sheetId", sheetIds.toArray(new String[0]));
       writeArray(writer, "invalidSheets", "sheetId", invalidSheets.toArray(new String[0]));
 
@@ -576,6 +601,11 @@ public class MVMetaData implements XMLSerializable, Serializable, Cloneable {
 
       // not calculate field?
       if(!calc) {
+         if(isExpressionChanged(ref, ref2)) {
+            setHint(Catalog.getCatalog().getString("mv.vs.calc", ref.getName()));
+            return false;
+         }
+
          return true;
       }
 
@@ -594,6 +624,65 @@ public class MVMetaData implements XMLSerializable, Serializable, Cloneable {
       }
 
       return sameExp;
+   }
+
+   /**
+    * Check if an expression column has a different expression in the current column selection
+    * than in the column selection the MV was built from. The MV holds the data computed by the
+    * expression when it was built, so it is stale once the expression is edited. A column that
+    * can't be compared (a column missing on either side, no expression text) is treated as
+    * unchanged.
+    *
+    * @param stored  the column selection of the table the MV was built from.
+    * @param current the current column selection of the table.
+    */
+   public static boolean isExpressionChanged(ColumnSelection stored, ColumnSelection current) {
+      if(stored == null || current == null) {
+         return false;
+      }
+
+      for(int i = 0; i < current.getAttributeCount(); i++) {
+         DataRef ref = current.getAttribute(i);
+         DataRef ref2 = stored.findAttribute(ref);
+
+         if(ref2 != null && isExpressionChanged(ref, ref2)) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean isExpressionChanged(DataRef ref, DataRef ref2) {
+      // calculate fields are compared by their own rule
+      if(ref instanceof CalculateRef || ref2 instanceof CalculateRef) {
+         return false;
+      }
+
+      ExpressionRef exp = getColumnExpression(ref);
+      ExpressionRef exp2 = getColumnExpression(ref2);
+
+      if(exp == null || exp2 == null) {
+         return false;
+      }
+
+      try {
+         return ((ColumnRef) ref).isSQL() != ((ColumnRef) ref2).isSQL() ||
+            !Tool.equals(exp.getExpression(), exp2.getExpression());
+      }
+      catch(UnsupportedOperationException ex) {
+         // expression text is not available
+         return false;
+      }
+   }
+
+   private static ExpressionRef getColumnExpression(DataRef ref) {
+      if(!(ref instanceof ColumnRef)) {
+         return null;
+      }
+
+      DataRef base = ((ColumnRef) ref).getDataRef();
+      return base instanceof ExpressionRef ? (ExpressionRef) base : null;
    }
 
    private ExpressionRef getExpression(DataRef ref) {
@@ -628,5 +717,7 @@ public class MVMetaData implements XMLSerializable, Serializable, Cloneable {
    private boolean full;
    private String plan;
    private String wsMVPlan;
+   private String definitionTable;
+   private String definitionKey;
    private boolean wsMV;
 }

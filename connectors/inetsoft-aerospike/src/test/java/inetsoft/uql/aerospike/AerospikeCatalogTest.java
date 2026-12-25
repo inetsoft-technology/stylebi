@@ -345,6 +345,17 @@ class AerospikeCatalogTest {
       assertTrue(schema.columnsMayBeIncomplete());
    }
 
+   @Test
+   void describeDataset_isSampleable() throws Exception {
+      // Bug #82630: the columns are inferred from a scan, so annotation needs sample rows too.
+      Connection conn = connectionWithColumns("test", "orders",
+         List.of(row("COLUMN_NAME", "id", "DATA_TYPE", Types.INTEGER, "ORDINAL_POSITION", 1)));
+
+      assertTrue(AerospikeCatalog.describeDataset(conn, "test", "orders").sampleable());
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(AerospikeQuery.class));
+   }
+
    // ---- describeDataset: getPrimaryKeys isolation -------------------------------------------------
 
    @Test

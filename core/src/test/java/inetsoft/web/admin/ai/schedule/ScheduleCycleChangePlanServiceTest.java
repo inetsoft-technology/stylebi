@@ -164,7 +164,8 @@ class ScheduleCycleChangePlanServiceTest {
       assertNotNull(result.proposedValue());
       assertEquals(AdminChangeRecord.RISK_HIGH, result.risk());
       assertTrue(plan.requiresAgentSignoff());
-      assertTrue(plan.requiresStorageBackup());
+      // Bug #80650: a create-only plan makes a new cycle with a live undo -- no snapshot needed.
+      assertFalse(plan.requiresStorageBackup());
       assertNotNull(plan.planHash());
       assertNotNull(plan.taskToken());
    }
@@ -242,6 +243,50 @@ class ScheduleCycleChangePlanServiceTest {
 
       assertEquals(1, plan.changes().size());
       verify(cycleGateway, never()).dependentMvNames(anyString());
+      // Bug #80650: an update alters an existing cycle, so the snapshot stays required.
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   /** Bug #79358: a rename preview's proposedValue must carry the new name inside the CycleInfo
+    * too, as {@code ScheduleCycleService#editCycle} stores it. */
+   @Test void resolveUpdateRenameProposedInfoCarriesNewName() throws Exception {
+      DataCycleManager.DataCycleAsset current = asset("Cycle1");
+      current.getInfo().setStartNotify(true);
+      current.getInfo().setStartEmail("a@b.com");
+      when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
+      when(cycleGateway.cycleExists("Cycle2", user)).thenReturn(false);
+      when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(current);
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(updateChange("Cycle1", "Cycle2", null))), user);
+
+      PlanChange pc = plan.changes().get(0);
+      assertTrue(pc.proposedValue().contains("Cycle2"));
+      assertFalse(pc.proposedValue().contains("Cycle1"), pc.proposedValue());
+      assertTrue(pc.currentValue().contains("Cycle1"));
+      assertTrue(pc.proposedValue().contains("a@b.com"));
+      assertEquals("Cycle1", current.getInfo().getName());
+   }
+
+   @Test void resolveUpdateRenameWithConditionsProposedInfoCarriesNewName() throws Exception {
+      when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
+      when(cycleGateway.cycleExists("Cycle2", user)).thenReturn(false);
+      when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(updateChange("Cycle1", "Cycle2", List.of(everyDay())))), user);
+
+      assertFalse(plan.changes().get(0).proposedValue().contains("Cycle1"));
+   }
+
+   @Test void resolveUpdateConditionsOnlyKeepsInfoName() throws Exception {
+      when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
+      when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(updateChange("Cycle1", null, List.of(everyDay())))), user);
+
+      assertTrue(plan.changes().get(0).proposedValue().contains("<CycleInfo name=\"Cycle1\""));
    }
 
    // -------------------------------------------------------------------------
@@ -286,6 +331,21 @@ class ScheduleCycleChangePlanServiceTest {
       assertNotNull(result.currentValue());
       assertNull(result.proposedValue());
       assertEquals(AdminChangeRecord.RISK_HIGH, result.risk());
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test void resolveMixedCreateAndDeleteKeepsStorageBackup() throws Exception {
+      when(cycleGateway.cycleExists("NewCycle", user)).thenReturn(false);
+      when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
+      when(cycleGateway.dependentMvNames("Cycle1")).thenReturn(List.of());
+      when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
+      ScheduleCycleChangePlanRequest req = request("task", List.of(
+         createChange("NewCycle", List.of(everyDay())), deleteChange("Cycle1")));
+
+      ResolvedPlan plan = service.resolve(req, user);
+
+      assertEquals(2, plan.changes().size());
+      assertTrue(plan.requiresStorageBackup());
    }
 
    // -------------------------------------------------------------------------
@@ -318,78 +378,137 @@ class ScheduleCycleChangePlanServiceTest {
    }
 
    // -------------------------------------------------------------------------
-   // time range names (bug #78902)
+   // time range (bug #79388, Enterprise Manager disables time ranges for cycles)
    // -------------------------------------------------------------------------
 
-   @Test void resolveCreateThrowsOnUnknownTimeRange() {
-      try(MockedStatic<TimeRange> ranges = definedRanges("Morning")) {
+   @Test void resolveCreateRefusesTimeRange() {
+      for(String name : List.of("Morning", "Nope")) {
          TimeCondition second = everyDay();
-         second.setTimeRange("Nope");
+         second.setTimeRange(name);
          ScheduleCycleChangePlanRequest req =
             request("task", List.of(createChange("NewCycle", List.of(everyDay(), second))));
 
          IllegalArgumentException ex =
             assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
-         assertEquals("changes[0].spec.conditions[1].timeRange: \"Nope\" is not a defined " +
-                      "time range (available: Morning)", ex.getMessage());
+         assertTrue(ex.getMessage()
+            .startsWith("changes[0].spec.conditions[1].timeRange: "), ex.getMessage());
       }
    }
 
-   @Test void resolveCreateAcceptsDefinedBlankAndAbsentTimeRange() throws Exception {
-      try(MockedStatic<TimeRange> ranges = definedRanges("Morning")) {
-         TimeCondition defined = everyDay();
-         defined.setTimeRange("Morning");
-         TimeCondition blank = everyDay();
-         blank.setTimeRange("");
-         ScheduleCycleChangePlanRequest req = request("task",
-            List.of(createChange("NewCycle", List.of(defined, blank, everyDay()))));
+   @Test void resolveCreateAcceptsNullBlankAndAbsentTimeRange() throws Exception {
+      TimeCondition blank = everyDay();
+      blank.setTimeRange("");
+      TimeCondition nul = everyDay();
+      nul.setTimeRange(null);
+      ScheduleCycleChangePlanRequest req = request("task",
+         List.of(createChange("NewCycle", List.of(blank, nul, everyDay()))));
 
+      try(MockedStatic<TimeRange> ranges = noRanges()) {
          assertEquals(1, service.resolve(req, user).changes().size());
       }
    }
 
-   @Test void resolveCreateSaysNoneWhenNoTimeRangeIsDefined() {
-      try(MockedStatic<TimeRange> ranges = definedRanges()) {
-         TimeCondition condition = everyDay();
-         condition.setTimeRange("Morning");
-         ScheduleCycleChangePlanRequest req =
-            request("task", List.of(createChange("NewCycle", List.of(condition))));
-
-         IllegalArgumentException ex =
-            assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
-         assertTrue(ex.getMessage().endsWith("(available: none)"));
-      }
-   }
-
-   @Test void resolveUpdateThrowsOnUnknownTimeRange() throws Exception {
+   @Test void resolveUpdateRefusesTimeRange() throws Exception {
       when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
       when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
 
-      try(MockedStatic<TimeRange> ranges = definedRanges("Morning")) {
+      for(String name : List.of("Morning", "Nope")) {
          TimeCondition condition = everyDay();
-         condition.setTimeRange("Nope");
+         condition.setTimeRange(name);
          ScheduleCycleChangePlanRequest req =
             request("task", List.of(updateChange("Cycle1", null, List.of(condition))));
 
          IllegalArgumentException ex =
             assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
          assertTrue(ex.getMessage()
-            .startsWith("changes[0].spec.conditions[0].timeRange: \"Nope\""));
+            .startsWith("changes[0].spec.conditions[0].timeRange: "), ex.getMessage());
       }
    }
 
-   @Test void resolveUpdateWithoutConditionsDoesNotCheckTimeRanges() throws Exception {
+   @Test void resolveUpdateAcceptsBlankTimeRangeAndWorksWithoutConditions() throws Exception {
       when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
       when(cycleGateway.cycleExists("Cycle2", user)).thenReturn(false);
       when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
 
-      try(MockedStatic<TimeRange> ranges = definedRanges()) {
-         ScheduleCycleChangePlanRequest req =
-            request("task", List.of(updateChange("Cycle1", "Cycle2", null)));
+      TimeCondition blank = everyDay();
+      blank.setTimeRange("");
 
-         assertEquals(1, service.resolve(req, user).changes().size());
-         ranges.verifyNoInteractions();
+      try(MockedStatic<TimeRange> ranges = noRanges()) {
+         assertEquals(1, service.resolve(
+            request("task", List.of(updateChange("Cycle1", null, List.of(blank)))), user)
+            .changes().size());
+         assertEquals(1, service.resolve(
+            request("task", List.of(updateChange("Cycle1", "Cycle2", null))), user)
+            .changes().size());
       }
+   }
+
+   // bug #79523, Enterprise Manager offers no run-once (AT) condition for a cycle
+
+   @Test void resolveCreateRefusesRunOnce() {
+      TimeCondition at = new TimeCondition();
+      at.setType(TimeCondition.Type.AT);
+      ScheduleCycleChangePlanRequest req =
+         request("task", List.of(createChange("NewCycle", List.of(everyDay(), at))));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().startsWith("changes[0].spec.conditions[1].type: "),
+                 ex.getMessage());
+   }
+
+   @Test void resolveUpdateRefusesRunOnce() throws Exception {
+      when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
+      when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
+      TimeCondition at = new TimeCondition();
+      at.setType(TimeCondition.Type.AT);
+      ScheduleCycleChangePlanRequest req =
+         request("task", List.of(updateChange("Cycle1", null, List.of(at))));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().startsWith("changes[0].spec.conditions[0].type: "),
+                 ex.getMessage());
+   }
+
+   // bug #79524, hour 25 was shown as "1" and minute 70 stored as given
+
+   @Test void resolveCreateRefusesOutOfRangeTimeOfDay() {
+      TimeCondition bad = everyDay();
+      bad.setHour(25);
+      bad.setMinute(70);
+      ScheduleCycleChangePlanRequest req =
+         request("task", List.of(createChange("NewCycle", List.of(bad))));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().startsWith("changes[0].spec.conditions[0].hour: "),
+                 ex.getMessage());
+   }
+
+   @Test void resolveUpdateRefusesOutOfRangeTimeOfDay() throws Exception {
+      when(cycleGateway.cycleExists("Cycle1", user)).thenReturn(true);
+      when(cycleGateway.currentAsset("Cycle1", "host-org")).thenReturn(asset("Cycle1"));
+      TimeCondition bad = everyDay();
+      bad.setMinute(70);
+      ScheduleCycleChangePlanRequest req =
+         request("task", List.of(updateChange("Cycle1", null, List.of(bad))));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().startsWith("changes[0].spec.conditions[0].minute: "),
+                 ex.getMessage());
+   }
+
+   @Test void resolveCreateKeepsInRangeHour() throws Exception {
+      TimeCondition ok = everyDay();
+      ok.setHour(22);
+      ok.setMinute(30);
+      ScheduleCycleChangePlanRequest req =
+         request("task", List.of(createChange("NewCycle", List.of(ok))));
+
+      assertTrue(service.resolve(req, user).changes().get(0).proposedValue()
+                    .contains("hour=\"22\""));
    }
 
    // bug #79020, an unknown time zone would be stored as GMT
@@ -419,12 +538,80 @@ class ScheduleCycleChangePlanServiceTest {
          .startsWith("changes[0].spec.conditions[0].timeZone: \"Mars/Olympus\""));
    }
 
-   private static MockedStatic<TimeRange> definedRanges(String... names) {
+   // -------------------------------------------------------------------------
+   // Bug #79525: a rename target is part of the "name used in this submission" namespace
+   // -------------------------------------------------------------------------
+
+   private void liveCycles(String... names) throws Exception {
+      lenient().when(cycleGateway.cycleExists(anyString(), eq(user))).thenReturn(false);
+
+      for(String name : names) {
+         lenient().when(cycleGateway.cycleExists(name, user)).thenReturn(true);
+         lenient().when(cycleGateway.currentAsset(name, "host-org")).thenReturn(asset(name));
+      }
+   }
+
+   @Test void resolveRefusesRenameThenCreateOfSameName() throws Exception {
+      liveCycles("A");
+      ScheduleCycleChangePlanRequest req = request("task", List.of(
+         updateChange("A", "B", null), createChange("B", List.of(everyDay()))));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("\"B\""), ex.getMessage());
+      assertTrue(ex.getMessage().contains("duplicate"), ex.getMessage());
+   }
+
+   @Test void resolveRefusesCreateThenRenameToSameName() throws Exception {
+      liveCycles("A");
+      ScheduleCycleChangePlanRequest req = request("task", List.of(
+         createChange("B", List.of(everyDay())), updateChange("A", "B", null)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("\"B\""), ex.getMessage());
+      assertTrue(ex.getMessage().contains("duplicate"), ex.getMessage());
+   }
+
+   @Test void resolveRefusesTwoRenamesToSameName() throws Exception {
+      liveCycles("A", "C");
+      ScheduleCycleChangePlanRequest req = request("task", List.of(
+         updateChange("A", "B", null), updateChange("C", "B", null)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("\"B\""), ex.getMessage());
+   }
+
+   @Test void resolveAcceptsRenameAloneAndCreateAlone() throws Exception {
+      liveCycles("A");
+      assertEquals(1, service.resolve(
+         request("task", List.of(updateChange("A", "B", null))), user).changes().size());
+      assertEquals(1, service.resolve(
+         request("task", List.of(createChange("B", List.of(everyDay())))), user).changes().size());
+   }
+
+   @Test void resolveRefusesNoOpRenameAlongsideCreateOfSameName() throws Exception {
+      liveCycles("A");
+      ScheduleCycleChangePlanRequest req = request("task", List.of(
+         updateChange("A", "A", List.of(everyDay())), createChange("A", List.of(everyDay()))));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("\"A\""), ex.getMessage());
+   }
+
+   @Test void resolveTreatsNamesCaseSensitively() throws Exception {
+      liveCycles("A");
+      ScheduleCycleChangePlanRequest req = request("task", List.of(
+         updateChange("A", "a", null), createChange("b", List.of(everyDay()))));
+
+      assertEquals(2, service.resolve(req, user).changes().size());
+   }
+
+   private static MockedStatic<TimeRange> noRanges() {
       MockedStatic<TimeRange> ranges = mockStatic(TimeRange.class);
-      ranges.when(TimeRange::getTimeRanges).thenReturn(
-         java.util.Arrays.stream(names)
-            .map(n -> new TimeRange(n, "06:00", "12:00", false))
-            .collect(java.util.stream.Collectors.toList()));
+      ranges.when(TimeRange::getTimeRanges).thenReturn(List.of());
       return ranges;
    }
 

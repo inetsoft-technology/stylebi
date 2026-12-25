@@ -30,11 +30,12 @@
  * Ruling (overrides the original task brief): the brief's "derives a
  * condition context" test set isCondition=true but never set isVSContext,
  * whose declared default is `true` — so the getter's own condition branch
- * would return "assemblyMain", not "worksheetCondition", and the brief's
+ * would take the viewsheet branch, not the worksheet one, and the brief's
  * test would fail as written. The getter is right, not the test: a
  * viewsheet condition is viewsheet-hosted. Fixed here by setting
  * isVSContext = false to exercise the worksheet branch, with a second test
- * pinning isVSContext = true -> "assemblyMain".
+ * pinning isVSContext = true -> "vsConditionValue" (bug #80459; it used to
+ * pair to the assembly's own script, which is the wrong target).
  */
 
 import { of, throwError } from "rxjs";
@@ -118,13 +119,35 @@ describe("FormulaEditorDialog — editorContext", () => {
          { kind: "worksheetConditionValue", assembly: "Table1" });
    });
 
-   it("derives an assemblyMain context for a viewsheet-hosted condition", () => {
+   /*
+    * Bug #80459: a viewsheet-hosted condition is ONE value slot of the Conditions/Highlight
+    * dialog, not the assembly's script. Without a scope (every other host of this dialog) it
+    * must not fall back to assemblyMain, which would pair to the component's own SCRIPT.
+    */
+   it("derives no addressable context for a viewsheet-hosted condition without a scope", () => {
       const comp = pairedDialog();
       comp.isVSContext = true;
       comp.isCondition = true;
       comp.assemblyName = "Table1";
+      comp.conditionOperation = ConditionOperation.EQUAL_TO;
 
-      expect(comp.editorContext.kind).toBe("assemblyMain");
+      expect(comp.editorContext.kind).toBe("vsConditionValue");
+      expect(comp.editorContext.name).toBeUndefined();
+      expect(comp.canPair).toBe(false);
+   });
+
+   it("derives a vsConditionValue context for a viewsheet-hosted filter condition", () => {
+      const comp = pairedDialog();
+      comp.isVSContext = true;
+      comp.isCondition = true;
+      comp.assemblyName = "Table1";
+      comp.contextTable = "WsTable";
+      comp.conditionOperation = ConditionOperation.EQUAL_TO;
+      comp.vsConditionScope = { assembly: "Table1", highlightName: null };
+
+      expect(comp.editorContext).toEqual(
+         { kind: "vsConditionValue", assembly: "Table1", name: "filter" });
+      expect(comp.canPair).toBe(true);
    });
 
    it("derives a worksheetExpression context for a plain worksheet expression", () => {
@@ -137,14 +160,44 @@ describe("FormulaEditorDialog — editorContext", () => {
          { kind: "worksheetExpression", assembly: "Table1", name: "Field1" });
    });
 
-   it("derives an assemblyMain context for a plain viewsheet expression", () => {
+   /*
+    * Bug #80462: Create Expression pre-assigns a server-suggested name and marks the dialog new,
+    * so the minted grant carries pending:true (the column does not exist until OK).
+    */
+   it("derives a pending worksheetExpression context for a new expression column", () => {
+      const comp = pairedDialog();
+      comp.isVSContext = false;
+      comp.isNewExpression = true;
+      comp.contextTable = "Table1";
+      comp.formulaName = "Expression1";
+
+      expect(comp.editorContext).toEqual(
+         { kind: "worksheetExpression", assembly: "Table1", name: "Expression1", pending: true });
+      expect(comp.canPair).toBe(true);
+   });
+
+   it("still offers no connect button for a new expression with no name", () => {
+      const comp = pairedDialog();
+      comp.isVSContext = false;
+      comp.isNewExpression = true;
+      comp.contextTable = "Table1";
+      comp.formulaName = "";
+
+      expect(comp.canPair).toBe(false);
+   });
+
+   // Bug #80459 (batch 1, H1): this dialog never mints assemblyMain. A viewsheet-hosted dialog
+   // that is none of the explicit cases (e.g. a dynamic value handed a transport) has no target of
+   // its own, and assemblyMain would let an agent overwrite the assembly's whole main script. It
+   // used to derive assemblyMain here; the script panes mint that kind themselves.
+   it("derives no context for a plain viewsheet expression (never assemblyMain)", () => {
       const comp = pairedDialog();
       comp.isVSContext = true;
       comp.assemblyName = "Chart1";
       comp.formulaName = "Field1";
 
-      expect(comp.editorContext).toEqual(
-         { kind: "assemblyMain", assembly: "Chart1", name: "Field1" });
+      expect(comp.editorContext).toBeNull();
+      expect(comp.canPair).toBe(false);
    });
 
    it("is null when there is no sheet runtime to pair against", () => {
@@ -203,10 +256,66 @@ describe("FormulaEditorDialog — canPair", () => {
       expect(comp.canPair).toBe(false);
    });
 
-   it("offers a connect button when both a runtime and a socket are supplied", () => {
+   // Bug #80459 (batch 1, H1): a transport alone is not enough -- it used to be, because
+   // isVSContext defaults to true and the fallback context (assemblyMain) needed no name.
+   it("offers no connect button for a transport with no explicit target", () => {
       const comp = pairedDialog();
 
-      expect(comp.canPair).toBe(true);
+      expect(comp.canPair).toBe(false);
+      expect(comp.editorContext).toBeNull();
+   });
+
+   it("offers no connect button for a viewsheet-hosted dialog with a name but no target", () => {
+      const comp = pairedDialog();
+      comp.isVSContext = true;
+      comp.assemblyName = "Chart1";
+      comp.formulaName = "Field1";
+
+      expect(comp.canPair).toBe(false);
+   });
+
+   it("offers a connect button for each explicitly handled target when a transport is supplied", () => {
+      const calcTable = pairedDialog();
+      calcTable.isCalcTable = true;
+      calcTable.assemblyName = "Calc1";
+      calcTable.contextCell = { row: 1, col: 2 } as any;
+
+      const calcField = pairedDialog();
+      calcField.isCalc = true;
+      calcField.contextTable = "Table1";
+      calcField.formulaName = "Margin";
+
+      const vsCondition = pairedDialog();
+      vsCondition.isCondition = true;
+      vsCondition.conditionOperation = ConditionOperation.EQUAL_TO;
+      vsCondition.vsConditionScope = { assembly: "Table1", highlightName: null };
+
+      const wsCondition = pairedDialog();
+      wsCondition.isVSContext = false;
+      wsCondition.isCondition = true;
+      wsCondition.contextTable = "Table1";
+      wsCondition.formulaName = "Field1";
+      wsCondition.conditionOperation = ConditionOperation.EQUAL_TO;
+
+      // the existing worksheet expression column edit (ws-details-pane): not new, no condition
+      const wsExpression = pairedDialog();
+      wsExpression.isVSContext = false;
+      wsExpression.contextTable = "Table1";
+      wsExpression.formulaName = "Field1";
+
+      const wsNewExpression = pairedDialog();
+      wsNewExpression.isVSContext = false;
+      wsNewExpression.isNewExpression = true;
+      wsNewExpression.contextTable = "Table1";
+      wsNewExpression.formulaName = "Expression1";
+
+      expect(calcTable.canPair).toBe(true);
+      expect(calcField.canPair).toBe(true);
+      expect(vsCondition.canPair).toBe(true);
+      expect(wsCondition.canPair).toBe(true);
+      expect(wsExpression.canPair).toBe(true);
+      expect(wsExpression.editorContext.kind).toBe("worksheetExpression");
+      expect(wsNewExpression.canPair).toBe(true);
    });
 });
 
@@ -314,15 +423,18 @@ describe("FormulaEditorDialog — canPair suppresses an unaddressable location",
       expect(comp.canPair).toBe(false);
    });
 
-   /* The other half: kinds addressed by assembly alone are unaffected, and a fully addressed
-    * column location is still offered. Without these, "suppress everything" would also pass. */
-   it("still offers a connect button for an assembly-addressed location", () => {
+   /* H1: a bare transport with no explicit target is not offered; assembly-only locations no
+    * longer exist for this dialog. The next tests pin that a fully addressed column location is
+    * still offered, so "suppress everything" would not pass. */
+   it("offers no connect button for an assembly-only location (assemblyMain is never minted here)", () => {
+      // Used to assert true: a plain viewsheet expression was "addressed by its assembly's script
+      // alone". Bug #80459 batch 1 (H1) removed that fallback -- it would overwrite the whole
+      // assembly script for any host that merely received a transport.
       const comp = pairedDialog();
       comp.isVSContext = true;
-      comp.isCondition = true;
-      comp.assemblyName = "Table1";
+      comp.assemblyName = "Chart1";
 
-      expect(comp.canPair).toBe(true);
+      expect(comp.canPair).toBe(false);
    });
 
    it("still offers a connect button for a fully addressed calculated field", () => {

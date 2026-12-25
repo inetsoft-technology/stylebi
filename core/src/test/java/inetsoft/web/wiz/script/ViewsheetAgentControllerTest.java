@@ -17,12 +17,16 @@
  */
 package inetsoft.web.wiz.script;
 
+import static org.mockito.Mockito.doThrow;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.AssetRepository;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.script.model.FunctionSignature;
 import inetsoft.web.wiz.script.model.ScriptError;
 import inetsoft.web.wiz.script.model.ScriptExecResult;
+import inetsoft.web.wiz.script.model.ScriptWriteResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,6 +36,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -121,12 +126,21 @@ class ViewsheetAgentControllerTest {
       assertNull(resp.editorContext());
    }
 
+   /** A refresh service that just runs the script, so controller tests see the script's own result. */
+   private static ScriptStateRefreshService passThroughRefresh() throws Exception {
+      ScriptStateRefreshService refresh = mock(ScriptStateRefreshService.class);
+      when(refresh.runAndRefresh(any(), any(), any(), any())).thenAnswer(
+         inv -> ((ScriptStateRefreshService.ScriptRun) inv.getArgument(3)).run());
+      return refresh;
+   }
+
    private static ViewsheetAgentController controllerWith(SheetAgentFeature feature,
                                                           SheetJoinService joinService)
    {
       return new ViewsheetAgentController(feature, joinService,
          mock(SheetSessionService.class), mock(ScriptEditService.class),
          mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class),
          mock(ScriptContextService.class), mock(ScriptApiService.class),
          mock(ScriptImageService.class), mock(ViewsheetService.class),
          mock(SheetAgentBroadcastService.class));
@@ -140,6 +154,7 @@ class ViewsheetAgentControllerTest {
       return new ViewsheetAgentController(feature, mock(SheetJoinService.class),
          sessionService, mock(ScriptEditService.class),
          mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class),
          mock(ScriptContextService.class), mock(ScriptApiService.class),
          mock(ScriptImageService.class), mock(ViewsheetService.class),
          broadcast);
@@ -231,6 +246,7 @@ class ViewsheetAgentControllerTest {
 
       return new ViewsheetAgentController(feature, mock(SheetJoinService.class), sessionService,
          editService, mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class),
          mock(ScriptContextService.class), mock(ScriptApiService.class),
          mock(ScriptImageService.class), mock(ViewsheetService.class),
          mock(SheetAgentBroadcastService.class));
@@ -307,17 +323,20 @@ class ViewsheetAgentControllerTest {
       SheetAgentBroadcastService broadcast = mock(SheetAgentBroadcastService.class);
       ScriptExecuteService executeService = mock(ScriptExecuteService.class);
       when(executeService.dryRun(any(), any())).thenReturn(result);
+      ScriptStateRefreshService refresh = passThroughRefresh();
 
       ViewsheetAgentController controller = new ViewsheetAgentController(feature,
          mock(SheetJoinService.class), sessionService,
          new ScriptEditService(sessionService, runtimeAccess, broadcast),
-         mock(ScriptReadService.class), executeService, mock(ScriptContextService.class),
+         mock(ScriptReadService.class), executeService, refresh,
+         mock(ScriptContextService.class),
          mock(ScriptApiService.class), mock(ScriptImageService.class),
          mock(ViewsheetService.class), broadcast);
 
       var req = new ViewsheetAgentController.ExecuteRequest(
          null, null, "viewsheetOnInit", null, null);
       assertSame(result, controller.execute(PANE_TOKEN, req, principal()));
+      verify(refresh).runAndRefresh(eq(rvs), any(), any(), any());
 
       if(expectBroadcast) {
          verify(broadcast).broadcastRefresh(eq(rvs), eq(SheetType.VIEWSHEET),
@@ -326,6 +345,35 @@ class ViewsheetAgentControllerTest {
       else {
          verify(broadcast, never()).broadcastRefresh(any(), any(), anyString(), any());
       }
+   }
+
+   @Test
+   void executeLiveRunsTheScriptThroughTheStateRefresh() throws Exception {
+      SheetAgentFeature feature = mock(SheetAgentFeature.class);
+      when(feature.isEnabled()).thenReturn(true);
+      SheetSessionService sessionService = mock(SheetSessionService.class);
+      when(sessionService.resolve(eq(PANE_TOKEN), eq("admin"))).thenReturn(wholeSheetSession());
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(runtimeAccess.getSheetForPairing(eq(SheetType.VIEWSHEET), eq(PANE_RUNTIME_ID), any()))
+         .thenReturn(rvs);
+      SheetAgentBroadcastService broadcast = mock(SheetAgentBroadcastService.class);
+      ScriptExecuteService executeService = mock(ScriptExecuteService.class);
+      when(executeService.runLive(any(), any(), anyBoolean())).thenReturn(CLEAN_RUN);
+      ScriptStateRefreshService refresh = passThroughRefresh();
+
+      ViewsheetAgentController controller = new ViewsheetAgentController(feature,
+         mock(SheetJoinService.class), sessionService,
+         new ScriptEditService(sessionService, runtimeAccess, broadcast),
+         mock(ScriptReadService.class), executeService, refresh,
+         mock(ScriptContextService.class), mock(ScriptApiService.class),
+         mock(ScriptImageService.class), mock(ViewsheetService.class), broadcast);
+
+      var req = new ViewsheetAgentController.ExecuteLiveRequest(
+         null, null, "viewsheetOnInit", null, null, true);
+      assertSame(CLEAN_RUN, controller.executeLive(PANE_TOKEN, req, principal()));
+
+      verify(refresh).runAndRefresh(eq(rvs), any(), any(), any());
    }
 
    @Test
@@ -388,6 +436,7 @@ class ViewsheetAgentControllerTest {
       ViewsheetAgentController controller = new ViewsheetAgentController(feature,
          mock(SheetJoinService.class), sessionService, mock(ScriptEditService.class),
          mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class),
          mock(ScriptContextService.class), mock(ScriptApiService.class),
          mock(ScriptImageService.class), mock(ViewsheetService.class),
          mock(SheetAgentBroadcastService.class));
@@ -411,6 +460,67 @@ class ViewsheetAgentControllerTest {
                   "session() must reflect the NEW target with no caching of its own");
       assertEquals("viewsheet", after.sheetType());
       assertEquals(PANE_RUNTIME_ID, after.runtimeId());
+   }
+
+   /**
+    * Calls {@code session()} for a viewsheet whose undo position, save point and entry scope are
+    * the given values, and returns {@code unsavedChanges}.
+    */
+   private static boolean sessionUnsavedChanges(int current, int savePoint, int scope)
+      throws PairingException
+   {
+      SheetAgentFeature feature = mock(SheetAgentFeature.class);
+      when(feature.isEnabled()).thenReturn(true);
+      SheetSessionService sessionService = mock(SheetSessionService.class);
+      when(sessionService.resolve(eq(PANE_TOKEN), eq("admin"))).thenReturn(wholeSheetSession());
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getCurrent()).thenReturn(current);
+      when(rvs.getSavePoint()).thenReturn(savePoint);
+      when(rvs.getEntry()).thenReturn(new AssetEntry(scope, AssetEntry.Type.VIEWSHEET,
+                                                     "Dashboard", null));
+      ScriptEditService editService = mock(ScriptEditService.class);
+      when(editService.resolve(eq(PANE_TOKEN), any())).thenReturn(rvs);
+
+      ViewsheetAgentController controller = new ViewsheetAgentController(feature,
+         mock(SheetJoinService.class), sessionService, editService,
+         mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class),
+         mock(ScriptContextService.class), mock(ScriptApiService.class),
+         mock(ScriptImageService.class), mock(ViewsheetService.class),
+         mock(SheetAgentBroadcastService.class));
+
+      return controller.session(PANE_TOKEN, principal()).unsavedChanges();
+   }
+
+   @Test
+   void sessionAtTheSavePointHasNoUnsavedChanges() throws Exception {
+      assertFalse(sessionUnsavedChanges(2, 2, AssetRepository.GLOBAL_SCOPE));
+   }
+
+   @Test
+   void sessionAfterAnEditHasUnsavedChanges() throws Exception {
+      // addCheckpoint moves the undo position past the save point
+      assertTrue(sessionUnsavedChanges(3, 2, AssetRepository.GLOBAL_SCOPE));
+   }
+
+   @Test
+   void sessionBackAtTheSavePointAfterUndoOrSaveHasNoUnsavedChanges() throws Exception {
+      // undo back to the saved position, or a save that moved the save point to the position
+      assertFalse(sessionUnsavedChanges(2, 2, AssetRepository.GLOBAL_SCOPE));
+      assertTrue(sessionUnsavedChanges(1, 2, AssetRepository.GLOBAL_SCOPE));
+   }
+
+   @Test
+   void sessionWithADiscardedSavePointStaysUnsaved() throws Exception {
+      // an edit after an undo past the save point drops the save point (-1)
+      assertTrue(sessionUnsavedChanges(3, -1, AssetRepository.GLOBAL_SCOPE));
+   }
+
+   @Test
+   void sessionOfANeverSavedViewsheetHasUnsavedChangesEvenAtItsSavePoint() throws Exception {
+      // a new untitled viewsheet starts with position and save point both 0
+      assertTrue(sessionUnsavedChanges(0, 0, AssetRepository.TEMPORARY_SCOPE));
    }
 
    /**
@@ -439,7 +549,8 @@ class ViewsheetAgentControllerTest {
 
       ViewsheetAgentController controller = new ViewsheetAgentController(feature,
          mock(SheetJoinService.class), sessionService, editService, mock(ScriptReadService.class),
-         mock(ScriptExecuteService.class), mock(ScriptContextService.class),
+         mock(ScriptExecuteService.class), mock(ScriptStateRefreshService.class),
+         mock(ScriptContextService.class),
          mock(ScriptApiService.class), mock(ScriptImageService.class), mock(ViewsheetService.class),
          mock(SheetAgentBroadcastService.class));
 
@@ -473,7 +584,8 @@ class ViewsheetAgentControllerTest {
       ViewsheetAgentController controller = new ViewsheetAgentController(feature,
          mock(SheetJoinService.class), mock(SheetSessionService.class),
          mock(ScriptEditService.class), mock(ScriptReadService.class),
-         mock(ScriptExecuteService.class), mock(ScriptContextService.class),
+         mock(ScriptExecuteService.class), mock(ScriptStateRefreshService.class),
+         mock(ScriptContextService.class),
          new ScriptApiService(), mock(ScriptImageService.class), mock(ViewsheetService.class),
          mock(SheetAgentBroadcastService.class));
 
@@ -482,5 +594,119 @@ class ViewsheetAgentControllerTest {
 
       FunctionSignature builtin = controller.signature("dateAdd");
       assertFalse(builtin.sample());
+   }
+
+   /**
+    * Bug #79530: a wiz-tagged principal is approved for every permission check, so the engine's
+    * own WRITE check in setSheet never refused a READ-only user; the save pre-check repeats it on
+    * a copy of the principal without the tag.
+    */
+   @Test
+   void saveWithoutWritePermissionIsRefusedAndNothingIsWritten79530() throws Exception {
+      inetsoft.sree.security.IdentityID id =
+         inetsoft.sree.security.IdentityID.getIdentityIDFromKey("reader");
+      inetsoft.sree.security.SRPrincipal wiz = new inetsoft.sree.security.SRPrincipal(
+         id, new inetsoft.sree.security.IdentityID[0], new String[0], id.orgID, 1L);
+      wiz.setProperty("wiz", "true");
+
+      inetsoft.uql.asset.AssetEntry entry = new inetsoft.uql.asset.AssetEntry(
+         inetsoft.uql.asset.AssetRepository.GLOBAL_SCOPE,
+         inetsoft.uql.asset.AssetEntry.Type.VIEWSHEET, "D", null);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEntry()).thenReturn(entry);
+      ScriptEditService edit = mock(ScriptEditService.class);
+      when(edit.resolve(eq("tok"), any())).thenReturn(rvs);
+
+      inetsoft.uql.asset.AssetRepository repo = mock(inetsoft.uql.asset.AssetRepository.class);
+      when(repo.containsEntry(any())).thenReturn(true);
+      doThrow(new inetsoft.util.MessageException("Write access denied: D")).when(repo)
+         .checkAssetPermission(any(), any(), eq(inetsoft.sree.security.ResourceAction.WRITE));
+      inetsoft.analytic.composition.ViewsheetService vsService =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(vsService.getAssetRepository()).thenReturn(repo);
+
+      SheetAgentFeature feature = mock(SheetAgentFeature.class);
+      when(feature.isEnabled()).thenReturn(true);
+      ViewsheetAgentController controller = new ViewsheetAgentController(feature,
+         mock(SheetJoinService.class), mock(SheetSessionService.class), edit,
+         mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class), mock(ScriptContextService.class),
+         mock(ScriptApiService.class), mock(ScriptImageService.class), vsService,
+         mock(SheetAgentBroadcastService.class));
+
+      PairingException ex = assertThrows(PairingException.class,
+                                         () -> controller.save("tok", wiz));
+
+      assertTrue(ex.getMessage().contains("Write access denied: D"), ex.getMessage());
+      verify(vsService, never()).setViewsheet(any(), any(), any(), anyBoolean(), anyBoolean());
+   }
+
+   // ---- Bug #81783: pending "New Calculated Field" session -> draft, never a runtime write ----
+
+   private static JoinSession calcPaneSession(String field, boolean pending) {
+      return new JoinSession(PANE_TOKEN, PANE_RUNTIME_ID, "admin", SheetType.VIEWSHEET, 0L,
+         Long.MAX_VALUE, JoinSession.ConnectionMode.PAIRED, null, null,
+         new EditorContext("calcField", "Query1", field, null, pending));
+   }
+
+   private static ViewsheetAgentController calcController(JoinSession session,
+                                                          ScriptEditService editService)
+      throws PairingException
+   {
+      SheetAgentFeature feature = mock(SheetAgentFeature.class);
+      when(feature.isEnabled()).thenReturn(true);
+      SheetSessionService sessionService = mock(SheetSessionService.class);
+      when(sessionService.resolve(eq(PANE_TOKEN), eq("admin"))).thenReturn(session);
+      when(editService.resolve(eq(PANE_TOKEN), any())).thenReturn(mock(RuntimeViewsheet.class));
+
+      return new ViewsheetAgentController(feature, mock(SheetJoinService.class), sessionService,
+         editService, mock(ScriptReadService.class), mock(ScriptExecuteService.class),
+         mock(ScriptStateRefreshService.class), mock(ScriptContextService.class),
+         mock(ScriptApiService.class), mock(ScriptImageService.class),
+         mock(ViewsheetService.class), mock(SheetAgentBroadcastService.class));
+   }
+
+   @Test
+   void writeScriptPushesADraftForAPendingCalcFieldThatDoesNotExistYet() throws Exception {
+      ScriptEditService editService = mock(ScriptEditService.class);
+      var expected = new ScriptWriteResult(true, true, "pushed", null);
+      when(editService.isPendingCalcFieldDraft(any(), any(), any())).thenReturn(true);
+      when(editService.writeCalcFieldDraft(any(), any(), any(), any(), eq("price - cost")))
+         .thenReturn(expected);
+      ViewsheetAgentController controller =
+         calcController(calcPaneSession("CalcField1", true), editService);
+      var req = new ViewsheetAgentController.WriteScriptRequest(
+         null, null, "calcField", "Query1", "CalcField1", "price - cost");
+
+      assertSame(expected, controller.writeScript(PANE_TOKEN, req, principal()));
+      verify(editService, never()).apply(anyString(), any(), any());
+   }
+
+   @Test
+   void writeScriptTakesTheNormalPathWhenThePendingCalcFieldAlreadyExists() throws Exception {
+      ScriptEditService editService = mock(ScriptEditService.class);
+      when(editService.isPendingCalcFieldDraft(any(), any(), any())).thenReturn(false);
+      ViewsheetAgentController controller =
+         calcController(calcPaneSession("CalcField1", true), editService);
+      var req = new ViewsheetAgentController.WriteScriptRequest(
+         null, null, "calcField", "Query1", "CalcField1", "price - cost");
+
+      assertNull(controller.writeScript(PANE_TOKEN, req, principal()));
+      verify(editService).apply(eq(PANE_TOKEN), any(), any());
+      verify(editService, never()).writeCalcFieldDraft(any(), any(), any(), any(), any());
+   }
+
+   @Test
+   void writeScriptRefusesAPendingSessionWritingADifferentCalcField() throws Exception {
+      ScriptEditService editService = mock(ScriptEditService.class);
+      ViewsheetAgentController controller =
+         calcController(calcPaneSession("CalcField1", true), editService);
+      var req = new ViewsheetAgentController.WriteScriptRequest(
+         null, null, "calcField", "Query1", "Other", "price - cost");
+
+      assertThrows(PairingException.class,
+                   () -> controller.writeScript(PANE_TOKEN, req, principal()));
+      verify(editService, never()).writeCalcFieldDraft(any(), any(), any(), any(), any());
+      verify(editService, never()).apply(anyString(), any(), any());
    }
 }

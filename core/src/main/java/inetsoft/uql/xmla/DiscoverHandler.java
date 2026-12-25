@@ -59,6 +59,24 @@ class DiscoverHandler extends SAXHandler {
    }
 
    /**
+    * Check if a parsed MDSCHEMA_HIERARCHIES row is a parent-child hierarchy: eMondrian's
+    * PARENT_CHILD column is true, or STRUCTURE is 2 (MD_STRUCTURE_UNBALANCED, as an SSAS-style
+    * server reports it). STRUCTURE 1 (ragged) is not parent-child. A row without either column
+    * (old stored domains, other providers) is not flagged.
+    */
+   static boolean isParentChild(String[] hierarchy) {
+      if(hierarchy == null) {
+         return false;
+      }
+
+      String pc = hierarchy.length > 4 ? hierarchy[4] : null;
+      String structure = hierarchy.length > 5 ? hierarchy[5] : null;
+
+      return pc != null && "true".equalsIgnoreCase(pc.trim()) ||
+         structure != null && "2".equals(structure.trim());
+   }
+
+   /**
     * Parse contents.
     */
    @Override
@@ -169,6 +187,12 @@ class DiscoverHandler extends SAXHandler {
                measure.setCaption(txt);
             }
 
+            // Mondrian reports a calculated member with MEASURE_AGGREGATOR 127
+            // (MDMEASURE_AGGR_CALCULATED) and no EXPRESSION column.
+            if("MEASURE_AGGREGATOR".equals(lastTag) && "127".equals(txt.trim())) {
+               measure.setCalcMeasure(true);
+            }
+
             if("EXPRESSION".equals(lastTag)) {
                measure.setCalcMeasure(true);
             }
@@ -190,6 +214,15 @@ class DiscoverHandler extends SAXHandler {
 
             if("HIERARCHY_CAPTION".equals(lastTag)) {
                hierarchy[3] = txt;
+            }
+
+            // eMondrian's non-standard column; true only for a parent-child hierarchy
+            if("PARENT_CHILD".equals(lastTag)) {
+               hierarchy[4] = txt;
+            }
+
+            if("STRUCTURE".equals(lastTag)) {
+               hierarchy[5] = txt;
             }
          }
          else if(reqType.equals(XMLAUtil.LEVELS_REQUEST)) {
@@ -272,7 +305,7 @@ class DiscoverHandler extends SAXHandler {
          return new Measure();
       }
       else if(reqType.equals(XMLAUtil.HIERARCHIES_REQUEST)) {
-         return new String[4];
+         return new String[6];
       }
       else if(reqType.equals(XMLAUtil.LEVELS_REQUEST)) {
          return new DimMember();

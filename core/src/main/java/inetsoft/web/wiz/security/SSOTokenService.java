@@ -85,6 +85,26 @@ public class SSOTokenService {
     * @return the serialized JWT token string
     */
    public String createSSOToken(Principal principal, String issuerUrl, Date notAfter) {
+      return createSSOToken(principal, issuerUrl, notAfter, true);
+   }
+
+   /**
+    * Creates an RS256-signed SSO JWT token for the given principal, whose expiration is never
+    * later than {@code notAfter}.
+    *
+    * @param principal    the authenticated user principal
+    * @param issuerUrl    the StyleBI server URL to use as the JWT issuer
+    * @param notAfter     the latest expiration the token may carry, or {@code null}.
+    * @param sessionBound false for a plugin login: the token then carries
+    *                     {@code sessionBound=false} and is not revoked when the browser HTTP
+    *                     session whose id it carries as {@code clientSession} ends. True (the
+    *                     default of the other overloads) adds no claim, so the token is revoked
+    *                     with that session, as the Wiz portal's cookie token must be.
+    * @return the serialized JWT token string
+    */
+   public String createSSOToken(Principal principal, String issuerUrl, Date notAfter,
+                                boolean sessionBound)
+   {
       SRPrincipal srPrincipal = convertPrincipal(principal);
 
       try {
@@ -119,12 +139,16 @@ public class SSOTokenService {
             .expirationTime(expirationTime)
             .claim("roles", roles)
             .claim("groups", srPrincipal.getGroups())
-            .claim("organizationId", srPrincipal.getOrgId())
+            .claim("organizationId", resolveOrganizationId(srPrincipal))
             .claim("appDomain", AppDomainUtils.getAppDomain(srPrincipal))
             .claim("secureId", srPrincipal.getSecureID())
             .claim("clientAddress", clientAddress)
             .claim("clientSession", clientSession)
             .claim("clientLoginUser", loginUserID != null ? loginUserID.convertToKey() : null);
+
+         if(!sessionBound) {
+            claimsBuilder.claim(SESSION_BOUND_CLAIM, Boolean.FALSE);
+         }
 
          // Add email if available
          String email = getUserEmail(srPrincipal);
@@ -194,6 +218,25 @@ public class SSOTokenService {
       }
    }
 
+   /**
+    * The principal's org id can be null (security disabled / single tenant); the token must
+    * still carry an organization, so fall back to the resolved current organization.
+    */
+   private String resolveOrganizationId(SRPrincipal principal) {
+      String orgId = principal.getOrgId();
+
+      if(orgId == null || orgId.isBlank()) {
+         orgId = OrganizationManager.getInstance().getCurrentOrgID(principal);
+      }
+
+      // getCurrentOrgID treats only null/"" as missing, so a whitespace-only id can pass through
+      if(orgId == null || orgId.isBlank()) {
+         orgId = Organization.getDefaultOrganizationID();
+      }
+
+      return orgId;
+   }
+
    private SRPrincipal convertPrincipal(Principal principal) {
       if(principal instanceof SRPrincipal) {
          return (SRPrincipal) principal;
@@ -254,6 +297,10 @@ public class SSOTokenService {
    private final SecurityProvider securityProvider;
 
    private static final List<String> SSO_AUDIENCE = Arrays.asList("chat-app", "wiz-service");
-   private static final long SSO_TOKEN_EXPIRATION_HOURS = 8L;
+   public static final long SSO_TOKEN_EXPIRATION_HOURS = 8L;
+   /**
+    * Boolean claim, present (as false) only on a token that outlives its browser session.
+    */
+   public static final String SESSION_BOUND_CLAIM = "sessionBound";
    private static final Logger LOG = LoggerFactory.getLogger(SSOTokenService.class);
 }

@@ -23,7 +23,17 @@ import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.graph.GanttVSChartInfo;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
+import inetsoft.uql.viewsheet.graph.DefaultVSChartInfo;
+import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
+import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.HyperlinkRef;
+import inetsoft.report.Hyperlink;
+import inetsoft.uql.XConstants;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.viewsheet.graph.PlotDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
@@ -396,6 +406,42 @@ class ChartBindingServiceTest {
             .setSource("tok", principal(), "Chart1", "ORDER_DETAILS1", false, ""));
 
       assertTrue(thrown.getMessage().contains("force"), "name the way through");
+   }
+
+   /** Bug #80151: an orphaned chart has no current source, so the refusal must not claim one. */
+   @Test
+   void setSourceRefusalForASourcelessChartDoesNotClaimACurrentSource() {
+      ChartBindingModel existing = chartWithTables("ORDERS1", "ORDER_DETAILS1");
+      existing.setXFields(List.of(new ChartDimensionRefModel()));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> harness(existing, mock(ChangeChartRefService.class),
+                       mock(ChangeChartTypeService.class), mock(SwapXYBindingService.class),
+                       mock(ChangeSeparateStatusService.class))
+            .setSource("tok", principal(), "Chart1", "ORDER_DETAILS1", false, ""));
+
+      String message = thrown.getMessage();
+      assertFalse(message.contains("current source"), message);
+      assertTrue(message.contains("'Chart1'"), message);
+      assertTrue(message.contains("1 on x"), message);
+      assertTrue(message.contains("force"), message);
+   }
+
+   @Test
+   void setSourceRefusalForAChartWithASourceStillNamesItsCurrentSource() {
+      ChartBindingModel existing = chartWithTables("ORDERS1", "ORDER_DETAILS1");
+      existing.setSource(assetSource("ORDERS1"));
+      existing.setXFields(List.of(new ChartDimensionRefModel()));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> harness(existing, mock(ChangeChartRefService.class),
+                       mock(ChangeChartTypeService.class), mock(SwapXYBindingService.class),
+                       mock(ChangeSeparateStatusService.class))
+            .setSource("tok", principal(), "Chart1", "ORDER_DETAILS1", false, ""));
+
+      assertTrue(thrown.getMessage().contains("current source"), thrown.getMessage());
    }
 
    /**
@@ -1726,6 +1772,226 @@ class ChartBindingServiceTest {
       assertTrue(message.contains("may be applied") && !message.contains("rolled back"), message);
    }
 
+
+   // ── a "=script" column that does not parse is a refusal, not a 500 (bug #79503) ─────────
+
+   private static ChartBindingService scriptFailureHarness(RuntimeViewsheet rvs,
+                                                           ChangeChartRefService refs,
+                                                           VSAssembly assembly)
+   {
+      return scriptFailureHarness(rvs, refs, assembly, new ChartBindingModel());
+   }
+
+   private static ChartBindingService scriptFailureHarness(RuntimeViewsheet rvs,
+                                                           ChangeChartRefService refs,
+                                                           VSAssembly assembly,
+                                                           ChartBindingModel model)
+   {
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssembly(anyString())).thenReturn(assembly);
+      when(rvs.getViewsheet()).thenReturn(vs);
+
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+
+      try {
+         doAnswer(invocation -> {
+            ((ViewsheetSessionService.Mutation) invocation.getArgument(2)).run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
+      VSBindingService binding = mock(VSBindingService.class);
+      when(binding.createModel(any())).thenReturn(model);
+      return new ChartBindingService(
+         sessions, binding, refs, mock(ChangeChartTypeService.class),
+         mock(SwapXYBindingService.class), mock(ChangeSeparateStatusService.class),
+         mock(inetsoft.web.binding.service.DataRefModelFactoryService.class));
+   }
+
+   private static ChangeChartRefService throwingRefs(Throwable failure) throws Exception {
+      ChangeChartRefService refs = mock(ChangeChartRefService.class);
+      doThrow(failure).when(refs).changeChartRef(any(), any(), any(), any(), any());
+      return refs;
+   }
+
+   @Test
+   void setShelfWithAScriptColumnThatFailsToParseIsRefusedAndRolledBack() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.restoreCurrentCheckpoint()).thenReturn(true);
+      ChartBindingService service = scriptFailureHarness(
+         rvs, throwingRefs(new inetsoft.util.script.ScriptException("Syntax error in line 1")),
+         mock(ChartVSAssembly.class));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setShelf("tok", principal(), "Chart1", "x",
+            List.of(new FieldRef("=bad syntax(", "dimension", null, null, null)), null, ""));
+
+      verify(rvs).restoreCurrentCheckpoint();
+      assertTrue(e.getMessage().contains("'=bad syntax('") &&
+                 e.getMessage().contains("Syntax error in line 1") &&
+                 e.getMessage().contains("Nothing was changed"), e.getMessage());
+   }
+
+   @Test
+   void aRuntimeScriptFailureWrappedByTheRuntimeIsRefusedToo() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.restoreCurrentCheckpoint()).thenReturn(true);
+      ChartBindingService service = scriptFailureHarness(
+         rvs, throwingRefs(new RuntimeException(
+            new inetsoft.util.script.ScriptException("nosuchcol is not defined"))),
+         mock(ChartVSAssembly.class));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setSingleShelf("tok", principal(), "Chart1", "open",
+            new FieldRef("=nosuchcol", "measure", "Sum", null, null), null, ""));
+
+      verify(rvs).restoreCurrentCheckpoint();
+      assertTrue(e.getMessage().contains("'=nosuchcol'") &&
+                 e.getMessage().contains("nosuchcol is not defined"), e.getMessage());
+   }
+
+   @Test
+   void aWriteWithNoScriptValueStillNamesTheChartWhenItsScriptFails() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.restoreCurrentCheckpoint()).thenReturn(true);
+      ChartBindingService service = scriptFailureHarness(
+         rvs, throwingRefs(new inetsoft.util.script.ScriptException("poisoned")),
+         mock(ChartVSAssembly.class), chartWithTables("Orders"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setSource("tok", principal(), "Chart1", "Orders", true, ""));
+
+      verify(rvs).restoreCurrentCheckpoint();
+      assertTrue(e.getMessage().contains("'Chart1'") && e.getMessage().contains("poisoned"),
+                 e.getMessage());
+   }
+
+   @Test
+   void aScriptRefusalWhoseRestoreFailsSaysTheWriteMayBeApplied() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.restoreCurrentCheckpoint()).thenThrow(new IllegalStateException("boom"));
+      ChartBindingService service = scriptFailureHarness(
+         rvs, throwingRefs(new inetsoft.util.script.ScriptException("bad")),
+         mock(ChartVSAssembly.class));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setShelf("tok", principal(), "Chart1", "x",
+            List.of(new FieldRef("=bad(", "dimension", null, null, null)), null, ""));
+
+      assertTrue(e.getMessage().contains("may be applied") &&
+                 !e.getMessage().contains("Nothing was changed"), e.getMessage());
+   }
+
+   @Test
+   void aNonScriptFailureFromTheWritePropagatesUntouchedAndIsNotRolledBack() throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ChartBindingService service = scriptFailureHarness(
+         rvs, throwingRefs(new IllegalStateException("something else")),
+         mock(ChartVSAssembly.class));
+
+      IllegalStateException e = assertThrows(IllegalStateException.class,
+         () -> service.setShelf("tok", principal(), "Chart1", "x",
+            List.of(new FieldRef("Region", "dimension", null, null, null)), null, ""));
+
+      assertEquals("something else", e.getMessage());
+      verify(rvs, never()).restoreCurrentCheckpoint();
+   }
+
+   @Test
+   void scriptExpressionsListsOnlyTheEqualsPrefixedValuesOnce() {
+      assertEquals(List.of("=a(", "=b"),
+         ChartBindingService.scriptExpressions(List.of(
+            new FieldRef("=a(", "dimension", null, null, null),
+            new FieldRef("Region", "dimension", null, null, null),
+            new FieldRef("=a(", "dimension", null, null, null),
+            new FieldRef("Sales", "measure", "=b", null, null))));
+      assertTrue(ChartBindingService.scriptExpressions((FieldRef) null).isEmpty());
+   }
+   private static FieldRef measureWithRunningTotal(String column, String aggregate) {
+      inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo calc =
+         new inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo();
+      calc.setAggregate(aggregate);
+      return new FieldRef(column, "measure", aggregate, null, null, null, null, null, calc);
+   }
+
+   private static ChartBindingService noteHarness(ChartBindingModel model) {
+      return harness(model, mock(ChangeChartRefService.class), mock(ChangeChartTypeService.class),
+                     mock(SwapXYBindingService.class), mock(ChangeSeparateStatusService.class));
+   }
+
+   /** Bug #80648: the public shelf entries return the reset note the mutator raised. */
+   @Test
+   void setShelfReturnsTheResetNoteWhenAFormulaChangeDropsACalculator() throws Exception {
+      ChartBindingModel existing = new ChartBindingModel();
+      ChartBindingMutator.setShelf(existing, "y", List.of(measureWithRunningTotal("Revenue", "Sum")));
+      ChartBindingMutator.drainNotes();
+      ChartBindingService service = noteHarness(existing);
+
+      List<String> returned = service.setShelf("tok", principal(), "Chart1", "y",
+         List.of(new FieldRef("Revenue", "measure", "Average", null, null)), null, "");
+
+      assertEquals(1, returned.stream().filter(n -> n.startsWith("Binding reset: ")).count(),
+                   returned.toString());
+
+      ChartBindingModel again = new ChartBindingModel();
+      ChartBindingMutator.setShelf(again, "y", List.of(measureWithRunningTotal("Revenue", "Sum")));
+      ChartBindingMutator.drainNotes();
+      List<String> same = noteHarness(again).setShelf("tok", principal(), "Chart1", "y",
+         List.of(new FieldRef("Revenue", "measure", "Sum", null, null)), null, "");
+      assertTrue(same.stream().noneMatch(n -> n.startsWith("Binding reset: ")), same.toString());
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+   }
+
+   @Test
+   void setSingleShelfReturnsTheResetNoteWhenAFormulaChangeDropsACalculator() throws Exception {
+      ChartBindingModel existing = new ChartBindingModel();
+      ChartBindingMutator.setSingleShelf(existing, "close", measureWithRunningTotal("Price", "Sum"));
+      ChartBindingMutator.drainNotes();
+
+      List<String> returned = noteHarness(existing).setSingleShelf(
+         "tok", principal(), "Chart1", "close",
+         new FieldRef("Price", "measure", "Average", null, null), null, "");
+
+      assertEquals(1, returned.stream().filter(n -> n.startsWith("Binding reset: ")).count(),
+                   returned.toString());
+   }
+
+   @Test
+   void newMeasuresGetDistinctStaticColoursAndBoundOnesAreKept() {
+      DefaultVSChartInfo info = new DefaultVSChartInfo();
+      VSChartAggregateRef total = colourMeasure("Total");
+      VSChartAggregateRef price = colourMeasure("Price");
+      info.addYField(total);
+      info.addYField(price);
+
+      ChartBindingService.fixNewMeasureColors(info, java.util.Set.of());
+
+      java.awt.Color a = ((inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper)
+         total.getColorFrameWrapper()).getDefaultColor();
+      java.awt.Color b = ((inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper)
+         price.getColorFrameWrapper()).getDefaultColor();
+      assertNotEquals(a, b, "two new measures must not share one stored colour");
+
+      // A measure that was already bound is left alone.
+      VSChartAggregateRef kept = colourMeasure("Kept");
+      DefaultVSChartInfo info2 = new DefaultVSChartInfo();
+      info2.addYField(colourMeasure("Other"));
+      info2.addYField(kept);
+      java.awt.Color before = ((inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper)
+         kept.getColorFrameWrapper()).getDefaultColor();
+      ChartBindingService.fixNewMeasureColors(info2, java.util.Set.of(kept.getFullName()));
+      assertEquals(before, ((inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper)
+         kept.getColorFrameWrapper()).getDefaultColor());
+      ChartBindingService.fixNewMeasureColors(null, java.util.Set.of());
+   }
+
+   private static VSChartAggregateRef colourMeasure(String column) {
+      return linkMeasure(column);
+   }
+
    private static ChartBindingService harness(BindingModel model,
                                               ChangeChartRefService refs,
                                               ChangeChartTypeService types,
@@ -1840,5 +2106,262 @@ class ChartBindingServiceTest {
                                                   any(Principal.class), any(), anyString());
       assertFalse(captor.getValue().isSeparate());
       assertFalse(captor.getValue().isMulti(), "the design multi flag, not the DC override");
+   }
+
+   // ── a shelf rewrite keeps the hyperlink of a field that stays (bug #80003) ──
+
+   private static VSChartAggregateRef linkMeasure(String column) {
+      AttributeRef attribute = new AttributeRef(null, column);
+      attribute.setDataType(XSchema.DOUBLE);
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setDataRef(new ColumnRef(attribute));
+      ref.setFormulaValue("Sum");
+      return ref;
+   }
+
+   private static VSChartDimensionRef linkDimension(String column, int level) {
+      AttributeRef attribute = new AttributeRef(null, column);
+      attribute.setDataType(level == XConstants.NONE_DATE_GROUP ? XSchema.STRING : XSchema.DATE);
+      VSChartDimensionRef ref = new VSChartDimensionRef();
+      ref.setDataRef(new ColumnRef(attribute));
+      ref.setDateLevelValue(String.valueOf(level));
+      return ref;
+   }
+
+   private static Hyperlink richLink(String target) {
+      Hyperlink link = new Hyperlink(target, Hyperlink.VIEWSHEET_LINK);
+      link.setTargetFrame("_blank");
+      link.setToolTip("tip " + target);
+      link.setBookmarkName("bm");
+      link.setParameterField("region", "REGION");
+      return link;
+   }
+
+   /** Runs {@code write} on a chart whose design info is {@code info}; changeChartRef swaps in {@code fresh}. */
+   private static void rewrite(VSChartInfo info, String shelf, ChartRef[] fresh,
+                               java.util.function.Consumer<ChartBindingService> write)
+      throws Exception
+   {
+      ChartVSAssembly chart = mock(ChartVSAssembly.class);
+      when(chart.getVSChartInfo()).thenReturn(info);
+      ChangeChartRefService refs = mock(ChangeChartRefService.class);
+      doAnswer(invocation -> {
+         switch(shelf) {
+         case "x" -> { info.removeXFields(); for(ChartRef r : fresh) info.addXField(r); }
+         case "y" -> { info.removeYFields(); for(ChartRef r : fresh) info.addYField(r); }
+         case "group" -> { info.removeGroupFields(); for(ChartRef r : fresh) info.addGroupField(r); }
+         default -> ((GanttVSChartInfo) info).setStartField(fresh[0]);
+         }
+
+         return null;
+      }).when(refs).changeChartRef(anyString(), any(), any(), any(), anyString());
+      write.accept(harnessWithAssembly(chart, new ChartBindingModel(), refs,
+                                       mock(ChangeChartTypeService.class),
+                                       mock(SwapXYBindingService.class),
+                                       mock(ChangeSeparateStatusService.class)));
+   }
+
+   private static Hyperlink linkOf(ChartRef ref) {
+      return ((HyperlinkRef) ref).getHyperlink();
+   }
+
+   private static void shelf(ChartBindingService service, String shelf, FieldRef... fields) {
+      try {
+         service.setShelf("tok", principal(), "Chart1", shelf, List.of(fields), null, "");
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   private static FieldRef measure(String column) {
+      return new FieldRef(column, "measure", "Sum", null, null);
+   }
+
+   @Test
+   void aMeasureKeepsItsRichLinkWhenAnotherMeasureIsAdded() throws Exception {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSChartAggregateRef revenue = linkMeasure("REVENUE");
+      Hyperlink original = richLink("Reports/Detail");
+      revenue.setHyperlink(original);
+      info.addYField(revenue);
+
+      rewrite(info, "y", new ChartRef[] { linkMeasure("REVENUE"), linkMeasure("QUANTITY") },
+              s -> shelf(s, "y", measure("REVENUE"), measure("QUANTITY")));
+
+      Hyperlink kept = linkOf(info.getYField(0));
+      assertNotNull(kept, "the link of the field that stays on the shelf must survive");
+      assertEquals(Hyperlink.VIEWSHEET_LINK, kept.getLinkType());
+      assertEquals(original.getLink(), kept.getLink());
+      assertEquals("_blank", kept.getTargetFrame());
+      assertEquals("tip Reports/Detail", kept.getToolTip());
+      assertEquals("REGION", kept.getParameterField("region"));
+      assertNull(linkOf(info.getYField(1)), "the newly added measure has no link");
+   }
+
+   @Test
+   void aDimensionKeepsItsLinkWhenAnotherDimensionIsAdded() throws Exception {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSChartDimensionRef region = linkDimension("REGION", XConstants.NONE_DATE_GROUP);
+      region.setHyperlink(new Hyperlink("https://example.com/r"));
+      info.addGroupField(region);
+
+      rewrite(info, "group", new ChartRef[] {
+                 linkDimension("REGION", XConstants.NONE_DATE_GROUP),
+                 linkDimension("CATEGORY_NAME", XConstants.NONE_DATE_GROUP) },
+              s -> shelf(s, "group", new FieldRef("REGION", "dimension", null, null, null),
+                         new FieldRef("CATEGORY_NAME", "dimension", null, null, null)));
+
+      assertEquals("https://example.com/r", linkOf(info.getGroupFields()[0]).getLink());
+      assertNull(linkOf(info.getGroupFields()[1]));
+   }
+
+   @Test
+   void aFieldInsertedAheadDoesNotTakeTheLink() throws Exception {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSChartAggregateRef revenue = linkMeasure("REVENUE");
+      revenue.setHyperlink(new Hyperlink("https://example.com/rev"));
+      info.addYField(revenue);
+
+      rewrite(info, "y", new ChartRef[] { linkMeasure("QUANTITY"), linkMeasure("REVENUE") },
+              s -> shelf(s, "y", measure("QUANTITY"), measure("REVENUE")));
+
+      assertNull(linkOf(info.getYField(0)), "the inserted QUANTITY must not inherit REVENUE's link");
+      assertEquals("https://example.com/rev", linkOf(info.getYField(1)).getLink());
+   }
+
+   @Test
+   void aDateLevelChangeDropsTheLink() throws Exception {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSChartDimensionRef year = linkDimension("ORDER_DATE", XConstants.YEAR_DATE_GROUP);
+      year.setHyperlink(new Hyperlink("https://example.com/y"));
+      info.addXField(year);
+
+      rewrite(info, "x", new ChartRef[] { linkDimension("ORDER_DATE", XConstants.MONTH_DATE_GROUP) },
+              s -> shelf(s, "x", new FieldRef("ORDER_DATE", "dimension", null, "month", null)));
+
+      assertNull(linkOf(info.getXFields()[0]), "Month(ORDER_DATE) is a different field from Year");
+   }
+
+   @Test
+   void aRemovedFieldsLinkIsGoneAndTheRemainingOneIsUntouched() throws Exception {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSChartAggregateRef revenue = linkMeasure("REVENUE");
+      revenue.setHyperlink(new Hyperlink("https://example.com/rev"));
+      VSChartAggregateRef quantity = linkMeasure("QUANTITY");
+      quantity.setHyperlink(new Hyperlink("https://example.com/qty"));
+      info.addYField(revenue);
+      info.addYField(quantity);
+
+      rewrite(info, "y", new ChartRef[] { linkMeasure("QUANTITY") },
+              s -> shelf(s, "y", measure("QUANTITY")));
+
+      assertEquals(1, info.getYFields().length);
+      assertEquals("https://example.com/qty", linkOf(info.getYField(0)).getLink());
+   }
+
+   @Test
+   void aSingleShelfKeepsItsLinkOnAResendOfTheSameMeasure() throws Exception {
+      GanttVSChartInfo info = new GanttVSChartInfo();
+      VSChartAggregateRef start = linkMeasure("START_DATE");
+      start.setHyperlink(new Hyperlink("https://example.com/s"));
+      info.setStartField(start);
+
+      rewrite(info, "start", new ChartRef[] { linkMeasure("START_DATE") }, s -> {
+         try {
+            s.setSingleShelf("tok", principal(), "Chart1", "start", measure("START_DATE"), null, "");
+         }
+         catch(Exception e) {
+            throw new IllegalStateException(e);
+         }
+      });
+
+      assertEquals("https://example.com/s", linkOf(info.getStartField()).getLink());
+   }
+
+   // ── a pareto chart sorts its dimension by the last measure, descending (bug #81513) ──
+
+   private record ParetoSeen(int order, String sortBy) {}
+
+   /**
+    * Drives the real setShelf on a chart of type {@code chartType} that already has a measure on
+    * the other shelf, and reports the dimension's sort as it is when changeChartRef (which
+    * executes the chart) is invoked.
+    */
+   private static ParetoSeen shelfAtExecute(int chartType, boolean dimOnY, boolean namedGroup)
+      throws Exception
+   {
+      DefaultVSChartInfo info = new DefaultVSChartInfo();
+      info.setChartType(chartType);
+      info.setRTChartType(chartType);
+      ChartVSAssembly chart = mock(ChartVSAssembly.class);
+      when(chart.getVSChartInfo()).thenReturn(info);
+
+      ChartAggregateRefModel measure = new ChartAggregateRefModel();
+      measure.setFormula("Sum");
+      measure.setColumnValue("TOTAL");
+      ChartBindingModel model = new ChartBindingModel();
+      (dimOnY ? model.getXFields() : model.getYFields()).add(measure);
+
+      ParetoSeen[] seen = new ParetoSeen[1];
+      ChangeChartRefService refs = mock(ChangeChartRefService.class);
+      doAnswer(invocation -> {
+         ChangeChartRefEvent event = invocation.getArgument(1);
+         ChartBindingModel m = event.getModel();
+         ChartDimensionRefModel dim = (ChartDimensionRefModel)
+            (dimOnY ? m.getYFields() : m.getXFields()).get(0);
+         seen[0] = new ParetoSeen(dim.getOrder(), dim.getSortByCol());
+         return null;
+      }).when(refs).changeChartRef(anyString(), any(), any(), any(), anyString());
+
+      harnessWithAssembly(chart, model, refs, mock(ChangeChartTypeService.class),
+                          mock(SwapXYBindingService.class),
+                          mock(ChangeSeparateStatusService.class))
+         .setShelf("tok", principal(), "Chart1", dimOnY ? "y" : "x",
+                   List.of(new FieldRef("CATEGORY", "dimension", null, null, null)), null, "");
+
+      return seen[0];
+   }
+
+   @Test
+   void paretoDimensionOnXIsSortedByMeasureBeforeTheChartExecutes() throws Exception {
+      ParetoSeen seen = shelfAtExecute(GraphTypes.CHART_PARETO, false, false);
+      assertEquals(XConstants.SORT_VALUE_DESC, seen.order());
+      assertEquals("Sum(TOTAL)", seen.sortBy());
+   }
+
+   @Test
+   void paretoDimensionOnYIsSortedByMeasureBeforeTheChartExecutes() throws Exception {
+      ParetoSeen seen = shelfAtExecute(GraphTypes.CHART_PARETO, true, false);
+      assertEquals(XConstants.SORT_VALUE_DESC, seen.order());
+      assertEquals("Sum(TOTAL)", seen.sortBy());
+   }
+
+   @Test
+   void nonParetoChartKeepsTheAscendingSort() throws Exception {
+      ParetoSeen seen = shelfAtExecute(GraphTypes.CHART_BAR, false, false);
+      assertEquals(XConstants.SORT_ASC, seen.order());
+      assertNull(seen.sortBy());
+   }
+
+   @Test
+   void paretoKeepsANamedGroupsSpecificOrder() {
+      DefaultVSChartInfo info = new DefaultVSChartInfo();
+      info.setChartType(GraphTypes.CHART_PARETO);
+      info.setRTChartType(GraphTypes.CHART_PARETO);
+      ChartAggregateRefModel measure = new ChartAggregateRefModel();
+      measure.setFormula("Sum");
+      measure.setColumnValue("TOTAL");
+      ChartDimensionRefModel dim = new ChartDimensionRefModel();
+      dim.setOrder(XConstants.SORT_SPECIFIC);
+      dim.setNamedGroupInfo(new inetsoft.web.binding.model.NamedGroupInfoModel());
+      ChartBindingModel model = new ChartBindingModel();
+      model.getXFields().add(dim);
+      model.getYFields().add(measure);
+
+      ChartBindingService.fixParetoSorting(model, info);
+
+      assertEquals(XConstants.SORT_SPECIFIC, dim.getOrder());
+      assertEquals("Sum(TOTAL)", dim.getSortByCol());
    }
 }

@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -76,8 +77,20 @@ public class SheetPairingController {
     *
     * @param editorContext the script/formula location this session should be scoped to, or
     *                      {@code null} for a whole-sheet ("Connect to Claude" toolbar) mint
+    * @param tabId          {@link SheetType#COMPOSER} mints only (Bug #82242): the page's own
+    *                      random id, kept across a socket reconnect and new after a reload
+    * @param focusedRuntimeId {@link SheetType#COMPOSER} mints only: the sheet the user is looking
+    *                      at, if any; a hint the server checks (see
+    *                      {@link SheetPairingService#mintComposer})
     */
-   public record MintRequest(String runtimeId, SheetType sheetType, EditorContext editorContext) {}
+   public record MintRequest(String runtimeId, SheetType sheetType, EditorContext editorContext,
+                             String tabId, String focusedRuntimeId)
+   {
+      /** A mint from a page predating Composer pairing. */
+      public MintRequest(String runtimeId, SheetType sheetType, EditorContext editorContext) {
+         this(runtimeId, sheetType, editorContext, null, null);
+      }
+   }
 
    /** Returns whether the sheet-agent pairing feature is enabled. */
    @GetMapping("/api/wiz/pairing/feature")
@@ -107,7 +120,7 @@ public class SheetPairingController {
     * paths above are the browser's.
     */
    @GetMapping("/api/wiz/v1/agent/pairing/peek")
-   public PeekResponse peek(@RequestParam String code, Principal user) throws PairingException {
+   public PeekResponse peek(@RequestParam(required = false) String code, Principal user) throws PairingException {
       SheetJoinService.PeekOutcome outcome = joinService.peek(code, user);
       return new PeekResponse(outcome.runtimeId(), outcome.sheetType().name().toLowerCase());
    }
@@ -159,6 +172,18 @@ public class SheetPairingController {
       }
       try {
          String sessionId = accessor.getSessionId();
+
+         // Bug #82242: the toolbar's link icon pairs the whole Composer tab, not a sheet.
+         if(req.sheetType() == SheetType.COMPOSER) {
+            if(req.editorContext() != null) {
+               return MintResponse.err("A Composer pairing is not scoped to a script location");
+            }
+
+            return MintResponse.ok(pairing.mintComposer(ownerKey(owner), sessionId,
+                                                        destinationUserName(owner), req.tabId(),
+                                                        req.focusedRuntimeId(), owner));
+         }
+
          return MintResponse.ok(pairing.mint(req.runtimeId(), ownerKey(owner), sessionId,
                                              destinationUserName(owner), req.sheetType(),
                                              req.editorContext()));
@@ -196,6 +221,29 @@ public class SheetPairingController {
       }
 
       sessions.detach(accessor.getSessionId(), req.editorContext());
+   }
+
+   /** Payload for the STOMP viewer-detach: the runtime the page is no longer showing. */
+   public record ViewerDetachRequest(String runtimeId) {}
+
+   /**
+    * STOMP viewer-detach -- sent by a portal Viewer page that opened its dashboard in a NEW
+    * runtime on the same socket ("Reload Now"), so the agent session paired to the old runtime
+    * ends instead of silently reading a view the user no longer has. Fire-and-forget, no reply.
+    * The socket session id comes from the accessor, never from the payload, so a page can only
+    * end viewer sessions minted from its own connection; design sessions are never touched.
+    *
+    * <p>Send to: {@code /app/wiz/pairing/viewer-detach}
+    */
+   @MessageMapping("/wiz/pairing/viewer-detach")
+   public void viewerDetachViaSocket(@Payload ViewerDetachRequest req,
+                                     SimpMessageHeaderAccessor accessor)
+   {
+      if(req == null || req.runtimeId() == null) {
+         return;
+      }
+
+      sessions.endViewerSessions(accessor.getSessionId(), req.runtimeId());
    }
 
    /**
@@ -275,6 +323,52 @@ public class SheetPairingController {
    }
 
    /**
+    * Payload for the STOMP pane switch.
+    *
+    * @param runtimeId the sheet the pane belongs to
+    * @param from      the location the session is bound to now
+    * @param to        the other script the same dialog hosts, which the user just switched to
+    */
+   public record PaneSwitchRequest(String runtimeId, EditorContext from, EditorContext to) {}
+
+   /**
+    * STOMP pane switch -- sent by a script dialog that hosts two scripts behind a radio
+    * (Script/onClick, onInit/onRefresh) when the user flips it, so the session paired from that
+    * dialog follows the radio: {@code status}, {@code get_pane_context} and the script tools'
+    * default target then name the script the user is looking at. Not gated on Follow Focus (it
+    * never leaves the dialog's own scripts); see {@link SheetSessionService#switchWithinDialog}
+    * for what is checked. Replies like {@link #retargetViaSocket}, and broadcasts the same
+    * {@code focusChanged} notice so a driver polling the focus counter sees the move.
+    * {@code socketSessionId} is derived from the accessor, never trusted from the client.
+    *
+    * <p>Send to: {@code /app/wiz/pairing/pane-switch}<br>
+    * Reply arrives on: {@code /user/queue/wiz/pairing/pane-switch}
+    */
+   @MessageMapping("/wiz/pairing/pane-switch")
+   @SendToUser("/commands/wiz/pairing/pane-switch")
+   public RetargetResponse paneSwitchViaSocket(@Payload PaneSwitchRequest req,
+                                               SimpMessageHeaderAccessor accessor)
+   {
+      if(req == null || req.runtimeId() == null || req.from() == null || req.to() == null) {
+         return RetargetResponse.failure("runtimeId, from and to are required");
+      }
+
+      try {
+         List<JoinSession> moved = sessions.switchWithinDialog(
+            accessor.getSessionId(), req.runtimeId(), req.from(), req.to());
+
+         for(JoinSession s : moved) {
+            broadcast.sendFocusChanged(s);
+         }
+
+         return RetargetResponse.success();
+      }
+      catch(PairingException e) {
+         return RetargetResponse.failure(e.getMessage());
+      }
+   }
+
+   /**
     * Payload for the STOMP pop-focus. The {@code editorContext} being popped TO is
     * server-determined, not client-asserted -- the browser doesn't need to know it, only that
     * the operation is "leave the pane I'm currently in", so only {@code runtimeId} is sent.
@@ -302,12 +396,111 @@ public class SheetPairingController {
       }
    }
 
+   /**
+    * Payload for the STOMP pane-state report.
+    *
+    * @param runtimeId     the runtime the pane belongs to
+    * @param editorContext the pane's location exactly as it was minted (what the session is bound
+    *                      to), not as the pane would derive it now
+    * @param sql           whether the pane's SQL/Script switch is on SQL
+    * @param aggregate     whether the pane's Detail/Aggregate choice is Aggregate; absent from an
+    *                      older browser, which reads as Detail
+    * @param returnType    the dialog's current, possibly unconfirmed, return type (worksheet Edit
+    *                      Expression dialog); null from an older browser or a dialog without the
+    *                      choice
+    */
+   public record PaneStateRequest(String runtimeId, EditorContext editorContext, boolean sql,
+                                  boolean aggregate, String returnType) {}
+
+   /**
+    * STOMP pane-state -- sent by a pane whose value type the user can switch after pairing (the
+    * calculated field formula dialog's SQL/Script switch), so {@code get_pane_context} describes
+    * the syntax the pane is in now rather than the one it opened in. Fire-and-forget like
+    * {@link #detachViaSocket}; the session id comes from the accessor, never the payload.
+    *
+    * <p>Send to: {@code /app/wiz/pairing/pane-state}
+    */
+   @MessageMapping("/wiz/pairing/pane-state")
+   public void paneStateViaSocket(@Payload PaneStateRequest req, SimpMessageHeaderAccessor accessor) {
+      if(req == null || req.runtimeId() == null || req.editorContext() == null) {
+         return;
+      }
+
+      sessions.setPaneState(accessor.getSessionId(), req.runtimeId(), req.editorContext(),
+                            new PaneState(req.sql(), req.aggregate(), req.returnType()));
+   }
+
+   /**
+    * Payload for the STOMP rebind.
+    *
+    * @param runtimeId the runtime the sending page shows, or {@link #COMPOSER_REBIND} for the
+    *                  Composer tab itself (Bug #82242)
+    * @param tabId     with {@link #COMPOSER_REBIND}: the page's own id it minted with
+    */
+   public record RebindRequest(String runtimeId, String tabId) {
+      /** A rebind from a page predating Composer pairing. */
+      public RebindRequest(String runtimeId) {
+         this(runtimeId, null);
+      }
+   }
+
+   /** The {@link RebindRequest#runtimeId} a Composer page sends to re-point its own pairing. */
+   public static final String COMPOSER_REBIND = "composer";
+
+   /**
+    * STOMP rebind -- sent by a page right after its websocket reconnected under a new session id,
+    * so the agent pushes of a sheet paired to it reach the new session instead of the one that no
+    * longer exists. Sent for every runtime the page shows, paired or not; nothing happens unless
+    * the user has an agent attached to it. Fire-and-forget like {@link #detachViaSocket}:
+    * nothing to report back. The session id and user name come from the accessor, never from the
+    * payload; see {@link SheetJoinService#rebindSocket} for what is checked.
+    *
+    * <p>Send to: {@code /app/wiz/pairing/rebind}
+    */
+   @MessageMapping("/wiz/pairing/rebind")
+   public void rebindViaSocket(@Payload RebindRequest req, Principal user,
+                               SimpMessageHeaderAccessor accessor)
+   {
+      if(req == null || req.runtimeId() == null) {
+         return;
+      }
+
+      if(COMPOSER_REBIND.equals(req.runtimeId())) {
+         joinService.rebindComposer(req.tabId(), user, accessor.getSessionId(),
+                                    destinationUserName(user));
+         return;
+      }
+
+      joinService.rebindSocket(req.runtimeId(), user, accessor.getSessionId(),
+                               destinationUserName(user));
+   }
+
+   /** Payload for the STOMP composer-disconnect. */
+   public record ComposerDisconnectRequest(String tabId) {}
+
+   /**
+    * STOMP composer-disconnect -- the Composer's Disconnect button: ends every agent connection
+    * to the sending page. Fire-and-forget like {@link #rebindViaSocket}; the page learns the
+    * result from the {@code composerAgentActive} command the server always sends back. The
+    * session id and user come from the accessor, never from the payload.
+    *
+    * <p>Send to: {@code /app/wiz/pairing/composer-disconnect}
+    */
+   @MessageMapping("/wiz/pairing/composer-disconnect")
+   public void composerDisconnectViaSocket(@Payload(required = false) ComposerDisconnectRequest req,
+                                           Principal user, SimpMessageHeaderAccessor accessor)
+   {
+      joinService.disconnectComposer(req == null ? null : req.tabId(), user,
+                                     accessor.getSessionId(), destinationUserName(user));
+   }
+
    @ExceptionHandler(PairingException.class)
    public ResponseEntity<Map<String, String>> handlePairingException(PairingException e) {
       HttpStatus status = switch(e.getKind()) {
          case SESSION_EXPIRED  -> HttpStatus.NOT_FOUND;
          case USER_MISMATCH,
-              FEATURE_DISABLED -> HttpStatus.FORBIDDEN;
+              FEATURE_DISABLED,
+              VIEWER_MODE      -> HttpStatus.FORBIDDEN;
          case RATE_LIMITED     -> HttpStatus.TOO_MANY_REQUESTS;
          case INTERNAL         -> HttpStatus.INTERNAL_SERVER_ERROR;
          default               -> HttpStatus.BAD_REQUEST;

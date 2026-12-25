@@ -416,9 +416,10 @@ public class SRPrincipal extends XPrincipal implements Serializable, Externaliza
     * JWT signature/expiry/audience verified) -- the single source of the "wiz" property, set only
     * at {@code WizServiceAuthenticationFilter.validateTokenAndCreatePrincipal()}. StyleBI is a
     * backend engine for wiz only (no direct/mixed usage is supported), so this is the shared test
-    * used everywhere a wiz-authenticated principal should be trusted unconditionally --
-    * SecurityEngine.isLogin(), WizDelegatingCheckPermissionStrategy, and any future call site --
-    * so the property name/comparison lives in exactly one place.
+    * used wherever a wiz-authenticated principal is recognized (for example
+    * SecurityEngine.isLogin(), which accepts it as authenticated) so the property name/comparison
+    * lives in exactly one place. It grants no permission: every permission check evaluates the
+    * principal's real roles, groups and organization.
     */
    public static boolean isWizPrincipal(Principal principal) {
       return principal instanceof SRPrincipal &&

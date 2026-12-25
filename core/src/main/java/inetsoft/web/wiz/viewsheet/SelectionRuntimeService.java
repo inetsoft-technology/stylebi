@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.erm.DataRef;
@@ -28,6 +29,7 @@ import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.event.ApplySelectionListEvent;
 import inetsoft.web.viewsheet.event.SortSelectionListEvent;
 import inetsoft.web.viewsheet.service.VSSelectionService;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -36,7 +38,9 @@ import java.security.Principal;
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * A selection assembly's runtime state: which values are selected, how the list is sorted, and
@@ -130,8 +134,9 @@ public class SelectionRuntimeService {
     *                    knows exactly what to un-check without needing to first read (or
     *                    re-specify) everything that should stay selected. Same shape as
     *                    {@code values}; null or empty leaves the selection alone. Only valid on a
-    *                    list or non-ID-mode tree; an ID-mode tree, range slider or calendar is
-    *                    refused.
+    *                    list or a tree; a range slider or calendar is refused. On an ID-mode tree
+    *                    each entry is a node id (an id chain removes its last id only), and no
+    *                    descendant or ancestor is touched.
     * @param sortOrder   {@code asc} | {@code desc} | {@code specific}, or null to leave it.
     * @param singleSelect whether the assembly should accept one value only, or null to leave it.
     * @param additive    when true, {@code values} only adds — the automatic replace-diff (deselect
@@ -156,6 +161,17 @@ public class SelectionRuntimeService {
                           singleSelect, additive, null, linkUri);
    }
 
+   public Map<String, Object> setSelection(String sessionToken, Principal user, String assemblyName,
+                                           List<List<String>> rawValues,
+                                           List<List<String>> rawDeselect,
+                                           String sortOrder, Boolean singleSelect, Boolean additive,
+                                           String search, String linkUri)
+      throws Exception
+   {
+      return setSelection(sessionToken, user, assemblyName, rawValues, rawDeselect, sortOrder,
+                          singleSelect, additive, search, null, linkUri);
+   }
+
    /**
     * Same as {@link #setSelection(String, Principal, String, List, List, String, Boolean, Boolean,
     * String)}, with a search string to set on the assembly before the rest of the request applies —
@@ -166,12 +182,14 @@ public class SelectionRuntimeService {
     *
     * @param search the search string to set before applying, or null to leave it as-is. Only valid
     *              on a selection list or tree — a range slider has no search box.
+    * @param discardPending true to apply even when that drops pending Form table edits; otherwise
+    *              such an apply is refused (Bug #80482).
     */
    public Map<String, Object> setSelection(String sessionToken, Principal user, String assemblyName,
                                            List<List<String>> rawValues,
                                            List<List<String>> rawDeselect,
                                            String sortOrder, Boolean singleSelect, Boolean additive,
-                                           String search, String linkUri)
+                                           String search, Boolean discardPending, String linkUri)
       throws Exception
    {
       requireName(assemblyName);
@@ -247,6 +265,7 @@ public class SelectionRuntimeService {
 
          if(idMode) {
             requireNoBlankId(assemblyName, typedValues);
+            requireNoBlankId(assemblyName, typedDeselect);
          }
 
          // The one read of the live domain a values and/or deselect request needs: the blank item
@@ -259,7 +278,10 @@ public class SelectionRuntimeService {
             liveDomain.getSelectionValues();
          final List<List<String>> values = idMode || !matchable ? typedValues :
             distinctPaths(canonicalizeBlank(liveValues, typedValues));
-         final List<List<String>> deselect = idMode ? typedDeselect :
+         // An ID-mode deselect entry is addressed by one node id: an id chain the caller copied
+         // from the tree is reduced to its last id, so it removes that node only, never the
+         // ancestors the chain passes through (Bug #81242).
+         final List<List<String>> deselect = idMode ? idLeafPaths(assemblyName, typedDeselect) :
             distinctPaths(canonicalizeBlank(liveValues, typedDeselect));
 
          // Two spellings of the blank item are one path: the dedupe above and this contradiction
@@ -314,17 +336,35 @@ public class SelectionRuntimeService {
          }
 
          if(hasDeselect) {
-            if(!isPathDiffable(assembly)) {
+            if(!isValueMatchable(assembly)) {
                throw new IllegalArgumentException(
                   "'" + assemblyName + "' is " + describe(assembly) + " -- 'deselect' only works " +
-                  "on a selection list or a non-ID-mode selection tree. Use clear_selection to " +
+                  "on a selection list or a selection tree. Use clear_selection to " +
                   "remove everything, or set_selection's plain 'values' for a range slider.");
             }
 
             // Against the whole live domain, not the selected paths: a real but unselected value
             // stays a legal no-op, while a fabricated or over-long path is refused by name instead
             // of silently touching nothing. Unscoped by search, like the deselect itself.
-            requireResolvable(assemblyName, liveDomain, deselect, false, "deselecting");
+            // An ID-mode chain is validated whole (every id must be a node), then applied by its
+            // last id only.
+            requireResolvable(assemblyName, liveDomain, idMode ? typedDeselect : deselect, idMode,
+                              "deselecting");
+         }
+
+         // Bug #80482: an apply that changes the condition resets every Form table on this
+         // selection's table, dropping its pending edits. Refuse before the first write; an apply
+         // that re-sends the selection already held changes nothing and passes.
+         boolean changesCondition = values != null || hasDeselect ||
+            singleSelect != null && singleSelect != info.isSingleSelection();
+
+         if(changesCondition) {
+            refuseUnlessDiscardable(
+               rvs, discardPending, "this selection",
+               () -> !hasDeselect && singleSelect == null && values != null &&
+                  isPathDiffable(assembly) && !idMode &&
+                  sameSelection(values, selectedPaths(assembly)),
+               assemblyName);
          }
 
          // Search first, same reasoning as selection style below: it changes how a values apply
@@ -376,7 +416,7 @@ public class SelectionRuntimeService {
             String activeSearch = searchString(info);
             List<List<String>> effectiveValues = requested;
 
-            if(activeSearch != null && !activeSearch.isBlank()) {
+            if(isSearching(activeSearch)) {
                // Not a refusal: the apply is legitimate for whatever still matches, but
                // doApplySelection itself has no search-awareness at all -- it would otherwise
                // apply every requested value regardless of the active search (bug-76854). Filter
@@ -511,7 +551,7 @@ public class SelectionRuntimeService {
             // (the filtered UI only sends the visible state). Measure what is left selected
             // after the apply rather than trusting the request (bug-78216).
             if(!skipApply && isValueMatchable(assembly) && !Boolean.TRUE.equals(additive) &&
-               activeSearch != null && !activeSearch.isBlank())
+               isSearching(activeSearch))
             {
                SelectionList after = selectionListOf(assembly);
                retained.addAll(retainedSelection(after == null ? null : after.getSelectionValues(),
@@ -519,7 +559,35 @@ public class SelectionRuntimeService {
             }
          }
 
-         if(hasDeselect) {
+         if(hasDeselect && idMode) {
+            // Node-id units: doApplySelection's ID-mode apply deselects exactly the nodes whose id
+            // is in each value, with no ancestor or descendant cascade, so one single-id value per
+            // selected node is the whole event. deselectTargets and selectedPaths are path-keyed
+            // and would collapse a node to a shared ancestor (Bug #81242). Not scoped by the
+            // active search, like the path-keyed branch below.
+            List<List<String>> currentIds = selectedNodeIds(assembly);
+            List<List<String>> idTargets = deselect.stream().filter(currentIds::contains).toList();
+
+            if(!idTargets.isEmpty()) {
+               selections.applySelection(runtimeId, assemblyName, deselectEvent(idTargets), user,
+                                         dispatcher, linkUri);
+               List<List<String>> afterIds = selectedNodeIds(assembly);
+               List<List<String>> idStuck = idTargets.stream().filter(afterIds::contains).toList();
+               result.put("deselected", idTargets.size() - idStuck.size());
+
+               // A value the active search hides is added back by VSSelectionService.applySelection
+               // (bug-78216), so it stays selected and is reported as retained.
+               if(isSearching(searchString(info))) {
+                  idStuck.forEach(id -> {
+                     if(!retained.contains(id)) {
+                        retained.add(id);
+                     }
+                  });
+               }
+            }
+         }
+
+         if(hasDeselect && !idMode) {
             // Deliberately not scoped by the active search the way values is above (bug-76854).
             // The charter's own repro only exercised values under search; scoping deselect too is
             // a reasonable extrapolation (a deselect names things by value the same way a select
@@ -559,7 +627,7 @@ public class SelectionRuntimeService {
 
                String activeSearch = searchString(info);
 
-               if(activeSearch != null && !activeSearch.isBlank()) {
+               if(isSearching(activeSearch)) {
                   stuck.forEach(path -> {
                      if(!retained.contains(path)) {
                         retained.add(path);
@@ -593,6 +661,22 @@ public class SelectionRuntimeService {
                result.put("reselectedBySingleSelect", reselected);
             }
          }
+
+         // A single-select tree can hold a requested path deeper than asked: the apply extends a
+         // path that stops above its deepest single level, and the refresh selects the first child
+         // under a single level when no other assembly holds a selection (bug-79904). Reported
+         // from the applied state, so the caller sees the filter that is really in force.
+         if(values != null && !applySkipped && !idMode && info.isSingleSelection() &&
+            assembly instanceof SelectionTreeVSAssembly)
+         {
+            List<Map<String, Object>> extended = extendedBySetSelection(
+               requestedValues, selectedPaths(assembly));
+
+            if(!extended.isEmpty()) {
+               result.put("extendedBySingleSelect", extended);
+            }
+         }
+
          reportOthersChanged(result, rvs, othersBefore, assembly);
       });
       ViewsheetSessionService.relayWarnings(result, warnings);
@@ -615,13 +699,34 @@ public class SelectionRuntimeService {
                                              String assemblyName, String linkUri)
       throws Exception
    {
+      return clearSelection(sessionToken, user, assemblyName, null, linkUri);
+   }
+
+   public Map<String, Object> clearSelection(String sessionToken, Principal user,
+                                             String assemblyName, Boolean discardPending,
+                                             String linkUri)
+      throws Exception
+   {
       requireName(assemblyName);
       final Map<String, Object> result = new LinkedHashMap<>();
 
       List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         CurrentSelectionVSAssembly container = containerOf(rvs, assemblyName);
+
+         if(container != null) {
+            clearContainer(rvs, runtimeId, dispatcher, user, linkUri, container, result,
+                           discardPending);
+            return;
+         }
+
          SelectionVSAssembly assembly = requireSelection(rvs, assemblyName, true);
          final Map<String, OtherSelection> othersBefore = snapshotOthers(rvs, assembly);
          requireBoundColumn(assembly, assemblyName);
+
+         // Bug #80482: clearing changes the condition and drops pending Form table edits (see
+         // setSelection). A selection that is not filtering leaves the condition as it is.
+         refuseUnlessDiscardable(rvs, discardPending, "clearing this selection",
+                                 () -> !isFiltering(assembly), assemblyName);
 
          result.put("assembly", assemblyName);
          result.put("type", describe(assembly));
@@ -718,6 +823,166 @@ public class SelectionRuntimeService {
       return result;
    }
 
+   /** The Selection Container named {@code assemblyName}, or null when it is anything else. */
+   private static CurrentSelectionVSAssembly containerOf(RuntimeViewsheet rvs, String assemblyName) {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      return vs != null && vs.getAssembly(assemblyName) instanceof CurrentSelectionVSAssembly c ?
+         c : null;
+   }
+
+   /**
+    * Clears a Selection Container the way its own Unselect All button does: every child filter
+    * and, when Show Current Selections is on, every filter that sits in no Selection Container.
+    * Delegates to {@code VSSelectionService.unselectAll} so the apply path, the single
+    * {@code mutate} checkpoint and the hidden-container Tab refresh (bug-62311) are the native
+    * ones, then reports each filter from its before/after state.
+    *
+    * <p>The container's stored out-of-container list is only rebuilt on a sheet reset, so it is
+    * refreshed here first; otherwise a filter added after Show Current Selections was switched on
+    * would be skipped without a trace. A filter can still filter afterwards -- a search keeps its
+    * hidden selection and a single-select filter re-selects -- so each entry carries the leaf
+    * clear's retained/reselected fields and {@code stillFiltering} names them.
+    */
+   private void clearContainer(RuntimeViewsheet rvs, String runtimeId,
+                               CapturingCommandDispatcher dispatcher, Principal user,
+                               String linkUri, CurrentSelectionVSAssembly container,
+                               Map<String, Object> result, Boolean discardPending)
+      throws Exception
+   {
+      CurrentSelectionVSAssemblyInfo info =
+         (CurrentSelectionVSAssemblyInfo) container.getVSAssemblyInfo();
+      boolean showCurrent = info.isShowCurrentSelection();
+      Viewsheet vs = container.getViewsheet();
+
+      if(showCurrent) {
+         ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+         if(box != null) {
+            box.lockWrite();
+         }
+
+         try {
+            container.updateOutSelection();
+         }
+         finally {
+            if(box != null) {
+               box.unlockWrite();
+            }
+         }
+      }
+
+      // Keyed by absolute name; unselectAll resolves both name lists in the container's own
+      // viewsheet, which is where they are resolved here too.
+      Map<String, SelectionVSAssembly> filters = new LinkedHashMap<>();
+      Map<String, String> scopes = new HashMap<>();
+      List<String> children = Arrays.asList(container.getAssemblies());
+      String[] outNames = showCurrent ? info.getOutSelectionNames() : null;
+      List<String> outside = outNames == null ? List.of() : Arrays.asList(outNames);
+
+      for(String name : Stream.concat(children.stream(), outside.stream()).toList()) {
+         if(vs.getAssembly(name) instanceof SelectionVSAssembly filter &&
+            filters.putIfAbsent(filter.getAbsoluteName(), filter) == null)
+         {
+            scopes.put(filter.getAbsoluteName(), children.contains(name) ? "child" : "outside");
+            requireBoundColumn(filter, filter.getAbsoluteName());
+         }
+      }
+
+      final Set<String> cleared = filters.keySet();
+      final Map<String, OtherSelection> othersBefore =
+         snapshotOthers(rvs, cleared, container.getAbsoluteName());
+      Map<String, FilterState> before = new HashMap<>();
+      filters.forEach((name, filter) -> before.put(name, readState(filter)));
+
+      // Bug #80482: see clearSelection. Only the filters that are filtering change a condition.
+      refuseUnlessDiscardable(
+         rvs, discardPending, "clearing these filters", null,
+         filters.values().stream().filter(SelectionRuntimeService::isFiltering)
+            .map(SelectionVSAssembly::getAbsoluteName).toArray(String[]::new));
+
+      selections.unselectAll(runtimeId, container.getAbsoluteName(), user, dispatcher, linkUri);
+
+      List<Map<String, Object>> entries = new ArrayList<>();
+      List<String> stillFiltering = new ArrayList<>();
+      int total = 0;
+
+      for(Map.Entry<String, SelectionVSAssembly> e : filters.entrySet()) {
+         Map<String, Object> entry =
+            clearedEntry(e.getValue(), scopes.get(e.getKey()), before.get(e.getKey()),
+                         readState(e.getValue()));
+         total += (Integer) entry.get("clearedCount");
+
+         if((Integer) entry.get("selectedTotal") > 0) {
+            stillFiltering.add(e.getKey());
+         }
+
+         entries.add(entry);
+      }
+
+      result.put("assembly", container.getName());
+      result.put("type", describe(container));
+      result.put("showCurrentSelection", showCurrent);
+      result.put("childCount", children.size());
+      result.put("outsideCount", outside.size());
+      result.put("clearedCount", total);
+      result.put("clearedFilters", entries);
+      result.put("stillFiltering", stillFiltering);
+      reportOthersChanged(result, rvs, othersBefore, cleared, container.getAbsoluteName());
+   }
+
+   /** What a filter has applied, in the unit its leaf clear counts in. */
+   record FilterState(List<List<String>> paths, int count, int selectedBuckets, int totalBuckets) {
+   }
+
+   private static FilterState readState(SelectionVSAssembly assembly) {
+      if(assembly instanceof TimeSliderVSAssembly slider) {
+         SelectionValue[] buckets = bucketsOf(slider);
+         int selected = countSelected(buckets);
+         return new FilterState(List.of(), isFullRangeSelected(buckets) ? 0 : selected, selected,
+                                buckets.length);
+      }
+
+      if(assembly instanceof CalendarVSAssembly) {
+         String[] dates = ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).getDates();
+         return new FilterState(List.of(), dates == null ? 0 : dates.length, 0, 0);
+      }
+
+      if(assembly instanceof SelectionTreeVSAssembly tree && tree.isIDMode()) {
+         return new FilterState(selectedNodeIds(assembly), countSelected(assembly), 0, 0);
+      }
+
+      List<List<String>> paths = selectedPaths(assembly);
+      return new FilterState(paths, paths.size(), 0, 0);
+   }
+
+   /** One filter's entry in a container clear, shaped like the leaf clear's own result. */
+   private static Map<String, Object> clearedEntry(SelectionVSAssembly assembly, String scope,
+                                                   FilterState before, FilterState after)
+   {
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("assembly", assembly.getAbsoluteName());
+      entry.put("scope", scope);
+      entry.put("type", describe(assembly));
+
+      if(assembly instanceof TimeSliderVSAssembly) {
+         entry.put("clearedCount", before.count());
+         entry.put("selectedTotal", after.count());
+         entry.put("fullRange", after.count() == 0);
+         entry.put("selectedBuckets", after.selectedBuckets());
+         entry.put("totalBuckets", after.totalBuckets());
+      }
+      else if(assembly instanceof CalendarVSAssembly) {
+         entry.put("clearedCount", before.count());
+         entry.put("selectedTotal", after.count());
+      }
+      else {
+         boolean idMode = assembly instanceof SelectionTreeVSAssembly tree && tree.isIDMode();
+         reportRetainedAfterClear(entry, assembly, before.paths(), after.paths(), idMode);
+      }
+
+      return entry;
+   }
+
    /**
     * Re-states clear_selection's result from the post-apply state. With an active search,
     * {@code VSSelectionService.applySelection} adds back every selected value the search hides --
@@ -737,7 +1002,7 @@ public class SelectionRuntimeService {
 
       SelectionVSAssemblyInfo info = (SelectionVSAssemblyInfo) assembly.getInfo();
       String search = searchString(info);
-      boolean searching = search != null && !search.isBlank();
+      boolean searching = isSearching(search);
 
       if(info.isSingleSelection() && !after.isEmpty()) {
          List<List<String>> reselected = reselectedAfterClear(before, after);
@@ -772,7 +1037,7 @@ public class SelectionRuntimeService {
       String search = searchString((SelectionVSAssemblyInfo) assembly.getInfo());
 
       if(!(assembly instanceof SelectionTreeVSAssembly tree) || tree.isIDMode() ||
-         search == null || search.isBlank())
+         !isSearching(search))
       {
          return selected;
       }
@@ -825,6 +1090,35 @@ public class SelectionRuntimeService {
       }
 
       return reselected;
+   }
+
+   /**
+    * The requested paths a single-select tree applied deeper than they were asked: each entry
+    * names the {@code requested} path and an {@code applied} selected path that strictly extends
+    * it. {@link #reselectedBySetSelection} cannot report this, because it treats an after-path
+    * that starts with a requested path as the request itself (bug-79904). A path applied exactly
+    * as requested, or not selected at all, is not an extension.
+    *
+    * @param requested the paths the apply selected.
+    * @param after     the selected paths after the apply (node paths, not ID-mode ids).
+    */
+   static List<Map<String, Object>> extendedBySetSelection(List<List<String>> requested,
+                                                           List<List<String>> after)
+   {
+      List<Map<String, Object>> extended = new ArrayList<>();
+
+      for(List<String> path : requested.stream().distinct().toList()) {
+         for(List<String> applied : after) {
+            if(applied.size() > path.size() && startsWithPath(applied, path)) {
+               Map<String, Object> entry = new LinkedHashMap<>();
+               entry.put("requested", path);
+               entry.put("applied", applied);
+               extended.add(entry);
+            }
+         }
+      }
+
+      return extended;
    }
 
    private static boolean covers(List<List<String>> entries, List<String> path, boolean idMode) {
@@ -893,14 +1187,14 @@ public class SelectionRuntimeService {
 
       if(info.isSingleSelection()) {
          List<List<String>> reselected = reselectedAfterSubtreeClear(
-            wholeBefore, wholeAfter, before, after, search != null && !search.isBlank());
+            wholeBefore, wholeAfter, before, after, isSearching(search));
 
          if(!reselected.isEmpty()) {
             result.put("reselectedBySingleSelect", reselected);
          }
       }
 
-      if(!after.isEmpty() && search != null && !search.isBlank()) {
+      if(!after.isEmpty() && isSearching(search)) {
          result.put("scopedBySearch", search);
          result.put("scopedBySearchRetained", after);
       }
@@ -958,6 +1252,14 @@ public class SelectionRuntimeService {
                                             List<String> path, String mode, String linkUri)
       throws Exception
    {
+      return selectSubtree(sessionToken, user, assemblyName, path, mode, null, linkUri);
+   }
+
+   public Map<String, Object> selectSubtree(String sessionToken, Principal user, String assemblyName,
+                                            List<String> path, String mode, Boolean discardPending,
+                                            String linkUri)
+      throws Exception
+   {
       requireName(assemblyName);
 
       if(path == null || path.isEmpty()) {
@@ -981,6 +1283,10 @@ public class SelectionRuntimeService {
 
          requireBoundColumn(assembly, assemblyName);
 
+         // Bug #80482: a subtree select or clear changes the condition and drops pending Form
+         // table edits (see setSelection).
+         refuseUnlessDiscardable(rvs, discardPending, "this subtree change", null, assemblyName);
+
          SelectionTreeVSAssembly tree = (SelectionTreeVSAssembly) assembly;
 
          // findSubtreeRoot/findIDSubtreeRoot (VSSelectionService) both resolve path positionally
@@ -1003,10 +1309,15 @@ public class SelectionRuntimeService {
                   idModeChainHint(selectionListOf(assembly), path));
             }
 
+            SelectionValue[] domainValues = selectionListOf(assembly) == null ? null :
+               selectionListOf(assembly).getSelectionValues();
+            String wrongParent = wrongParentHint(domainValues, unmatched, "selecting");
+
             throw new IllegalArgumentException(
                "'" + assemblyName + "' has no subtree at " + path +
                unresolvedDetail(selectionListOf(assembly), unmatched, false) +
-               " -- confirm the exact spelling via browse_condition_values before selecting it.");
+               (wrongParent != null ? wrongParent :
+                  " -- confirm the exact spelling via browse_condition_values before selecting it."));
          }
 
          // The native UI hides Select Subtree on a single-select ID-hierarchy tree
@@ -1077,7 +1388,7 @@ public class SelectionRuntimeService {
 
          String subtreeSearch = searchString((SelectionVSAssemblyInfo) tree.getInfo());
 
-         if(!select && subtreeSearch != null && !subtreeSearch.isBlank()) {
+         if(!select && isSearching(subtreeSearch)) {
             // selectSubtree clears the whole subtree, hidden nodes included, and then relies on a
             // merge-back that loses a search-hidden selection sharing a top-level ancestor with a
             // visible match (bug-78787, bug-78983). Like the widget, send only the visible
@@ -1213,6 +1524,10 @@ public class SelectionRuntimeService {
       result.put("type", describe(assembly));
       result.put("associationEnabled", rvs.getViewsheet().getViewsheetInfo().isAssociationEnabled());
       result.put("computed", list != null);
+      // The live search box text ("" when none), so a caller can see why values are hidden and
+      // confirm a clear. Null is the never-set default and is normalised to "" for the caller.
+      String activeSearch = searchString((SelectionVSAssemblyInfo) assembly.getInfo());
+      result.put("search", activeSearch == null ? "" : activeSearch);
 
       List<Map<String, Object>> values = selectionState(
          list == null ? null : list.getSelectionValues());
@@ -1256,6 +1571,15 @@ public class SelectionRuntimeService {
       result.put("yearView", info.isYearView());
       result.put("dates", dates);
       result.put("tokens", Arrays.asList(tokens));
+      // The month (or year) shown, as the ISO text set_calendar_display takes; null = today.
+      result.put("displayMonth",
+                 CalendarDisplayService.displayMonth(info.getCurrentDate1(), info.isYearView()));
+
+      if(dual) {
+         result.put("displayMonth2",
+                    CalendarDisplayService.displayMonth(info.getCurrentDate2(), info.isYearView()));
+      }
+
       return result;
    }
 
@@ -1281,6 +1605,62 @@ public class SelectionRuntimeService {
       if(assemblyName == null || assemblyName.isBlank()) {
          throw new IllegalArgumentException("'assembly' is required — name the selection assembly.");
       }
+   }
+
+   /**
+    * Bug #80482: applying a selection that changes the condition resets every Form table built on
+    * the selection's table, and a reset drops that table's pending (not yet applied) edits. The
+    * Viewer asks first (/api/formDataCheck); this is the agent equivalent. Refuses, before anything
+    * is written, unless the caller passed discardPending.
+    *
+    * @param action    what is about to happen, for the message.
+    * @param unchanged tells, only when something is pending, that the write leaves the condition
+    *                  as it is and so drops nothing; null when it always changes it.
+    * @param names     the selection assemblies the change applies to.
+    */
+   static void refuseUnlessDiscardable(RuntimeViewsheet rvs, Boolean discardPending, String action,
+                                       BooleanSupplier unchanged, String... names)
+   {
+      if(Boolean.TRUE.equals(discardPending)) {
+         return;
+      }
+
+      Set<String> pending = new LinkedHashSet<>();
+
+      for(String name : names) {
+         pending.addAll(FormUtil.pendingDependentForms(rvs, name));
+      }
+
+      if(!pending.isEmpty() && (unchanged == null || !unchanged.getAsBoolean())) {
+         throw new IllegalArgumentException(
+            "Applying " + action + " would discard the pending (not yet applied) row edits of " +
+            "Form table " + String.join(", ", pending) + ". Re-applying the filter reloads the " +
+            "table, and what is dropped cannot be recovered. Nothing was changed. Commit them " +
+            "first with form_table_apply, or pass discardPending: true to throw them away.");
+      }
+   }
+
+   /** True when the selection currently narrows its table, i.e. clearing it changes the data. */
+   static boolean isFiltering(SelectionVSAssembly assembly) {
+      if(assembly instanceof CalendarVSAssembly) {
+         String[] dates = ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).getDates();
+         return dates != null && dates.length > 0;
+      }
+
+      if(assembly instanceof TimeSliderVSAssembly slider) {
+         return !isFullRangeSelected(bucketsOf(slider));
+      }
+
+      if(assembly instanceof SelectionTreeVSAssembly tree && tree.isIDMode()) {
+         // selectedPaths() under-reports an ID-mode tree; assume it is filtering
+         return true;
+      }
+
+      return !selectedPaths(assembly).isEmpty();
+   }
+
+   static boolean sameSelection(List<List<String>> requested, List<List<String>> current) {
+      return new HashSet<>(requested).equals(new HashSet<>(current));
    }
 
    /**
@@ -1312,13 +1692,23 @@ public class SelectionRuntimeService {
             "name with success and no change, or an internal error, so this is refused here.");
       }
 
+      // A Selection Container holds no selection of its own; only clear_selection accepts one
+      // (see clearContainer), so every other caller is told where its clear lives.
+      if(assembly instanceof CurrentSelectionVSAssembly) {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' is a CurrentSelectionVSAssembly, not a selection assembly. " +
+            "Selections exist on selection lists, selection trees and range sliders. A selection " +
+            "container's filters are cleared with clear_selection; to change or read one, name " +
+            "the filter inside it.");
+      }
+
       if(!(assembly instanceof SelectionVSAssembly selection)) {
          throw new IllegalArgumentException(
             "'" + assemblyName + "' is a " + assembly.getClass().getSimpleName() +
             ", not a selection assembly. Selections exist on selection lists, selection trees and " +
             "range sliders." +
             (inputValueHint && assembly instanceof InputVSAssembly ?
-               " '" + assemblyName + "' is a Form input; set its value with set_input_value." : ""));
+               " '" + assemblyName + "' is a Form input; use set_input_value to set its value." : ""));
       }
 
       return selection;
@@ -1636,6 +2026,31 @@ public class SelectionRuntimeService {
       return event;
    }
 
+   /**
+    * An ID-mode deselect as node-id units: each entry reduced to its last id (an id chain names its
+    * leaf, never the ancestors it passes through), one single-id path per distinct node. An empty
+    * entry names no node and is refused by name rather than dropped.
+    */
+   static List<List<String>> idLeafPaths(String assemblyName, List<List<String>> chains) {
+      if(chains == null) {
+         return null;
+      }
+
+      Set<String> ids = new LinkedHashSet<>();
+
+      for(List<String> chain : chains) {
+         if(chain == null || chain.isEmpty()) {
+            throw new IllegalArgumentException(
+               "'" + assemblyName + "' is an ID-mode tree -- an empty entry in 'deselect' names " +
+               "no node. Pass the node id to deselect, e.g. [\"4\"].");
+         }
+
+         ids.add(chain.get(chain.size() - 1));
+      }
+
+      return ids.stream().map(List::of).toList();
+   }
+
    private static ApplySelectionListEvent deselectEvent(List<List<String>> values) {
       ApplySelectionListEvent event = new ApplySelectionListEvent();
       event.setType(ApplySelectionListEvent.Type.APPLY);
@@ -1759,8 +2174,15 @@ public class SelectionRuntimeService {
 
    // ── other-assembly side effects ───────────────────────────────────────────
 
-   /** One other filter's applied selection, with its type captured at snapshot time. */
-   record OtherSelection(String type, List<List<String>> paths) {
+   /**
+    * One other filter's applied selection, with its type captured at snapshot time.
+    * {@code paths} is the applied (filtering) set; {@code selected} is every value that still
+    * carries the SELECTED bit, including ones Association has merely excluded.
+    */
+   record OtherSelection(String type, List<List<String>> paths, List<List<String>> selected) {
+      OtherSelection(String type, List<List<String>> paths) {
+         this(type, paths, paths);
+      }
    }
 
    /**
@@ -1774,16 +2196,6 @@ public class SelectionRuntimeService {
    private static Map<String, OtherSelection> snapshotOthers(RuntimeViewsheet rvs,
                                                              SelectionVSAssembly target)
    {
-      Map<String, OtherSelection> snapshot = new LinkedHashMap<>();
-      Viewsheet viewsheet = rvs.getViewsheet();
-      Assembly[] assemblies = viewsheet == null ? null : viewsheet.getAssemblies(true);
-
-      // An empty snapshot means "unknown -> report nothing": diffOthers iterates only the keys of
-      // the "before" snapshot and skips any key missing from "after".
-      if(assemblies == null) {
-         return snapshot;
-      }
-
       Set<String> skip = new HashSet<>();
       skip.add(target.getAbsoluteName());
 
@@ -1795,8 +2207,29 @@ public class SelectionRuntimeService {
          catch(RuntimeException ex) {
             LOG.warn("Could not resolve the selection cluster of {}; other selections will not " +
                      "be reported", target.getAbsoluteName(), ex);
-            return snapshot;
+            return new LinkedHashMap<>();
          }
+      }
+
+      return snapshotOthers(rvs, skip, target.getAbsoluteName());
+   }
+
+   /**
+    * As above, for a write that touches several assemblies at once: skips exactly the absolute
+    * names in {@code skip} -- not their cluster neighbors, which a multi-target write may have
+    * cleared without listing them, so they must still show up as changed.
+    */
+   private static Map<String, OtherSelection> snapshotOthers(RuntimeViewsheet rvs,
+                                                             Set<String> skip, String targetName)
+   {
+      Map<String, OtherSelection> snapshot = new LinkedHashMap<>();
+      Viewsheet viewsheet = rvs.getViewsheet();
+      Assembly[] assemblies = viewsheet == null ? null : viewsheet.getAssemblies(true);
+
+      // An empty snapshot means "unknown -> report nothing": diffOthers iterates only the keys of
+      // the "before" snapshot and skips any key missing from "after".
+      if(assemblies == null) {
+         return snapshot;
       }
 
       for(Assembly other : assemblies) {
@@ -1815,12 +2248,13 @@ public class SelectionRuntimeService {
             if(list != null) {
                boolean multi = !((SelectionVSAssemblyInfo) selection.getInfo()).isSingleSelection();
                snapshot.put(selection.getAbsoluteName(), new OtherSelection(
-                  describe(selection), selectedPaths(list.getSelectionValues(), multi)));
+                  describe(selection), selectedPaths(list.getSelectionValues(), multi),
+                  selectedPaths(list.getSelectionValues(), false)));
             }
          }
          catch(RuntimeException ex) {
             LOG.warn("Could not snapshot selection {} while writing {}; it will not be reported",
-                     selection.getAbsoluteName(), target.getAbsoluteName(), ex);
+                     selection.getAbsoluteName(), targetName, ex);
          }
       }
 
@@ -1832,14 +2266,31 @@ public class SelectionRuntimeService {
                                            Map<String, OtherSelection> before,
                                            SelectionVSAssembly target)
    {
-      List<Map<String, Object>> changed = diffOthers(before, snapshotOthers(rvs, target));
+      reportOthersChanged(result, diffOthers(before, snapshotOthers(rvs, target)));
+   }
 
+   /** As above, against every assembly except the absolute names in {@code skip}. */
+   private static void reportOthersChanged(Map<String, Object> result, RuntimeViewsheet rvs,
+                                           Map<String, OtherSelection> before, Set<String> skip,
+                                           String targetName)
+   {
+      reportOthersChanged(result, diffOthers(before, snapshotOthers(rvs, skip, targetName)));
+   }
+
+   private static void reportOthersChanged(Map<String, Object> result,
+                                           List<Map<String, Object>> changed)
+   {
       if(!changed.isEmpty()) {
          result.put("otherSelectionsChanged", changed);
       }
    }
 
-   /** Entries for each assembly present in both snapshots whose applied paths differ. */
+   /**
+    * Entries for each assembly present in both snapshots whose applied paths differ. {@code
+    * before}/{@code after} are the applied sets; {@code removed}/{@code added} are values truly
+    * deselected/selected, {@code excluded}/{@code restored} are values that stay selected but
+    * left/re-entered the applied set through Association.
+    */
    static List<Map<String, Object>> diffOthers(Map<String, OtherSelection> before,
                                                Map<String, OtherSelection> after)
    {
@@ -1864,8 +2315,19 @@ public class SelectionRuntimeService {
          entry.put("type", was.type());
          entry.put("before", was.paths());
          entry.put("after", now.paths());
-         entry.put("removed", was.paths().stream().filter(p -> !nowSet.contains(p)).toList());
-         entry.put("added", now.paths().stream().filter(p -> !wasSet.contains(p)).toList());
+         // A value that left the applied set but still carries SELECTED was only excluded by
+         // Association (it applies again when the excluding selection is gone); one that
+         // lost SELECTED was truly deselected. Likewise for entering the applied set.
+         Set<List<String>> wasSelected = new HashSet<>(was.selected());
+         Set<List<String>> nowSelected = new HashSet<>(now.selected());
+         List<List<String>> leftApplied =
+            was.paths().stream().filter(p -> !nowSet.contains(p)).toList();
+         List<List<String>> enteredApplied =
+            now.paths().stream().filter(p -> !wasSet.contains(p)).toList();
+         entry.put("removed", leftApplied.stream().filter(p -> !nowSelected.contains(p)).toList());
+         entry.put("added", enteredApplied.stream().filter(p -> !wasSelected.contains(p)).toList());
+         entry.put("excluded", leftApplied.stream().filter(nowSelected::contains).toList());
+         entry.put("restored", enteredApplied.stream().filter(wasSelected::contains).toList());
          changed.add(entry);
       });
 
@@ -2376,6 +2838,14 @@ public class SelectionRuntimeService {
       List<List<String>> unmatched = findUnmatchedPaths(domain, values, idMode);
 
       if(!unmatched.isEmpty()) {
+         String wrongParent = idMode ? null : wrongParentHint(domain, unmatched, action);
+
+         if(wrongParent != null) {
+            throw new IllegalArgumentException(
+               "'" + assemblyName + "' has no value matching " + unmatched +
+               unresolvedDetail(domain, unmatched, false) + wrongParent);
+         }
+
          throw new IllegalArgumentException(
             "'" + assemblyName + "' has no value matching " + unmatched +
             unresolvedDetail(domain, unmatched, idMode) + " -- " +
@@ -2617,6 +3087,42 @@ public class SelectionRuntimeService {
          ", pass that full chain from the root.";
    }
 
+   /**
+    * The tail of a non-ID-mode refusal when the segment a path fails at is a real node elsewhere in
+    * the tree, i.e. the value was given under the wrong parent. Names the real full path(s) instead
+    * of hinting at a spelling problem. Returns {@code null} when no failing segment exists
+    * anywhere else (a genuinely absent value keeps the spelling hint). Package-private for tests.
+    */
+   static String wrongParentHint(SelectionValue[] domain, List<List<String>> unmatched,
+                                 String action)
+   {
+      List<String> hints = new ArrayList<>();
+
+      for(List<String> path : unmatched) {
+         String[] segments = path.toArray(new String[0]);
+         int index = firstUnresolvedSegment(domain, segments);
+
+         if(index >= segments.length || segments[index] == null) {
+            continue;
+         }
+
+         List<List<String>> chains = new ArrayList<>();
+         collectIdChains(domain, segments[index], new ArrayList<>(), chains);
+
+         if(!chains.isEmpty()) {
+            hints.add("'" + segments[index] + "' exists at " +
+               chains.stream().map(List::toString).collect(Collectors.joining(" or ")));
+         }
+      }
+
+      if(hints.isEmpty()) {
+         return null;
+      }
+
+      return " -- " + String.join("; ", hints) + "; pass the full path from the root before " +
+         action + " it.";
+   }
+
    private static void collectIdChains(SelectionValue[] level, String id, List<String> prefix,
                                        List<List<String>> out)
    {
@@ -2737,12 +3243,13 @@ public class SelectionRuntimeService {
     * own raw {@code SelectionValue.getValue()} (the same value the assembly's own apply/clear paths
     * compare, per {@code TimeSliderSelection.populateNumberList}/{@code populateDateList}); a
     * unique match on the bucket's display label (a composite slider's "2024,Q2", a formatted
-    * number's "$350", a day slider's "2023-03-01"); for a date slider, the bucket period the
-    * requested date falls in; for a number, the numerically nearest bucket -- clamping an
-    * out-of-range bound to the slider's actual extent rather than refusing it, matching this
-    * file's existing forgiving-on-unambiguous-intent convention ({@link #requireSortOrder}'s
-    * aliases). Anything else fails loud by name, with a real bucket as the example, rather than
-    * silently landing on some default.
+    * number's "$350", a day slider's "2023-03-01"); for a date slider or a number, the bucket the
+    * requested value falls in -- the largest bucket not above it, falling back to the smallest
+    * bucket when the request is below every bucket, which also clamps an out-of-range bound to
+    * the slider's actual extent rather than refusing it, matching this file's existing
+    * forgiving-on-unambiguous-intent convention ({@link #requireSortOrder}'s aliases). Anything
+    * else fails loud by name, with a real bucket as the example, rather than silently landing on
+    * some default.
     */
    static BucketResolution bucketIndex(String assemblyName, SelectionValue[] buckets,
                                        TimeInfo tinfo, String requested)
@@ -2785,8 +3292,10 @@ public class SelectionRuntimeService {
       Double requestedNumber = parseNumeric(requested);
 
       if(requestedNumber != null) {
-         int nearest = -1;
-         double nearestDistance = Double.MAX_VALUE;
+         int enclosing = -1;
+         int first = -1;
+         Double enclosingNumber = null;
+         Double firstNumber = null;
 
          for(int i = 0; i < buckets.length; i++) {
             Double bucketNumber = buckets[i] == null ? null : parseNumeric(buckets[i].getValue());
@@ -2795,16 +3304,23 @@ public class SelectionRuntimeService {
                continue;
             }
 
-            double distance = Math.abs(bucketNumber - requestedNumber);
+            if(firstNumber == null || bucketNumber < firstNumber) {
+               first = i;
+               firstNumber = bucketNumber;
+            }
 
-            if(distance < nearestDistance) {
-               nearestDistance = distance;
-               nearest = i;
+            if(bucketNumber <= requestedNumber &&
+               (enclosingNumber == null || bucketNumber > enclosingNumber))
+            {
+               enclosing = i;
+               enclosingNumber = bucketNumber;
             }
          }
 
-         if(nearest >= 0) {
-            return new BucketResolution(nearest, buckets[nearest].getValue(), true);
+         int index = enclosing >= 0 ? enclosing : first;
+
+         if(index >= 0) {
+            return new BucketResolution(index, buckets[index].getValue(), true);
          }
       }
 
@@ -3054,6 +3570,16 @@ public class SelectionRuntimeService {
       return null;
    }
 
+   /**
+    * Whether a search string narrows the widget. Mirrors core ({@code VSSelectionService} and
+    * {@code SelectionList.findAll}), which treat only null/empty as "no search": a whitespace-only
+    * string is a real search that hides every value without that character, exactly as the
+    * widget's own search box (which sends the typed text untrimmed) behaves (bug 80652).
+    */
+   private static boolean isSearching(String search) {
+      return search != null && !search.isEmpty();
+   }
+
    /** The search string, which is on the base selection info rather than per-type. */
    private static String searchString(SelectionVSAssemblyInfo info) {
       return info instanceof SelectionBaseVSAssemblyInfo base ? base.getSearchString() : null;
@@ -3071,6 +3597,9 @@ public class SelectionRuntimeService {
       }
       else if(assembly instanceof CalendarVSAssembly) {
          return "a calendar";
+      }
+      else if(assembly instanceof CurrentSelectionVSAssembly) {
+         return "a selection container";
       }
 
       return "a " + assembly.getClass().getSimpleName();

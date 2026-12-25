@@ -25,12 +25,18 @@ import inetsoft.web.binding.event.GetCellScriptEvent;
 import inetsoft.web.binding.command.GetPredefinedNamedGroupCommand;
 import inetsoft.web.binding.command.GetCellScriptCommand;
 import inetsoft.report.internal.binding.AssetNamedGroupInfo;
+import inetsoft.report.internal.binding.OrderInfo;
 import inetsoft.report.CellBinding;
 import inetsoft.report.GroupableCellBinding;
 import inetsoft.report.TableCellBinding;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.TableLayout;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.analytic.composition.event.VSEventUtil;
+import inetsoft.web.viewsheet.command.LoadTableDataCommand;
+import inetsoft.web.viewsheet.command.MessageCommand;
+import inetsoft.web.viewsheet.controller.table.BaseTableService;
+import org.mockito.MockedStatic;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionItem;
@@ -72,6 +78,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Dimension;
+import java.awt.Font;
 import java.security.Principal;
 import java.util.*;
 
@@ -113,7 +120,8 @@ class CalcTableServiceTest {
       @SuppressWarnings("unchecked")
       List<Object> cells = (List<Object>) layout.get("cells");
       assertEquals(6, cells.size());
-      verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+      verify(h.sessions, never()).mutateForCell(anyString(), any(Principal.class), anyString(),
+                                                  anyInt(), anyInt(), any());
    }
 
    @Test
@@ -515,7 +523,8 @@ class CalcTableServiceTest {
 
       h.service.setCellBinding("tok", principal(), "Calc1", 0, 0, columnCell("Region"));
 
-      verify(h.sessions, times(1)).mutate(anyString(), any(Principal.class), any());
+      verify(h.sessions, times(1)).mutateForCell(anyString(), any(Principal.class), anyString(),
+                                                 anyInt(), anyInt(), any());
    }
 
    /**
@@ -1138,6 +1147,148 @@ class CalcTableServiceTest {
    }
 
    /**
+    * Bug #79251: a formula group cell skipped applyDateGroup, so OrderModel's raw
+    * {@code YEAR_DATE_GROUP} default read back as dateLevel "year" on a string column. The write
+    * now stores NONE_DATE_GROUP, matching the native TableCellBinding default, and the stored sort
+    * is still written (it feeds the CalcGroup of dependent cells).
+    */
+   @Test
+   void aFormulaGroupCellWithoutDateLevelPersistsNoLevelRatherThanTheYearDefault() throws Exception {
+      Harness h = harness(3, 3);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "formula", "value", "toList(data['REGION'])", "grouping", "group",
+              "expand", "vertical", "sort", spec("direction", "desc")));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      CellBindingInfo bound = captor.getValue().getBinding();
+      assertEquals(CellBinding.BIND_FORMULA, bound.getType());
+      assertEquals(XConstants.NONE_DATE_GROUP, bound.getOrder().getOption());
+      assertEquals(XConstants.SORT_DESC, bound.getOrder().getType());
+   }
+
+   /** Control for bug #79251: a column group cell still reads dateLevel none and keeps its sort. */
+   @Test
+   void aColumnGroupCellStillPersistsItsSortAndNoLevel() throws Exception {
+      Harness h = harness(3, 3);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "column", "grouping", "group", "expand", "vertical",
+              "sort", spec("direction", "desc"),
+              "field", spec("column", "REGION", "type", "dimension")));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      assertEquals(XConstants.NONE_DATE_GROUP, captor.getValue().getBinding().getOrder().getOption());
+      assertEquals(XConstants.SORT_DESC, captor.getValue().getBinding().getOrder().getType());
+   }
+
+   /**
+    * Bug #79330: a formula group cell's stored topn limits neither its script's list nor the
+    * summary cells that use it as their group, so the write stores none instead of a ranking
+    * that would read back as active. The sort and NONE_DATE_GROUP stay as before.
+    */
+   @Test
+   void aFormulaGroupCellDoesNotPersistATopn() throws Exception {
+      Harness h = harness(3, 3);
+      AggregateRef sum = aggregate("PAID", "Sum");
+      when(h.layoutHandler().getCalcAggregateFields(any(), any()))
+         .thenReturn(new inetsoft.uql.erm.CalcAggregate[]{ sum });
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "formula", "value", "toList(data['REGION'])", "grouping", "group",
+              "expand", "vertical", "sort", spec("direction", "desc"),
+              "topn", spec("mode", "top", "n", 1)));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      CellBindingInfo bound = captor.getValue().getBinding();
+      assertEquals(XCondition.NONE, bound.getTopn().getType());
+      assertEquals(XConstants.SORT_DESC, bound.getOrder().getType());
+      assertEquals(XConstants.NONE_DATE_GROUP, bound.getOrder().getOption());
+   }
+
+   /** Control for bug #79330: a column group cell still persists its topn. */
+   @Test
+   void aColumnGroupCellStillPersistsItsTopn() throws Exception {
+      Harness h = harness(3, 3);
+      AggregateRef sum = aggregate("PAID", "Sum");
+      when(h.layoutHandler().getCalcAggregateFields(any(), any()))
+         .thenReturn(new inetsoft.uql.erm.CalcAggregate[]{ sum });
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "column", "grouping", "group", "expand", "vertical",
+              "field", spec("column", "REGION", "type", "dimension"),
+              "topn", spec("mode", "top", "n", 1)));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      assertEquals(XCondition.TOP_N, captor.getValue().getBinding().getTopn().getType());
+      assertEquals(1, captor.getValue().getBinding().getTopn().getTopn());
+   }
+
+   /** Bug #81643: topn.others turns on the Others row. */
+   @Test
+   void aColumnGroupCellPersistsTopnOthers() throws Exception {
+      Harness h = harness(3, 3);
+      AggregateRef sum = aggregate("PAID", "Sum");
+      when(h.layoutHandler().getCalcAggregateFields(any(), any()))
+         .thenReturn(new inetsoft.uql.erm.CalcAggregate[]{ sum });
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "column", "grouping", "group", "expand", "vertical",
+              "field", spec("column", "REGION", "type", "dimension"),
+              "topn", spec("mode", "top", "n", 1, "others", true)));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      assertEquals(true, captor.getValue().getBinding().getTopn().getOthers());
+   }
+
+   /** Bug #81772: a topn without 'others' keeps the stored Others setting. */
+   @Test
+   void aTopnWithoutOthersKeepsTheStoredOthersSetting() throws Exception {
+      Harness h = harness(3, 3);
+      AggregateRef sum = aggregate("PAID", "Sum");
+      when(h.layoutHandler().getCalcAggregateFields(any(), any()))
+         .thenReturn(new inetsoft.uql.erm.CalcAggregate[]{ sum });
+      CellBindingInfo stored = new CellBindingInfo();
+      stored.getTopn().setOthers(true);
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(0))).thenReturn(stored);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "column", "grouping", "group", "expand", "vertical",
+              "field", spec("column", "REGION", "type", "dimension"),
+              "topn", spec("mode", "top", "n", 1)));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      assertEquals(true, captor.getValue().getBinding().getTopn().getOthers());
+   }
+
+   /** Bug #81772: an explicit others:false still wins over the stored value. */
+   @Test
+   void anExplicitOthersFalseOverridesTheStoredSetting() throws Exception {
+      Harness h = harness(3, 3);
+      AggregateRef sum = aggregate("PAID", "Sum");
+      when(h.layoutHandler().getCalcAggregateFields(any(), any()))
+         .thenReturn(new inetsoft.uql.erm.CalcAggregate[]{ sum });
+      CellBindingInfo stored = new CellBindingInfo();
+      stored.getTopn().setOthers(true);
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(0))).thenReturn(stored);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 0,
+         spec("content", "column", "grouping", "group", "expand", "vertical",
+              "field", spec("column", "REGION", "type", "dimension"),
+              "topn", spec("mode", "top", "n", 1, "others", false)));
+
+      ArgumentCaptor<SetCellBindingEvent> captor = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), captor.capture(), any(Principal.class), any());
+      assertEquals(false, captor.getValue().getBinding().getTopn().getOthers());
+   }
+
+   /**
     * Unlike a chart/table dimension's dlevelValue, a calc-table cell's OrderModel.option is a
     * plain int with no DynamicValue counterpart -- DateLevels.normalize() now returns a
     * "$(ComponentName)" value unchanged (bug #76751) rather than throwing, so applyDateGroup has
@@ -1326,6 +1477,209 @@ class CalcTableServiceTest {
       verify(h.layoutService).setCellBinding(eq("rt1"), any(), any(Principal.class), any());
    }
 
+   // ── calcTableCell pane grant (Bug #80459) ──────────────────────────────────
+
+   /** Re-stubs the harness so mutateForCell runs the write as a cell-scoped session. */
+   private static void asCellSession(Harness h) throws Exception {
+      RuntimeViewsheet rvs = h.sessions.resolveForCell("tok", principal(), "Calc1", 0, 0);
+      doAnswer(invocation -> {
+         ViewsheetSessionService.CellMutation mutation = invocation.getArgument(5);
+         return CapturingCommandDispatcher.withCapturingDispatcher(
+            principal(), dispatcher -> { mutation.run(rvs, "rt1", dispatcher, true); return null; });
+      }).when(h.sessions).mutateForCell(anyString(), any(Principal.class), anyString(), anyInt(),
+                                        anyInt(), any());
+   }
+
+   private static CellBindingInfo currentCell(int type, int btype, String value) {
+      CellBindingInfo info = new CellBindingInfo();
+      info.setType(type);
+      info.setBtype(btype);
+      info.setValue(value);
+      return info;
+   }
+
+   @Test
+   void aCellSessionWritesOnlyTheFormulaTextKeepingEveryOtherField() throws Exception {
+      Harness h = harness(2, 2);
+      asCellSession(h);
+      CellBindingInfo current = currentCell(CellBinding.BIND_FORMULA, CellBinding.DETAIL, "old");
+      current.setName("Net");
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(1))).thenReturn(current);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+                               spec("content", "formula", "value", "$A + $B", "name", "Net",
+                                    "grouping", "detail"));
+
+      ArgumentCaptor<SetCellBindingEvent> event = ArgumentCaptor.forClass(SetCellBindingEvent.class);
+      verify(h.layoutService).setCellBinding(eq("rt1"), event.capture(), any(Principal.class),
+                                             any());
+      assertEquals("$A + $B", event.getValue().getBinding().getValue());
+      assertEquals("Net", event.getValue().getBinding().getName());
+      assertEquals(CellBinding.BIND_FORMULA, event.getValue().getBinding().getType());
+   }
+
+   /** A group cell at [0,0] ranked by summary index 3, which no summary in scope holds. */
+   private static TableCellBinding rankedGroupCell(Harness h) {
+      TableCellBinding group = new TableCellBinding();
+      group.setType(CellBinding.BIND_COLUMN);
+      group.setBType(TableCellBinding.GROUP);
+      group.setValue("Region");
+      group.getTopN(true).setTopN(2);
+      group.getTopN(true).setTopNSummaryCol(3);
+      group.getOrderInfo(true).setOrder(OrderInfo.SORT_VALUE_DESC);
+      group.getOrderInfo(true).setSortByCol(3);
+      TableLayout layout = h.assemblyInfo().getTableLayout();
+      when(layout.getCellBinding(0, 0)).thenReturn(group);
+      return group;
+   }
+
+   /**
+    * Bug #81438: a cell session owns one cell, so its write must not normalize the ranking of
+    * a group cell it has no grant on.
+    */
+   @Test
+   void aCellSessionWriteLeavesAnotherCellsRankingUntouched() throws Exception {
+      Harness h = harness(2, 2);
+      asCellSession(h);
+      TableCellBinding group = rankedGroupCell(h);
+      when(h.layoutService.getCellBindingInfo(any(), eq(1), eq(1)))
+         .thenReturn(currentCell(CellBinding.BIND_FORMULA, CellBinding.SUMMARY, "old"));
+
+      Map<String, Object> body = h.service.setCellBinding(
+         "tok", principal(), "Calc1", 1, 1, spec("content", "formula", "value", "new"));
+
+      assertTrue(body == null || !body.containsKey("rankingNotes"), String.valueOf(body));
+      assertEquals(2, group.getTopN(false).getTopN());
+      assertEquals(3, group.getTopN(false).getTopNSummaryCol());
+      assertEquals(OrderInfo.SORT_VALUE_DESC, group.getOrderInfo(false).getOrder());
+   }
+
+   /** Control for bug #81438: a whole-sheet write still remaps (and discloses) rankings. */
+   @Test
+   void aWholeSheetWriteStillRemapsRankings() throws Exception {
+      Harness h = harness(2, 2);
+      TableCellBinding group = rankedGroupCell(h);
+
+      Map<String, Object> body = h.service.setCellBinding(
+         "tok", principal(), "Calc1", 1, 1, columnCell("Region"));
+
+      assertNotNull(body);
+      assertTrue(body.containsKey("rankingNotes"), String.valueOf(body));
+      assertEquals(0, group.getTopN(false).getTopN());
+   }
+
+   @Test
+   void aCellSessionRefusesAWriteThatChangesAStructuralField() throws Exception {
+      Harness h = harness(2, 2);
+      asCellSession(h);
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(1)))
+         .thenReturn(currentCell(CellBinding.BIND_FORMULA, CellBinding.DETAIL, "old"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+                                        spec("content", "formula", "value", "x",
+                                             "name", "Renamed")));
+
+      assertTrue(e.getMessage().contains("'name'"), e.getMessage());
+      verify(h.layoutService, never()).setCellBinding(anyString(), any(), any(Principal.class),
+                                                      any());
+   }
+
+   @Test
+   void aCellSessionRefusesAnyNonFormulaContent() throws Exception {
+      Harness h = harness(2, 2);
+      asCellSession(h);
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(1)))
+         .thenReturn(currentCell(CellBinding.BIND_FORMULA, CellBinding.DETAIL, "old"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> h.service.setCellBinding("tok", principal(), "Calc1", 0, 1, columnCell("Region")));
+
+      assertTrue(e.getMessage().contains("content 'formula'"), e.getMessage());
+      verify(h.layoutService, never()).setCellBinding(anyString(), any(), any(Principal.class),
+                                                      any());
+   }
+
+   @Test
+   void aCellSessionRefusesToTurnANonFormulaCellIntoAFormula() throws Exception {
+      Harness h = harness(2, 2);
+      asCellSession(h);
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(1)))
+         .thenReturn(currentCell(CellBinding.BIND_COLUMN, CellBinding.DETAIL, "Region"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+                                        spec("content", "formula", "value", "x")));
+
+      assertTrue(e.getMessage().contains("does not hold a formula"), e.getMessage());
+   }
+
+   @Test
+   void aCellSessionRefusesAFormulaGroupCellWithAKindSpecificMessage() throws Exception {
+      Harness h = harness(2, 2);
+      asCellSession(h);
+      when(h.layoutService.getCellBindingInfo(any(), eq(0), eq(1)))
+         .thenReturn(currentCell(CellBinding.BIND_FORMULA, CellBinding.GROUP, "toList(x)"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+                                        spec("content", "formula", "value", "toList(y)")));
+
+      assertTrue(e.getMessage().contains("formula group cell"), e.getMessage());
+      assertFalse(e.getMessage().contains("toolbar"), e.getMessage());
+   }
+
+   @Test
+   void aFormulaWriteBroadcastsTheTextToTheOpenFormulaDialogForAnySessionType() throws Exception {
+      Harness h = harness(2, 2);
+      RuntimeViewsheet rvs = h.sessions.resolveForCell("tok", principal(), "Calc1", 0, 0);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 1, 0,
+                               spec("content", "formula", "value", "$A * 2"));
+
+      verify(h.sessions).broadcastScriptRefresh(eq(rvs), eq("rt1"), any(Principal.class),
+                                                eq("calcTableCell"), eq("Calc1"), eq("1,0"),
+                                                eq("$A * 2"));
+   }
+
+   @Test
+   void aNonFormulaWriteDoesNotBroadcastAFormulaRefresh() throws Exception {
+      Harness h = harness(2, 2);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 1, 0, columnCell("Region"));
+
+      verify(h.sessions, never()).broadcastScriptRefresh(any(), anyString(),
+                                                         any(Principal.class), anyString(),
+                                                         anyString(), anyString(), anyString());
+   }
+
+   // ── Bug #80476: data-model trap warning on set_cell_binding ──────────────────────────────
+
+   @Test
+   void aNewTrapFromACellBindingWarnsAndTheWriteStillHappens() throws Exception {
+      Harness h = harness(2, 2);
+      when(h.layoutService.newCellBindingTrap(any(), any(), any(Principal.class)))
+         .thenReturn(java.util.Optional.of("Chasm Trap is on Orders, Returns"));
+
+      Map<String, Object> body =
+         h.service.setCellBinding("tok", principal(), "Calc1", 1, 0, columnCell("Region"));
+
+      assertEquals(List.of("Data-model trap: Chasm Trap is on Orders, Returns. " +
+                           "The write was applied; use undo to revert it."), body.get("warnings"));
+      verify(h.layoutService).setCellBinding(eq("rt1"), any(), any(Principal.class), any());
+   }
+
+   @Test
+   void aCellBindingWithoutANewTrapIsSilent() throws Exception {
+      Harness h = harness(2, 2);
+
+      Map<String, Object> body =
+         h.service.setCellBinding("tok", principal(), "Calc1", 1, 0, columnCell("Region"));
+
+      assertTrue(body == null || !body.containsKey("warnings"), String.valueOf(body));
+      verify(h.layoutService).setCellBinding(eq("rt1"), any(), any(Principal.class), any());
+   }
+
    // ── harness ───────────────────────────────────────────────────────────────
 
    private record Harness(CalcTableService service, ViewsheetSessionService sessions,
@@ -1374,6 +1728,20 @@ class CalcTableServiceTest {
                principal(), dispatcher -> { mutation.run(rvs, "rt1", dispatcher); return null; });
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
          when(sessions.resolve(anyString(), any(Principal.class))).thenReturn(rvs);
+         when(sessions.resolveForCell(anyString(), any(Principal.class), anyString(), anyInt(),
+                                      anyInt())).thenReturn(rvs);
+         doAnswer(invocation -> {
+            ViewsheetSessionService.CellMutation mutation = invocation.getArgument(5);
+            return CapturingCommandDispatcher.withCapturingDispatcher(
+               principal(), dispatcher -> { mutation.run(rvs, "rt1", dispatcher, false); return null; });
+         }).when(sessions).mutateForCell(anyString(), any(Principal.class), anyString(), anyInt(),
+                                         anyInt(), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Read<?> read = invocation.getArgument(5);
+            return CapturingCommandDispatcher.withCapturingDispatcher(
+               principal(), dispatcher -> read.run(rvs, "rt1", dispatcher));
+         }).when(sessions).readForCell(anyString(), any(Principal.class), anyString(), anyInt(),
+                                       anyInt(), any());
 
          // The read entry point supplies a capturing dispatcher without a checkpoint. Composer
          // services that answer by dispatching a command need it; the test double runs the read
@@ -1450,6 +1818,114 @@ class CalcTableServiceTest {
                               columnsHandler, layoutHandler),
          sessions, layoutService, vs, info, refModelService, fieldsService,
          columnsHandler, layoutHandler);
+   }
+
+
+   // ── Bug #80844: set_cell_binding must produce the cells the paired canvas paints ──────────
+
+   /**
+    * Runs set_cell_binding with the table-data load stubbed, collecting what the capturing
+    * dispatcher saw (what the broadcast layer would forward) in {@code captured}.
+    */
+   private static Map<String, Object> bindCellCapturing(Harness h, boolean visible,
+                                                        java.util.function.Consumer<CommandDispatcher> load,
+                                                        List<CommandDispatcher.Command> captured,
+                                                        MockedStatic<BaseTableService> table)
+      throws Exception
+   {
+      RuntimeViewsheet rvs = h.sessions.resolve("tok", principal());
+      doAnswer(invocation -> {
+         ViewsheetSessionService.CellMutation mutation = invocation.getArgument(5);
+         return CapturingCommandDispatcher.withCapturingDispatcher(principal(), dispatcher -> {
+            try {
+               mutation.run(rvs, "rt1", dispatcher, false);
+            }
+            finally {
+               captured.addAll(dispatcher.getCapturedCommands());
+            }
+
+            return dispatcher.getWarnings();
+         });
+      }).when(h.sessions).mutateForCell(anyString(), any(Principal.class), anyString(), anyInt(),
+                                        anyInt(), any());
+      table.when(() -> BaseTableService.loadTableData(any(), anyString(), anyInt(), anyInt(),
+                                                      anyInt(), any(), any(), anyBoolean()))
+         .thenAnswer(invocation -> {
+            load.accept(invocation.getArgument(6));
+            return null;
+         });
+
+      try(MockedStatic<VSEventUtil> events = mockStatic(VSEventUtil.class)) {
+         events.when(() -> VSEventUtil.isVisible(any(), any())).thenReturn(visible);
+         return h.service.setCellBinding("tok", principal(), "Calc1", 0, 0, columnCell("Region"));
+      }
+   }
+
+   private static long loadCommands(List<CommandDispatcher.Command> captured) {
+      return captured.stream()
+         .filter(c -> c.getCommand() instanceof LoadTableDataCommand).count();
+   }
+
+   /** Zero before the fix: the native apply dispatches no LoadTableDataCommand for this write. */
+   @Test
+   void setCellBindingCapturesExactlyOneLoadTableDataCommand() throws Exception {
+      Harness h = harness(1, 1);
+      List<CommandDispatcher.Command> captured = new ArrayList<>();
+
+      try(MockedStatic<BaseTableService> table = mockStatic(BaseTableService.class)) {
+         bindCellCapturing(h, true,
+                           d -> d.sendCommand("Calc1", mock(LoadTableDataCommand.class)),
+                           captured, table);
+
+         table.verify(() -> BaseTableService.loadTableData(any(), eq("Calc1"), eq(0), anyInt(),
+                                                           anyInt(), any(), any(), eq(true)));
+      }
+
+      assertEquals(1, loadCommands(captured));
+      assertEquals("Calc1", captured.stream()
+         .filter(c -> c.getCommand() instanceof LoadTableDataCommand)
+         .findFirst().orElseThrow().getAssembly());
+   }
+
+   @Test
+   void setCellBindingLoadFailureDoesNotTurnTheWriteIntoAWarningOrError() throws Exception {
+      Harness h = harness(1, 1);
+      List<CommandDispatcher.Command> captured = new ArrayList<>();
+
+      try(MockedStatic<BaseTableService> table = mockStatic(BaseTableService.class)) {
+         Map<String, Object> result = bindCellCapturing(h, true, d -> {
+            MessageCommand error = new MessageCommand();
+            error.setMessage("no data");
+            error.setType(MessageCommand.Type.ERROR);
+            d.sendCommand(error);
+            MessageCommand warning = new MessageCommand();
+            warning.setMessage("slow");
+            warning.setType(MessageCommand.Type.WARNING);
+            d.sendCommand(warning);
+         }, captured, table);
+
+         assertTrue(result == null || !result.containsKey("warnings"),
+                    "a repeated load failure must not add a warning: " + result);
+      }
+
+      assertEquals(0, loadCommands(captured));
+      assertTrue(captured.stream().noneMatch(c -> c.getCommand() instanceof MessageCommand));
+      verify(h.layoutService).setCellBinding(eq("rt1"), any(), any(Principal.class), any());
+   }
+
+   @Test
+   void setCellBindingDoesNotLoadCellsForAnInvisibleTable() throws Exception {
+      Harness h = harness(1, 1);
+      List<CommandDispatcher.Command> captured = new ArrayList<>();
+
+      try(MockedStatic<BaseTableService> table = mockStatic(BaseTableService.class)) {
+         bindCellCapturing(h, false,
+                           d -> d.sendCommand("Calc1", mock(LoadTableDataCommand.class)),
+                           captured, table);
+         table.verifyNoInteractions();
+      }
+
+      assertEquals(0, loadCommands(captured));
    }
 
    private static Principal principal() {
@@ -2018,7 +2494,8 @@ class CalcTableServiceTest {
                  "formula", "First")));
 
       assertTrue(e.getMessage().contains("needs a second column"));
-      verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+      verify(h.sessions, never()).mutateForCell(anyString(), any(Principal.class), anyString(),
+                                                  anyInt(), anyInt(), any());
    }
 
    @Test
@@ -2031,7 +2508,8 @@ class CalcTableServiceTest {
                  "field", spec("column", "Order:Discount", "type", "measure"),
                  "formula", "SumWTFormula(Order:Discount)")));
 
-      verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+      verify(h.sessions, never()).mutateForCell(anyString(), any(Principal.class), anyString(),
+                                                  anyInt(), anyInt(), any());
    }
 
    /** Bug #78404 D1: a two-column formula's second column is checked like the primary one. */
@@ -2200,5 +2678,397 @@ class CalcTableServiceTest {
                               typedColumn("Order Date", XSchema.DATE)));
       assertNull(outputTypeOf(summary("Total", "NoSuchFormula"),
                               typedColumn("Total", XSchema.DOUBLE)));
+   }
+
+   // ── date format cleared when a rebind makes the cell numeric (bug 79297) ──────
+
+   private static final TableDataPath CELL_01 =
+      new TableDataPath(-1, TableDataPath.DETAIL, XSchema.STRING, new String[]{ "Cell [0,1]" });
+
+   private static VSCompositeFormat dateFormat() {
+      VSCompositeFormat format = new VSCompositeFormat();
+      format.getUserDefinedFormat().setFormatValue(XConstants.DATE_FORMAT);
+      format.getUserDefinedFormat().setFormatExtentValue("MEDIUM");
+      return format;
+   }
+
+   /**
+    * Rebinds [0,1], whose layout cell becomes {@code rebound} (the layout service is a mock, so
+    * the test installs the post-write cell itself), after seeding {@code existing} as the
+    * cell's own format. Returns the response body.
+    */
+   private static Map<String, Object> rebind(Harness h, VSCompositeFormat existing,
+                                             TableCellBinding rebound, DataRef... columns)
+      throws Exception
+   {
+      FormatInfo formatInfo = new FormatInfo();
+
+      if(existing != null) {
+         formatInfo.setFormat(CELL_01, existing);
+      }
+
+      when(h.assemblyInfo().getFormatInfo()).thenReturn(formatInfo);
+      when(h.assemblyInfo().getCellDataPath(0, 1)).thenReturn(CELL_01);
+      ColumnSelection cols = new ColumnSelection();
+
+      for(DataRef column : columns) {
+         cols.addAttribute(column);
+      }
+
+      when(h.columnsHandler().getColumnSelection(any(), any(), any(), any(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean())).thenReturn(cols);
+      when(h.assemblyInfo().getTableLayout().getCellBinding(0, 1)).thenReturn(rebound);
+
+      return h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+         spec("content", "column", "grouping", "summary",
+              "field", spec("column", "PAID", "type", "measure"), "formula", "Sum"));
+   }
+
+   @SuppressWarnings("unchecked")
+   private static List<String> formatNotes(Map<String, Object> body) {
+      return body == null ? null : (List<String>) body.get("formatNotes");
+   }
+
+   @Test
+   void rebindingADateFormattedCellToSumClearsTheDateFormatAndSaysSo() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      Map<String, Object> body = rebind(harness(2, 2), format, summary("Product:Total", "Sum"));
+
+      assertNull(format.getUserDefinedFormat().getFormat());
+      assertNull(format.getUserDefinedFormat().getFormatExtent());
+      List<String> notes = formatNotes(body);
+      assertEquals(1, notes.size());
+      assertTrue(notes.get(0).contains("DateFormat was cleared"), notes.get(0));
+      assertTrue(notes.get(0).contains("Sum(Product:Total)"), notes.get(0));
+      assertNull(body.get("warnings"));
+   }
+
+   @Test
+   void rebindingToMaxOfADateKeepsTheDateFormat() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      Map<String, Object> body = rebind(harness(2, 2), format, summary("Order Date", "Max"),
+                                        typedColumn("Order Date", XSchema.DATE));
+
+      assertEquals(XConstants.DATE_FORMAT, format.getUserDefinedFormat().getFormat());
+      assertEquals("MEDIUM", format.getUserDefinedFormat().getFormatExtent());
+      assertNull(formatNotes(body));
+   }
+
+   @Test
+   void rebindingToCountOverADateSourceClearsTheDateFormat() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      Map<String, Object> body = rebind(harness(2, 2), format, summary("Order Date", "Count"),
+                                        typedColumn("Order Date", XSchema.DATE));
+
+      assertNull(format.getUserDefinedFormat().getFormat());
+      assertEquals(1, formatNotes(body).size());
+   }
+
+   @Test
+   void rebindingToAverageClearsTheDateFormat() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      Map<String, Object> body = rebind(harness(2, 2), format, summary("Total", "Average"),
+                                        typedColumn("Total", XSchema.DOUBLE));
+
+      assertNull(format.getUserDefinedFormat().getFormat());
+      assertEquals(1, formatNotes(body).size());
+   }
+
+   @Test
+   void rebindingToAGroupOverANumericColumnClearsTheDateFormat() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      Map<String, Object> body = rebind(harness(2, 2), format,
+                                        TableCellBinding.getGroupBinding("Total"),
+                                        typedColumn("Total", XSchema.DOUBLE));
+
+      assertNull(format.getUserDefinedFormat().getFormat());
+      assertEquals(1, formatNotes(body).size());
+   }
+
+   @Test
+   void rebindingToAPartLevelDateGroupClearsTheDateFormat() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      TableCellBinding part = TableCellBinding.getGroupBinding("Order Date");
+      part.setDateOption(XConstants.MONTH_OF_YEAR_DATE_GROUP);
+      Map<String, Object> body = rebind(harness(2, 2), format, part,
+                                        typedColumn("Order Date", XSchema.DATE));
+
+      assertNull(format.getUserDefinedFormat().getFormat());
+      assertEquals(1, formatNotes(body).size());
+   }
+
+   @Test
+   void rebindingToTextOrFormulaOrUnknownTypeKeepsTheDateFormat() throws Exception {
+      for(TableCellBinding cell : List.of(
+         new TableCellBinding(CellBinding.BIND_TEXT, "Total"),
+         new TableCellBinding(CellBinding.BIND_FORMULA, "1 + 1"),
+         summary("Total", "NoSuchFormula")))
+      {
+         VSCompositeFormat format = dateFormat();
+         Map<String, Object> body = rebind(harness(2, 2), format, cell,
+                                           typedColumn("Total", XSchema.DOUBLE));
+
+         assertEquals(XConstants.DATE_FORMAT, format.getUserDefinedFormat().getFormat());
+         assertNull(formatNotes(body));
+      }
+   }
+
+   @Test
+   void clearingTheDateFormatKeepsTheCellsOtherFormatting() throws Exception {
+      VSCompositeFormat format = dateFormat();
+      Font bold = new Font("Dialog", Font.BOLD, 14);
+      format.getUserDefinedFormat().setFontValue(bold);
+      rebind(harness(2, 2), format, summary("Product:Total", "Sum"));
+
+      assertNull(format.getUserDefinedFormat().getFormat());
+      assertEquals(bold, format.getUserDefinedFormat().getFont());
+   }
+
+   @Test
+   void rebindingACellWithNoFormatOrANonDateFormatAddsNoNote() throws Exception {
+      assertNull(formatNotes(rebind(harness(2, 2), null, summary("Product:Total", "Sum"))));
+
+      VSCompositeFormat decimal = new VSCompositeFormat();
+      decimal.getUserDefinedFormat().setFormatValue(XConstants.DECIMAL_FORMAT);
+      assertNull(formatNotes(rebind(harness(2, 2), decimal, summary("Product:Total", "Sum"))));
+      assertEquals(XConstants.DECIMAL_FORMAT, decimal.getUserDefinedFormat().getFormat());
+   }
+
+   // ── numeric binding under a whole-object date format is refused (bug 79342) ─────
+
+   /**
+    * Binds [0,1] to {@code Sum(PAID)} on a table whose whole-object format is a DateFormat, the
+    * cell's own format being {@code own} (null for none). The layout service is a mock, so a
+    * refused write is one that never reaches it.
+    */
+   private static Harness bindUnderObjectDateFormat(VSCompositeFormat own, DataRef column,
+                                                    String formula) throws Exception
+   {
+      Harness h = harness(2, 2);
+      FormatInfo formatInfo = new FormatInfo();
+      formatInfo.setFormat(inetsoft.uql.viewsheet.internal.VSAssemblyInfo.OBJECTPATH,
+                           dateFormat());
+
+      if(own != null) {
+         formatInfo.setFormat(CELL_01, own);
+      }
+
+      when(h.assemblyInfo().getFormatInfo()).thenReturn(formatInfo);
+      when(h.assemblyInfo().getCellDataPath(0, 1)).thenReturn(CELL_01);
+      ColumnSelection cols = new ColumnSelection();
+      cols.addAttribute(column);
+      when(h.columnsHandler().getColumnSelection(any(), any(), any(), any(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean())).thenReturn(cols);
+
+      h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+         spec("content", "column", "grouping", "summary",
+              "field", spec("column", column.getName(), "type", "measure"),
+              "formula", formula));
+      return h;
+   }
+
+   @Test
+   void numericBindingOfAFormatlessCellUnderAnObjectDateFormatIsRefusedAndWritesNothing()
+      throws Exception
+   {
+      Harness h = harness(2, 2);
+      FormatInfo formatInfo = new FormatInfo();
+      formatInfo.setFormat(inetsoft.uql.viewsheet.internal.VSAssemblyInfo.OBJECTPATH,
+                           dateFormat());
+      when(h.assemblyInfo().getFormatInfo()).thenReturn(formatInfo);
+      when(h.assemblyInfo().getCellDataPath(0, 1)).thenReturn(CELL_01);
+      ColumnSelection cols = new ColumnSelection();
+      cols.addAttribute(typedColumn("PAID", XSchema.DOUBLE));
+      when(h.columnsHandler().getColumnSelection(any(), any(), any(), any(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean())).thenReturn(cols);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+            spec("content", "column", "grouping", "summary",
+                 "field", spec("column", "PAID", "type", "measure"), "formula", "Sum")));
+
+      assertTrue(thrown.getMessage().contains("Calc1"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains(XConstants.DATE_FORMAT), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Sum(PAID)"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("set_calc_cell_format"), thrown.getMessage());
+      verify(h.layoutService, never()).setCellBinding(anyString(), any(),
+                                                      any(Principal.class), any());
+   }
+
+   @Test
+   void numericBindingOfACellWithItsOwnFormatUnderAnObjectDateFormatIsAccepted()
+      throws Exception
+   {
+      VSCompositeFormat decimal = new VSCompositeFormat();
+      decimal.getUserDefinedFormat().setFormatValue(XConstants.DECIMAL_FORMAT);
+
+      Harness h = bindUnderObjectDateFormat(decimal, typedColumn("PAID", XSchema.DOUBLE), "Sum");
+
+      verify(h.layoutService).setCellBinding(eq("rt1"), any(), any(Principal.class), any());
+   }
+
+   @Test
+   void dateOutputUnderAnObjectDateFormatIsAccepted() throws Exception {
+      Harness h = bindUnderObjectDateFormat(null, typedColumn("PAID", XSchema.DATE), "Max");
+
+      verify(h.layoutService).setCellBinding(eq("rt1"), any(), any(Principal.class), any());
+   }
+
+   private Map<String, Object> bindFormulaUnderObjectDateFormat(VSCompositeFormat own)
+      throws Exception
+   {
+      Harness h = harness(2, 2);
+      FormatInfo formatInfo = new FormatInfo();
+      formatInfo.setFormat(inetsoft.uql.viewsheet.internal.VSAssemblyInfo.OBJECTPATH,
+                           dateFormat());
+
+      if(own != null) {
+         formatInfo.setFormat(CELL_01, own);
+      }
+
+      when(h.assemblyInfo().getFormatInfo()).thenReturn(formatInfo);
+      when(h.assemblyInfo().getCellDataPath(0, 1)).thenReturn(CELL_01);
+      return h.service.setCellBinding("tok", principal(), "Calc1", 0, 1,
+         spec("content", "formula", "formula", "1234"));
+   }
+
+   /** Bug #79999: a formula cell's type is unknowable, so it is disclosed rather than refused. */
+   @Test
+   void formulaCellUnderAnObjectDateFormatCarriesADisclosure() throws Exception {
+      List<String> notes = formatNotes(bindFormulaUnderObjectDateFormat(null));
+
+      assertNotNull(notes);
+      assertEquals(1, notes.size());
+      assertTrue(notes.get(0).contains(XConstants.DATE_FORMAT), notes.get(0));
+      assertTrue(notes.get(0).contains("1970"), notes.get(0));
+   }
+
+   @Test
+   void formulaCellWithItsOwnFormatUnderAnObjectDateFormatCarriesNoDisclosure() throws Exception {
+      VSCompositeFormat decimal = new VSCompositeFormat();
+      decimal.getUserDefinedFormat().setFormatValue(XConstants.DECIMAL_FORMAT);
+
+      assertNull(formatNotes(bindFormulaUnderObjectDateFormat(decimal)));
+   }
+
+   // ── reset of a cell's own format under a whole-object date format (bug 80501) ─────
+
+   private static final java.util.regex.Pattern DATE_ON_NUMBER_80501 =
+      java.util.regex.Pattern.compile(
+         "\\b(date|time)\\b[^.|]*\\b(numeric|number|numbers|1970)\\b|" +
+         "\\b(numeric|number|numbers|1970)\\b[^.|]*\\b(date|time)\\b",
+         java.util.regex.Pattern.CASE_INSENSITIVE);
+
+   /**
+    * A real calc table [S1 | Max(Order:Date) | Sum(Product:Total) | formula 1234] with a real
+    * layout and real format info: an object DateFormat (when {@code objectDate}) and the own
+    * format {@code own} on each of cells [0,1], [0,2], [0,3] (null for none).
+    */
+   private static Harness resetFixture(boolean objectDate, VSCompositeFormat own)
+      throws Exception
+   {
+      inetsoft.report.lens.DefaultTableLens data =
+         new inetsoft.report.lens.DefaultTableLens(new Object[][] { { "a", "b", "c", "d" } });
+      TableLayout layout = new TableLayout();
+      layout.setColCount(4);
+      inetsoft.report.BaseLayout.Region region = layout.new Region();
+      region.setRowCount(1);
+      layout.addRegion(data.getDescriptor().getRowDataPath(0), region);
+
+      layout.setCellBinding(0, 0, new TableCellBinding(CellBinding.BIND_TEXT, "S1"));
+      layout.setCellBinding(0, 1, summary("Order:Date", "Max"));
+      layout.setCellBinding(0, 2, summary("Product:Total", "Sum"));
+      layout.setCellBinding(0, 3, new TableCellBinding(CellBinding.BIND_FORMULA, "1234"));
+
+      CalcTableVSAssembly assembly = new CalcTableVSAssembly(new Viewsheet(), "Calc1");
+      assembly.setTableLayout(layout);
+      CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
+      FormatInfo formatInfo = info.getFormatInfo();
+
+      if(objectDate) {
+         formatInfo.setFormat(inetsoft.uql.viewsheet.internal.VSAssemblyInfo.OBJECTPATH,
+                              dateFormat());
+      }
+
+      if(own != null) {
+         for(int col = 1; col <= 3; col++) {
+            formatInfo.setFormat(info.getCellDataPath(0, col), own);
+         }
+      }
+
+      Harness h = harnessFor(assembly, info, 1, 4);
+      ColumnSelection cols = new ColumnSelection();
+      cols.addAttribute(typedColumn("Order:Date", XSchema.DATE));
+      cols.addAttribute(typedColumn("Product:Total", XSchema.DOUBLE));
+      when(h.columnsHandler().getColumnSelection(any(), any(), any(), any(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean(), anyBoolean(),
+                                                 anyBoolean(), anyBoolean())).thenReturn(cols);
+      return h;
+   }
+
+   private static String resetCheck(Harness h, int col) throws Exception {
+      return h.service.checkResetUnderObjectDateFormat(
+         h.sessions.resolve("tok", principal()), "Calc1", 0, col);
+   }
+
+   private static VSCompositeFormat decimalFormat() {
+      VSCompositeFormat decimal = new VSCompositeFormat();
+      decimal.getUserDefinedFormat().setFormatValue(XConstants.DECIMAL_FORMAT);
+      return decimal;
+   }
+
+   @Test
+   void resetOfAKnownNumericCellUnderAnObjectDateFormatIsRefused() throws Exception {
+      Harness h = resetFixture(true, decimalFormat());
+
+      IllegalArgumentException thrown =
+         assertThrows(IllegalArgumentException.class, () -> resetCheck(h, 2));
+
+      String message = thrown.getMessage();
+      assertTrue(DATE_ON_NUMBER_80501.matcher(message).find(), message);
+      assertTrue(message.contains("[0,2]") && message.contains("'Calc1'") &&
+                 message.contains("Sum(Product:Total)") &&
+                 message.contains(XConstants.DECIMAL_FORMAT), message);
+      assertTrue(message.contains("not applied"), message);
+   }
+
+   @Test
+   void resetOfAFormulaCellUnderAnObjectDateFormatIsDisclosedNotRefused() throws Exception {
+      Harness h = resetFixture(true, decimalFormat());
+
+      String note = resetCheck(h, 3);
+
+      assertNotNull(note);
+      assertTrue(DATE_ON_NUMBER_80501.matcher(note).find(), note);
+      assertTrue(note.contains("[0,3]") && note.contains("1970"), note);
+   }
+
+   @Test
+   void resetOfADateCellUnderAnObjectDateFormatIsAcceptedWithoutANote() throws Exception {
+      assertNull(resetCheck(resetFixture(true, null), 1));
+      assertNull(resetCheck(resetFixture(true, decimalFormat()), 1));
+   }
+
+   @Test
+   void resetOfACellWithoutItsOwnFormatOrWithADateFormatOfItsOwnIsAcceptedWithoutANote()
+      throws Exception
+   {
+      Harness none = resetFixture(true, null);
+      assertNull(resetCheck(none, 2));
+      assertNull(resetCheck(none, 3));
+      Harness ownDate = resetFixture(true, dateFormat());
+      assertNull(resetCheck(ownDate, 2));
+      assertNull(resetCheck(ownDate, 3));
+   }
+
+   @Test
+   void resetWithoutAnObjectDateFormatIsAcceptedWithoutANote() throws Exception {
+      Harness h = resetFixture(false, decimalFormat());
+
+      assertNull(resetCheck(h, 2));
+      assertNull(resetCheck(h, 3));
    }
 }

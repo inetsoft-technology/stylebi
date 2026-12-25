@@ -27,6 +27,7 @@ import inetsoft.web.composer.vs.dialog.DataOutputService;
 import inetsoft.web.composer.vs.dialog.RangeSliderPropertyDialogService;
 import inetsoft.web.composer.vs.dialog.SelectionListPropertyDialogService;
 import inetsoft.web.composer.vs.dialog.SelectionTreePropertyDialogService;
+import inetsoft.web.wiz.binding.BindableFieldsService.AggregateSource;
 import inetsoft.web.wiz.binding.model.BindableField;
 import inetsoft.web.wiz.binding.model.BindableTable;
 import inetsoft.web.wiz.viewsheet.SelectionRuntimeService;
@@ -109,9 +110,11 @@ public class SelectionBindingService {
     *                        flat, self-referencing table ({@code SelectionTreeVSAssemblyInfo.ID}
     *                        mode) instead of {@code columns}' fixed hierarchy levels. Required
     *                        together with {@code idColumn}/{@code labelColumn}; refused alongside
-    *                        a non-empty {@code columns}. Unlike {@code measure}, this is a literal
-    *                        column name only — {@code "$(ComponentName)"} is refused (#76768; see
-    *                        {@code resolveIdModeColumnRef}'s doc for why it cannot work here).
+    *                        a non-empty {@code columns}. As of #79252, also accepts a
+    *                        {@code "$(ComponentName)"} dynamic reference, forwarded untouched the
+    *                        same way {@code measure} already is — see
+    *                        {@code resolveIdModeColumnRef}'s doc for the mechanism that makes this
+    *                        safe.
     * @param idColumn  selection tree only — the column holding each row's own unique key. See
     *                  {@code parentIdColumn}.
     * @param labelColumn  selection tree only — the column holding each row's displayed label. See
@@ -122,13 +125,41 @@ public class SelectionBindingService {
     *         a column the rebind no longer binds also reports {@code droppedSingleSelectionLevels}
     *         (those names) and {@code singleSelectionLevels} (the levels still single-select;
     *         empty means the tree is now single-select as a whole, one value in the entire tree)
-    *         (#79168).
+    *         (#79168). A rebound selection list that had values selected and no longer does also
+    *         reports {@code droppedSelection} (the dropped selected values; null for a blank
+    *         item) (#79880). Trees, range sliders and calendars do not report it.
     */
    public Map<String, Object> setSource(String sessionToken, Principal user, String assemblyName,
                                         String table, List<String> columns,
                                         List<String> additionalTables, String measure,
                                         String parentIdColumn, String idColumn,
                                         String labelColumn, boolean force, String linkUri)
+      throws Exception
+   {
+      return setSource(sessionToken, user, assemblyName, table, columns, additionalTables, measure,
+                       parentIdColumn, idColumn, labelColumn, force, linkUri, null, null);
+   }
+
+   /**
+    * Same as the overload above, plus the two writes the plugin used to send as separate calls
+    * after the binding, each its own undo checkpoint (#81535). Applied inside this one
+    * {@code sessions.mutate}, so one call is one checkpoint and one undo restores the levels, the
+    * measure, the aggregate and the title together, as the Composer property dialog's Apply does.
+    *
+    * @param formula  selection list or tree only -- the measure's aggregate (Count, Sum, Max, Min,
+    *                 or a {@code "$(..)"}/{@code "=.."} dynamic value), resolved and checked the
+    *                 same way the {@code formula} property write checks it. Null leaves the stored
+    *                 aggregate alone. Refused for a range slider or calendar, and refused when the
+    *                 selection ends up with no measure.
+    * @param title    the assembly's title text, for every type this method binds. Null leaves the
+    *                 stored title alone; an empty string clears it.
+    */
+   public Map<String, Object> setSource(String sessionToken, Principal user, String assemblyName,
+                                        String table, List<String> columns,
+                                        List<String> additionalTables, String measure,
+                                        String parentIdColumn, String idColumn,
+                                        String labelColumn, boolean force, String linkUri,
+                                        String formula, String title)
       throws Exception
    {
       if(table == null || table.isBlank()) {
@@ -151,14 +182,6 @@ public class SelectionBindingService {
             "'parentIdColumn'/'idColumn'/'labelColumn' for a selection tree's ID-hierarchy mode.");
       }
 
-      if(idMode) {
-         // Validated up front, before touching any session state -- see resolveIdModeColumnRef's
-         // doc for why a dynamic reference cannot work for these three fields, unlike `measure`.
-         refuseIfDynamic("parentIdColumn", parentIdColumn);
-         refuseIfDynamic("idColumn", idColumn);
-         refuseIfDynamic("labelColumn", labelColumn);
-      }
-
       List<String> columnsOrEmpty = columns == null ? List.of() : columns;
       // Null means "not sent": keep what the assembly already has rather than clearing it.
       List<String> additional = additionalTables == null ? List.of() : additionalTables;
@@ -174,11 +197,26 @@ public class SelectionBindingService {
          // types. The unscoped call reads the same worksheet-wide tree that any fresh, unbound
          // table or crosstab would also see before it has a source of its own.
          List<BindableTable> tables = fieldsService.list(runtimeId, null, user);
-         String resolvedTable = resolveTable(tables, assemblyName, table);
-         List<BindableField> resolvedColumns =
-            resolveColumns(tables, assemblyName, resolvedTable, columnsOrEmpty);
-         List<String> resolvedAdditional = resolveAdditionalTables(tables, assemblyName, additional);
-         refuseOverlap(assemblyName, resolvedTable, resolvedAdditional);
+         // A range slider alone can also filter on a chart/crosstab's aggregated values.
+         AggregateSource component = resolveComponent(
+            runtimeId, user, tables, assembly, assemblyName, table);
+         String resolvedTable;
+         List<BindableField> resolvedColumns;
+         List<String> resolvedAdditional;
+
+         if(component != null) {
+            resolvedTable = component.name();
+            resolvedColumns = resolveColumns(
+               List.of(component.asTable()), assemblyName, resolvedTable, columnsOrEmpty);
+            requireNoComponentAdditional(assemblyName, resolvedTable, additional);
+            resolvedAdditional = List.of();
+         }
+         else {
+            resolvedTable = resolveTable(tables, List.of(), assemblyName, table);
+            resolvedColumns = resolveColumns(tables, assemblyName, resolvedTable, columnsOrEmpty);
+            resolvedAdditional = resolveAdditionalTables(tables, assemblyName, additional);
+            refuseOverlap(assemblyName, resolvedTable, resolvedAdditional);
+         }
 
          if(assembly instanceof SelectionListVSAssembly) {
             requireArity(assemblyName, "a selection list", resolvedColumns, 1, 1);
@@ -202,9 +240,20 @@ public class SelectionBindingService {
 
             applyMeasure(pane.getSelectionMeasurePaneModel(), runtimeId, user, assemblyName,
                          resolvedTable, pane.getAdditionalTables(), measure, result);
+            applyFormula(pane.getSelectionMeasurePaneModel(), runtimeId, user, assemblyName,
+                         resolvedTable, pane.getAdditionalTables(), formula,
+                         measure != null && !measure.isBlank());
+            applyTitle(model.getSelectionGeneralPaneModel().getTitlePropPaneModel(), title);
 
+            List<String> selectedBefore = selectedListValues((SelectionListVSAssembly) assembly);
             selectionListService.setSelectionListPropertyModel(
                runtimeId, assemblyName, model, linkUri, user, dispatcher);
+            // The apply replaces the assembly's info, so the survivors come from a fresh lookup.
+            discloseDroppedSelection(
+               selectedBefore,
+               selectedListValues((SelectionListVSAssembly) SelectionRuntimeService.requireSelection(
+                  rvs, assemblyName)),
+               result);
             result.put("bound", "single");
          }
          else if(assembly instanceof SelectionTreeVSAssembly treeAssembly) {
@@ -231,39 +280,71 @@ public class SelectionBindingService {
             // write.
             applyMeasure(pane.getSelectionMeasurePaneModel(), runtimeId, user, assemblyName,
                          resolvedTable, pane.getAdditionalTables(), measure, result);
+            applyFormula(pane.getSelectionMeasurePaneModel(), runtimeId, user, assemblyName,
+                         resolvedTable, pane.getAdditionalTables(), formula,
+                         measure != null && !measure.isBlank());
+            applyTitle(model.getSelectionGeneralPaneModel().getTitlePropPaneModel(), title);
 
             if(idMode) {
-               // #76768: an arbitrary-depth tree from one flat, self-referencing table, distinct
-               // from the fixed-hierarchy-levels COLUMN mode below. Literal columns only --
-               // unlike `measure`, a "$(ComponentName)" value here cannot work: refuseIfDynamic
-               // rejects it up front. See that method's own doc for why.
-               OutputColumnRefModel parentIdRef = resolveIdModeColumnRef(
+               // #76768/#79252: an arbitrary-depth tree from one flat, self-referencing table,
+               // distinct from the fixed-hierarchy-levels COLUMN mode below. A literal column is
+               // resolved and canonicalized the same way it always was; a "$(ComponentName)"
+               // dynamic reference is now forwarded untouched, exactly like `measure` -- see
+               // resolveIdModeColumnRef's doc for the mechanism that makes this safe.
+               ResolvedIdColumn parentId = resolveIdModeColumnRef(
                   tables, assemblyName, resolvedTable, "parentIdColumn", parentIdColumn);
-               OutputColumnRefModel idRef = resolveIdModeColumnRef(
+               ResolvedIdColumn id = resolveIdModeColumnRef(
                   tables, assemblyName, resolvedTable, "idColumn", idColumn);
-               OutputColumnRefModel labelRef = resolveIdModeColumnRef(
+               ResolvedIdColumn label = resolveIdModeColumnRef(
                   tables, assemblyName, resolvedTable, "labelColumn", labelColumn);
 
-               // Persist the canonicalized names (parentIdRef.getAttribute(), etc.), not the raw
-               // caller-supplied strings: dataRefs (parentIdRef/idRef/labelRef, built off the
-               // resolved BindableField) already hold the canonical DB casing, and
+               // Persist the canonicalized names (parentId.value(), etc.) for a literal column --
+               // dataRefs (parentId.ref()/id.ref()/label.ref(), built off the resolved
+               // BindableField) already hold the canonical DB casing, and
                // SelectionTreeVSAQuery2.refreshSelectionValue0 matches parentId/id/label against
                // dataRefs by name with a case-sensitive Tool.equals. Persisting the raw input here
                // instead would silently break a case-mismatched call (e.g. "state_id" for a real
                // "STATE_ID" column) exactly the way Bug #76747 did for additionalTables before
-               // resolveAdditionalTables started returning the canonical name.
+               // resolveAdditionalTables started returning the canonical name. A dynamic value has
+               // no column to canonicalize -- its raw "$(ComponentName)" string is stored as-is,
+               // same as `measure`.
                pane.setMode(SelectionTreeVSAssemblyInfo.ID);
-               pane.setParentId(parentIdRef.getAttribute());
-               pane.setId(idRef.getAttribute());
-               pane.setLabel(labelRef.getAttribute());
-               pane.setParentIdRef(parentIdRef);
-               pane.setIdRef(idRef);
-               pane.setLabelRef(labelRef);
+               pane.setParentId(parentId.value());
+               pane.setId(id.value());
+               pane.setLabel(label.value());
+
+               // A literal column's Ref model seeds dataRefs so the tree already has a matching
+               // column at bind time. A dynamic reference has none to seed with, so the pane's own
+               // existing Ref (if any -- e.g. a previous literal pick, left over from before this
+               // field became dynamic) is left untouched, exactly as the Composer's own
+               // selection-tree-id-pane.component.ts does for the identical case:
+               // SelectionTreeVSAssemblyInfo.update()/restoreRefs() additively rebuilds dataRefs
+               // from the live-resolved value on the very next refresh regardless (and, per
+               // ViewsheetSandbox.executeView's unconditional refreshMetaData call, on first
+               // render too), so there is nothing unsafe about leaving it alone here.
+               if(parentId.ref() != null) {
+                  pane.setParentIdRef(parentId.ref());
+               }
+
+               if(id.ref() != null) {
+                  pane.setIdRef(id.ref());
+               }
+
+               if(label.ref() != null) {
+                  pane.setLabelRef(label.ref());
+               }
+
+               Map<String, String> selectedBefore = selectedTreePaths(treeAssembly);
                selectionTreeService.setSelectionTreePropertyModel(
                   runtimeId, assemblyName, model, linkUri, user, dispatcher);
-               result.put("parentIdColumn", parentIdRef.getAttribute());
-               result.put("idColumn", idRef.getAttribute());
-               result.put("labelColumn", labelRef.getAttribute());
+               discloseDroppedTreeSelection(
+                  selectedBefore,
+                  selectedTreePaths((SelectionTreeVSAssembly) SelectionRuntimeService
+                     .requireSelection(rvs, assemblyName)),
+                  result);
+               result.put("parentIdColumn", parentId.value());
+               result.put("idColumn", id.value());
+               result.put("labelColumn", label.value());
             }
             else {
                requireArity(assemblyName, "a selection tree", resolvedColumns, 1, null);
@@ -273,8 +354,14 @@ public class SelectionBindingService {
                pane.setMode(SelectionTreeVSAssemblyInfo.COLUMN);
                pane.setSelectedColumns(columnRefs(resolvedTable, resolvedColumns));
                List<String> levelsBefore = singleSelectionLevelNames(treeAssembly);
+               Map<String, String> selectedBefore = selectedTreePaths(treeAssembly);
                selectionTreeService.setSelectionTreePropertyModel(
                   runtimeId, assemblyName, model, linkUri, user, dispatcher);
+               discloseDroppedTreeSelection(
+                  selectedBefore,
+                  selectedTreePaths((SelectionTreeVSAssembly) SelectionRuntimeService
+                     .requireSelection(rvs, assemblyName)),
+                  result);
                result.put("levels", resolvedColumns.size());
                // The apply replaces the assembly's info, so the survivors come from a fresh
                // lookup. The stored level names are resolved against the new columns, and one that
@@ -289,27 +376,46 @@ public class SelectionBindingService {
          }
          else if(assembly instanceof TimeSliderVSAssembly) {
             refuseMeasure(assemblyName, "a range slider", measure);
+            refuseFormula(assemblyName, "a range slider", formula);
             requireArity(assemblyName, "a range slider", resolvedColumns, 1, null);
             requireSingleRangeType(assemblyName, resolvedTable, resolvedColumns);
             RangeSliderPropertyDialogModel model =
                rangeSliderService.getRangeSliderPropertyModel(runtimeId, assemblyName, user);
             RangeSliderDataPaneModel pane = model.getRangeSliderDataPaneModel();
+            applyTitle(model.getRangeSliderGeneralPaneModel().getTitlePropPaneModel(), title);
             requireRepoint(assemblyName, tables, pane.getSelectedTable(), resolvedTable, force);
             pane.setSelectedTable(resolvedTable);
+            pane.setAssemblySource(component != null);
 
-            List<String> finalAdditional = finalAdditional(
-               tables, assemblyName, resolvedTable, resolvedColumns, false, replaceAdditional,
-               resolvedAdditional, pane.getAdditionalTables(), result);
+            if(component != null) {
+               // The union with additional tables is built from worksheet tables only.
+               List<String> inherited = additionalOrEmpty(pane.getAdditionalTables());
 
-            if(finalAdditional != null) {
-               pane.setAdditionalTables(finalAdditional);
+               if(!inherited.isEmpty()) {
+                  result.put("droppedAdditionalTables", new ArrayList<>(inherited));
+               }
+
+               pane.setAdditionalTables(new ArrayList<>());
+               result.put("sourceType", BindableTable.VIEWSHEET_AGGREGATE);
+            }
+            else {
+               List<String> finalAdditional = finalAdditional(
+                  tables, assemblyName, resolvedTable, resolvedColumns, false, replaceAdditional,
+                  resolvedAdditional, pane.getAdditionalTables(), result);
+
+               if(finalAdditional != null) {
+                  pane.setAdditionalTables(finalAdditional);
+               }
             }
 
             result.put("additionalTables", additionalOrEmpty(pane.getAdditionalTables()));
 
             boolean composite = resolvedColumns.size() > 1;
             pane.setComposite(composite);
-            pane.setSelectedColumns(columnRefs(resolvedTable, resolvedColumns));
+            // A component's column nodes carry the source type and assembly the dialog stores.
+            pane.setSelectedColumns(component != null
+               ? componentColumnRefs(component, resolvedColumns)
+               : columnRefs(resolvedTable, resolvedColumns));
 
             if(!composite) {
                // A composite range's per-column type is read straight off each OutputColumnRefModel
@@ -320,16 +426,27 @@ public class SelectionBindingService {
                   .setRangeType(inferRangeType(resolvedColumns.get(0).dataType()));
             }
 
+            String rangeBefore = heldRange((TimeSliderVSAssembly) assembly);
             rangeSliderService.setRangeSliderPropertyModel(
                runtimeId, assemblyName, model, linkUri, user, dispatcher);
+            // A time-info change (column, single/composite, range type) resets the held range
+            // upstream, so the range comes from a fresh lookup of the replaced assembly.
+            discloseDroppedRange(
+               rangeBefore,
+               heldRange((TimeSliderVSAssembly) SelectionRuntimeService.requireSelection(
+                  rvs, assemblyName)),
+               result);
             result.put("composite", composite);
          }
          else if(assembly instanceof CalendarVSAssembly) {
             refuseMeasure(assemblyName, "a calendar", measure);
+            refuseFormula(assemblyName, "a calendar", formula);
             requireArity(assemblyName, "a calendar", resolvedColumns, 1, 1);
+            requireDateType(assemblyName, resolvedTable, resolvedColumns.get(0));
             CalendarPropertyDialogModel model =
                calendarService.getCalendarPropertyModel(runtimeId, assemblyName, user);
             CalendarDataPaneModel pane = model.getCalendarDataPaneModel();
+            applyTitle(model.getCalendarGeneralPaneModel().getTitlePropPaneModel(), title);
             requireRepoint(assemblyName, tables, pane.getSelectedTable(), resolvedTable, force);
             pane.setSelectedTable(resolvedTable);
 
@@ -482,9 +599,35 @@ public class SelectionBindingService {
          "instead. The slider's existing binding was not changed.");
    }
 
-   /** Matches a requested table against what this viewsheet's worksheet actually offers. */
-   private static String resolveTable(List<BindableTable> tables, String assemblyName,
-                                      String table)
+   /**
+    * Refuses a calendar bound to a column that is not a date or time. Such a column gives the
+    * calendar no dates to offer, yet the bind used to succeed and retitle the calendar. Runs before
+    * anything is read or applied, so a refused bind leaves the calendar unbound. A column with no
+    * known data type is allowed, as for the range slider.
+    */
+   private static void requireDateType(String assemblyName, String table, BindableField field) {
+      String type = field.dataType();
+
+      if(type == null || XSchema.isDateType(type)) {
+         return;
+      }
+
+      throw new IllegalArgumentException(
+         "'" + assemblyName + "' is a calendar, which must be bound to a date or time column; '" +
+         field.column() + "' is " + type + " (table '" + table + "'), so the calendar would have " +
+         "no dates to offer. Bind '" + field.column() + "' to a selection list instead. The " +
+         "calendar's existing binding was not changed.");
+   }
+
+   /**
+    * Matches a requested table against what this viewsheet's worksheet actually offers.
+    *
+    * @param components chart/crosstab aggregate sources the assembly could also bind, named in the
+    *                   refusal only
+    */
+   static String resolveTable(List<BindableTable> tables,
+                              List<AggregateSource> components, String assemblyName,
+                              String table)
    {
       String resolved = findByName(tables, table);
 
@@ -492,10 +635,108 @@ public class SelectionBindingService {
          return resolved;
       }
 
+      List<String> available = availableNames(tables);
+
+      for(AggregateSource component : components) {
+         available.add(component.name());
+      }
+
       throw new IllegalArgumentException(
-         "'" + assemblyName + "' cannot bind to '" + table + "'. Available: " +
-         availableNames(tables) + ". A source the assembly cannot see binds nothing and " +
-         "renders an empty assembly.");
+         "'" + assemblyName + "' cannot bind to '" + table + "'. Available: " + available +
+         ". A source the assembly cannot see binds nothing and renders an empty assembly.");
+   }
+
+   /**
+    * The chart/crosstab aggregate source {@code table} names, or {@code null} when it names a
+    * worksheet table or nothing.
+    *
+    * <p>A selection list, tree or calendar has no such source (the Composer's dialogs for them
+    * have no Components node), so naming one is refused rather than reported as an unknown table.
+    * A name carried by both a worksheet table and a chart/crosstab is refused as well: the two are
+    * stored as different kinds of source, and picking one would bind the other's name silently.
+    */
+   private AggregateSource resolveComponent(String runtimeId, Principal user,
+                                            List<BindableTable> tables,
+                                            SelectionVSAssembly assembly, String assemblyName,
+                                            String table)
+      throws Exception
+   {
+      boolean rangeSlider = assembly instanceof TimeSliderVSAssembly;
+      String worksheet = findByName(tables, table);
+
+      // Not asked for, so the components' tree is not built for it.
+      if(worksheet != null && !rangeSlider) {
+         return null;
+      }
+
+      List<AggregateSource> components = fieldsService.aggregateSources(runtimeId, user);
+      AggregateSource match = TableNames.resolve(components, AggregateSource::name, table);
+
+      if(match == null) {
+         if(rangeSlider && worksheet == null) {
+            // Name the chart/crosstab sources too, which the caller could have meant.
+            resolveTable(tables, components, assemblyName, table);
+         }
+
+         return null;
+      }
+
+      if(!rangeSlider) {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' is " + describe(assembly) + "; only a range slider can bind " +
+            "to the chart or crosstab '" + match.name() + "'. Bind a worksheet column instead: " +
+            availableNames(tables) + ".");
+      }
+
+      if(worksheet != null) {
+         throw new IllegalArgumentException(
+            "'" + table + "' names both a worksheet table and the chart/crosstab '" + match.name() +
+            "', so '" + assemblyName + "' cannot tell which to bind. Rename the chart/crosstab " +
+            "(or the table) so the names differ.");
+      }
+
+      return match;
+   }
+
+   private static String describe(SelectionVSAssembly assembly) {
+      return assembly instanceof SelectionListVSAssembly ? "a selection list" :
+         assembly instanceof SelectionTreeVSAssembly ? "a selection tree" :
+         assembly instanceof CalendarVSAssembly ? "a calendar" :
+         "a " + assembly.getClass().getSimpleName();
+   }
+
+   /**
+    * A chart/crosstab aggregate is filtered on its own aggregated rows, with no worksheet table
+    * to union with ({@code TimeSliderVSAQuery.createAssemblyTable}), so a non-empty
+    * {@code additionalTables} cannot be honored.
+    */
+   private static void requireNoComponentAdditional(String assemblyName, String component,
+                                                    List<String> additional)
+   {
+      if(!additional.isEmpty()) {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' cannot use 'additionalTables' with the chart/crosstab '" +
+            component + "': it filters that component's own aggregated rows, with no other " +
+            "table to share the filter. Omit it or pass [].");
+      }
+   }
+
+   /** The component's own column nodes for the resolved columns, as its tree emitted them. */
+   private static OutputColumnRefModel[] componentColumnRefs(AggregateSource component,
+                                                            List<BindableField> fields)
+   {
+      OutputColumnRefModel[] refs = new OutputColumnRefModel[fields.size()];
+
+      for(int i = 0; i < refs.length; i++) {
+         for(OutputColumnRefModel column : component.columns()) {
+            if(fields.get(i).column().equals(column.getAttribute())) {
+               refs[i] = column;
+               break;
+            }
+         }
+      }
+
+      return refs;
    }
 
    /**
@@ -746,6 +987,75 @@ public class SelectionBindingService {
       }
    }
 
+   private static void refuseFormula(String assemblyName, String kind, String formula) {
+      if(formula != null && !formula.isBlank()) {
+         throw new IllegalArgumentException(
+            "'formula' is not supported for " + kind + " ('" + assemblyName +
+            "') -- selection list or tree only. Omit it.");
+      }
+   }
+
+   /** A null title keeps the stored one; any other value (even empty) replaces it. */
+   private static void applyTitle(TitlePropPaneModel titlePane, String title) {
+      if(title != null) {
+         titlePane.setTitle(title);
+      }
+   }
+
+   /**
+    * Writes the measure aggregate into the same pane the binding is applied from, after
+    * {@link #applyMeasure} so the measure is final. Resolved to the canonical name and checked
+    * against the measure's type exactly as the {@code formula} property write does, before
+    * anything is applied, so a refusal leaves nothing half-written. Null leaves it alone.
+    */
+   private void applyFormula(SelectionMeasurePaneModel measurePane, String runtimeId,
+                             Principal user, String assemblyName, String table,
+                             List<String> additionalTables, String formula,
+                             boolean measureSentThisCall)
+      throws Exception
+   {
+      if(formula == null || formula.isBlank()) {
+         return;
+      }
+
+      String measure = measurePane.getMeasure();
+
+      if(measure == null || measure.isBlank()) {
+         throw new IllegalArgumentException(
+            "'formula' applies to a measure, but '" + assemblyName + "' has none after this " +
+            "call. Pass 'measure' together with it.");
+      }
+
+      String resolved = SelectionFormulaResolver.resolve(assemblyName, formula);
+
+      if(SelectionFormulaResolver.isSum(resolved) && !isDynamicMeasure(measure)) {
+         SelectionMeasureResolver.Resolved typed = null;
+
+         try {
+            typed = SelectionMeasureResolver.resolveTyped(
+               dataOutputService, runtimeId, user, assemblyName, table, additionalTables, measure);
+         }
+         catch(IllegalArgumentException e) {
+            // A stored measure the dropdown does not list (an aggregate calculated field, a legacy
+            // value) is not judged, as the formula property write does; one sent in this call
+            // was already resolved by applyMeasure, so a refusal here is real.
+            if(measureSentThisCall) {
+               throw e;
+            }
+
+            LOG.debug("Not judging the stored measure '{}' of '{}' against Sum", measure,
+                      assemblyName, e);
+         }
+
+         if(typed != null) {
+            SelectionFormulaResolver.requireFitsMeasure(
+               assemblyName, resolved, typed.name(), typed.type());
+         }
+      }
+
+      measurePane.setFormula(resolved);
+   }
+
    private String resolveMeasure(String runtimeId, Principal user, String assemblyName,
                                  String table, List<String> additionalTables, String measure)
       throws Exception
@@ -754,9 +1064,9 @@ public class SelectionBindingService {
          dataOutputService, runtimeId, user, assemblyName, table, additionalTables, measure);
    }
 
-   private static List<BindableField> resolveColumns(List<BindableTable> tables,
-                                                      String assemblyName, String table,
-                                                      List<String> columns)
+   static List<BindableField> resolveColumns(List<BindableTable> tables,
+                                              String assemblyName, String table,
+                                              List<String> columns)
    {
       List<BindableField> fields = List.of();
 
@@ -801,57 +1111,60 @@ public class SelectionBindingService {
    }
 
    /**
-    * Resolves one ID-hierarchy-mode column (parentIdColumn/idColumn/labelColumn) into the
-    * {@code OutputColumnRefModel} {@code SelectionTreePropertyDialogService.setAssemblyInfoDataRefs}
-    * needs to build the tree's {@code dataRefs}.
-    *
-    * <p>Unlike {@code measure}, this deliberately does NOT accept a {@code "$(ComponentName)"}
-    * dynamic reference (#76768's original ask, walked back after live-tracing the query path):
-    * {@code SelectionTreeVSAQuery2.refreshSelectionValue0} locates the id/parentId/label columns
-    * by matching {@code assembly.getDataRefs()[i].getName()} against the *resolved* value of
-    * {@code assembly.getID()}/{@code getParentID()}/{@code getLabel()} — and
-    * {@code setAssemblyInfoDataRefs}'s ID-mode branch only adds a ref to {@code dataRefs} for a
-    * literal column, never for a dynamic one (there is no real column to add). So a dynamic
-    * parentIdColumn/idColumn/labelColumn can never find a matching index at runtime: for
-    * {@code idColumn} specifically this means an immediate empty tree ({@code idIndex == -1}
-    * short-circuits {@code refreshSelectionValue0}); for {@code parentIdColumn}/{@code labelColumn}
-    * it silently drops the hierarchy/labels instead. This is structurally different from
-    * {@code measure}, whose dynamic value is resolved through a separate per-row aggregation path
-    * that never touches {@code dataRefs} at all — the two are not analogous despite the shape of
-    * the ask. See {@link #refuseIfDynamic}.
+    * One resolved ID-hierarchy-mode column (parentIdColumn/idColumn/labelColumn): {@code value} is
+    * what {@code SelectionTreePaneModel.setParentId}/{@code setId}/{@code setLabel} store (the
+    * canonical column name for a literal, or the raw {@code "$(ComponentName)"} string for a
+    * dynamic reference, unchanged), and {@code ref} is the {@code OutputColumnRefModel}
+    * {@code SelectionTreePropertyDialogService.setAssemblyInfoDataRefs} needs to seed the tree's
+    * {@code dataRefs} with — null for a dynamic reference, which has no literal column to seed.
     */
-   private static OutputColumnRefModel resolveIdModeColumnRef(List<BindableTable> tables,
-                                                               String assemblyName, String table,
-                                                               String fieldName, String value)
-   {
-      refuseIfDynamic(fieldName, value);
-
-      List<BindableField> resolved = resolveColumns(tables, assemblyName, table, List.of(value));
-      return columnRef(table, resolved.get(0));
+   private record ResolvedIdColumn(String value, OutputColumnRefModel ref) {
    }
 
    /**
-    * Refuses a {@code "$(ComponentName)"}-shaped value for a field that cannot actually support
-    * one (#76768) — see {@link #resolveIdModeColumnRef}'s doc for why. Explicit and loud rather
-    * than silently forwarding a value that would render an empty or broken tree with no error
-    * anywhere in the chain.
+    * Resolves one ID-hierarchy-mode column (parentIdColumn/idColumn/labelColumn).
+    *
+    * <p>#76768 originally refused a {@code "$(ComponentName)"} dynamic reference here outright, on
+    * the premise that {@code SelectionTreeVSAQuery2.refreshSelectionValue0} locates the
+    * id/parentId/label columns by matching {@code assembly.getDataRefs()[i].getName()} against the
+    * live-resolved {@code assembly.getID()}/{@code getParentID()}/{@code getLabel()}, and that
+    * {@code dataRefs} is built once, at bind time, from a literal column only — so a dynamic
+    * reference could never find a matching index at runtime. #79252 found that premise incomplete:
+    * {@code SelectionTreeVSAssemblyInfo.update()}/{@code restoreRefs()} additively rebuilds
+    * {@code dataRefs} from the table's live column selection, keyed on the live-resolved getters,
+    * on every ordinary input-driven refresh (and, per {@code ViewsheetSandbox.executeView}'s
+    * unconditional {@code refreshMetaData} call, on first render too) — before the selection query
+    * runs. So a dynamic reference is forwarded untouched here, exactly like {@code measure}
+    * already is: its raw string becomes the pane's {@code DynamicValue}, and no
+    * {@code OutputColumnRefModel} is produced for it, since there is no literal column to seed
+    * {@code dataRefs} with — the caller leaves the pane's existing ref (if any) untouched for that
+    * case, matching the Composer's own {@code selection-tree-id-pane.component.ts}.
     */
-   private static void refuseIfDynamic(String fieldName, String value) {
+   private static ResolvedIdColumn resolveIdModeColumnRef(List<BindableTable> tables,
+                                                           String assemblyName, String table,
+                                                           String fieldName, String value)
+   {
       // Deliberately not VSUtil.isVariableValue: that class's static initializer reaches into a
       // live Spring application context, which SelectionBindingServiceTest's plain-Mockito setup
       // does not provide -- pulling it in here would break every idMode unit test with a
-      // NoClassDefFoundError/ExceptionInInitializerError instead of a clean assertion failure.
-      String trimmed = value == null ? null : value.trim();
+      // NoClassDefFoundError/ExceptionInInitializerError instead of a clean assertion failure. This
+      // mirrors SelectionMeasureResolver.resolve's own plain prefix/suffix check for the identical
+      // reason.
+      String trimmed = value.trim();
 
-      if(trimmed != null && trimmed.startsWith("$(") && trimmed.endsWith(")")) {
-         throw new IllegalArgumentException(
-            "set_selection_source's '" + fieldName + "' does not accept a \"$(ComponentName)\" " +
-            "dynamic reference: StyleBI's selection-tree query engine matches ID-hierarchy " +
-            "columns by name against the resolved column list, not against a live runtime " +
-            "value, so a dynamic parentIdColumn/idColumn/labelColumn would silently render an " +
-            "empty or broken tree instead of the swap this would suggest. Use a literal column " +
-            "name, as reported by list_bindable_fields.");
+      if(trimmed.startsWith("$(") && trimmed.endsWith(")")) {
+         if(trimmed.substring(2, trimmed.length() - 1).isBlank()) {
+            throw new IllegalArgumentException(
+               "set_selection_source's '" + fieldName + "' \"" + trimmed + "\" needs a component " +
+               "name between the parentheses, e.g. \"$(TextInput1)\".");
+         }
+
+         return new ResolvedIdColumn(trimmed, null);
       }
+
+      List<BindableField> resolved = resolveColumns(tables, assemblyName, table, List.of(value));
+      BindableField field = resolved.get(0);
+      return new ResolvedIdColumn(field.column(), columnRef(table, field));
    }
 
    private static OutputColumnRefModel[] columnRefs(String table, List<BindableField> fields) {
@@ -882,7 +1195,7 @@ public class SelectionBindingService {
     * every affected assembly. Never split: the full column string is the attribute, matching what
     * a human's own selection binding round-trips through this same tree.
     */
-   private static OutputColumnRefModel columnRef(String table, BindableField field) {
+   static OutputColumnRefModel columnRef(String table, BindableField field) {
       OutputColumnRefModel ref = new OutputColumnRefModel();
       ref.setTable(table);
       String column = field.column();
@@ -913,6 +1226,190 @@ public class SelectionBindingService {
       // Levels are meaningless in ID mode, yet the getter falls back to the ID columns' names there.
       return info == null || info.getMode() != SelectionTreeVSAssemblyInfo.COLUMN
          ? null : info.getSingleSelectionLevelNames();
+   }
+
+   /**
+    * The values a selection list has selected, read from the applied state list. The display list
+    * is only a fallback: it is null until the sheet has rendered, so it alone would miss a selection
+    * set just before a rebind.
+    */
+   private static List<String> selectedListValues(SelectionListVSAssembly assembly) {
+      SelectionList list = assembly.getStateSelectionList();
+
+      if(list == null) {
+         list = assembly.getSelectionList();
+      }
+
+      List<String> selected = new ArrayList<>();
+
+      if(list != null && list.getSelectionValues() != null) {
+         for(SelectionValue value : list.getSelectionValues()) {
+            if(value != null && value.isSelected()) {
+               selected.add(value.getValue());
+            }
+         }
+      }
+
+      return selected;
+   }
+
+   private static final char ID_PATH_SEPARATOR = (char) 0x1f;
+
+   /**
+    * The selected nodes of a selection tree, read from the applied state tree. Keys are the
+    * separator-joined node-id paths (identity, since labels are not unique) and values are the
+    * {@code " > "}-joined label paths shown to the caller (a null label falls back to the id).
+    * Recurses into every composite, since an ID-mode select never marks ancestors. In ID mode
+    * the state tree also keeps each selected node flat at its root, so a root entry whose id is
+    * also reached nested under another node is that echo and is skipped.
+    */
+   private static Map<String, String> selectedTreePaths(SelectionTreeVSAssembly assembly) {
+      SelectionList list = assembly.getStateSelectionList();
+
+      if(list == null) {
+         list = assembly.getSelectionList();
+      }
+
+      boolean idMode = assembly.getMode() == SelectionTreeVSAssemblyInfo.ID;
+      SelectionValue[] roots = list == null ? null : list.getSelectionValues();
+      Set<String> nestedIds = new HashSet<>();
+
+      if(idMode) {
+         collectNestedIds(roots, false, nestedIds);
+      }
+
+      Map<String, String> selected = new LinkedHashMap<>();
+      collectSelectedTreePaths(roots, "", "", idMode ? nestedIds : Set.of(), selected);
+      return selected;
+   }
+
+   private static void collectNestedIds(SelectionValue[] values, boolean nested, Set<String> out) {
+      if(values == null) {
+         return;
+      }
+
+      for(SelectionValue value : values) {
+         if(value == null) {
+            continue;
+         }
+
+         if(nested && value.getValue() != null) {
+            out.add(value.getValue());
+         }
+
+         if(value instanceof CompositeSelectionValue composite) {
+            SelectionList children = composite.getSelectionList();
+            collectNestedIds(children == null ? null : children.getSelectionValues(), true, out);
+         }
+      }
+   }
+
+   private static void collectSelectedTreePaths(SelectionValue[] values, String idPrefix,
+                                                String labelPrefix, Set<String> rootEchoes,
+                                                Map<String, String> out)
+   {
+      if(values == null) {
+         return;
+      }
+
+      for(SelectionValue value : values) {
+         if(value == null || idPrefix.isEmpty() && rootEchoes.contains(value.getValue())) {
+            continue;
+         }
+
+         String label = value.getLabel() == null || value.getLabel().isEmpty()
+            ? value.getValue() : value.getLabel();
+         String idPath = idPrefix + value.getValue();
+         String labelPath = labelPrefix + label;
+
+         if(value.isSelected()) {
+            out.putIfAbsent(idPath, labelPath);
+         }
+
+         if(value instanceof CompositeSelectionValue composite) {
+            SelectionList children = composite.getSelectionList();
+            collectSelectedTreePaths(
+               children == null ? null : children.getSelectionValues(), idPath + ID_PATH_SEPARATOR,
+               labelPath + " > ", Set.of(), out);
+         }
+      }
+   }
+
+   /** Tree counterpart of discloseDroppedSelection: diffs by node id, reports the labels. */
+   private static void discloseDroppedTreeSelection(Map<String, String> before,
+                                                    Map<String, String> after,
+                                                    Map<String, Object> result)
+   {
+      List<String> dropped = before.entrySet().stream()
+         .filter(entry -> !after.containsKey(entry.getKey())).map(Map.Entry::getValue).toList();
+
+      if(!dropped.isEmpty()) {
+         result.put("droppedSelection", dropped);
+      }
+   }
+
+   /**
+    * The range a range slider currently holds as "first .. last" selected bucket label, or null
+    * when it filters nothing: every bucket selected is the slider's own "full range", and a
+    * slider that has not rendered yet has no buckets (its applied state list is the fallback).
+    */
+   private static String heldRange(TimeSliderVSAssembly slider) {
+      SelectionList display = slider.getSelectionList();
+      List<SelectionValue> selected = new ArrayList<>();
+      boolean fullRange = false;
+
+      if(display != null && display.getSelectionValues() != null) {
+         fullRange = true;
+
+         for(SelectionValue value : display.getSelectionValues()) {
+            if(value != null && value.isSelected()) {
+               selected.add(value);
+            }
+            else {
+               fullRange = false;
+            }
+         }
+      }
+      else if(slider.getStateSelectionList() != null &&
+         slider.getStateSelectionList().getSelectionValues() != null)
+      {
+         selected.addAll(Arrays.asList(slider.getStateSelectionList().getSelectionValues()));
+      }
+
+      if(selected.isEmpty() || fullRange) {
+         return null;
+      }
+
+      return rangeLabel(selected.get(0)) + " .. " + rangeLabel(selected.get(selected.size() - 1));
+   }
+
+   private static String rangeLabel(SelectionValue value) {
+      return value.getLabel() == null || value.getLabel().isEmpty()
+         ? value.getValue() : value.getLabel();
+   }
+
+   /** Range counterpart of discloseDroppedSelection: one entry naming the range that was lost. */
+   private static void discloseDroppedRange(String before, String after,
+                                            Map<String, Object> result)
+   {
+      if(before != null && !before.equals(after)) {
+         result.put("droppedSelection", List.of(before));
+      }
+   }
+
+   /**
+    * Discloses the selected values a rebind reset (#79880). Changing a selection list's source,
+    * measure or additional tables resets its selection upstream, with nothing in the response to
+    * say so. Same-source rebinds that keep the selection report nothing.
+    */
+   private static void discloseDroppedSelection(List<String> before, List<String> after,
+                                                Map<String, Object> result)
+   {
+      List<String> dropped = before.stream().filter(value -> !after.contains(value)).toList();
+
+      if(!dropped.isEmpty()) {
+         result.put("droppedSelection", dropped);
+      }
    }
 
    /**
@@ -960,8 +1457,11 @@ public class SelectionBindingService {
    {
       if(measure != null) {
          if(!measure.isBlank()) {
-            measurePane.setMeasure(resolveMeasure(
-               runtimeId, user, assemblyName, table, additionalTables, measure));
+            SelectionMeasureResolver.Resolved resolved = SelectionMeasureResolver.resolveTyped(
+               dataOutputService, runtimeId, user, assemblyName, table, additionalTables,
+               measure);
+            measurePane.setMeasure(resolved.name());
+            resetSumForNonNumericMeasure(measurePane, resolved, result);
             return;
          }
 
@@ -996,6 +1496,31 @@ public class SelectionBindingService {
          measurePane.setMeasure(null);
          result.put("droppedMeasure", stored);
       }
+   }
+
+   /**
+    * The dialog's aggregate dropdown offers Sum only for a numeric measure and falls back to
+    * Count when the measure changes to a non-numeric one (selection-measure-pane
+    * {@code updateAggregate}). A stored Sum would otherwise outlive the measure change and leave
+    * the list showing placeholder values (bug #80836); the reset is named in
+    * {@code formulaReset}. An explicit Sum request for a text measure is refused by the later
+    * formula write ({@code AssemblyPropertyService}), not here.
+    */
+   private static void resetSumForNonNumericMeasure(
+      SelectionMeasurePaneModel measurePane, SelectionMeasureResolver.Resolved measure,
+      Map<String, Object> result)
+   {
+      String type = measure.type();
+
+      if(type == null || type.isBlank() || XSchema.isNumericType(type) ||
+         !SelectionFormulaResolver.isSum(measurePane.getFormula()))
+      {
+         return;
+      }
+
+      String count = "Count";
+      measurePane.setFormula(count);
+      result.put("formulaReset", count);
    }
 
    /** resolveMeasure's dynamic test: {@code $(…)} or {@code =…}. A bare {@code $Foo} is literal. */

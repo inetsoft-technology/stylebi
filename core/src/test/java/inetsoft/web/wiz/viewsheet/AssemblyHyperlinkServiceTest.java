@@ -32,9 +32,20 @@ import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.CalcTableVSAssembly;
+import inetsoft.uql.viewsheet.CheckBoxVSAssembly;
+import inetsoft.uql.viewsheet.ComboBoxVSAssembly;
 import inetsoft.uql.viewsheet.CrosstabVSAssembly;
 import inetsoft.uql.viewsheet.EmbeddedTableVSAssembly;
+import inetsoft.uql.viewsheet.GaugeVSAssembly;
+import inetsoft.uql.viewsheet.ImageVSAssembly;
+import inetsoft.uql.viewsheet.RadioButtonVSAssembly;
+import inetsoft.uql.viewsheet.SliderVSAssembly;
+import inetsoft.uql.viewsheet.SpinnerVSAssembly;
+import inetsoft.uql.viewsheet.SubmitVSAssembly;
 import inetsoft.uql.viewsheet.TableDataVSAssembly;
+import inetsoft.uql.viewsheet.TextInputVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.TableVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -43,6 +54,7 @@ import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.model.vs.HyperlinkDialogModel;
 import inetsoft.web.composer.model.vs.InputParameterDialogModel;
 import inetsoft.web.composer.vs.dialog.HyperlinkDialogService;
+import inetsoft.util.MessageException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -253,6 +265,33 @@ class AssemblyHyperlinkServiceTest {
       verify(h.links).getHyperlinkDialogModel(anyString(), anyString(), eq(0), eq(0),
                                               isNull(), eq(false), eq(false), eq(true),
                                               eq(false), any(Principal.class));
+   }
+
+   /** A text-element read passes isText to the dialog service and echoes it (bug #79852). */
+   @Test
+   void aTextRegionIsReadAsTheTextElementAndEchoed() throws Exception {
+      HyperlinkDialogModel model = new HyperlinkDialogModel();
+      model.setLinkType(HyperlinkDialogService.NONE);
+      Harness h = harness(model);
+
+      Map<String, Object> read = h.service.read("tok", principal(), "Chart1",
+         new AssemblyHyperlinkService.Region(null, null, null, false, true, false, false));
+
+      verify(h.links).getHyperlinkDialogModel(eq("rt1"), eq("Chart1"), eq(0), eq(0),
+                                              isNull(), eq(false), eq(true), eq(false),
+                                              eq(false), any(Principal.class));
+      assertEquals(Boolean.TRUE, read.get("text"));
+   }
+
+   /** The echo is only for a text read; every other response keeps its shape. */
+   @Test
+   void aPlainReadDoesNotCarryTheTextEcho() throws Exception {
+      HyperlinkDialogModel model = new HyperlinkDialogModel();
+      model.setLinkType(HyperlinkDialogService.NONE);
+
+      Map<String, Object> read = harness(model).service.read("tok", principal(), "Chart1", null);
+
+      assertFalse(read.containsKey("text"));
    }
 
    // ── alignment with the real hyperlink-dialog UI ─────────────────────────────
@@ -1243,11 +1282,264 @@ class AssemblyHyperlinkServiceTest {
    // ComposerBindingControllerTest bootstraps it, rather than dragging that setup into this
    // file's fast, plain-Mockito harness for every other test in it.
 
+   // ── bug #80474: describeTarget ───────────────────────────────────────────────
+   // The happy-path (real bookmarks/parameters) and recycled-target cases call the real
+   // VSUtil.getBookmarks, so they live in AssemblyHyperlinkServiceBookmarkValidationTest for the
+   // same reason the sibling bookmark-matching tests above do. The two cases here never reach
+   // VSUtil at all (missing args short-circuit before resolution; a failed READ check short-
+   // circuits right after it), so they stay in this fast harness.
+
+   @Test
+   void describeTargetReturnsEmptyListsWhenNeitherPathNorIdIsGiven() throws Exception {
+      Harness h = harness(new HyperlinkDialogModel());
+
+      Map<String, Object> result = h.service.describeTarget("tok", principal(), null, null);
+
+      assertEquals(List.of(), result.get("parameters"));
+      assertEquals(List.of(), result.get("bookmarks"));
+      verifyNoInteractions(h.repository);
+   }
+
+   @Test
+   void describeTargetReturnsEmptyListsWhenTheTargetDoesNotExist() throws Exception {
+      Harness h = harness(new HyperlinkDialogModel());
+      when(h.repository.containsEntry(any())).thenReturn(false);
+
+      Map<String, Object> result =
+         h.service.describeTarget("tok", principal(), "Reports/Nope", null);
+
+      assertEquals(List.of(), result.get("parameters"));
+      assertEquals(List.of(), result.get("bookmarks"));
+   }
+
+   /**
+    * The explicit {@code checkAssetPermission(READ)} gate (necessary because {@code containsEntry}
+    * itself does no permission checking) refuses a target the caller cannot read -- and the
+    * response must not distinguish this from "does not exist", so it answers with the same empty
+    * shape rather than throwing.
+    */
+   @Test
+   void describeTargetReturnsEmptyListsWhenTheCallerCannotReadTheTarget() throws Exception {
+      Harness h = harness(new HyperlinkDialogModel());
+      doThrow(new MessageException("no read access"))
+         .when(h.repository).checkAssetPermission(any(Principal.class), any(AssetEntry.class),
+                                                   eq(ResourceAction.READ), eq(true));
+
+      Map<String, Object> result =
+         h.service.describeTarget("tok", principal(), "Reports/Detail", null);
+
+      assertEquals(List.of(), result.get("parameters"));
+      assertEquals(List.of(), result.get("bookmarks"));
+      verify(h.repository, never()).getSheet(any(), any(), anyBoolean(), any());
+   }
+
+   // ── bug #80639: the write path needs the same READ gate as the read tools ──────
+
+   private static final String NO_ID_TEXT = "No viewsheet with assetLinkId '";
+   private static final String NO_PATH_TEXT = "No viewsheet at '";
+
+   private static void denyRead(Harness h, AssetEntry... denied) throws Exception {
+      List<AssetEntry> list = List.of(denied);
+      doAnswer(invocation -> {
+         AssetEntry entry = invocation.getArgument(1);
+
+         if(list.contains(entry)) {
+            throw new MessageException("no read access");
+         }
+
+         return null;
+      }).when(h.repository).checkAssetPermission(any(Principal.class), any(AssetEntry.class),
+                                                  eq(ResourceAction.READ), eq(true));
+   }
+
+   private static String idRefusal(Harness h, String path, String id) {
+      return assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", null,
+                             link("linkType", "viewsheet", "assetLinkPath", path,
+                                  "assetLinkId", id), "")).getMessage();
+   }
+
+   /** An existing but unreadable id is refused with the byte-identical text of a missing one. */
+   @Test
+   void anUnreadableAssetLinkIdIsRefusedExactlyLikeAMissingOne() throws Exception {
+      AssetEntry other = new AssetEntry(
+         AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET, "Secret",
+         IdentityID.getIdentityIDFromKey("bob"));
+      Harness missing = harness(new HyperlinkDialogModel());
+      when(missing.repository.containsEntry(any(AssetEntry.class))).thenReturn(false);
+      String missingText = idRefusal(missing, "Secret", other.toIdentifier());
+
+      Harness unreadable = harness(new HyperlinkDialogModel());
+      when(unreadable.repository.containsEntry(any(AssetEntry.class))).thenReturn(true);
+      denyRead(unreadable, other);
+      String unreadableText = idRefusal(unreadable, "Secret", other.toIdentifier());
+
+      assertTrue(missingText.startsWith(NO_ID_TEXT), missingText);
+      assertEquals(missingText, unreadableText);
+      verifyNoInteractions(unreadable.links);
+   }
+
+   /** The cross-organization id skips the existence check but not the READ gate. */
+   @Test
+   void anUnreadableCrossOrgAssetLinkIdIsRefused() throws Exception {
+      AssetEntry foreign = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Foreign", null, "other-org");
+      Harness h = harness(new HyperlinkDialogModel());
+      denyRead(h, foreign);
+
+      String text = idRefusal(h, "Foreign", foreign.toIdentifier());
+
+      assertTrue(text.startsWith(NO_ID_TEXT), text);
+      verifyNoInteractions(h.links);
+   }
+
+   @Test
+   void aReadableAssetLinkIdIsStillAccepted() throws Exception {
+      AssetEntry readable = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Reports/Detail", null);
+      Harness h = harness(new HyperlinkDialogModel());
+      denyRead(h, new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                 "Other", null));
+
+      h.service.set("tok", principal(), "Chart1", null,
+                    link("linkType", "viewsheet", "assetLinkPath", "Reports/Detail",
+                         "assetLinkId", readable.toIdentifier()), "");
+
+      assertEquals(readable.toIdentifier(), capture(h.links).getAssetLinkId());
+   }
+
+   @Test
+   void anUnreadableGlobalPathIsRefusedWithTheMissingPathText() throws Exception {
+      AssetEntry global = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Reports/Secret", null);
+      Harness h = harness(new HyperlinkDialogModel());
+      when(h.repository.containsEntry(any(AssetEntry.class))).thenReturn(false);
+      when(h.repository.containsEntry(global)).thenReturn(true);
+      denyRead(h, global);
+
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", null,
+                             link("linkType", "viewsheet", "assetLinkPath", "Reports/Secret"),
+                             ""));
+
+      assertTrue(e.getMessage().startsWith(NO_PATH_TEXT + "Reports/Secret'"), e.getMessage());
+      verifyNoInteractions(h.links);
+   }
+
+   /** An unreadable global sheet must not mask a readable personal sheet of the same name. */
+   @Test
+   void anUnreadableGlobalPathFallsThroughToAReadablePersonalSheet() throws Exception {
+      AssetEntry global = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Reports/Detail", null);
+      AssetEntry personal = new AssetEntry(
+         AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET, "Reports/Detail",
+         IdentityID.getIdentityIDFromKey("admin"));
+      Harness h = harness(new HyperlinkDialogModel());
+      when(h.repository.containsEntry(any(AssetEntry.class))).thenReturn(false);
+      when(h.repository.containsEntry(global)).thenReturn(true);
+      when(h.repository.containsEntry(personal)).thenReturn(true);
+      denyRead(h, global);
+
+      h.service.set("tok", principal(), "Chart1", null,
+                    link("linkType", "viewsheet", "assetLinkPath", "Reports/Detail"), "");
+
+      assertEquals(personal.toIdentifier(), capture(h.links).getAssetLinkId());
+   }
+
+   @Test
+   void aPermissionCheckFailureOtherThanMessageExceptionIsTreatedAsUnreadable() throws Exception {
+      AssetEntry global = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Reports/Detail", null);
+      Harness h = harness(new HyperlinkDialogModel());
+      when(h.repository.containsEntry(any(AssetEntry.class))).thenReturn(false);
+      when(h.repository.containsEntry(global)).thenReturn(true);
+      doThrow(new IllegalStateException("boom")).when(h.repository)
+         .checkAssetPermission(any(Principal.class), any(AssetEntry.class),
+                               eq(ResourceAction.READ), eq(true));
+
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", null,
+                             link("linkType", "viewsheet", "assetLinkPath", "Reports/Detail"),
+                             ""));
+
+      assertTrue(e.getMessage().startsWith(NO_PATH_TEXT), e.getMessage());
+      verifyNoInteractions(h.links);
+   }
+
    // ── harness ───────────────────────────────────────────────────────────────
 
    private record Harness(AssemblyHyperlinkService service, ViewsheetSessionService sessions,
                           HyperlinkDialogService links, AssetRepository repository,
                           RuntimeViewsheet rvs) {}
+
+   private static final List<Class<? extends VSAssembly>> NON_HYPERLINKABLE = List.of(
+      SliderVSAssembly.class, SpinnerVSAssembly.class, TextInputVSAssembly.class,
+      CheckBoxVSAssembly.class, RadioButtonVSAssembly.class, ComboBoxVSAssembly.class,
+      SubmitVSAssembly.class);
+
+   /** Bug #79246: a Form input or Submit cannot fire a link, so none is stored on it. */
+   @Test
+   void refusesAHyperlinkOnAFormInputOrSubmit() throws Exception {
+      for(Class<? extends VSAssembly> type : NON_HYPERLINKABLE) {
+         Harness h = harness(new HyperlinkDialogModel());
+         when(h.rvs.getViewsheet().getAssembly("Ctl1")).thenReturn(mock(type));
+
+         Exception thrown = assertThrows(
+            IllegalArgumentException.class,
+            () -> h.service.set("tok", principal(), "Ctl1", null,
+                                link("linkType", "web", "webLink", "https://example.com"), ""),
+            type.getSimpleName());
+
+         assertTrue(thrown.getMessage().contains("'Ctl1' is a "), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("cannot carry a hyperlink"),
+                    thrown.getMessage());
+         verify(h.links, never()).setHyperlinkDialogModel(anyString(), anyString(), any(),
+                                                          anyString(), any(Principal.class), any());
+         // Bug #79324: refused before mutate, so no undo checkpoint is opened
+         verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+      }
+   }
+
+   /** A stray link already stored on such an assembly can still be cleared. */
+   @Test
+   void clearingAHyperlinkOnAFormInputIsStillAllowed() throws Exception {
+      Harness h = harness(new HyperlinkDialogModel());
+      when(h.rvs.getViewsheet().getAssembly("Slider1")).thenReturn(mock(SliderVSAssembly.class));
+
+      h.service.set("tok", principal(), "Slider1", null, link("linkType", "none"), "");
+
+      assertEquals(HyperlinkDialogService.NONE, capture(h.links).getLinkType());
+   }
+
+   @Test
+   void stillAcceptsAHyperlinkOnTheTypesTheComposerOffersItFor() throws Exception {
+      List<Class<? extends VSAssembly>> allowed = List.of(
+         TextVSAssembly.class, ImageVSAssembly.class, GaugeVSAssembly.class,
+         TableVSAssembly.class, CrosstabVSAssembly.class, CalcTableVSAssembly.class);
+
+      for(Class<? extends VSAssembly> type : allowed) {
+         Harness h = harness(new HyperlinkDialogModel());
+         wireRuntimeData(h, "Ctl1", mock(type));
+
+         h.service.set("tok", principal(), "Ctl1", null,
+                       link("linkType", "web", "webLink", "https://example.com"), "");
+
+         assertEquals("https://example.com", capture(h.links).getWebLink(), type.getSimpleName());
+      }
+   }
+
+   @Test
+   void aMissingAssemblyIsNotRefusedByTheTypeGate() throws Exception {
+      Harness h = harness(new HyperlinkDialogModel());
+
+      h.service.set("tok", principal(), "Nope", null,
+                    link("linkType", "web", "webLink", "https://example.com"), "");
+
+      assertEquals("https://example.com", capture(h.links).getWebLink());
+   }
 
    private static HyperlinkDialogModel capture(HyperlinkDialogService links) throws Exception {
       ArgumentCaptor<HyperlinkDialogModel> captor =

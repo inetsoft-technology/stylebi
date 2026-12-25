@@ -42,6 +42,7 @@ import inetsoft.web.portal.controller.database.DataSourceService;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
+import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
@@ -953,6 +954,15 @@ public class GenerateWsService {
             conditionList.append(new JunctionOperator(junction, level));
          }
 
+         if(filterOperation(filter.getOperation()) == XCondition.DATE_IN) {
+            // DATE_IN names a date range ("Last year"). Stored as a plain string it reads back as
+            // the moment the worksheet is loaded, so resolve it to the date condition now.
+            conditionList.append(new ConditionItem(
+               attributeRef, resolveDateInRange(filter, table), level));
+            appended = true;
+            continue;
+         }
+
          AssetCondition assetCondition = new AssetCondition();
          String dataType = attributeRef.getDataType();
          assetCondition.setType(dataType);
@@ -970,6 +980,32 @@ public class GenerateWsService {
       }
 
       table.setPreConditionList(conditionList);
+   }
+
+   static XCondition resolveDateInRange(WorksheetConstructionModel.Condition filter,
+                                        AbstractTableAssembly table)
+   {
+      Object value = filter.getValue();
+      int count = value instanceof List<?> list ? list.size() : value == null ? 0 : 1;
+
+      if(count != 1) {
+         throw new IllegalArgumentException(
+            "Filter on \"" + filter.getField() + "\": DATE_IN takes exactly one date range name " +
+            "(e.g. \"Last year\"), got " + count + ". Use BETWEEN for an explicit from/to pair.");
+      }
+
+      Object label = value instanceof List<?> list ? list.get(0) : value;
+
+      try {
+         XCondition resolved = DateInConditionResolver.resolve(
+            table.getWorksheet(), label == null ? null : label.toString());
+         resolved.setNegated(filter.isNegated());
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Filter on \"" + filter.getField() + "\": " + e.getMessage());
+      }
    }
 
    private void applyOrderBy(AbstractTableAssembly table,
@@ -1380,7 +1416,7 @@ public class GenerateWsService {
 
    // UUID suffix prevents name collision with user-created folders.
    public static final String WORKSHEET_ROOT_FOLDER_PATH =
-      "worksheets-7a3f9c2e-8b5d-4f6a-b1c4-3e7d0a9f2b8c";
+      inetsoft.uql.viewsheet.internal.WizUtil.SESSION_WORKSHEET_FOLDER;
 
    // Saved visualization worksheets — parallel to VISUALIZATION_COMPONENTS_FOLDER_PATH.
    public static final String WORKSHEET_COMPONENTS_FOLDER_PATH =

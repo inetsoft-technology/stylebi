@@ -26,6 +26,7 @@ import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.JDBCQuery;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.util.Identity;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.SelectionBaseVSAssemblyInfo;
@@ -106,6 +107,7 @@ public final class VSMVAnalyzer implements MVAnalyzer {
       synchronized(vs) {
          // reset cache
          tmap.clear();
+         rejectedTables.clear();
          desc = null;
          prepare();
 
@@ -113,6 +115,17 @@ public final class VSMVAnalyzer implements MVAnalyzer {
          int mode = TransformationDescriptor.ANALYTIC_MODE;
          Worksheet ws = vs.getBaseWorksheet();
          Map<String, TableInfo> process = new HashMap<>(tmap);
+         // the definition of the tables as the author defined them, before the analysis
+         // transforms them (the MVs are stale once the definition changes)
+         definitionKeys.clear();
+
+         for(String name : tmap.keySet()) {
+            Assembly table = ws == null ? null : ws.getAssembly(name);
+
+            if(table instanceof TableAssembly) {
+               definitionKeys.put(name, MVDefinitionKey.create((TableAssembly) table));
+            }
+         }
 
          while(process.size() > 0) {
             for(Map.Entry<String, TableInfo> entry : process.entrySet()) {
@@ -141,6 +154,7 @@ public final class VSMVAnalyzer implements MVAnalyzer {
 
                if(!isAcceptable(ws, info, desc)) {
                   // desc.clear(vassembly);
+                  rejectedTables.add(tname);
                   continue;
                }
 
@@ -250,8 +264,11 @@ public final class VSMVAnalyzer implements MVAnalyzer {
                   if(!metadataTbl.getColumnSelection(false).isEmpty()) {
                      TableInfo info2 = new TableInfo(metadataTbl.getName());
 
-                     defs.add(new MVDefInfo(vsId, metadataTbl, metadataTbl.getName(),
-                                            desc, root, rootMirror, info2, bypass));
+                     MVDefInfo mdef = new MVDefInfo(vsId, metadataTbl, metadataTbl.getName(),
+                                                    desc, root, rootMirror, info2, bypass);
+                     // the association MV holds the data of the bound table
+                     mdef.definitionTable = tname;
+                     defs.add(mdef);
                      tmap.put(metadataTbl.getName(), info2);
                   }
                }
@@ -733,6 +750,19 @@ public final class VSMVAnalyzer implements MVAnalyzer {
          return false;
       }
 
+      // a pre-condition list that moves to the runtime list, with any item on a named group
+      // column, is compared against the group labels stored in the MV (#79482)
+      if(containsDynamicConditionOnNamedGroup(
+            tassembly, desc, Viewsheet.getVariableTable(ws)))
+      {
+         UserInfo uinfo = new UserInfo(
+            getVsPath(), tname,
+            catalog.getString("mv.vs.namedgroup.condition.var", getVsPath()));
+         desc.addUserInfo(uinfo);
+         desc.addFault(TransformationFault.containsNamedGroup(tname));
+         return false;
+      }
+
       return true;
    }
 
@@ -988,6 +1018,103 @@ public final class VSMVAnalyzer implements MVAnalyzer {
    }
 
    /**
+    * Check if the table has a pre-condition list that is moved to the runtime list, and any
+    * item of that list references a group column with a named group (assembly or inline).
+    * <p>
+    * TransformationDescriptor.processPreSelections moves the pre-condition list to the
+    * runtime list as a unit: one variable (or session variable, dynamic table, dynamic
+    * sub-query) item moves the constant items of the same list too. With a named group on
+    * the condition column the selection-up transformation fails and the table falls back to
+    * a sub-MV of the aggregated table. That MV stores the group labels in the column, and
+    * the runtime condition is compared with the labels (MV.fixFilter maps a raw value that
+    * is not a label to -1), so the condition does not filter. The axis is "the condition list
+    * moves to runtime x any item on a named-group column", not only a dynamic item.
+    * The list test is the one the mover uses (AbstractTransformer.isDynamicFilter); the
+    * item-level isDynamicCondition is kept as a union so expression values stay refused.
+    */
+   private boolean containsDynamicConditionOnNamedGroup(TableAssembly table,
+                                                        TransformationDescriptor desc,
+                                                        VariableTable vars)
+   {
+      AggregateInfo ainfo = table.getAggregateInfo();
+      ConditionListWrapper wrapper = table.getPreConditionList();
+      ConditionList conds = wrapper == null ? null : wrapper.getConditionList();
+
+      if(ainfo != null && conds != null && conds.getSize() > 0 &&
+         (AbstractTransformer.isDynamicFilter(desc, wrapper, vars) || hasDynamicItem(conds)))
+      {
+         for(GroupRef group : ainfo.getGroups()) {
+            if(group.getNamedGroupAssembly() == null && group.getNamedGroupInfo() == null) {
+               continue;
+            }
+
+            for(int i = 0; i < conds.getSize(); i += 2) {
+               DataRef attr = conds.getConditionItem(i).getAttribute();
+
+               if(attr != null && isSameColumn(group, attr)) {
+                  return true;
+               }
+            }
+         }
+      }
+
+      if(table instanceof ComposedTableAssembly) {
+         for(TableAssembly parent : ((ComposedTableAssembly) table).getTableAssemblies(false)) {
+            if(containsDynamicConditionOnNamedGroup(parent, desc, vars)) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean hasDynamicItem(ConditionList conds) {
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         if(isDynamicCondition(conds.getConditionItem(i).getXCondition())) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean isSameColumn(DataRef group, DataRef attr) {
+      return Objects.equals(group.getName(), attr.getName()) ||
+         Objects.equals(group.getAttribute(), attr.getAttribute()) &&
+         Objects.equals(group.getEntity(), attr.getEntity());
+   }
+
+   /**
+    * Check if the condition value is a variable or an expression.
+    */
+   private static boolean isDynamicCondition(XCondition cond) {
+      if(cond == null) {
+         return false;
+      }
+
+      UserVariable[] vars = cond.getAllVariables();
+
+      if(vars != null && vars.length > 0) {
+         return true;
+      }
+
+      if(cond instanceof Condition) {
+         Condition c = (Condition) cond;
+
+         for(int i = 0; i < c.getValueCount(); i++) {
+            Object val = c.getValue(i);
+
+            if(val instanceof ExpressionValue || Condition.isSessionVariable(val)) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Append the detail calc to it's binding table or s_table.
     */
    private void appendDetailCalc(TableAssembly tbl, List<CalculateRef> calcs) {
@@ -1020,12 +1147,29 @@ public final class VSMVAnalyzer implements MVAnalyzer {
             }
          }
 
+         // bound to a table rejected by isAcceptable (e.g. cube), already reported
+         if(def == null && isBoundToRejectedTable(name)) {
+            continue;
+         }
+
          List<String> reasons = checkCombinable((VSAssembly) assembly, def);
 
          if(!reasons.isEmpty()) {
             desc.addNotHitMVHint(assembly.getName(), reasons.toArray(new String[0]));
          }
       }
+   }
+
+   private boolean isBoundToRejectedTable(String name) {
+      for(String table : rejectedTables) {
+         TableInfo info = tmap.get(table);
+
+         if(info != null && info.contains(name)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -1440,6 +1584,7 @@ public final class VSMVAnalyzer implements MVAnalyzer {
          this.info = info;
          this.odesc = desc;
          this.bypass = bypass;
+         this.definitionTable = otname;
       }
 
       MVDef createDef() {
@@ -1475,6 +1620,12 @@ public final class VSMVAnalyzer implements MVAnalyzer {
             def.setCycle(defaultCycle);
          }
 
+         String key = definitionKeys.get(definitionTable);
+
+         if(key != null) {
+            def.setDefinitionKey(definitionTable, key);
+         }
+
          odesc.clearPseudoFilter();
          return def;
       }
@@ -1504,37 +1655,13 @@ public final class VSMVAnalyzer implements MVAnalyzer {
                continue;
             }
 
-            boolean isCorrelated = checkSubQueryValue(clw);
+            boolean isCorrelated = MVTool.hasCorrelatedSubQuery(clw);
 
             if(isCorrelated) {
                return isCorrelated;
             }
          }
 
-         return false;
-      }
-
-      private boolean checkSubQueryValue(ConditionListWrapper wrapper) {
-         ConditionList conds = wrapper.getConditionList();
-
-         for(int i = 0; conds != null && i < conds.getSize(); i += 2) {
-            Object cond = conds.getXCondition(i);
-
-            if(!(cond instanceof AssetCondition)) {
-               continue;
-            }
-
-            AssetCondition acnd = (AssetCondition) cond;
-            SubQueryValue val = acnd.getSubQueryValue();
-
-            if(val == null) {
-               continue;
-            }
-
-            if(val.isCorrelated()) {
-               return true;
-            }
-         }
          return false;
       }
 
@@ -1549,6 +1676,8 @@ public final class VSMVAnalyzer implements MVAnalyzer {
       private final String vsId;
       private final TableAssembly table;
       private final String otname;
+      // the table in the worksheet of the viewsheet the MV holds the data of
+      private String definitionTable;
       private final Worksheet ws;
       private final boolean root;
       private final boolean rootMirror;
@@ -1563,7 +1692,10 @@ public final class VSMVAnalyzer implements MVAnalyzer {
    private TransformationDescriptor desc;
 
    private final Map<String, TableInfo> tmap = new HashMap<>();
+   // tables rejected by isAcceptable, already reported through the transformation faults
+   private final Set<String> rejectedTables = new HashSet<>();
    private final Map<String, TableInfo> tmap2 = new HashMap<>();
+   private final Map<String, String> definitionKeys = new HashMap<>();
    private final Vector<String> subqueries = new Vector<>();
    private final Catalog catalog = Catalog.getCatalog();
    private final Viewsheet vs;

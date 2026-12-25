@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.service;
 
+import inetsoft.uql.tabular.DerivedRequestBodyQuery;
 import inetsoft.uql.tabular.PropertyMeta;
 import inetsoft.uql.tabular.TabularQuery;
 import inetsoft.uql.tabular.TabularQuerySchema;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -60,6 +62,8 @@ import java.util.stream.Collectors;
 public final class TabularQueryContractSupport {
 
    private TabularQueryContractSupport() {}
+
+   private static final String TEMPLATE_ENDPOINT_PROPERTY = "templateEndpt";
 
    /**
     * Fill {@code query}'s bean properties from {@code queryParams}, by the connector's own
@@ -96,6 +100,21 @@ public final class TabularQueryContractSupport {
          throw new IllegalArgumentException(
             "tabularSource.queryParams is required -- it is the whole of what addresses the " +
             "data. Ask GET /api/wiz/tabular/query-schema for the names this data source accepts.");
+      }
+
+      // templateEndpt is only a dialog-side convenience: the Composer's "Apply Endpoint Template"
+      // button (a @Button METHOD, applyEndpointTemplate) copies the template's URL and pagination
+      // into the query. Writing the property alone changes nothing, so accepting it would return
+      // page 1 only, with no signal -- refuse it by name instead (bug #81842).
+      Object template = queryParams.get(TEMPLATE_ENDPOINT_PROPERTY);
+
+      if(template != null && !text(template).isBlank()) {
+         throw new IllegalArgumentException(
+            "'" + TEMPLATE_ENDPOINT_PROPERTY + "' (" + text(template) + ") is not supported: an " +
+            "endpoint template is only applied by the Composer's 'Apply Endpoint Template' " +
+            "button, so setting it here would change nothing. Set 'customEndpt' (the URL suffix) " +
+            "and the pagination properties (paginationType, linkParamValue, ...) directly " +
+            "instead.");
       }
 
       List<String> unknownTop = new ArrayList<>();
@@ -166,10 +185,28 @@ public final class TabularQueryContractSupport {
       List<String> order = topologicalSort(queryParams.keySet(), schema, dsName);
       List<String> applied = new ArrayList<>();
 
+      // A GraphQL query is POST-only in practice (monday.com answers a GET with 404), so a caller
+      // that did not name requestType gets POST here. Only this path defaults it: GET stays a
+      // valid mode when asked for, and the connector's own constructor default is left alone.
+      PropertyMeta defaultTypeProp = pmap.get("requestType");
+
+      if(query instanceof DerivedRequestBodyQuery && defaultTypeProp != null &&
+         defaultTypeProp.getDescriptor().getWriteMethod() != null &&
+         isBlank(queryParams.get("requestType")))
+      {
+         invokeWriteMethod(defaultTypeProp, query, "POST");
+      }
+
       for(String name : order) {
+         if(query instanceof DerivedRequestBodyQuery && "requestType".equals(name) &&
+            isBlank(queryParams.get(name)))
+         {
+            continue;
+         }
+
          TabularQuerySchema.Param param = schema.getParam(name);
          PropertyMeta prop = pmap.get(name);
-         Object value = queryParams.get(name);
+         Object value = canonicalStaticTag(param, name, queryParams.get(name), dsName);
          Class<?> type = prop.getDescriptor().getPropertyType();
          boolean composite = TabularSchemaExtractor.isCompositeType(type) && type != File.class;
 
@@ -186,10 +223,12 @@ public final class TabularQueryContractSupport {
                elements.stream().allMatch(e -> TabularUtil.compositeElementName(e) != null);
 
             if(namesOk) {
-               fillNamedSkeleton(query, prop, name, value, dsName);
+               fillNamedSkeleton(query, prop, name, value, dsName,
+                                 hasCatalogueEndpoint(query, pmap));
             }
             else {
-               throw new IllegalArgumentException(kindBRefusalMessage(name));
+               throw new IllegalArgumentException(
+                  kindBRefusalMessage(name, pmap.get("endpoint") != null));
             }
          }
          else if(type == File.class) {
@@ -213,14 +252,14 @@ public final class TabularQueryContractSupport {
             invokeWriteMethod(prop, query, coerced);
             Object readBack = prop.getValue(query);
 
-            if(!Objects.equals(text(readBack), text(coerced))) {
-               throw new IllegalStateException(
-                  "Setting '" + name + "' to " + describe(prop, coerced) + " appears to have " +
-                  "had no effect: reading it back returned " + describe(prop, readBack) +
-                  " instead. Either '" + name + "' is derived from another property rather " +
-                  "than directly settable on this connector (check GET .../query-schema for a " +
-                  "property this one depends on), or the write failed silently. See the server " +
-                  "log.");
+            if(!Objects.equals(text(readBack), text(coerced)) &&
+               !isBlankWriteNormalizedToDefault(query, prop, coerced, readBack) &&
+               !isInapplicableNow(query, name))
+            {
+               // A value the connector reads back differently is a request it will not accept
+               // as asked, so the caller must be told why: IllegalArgumentException is what the
+               // error handler passes through; any other type becomes the generic server error.
+               throw new IllegalArgumentException(readBackMismatchMessage(prop, name, coerced, readBack));
             }
          }
 
@@ -229,8 +268,23 @@ public final class TabularQueryContractSupport {
 
       warnInapplicable(query, queryParams.keySet(), dsName);
 
-      // POST REFUSAL, after the whole fill: updatePagination(endpoint), a side effect of
-      // writing endpoint above, is what decides requestType.
+      // A connector whose file identity is a String (not a java.io.File) never reaches
+      // checkExcelAmbiguity above, and only knows its workbook's sheets once the filled query has
+      // been read. It reports an unnamed sheet of a multi-sheet workbook through this hook.
+      Object ambiguous = callQueryMethod(query, "getAmbiguousSheetRefusal", dsName);
+
+      if(ambiguous instanceof String refusal && !refusal.isBlank()) {
+         throw new IllegalArgumentException(refusal);
+      }
+
+      // POST CHECK, after the whole fill: updatePagination(endpoint), a side effect of writing
+      // endpoint above, is what decides requestType. A catalogue connector's POST endpoint takes
+      // queryParams.requestBody (written above) or, when that is absent, the catalogue template
+      // its dialog button would copy in; it is refused by name only when both are empty, so it is
+      // never sent with an empty body. Otherwise only a query whose body is a plain, directly
+      // settable property (the generic REST query) may be POST: a query that overrides
+      // getRequestBody builds the body from other properties, so a body written here would never
+      // be sent.
       PropertyMeta requestTypeProp = pmap.get("requestType");
 
       if(requestTypeProp != null && "POST".equals(requestTypeProp.getValue(query))) {
@@ -238,12 +292,320 @@ public final class TabularQueryContractSupport {
          String subject = endpointValue != null && !text(endpointValue).isBlank()
             ? "Endpoint '" + text(endpointValue) + "' of '" + dsName + "'"
             : "The query on '" + dsName + "'";
-         throw new IllegalArgumentException(
-            subject + " is a POST endpoint, which cannot be created this way yet: its request " +
-            "body comes from a template that only the connector's own dialog populates.");
+
+         if(pmap.get("endpoint") != null) {
+            PropertyMeta bodyProp = pmap.get(TabularEndpointBindingSupport.REQUEST_BODY_PROPERTY);
+
+            // queryParams restates the whole query, so a body it omits goes back to the template
+            // instead of keeping one an earlier call set: resetOmittedToDefaults cannot clear it on
+            // a connector whose setter ignores null (InfluxDB, 42matters), and an edit that
+            // switches endpoints must not send the previous endpoint's body.
+            if(bodyProp != null && bodyProp.getDescriptor().getWriteMethod() != null &&
+               isBlank(queryParams.get(TabularEndpointBindingSupport.REQUEST_BODY_PROPERTY)))
+            {
+               TabularEndpointBindingSupport.resetBodyToTemplate(query, bodyProp);
+            }
+
+            TabularEndpointBindingSupport.requirePostRequestBody(query, pmap, subject);
+         }
+         else if(!(query instanceof DerivedRequestBodyQuery) &&
+            !hasPlainRequestBody(pmap.get("requestBody")))
+         {
+            throw new IllegalArgumentException(
+               subject + " is a POST query whose request body is built from other properties of " +
+               "the query rather than set directly, which cannot be created this way yet.");
+         }
       }
 
       return String.join(", ", applied);
+   }
+
+   private static boolean isBlank(Object value) {
+      return value == null || text(value).isBlank();
+   }
+
+   private static final Set<String> STATIC_TAG_PARAMS = Set.of("requestType", "contentType");
+
+   /**
+    * The legal spelling of a {@code requestType}/{@code contentType} value. Both are fixed
+    * lists (GET/POST, five media types) that nothing else enforces on write: an unlisted value
+    * would be stored, and a request type such as PUT would then run as a GET. A value that
+    * differs only in case is mapped to the listed one; anything else is refused by name.
+    */
+   private static Object canonicalStaticTag(TabularQuerySchema.Param param, String name,
+                                            Object value, String dsName)
+   {
+      if(!STATIC_TAG_PARAMS.contains(name) || value == null || param.getTags() == null ||
+         param.getTags().isEmpty())
+      {
+         return value;
+      }
+
+      String requested = text(value).trim();
+
+      for(String tag : param.getTags()) {
+         if(tag.equalsIgnoreCase(requested)) {
+            return tag;
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "'" + name + "' has no value '" + requested + "' on '" + dsName + "'. Legal values: " +
+         String.join(", ", param.getTags()) + ".");
+   }
+
+   /**
+    * Whether {@code requestBody} is a plain property: present and settable, and its getter not
+    * overridden by a subclass of the class that declares it (an override is how a query derives
+    * the body from other properties).
+    */
+   private static boolean hasPlainRequestBody(PropertyMeta bodyProp) {
+      if(bodyProp == null || bodyProp.getDescriptor().getReadMethod() == null ||
+         bodyProp.getDescriptor().getWriteMethod() == null)
+      {
+         return false;
+      }
+
+      Method getter = bodyProp.getDescriptor().getReadMethod();
+
+      for(Class<?> c = getter.getDeclaringClass().getSuperclass(); c != null;
+          c = c.getSuperclass())
+      {
+         try {
+            c.getDeclaredMethod(getter.getName());
+            return false;
+         }
+         catch(NoSuchMethodException ignore) {
+            // not declared at this level
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Whether a blank write read back as something else only because the connector's getter
+    * turns a blank value into its default (for example GraphQL {@code variables}: blank reads
+    * back as {@code "{}"}). That is the caller's "no value" taking effect, not a write that
+    * was ignored, so it is accepted. A blank write the setter really dropped on a query that
+    * holds some other value still reads back that other value, which is not the default, and
+    * keeps failing the read-back check.
+    */
+   private static boolean isBlankWriteNormalizedToDefault(TabularQuery query, PropertyMeta prop,
+                                                          Object written, Object readBack)
+      throws Exception
+   {
+      if(written != null && !text(written).isBlank()) {
+         return false;
+      }
+
+      return Objects.equals(text(readBack), text(prop.getValue(defaultsOf(query))));
+   }
+
+   /**
+    * Put every settable top-level param of the connector that {@code queryParams} does not name
+    * back to the connector's default, so a request that restates the whole query (edit_table's
+    * {@code queryParams} form, run against a clone of the LIVE query) does not keep a value an
+    * earlier call set. Run it before {@link #applyQueryContract}; on a freshly created query every
+    * value already is the default and nothing is written.
+    *
+    * <p>The default is read off a fresh instance of the same query class, the way a fresh add
+    * would see it -- never a blind {@code null}, which is wrong for a primitive or a non-null
+    * default. A composite (Kind A) param keeps its skeleton, which the connector derives from
+    * other params, and only has its element values cleared, in the omitted composite and in the
+    * omitted elements of a supplied one alike, matching what {@code applyEndpointContract} does
+    * for an endpoint's parameters.
+    */
+   public static void resetOmittedToDefaults(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                             TabularQuerySchema schema,
+                                             Map<String, Object> queryParams)
+      throws Exception
+   {
+      TabularQuery fresh = defaultsOf(query);
+
+      for(TabularQuerySchema.Param param : schema.getParams()) {
+         PropertyMeta prop = pmap.get(param.getName());
+
+         if(prop == null || prop.getDescriptor().getWriteMethod() == null) {
+            continue;
+         }
+
+         Class<?> type = prop.getDescriptor().getPropertyType();
+
+         if(TabularSchemaExtractor.isCompositeType(type) && type != File.class) {
+            clearCompositeValues(query, prop);
+         }
+         else if(!isSupplied(param.getName(), pmap, queryParams)) {
+            resetToDefault(query, defaultsFor(query, fresh, pmap, prop), prop);
+         }
+      }
+   }
+
+   /**
+    * Second pass of {@link #resetOmittedToDefaults}, run after {@link #applyQueryContract}: put
+    * every omitted settable param whose default is derived from the params it {@code dependsOn}
+    * back to that default, now computed from the values the request has applied. ServerFile's
+    * delimiter is detected from the file in fileFolder, so before the request is applied the
+    * default is the detection on the file being replaced; an omitted delimiter would then keep
+    * the old file's value, or the explicit one that matches it, and the new file would be read
+    * with it. A param that does not depend on others, a supplied param and a composite are not
+    * touched, and when the dependencies did not change the pass writes nothing.
+    */
+   public static void resetOmittedDerivedDefaults(TabularQuery query,
+                                                  Map<String, PropertyMeta> pmap,
+                                                  TabularQuerySchema schema,
+                                                  Map<String, Object> queryParams)
+   {
+      TabularQuery fresh = defaultsOf(query);
+
+      for(TabularQuerySchema.Param param : schema.getParams()) {
+         PropertyMeta prop = pmap.get(param.getName());
+
+         if(prop == null || prop.getDescriptor().getWriteMethod() == null ||
+            isSupplied(param.getName(), pmap, queryParams))
+         {
+            continue;
+         }
+
+         Class<?> type = prop.getDescriptor().getPropertyType();
+         String[] dependsOn = prop.getDependsOn();
+
+         if((TabularSchemaExtractor.isCompositeType(type) && type != File.class) ||
+            dependsOn == null || dependsOn.length == 0)
+         {
+            continue;
+         }
+
+         resetToDefault(query, defaultsFor(query, fresh, pmap, prop), prop);
+      }
+   }
+
+   /**
+    * Whether the request supplies {@code name}, by its own key or through a property that shares
+    * its value ({@link inetsoft.uql.tabular.Property#aliasOf()}, in either direction).
+    */
+   private static boolean isSupplied(String name, Map<String, PropertyMeta> pmap,
+                                     Map<String, Object> queryParams)
+   {
+      if(queryParams.containsKey(name)) {
+         return true;
+      }
+
+      PropertyMeta own = pmap.get(name);
+
+      if(own != null && own.getProperty() != null && !own.getProperty().aliasOf().isEmpty() &&
+         queryParams.containsKey(own.getProperty().aliasOf()))
+      {
+         return true;
+      }
+
+      for(String supplied : queryParams.keySet()) {
+         PropertyMeta other = pmap.get(supplied);
+
+         if(other != null && other.getProperty() != null &&
+            name.equals(other.getProperty().aliasOf()))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * The defaults to compare {@code prop} against. A property whose default is derived from the
+    * params it {@code dependsOn} (ServerFile's delimiter, detected from the file in fileFolder)
+    * has no default of its own on a bare instance, so such a property is read off a fresh
+    * instance that carries the live query's values for those params; otherwise an omitted
+    * delimiter would be "reset" to the file-less fallback and break a file that needs another one.
+    */
+   private static TabularQuery defaultsFor(TabularQuery query, TabularQuery fresh,
+                                           Map<String, PropertyMeta> pmap, PropertyMeta prop)
+   {
+      String[] dependsOn = prop.getDependsOn();
+
+      if(dependsOn == null || dependsOn.length == 0) {
+         return fresh;
+      }
+
+      TabularQuery derived = defaultsOf(query);
+
+      for(String name : dependsOn) {
+         PropertyMeta dep = pmap.get(name);
+
+         if(dep != null && !name.equals(prop.getName()) &&
+            dep.getDescriptor().getWriteMethod() != null)
+         {
+            dep.setValue(derived, dep.getValue(query));
+         }
+      }
+
+      return derived;
+   }
+
+   /**
+    * Put one named top-level property back to the connector's default; a property the connector
+    * does not expose is left alone. For the endpoint and suffix forms, whose optional
+    * {@code jsonPath}/{@code expanded}/{@code expandedPath} (and custom lookup levels'
+    * {@code jsonPath}/{@code key}) were otherwise only written when supplied.
+    */
+   public static void resetToDefault(TabularQuery query, TabularQuery defaults,
+                                     Map<String, PropertyMeta> pmap, String name)
+   {
+      PropertyMeta prop = pmap.get(name);
+
+      if(prop != null && prop.getDescriptor().getWriteMethod() != null) {
+         resetToDefault(query, defaults, prop);
+      }
+   }
+
+   private static void resetToDefault(TabularQuery query, TabularQuery fresh, PropertyMeta prop) {
+      Object current = prop.getValue(query);
+      Object dflt = prop.getValue(fresh);
+
+      if(!Objects.equals(text(current), text(dflt))) {
+         prop.setValue(query, dflt);
+      }
+   }
+
+   private static void clearCompositeValues(TabularQuery query, PropertyMeta prop)
+      throws Exception
+   {
+      Object skeleton = prop.getValue(query);
+      List<Object> elements = TabularUtil.compositeElementsOf(skeleton);
+      boolean namesOk = elements != null && !elements.isEmpty() &&
+         elements.stream().allMatch(e -> TabularUtil.compositeElementName(e) != null);
+
+      if(!namesOk ||
+         elements.stream().allMatch(e -> TabularUtil.compositeElementValue(e) == null))
+      {
+         return;
+      }
+
+      for(Object element : elements) {
+         TabularUtil.compositeElementSetValue(element, null);
+      }
+
+      invokeWriteMethod(prop, query, skeleton);
+   }
+
+   /**
+    * A new query of {@code query}'s own class bound to the same data source: what a fresh add
+    * starts from, built the way {@code TabularUtil.createQuery} builds one. A connector getter
+    * that derives its default from the data source reads the same one it would on a fresh add.
+    * Build it once per apply and pass it to {@link #resetToDefault}.
+    */
+   public static TabularQuery defaultsOf(TabularQuery query) {
+      try {
+         TabularQuery fresh = query.getClass().getDeclaredConstructor().newInstance();
+         fresh.setDataSource(query.getDataSource());
+         return fresh;
+      }
+      catch(ReflectiveOperationException ex) {
+         throw new IllegalStateException(
+            "Cannot read the defaults of " + query.getClass().getSimpleName() + ": it has no " +
+            "accessible no-argument constructor.", ex);
+      }
    }
 
    /**
@@ -324,7 +686,10 @@ public final class TabularQueryContractSupport {
    {
       String[][] candidates = TabularUtil.invokeTagsMethod(query, param.getTagsMethod());
 
-      if(candidates == null || candidates.length == 0) {
+      if(candidates == null || candidates.length == 0 || !hasNonBlankValue(candidates)) {
+         // a tags method that answers nothing, or only a blank placeholder (for example the
+         // Excel sheet list before a file has been read), has not loaded its choices yet: there
+         // is no closed list to check the value against
          return;
       }
 
@@ -357,6 +722,16 @@ public final class TabularQueryContractSupport {
       }
    }
 
+   private static boolean hasNonBlankValue(String[][] candidates) {
+      for(String[] c : candidates) {
+         if(c != null && c.length > 1 && c[1] != null && !c[1].isBlank()) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    /**
     * Fill a Kind A composite's live skeleton by name -- the SAME routine for
     * {@code EndpointJsonQuery.parameters} (a {@code RestParameters}) and
@@ -367,7 +742,8 @@ public final class TabularQueryContractSupport {
     * non-empty and every element carries a name before calling this.
     */
    private static void fillNamedSkeleton(TabularQuery query, PropertyMeta prop, String name,
-                                         Object requestedValue, String dsName) throws Exception
+                                         Object requestedValue, String dsName,
+                                         boolean enforceChoices) throws Exception
    {
       if(!(requestedValue instanceof Map)) {
          throw new IllegalArgumentException(
@@ -386,6 +762,7 @@ public final class TabularQueryContractSupport {
       @SuppressWarnings("unchecked")
       Map<String, Object> supplied = new LinkedHashMap<>((Map<String, Object>) requestedValue);
       List<String> missing = new ArrayList<>();
+      List<String> invalid = new ArrayList<>();
       Map<String, String> filled = new LinkedHashMap<>();
 
       for(Object element : elements) {
@@ -395,26 +772,28 @@ public final class TabularQueryContractSupport {
 
          if(vText != null && !vText.isBlank()) {
             String trimmed = vText.trim();
-            TabularUtil.compositeElementSetValue(element, trimmed);
-            filled.put(elementName, trimmed);
+            String placeholder = TabularUtil.compositeElementPlaceholder(element);
+
+            // A closed placeholder list is enforced only for a catalogue endpoint: a query built
+            // from a hand-written suffix carries placeholders the caller wrote itself.
+            String resolved = enforceChoices
+               ? RestParameterChoices.resolveValue(placeholder, trimmed) : trimmed;
+
+            if(resolved == null) {
+               invalid.add(invalidValueText(elementName, trimmed, placeholder));
+               continue;
+            }
+
+            TabularUtil.compositeElementSetValue(element, resolved);
+            filled.put(elementName, resolved);
          }
          else if(Boolean.TRUE.equals(TabularUtil.compositeElementRequired(element))) {
             missing.add(elementName);
          }
       }
 
-      if(!missing.isEmpty()) {
-         throw new IllegalArgumentException(
-            "'" + name + "' of '" + dsName + "' requires: " + String.join(", ", missing) +
-            ". Supply them; do not guess an identifier.");
-      }
-
-      if(!supplied.isEmpty()) {
-         throw new IllegalArgumentException(
-            "'" + name + "' of '" + dsName + "' has no parameter(s) named: " +
-            String.join(", ", supplied.keySet()) + ". Its parameters are: " +
-            describeElements(elements) + ".");
-      }
+      requireValidParameters("'" + name + "' of '" + dsName + "'", missing, supplied.keySet(),
+                             invalid, describeElements(elements));
 
       // The skeleton object itself, not a copy -- some composite getters (RestParameters,
       // HttpParameter[]) return a FRESH value on every call, so mutating elements in place does
@@ -439,14 +818,107 @@ public final class TabularQueryContractSupport {
       }
    }
 
+   /**
+    * Refuse a parameter map that misses required names and/or carries names the contract does not
+    * declare. Both findings are reported in ONE single-line message together with the full
+    * contract: a caller using another endpoint's names otherwise sees only the missing ones and
+    * has no way to learn that its keys were wrong, and a multi-line message is truncated
+    * downstream. Shared by {@link #fillNamedSkeleton} and
+    * {@link TabularEndpointBindingSupport#applyEndpointContract}.
+    *
+    * @param subject  what the contract belongs to, e.g. {@code Endpoint 'Range Query'}.
+    * @param missing  required parameter names with no value supplied.
+    * @param unknown  supplied keys the contract does not declare.
+    * @param contract the described contract, e.g. {@code name (required), other}.
+    */
+   static void requireValidParameters(String subject, Collection<String> missing,
+                                      Collection<String> unknown, String contract)
+   {
+      requireValidParameters(subject, missing, unknown, List.of(), contract);
+   }
+
+   /**
+    * As {@link #requireValidParameters(String, Collection, Collection, String)}, and also refuses
+    * values that match none of a parameter's closed choice list, in the same single message.
+    *
+    * @param invalid one {@link #invalidValueText} entry per refused value.
+    */
+   static void requireValidParameters(String subject, Collection<String> missing,
+                                      Collection<String> unknown, Collection<String> invalid,
+                                      String contract)
+   {
+      if(missing.isEmpty() && unknown.isEmpty() && invalid.isEmpty()) {
+         return;
+      }
+
+      StringBuilder message = new StringBuilder(subject);
+
+      if(!missing.isEmpty()) {
+         message.append(" requires parameter(s) with no value supplied: ")
+            .append(String.join(", ", missing)).append('.');
+      }
+
+      if(!unknown.isEmpty()) {
+         message.append(missing.isEmpty() ? " has" : " It also has")
+            .append(" no parameter(s) named: ").append(String.join(", ", unknown)).append('.');
+      }
+
+      if(!invalid.isEmpty()) {
+         message.append(missing.isEmpty() && unknown.isEmpty() ? " has" : " It also has")
+            .append(" invalid value(s): ").append(String.join("; ", invalid)).append('.');
+      }
+
+      message.append(" Its parameters are: ").append(contract).append('.');
+
+      if(!missing.isEmpty()) {
+         message.append(" Supply the missing ones; do not guess an identifier.");
+      }
+
+      throw new IllegalArgumentException(message.toString());
+   }
+
    private static String describeElements(List<Object> elements) {
       return elements.stream()
-         .map(e -> {
-            String n = TabularUtil.compositeElementName(e);
-            Boolean req = TabularUtil.compositeElementRequired(e);
-            return n + (Boolean.TRUE.equals(req) ? " (required)" : "");
-         })
+         .map(e -> RestParameterChoices.describeParameter(
+            TabularUtil.compositeElementName(e),
+            Boolean.TRUE.equals(TabularUtil.compositeElementRequired(e)),
+            TabularUtil.compositeElementPlaceholder(e)))
          .collect(Collectors.joining(", "));
+   }
+
+   /**
+    * One refused value for {@link #requireValidParameters}: {@code Name = 'value' (must be one
+    * of: A | B)} for a closed list, {@code Name = 'value' (must be a date in the format: F)} for a
+    * date-format placeholder, single-line whatever the caller sent.
+    */
+   static String invalidValueText(String name, String value, String placeholder) {
+      List<String> choices = RestParameterChoices.closedChoices(placeholder);
+      String expected = choices.isEmpty()
+         ? "must be a date in the format: " + RestParameterChoices.describeDateFormats(
+            RestParameterChoices.dateFormats(placeholder)) +
+            (RestParameterChoices.acceptsDayOffset(placeholder)
+               ? " or a day offset from today such as -3days" : "")
+         : "must be one of: " + RestParameterChoices.describeChoices(choices);
+
+      return name + " = '" + RestParameterChoices.oneLine(value, 60) + "' (" + expected + ")";
+   }
+
+   /**
+    * Whether the query is bound to a catalogue endpoint: its {@code endpoint} property is set and
+    * is not the hand-written-suffix {@value TabularEndpointBindingSupport#CUSTOM_ENDPOINT}.
+    */
+   static boolean hasCatalogueEndpoint(TabularQuery query,
+                                       Map<String, PropertyMeta> pmap)
+   {
+      PropertyMeta endpointProp = pmap.get("endpoint");
+
+      if(endpointProp == null) {
+         return false;
+      }
+
+      Object endpoint = endpointProp.getValue(query);
+      return endpoint instanceof String s && !s.isBlank() &&
+         !TabularEndpointBindingSupport.CUSTOM_ENDPOINT.equals(s.trim());
    }
 
    private static String shapeOf(Object value) {
@@ -468,11 +940,18 @@ public final class TabularQueryContractSupport {
     * see the design doc's section 3.4 for why this codebase cannot yet build a fresh element
     * list (the element classes carry no {@code @Property} of their own).
     */
-   private static String kindBRefusalMessage(String name) {
+   private static String kindBRefusalMessage(String name, boolean namedConnector) {
+      // A named connector (one with an endpoint property) refuses a hand-written suffix, so
+      // pointing it there sends the caller to a second refusal; its endpoint-level settings
+      // (additionalParameters, customEndpt) are written by add_table/edit_table itself.
+      String advice = namedConnector
+         ? "This connector has a predefined endpoint catalogue, so it does not accept a " +
+           "hand-written suffix either."
+         : "For an additional query-string or header value on a REST endpoint, write it " +
+           "directly into the endpoint's URL suffix / parameters instead.";
       return "'" + name + "' is a composite parameter this connector builds from a list of " +
-         "new elements, which is not supported yet. For an additional query-string or header " +
-         "value on a REST endpoint, write it directly into the endpoint's URL suffix / " +
-         "parameters instead. This connector's own query-schema does not carry a usable " +
+         "new elements, which is not supported yet. " + advice + " " +
+         "This connector's own query-schema does not carry a usable " +
          "element description for '" + name + "' either (its element type declares no " +
          "per-field metadata), so there is no other endpoint to check before concluding this " +
          "connector has no way to express it through this API today.";
@@ -643,6 +1122,46 @@ public final class TabularQueryContractSupport {
       }
 
       return s;
+   }
+
+   /**
+    * The refusal for a write the connector reads back differently. It names the parameter, the
+    * value asked for and the value held, and, when the parameter {@code dependsOn} others, those
+    * parameters: a getter derived from them (for example {@code unpivotData || firstRowHeader})
+    * is why the asked-for value cannot take effect.
+    */
+   private static String readBackMismatchMessage(PropertyMeta prop, String name, Object wanted,
+                                                 Object readBack)
+   {
+      StringBuilder msg = new StringBuilder();
+      msg.append("Setting '").append(name).append("' to ").append(describe(prop, wanted))
+         .append(" is refused: reading it back returned ").append(describe(prop, readBack))
+         .append(" instead.");
+      String[] dependsOn = prop.getDependsOn();
+
+      if(dependsOn != null && dependsOn.length > 0) {
+         msg.append(" Its value is forced by ")
+            .append(String.join(", ", dependsOn))
+            .append(" and cannot be set independently; change that setting or omit '")
+            .append(name).append("'.");
+      }
+      else {
+         msg.append(" '").append(name).append("' is not directly settable on this connector.");
+      }
+
+      return msg.toString();
+   }
+
+
+   /**
+    * Whether the layout hides {@code name} given everything written so far. A hidden parameter's
+    * getter may legitimately report a value other than the one just stored (for example a getter
+    * that returns {@code field && otherProperty()}), so a read-back mismatch on it is the
+    * dependency rather than a failed write; {@link #warnInapplicable} still reports it. A
+    * parameter the layout shows keeps the strict check.
+    */
+   private static boolean isInapplicableNow(TabularQuery query, String name) {
+      return new TabularSchemaExtractor().findInapplicable(query, Set.of(name)).contains(name);
    }
 
    /**

@@ -43,6 +43,7 @@ import inetsoft.report.internal.Common;
 import inetsoft.report.internal.ParameterTool;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.table.TableHighlightAttr.HighlightTableLens;
+import inetsoft.report.lens.ExportedColumnsTableLens;
 import inetsoft.report.io.excel.SheetMaxRowsException;
 import inetsoft.report.io.viewsheet.excel.CSVVSExporter;
 import inetsoft.report.io.viewsheet.excel.ExcelVSUtil;
@@ -58,12 +59,16 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.vslayout.LayoutInfo;
+import inetsoft.web.wiz.service.WizVsService;
 import inetsoft.util.*;
 import inetsoft.util.audit.*;
 import inetsoft.util.css.CSSConstants;
@@ -84,6 +89,7 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 /**
@@ -186,7 +192,10 @@ public abstract class AbstractVSExporter implements VSExporter {
             ViewsheetScope scope = box.getScope();
             ChartVSAScriptable chartScope = (ChartVSAScriptable)
                scope.getVSAScriptable(assembly.getName());
-            VGraphPair graphPair = box.getVGraphPair(assembly.getAbsoluteName());
+            // a chart whose graph fails, e.g. a hidden chart over a table that failed to load,
+            // is handled as in prepareSheet(), so its failure does not fail the export now
+            // that a load failure in a dynamic value does (#78518)
+            VGraphPair graphPair = getPreparedGraphPair(box, assembly);
 
             if(chartScope != null && graphPair != null && graphPair.isChangedByScript0()) {
                chartScope.setGraphCreator(graphPair.getGraphCreator());
@@ -198,8 +207,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                                      box.getSandbox(assembly.getName()));
          }
          else {
-            List<DynamicValue> dvalues = assembly.getViewDynamicValues(true);
-            box.executeDynamicValues(assembly.getName(), dvalues);
+            box.executeViewDynamicValues(assembly.getName(), assembly);
          }
       }
    }
@@ -275,7 +283,12 @@ public abstract class AbstractVSExporter implements VSExporter {
             }
          }
 
-         box.executeScriptForExport(assembly);
+         // a failing script is skipped, logged and marked on the document, naming the assembly,
+         // see ViewsheetSandbox.skipScriptErrorsForExport() (Bug #81796) and
+         // executeScriptForExport() (#76765)
+         try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+            box.executeScriptForExport(assembly);
+         }
 
          if(assembly instanceof CalcTableVSAssembly) {
             continue;
@@ -404,8 +417,9 @@ public abstract class AbstractVSExporter implements VSExporter {
 
       boolean onLoadFailed = box.getExportScriptError() != null;
       List<String> failedAssemblies = box.getExportFailedAssemblies();
+      boolean scriptSkipped = box.getExportSkippedScript() != null;
 
-      if(!onLoadFailed && failedAssemblies.isEmpty()) {
+      if(!onLoadFailed && failedAssemblies.isEmpty() && !scriptSkipped) {
          return;
       }
 
@@ -423,6 +437,11 @@ public abstract class AbstractVSExporter implements VSExporter {
       for(String name : failedAssemblies) {
          addWarningMessage(warningText,
                            Catalog.getCatalog().getString("vs.export.assemblyScriptFailed", name));
+      }
+
+      if(scriptSkipped) {
+         addWarningMessage(warningText,
+                           Catalog.getCatalog().getString("vs.export.componentScriptFailed"));
       }
    }
 
@@ -978,6 +997,72 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * Set whether an export must fail on a table whose live query failed, instead of writing
+    * the design-time sample rows (e.g. integer 999 and the current timestamp) AssetQuery
+    * substitutes for it.
+    */
+   public void setFailOnFailedQuery(boolean failOnFailedQuery) {
+      this.failOnFailedQuery = failOnFailedQuery;
+   }
+
+   /**
+    * Fail the export when the table data assembly's lens is a failed-query fallback.
+    */
+   private void checkFailedQuery(VSAssembly assembly, VSTableLens lens) {
+      if(!failOnFailedQuery || lens == null) {
+         return;
+      }
+
+      String cause = WizVsService.findFailedQueryCause(lens);
+
+      if(cause == null) {
+         return;
+      }
+
+      StringBuilder message = new StringBuilder("Cannot export '")
+         .append(assembly.getAbsoluteName())
+         .append("': its query failed, so the rows it would show are fabricated sample data");
+
+      if(!cause.isBlank()) {
+         message.append(" (").append(cause).append(")");
+      }
+
+      message.append('.');
+
+      if(assembly instanceof DynamicBindableVSAssembly bindable &&
+         bindable.getPreConditionList() != null)
+      {
+         ConditionList conditions = bindable.getPreConditionList();
+         List<String> parts = new ArrayList<>();
+
+         for(int i = 0; i < conditions.getSize(); i += 2) {
+            DataRef attr = conditions.getAttribute(i);
+
+            if(attr != null) {
+               parts.add(attr.getName());
+            }
+         }
+
+         UserVariable[] vars = conditions.getAllVariables();
+
+         if(!parts.isEmpty() || vars.length > 0) {
+            message.append(" Check its filter condition(s) on ")
+               .append(String.join(", ", parts));
+
+            if(vars.length > 0) {
+               message.append(" and variable operand(s) ").append(
+                  Arrays.stream(vars).map(UserVariable::getName)
+                     .collect(Collectors.joining(", ")));
+            }
+
+            message.append('.');
+         }
+      }
+
+      throw new IllegalArgumentException(message.toString());
+   }
+
+   /**
     * Apply table.output.maxcol limit to a VSTableLens before wrapping in RegionTableLens.
     * Must be called before getRegionTableLens(), which captures column count at construction time.
     */
@@ -992,6 +1077,63 @@ public abstract class AbstractVSExporter implements VSExporter {
          LOG.warn("Table '{}' column count {} exceeds table.output.maxcol limit {}, truncating export.",
             assemblyName, lens.getColCount(), maxCols);
          lens.setMaxCols(maxCols);
+      }
+   }
+
+   /**
+    * Set the observer that is shown each table lens just before the table is written (Bug
+    * #80500), so a caller can tell when max.cell.size cut a cell.
+    */
+   public void setTableObserver(BiConsumer<String, TableLens> tableObserver) {
+      this.tableObserver = tableObserver;
+   }
+
+   /**
+    * Whether the writer shows each table to the table observer itself, with its own column
+    * set. Such an exporter (CSV) must not also be observed by the shared export loop, or one
+    * table would be reported twice with different column sets.
+    */
+   protected boolean observesTablesInWriter() {
+      return false;
+   }
+
+   /**
+    * Show a table to the table observer. Must be called on the lens returned by
+    * {@code getVSTableLens()}, before {@link #getRegionTableLens}: the region lens is not a
+    * table filter, so the cap layer can no longer be found through it.
+    */
+   protected void observeTable(TableDataVSAssembly assembly, VSTableLens lens) {
+      if(tableObserver == null || lens == null || observesTablesInWriter()) {
+         return;
+      }
+
+      try {
+         TableLens observed = lens;
+
+         // a plain table's header row holds its column names; limit the report to the columns
+         // the export writes. A crosstab or calc table's columns do not map to the base table.
+         if(assembly instanceof TableVSAssembly) {
+            lens.initTableGrid(assembly.getVSAssemblyInfo());
+            int cols = Math.min(lens.getColCount(),
+                                needRegionLens() ? getRegionColCount(assembly, lens) :
+                                lens.getColCount());
+            int[] widths = lens.getColumnWidths();
+            Set<String> headers = new HashSet<>();
+
+            for(int col = 0; col < cols; col++) {
+               if(widths == null || col >= widths.length || widths[col] > 0) {
+                  headers.add(Tool.toString(lens.getObject(0, col)));
+               }
+            }
+
+            observed = new ExportedColumnsTableLens(lens, headers);
+         }
+
+         tableObserver.accept(assembly.getAbsoluteName(), observed);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to inspect table for the cell size cap: {}",
+                  assembly.getAbsoluteName(), e);
       }
    }
 
@@ -1303,6 +1445,19 @@ public abstract class AbstractVSExporter implements VSExporter {
                       XPortalHelper helper, boolean cloneVs)
       throws Exception
    {
+      // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
+      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+         export0(box, sheet, index, helper, cloneVs);
+      }
+      finally {
+         box.clearExportSkippedScript();
+      }
+   }
+
+   private void export0(ViewsheetSandbox box, String sheet, int index,
+                        XPortalHelper helper, boolean cloneVs)
+      throws Exception
+   {
       this.index = index;
       this.box = box;
       expandedCharts.clear();
@@ -1456,9 +1611,14 @@ public abstract class AbstractVSExporter implements VSExporter {
             executeViewDynamicValues(viewsheet, box);
          }
          catch(ScriptException scriptException) {
+            // a dynamic value that read a table that failed to load for a reader that has to
+            // fail, e.g. a scheduled run, has no value: exporting past it would leave the
+            // property unset, e.g. a blank text (#78518)
+            TableLoadException.rethrow(scriptException);
             LOG.warn("Failed to execute dynamic values: {}", scriptException.getMessage());
          }
          catch(Exception ex) {
+            TableLoadException.rethrow(ex);
             LOG.error("Failed to execute dynamic values", ex);
          }
 
@@ -1470,204 +1630,217 @@ public abstract class AbstractVSExporter implements VSExporter {
 
          try {
             for(int i = 0; i < assemblies.length; i++) {
-               VSAssembly assembly = (VSAssembly) assemblies[i];
+               try {
+                  VSAssembly assembly = (VSAssembly) assemblies[i];
 
-               if(!needExport(assembly) ||
-                  viewsheet.getWarningTextAssembly(false) == assembly)
-               {
-                  continue;
+                  if(!needExport(assembly) ||
+                     viewsheet.getWarningTextAssembly(false) == assembly)
+                  {
+                     continue;
+                  }
+
+                  prepareAssembly(assembly);
+
+                  int type = assembly.getAssemblyType();
+                  String name = assembly.getAbsoluteName();
+                  VSTableLens lens = null;
+
+                  switch(type) {
+                  case AbstractSheet.IMAGE_ASSET:
+                     writeImageAssembly((ImageVSAssembly) assembly, helper);
+                     break;
+                  case AbstractSheet.THERMOMETER_ASSET:
+                     writeThermometer((ThermometerVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.GAUGE_ASSET:
+                     writeGauge((GaugeVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.SLIDING_SCALE_ASSET:
+                     writeSlidingScale((SlidingScaleVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.CYLINDER_ASSET:
+                     writeCylinder((CylinderVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.TEXT_ASSET:
+                     writeText(box.getVariableTable(), (TextVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.TEXTINPUT_ASSET:
+                     writeTextInput((TextInputVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.SPINNER_ASSET:
+                     writeSpinner((SpinnerVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.COMBOBOX_ASSET:
+                     writeComboBox((ComboBoxVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.CHECKBOX_ASSET:
+                     writeCheckBox((CheckBoxVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.RADIOBUTTON_ASSET:
+                     writeRadioButton((RadioButtonVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.TAB_ASSET:
+                     writeVSTab((TabVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.SLIDER_ASSET:
+                     writeSlider((SliderVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.TIME_SLIDER_ASSET:
+                     writeTimeSlider((TimeSliderVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.CALENDAR_ASSET:
+                     writeCalendar((CalendarVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.SELECTION_LIST_ASSET:
+                     writeSelectionList((SelectionListVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.SELECTION_TREE_ASSET:
+                     writeSelectionTree((SelectionTreeVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.TABLE_VIEW_ASSET:
+                  case AbstractSheet.EMBEDDEDTABLE_VIEW_ASSET:
+                     lens = box.getVSTableLens(name, false, 1);
+                     checkFailedQuery(assembly, lens);
+                     // Bug #74374, apply table.output.maxcol limit before getRegionTableLens(),
+                     // which captures column count at construction time in its own ccount field,
+                     // bypassing VSTableLens.maxCols. Same fix pattern as VsToReportConverter (Bug #74000).
+                     applyMaxColsLimit(lens, assembly.getName());
+                     observeTable((TableDataVSAssembly) assembly, lens);
+                     lens = getRegionTableLens(lens, (TableVSAssembly) assembly, box);
+                     writeTable((TableVSAssembly) assembly, lens);
+                     break;
+                  case AbstractSheet.CROSSTAB_ASSET:
+                     lens = box.getVSTableLens(name, false, 1);
+                     checkFailedQuery(assembly, lens);
+                     applyMaxColsLimit(lens, assembly.getName());
+                     observeTable((TableDataVSAssembly) assembly, lens);
+                     lens = getRegionTableLens(lens, (CrosstabVSAssembly) assembly, box);
+                     writeCrosstab((CrosstabVSAssembly) assembly, lens);
+                     break;
+                  case AbstractSheet.FORMULA_TABLE_ASSET:
+                     lens = box.getVSTableLens(name, false, 1);
+                     checkFailedQuery(assembly, lens);
+                     applyMaxColsLimit(lens, assembly.getName());
+                     observeTable((TableDataVSAssembly) assembly, lens);
+                     lens = getRegionTableLens(lens, (CalcTableVSAssembly) assembly, box);
+                     writeCalcTable((CalcTableVSAssembly) assembly, lens);
+                     break;
+                  case AbstractSheet.CHART_ASSET:
+                     ChartVSAssembly chart = (ChartVSAssembly) assembly;
+                     ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+                     TextVSAssembly titleObj = null;
+                     info.setScalingRatio(new DimensionD(1.0, 1.0));
+                     Point pos = viewsheet.getPixelPosition(info);
+                     Dimension size = info.getPixelSize();
+
+                     writeChartBackgroundShape(chart, info, pos, size);
+
+                     if(info.isTitleVisible()) {
+                        chart = chart.clone();
+                        info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+
+                        String title = info.getTitle();
+                        int theight = info.getTitleHeight();
+                        TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
+                        VSCompositeFormat tformat = info.getFormatInfo().getFormat(tpath);
+
+                        titleObj = new TextVSAssembly();
+                        TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
+
+                        Insets padding = info.getPadding();
+                        titleInfo.setPixelOffset(new Point(pos.x + padding.left,
+                                                           pos.y + padding.top));
+                        titleInfo.setPixelSize(
+                           new Dimension(size.width - padding.left - padding.right, theight));
+                        titleObj.setTextValue(title);
+                        titleInfo.setFormatInfo(info.getFormatInfo());
+                        titleInfo.setPadding(info.getTitlePadding());
+                        titleInfo.setZIndex(info.getZIndex());
+
+                        Hyperlink titleLink = info.getTitleLinkValue();
+
+                        if(titleLink != null) {
+                           titleInfo.setHyperlink(titleLink);
+                        }
+                     }
+
+                     VGraphPair pair = box.getVGraphPair(name, true, null, true, 1);
+                     DataSet data = (DataSet) box.getData(name);
+                     boolean imgOnly = exportChartAsImage(chart);
+                     data = data == null && pair != null ? pair.getData() : data;
+
+                     VGraph graph = null;
+                     boolean realSize = isRealSizeChart(name);
+
+                     if(data != null && !(data.getRowCount() <= 0 && data.getColCount() <= 0)) {
+                        graph = getChartGraph(name, pair);
+                     }
+
+                     Hyperlink emptyPlotLink = info.getEmptyPlotLinkValue();
+
+                     // emit before writeChart so per-region links overlay on top
+                     if(emptyPlotLink != null) {
+                        int titleHeight = info.isTitleVisible() ? info.getTitleHeight() : 0;
+                        Insets padding = info.getPadding();
+                        Insets2D border = getBorderOffset(info.getFormat());
+                        Rectangle2D chartBounds = new Rectangle2D.Double(
+                           pos.x + padding.left + border.left,
+                           pos.y + padding.top + border.top + titleHeight,
+                           size.width - padding.left - padding.right - border.left - border.right,
+                           size.height - padding.top - padding.bottom - border.top - border.bottom - titleHeight);
+                        writeEmptyPlotHyperlink(new Hyperlink.Ref(emptyPlotLink), graph, chartBounds);
+                     }
+
+                     if(graph != null) {
+                        Rectangle2D bounds = graph.getBounds();
+                        // chart not included in onlyDataComponents. (59989)
+                        boolean needSlice = !isMatchLayout() && !isOnlyDataComponents() &&
+                           bounds.getWidth() * bounds.getHeight() > EXPORT_SIZE * EXPORT_SIZE;
+
+                        if(!needSlice) {
+                           writeChart(chart, graph, data, imgOnly);
+                        }
+                        else {
+                           writeSliceChart(chart, data, pair, realSize, imgOnly);
+                        }
+                     }
+
+                     if(titleObj != null) {
+                        titleObj.setViewsheet(assembly.getViewsheet());
+                        prepareAssembly(titleObj);
+                        writeText(titleObj);
+                     }
+
+                     break;
+                  case AbstractSheet.GROUPCONTAINER_ASSET:
+                     writeGroupContainer((GroupContainerVSAssembly) assembly, helper);
+                     break;
+                  case AbstractSheet.LINE_ASSET:
+                  case AbstractSheet.RECTANGLE_ASSET:
+                  case AbstractSheet.OVAL_ASSET:
+                     writeShape((ShapeVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.CURRENTSELECTION_ASSET:
+                     writeCurrentSelection((CurrentSelectionVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.SUBMIT_ASSET:
+                     writeSubmit((SubmitVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.ANNOTATION_ASSET:
+                     writeAnnotation((AnnotationVSAssembly) assembly);
+                     break;
+                  case AbstractSheet.ANNOTATION_LINE_ASSET:
+                  case AbstractSheet.ANNOTATION_RECTANGLE_ASSET:
+                     break;
+                  default:
+                     throw new RuntimeException("Unsupported assembly found:" +
+                                                   assembly);
+                  }
                }
-
-               prepareAssembly(assembly);
-
-               int type = assembly.getAssemblyType();
-               String name = assembly.getAbsoluteName();
-               VSTableLens lens = null;
-
-               switch(type) {
-               case AbstractSheet.IMAGE_ASSET:
-                  writeImageAssembly((ImageVSAssembly) assembly, helper);
-                  break;
-               case AbstractSheet.THERMOMETER_ASSET:
-                  writeThermometer((ThermometerVSAssembly) assembly);
-                  break;
-               case AbstractSheet.GAUGE_ASSET:
-                  writeGauge((GaugeVSAssembly) assembly);
-                  break;
-               case AbstractSheet.SLIDING_SCALE_ASSET:
-                  writeSlidingScale((SlidingScaleVSAssembly) assembly);
-                  break;
-               case AbstractSheet.CYLINDER_ASSET:
-                  writeCylinder((CylinderVSAssembly) assembly);
-                  break;
-               case AbstractSheet.TEXT_ASSET:
-                  writeText(box.getVariableTable(), (TextVSAssembly) assembly);
-                  break;
-               case AbstractSheet.TEXTINPUT_ASSET:
-                  writeTextInput((TextInputVSAssembly) assembly);
-                  break;
-               case AbstractSheet.SPINNER_ASSET:
-                  writeSpinner((SpinnerVSAssembly) assembly);
-                  break;
-               case AbstractSheet.COMBOBOX_ASSET:
-                  writeComboBox((ComboBoxVSAssembly) assembly);
-                  break;
-               case AbstractSheet.CHECKBOX_ASSET:
-                  writeCheckBox((CheckBoxVSAssembly) assembly);
-                  break;
-               case AbstractSheet.RADIOBUTTON_ASSET:
-                  writeRadioButton((RadioButtonVSAssembly) assembly);
-                  break;
-               case AbstractSheet.TAB_ASSET:
-                  writeVSTab((TabVSAssembly) assembly);
-                  break;
-               case AbstractSheet.SLIDER_ASSET:
-                  writeSlider((SliderVSAssembly) assembly);
-                  break;
-               case AbstractSheet.TIME_SLIDER_ASSET:
-                  writeTimeSlider((TimeSliderVSAssembly) assembly);
-                  break;
-               case AbstractSheet.CALENDAR_ASSET:
-                  writeCalendar((CalendarVSAssembly) assembly);
-                  break;
-               case AbstractSheet.SELECTION_LIST_ASSET:
-                  writeSelectionList((SelectionListVSAssembly) assembly);
-                  break;
-               case AbstractSheet.SELECTION_TREE_ASSET:
-                  writeSelectionTree((SelectionTreeVSAssembly) assembly);
-                  break;
-               case AbstractSheet.TABLE_VIEW_ASSET:
-               case AbstractSheet.EMBEDDEDTABLE_VIEW_ASSET:
-                  lens = box.getVSTableLens(name, false, 1);
-                  // Bug #74374, apply table.output.maxcol limit before getRegionTableLens(),
-                  // which captures column count at construction time in its own ccount field,
-                  // bypassing VSTableLens.maxCols. Same fix pattern as VsToReportConverter (Bug #74000).
-                  applyMaxColsLimit(lens, assembly.getName());
-                  lens = getRegionTableLens(lens, (TableVSAssembly) assembly, box);
-                  writeTable((TableVSAssembly) assembly, lens);
-                  break;
-               case AbstractSheet.CROSSTAB_ASSET:
-                  lens = box.getVSTableLens(name, false, 1);
-                  applyMaxColsLimit(lens, assembly.getName());
-                  lens = getRegionTableLens(lens, (CrosstabVSAssembly) assembly, box);
-                  writeCrosstab((CrosstabVSAssembly) assembly, lens);
-                  break;
-               case AbstractSheet.FORMULA_TABLE_ASSET:
-                  lens = box.getVSTableLens(name, false, 1);
-                  applyMaxColsLimit(lens, assembly.getName());
-                  lens = getRegionTableLens(lens, (CalcTableVSAssembly) assembly, box);
-                  writeCalcTable((CalcTableVSAssembly) assembly, lens);
-                  break;
-               case AbstractSheet.CHART_ASSET:
-                  ChartVSAssembly chart = (ChartVSAssembly) assembly;
-                  ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
-                  TextVSAssembly titleObj = null;
-                  info.setScalingRatio(new DimensionD(1.0, 1.0));
-                  Point pos = viewsheet.getPixelPosition(info);
-                  Dimension size = info.getPixelSize();
-
-                  writeChartBackgroundShape(chart, info, pos, size);
-
-                  if(info.isTitleVisible()) {
-                     chart = chart.clone();
-                     info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
-
-                     String title = info.getTitle();
-                     int theight = info.getTitleHeight();
-                     TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
-                     VSCompositeFormat tformat = info.getFormatInfo().getFormat(tpath);
-
-                     titleObj = new TextVSAssembly();
-                     TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
-
-                     Insets padding = info.getPadding();
-                     titleInfo.setPixelOffset(new Point(pos.x + padding.left,
-                                                        pos.y + padding.top));
-                     titleInfo.setPixelSize(
-                        new Dimension(size.width - padding.left - padding.right, theight));
-                     titleObj.setTextValue(title);
-                     titleInfo.setFormatInfo(info.getFormatInfo());
-                     titleInfo.setPadding(info.getTitlePadding());
-                     titleInfo.setZIndex(info.getZIndex());
-
-                     Hyperlink titleLink = info.getTitleLinkValue();
-
-                     if(titleLink != null) {
-                        titleInfo.setHyperlink(titleLink);
-                     }
-                  }
-
-                  VGraphPair pair = box.getVGraphPair(name, true, null, true, 1);
-                  DataSet data = (DataSet) box.getData(name);
-                  boolean imgOnly = exportChartAsImage(chart);
-                  data = data == null && pair != null ? pair.getData() : data;
-
-                  VGraph graph = null;
-                  boolean realSize = isRealSizeChart(name);
-
-                  if(data != null && !(data.getRowCount() <= 0 && data.getColCount() <= 0)) {
-                     graph = getChartGraph(name, pair);
-                  }
-
-                  Hyperlink emptyPlotLink = info.getEmptyPlotLinkValue();
-
-                  // emit before writeChart so per-region links overlay on top
-                  if(emptyPlotLink != null) {
-                     int titleHeight = info.isTitleVisible() ? info.getTitleHeight() : 0;
-                     Insets padding = info.getPadding();
-                     Insets2D border = getBorderOffset(info.getFormat());
-                     Rectangle2D chartBounds = new Rectangle2D.Double(
-                        pos.x + padding.left + border.left,
-                        pos.y + padding.top + border.top + titleHeight,
-                        size.width - padding.left - padding.right - border.left - border.right,
-                        size.height - padding.top - padding.bottom - border.top - border.bottom - titleHeight);
-                     writeEmptyPlotHyperlink(new Hyperlink.Ref(emptyPlotLink), graph, chartBounds);
-                  }
-
-                  if(graph != null) {
-                     Rectangle2D bounds = graph.getBounds();
-                     // chart not included in onlyDataComponents. (59989)
-                     boolean needSlice = !isMatchLayout() && !isOnlyDataComponents() &&
-                        bounds.getWidth() * bounds.getHeight() > EXPORT_SIZE * EXPORT_SIZE;
-
-                     if(!needSlice) {
-                        writeChart(chart, graph, data, imgOnly);
-                     }
-                     else {
-                        writeSliceChart(chart, data, pair, realSize, imgOnly);
-                     }
-                  }
-
-                  if(titleObj != null) {
-                     titleObj.setViewsheet(assembly.getViewsheet());
-                     prepareAssembly(titleObj);
-                     writeText(titleObj);
-                  }
-
-                  break;
-               case AbstractSheet.GROUPCONTAINER_ASSET:
-                  writeGroupContainer((GroupContainerVSAssembly) assembly, helper);
-                  break;
-               case AbstractSheet.LINE_ASSET:
-               case AbstractSheet.RECTANGLE_ASSET:
-               case AbstractSheet.OVAL_ASSET:
-                  writeShape((ShapeVSAssembly) assembly);
-                  break;
-               case AbstractSheet.CURRENTSELECTION_ASSET:
-                  writeCurrentSelection((CurrentSelectionVSAssembly) assembly);
-                  break;
-               case AbstractSheet.SUBMIT_ASSET:
-                  writeSubmit((SubmitVSAssembly) assembly);
-                  break;
-               case AbstractSheet.ANNOTATION_ASSET:
-                  writeAnnotation((AnnotationVSAssembly) assembly);
-                  break;
-               case AbstractSheet.ANNOTATION_LINE_ASSET:
-               case AbstractSheet.ANNOTATION_RECTANGLE_ASSET:
-                  break;
-               default:
-                  throw new RuntimeException("Unsupported assembly found:" +
-                                                assembly);
+               catch(SheetMaxRowsException maxrows) {
+                  // only this component is cut by the row limit; keep writing the remaining
+                  // components, the warning is written once after the loop
+                  setMaxRows(maxrows.getMaxRows());
                }
             }
 
@@ -4556,9 +4729,11 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected ViewsheetSandbox box;
    protected RuntimeViewsheet rvs;
    private boolean match; // match layout flag
+   protected BiConsumer<String, TableLens> tableObserver;
    private boolean expandSelections; // expand selection list/tree
    protected boolean log = false; // should log execution
    private boolean logExport = false;
+   private boolean failOnFailedQuery = false;
    protected FlexTheme theme;
    // the sheet index, Current View is 0, bookmark1 is 1, etc.
    // To fix bug1205749332140 caused by poi bug

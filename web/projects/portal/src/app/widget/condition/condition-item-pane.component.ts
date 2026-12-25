@@ -60,6 +60,7 @@ import { OneOfConditionEditor } from "./one-of-condition-editor.component";
 import { FormsModule } from "@angular/forms";
 import { ConditionFieldComboComponent } from "./condition-field-combo.component";
 import { ViewsheetClientService } from "../../common/viewsheet-client";
+import { VSConditionPairingScope } from "../../composer/gui/wiz/editor-context";
 
 @Component({
     selector: "condition-item-pane",
@@ -80,9 +81,15 @@ export class ConditionItemPane implements OnInit, OnChanges {
    @Input() variableNames: string[];
    @Input() showExpression: boolean = true;
    @Input() isHighlight: boolean = false;
+   // views of fields that are no longer bound (display only)
+   @Input() unboundFields: string[];
    @Input() table: string;
    @Input() runtimeId: string;
    @Input() socketConnection: ViewsheetClientService;
+   /** Which viewsheet condition list this value belongs to (owning assembly and highlight name),
+    *  threaded through to FormulaEditorDialog so its Connect to Claude pairing is scoped to this
+    *  one value. Unset outside the viewsheet Conditions/Highlight dialogs. */
+   @Input() vsConditionScope: VSConditionPairingScope;
    @Input() vsId: string;
    @Input() addNoneItem = true;
    @Input() showOriginalName: boolean = false;
@@ -186,6 +193,14 @@ export class ConditionItemPane implements OnInit, OnChanges {
 
    getSource(): SourceInfo {
       return null;
+   }
+
+   /**
+    * Whether the field of the condition is one reported by the server as no longer bound.
+    */
+   isFieldUnbound(): boolean {
+      const view = this.condition?.field?.view;
+      return !!view && !!this.unboundFields && this.unboundFields.indexOf(view) >= 0;
    }
 
    get showUseList(): boolean {

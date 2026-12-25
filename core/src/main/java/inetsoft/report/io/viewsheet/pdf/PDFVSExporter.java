@@ -34,6 +34,7 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.vslayout.PrintLayout;
@@ -201,38 +202,54 @@ public class PDFVSExporter extends AbstractVSExporter {
       }
 
       if(playout != null) {
-         try {
-            executeViewDynamicValues(viewsheet, layoutBox);
+         // a failing component script is skipped while the print layout reads its data, as in
+         // the canvas export (Bug #81796)
+         try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+            exportPrintLayout(box, viewsheet, layoutBox, playout);
          }
-         catch(Exception ex) {
-            LOG.error("Failed to execute dynamic values", ex);
+         finally {
+            box.clearExportSkippedScript();
          }
-
-         viewsheet.updateCSSFormat("pdf", null, layoutBox);
-
-         // the canvas path records a failed onLoad script in prepareSheet(), which this branch
-         // never reaches. The script belongs to the sheet being exported, not to the embedded
-         // sheet whose layout is rendered, so take the error from the outer sandbox. (#78219)
-         box.prepareForExport();
-
-         VsToReportConverter converter = new VsToReportConverter(layoutBox, libManagerProvider, cluster, fileSystemService, dataSpace);
-
-         if(box.getExportScriptError() != null) {
-            converter.setScriptErrorMessage(
-               Catalog.getCatalog().getString("vs.export.onLoadScriptFailed"));
-         }
-
-         ReportSheet report = converter.generateReport();
-
-         // Build a list of report sheets instead of generating a printlayout
-         // pdf here so we can build a CompositeSheet later; see write()
-         reportList.add(report);
 
          return;
       }
 
       canvasExported = true;
       super.export(box, sheet, index, helper);
+   }
+
+   private void exportPrintLayout(ViewsheetSandbox box, Viewsheet viewsheet,
+                                  ViewsheetSandbox layoutBox, PrintLayout playout)
+      throws Exception
+   {
+      try {
+         executeViewDynamicValues(viewsheet, layoutBox);
+      }
+      catch(Exception ex) {
+         // fail on a table that failed to load, as the canvas path does (#78518)
+         TableLoadException.rethrow(ex);
+         LOG.error("Failed to execute dynamic values", ex);
+      }
+
+      viewsheet.updateCSSFormat("pdf", null, layoutBox);
+
+      // the canvas path records a failed onLoad script in prepareSheet(), which this branch
+      // never reaches. The script belongs to the sheet being exported, not to the embedded
+      // sheet whose layout is rendered, so take the error from the outer sandbox. (#78219)
+      box.prepareForExport();
+
+      VsToReportConverter converter = new VsToReportConverter(layoutBox, libManagerProvider, cluster, fileSystemService, dataSpace);
+
+      if(box.getExportScriptError() != null) {
+         converter.setScriptErrorMessage(
+            Catalog.getCatalog().getString("vs.export.onLoadScriptFailed"));
+      }
+
+      ReportSheet report = converter.generateReport();
+
+      // Build a list of report sheets instead of generating a printlayout
+      // pdf here so we can build a CompositeSheet later; see write()
+      reportList.add(report);
    }
 
    /**
@@ -685,6 +702,7 @@ public class PDFVSExporter extends AbstractVSExporter {
       VSAssemblyInfo info = assembly.getVSAssemblyInfo();
       Object value = ((TextInputVSAssemblyInfo) info).getText();
       String txt = value == null ? "" : Tool.getDataString(value, assembly.getDataType());
+      txt = ((TextInputVSAssemblyInfo) info).getExportText(txt);
 
       if(!writeTextInputWithLabel(info, txt)) {
          writeText(assembly, txt);
@@ -1195,13 +1213,15 @@ public class PDFVSExporter extends AbstractVSExporter {
       // grow the page before it is created/filled so a shape shadow at the edge fits
       size = adjustSizeForShapeShadows(viewsheet, size, true);
 
+      helper.setViewsheet(vsheet);
+      helper.createPage(size);
+
+      // PDFPrinter.setClip() starts a page, so it must come after createPage() sets the
+      // dashboard-sized page. Calling it before leaves an extra blank default-size page. (#81058)
       if(isAllHidden(viewsheet, box)) {
          helper.getPrinter().
             setClip(new Rectangle(0, 0, size.width, size.height));
       }
-
-      helper.setViewsheet(vsheet);
-      helper.createPage(size);
 
       final TableDataPath dataPath = new TableDataPath(-1, TableDataPath.OBJECT);
       final VSCompositeFormat format = viewsheet.getFormatInfo().getFormat(dataPath);

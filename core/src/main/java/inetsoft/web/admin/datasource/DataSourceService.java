@@ -47,6 +47,7 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -161,39 +162,9 @@ public class DataSourceService {
          String newName = properties.getName();
          record.setObjectName(oldName);
 
-         if(newName == null || newName.isEmpty()) {
-            newName = oldName;
-            properties.setName(newName);
-         }
-
-         if(!oldName.equals(newName)) {
-            // Bug #77673, a data source moved onto the path of a data source or a data source
-            // folder would overwrite it, or take the data sources of the folder as its
-            // additional connections
-            if(dataSourceRegistry.isDataSourcePathInUse(newName)) {
-               throw new ResourceExistsException(newName);
-            }
-
-            // a parent folder can't be created at the path of a data source, the moved data
-            // source would become an additional connection of that data source
-            String dataSource = dataSourceRegistry.getDataSourceAncestor(newName);
-
-            if(dataSource != null) {
-               throw new ResourceExistsException(dataSource);
-            }
-
-            // Bug #77841, Bug #77725, Bug #77820, a rename that XEngine refuses, checked here
-            // because the parent folders are created before XEngine is called
-            dataSourceRegistry.checkDataSourceMovePathClash(oldName);
-         }
-
-         checkMovePermissions(user, oldName, newName);
-         String password = null;
-
-         if(XDataSource.JDBC.equals(ds.getType())) {
-            checkSecretId((JDBCDataSource) ds, (JdbcDataSourceProperties) properties, user);
-            password = resolvePassword((JDBCDataSource) ds, (JdbcDataSourceProperties) properties);
-         }
+         String password = checkUpdate(ds, properties, user);
+         // an empty name was defaulted to the old name by the check
+         newName = properties.getName();
 
          switch(ds.getType()) {
          case XDataSource.JDBC:
@@ -250,6 +221,100 @@ public class DataSourceService {
       }
    }
 
+   /**
+    * Runs every refusal {@link #updateDataSource(String, DataSourceProperties, Principal)} makes
+    * before it changes anything, without changing anything and without auditing. A caller that
+    * must know whether a failed update could have changed state (Bug #79893) calls this first, so
+    * a refusal here is known to be a refusal that changed nothing.
+    *
+    * @param id         the unique identifier of the data source.
+    * @param properties the modified data source properties.
+    * @param user       a principal that identifies the remote user.
+    */
+   public void validateUpdate(String id, DataSourceProperties properties, Principal user)
+      throws Exception
+   {
+      checkUpdate(getXDataSource(id, user), properties, user);
+   }
+
+   /**
+    * The pre-write refusals of an update, shared by {@link #updateDataSource} and {@link
+    * #validateUpdate} so that the two cannot drift apart.
+    *
+    * @return the password to store for a JDBC data source, otherwise null.
+    */
+   private String checkUpdate(XDataSource ds, DataSourceProperties properties, Principal user)
+      throws Exception
+   {
+      String oldName = ds.getFullName();
+      String newName = properties.getName();
+
+      if(newName == null || newName.isEmpty()) {
+         newName = oldName;
+         properties.setName(newName);
+      }
+
+      checkRenameTarget(oldName, newName, user);
+      String password = null;
+
+      if(XDataSource.JDBC.equals(ds.getType())) {
+         checkSecretId((JDBCDataSource) ds, (JdbcDataSourceProperties) properties, user);
+         password = resolvePassword((JDBCDataSource) ds, (JdbcDataSourceProperties) properties);
+      }
+
+      return password;
+   }
+
+   /**
+    * Checks that a data source can be renamed/moved from {@code oldName} to {@code newName}: the
+    * target path must be free, no parent segment may be a data source, XEngine must accept the
+    * move, and the caller must be allowed to move it. Shared by {@link #updateDataSource} and the
+    * admin change planner so a preview refuses exactly what the apply would (Bug #79892).
+    *
+    * @throws ResourceExistsException if the target path, or a parent segment, is already a data
+    *                                  source (or the target path is a data source folder).
+    */
+   public void checkRenameTarget(String oldName, String newName, Principal user)
+      throws Exception
+   {
+      checkRenameTarget(oldName, newName, user, Collections.emptySet());
+   }
+
+   /**
+    * @param vacatedPaths paths that an earlier change of the same plan frees (a rename away or a
+    *                     delete), which therefore do not block {@code newName} even though they
+    *                     are still registered when the plan is resolved.
+    */
+   public void checkRenameTarget(String oldName, String newName, Principal user,
+                                 Set<String> vacatedPaths)
+      throws Exception
+   {
+      if(!oldName.equals(newName)) {
+         // Bug #77673, a data source moved onto the path of a data source or a data source
+         // folder would overwrite it, or take the data sources of the folder as its
+         // additional connections
+         if(!vacatedPaths.contains(newName) &&
+            dataSourceRegistry.isDataSourcePathInUse(newName))
+         {
+            throw new ResourceExistsException(newName);
+         }
+
+         // a parent folder can't be created at the path of a data source, the moved data
+         // source would become an additional connection of that data source
+         String dataSource = dataSourceRegistry.getDataSourceAncestor(newName);
+
+         if(dataSource != null && !vacatedPaths.contains(dataSource)) {
+            throw new ResourceExistsException(dataSource);
+         }
+
+         // Bug #77841, Bug #77725, Bug #77820, a rename that XEngine refuses, checked here
+         // because the parent folders are created before XEngine is called
+         dataSourceRegistry.checkDataSourceMovePathClash(oldName);
+      }
+
+      checkMovePermissions(user, oldName, newName);
+   }
+
    private void checkMovePermissions(Principal user, String oldName, String newName) throws Exception {
       int idx = newName.indexOf('/');
       String parentNName = idx == -1 ? "/" : newName.substring(0, idx);
@@ -293,6 +358,9 @@ public class DataSourceService {
          throw new UnauthorizedAccessException(folderPath);
       }
 
+      // Bug #80186, refused before any ancestor folder is created
+      checkFolderCreateTarget(folderPath, Collections.emptySet());
+
       IdentityID pId = IdentityID.getIdentityIDFromKey(user.getName());
       int idx = folderPath.indexOf('/');
 
@@ -302,6 +370,35 @@ public class DataSourceService {
       }
 
       ensureDataSourceFolder(folderPath, pId);
+   }
+
+   /**
+    * Checks that a data source folder can be created at {@code folderPath}, the way EM's folder
+    * create does (Bug #80186): the path must not be a data source or a folder, and no parent
+    * segment may be a data source, its data sources would become additional connections of it.
+    * Shared by {@link #createDataSourceFolder} and the admin change planner so a preview refuses
+    * exactly what the apply would. Paths are compared exactly (case-sensitive), as in {@link
+    * #checkRenameTarget}.
+    *
+    * @param vacatedPaths paths that an earlier change of the same plan frees.
+    *
+    * @throws ResourceExistsException if the path, or a parent segment, is already a data source
+    *                                  (or the path is a data source folder).
+    */
+   public void checkFolderCreateTarget(String folderPath, Set<String> vacatedPaths)
+      throws ResourceExistsException
+   {
+      if(!vacatedPaths.contains(folderPath) &&
+         dataSourceRegistry.isDataSourcePathInUse(folderPath))
+      {
+         throw new ResourceExistsException(folderPath);
+      }
+
+      String dataSource = dataSourceRegistry.getDataSourceAncestor(folderPath);
+
+      if(dataSource != null && !vacatedPaths.contains(dataSource)) {
+         throw new ResourceExistsException(dataSource);
+      }
    }
 
    /**

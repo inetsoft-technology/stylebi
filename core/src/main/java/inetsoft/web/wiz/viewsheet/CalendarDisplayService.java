@@ -18,10 +18,14 @@
 package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.viewsheet.CalendarVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.CalendarUtil;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
+import inetsoft.util.Tool;
+import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.event.calendar.*;
 import org.springframework.stereotype.Service;
@@ -72,18 +76,24 @@ public class CalendarDisplayService {
     * @param yearView        show years/months rather than days, or null to leave it.
     * @param doubleCalendar  show two calendars for a range, or null to leave it.
     * @param rangeComparison compare two periods — requires double-calendar mode.
+    * @param month           the month shown by the first (or only) calendar as ISO "YYYY-MM"
+    *                        ("YYYY" in year view), or null to leave it.
+    * @param secondMonth     the same for the second calendar of a double calendar.
     */
    public Map<String, Object> setDisplay(String sessionToken, Principal user, String assemblyName,
                                          Boolean yearView, Boolean doubleCalendar,
-                                         Boolean rangeComparison, String linkUri)
+                                         Boolean rangeComparison, String month,
+                                         String secondMonth, String linkUri)
       throws Exception
    {
       requireName(assemblyName);
 
-      if(yearView == null && doubleCalendar == null && rangeComparison == null) {
+      if(yearView == null && doubleCalendar == null && rangeComparison == null &&
+         isBlank(month) && isBlank(secondMonth))
+      {
          throw new IllegalArgumentException(
-            "Nothing to do — give at least one of 'yearView', 'doubleCalendar' or " +
-            "'rangeComparison'.");
+            "Nothing to do — give at least one of 'yearView', 'doubleCalendar', " +
+            "'rangeComparison', 'month' or 'secondMonth'.");
       }
 
       final Map<String, Object> result = new LinkedHashMap<>();
@@ -92,18 +102,43 @@ public class CalendarDisplayService {
          CalendarVSAssembly calendar = requireCalendar(rvs, assemblyName);
          CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
 
+         // Same key and overload as VSCalendarModel's comparisonVisible, so an organization-scoped
+         // override agrees with what the user's own Composer shows. Read per call, not cached.
+         boolean comparisonEnabled = SreeEnv.getBooleanProperty("calendar.dateCompare.enabled");
+
          DisplayPlan plan = plan(
             info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE,
             info.isYearView(), info.isPeriod(),
             info.getDates() != null && info.getDates().length > 0,
-            yearView, doubleCalendar, rangeComparison, assemblyName);
+            yearView, doubleCalendar, rangeComparison, comparisonEnabled, assemblyName);
+
+         // Year view stores a bare year and month view a year-month, and every reader (painter,
+         // browser, displayMonth) expects the shape of the current view. The toggle stores the
+         // positions it is given, so they are converted to the target view first; the month
+         // checks below then compare the positions the calendar will actually hold.
+         String date1 = nullToEmpty(info.getCurrentDate1());
+         String date2 = info.getCurrentDate2();
+
+         if(plan.setYearView()) {
+            date1 = positionForView(date1, plan.yearViewValue(), info.getRange(), false);
+            date2 = positionForView(date2, plan.yearViewValue(), info.getRange(), true);
+         }
+
+         // Refused before anything is written. The toggles clear the dates, so a selection only
+         // blocks a month write when no toggle in this same call is about to clear it.
+         boolean datesAfterToggles = info.getDates() != null && info.getDates().length > 0 &&
+            !plan.setDouble() && !plan.setYearView();
+         Navigation navigation = resolveNavigation(
+            month, secondMonth,
+            doubleCalendar != null ? doubleCalendar :
+               info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE,
+            yearView != null ? yearView : info.isYearView(),
+            datesAfterToggles, info.getRange(), date1, date2,
+            rvs.getViewsheet().getViewsheetInfo().getDesignMaxRows(), assemblyName);
 
          result.put("assembly", assemblyName);
          result.put("changed", plan.changed());
          result.put("sideEffects", plan.sideEffects());
-
-         String date1 = nullToEmpty(info.getCurrentDate1());
-         String date2 = info.getCurrentDate2();
 
          // Double calendar first: it resets period, so a rangeComparison request has to be applied
          // after it rather than before.
@@ -142,6 +177,27 @@ public class CalendarDisplayService {
                   .currentDate1(date1).currentDate2(date2)
                   .dates(dates).build(),
                linkUri, user, dispatcher);
+         }
+
+         if(navigation != null) {
+            calendars.navigate(runtimeId, assemblyName, navigation.date1(), navigation.date2(),
+                               linkUri, user, dispatcher);
+         }
+
+         // A view toggle moves the position into the new view's shape (a year gains a month), so
+         // the caller is told what the calendar shows now, as for an explicit month.
+         if(navigation != null || plan.setYearView()) {
+            CalendarVSAssemblyInfo shown = (CalendarVSAssemblyInfo)
+               requireCalendar(rvs, assemblyName).getVSAssemblyInfo();
+            Map<String, Object> displayed = displayed(
+               shown.getCurrentDate1(), shown.getCurrentDate2(), shown.isYearView(),
+               shown.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE,
+               navigation != null);
+
+            if(displayed != null) {
+               result.put("displayed", displayed);
+               result.put("persistsOnSave", true);
+            }
          }
       });
 
@@ -191,8 +247,8 @@ public class CalendarDisplayService {
     * that exception surface.
     *
     * <p>{@code currentDate1}/{@code currentDate2} are the calendar's navigation position (which
-    * month is currently displayed), not part of the selection, so they are echoed back unchanged
-    * rather than taken as a parameter — mirroring {@link #setDisplay}.
+    * month is currently displayed), not part of the selection, so they are not a parameter: they
+    * follow the selection, the way {@code CalendarUtil.fixCurrentDates} makes them on every load.
     */
    public Map<String, Object> setDates(String sessionToken, Principal user, String assemblyName,
                                        List<String> dates, String linkUri)
@@ -210,6 +266,7 @@ public class CalendarDisplayService {
 
       List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          CalendarVSAssembly calendar = requireCalendar(rvs, assemblyName);
+         requireBoundColumn(calendar, assemblyName);
          CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
 
          boolean dual = info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE;
@@ -219,6 +276,7 @@ public class CalendarDisplayService {
 
          String[] requested = dates.toArray(new String[0]);
          validateInRange(requested, info.checkDates(requested), info.getRange(),
+                         rvs.getViewsheet().getViewsheetInfo().getDesignMaxRows(),
                          assemblyName);
 
          String[] previous = info.getDates();
@@ -235,15 +293,286 @@ public class CalendarDisplayService {
             result.put("sideEffects", List.of(DAY_SELECTION_SIDE_EFFECT));
          }
 
+         // The painter, the browser and a reload all show the month of the first selected date
+         // (CalendarUtil.fixCurrentDates), so store that month rather than echoing the old one.
+         CalendarVSAssemblyInfo navigated = (CalendarVSAssemblyInfo) Tool.clone(info);
+         navigated.setDates(requested);
+         CalendarUtil.fixCurrentDates(navigated);
+
          calendars.applyCalendar(
             runtimeId, assemblyName,
-            selectionEvent(requested, info.getCurrentDate1(), info.getCurrentDate2()),
+            selectionEvent(requested, navigated.getCurrentDate1(), navigated.getCurrentDate2()),
             user, dispatcher, linkUri);
+
+         if(dispatcher != null) {
+            for(String note : ComparisonFilterGuard.notes(rvs.getViewsheet(), assemblyName)) {
+               MessageCommand filterNote = new MessageCommand();
+               filterNote.setType(MessageCommand.Type.WARNING);
+               filterNote.setMessage(note);
+               dispatcher.sendCommand(assemblyName, filterNote);
+            }
+         }
       });
 
       result.put("persistsOnSave", true);
       ViewsheetSessionService.relayWarnings(result, warnings);
       return result;
+   }
+
+   /** The positions to store, in the painter's format; a null date is left as it is. */
+   record Navigation(String date1, String date2) {}
+
+   /**
+    * Checks a month/secondMonth request and turns it into what the calendar stores: the painter
+    * and the browser read currdate1/currdate2 as {@code year-month} with a 0-based month, or
+    * {@code year} in year view. Pure and given plain values because
+    * {@code CalendarVSAssemblyInfo} cannot be constructed outside a Spring context.
+    *
+    * @param dual         the calendar is (or this call makes it) a double calendar.
+    * @param yearView     the calendar is (or this call makes it) in year view.
+    * @param hasDates     dates are still selected once this call's own toggles have run.
+    * @param range        {@code getRange()}: {@code year-month-day} with a 0-based month, a null
+    *                     end is open; null when unbound.
+    * @param current1     the stored first position, to compare a lone secondMonth/month with.
+    * @param current2     the stored second position.
+    * @param designMaxRows the viewsheet's design-mode sample size ({@code maxRows}, 0 for all
+    *                     rows); only worded into a range refusal.
+    * @return null when neither month was asked for.
+    */
+   static Navigation resolveNavigation(String month, String secondMonth, boolean dual,
+                                       boolean yearView, boolean hasDates, String[] range,
+                                       String current1, String current2, int designMaxRows,
+                                       String assemblyName)
+   {
+      boolean wantsFirst = !isBlank(month);
+      boolean wantsSecond = !isBlank(secondMonth);
+
+      if(!wantsFirst && !wantsSecond) {
+         return null;
+      }
+
+      if(wantsSecond && !dual) {
+         throw new IllegalArgumentException(
+            "'secondMonth' needs a double calendar, and '" + assemblyName + "' is a single " +
+            "calendar. Pass doubleCalendar=true in the same call, or drop secondMonth. Nothing " +
+            "was changed.");
+      }
+
+      if(hasDates) {
+         throw new IllegalArgumentException(
+            "'" + (wantsFirst ? "month" : "secondMonth") + "' cannot be set: '" + assemblyName +
+            "' has dates selected, and a calendar always shows the month of its selection (in " +
+            "the image, the export and after reopening), so " + (wantsFirst && wantsSecond ?
+            "'month' and 'secondMonth' would" : "it would") + " not be visible. Clear it with " +
+            "clear_calendar first, or select dates in the month you want with " +
+            "set_calendar_dates. Nothing was changed.");
+      }
+
+      int[] first = wantsFirst ? parseMonth("month", month, yearView, assemblyName) :
+         parseStored(current1, yearView);
+      int[] second = wantsSecond ? parseMonth("secondMonth", secondMonth, yearView, assemblyName) :
+         dual ? parseStored(current2, yearView) : null;
+
+      if(wantsFirst) {
+         checkRange("month", first, range, yearView, designMaxRows, assemblyName);
+      }
+
+      if(wantsSecond) {
+         checkRange("secondMonth", second, range, yearView, designMaxRows, assemblyName);
+      }
+
+      if(dual && first != null && second != null && (wantsFirst || wantsSecond) &&
+         compare(second, first) < 0)
+      {
+         throw new IllegalArgumentException(
+            "'secondMonth' (" + iso(second, yearView) + ") is before 'month' (" +
+            iso(first, yearView) + "): the second calendar of '" + assemblyName + "' cannot " +
+            "show an earlier " + (yearView ? "year" : "month") + " than the first. Give " +
+            "secondMonth the same as or later than month. Nothing was changed.");
+      }
+
+      return new Navigation(wantsFirst ? store(first, yearView) : null,
+                            wantsSecond ? store(second, yearView) : null);
+   }
+
+   private static int[] parseMonth(String field, String value, boolean yearView,
+                                   String assemblyName)
+   {
+      String text = value.trim();
+      String shape = yearView ? "YYYY" : "YYYY-MM";
+      String pattern = yearView ? "\\d{4}" : "\\d{4}-(0[1-9]|1[0-2])";
+
+      if(!text.matches(pattern)) {
+         throw new IllegalArgumentException(
+            "'" + field + "' is '" + value + "', which '" + assemblyName + "' cannot display: " +
+            (yearView ? "it is in year view, so " : "") + "give an ISO " + shape + " (" +
+            (yearView ? "e.g. 2024" : "month 01-12, e.g. 2024-03") + "). Nothing was changed.");
+      }
+
+      return new int[] { Integer.parseInt(text.substring(0, 4)),
+                         yearView ? 0 : Integer.parseInt(text.substring(5)) - 1 };
+   }
+
+   /** A stored "year-month" (0-based) or "year" as {year, month}; null when empty or unreadable. */
+   private static int[] parseStored(String stored, boolean yearView) {
+      if(isBlank(stored)) {
+         return null;
+      }
+
+      try {
+         String[] parts = stored.trim().split("-");
+         int year = Integer.parseInt(parts[0].trim());
+
+         if(yearView) {
+            return new int[] { year, 0 };
+         }
+
+         return parts.length > 1 ? new int[] { year, Integer.parseInt(parts[1].trim()) } : null;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   private static int compare(int[] a, int[] b) {
+      return a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]);
+   }
+
+   private static void checkRange(String field, int[] value, String[] range, boolean yearView,
+                                  int designMaxRows, String assemblyName)
+   {
+      if(range == null || range.length != 2) {
+         return;
+      }
+
+      int[] min = parseRangeEnd(range[0]);
+      int[] max = parseRangeEnd(range[1]);
+      int[] v = yearView ? new int[] { value[0], 0 } : value;
+
+      if(yearView) {
+         min = min == null ? null : new int[] { min[0], 0 };
+         max = max == null ? null : new int[] { max[0], 0 };
+      }
+
+      if(min != null && compare(v, min) < 0 || max != null && compare(v, max) > 0) {
+         throw new IllegalArgumentException(
+            "'" + field + "' " + iso(value, yearView) + " is outside the selectable range of '" +
+            assemblyName + "' (" + (min == null ? "open" : iso(min, yearView)) + " to " +
+            (max == null ? "open" : iso(max, yearView)) + ")" + rangeBasis(designMaxRows) +
+            " The calendar would move to the nearest end of it. Nothing was changed.");
+      }
+   }
+
+   /** {@code year-month-day} with a 0-based month, as {year, month}; null for an open end. */
+   private static int[] parseRangeEnd(String end) {
+      if(isBlank(end)) {
+         return null;
+      }
+
+      try {
+         String[] parts = end.trim().split("-");
+         return new int[] { Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) };
+      }
+      catch(RuntimeException ex) {
+         return null;
+      }
+   }
+
+   /**
+    * A stored position converted to the shape of the view a toggle switches to: year view keeps
+    * only the year, month view gives a bare year a month. The month follows the browser
+    * calendar's own year-to-month toggle ({@code sendToggleYear}): the first calendar opens on
+    * January, or on the range's first month in the range's first year; the second calendar on
+    * December, or on the range's last month in the range's last year. A blank or unreadable
+    * position is returned as is (the calendar then shows today).
+    *
+    * @param range  {@code getRange()}: {@code year-month-day} with a 0-based month, a null end is
+    *               open; null when unbound.
+    * @param second the position belongs to the second calendar of a double calendar.
+    */
+   static String positionForView(String stored, boolean yearView, String[] range, boolean second) {
+      int[] value = parseStored(stored, true);
+
+      if(value == null) {
+         return stored;
+      }
+
+      if(yearView) {
+         return String.valueOf(value[0]);
+      }
+
+      if(parseStored(stored, false) != null) {
+         return stored;
+      }
+
+      int[] end = range == null || range.length != 2 ? null :
+         parseRangeEnd(second ? range[1] : range[0]);
+      int month = end != null && end[0] == value[0] ? end[1] : second ? 11 : 0;
+      return store(new int[] { value[0], month }, false);
+   }
+
+   private static String store(int[] value, boolean yearView) {
+      return yearView ? String.valueOf(value[0]) : value[0] + "-" + value[1];
+   }
+
+   private static String iso(int[] value, boolean yearView) {
+      return yearView ? String.format("%04d", value[0]) :
+         String.format("%04d-%02d", value[0], value[1] + 1);
+   }
+
+   /**
+    * A stored position (0-based month, or a year in year view) as the ISO text a caller passes to
+    * month/secondMonth; null when nothing readable is stored (the calendar then shows today). In
+    * year view either stored shape is read, because the Viewer writes {@code year-month} there
+    * too.
+    */
+   static String displayMonth(String stored, boolean yearView) {
+      int[] value = parseStored(stored, yearView);
+      return value == null ? null : iso(value, yearView);
+   }
+
+   /**
+    * What the calendar shows after setDisplay, as returned in {@code displayed}. For an explicit
+    * month/secondMonth both entries are always given (secondMonth on a double calendar). For a
+    * view toggle alone only a calendar with a stored position is reported: one with none shows
+    * today, and there is no position to tell the caller about.
+    *
+    * @return null when a toggle alone leaves no calendar with a position.
+    */
+   static Map<String, Object> displayed(String current1, String current2, boolean yearView,
+                                        boolean dual, boolean explicitMonth)
+   {
+      Map<String, Object> displayed = new LinkedHashMap<>();
+      String first = displayMonth(current1, yearView);
+      String second = dual ? displayMonth(current2, yearView) : null;
+
+      if(explicitMonth || first != null) {
+         displayed.put("month", first);
+      }
+
+      if(dual && (explicitMonth || second != null)) {
+         displayed.put("secondMonth", second);
+      }
+
+      return displayed.isEmpty() ? null : displayed;
+   }
+
+   private static boolean isBlank(String value) {
+      return value == null || value.isBlank();
+   }
+
+   /**
+    * Refuses dates for a calendar that has no column bound. Without a column the dates are stored
+    * and read back, but there is nothing for them to filter, so the write would report success
+    * while changing no query -- the same guard selection lists and trees apply.
+    */
+   private static void requireBoundColumn(CalendarVSAssembly calendar, String assemblyName) {
+      if(calendar.getDataRef() == null) {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' is a calendar with no column bound, so dates selected on it " +
+            "would filter nothing. Call set_selection_source with a date column first. No dates " +
+            "were stored.");
+      }
    }
 
    static final String DAY_SELECTION_SIDE_EFFECT =
@@ -357,9 +686,11 @@ public class CalendarDisplayService {
     * @param checked   the same dates after {@code checkDates}, which returns an entry unchanged
     *                  exactly when it is in range.
     * @param range     the selectable range, for the message.
+    * @param designMaxRows the viewsheet's design-mode sample size ({@code maxRows}, 0 for all
+    *                  rows), for the message.
     */
    static void validateInRange(String[] requested, String[] checked, String[] range,
-                               String assemblyName)
+                               int designMaxRows, String assemblyName)
    {
       if(checked == null || checked.length != requested.length) {
          return;
@@ -380,11 +711,31 @@ public class CalendarDisplayService {
 
          throw new IllegalArgumentException(
             "'" + assemblyName + "' cannot select " + String.join(", ", outside) + ": " +
-            (outside.size() == 1 ? "it is" : "they are") + " outside " + bounds + ", which " +
-            "covers the bound column's data and any min/max set on the calendar. The calendar " +
-            "would silently move " + (outside.size() == 1 ? "it" : "them") + " to the nearest " +
-            "end of that range instead.");
+            (outside.size() == 1 ? "it is" : "they are") + " outside " + bounds +
+            rangeBasis(designMaxRows) + " The calendar would silently move " +
+            (outside.size() == 1 ? "it" : "them") + " to the nearest end of that range instead.");
       }
+   }
+
+   /**
+    * Says what the selectable range is made of. While a viewsheet is being designed the range is
+    * computed from only its first {@code designMaxRows} source rows (0 reads them all), so on a
+    * larger table the range stops short of the table's later dates; the message names that limit
+    * and the property that widens it, and does not claim the table was cut, which the range (only
+    * a minimum and a maximum) cannot show.
+    *
+    * @return text that follows the range and ends with a period.
+    */
+   static String rangeBasis(int designMaxRows) {
+      if(designMaxRows <= 0) {
+         return ", which covers the bound column's data and any min/max set on the calendar.";
+      }
+
+      return ". While the dashboard is being designed the range is computed from only the first " +
+         designMaxRows + " rows of the source (the viewsheet's maxRows, 'Design mode sample data " +
+         "size') and any min/max set on the calendar, so a date that appears only after row " +
+         designMaxRows + " falls outside it even if the table has it. Raise maxRows, or set it to " +
+         "0 for all rows, with set_viewsheet_properties to widen the range.";
    }
 
    /**
@@ -523,9 +874,21 @@ public class CalendarDisplayService {
 
    static DisplayPlan plan(boolean isDouble, boolean isYearView, boolean isPeriod, boolean hasDates,
                            Boolean yearView, Boolean doubleCalendar, Boolean rangeComparison,
-                           String assemblyName)
+                           boolean comparisonEnabled, String assemblyName)
    {
       boolean wantsDouble = doubleCalendar != null ? doubleCalendar : isDouble;
+
+      // The Composer only offers the comparison toggle while calendar.dateCompare.enabled is true
+      // (or the calendar is already in comparison mode, so it can be switched off), but the
+      // service behind it does not check. Refused first so the caller is not told to pass
+      // doubleCalendar=true only to hit this on the next call.
+      if(rangeComparison != null && rangeComparison && !isPeriod && !comparisonEnabled) {
+         throw new IllegalArgumentException(
+            "rangeComparison is hidden and disabled on this server because the property " +
+            "calendar.dateCompare.enabled is false, so '" + assemblyName + "' cannot be switched " +
+            "to range comparison. To compare periods, use set_date_comparison on a chart or " +
+            "crosstab. rangeComparison=false is still accepted.");
+      }
 
       // Range comparison lives on the double calendar. The Composer hides the menu item unless
       // doubleCalendar is on (calendar-actions.ts: visible: () => this.model.doubleCalendar), and

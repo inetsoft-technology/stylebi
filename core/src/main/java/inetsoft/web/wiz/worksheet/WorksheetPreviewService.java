@@ -20,12 +20,19 @@ package inetsoft.web.wiz.worksheet;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.composition.event.AssetEventUtil;
+import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.filter.ColumnMapFilter;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.XNodeMetaTable;
+import inetsoft.report.internal.table.CancellableTableLens;
+import inetsoft.report.lens.xnode.XNodeTableLens;
+import inetsoft.sree.SreeEnv;
 import inetsoft.util.CoreTool;
 import inetsoft.util.TimedQueue;
+import inetsoft.uql.asset.TableAssembly;
+import inetsoft.uql.asset.Worksheet;
 import inetsoft.util.UserMessage;
 import inetsoft.web.wiz.pairing.PairingException;
 import inetsoft.web.wiz.service.RuntimeHeartbeatKeepAlive;
@@ -35,6 +42,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Returns a sample of data rows from a live {@link RuntimeWorksheet} table without
@@ -52,6 +61,160 @@ import java.util.*;
 @Service
 public class WorksheetPreviewService {
    private static final Logger LOG = LoggerFactory.getLogger(WorksheetPreviewService.class);
+
+   /**
+    * Server-side limit, in seconds, for one whole preview (query execution, row read and row-limit
+    * check). Default 110: it must stay below the plugin's 120 s fetch timeout so the server
+    * answers first and the abandoned query stops, but above the roughly 105 s a paginated REST
+    * tabular table legitimately needs (#79074). 0 disables the limit.
+    */
+   public static final String TIMEOUT_PROPERTY = "wiz.preview.timeout";
+   private static final long DEFAULT_TIMEOUT_MILLIS = 110_000L;
+   private static final long MAX_TIMEOUT_MILLIS = 24L * 60 * 60 * 1000;
+
+   // test hook; negative means read TIMEOUT_PROPERTY
+   private long timeoutMillis = -1L;
+
+   void setTimeoutMillis(long timeoutMillis) {
+      this.timeoutMillis = timeoutMillis;
+   }
+
+   long getTimeoutMillis() {
+      if(timeoutMillis >= 0) {
+         return timeoutMillis;
+      }
+
+      return parseTimeoutMillis(SreeEnv.getProperty(TIMEOUT_PROPERTY));
+   }
+
+   /**
+    * Converts the {@link #TIMEOUT_PROPERTY} value (seconds) to milliseconds. Blank or invalid
+    * values (including NaN, Infinity and negatives) give the default; zero disables the limit
+    * (returns 0); huge values are
+    * clamped so the scheduled time cannot overflow.
+    */
+   static long parseTimeoutMillis(String value) {
+      if(value == null || value.isBlank()) {
+         return DEFAULT_TIMEOUT_MILLIS;
+      }
+
+      double seconds;
+
+      try {
+         seconds = Double.parseDouble(value.trim());
+      }
+      catch(NumberFormatException e) {
+         seconds = Double.NaN;
+      }
+
+      // non-finite or negative values are mistakes, not a request to disable the limit
+      if(Double.isNaN(seconds) || Double.isInfinite(seconds) || seconds < 0) {
+         LOG.warn("Invalid value '{}' for {}, using the default", value, TIMEOUT_PROPERTY);
+         return DEFAULT_TIMEOUT_MILLIS;
+      }
+
+      // 0 means no limit, the same convention as query.runtime.timeout
+      if(seconds == 0) {
+         return 0L;
+      }
+
+      // a positive sub-millisecond value must not truncate to 0, which disables the limit
+      return Math.max(1L, (long) Math.min(seconds * 1000, MAX_TIMEOUT_MILLIS));
+   }
+
+   /**
+    * Bounds one preview. On expiry it flags the preview and cancels the table lens (if it
+    * exists yet), which releases a reader blocked in {@code moreRows} and stops the summary
+    * worker. It bounds the row read: a query still being built inside {@code getTableLens}
+    * (a non-lazy join/sort or a tabular fetch) is cancelled as soon as its lens exists, so the
+    * request returns only after that build finishes. The cancel runs on the shared
+    * {@link TimedQueue} thread, so it must stay non-blocking.
+    */
+   private static final class Watchdog {
+      private final long millis;
+      private final AtomicBoolean timedOut = new AtomicBoolean();
+      private final AtomicReference<TableLens> lens = new AtomicReference<>();
+      private TimedQueue.TimedRunnable task;
+
+      Watchdog(long millis) {
+         this.millis = millis;
+      }
+
+      void start() {
+         if(millis <= 0) {
+            return;
+         }
+
+         task = TimedQueue.add(new TimedQueue.TimedRunnable(millis) {
+            @Override
+            public void run() {
+               timedOut.set(true);
+               cancelLens();
+            }
+         });
+      }
+
+      void stop() {
+         if(task != null) {
+            TimedQueue.remove(task);
+         }
+      }
+
+      void setLens(TableLens l) {
+         lens.set(l);
+
+         // the limit may have expired while the lens was still being built
+         if(timedOut.get()) {
+            cancelLens();
+         }
+      }
+
+      private void cancelLens() {
+         TableLens l = lens.get();
+         TableLens nested = l == null ? null : Util.getNestedTable(l, CancellableTableLens.class);
+
+         if(nested != null) {
+            ((CancellableTableLens) nested).cancel();
+         }
+      }
+
+      private static String formatSeconds(long millis) {
+         return String.valueOf((millis + 999) / 1000);
+      }
+
+      /**
+       * Never let a cut-short read pass as a complete result, whatever cancelled it.
+       */
+      void check(String tableName) throws PairingException {
+         if(timedOut.get()) {
+            throw new PairingException("Preview of worksheet table '" + tableName
+               + "' timed out after " + formatSeconds(millis) + " s and was cancelled. Add a filter or"
+               + " an aggregation to reduce the data, or preview a smaller table.");
+         }
+
+         // deep check: a cancelled shared base under a non-cancelled outer lens also cuts the
+         // rows short while the outer lens completes normally
+         TableLens l = lens.get();
+
+         if(l != null && AssetDataCache.isCancelled(l)) {
+            // a row-fetch failure also leaves the lens cancelled; report its cause, a user
+            // cancel has none
+            Exception loadException = AssetDataCache.getLoadException(l);
+
+            if(loadException != null) {
+               throw new PairingException("Failed to execute worksheet query for '" + tableName
+                  + "': " + XNodeTableLens.getRootCauseMessage(loadException), loadException);
+            }
+
+            throw new PairingException("Preview of worksheet table '" + tableName
+               + "' was cancelled before it finished, so the rows are incomplete. Most often an"
+               + " earlier preview of the same table reached its time limit (or its caller gave"
+               + " up) while this call was waiting on the same data fetch, and that stop"
+               + " cancelled the shared fetch; a retry starts a fresh fetch. It can also mean"
+               + " the worksheet was closed or loading was cancelled. Retry.");
+         }
+      }
+   }
 
    /**
     * Query up to {@code limit} rows from the named table in the live worksheet, starting
@@ -82,15 +245,20 @@ public class WorksheetPreviewService {
       // call's cause, and this call's own must not leak into the next one.
       XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.remove();
 
+      Watchdog watchdog = new Watchdog(getTimeoutMillis());
+      watchdog.start();
+
       try {
-         return preview0(rws, tableName, offset, limit);
+         return preview0(rws, tableName, offset, limit, watchdog);
       }
       finally {
+         watchdog.stop();
          XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.remove();
       }
    }
 
-   private PreviewResult preview0(RuntimeWorksheet rws, String tableName, int offset, int limit)
+   private PreviewResult preview0(RuntimeWorksheet rws, String tableName, int offset, int limit,
+                                  Watchdog watchdog)
       throws PairingException
    {
       AssetQuerySandbox box = rws.getAssetQuerySandbox();
@@ -114,6 +282,9 @@ public class WorksheetPreviewService {
       // runtime sheet). Snapshot the variable-bearing structures and restore them after.
       Map<String, ConditionSnapshot> snapshots = snapshotConditions(rws.getWorksheet());
       TableLens lens;
+      // Bug #79595: read right after the execution (variables still substituted), but raised
+      // below with the other warnings; independent of any cached execution.
+      List<String> upstreamLoss = List.of();
       // See RuntimeHeartbeatKeepAlive's own class comment: keeps the runtime's heartbeat fresh
       // for the duration of the blocking query below, so WorksheetEngine's recycle sweep never
       // disposes it mid-query.
@@ -121,8 +292,15 @@ public class WorksheetPreviewService {
 
       try {
          lens = box.getTableLens(tableName, AssetQuerySandbox.RUNTIME_MODE);
+         watchdog.setLens(lens);
+
+         if(lens != null) {
+            upstreamLoss = WorksheetColumnLoss.missingUpstreamInputs(
+               rws.getWorksheet(), box, tableName);
+         }
       }
       catch(Exception e) {
+         watchdog.check(tableName);
          String cause = XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.get();
 
          if(cause != null && !cause.isBlank()) {
@@ -192,6 +370,13 @@ public class WorksheetPreviewService {
          // detects that path without parsing text. getUserMessage() consumes the pending
          // message, hence it is read once here and carried forward.
          List<String> warnings = new ArrayList<>(captureWarnings());
+
+         for(String loss : upstreamLoss) {
+            if(warnings.stream().noneMatch(w -> w.contains(loss))) {
+               warnings.add(loss);
+            }
+         }
+
          String limitMessage = Util.getColumnLimitMessage();
          // pending messages are merged into one newline-joined string, so match by substring
          boolean limited = warnings.stream().anyMatch(w -> w.contains(limitMessage));
@@ -243,12 +428,47 @@ public class WorksheetPreviewService {
          // a message raised lazily while reading rows (e.g. a sort script error) is still reported
          warnings.addAll(captureWarnings());
 
+         RowLimit rowLimit = detectRowLimit(rws.getWorksheet(), tableName, lens);
+         watchdog.check(tableName);
+
          return new PreviewResult(rows, warnings,
-                                  limited ? new ColumnLimit(true, maxCols, total) : null);
+                                  limited ? new ColumnLimit(true, maxCols, total) : null,
+                                  rowLimit);
       }
       catch(RuntimeException e) {
+         watchdog.check(tableName);
          throw new PairingException("Failed to read result columns for '"
                                     + tableName + "': " + e.getMessage(), e);
+      }
+   }
+
+   /**
+    * Reports the row limit the executed table's result has reached, if any: the table's own max
+    * rows or the administrator's runtime query limit. Composer states the same through
+    * {@link AssetEventUtil#getExceededMsg}; the runtime-mode variant is used here because this
+    * endpoint executes in {@link AssetQuerySandbox#RUNTIME_MODE}, where the design-only preview
+    * limit never applies. A table holding exactly as many rows as the limit also reports it, as
+    * Composer does, since the rows are indistinguishable from a truncated result.
+    * <p>Row 0 of the lens is the header, so "the result has at least {@code n} rows" is
+    * {@code lens.moreRows(n)}. The check is bounded by the limit itself.</p>
+    */
+   private static RowLimit detectRowLimit(Worksheet ws, String tableName, TableLens lens) {
+      if(ws == null || !(ws.getAssembly(tableName) instanceof TableAssembly table)) {
+         return null;
+      }
+
+      try {
+         AssetEventUtil.ExceededLimit exceeded =
+            AssetEventUtil.getExceededLimit(table, lens::moreRows, true);
+
+         return exceeded == null ? null :
+            new RowLimit(true, exceeded.limit(), exceeded.admin() ? "admin" : "table",
+                         exceeded.message());
+      }
+      catch(RuntimeException e) {
+         // The rows were already produced; a failure to count them must not fail the preview.
+         LOG.warn("Failed to check the row limit of worksheet table '{}'", tableName, e);
+         return null;
       }
    }
 
@@ -281,12 +501,32 @@ public class WorksheetPreviewService {
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record PreviewResult(List<Map<String, Object>> rows, List<String> warnings,
-                               ColumnLimit columnLimit)
+                               ColumnLimit columnLimit, RowLimit rowLimit)
    {
       public PreviewResult(List<Map<String, Object>> rows, List<String> warnings) {
-         this(rows, warnings, null);
+         this(rows, warnings, null, null);
+      }
+
+      public PreviewResult(List<Map<String, Object>> rows, List<String> warnings,
+                           ColumnLimit columnLimit)
+      {
+         this(rows, warnings, columnLimit, null);
       }
    }
+
+   /**
+    * Structured counterpart of Composer's "Table max rows (N) reached." notice. Present on
+    * {@link PreviewResult} only when the table's result reached a row limit, regardless of the
+    * preview's own {@code offset}/{@code limit}.
+    *
+    * @param reached always {@code true} when present
+    * @param limit   the number of rows the limit allows
+    * @param kind    {@code "table"} for the table's own max rows, {@code "admin"} for the
+    *                administrator's runtime query limit
+    * @param message the message Composer shows for it
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record RowLimit(boolean reached, int limit, String kind, String message) {}
 
    /**
     * Structured counterpart of the column-limit warning. Present on {@link PreviewResult} only
@@ -379,7 +619,8 @@ public class WorksheetPreviewService {
 
    /**
     * Convert a cell value to a JSON-safe type.  Primitive wrappers, Strings, and
-    * null pass through unchanged.  Anything else (e.g. PostgreSQL PGobject for
+    * null pass through unchanged, except a Long, BigInteger or BigDecimal that a double cannot
+    * hold exactly, which becomes its decimal String (Bug #82291).  Anything else (e.g. PostgreSQL PGobject for
     * tsvector/enum, byte arrays, custom JDBC types) is converted to its String
     * representation so Jackson can always serialize the response without breaking
     * gzip or JSON encoding.
@@ -387,6 +628,24 @@ public class WorksheetPreviewService {
    private static Object toJsonSafe(Object value) {
       if(value == null) {
          return null;
+      }
+
+      // an integral or decimal the JSON reader's double cannot hold exactly (a Long above 2^53, a
+      // BigInteger, a long BigDecimal) goes out as its decimal text, so the digits survive
+      if(value instanceof Long || value instanceof java.math.BigInteger) {
+         java.math.BigInteger big = value instanceof Long ?
+            java.math.BigInteger.valueOf((Long) value) : (java.math.BigInteger) value;
+         return big.abs().compareTo(java.math.BigInteger.ONE.shiftLeft(53)) > 0 ?
+            big.toString() : value;
+      }
+
+      if(value instanceof java.math.BigDecimal) {
+         java.math.BigDecimal dec = (java.math.BigDecimal) value;
+         double d = dec.doubleValue();
+         // BigDecimal.valueOf uses the shortest text of the double, which is what a JSON reader
+         // prints back, so 12.34 stays a number and only digits a double drops become text
+         return Double.isInfinite(d) || java.math.BigDecimal.valueOf(d).compareTo(dec) != 0 ?
+            dec.toPlainString() : value;
       }
 
       if(value instanceof String || value instanceof Number || value instanceof Boolean) {

@@ -393,7 +393,11 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
             ((TableAssembly) assembly).clearCache();
          }
 
-         if(primary == null && assembly.isVisible()) {
+         // a table hidden from viewsheets (visibleTable=false) must never be auto-promoted
+         // to primary; a primary is always visible (see WSPrimaryService)
+         if(primary == null && assembly.isVisible() &&
+            !(assembly instanceof TableAssembly table && !table.isVisibleTable()))
+         {
             primary = name;
          }
       }
@@ -715,6 +719,20 @@ public class Worksheet extends AbstractSheet implements VariableProvider {
 
       removeOrphanedOuterAssemblies();
       return ok;
+   }
+
+   /**
+    * Check if opening this worksheet would copy the assemblies of at least one outer mirror
+    * again from its source worksheet, i.e. if {@link #updateMirrors} has anything to do.
+    */
+   public synchronized boolean hasUpdatableOuterMirror() {
+      for(WSAssembly assembly : assemblies) {
+         if(assembly instanceof MirrorAssembly && isUpdatedOnLoad((MirrorAssembly) assembly)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**

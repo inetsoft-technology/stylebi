@@ -21,6 +21,8 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import org.immutables.value.Value;
 
+import javax.annotation.Nullable;
+
 @Value.Immutable
 @JsonSerialize(as = ImmutablePortalModel.class)
 @JsonDeserialize(as = ImmutablePortalModel.class)
@@ -28,6 +30,14 @@ public abstract class PortalModel {
    public abstract CurrentUserModel currentUser();
    public abstract boolean helpVisible();
    public abstract boolean aiAssistantVisible();
+   public abstract boolean wizVisible();
+   /**
+    * Whether the visible Wiz button can be used: the user also holds Visual Composer > Viewsheet
+    * and Worksheet. A button that is visible but not enabled is shown disabled.
+    */
+   public abstract boolean wizEnabled();
+   @Nullable
+   public abstract String wizUrl();
    public abstract boolean preferencesVisible();
    public abstract boolean logoutVisible();
    public abstract boolean homeVisible();

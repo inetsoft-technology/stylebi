@@ -236,6 +236,19 @@ public class VSInputService {
    }
 
    /**
+    * Computes the grid point {@code min + n * increment} nearest to {@code value}. The product
+    * and sum are done in decimal (via the shortest decimal form of each double) so an inexact
+    * binary increment such as 0.05 or 0.1 does not leave noise like 0.15000000000000002; the
+    * noise grows with the number of steps and with a non-zero min.
+    */
+   private static double snapToGrid(double value, double min, double increment) {
+      long steps = Math.round((value - min) / increment);
+
+      return BigDecimal.valueOf(steps).multiply(BigDecimal.valueOf(increment))
+         .add(BigDecimal.valueOf(min)).doubleValue();
+   }
+
+   /**
     * Rounds a slider's incoming value onto its increment grid when "Snap to Increment" is on.
     *
     * <p>Snapping used to live only in the browser — {@code vs-slider.component.ts}'s own
@@ -254,7 +267,8 @@ public class VSInputService {
     * @return the snapped value, or the value unchanged when snap is off, the increment is
     *         unusable, or the value is not a number.
     */
-   private static Object snapToIncrement(SliderVSAssemblyInfo info, Object obj) {
+   // package-private for VSInputServiceSnapTest
+   static Object snapToIncrement(SliderVSAssemblyInfo info, Object obj) {
       if(!(obj instanceof Number num) || !info.isSnap()) {
          return obj;
       }
@@ -267,7 +281,7 @@ public class VSInputService {
 
       double value = num.doubleValue();
       double min = info.getMin();
-      double snapped = Math.round((value - min) / increment) * increment + min;
+      double snapped = snapToGrid(value, min, increment);
 
       if(snapped == value) {
          return obj;
@@ -1164,12 +1178,18 @@ public class VSInputService {
       sliderAssemblyInfo.setMinValue(numericRangePaneModel.getMinimum());
       sliderAssemblyInfo.setMaxValue(numericRangePaneModel.getMaximum());
 
-      if(sliderAssemblyInfo.getSelectedObject() instanceof Number &&
+      // a script or variable bound written just above has no runtime value yet, and getMin()/
+      // getMax() then report the 0/100 fallback instead of the bound, so only a static side
+      // can be clamped against
+      boolean clampMin = !VSUtil.isDynamicValue(sliderAssemblyInfo.getMinValue());
+      boolean clampMax = !VSUtil.isDynamicValue(sliderAssemblyInfo.getMaxValue());
+
+      if(clampMin && sliderAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) sliderAssemblyInfo.getSelectedObject()).doubleValue() < sliderAssemblyInfo.getMin()){
          sliderAssemblyInfo.setSelectedObject(sliderAssemblyInfo.getMin());
       }
 
-      if(sliderAssemblyInfo.getSelectedObject() instanceof Number &&
+      if(clampMax && sliderAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) sliderAssemblyInfo.getSelectedObject()).doubleValue() > sliderAssemblyInfo.getMax()){
          sliderAssemblyInfo.setSelectedObject(sliderAssemblyInfo.getMax());
       }
@@ -1813,7 +1833,20 @@ public class VSInputService {
                ListData listData = new ListData();
                listData.setDataType(variableListDialogModel.getDataType());
                listData.setDataType(dtype);
-               listData.setLabels(variableListDialogModel.getLabels());
+               String[] labels = variableListDialogModel.getLabels();
+
+               // a list given as values only is still a closed list: the labels default to the
+               // typed values, the same as a list the dialog sends with one label per value
+               if(labels.length == 0 && values.size() > 0) {
+                  labels = new String[values.size()];
+
+                  for(int i = 0; i < labels.length; i++) {
+                     String text = variableListDialogModel.getValues()[i];
+                     labels[i] = "__null__".equals(text) ? null : text;
+                  }
+               }
+
+               listData.setLabels(labels);
                listData.setValues(values.toArray());
                comboBoxColumnOption.setListData(listData);
             }
@@ -1839,6 +1872,11 @@ public class VSInputService {
       }
 
       cols.setAttribute(col, formRef);
+
+      // a runtime execute restores a combo box list from the cached entry of the previous one
+      final int optionCol = col;
+      rvs.getViewsheetSandbox().ifPresent(
+         box -> box.resetFormOptionData(assembly.getAbsoluteName(), optionCol));
 
       int hint = VSAssembly.OUTPUT_DATA_CHANGED;
       this.coreLifecycleService
@@ -2379,12 +2417,18 @@ public class VSInputService {
       spinnerAssemblyInfo.setMinValue(numericRangePaneModel.getMinimum());
       spinnerAssemblyInfo.setMaxValue(numericRangePaneModel.getMaximum());
 
-      if(spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
+      // a script or variable bound written just above has no runtime value yet, and getMin()/
+      // getMax() then report the 0/100 fallback instead of the bound, so only a static side
+      // can be clamped against
+      boolean clampMin = !VSUtil.isDynamicValue(spinnerAssemblyInfo.getMinValue());
+      boolean clampMax = !VSUtil.isDynamicValue(spinnerAssemblyInfo.getMaxValue());
+
+      if(clampMin && spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) spinnerAssemblyInfo.getSelectedObject()).doubleValue() < spinnerAssemblyInfo.getMin()){
          spinnerAssemblyInfo.setSelectedObject(spinnerAssemblyInfo.getMin());
       }
 
-      if(spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
+      if(clampMax && spinnerAssemblyInfo.getSelectedObject() instanceof Number &&
          ((Number) spinnerAssemblyInfo.getSelectedObject()).doubleValue() > spinnerAssemblyInfo.getMax()){
          spinnerAssemblyInfo.setSelectedObject(spinnerAssemblyInfo.getMax());
       }
@@ -2406,7 +2450,20 @@ public class VSInputService {
       if(dataInputPaneModel.getDefaultValue() != null) {
          try {
             double dvalue = Double.valueOf(dataInputPaneModel.getDefaultValue());
-            spinnerAssemblyInfo.setValue(dvalue);
+            // a non-finite value is ignored like unparsable text; a finite one is clamped to
+            // the static sides of the range just applied above, matching the selected-object
+            // clamp
+            if(Double.isFinite(dvalue)) {
+               if(clampMin) {
+                  dvalue = Math.max(dvalue, spinnerAssemblyInfo.getMin());
+               }
+
+               if(clampMax) {
+                  dvalue = Math.min(dvalue, spinnerAssemblyInfo.getMax());
+               }
+
+               spinnerAssemblyInfo.setValue(dvalue);
+            }
          }
          catch(Exception e) {
             //ignore it.
@@ -2947,6 +3004,36 @@ public class VSInputService {
       return hint;
    }
 
+   /**
+    * Converts a requested value into the value the input stores for it: a calendar combo box's
+    * wall clock date becomes the date it names, every value is converted to the assembly's data
+    * type (a date or time input drops what its type cannot hold), and a slider with snap on moves
+    * it onto its increment grid. This is the conversion {@code applySelection0} applies before
+    * {@code setSelectedObject}; callers that need to know what a write will be stored as (the
+    * wiz {@code InputValueService}) use it too, so the two never drift apart. Only the first value
+    * is converted: a check box converts each of its values separately.
+    *
+    * @param values the requested value(s), or null for none.
+    *
+    * @return the value to hand to {@code setSelectedObject}.
+    */
+   public static Object convertSelected(InputVSAssemblyInfo info, String type, Object[] values) {
+      // don't write back into values[], it may alias the caller's array
+      Object firstValue = values == null || values.length == 0 ? null : values[0];
+
+      if(firstValue != null && info instanceof ComboBoxVSAssemblyInfo cinfo && cinfo.isCalendar()) {
+         firstValue = convertWallClockDate(type, firstValue);
+      }
+
+      Object obj = firstValue == null ? null : Tool.getData(type, firstValue);
+
+      if(values !=null && values.length > 0 && obj == null && type.equals(CoreTool.BOOLEAN) && values[0].equals("")) {
+         obj = "";
+      }
+
+      return info instanceof SliderVSAssemblyInfo sinfo ? snapToIncrement(sinfo, obj) : obj;
+   }
+
    private int applySelection0(RuntimeViewsheet rvs, String assemblyName, Object selectedObject,
                                 CommandDispatcher dispatcher)
       throws Exception
@@ -2982,24 +3069,12 @@ public class VSInputService {
 
       InputVSAssemblyInfo info = (InputVSAssemblyInfo) assembly.getVSAssemblyInfo();
       String type = assembly.getDataType();
-
-      // don't write back into values[], it may alias the caller's array
-      Object firstValue = values == null || values.length == 0 ? null : values[0];
-
-      if(firstValue != null && info instanceof ComboBoxVSAssemblyInfo cinfo && cinfo.isCalendar()) {
-         firstValue = convertWallClockDate(type, firstValue);
-      }
-
-      Object obj = firstValue == null ? null : Tool.getData(type, firstValue);
-
-      if(values !=null && values.length > 0 && obj == null && type.equals(CoreTool.BOOLEAN) && values[0].equals("")) {
-         obj = "";
-      }
+      Object obj = convertSelected(info, type, values);
 
       int hint0;
 
-      if(info instanceof SliderVSAssemblyInfo sinfo) {
-         hint0 = info.setSelectedObject(snapToIncrement(sinfo, obj));
+      if(info instanceof SliderVSAssemblyInfo) {
+         hint0 = info.setSelectedObject(obj);
          coreLifecycleService.refreshVSAssembly(rvs, info.getAbsoluteName(), dispatcher);
       }
       else if(info instanceof SpinnerVSAssemblyInfo) {
@@ -4055,12 +4130,10 @@ public class VSInputService {
                                        assembly);
       }
 
-      String tname = iassembly.getTableName();
+      // an empty table name is unbound too (the property dialog stores "" for no binding),
+      // so its value must go under the input's own name like ViewsheetSandbox does
+      String tname = iassembly.getBindingTargetName();
       VariableTable vt = wbox.getVariableTable();
-
-      if(iassembly.isVariable() && tname != null && tname.contains("$(")) {
-         tname = tname.substring(2, tname.length() - 1);
-      }
 
       if(tname != null) {
          Assembly ass = ws.getAssembly(tname);

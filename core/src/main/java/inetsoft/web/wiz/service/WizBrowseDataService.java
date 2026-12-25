@@ -21,24 +21,35 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.cluster.*;
 import inetsoft.report.composition.*;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
-import inetsoft.uql.viewsheet.BindableVSAssembly;
-import inetsoft.uql.viewsheet.VSAssembly;
-import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.erm.DataRefWrapper;
+import inetsoft.uql.viewsheet.*;
 import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.BrowseDataController;
 import inetsoft.web.composer.model.BrowseDataModel;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.model.WizBrowseDataResponse;
+import inetsoft.web.wiz.binding.BindableColumns;
+import inetsoft.web.wiz.binding.BindableFieldsService;
+import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.binding.model.FieldRef;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 @ClusterProxy
 public class WizBrowseDataService {
-   public WizBrowseDataService(ViewsheetService viewsheetService) {
+   public WizBrowseDataService(ViewsheetService viewsheetService,
+                               BindableFieldsService fieldsService)
+   {
       this.viewsheetService = viewsheetService;
+      this.fieldsService = fieldsService;
    }
 
    /**
@@ -82,6 +93,16 @@ public class WizBrowseDataService {
 
       ColumnRef columnRef = dataRef instanceof ColumnRef ? (ColumnRef) dataRef : new ColumnRef(dataRef);
 
+      // An unknown column must be refused by name, not browsed: it used to come back as an empty
+      // value list, which the caller reads as "the column has no such value". A name that differs
+      // only by case is browsed under the column's real spelling.
+      String column = columnRef.getAttribute();
+      String resolved = resolveColumn(rvs.getID(), assemblyName, column, principal);
+
+      if(resolved != null && !resolved.equals(column)) {
+         columnRef = new ColumnRef(new AttributeRef(resolved));
+      }
+
       browseDataController.setColumn(columnRef);
       browseDataController.setName(wsTableName);
 
@@ -107,6 +128,46 @@ public class WizBrowseDataService {
       }
 
       return response;
+   }
+
+   /**
+    * Resolves {@code column} against the columns of the assembly's source: a case-only difference
+    * becomes the real spelling, an unknown name is refused. A name that is not a source column
+    * but is shaped like an aggregate header ({@code Sum(Total)}) is a measure, not a column a
+    * condition value can be resolved against; it is refused naming it. The check fails open when
+    * the column listing is unavailable.
+    *
+    * @param runtimeId the live runtime id ({@code rvs.getID()}).
+    */
+   String resolveColumn(String runtimeId, String assemblyName, String column, Principal principal) {
+      if(column == null || column.isBlank()) {
+         return column;
+      }
+
+      try {
+         List<BindableTable> tables = fieldsService.list(runtimeId, assemblyName, principal);
+         List<FieldRef> canonical = BindableColumns.canonicalize(
+            tables, assemblyName, null,
+            List.of(new FieldRef(column, "dimension", null, null, null, null, null, null,
+                                 null, null, null, null, null, null)));
+         String resolved = canonical.get(0).column();
+         BindableColumns.requireSourceColumns(tables, assemblyName, List.of(resolved));
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         if(FORMULA_HEADER.matcher(column).matches()) {
+            throw new IllegalArgumentException(
+               "'" + column + "' is not a source column of '" + assemblyName + "'; a measure " +
+               "header cannot be resolved as a condition value column. " + e.getMessage(), e);
+         }
+
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not list bindable columns for {}; skipping the column check",
+                   assemblyName, e);
+         return column;
+      }
    }
 
    /**
@@ -137,5 +198,8 @@ public class WizBrowseDataService {
       return wsTableName;
    }
 
+   private static final Pattern FORMULA_HEADER = Pattern.compile("^[A-Za-z][A-Za-z ]*[(].*[)]$");
+   private static final Logger LOG = LoggerFactory.getLogger(WizBrowseDataService.class);
    private final ViewsheetService viewsheetService;
+   private final BindableFieldsService fieldsService;
 }

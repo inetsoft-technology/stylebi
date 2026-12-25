@@ -18,6 +18,9 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.web.wiz.pairing.DynamicValueName;
+import inetsoft.web.wiz.pairing.EditorContext;
+import inetsoft.web.wiz.pairing.HyperlinkRegionName;
 import inetsoft.web.wiz.pairing.PairingException;
 
 import java.nio.charset.StandardCharsets;
@@ -37,7 +40,8 @@ import java.util.Set;
 public final class ScriptTarget {
    public enum Location {
       VS_INIT, VS_LOAD, ASSEMBLY, ASSEMBLY_ONCLICK, CALC_FIELD,
-      WORKSHEET_EXPRESSION, WORKSHEET_CONDITION, WORKSHEET_CONDITION_VALUE
+      WORKSHEET_EXPRESSION, WORKSHEET_CONDITION, WORKSHEET_CONDITION_VALUE, VS_CONDITION_VALUE,
+      DYNAMIC_VALUE, WORKSHEET_VARIABLE_DEFAULT, VS_HYPERLINK_EXPRESSION, WORKSHEET_SQL_QUERY
    }
 
    /**
@@ -102,11 +106,63 @@ public final class ScriptTarget {
        * built and tested for whole-sheet sessions and direct worksheet-chat tool calls, which
        * genuinely do mean "replace the whole condition".
        */
-      WORKSHEET_CONDITION_VALUE("worksheetConditionValue", Location.WORKSHEET_CONDITION_VALUE);
+      WORKSHEET_CONDITION_VALUE("worksheetConditionValue", Location.WORKSHEET_CONDITION_VALUE),
+
+      /**
+       * ONE expression-typed value slot of a viewsheet assembly's Condition (filter) or Highlight
+       * dialog. Draft-only: {@code assemblyName()} is the viewsheet assembly that owns the
+       * condition and {@code name()} is {@code "filter"} or {@code "highlight:<highlight name>"}
+       * (see {@link inetsoft.web.wiz.pairing.EditorContext#parseVsConditionName}). Names the open
+       * dialog's working copy, which the server cannot see, so it is served only by the
+       * draft-push path of {@code ScriptEditService}/{@code ScriptReadService} and never reads or
+       * writes the runtime viewsheet.
+       */
+      VS_CONDITION_VALUE("vsConditionValue", Location.VS_CONDITION_VALUE, true),
+
+      /**
+       * ONE dynamic value (a Value / Variable / Expression field) of a Composer dialog, in its
+       * Expression mode. Draft-only, like {@link #VS_CONDITION_VALUE}: {@code assemblyName()} is
+       * the viewsheet assembly whose dialog the user is in and {@code name()} says which field, in
+       * the plugin's own vocabulary (see {@link inetsoft.web.wiz.pairing.DynamicValueName}). The
+       * value lives in the user's open dialog, so it is served only by the draft-push path and
+       * never reads or writes the runtime viewsheet.
+       */
+      DYNAMIC_VALUE("dynamicValue", Location.DYNAMIC_VALUE, true),
+
+      /**
+       * The Expression default value of a worksheet variable, in the user's open Variable
+       * Properties dialog. Draft-only and worksheet-only: {@code assemblyName()} is the variable's
+       * name (the name typed so far for a variable that does not exist yet) and there is no
+       * {@code name()}, because a variable has exactly one default value.
+       */
+      WORKSHEET_VARIABLE_DEFAULT("worksheetVariableDefault", Location.WORKSHEET_VARIABLE_DEFAULT,
+                                 true),
+
+      /**
+       * The Web Link Expression of ONE hyperlink in the user's open Hyperlink dialog.
+       * Draft-only and viewsheet-only: {@code assemblyName()} is the viewsheet assembly that owns
+       * the link and {@code name()} is the region key (see
+       * {@link inetsoft.web.wiz.pairing.HyperlinkRegionName}).
+       */
+      VS_HYPERLINK_EXPRESSION("vsHyperlinkExpression", Location.VS_HYPERLINK_EXPRESSION, true),
+
+      /**
+       * The SQL text of a worksheet query table, in the user's open Database Query dialog.
+       * Draft-only and worksheet-only: {@code assemblyName()} is the query table's name (the name
+       * the dialog was opened with for a query that does not exist yet) and there is no
+       * {@code name()}. Gated by the Free Form SQL permission on every path, which is checked
+       * one layer above {@link PaneScopeService} because it needs a principal.
+       */
+      WORKSHEET_SQL_QUERY("worksheetSqlQuery", Location.WORKSHEET_SQL_QUERY, true);
 
       Kind(String wireName, Location location) {
+         this(wireName, location, false);
+      }
+
+      Kind(String wireName, Location location, boolean draftOnly) {
          this.wireName = wireName;
          this.location = location;
+         this.draftOnly = draftOnly;
       }
 
       public String wireName() {
@@ -116,6 +172,17 @@ public final class ScriptTarget {
       /** The internal dispatch key, or {@code null} for a kind no service can serve yet. */
       public Location location() {
          return location;
+      }
+
+      /**
+       * Whether this kind's value lives only in the user's open dialog (an unsaved working copy),
+       * so it is read as an empty pending draft and written by pushing text into that dialog --
+       * never by touching the runtime viewsheet. Every place that must treat such a kind alike
+       * (the controller's write branch, execute, context, list, read, write and enable refusals)
+       * keys on this rather than on a single constant.
+       */
+      public boolean isDraftOnly() {
+         return draftOnly;
       }
 
       /**
@@ -160,7 +227,8 @@ public final class ScriptTarget {
       private static boolean isExpressionLevel(Location location) {
          return switch(location) {
             case CALC_FIELD, WORKSHEET_EXPRESSION, WORKSHEET_CONDITION,
-               WORKSHEET_CONDITION_VALUE -> true;
+               WORKSHEET_CONDITION_VALUE, VS_CONDITION_VALUE, DYNAMIC_VALUE,
+               WORKSHEET_VARIABLE_DEFAULT, VS_HYPERLINK_EXPRESSION, WORKSHEET_SQL_QUERY -> true;
             case VS_INIT, VS_LOAD, ASSEMBLY, ASSEMBLY_ONCLICK -> false;
          };
       }
@@ -194,6 +262,7 @@ public final class ScriptTarget {
 
       private final String wireName;
       private final Location location;
+      private final boolean draftOnly;
    }
 
    private ScriptTarget(Kind kind, String assemblyName) {
@@ -261,6 +330,75 @@ public final class ScriptTarget {
             "editor; this session is bound to a whole viewsheet.");
       }
 
+      if(kind == Kind.VS_CONDITION_VALUE) {
+         if(assemblyName == null || assemblyName.isBlank()) {
+            throw new PairingException(
+               "kind 'vsConditionValue' requires 'assembly' - the table/chart/... that owns the " +
+               "condition.");
+         }
+
+         if(EditorContext.parseVsConditionName(name) == null) {
+            throw new PairingException(
+               "kind 'vsConditionValue' requires 'name': \"filter\" or \"highlight:<highlight " +
+               "name>\".");
+         }
+
+         return new ScriptTarget(kind, assemblyName, name);
+      }
+
+      if(kind == Kind.DYNAMIC_VALUE) {
+         if(assemblyName == null || assemblyName.isBlank()) {
+            throw new PairingException(
+               "kind 'dynamicValue' requires 'assembly' - the viewsheet assembly that owns the " +
+               "field.");
+         }
+
+         String problem = DynamicValueName.problem(name);
+
+         if(problem != null) {
+            throw new PairingException(
+               "kind 'dynamicValue' requires a valid 'name': " + problem);
+         }
+
+         return new ScriptTarget(kind, assemblyName, name);
+      }
+
+      if(kind == Kind.VS_HYPERLINK_EXPRESSION) {
+         if(assemblyName == null || assemblyName.isBlank()) {
+            throw new PairingException(
+               "kind 'vsHyperlinkExpression' requires 'assembly' - the viewsheet assembly that " +
+               "owns the hyperlink.");
+         }
+
+         String problem = HyperlinkRegionName.problem(name);
+
+         if(problem != null) {
+            throw new PairingException(
+               "kind 'vsHyperlinkExpression' requires a valid 'name': " + problem);
+         }
+
+         return new ScriptTarget(kind, assemblyName, name);
+      }
+
+      if(kind == Kind.WORKSHEET_VARIABLE_DEFAULT || kind == Kind.WORKSHEET_SQL_QUERY) {
+         String owner = kind == Kind.WORKSHEET_SQL_QUERY ? "query table" : "variable";
+
+         if(assemblyName == null || assemblyName.isBlank()) {
+            throw new PairingException(
+               "kind '" + kind.wireName() + "' requires 'assembly' - the name of the " + owner +
+               ".");
+         }
+
+         if(name != null && !name.isBlank()) {
+            throw new PairingException(
+               "kind '" + kind.wireName() + "' takes no 'name'; only " +
+               String.join(", ", NAMED_KINDS.stream().map(Kind::wireName).sorted().toList()) +
+               " are addressed by one.");
+         }
+
+         return new ScriptTarget(kind, assemblyName, null);
+      }
+
       if(COLUMN_ADDRESSED_KINDS.contains(kind)) {
          if(assemblyName == null || assemblyName.isBlank()) {
             throw new PairingException(
@@ -279,7 +417,7 @@ public final class ScriptTarget {
       if(name != null && !name.isBlank()) {
          throw new PairingException(
             "kind '" + kind.wireName() + "' takes no 'name'; only " +
-            String.join(", ", COLUMN_ADDRESSED_KINDS.stream().map(Kind::wireName).sorted().toList()) +
+            String.join(", ", NAMED_KINDS.stream().map(Kind::wireName).sorted().toList()) +
             " are addressed by one.");
       }
 
@@ -540,6 +678,11 @@ public final class ScriptTarget {
          // Same reasoning as CALC_FIELD/WORKSHEET_EXPRESSION/WORKSHEET_CONDITION above: no
          // legacy parseable form, display string only.
          case WORKSHEET_CONDITION_VALUE -> "worksheetConditionValue:" + assemblyName + ":" + name;
+         case VS_CONDITION_VALUE -> "vsConditionValue:" + assemblyName + ":" + name;
+         case DYNAMIC_VALUE -> "dynamicValue:" + assemblyName + ":" + name;
+         case WORKSHEET_VARIABLE_DEFAULT -> "worksheetVariableDefault:" + assemblyName;
+         case VS_HYPERLINK_EXPRESSION -> "vsHyperlinkExpression:" + assemblyName + ":" + name;
+         case WORKSHEET_SQL_QUERY -> "worksheetSqlQuery:" + assemblyName;
       };
    }
 
@@ -551,6 +694,14 @@ public final class ScriptTarget {
    private static final Set<Kind> COLUMN_ADDRESSED_KINDS =
       EnumSet.of(Kind.CALC_FIELD, Kind.WORKSHEET_EXPRESSION, Kind.WORKSHEET_CONDITION,
          Kind.WORKSHEET_CONDITION_VALUE);
+
+   /**
+    * Every kind that takes a {@code name}: the column-addressed ones plus the three draft-only
+    * dialog-value kinds that are addressed by one.
+    */
+   private static final Set<Kind> NAMED_KINDS = EnumSet.of(Kind.CALC_FIELD,
+      Kind.WORKSHEET_EXPRESSION, Kind.WORKSHEET_CONDITION, Kind.WORKSHEET_CONDITION_VALUE,
+      Kind.VS_CONDITION_VALUE, Kind.DYNAMIC_VALUE, Kind.VS_HYPERLINK_EXPRESSION);
 
    private final Kind kind;
    private final Location location;

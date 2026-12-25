@@ -85,12 +85,18 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
       SelectionList selection2 = null;
       SelectionListVSAssembly assembly = (SelectionListVSAssembly) getAssembly();
       SelectionListVSAssemblyInfo sinfo = (SelectionListVSAssemblyInfo) assembly.getInfo();
+      // placeholder data, keep the state selection list (Bug #80814)
+      boolean keepState = isMetadataDesignMode();
 
       if(data.getColCount() != 1 || !data.moreRows(1)) {
          // view selection list
          assembly.setSelectionList(selection);
-         // state selection list
-         assembly.setStateSelectionList(selection2);
+
+         if(!keepState) {
+            // state selection list
+            assembly.setStateSelectionList(selection2);
+         }
+
          return;
       }
 
@@ -286,8 +292,12 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
 
       // view selection list
       assembly.setSelectionList(selection);
-      // state selection list
-      assembly.setStateSelectionList(selection2);
+
+      if(!keepState) {
+         // state selection list
+         assembly.setStateSelectionList(selection2);
+      }
+
       selection.complete();
       selection2.complete();
 
@@ -321,12 +331,10 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    /**
-    * Refresh the view selection value.
+    * Sort the selection values and apply the cell format to each of them.
     */
    @Override
-   protected void refreshViewSelectionValue0() throws Exception {
-      super.refreshViewSelectionValue0();
-
+   protected void refreshViewSortAndFormat() throws Exception {
       SelectionListVSAssembly assembly = (SelectionListVSAssembly) getAssembly();
 
       if(assembly == null) {

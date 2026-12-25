@@ -109,7 +109,10 @@ final class PresentationJson {
     * tabs}), which 01-spec.md section 5 and 03-reconcile.md Addition 2 both require to be replaced as
     * a whole, never patched element-by-element. */
    static JsonNode merge(JsonNode current, JsonNode spec) {
-      ObjectNode merged = current.deepCopy();
+      // a sub-model whose read is null (e.g. loginBanner with no welcome page object) merges onto an
+      // empty object instead of failing on the cast below
+      ObjectNode merged = current == null || !current.isObject()
+         ? MAPPER.createObjectNode() : (ObjectNode) current.deepCopy();
       Iterator<Map.Entry<String, JsonNode>> fields = spec.fields();
 
       while(fields.hasNext()) {
@@ -146,6 +149,23 @@ final class PresentationJson {
       }
 
       return copy;
+   }
+
+   /** Whether two JSON texts denote the same value. Object key order is ignored (it follows
+    * whoever built the object: a caller's spec for a wholesale-replaced list entry, the model's
+    * declaration order for a read-back), array order stays significant. Text that does not parse is
+    * compared as text. */
+   static boolean sameTree(String expected, String actual) {
+      if(expected == null || actual == null) {
+         return expected == actual;
+      }
+
+      try {
+         return MAPPER.readTree(expected).equals(MAPPER.readTree(actual));
+      }
+      catch(JsonProcessingException e) {
+         return expected.equals(actual);
+      }
    }
 
    static String writeString(JsonNode node) {

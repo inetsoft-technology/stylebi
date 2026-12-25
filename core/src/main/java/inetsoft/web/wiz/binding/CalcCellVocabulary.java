@@ -138,7 +138,7 @@ public final class CalcCellVocabulary {
    private static final List<String> SORT_KEYS = List.of("direction", "manualOrder", "rankBy");
 
    /** The keys {@code CalcTableService} reads from a cell's {@code topn}. */
-   private static final List<String> TOPN_KEYS = List.of("mode", "n", "rankBy");
+   private static final List<String> TOPN_KEYS = List.of("mode", "n", "rankBy", "others");
 
    /** The keys {@code CalcTableService} reads from a {@code rankBy} inside sort or topn. */
    private static final List<String> RANK_BY_KEYS = List.of("column", "formula");
@@ -615,6 +615,13 @@ public final class CalcCellVocabulary {
       if(topn.get("rankBy") != null) {
          requireRankBy(topn.get("rankBy"), "'topn.rankBy'");
       }
+
+      Object others = topn.get("others");
+
+      if(others != null && !(others instanceof Boolean)) {
+         throw new IllegalArgumentException(
+            "'topn.others' must be true or false, got " + others + ".");
+      }
    }
 
    /**
@@ -816,7 +823,9 @@ public final class CalcCellVocabulary {
       out.put("grouping", tokenOf(GROUPING, info.getBtype()));
       out.put("expand", expandTokenOf(info.getExpansion()));
       out.put("value", info.getValue());
-      out.put("formula", info.getFormula());
+      // On a formula cell getFormula() is only leftover aggregate-name metadata (kept when a
+      // summary cell is switched to a formula), so it is reported for column cells only.
+      out.put("formula", info.getType() == CellBinding.BIND_COLUMN ? info.getFormula() : null);
       out.put("mergeCells", info.getMergeCells());
       out.put("rowGroup", info.getRowGroup());
       out.put("colGroup", info.getColGroup());
@@ -843,7 +852,17 @@ public final class CalcCellVocabulary {
             sort.put("rankBy", rankByOf(aggregates, order.getSortCol()));
          }
 
-         out.put("sort", sort);
+         // A formula group cell is ordered only by the options inside its toList(...) script;
+         // the stored sort is never read for that cell's own list, so reporting it would claim an
+         // order that has no effect (bug #79251). The stored topn is omitted for the same reason
+         // (bug #79330): LayoutTool does copy it onto the cell's CalcGroup, but the dependent
+         // summary condition only tests membership in the script's own (unlimited) list, so it
+         // limits neither the list nor dependent summaries for any layout a plugin write
+         // produces. dateLevel and namedGroup stay.
+         if(info.getType() != CellBinding.BIND_FORMULA) {
+            out.put("sort", sort);
+         }
+
          // DateLevels.name() takes the STORED numeric-string form; the write side stores "none"
          // unless the caller sets 'field.dateLevel', so a group cell whose field isn't a
          // date/time column reads "none" here -- the level is meaningful only when the bound
@@ -858,9 +877,12 @@ public final class CalcCellVocabulary {
          if(topn.getType() != XCondition.NONE) {
             topnOut.put("n", topn.getTopn());
             topnOut.put("rankBy", rankByOf(aggregates, topn.getSumCol()));
+         topnOut.put("others", topn.getOthers());
          }
 
-         out.put("topn", topnOut);
+         if(info.getType() != CellBinding.BIND_FORMULA) {
+            out.put("topn", topnOut);
+         }
 
          Object namedGroup = namedGroupOf(order);
 

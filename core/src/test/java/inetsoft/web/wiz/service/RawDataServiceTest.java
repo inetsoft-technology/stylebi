@@ -20,6 +20,7 @@ package inetsoft.web.wiz.service;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeWorksheet;
 import inetsoft.report.internal.XNodeMetaTable;
+import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.sree.security.ResourceAction;
@@ -44,6 +45,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -187,6 +189,43 @@ class RawDataServiceTest {
       assertEquals("a\n1\n", out.toString(StandardCharsets.UTF_8));
    }
 
+   /**
+    * Bug #79596: the CSV holds the cut text, so the sink must be told before streaming starts
+    * and the cut-cell user messages must not be left on the pooled thread.
+    */
+   @Test
+   void writeLiveWorksheetTableCsvStreamReportsCellsCutByTheCapBeforeStreaming() throws Exception {
+      Deps deps = new Deps();
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "body");
+      ws.addAssembly(t);
+
+      int cap = inetsoft.report.internal.Util.getOrganizationMaxCellSize();
+      org.junit.jupiter.api.Assumptions.assumeTrue(cap > 0);
+      String big = "x".repeat(cap + 100);
+      TableLens lens = new inetsoft.report.lens.TextSizeLimitTableLens(
+         new DefaultTableLens(new Object[][] {{"body"}, {big}}), cap);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      java.util.List<java.util.List<String>> seen = new java.util.ArrayList<>();
+      int[] bytesWhenReported = {-1};
+      deps.service().writeLiveWorksheetTableCsvStream(liveRuntimeWorksheet(ws, box), "T", out,
+         w -> {
+            bytesWhenReported[0] = out.size();
+            seen.add(w);
+         });
+
+      assertEquals(0, bytesWhenReported[0]);
+      assertEquals(1, seen.size());
+      assertEquals(1, seen.get(0).size());
+      assertTrue(seen.get(0).get(0).contains("max.cell.size is " + cap));
+      assertEquals("body\n" + big.substring(0, cap) + "...\n",
+         out.toString(StandardCharsets.UTF_8));
+      assertNull(inetsoft.util.CoreTool.getUserMessage());
+   }
+
    @Test
    void writeLiveWorksheetTableCsvStreamThrowsWhenSandboxIsAbsent() {
       Deps deps = new Deps();
@@ -294,6 +333,245 @@ class RawDataServiceTest {
       assertTrue(ex.getMessage().contains("undefinedFn is not defined"),
          "expected the underlying cause, got: " + ex.getMessage());
       assertEquals(0, out.size());
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #82969: moreRows does not throw when the query fails part-way or is cancelled; the export
+   // must not hand the rows read so far on as a complete file.
+   // ---------------------------------------------------------------------------
+
+   /** A one-column lens of {@code rows} rows (header included) that reports the given state after
+    *  {@code moreRows}. */
+   private static XNodeTableLens readStateLens(int rows, boolean cancelled, Exception failure) {
+      XNodeTableLens lens = mock(XNodeTableLens.class);
+      when(lens.getRowCount()).thenReturn(rows);
+      when(lens.getColCount()).thenReturn(1);
+      when(lens.getObject(anyInt(), anyInt()))
+         .thenAnswer(inv -> (Integer) inv.getArgument(0) == 0 ? "a" : "1");
+      when(lens.isCancelled()).thenReturn(cancelled);
+      when(lens.getLoadException()).thenReturn(failure);
+      return lens;
+   }
+
+   private ByteArrayOutputStream exportLens(TableLens lens) throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      new Deps().service().writeLiveWorksheetTableCsvStream(liveRuntimeWorksheet(ws, box), "T", out);
+      return out;
+   }
+
+   @Test
+   void writeLiveWorksheetTableCsvStreamFailsWithTheCauseWhenTheReadFailedPartWay() throws Exception {
+      XNodeTableLens lens = readStateLens(2, true, new IllegalStateException("Attempt to divide by zero"));
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+      RuntimeException ex = assertThrows(RuntimeException.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", bytes));
+
+      assertTrue(ex.getMessage().startsWith("Failed to export worksheet table 'T': "), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Attempt to divide by zero"), ex.getMessage());
+      assertEquals(0, bytes.size(), "no byte may be written before the failure is reported");
+   }
+
+   /** Bug #83813: a plain RuntimeException is a cause-less 500; the advice answers an
+    *  IllegalArgumentException as 400 with the message. */
+   @Test
+   void aReadFailureStaysAnIllegalArgumentExceptionSoTheAdviceCanAnswerItWithTheCause()
+      throws Exception
+   {
+      XNodeTableLens lens = readStateLens(2, true, new IllegalStateException("Attempt to divide by zero"));
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+
+      assertThrows(IllegalArgumentException.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+   }
+
+   @Test
+   void writeLiveWorksheetTableCsvStreamFailsWhenTheReadWasCancelled() throws Exception {
+      XNodeTableLens lens = readStateLens(2, true, null);
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+      RuntimeException ex = assertThrows(RuntimeException.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", bytes));
+
+      assertTrue(ex.getMessage().contains("cancelled before it finished"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("incomplete"), ex.getMessage());
+      assertEquals(0, bytes.size());
+   }
+
+   @Test
+   void writeLiveWorksheetTableCsvStreamStillWritesACompleteReadThatIsNotCancelled() throws Exception {
+      assertEquals("a\n1\n", exportLens(readStateLens(2, false, null)).toString(StandardCharsets.UTF_8));
+   }
+
+   /** A failure after the rows the export is meant to write were already loaded leaves a
+    *  complete file; only a read cut short below the row cap is an error. */
+   @Test
+   void writeLiveWorksheetTableCsvStreamStillWritesWhenTheFailureCameAfterTheRowCap() throws Exception {
+      int cap = 100000;
+      ByteArrayOutputStream out = exportLens(
+         readStateLens(cap, true, new IllegalStateException("late failure")));
+
+      assertTrue(out.size() > 0);
+      assertEquals(cap, out.toString(StandardCharsets.UTF_8).split("\n").length);
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #83813: every user-fixable failure of the table read must leave the service as an
+   // IllegalArgumentException (the wiz error advice answers 400 with the message), a failure of
+   // the read itself as a retryable 503, and a genuine bug must stay a plain RuntimeException
+   // (the advice answers a logged 500).
+   // ---------------------------------------------------------------------------
+
+   private static Exception exportThrowing(Throwable thrown) throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenThrow(thrown);
+      return assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+   }
+
+   @Test
+   void aScriptErrorInTheReadIsUserFixableAndKeepsItsText() throws Exception {
+      Exception ex = exportThrowing(new inetsoft.util.script.ScriptException("Script error: Error: boom"));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("Script error: Error: boom"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("'T'"), ex.getMessage());
+   }
+
+   @Test
+   void aMessageExceptionInTheReadIsUserFixableAndKeepsItsText() throws Exception {
+      Exception ex = exportThrowing(new inetsoft.util.MessageException("column PRICE is not numeric"));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("column PRICE is not numeric"), ex.getMessage());
+   }
+
+   @Test
+   void aDatabaseErrorBehindAWrapperIsUserFixableAndKeepsItsText() throws Exception {
+      Exception ex = exportThrowing(new RuntimeException(
+         "query failed", new java.sql.SQLException("No authorized routine named 'LIKE'")));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("query failed"), ex.getMessage());
+   }
+
+   @Test
+   void aGenuineBugStaysAPlainRuntimeException() throws Exception {
+      Exception ex = exportThrowing(new NullPointerException("internal state"));
+
+      assertEquals(RuntimeException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("internal state"), ex.getMessage());
+   }
+
+   @Test
+   void aLensThatIsNullWithARecordedCauseIsUserFixableAndNamesIt() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenAnswer(inv -> {
+         XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.set("No authorized routine named 'LIKE'");
+         return null;
+      });
+
+      Exception ex = assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("produced no data: No authorized routine named 'LIKE'"),
+                 ex.getMessage());
+   }
+
+   @Test
+   void aLensThatIsNullWithoutACauseStaysAPlainRuntimeException() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(null);
+
+      Exception ex = assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+
+      assertEquals(RuntimeException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("produced no data."), ex.getMessage());
+   }
+
+   @Test
+   void aTableThatIsNotOnTheWorksheetIsUserFixable() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, mock(AssetQuerySandbox.class)), "missing",
+            new ByteArrayOutputStream()));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("missing"), ex.getMessage());
+   }
+
+   @Test
+   void aTableOrWorksheetThatIsNotThereIsUserFixableOnThePersistedPathToo() throws Exception {
+      Deps deps = new Deps();
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      when(deps.assetRepository.getSheet(any(), any(), anyBoolean(), any())).thenReturn(ws);
+      String id = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "x", null)
+         .toIdentifier();
+
+      Exception table = assertThrows(Exception.class,
+         () -> deps.service().writeWorksheetTableCsvStream(id, "missing", null,
+                                                           new ByteArrayOutputStream()));
+      assertEquals(IllegalArgumentException.class, table.getClass());
+      assertTrue(table.getMessage().contains("missing"), table.getMessage());
+
+      when(deps.assetRepository.getSheet(any(), any(), anyBoolean(), any())).thenReturn(null);
+      Exception sheet = assertThrows(Exception.class,
+         () -> deps.service().writeWorksheetTableCsvStream(id, "T", null,
+                                                           new ByteArrayOutputStream()));
+      assertEquals(IllegalArgumentException.class, sheet.getClass());
+   }
+
+   /** The cancelled read is the one failure a retry can fix, so it is a 503 whose text is the
+    *  reason alone, not a 500 that says retrying fails the same way. */
+   @Test
+   void aCancelledReadIsARetryable503WithItsReasonAsTheMessage() throws Exception {
+      XNodeTableLens lens = readStateLens(2, true, null);
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+
+      ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+
+      assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatusCode());
+      assertTrue(ex.getMessage().startsWith("Failed to export worksheet table 'T': "), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Retry."), ex.getMessage());
+      assertEquals(ex.getReason(), ex.getMessage());
    }
 
    // ---------------------------------------------------------------------------

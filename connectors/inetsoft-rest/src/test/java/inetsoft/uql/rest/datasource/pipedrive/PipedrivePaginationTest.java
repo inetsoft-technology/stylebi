@@ -107,10 +107,84 @@ class PipedrivePaginationTest {
    void everyEndpointTargetsOneOfTheTwoApis() {
       List<String> stray = load().values().stream()
          .map(PipedriveEndpoint::getSuffix)
-         .filter(s -> !s.startsWith(PipedriveQuery.VERSION_2_PREFIX) && !s.startsWith("/v1/"))
+         .filter(s -> !s.startsWith(PipedriveQuery.VERSION_2_PREFIX) && !s.startsWith("/v1/")
+            && !s.startsWith("/api/v1/"))
          .toList();
 
       assertTrue(stray.isEmpty(), "suffixes on neither v1 nor v2: " + stray);
+   }
+
+   /**
+    * Pipedrive's search endpoints reject a {@code limit} above 100 with a 400, while its list
+    * endpoints take 500. The page size therefore varies with the endpoint, so it is checked on
+    * every paged endpoint: all of the search endpoints, found by their path, must stay within 100.
+    */
+   @Test
+   void searchEndpointsPageWithAtMostOneHundred() {
+      List<String> tooBig = new ArrayList<>();
+      int searches = 0;
+
+      for(Map.Entry<String, PipedriveEndpoint> e : load().entrySet()) {
+         PipedriveEndpoint endpoint = e.getValue();
+         String path = endpoint.getSuffix().split("\\?")[0];
+
+         if(!endpoint.isPaged() || !isSearchPath(path)) {
+            continue;
+         }
+
+         searches++;
+         PipedriveQuery query = new PipedriveQuery();
+         query.updatePagination(endpoint);
+         int limit = query.getPaginationSpec().getMaxResultsPerPage();
+
+         if(limit > 100) {
+            tooBig.add(e.getKey() + " (" + path + ") pages by " + limit);
+         }
+      }
+
+      assertEquals(5, searches, "expected the five search endpoints to be found");
+      assertTrue(tooBig.isEmpty(), "search endpoints above Pipedrive's limit of 100: " + tooBig);
+   }
+
+   @Test
+   void everyOtherPagedEndpointKeepsTheDefaultPageSize() {
+      load().forEach((name, endpoint) -> {
+         if(!endpoint.isPaged() || isSearchPath(endpoint.getSuffix().split("\\?")[0])) {
+            return;
+         }
+
+         PipedriveQuery query = new PipedriveQuery();
+         query.updatePagination(endpoint);
+         assertEquals(PipedriveQuery.DEFAULT_PAGE_LIMIT,
+                      query.getPaginationSpec().getMaxResultsPerPage(), name);
+      });
+   }
+
+   @Test
+   void searchEndpointsDeclareTheirOwnLimit() {
+      assertEquals(100, paginationFor("Deal Search").getMaxResultsPerPage());
+      assertEquals(100, paginationFor("Search").getMaxResultsPerPage());
+      assertEquals(PipedriveQuery.DEFAULT_PAGE_LIMIT, paginationFor("Deals").getMaxResultsPerPage());
+      // Field Search lives under itemSearch but Pipedrive documents 500 for it.
+      assertEquals(PipedriveQuery.DEFAULT_PAGE_LIMIT,
+                   paginationFor("Field Search").getMaxResultsPerPage());
+   }
+
+   @Test
+   void pageLimitIsPartOfEndpointEquality() {
+      PipedriveEndpoint a = new PipedriveEndpoint();
+      PipedriveEndpoint b = new PipedriveEndpoint();
+      assertEquals(a, b);
+      b.setPageLimit(100);
+      assertNotEquals(a, b);
+      a.setPageLimit(100);
+      assertEquals(a, b);
+      assertEquals(a.hashCode(), b.hashCode());
+   }
+
+   /** The search endpoints: {@code .../search} and the item search at {@code /itemSearch}. */
+   private static boolean isSearchPath(String path) {
+      return path.endsWith("/search") || path.endsWith("/itemSearch");
    }
 
    private static PaginationSpec paginationFor(String name) {

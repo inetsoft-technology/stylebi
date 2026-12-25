@@ -20,6 +20,7 @@ package inetsoft.web.admin.ai.schedule;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.Permission;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
@@ -44,6 +45,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.security.Principal;
+import java.util.List;
+import java.util.Set;
+import java.util.Vector;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -188,6 +192,129 @@ class AdminScheduleFolderGatewayTest {
       when(taskFolderService.getTaskFolder(childFolderEntry.toIdentifier())).thenReturn(childFolder);
 
       assertEquals(2, gateway.countContainedTasks("/A"));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #82556: listContainedTaskIds / findWaitingTask
+   // -------------------------------------------------------------------------
+
+   @Test void listContainedTaskIdsWalksNestedFolders() throws Exception {
+      AssetEntry task1 = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK, "/task1", null);
+      AssetEntry task2 = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK, "/task2", null);
+      AssetEntry childFolderEntry = entry("/A/B");
+      AssetFolder childFolder = new AssetFolder();
+      childFolder.addEntry(task2);
+      AssetFolder rootFolder = new AssetFolder();
+      rootFolder.addEntry(task1);
+      rootFolder.addEntry(childFolderEntry);
+      when(taskFolderService.getTaskFolder(entry("A").toIdentifier())).thenReturn(rootFolder);
+      when(taskFolderService.getTaskFolder(childFolderEntry.toIdentifier())).thenReturn(childFolder);
+
+      List<String> ids = gateway.listContainedTaskIds("A");
+
+      assertEquals(2, ids.size());
+      assertTrue(ids.contains(task1.getName()));
+      assertTrue(ids.contains(task2.getName()));
+   }
+
+   private void stubWaiter(String waiter, String awaited) {
+      ScheduleTask awaitedTask = removableTask(awaited, "A");
+      ScheduleTask waiterTask = removableTask(waiter, "");
+      Vector<ScheduleTask> all = new Vector<>(List.of(awaitedTask, waiterTask));
+      when(scheduleManager.getScheduleTask(awaited)).thenReturn(awaitedTask);
+      when(scheduleManager.getScheduleTasks("host-org")).thenReturn(all);
+      when(scheduleManager.findDependant(any(), eq(awaited))).thenReturn(waiter, (String) null);
+   }
+
+   @Test void findWaitingTaskReportsAnOutsideWaiter() {
+      stubWaiter("W", "T1");
+
+      AdminScheduleFolderGateway.WaitingTask w =
+         gateway.findWaitingTask(List.of("T1"), Set.of());
+
+      assertNotNull(w);
+      assertEquals("W", w.getWaiter());
+      assertEquals("T1", w.getAwaited());
+   }
+
+   @Test void findWaitingTaskIgnoresAWaiterBeingDeletedToo() {
+      stubWaiter("W", "T1");
+
+      assertNull(gateway.findWaitingTask(List.of("T1", "W"), Set.of()));
+   }
+
+   @Test void findWaitingTaskIgnoresAWaiterDeletedEarlierInThePlan() {
+      stubWaiter("W", "T1");
+
+      assertNull(gateway.findWaitingTask(List.of("T1"), Set.of("W")));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #81072: the live-state inputs of the folder-delete snapshot decision
+   // -------------------------------------------------------------------------
+
+   @Test void countChildEntriesIsZeroForAMissingOrEmptyFolder() throws Exception {
+      when(taskFolderService.getTaskFolder(entry("Gone").toIdentifier()))
+         .thenThrow(new RuntimeException("boom"));
+      when(taskFolderService.getTaskFolder(entry("A").toIdentifier())).thenReturn(new AssetFolder());
+
+      assertEquals(0, gateway.countChildEntries("Gone"));
+      assertEquals(0, gateway.countChildEntries("A"));
+   }
+
+   @Test void countChildEntriesCountsAnEmptySubfolderThatCountContainedTasksIgnores()
+      throws Exception
+   {
+      AssetEntry sub = entry("A/B");
+      AssetFolder a = new AssetFolder();
+      a.addEntry(sub);
+      when(taskFolderService.getTaskFolder(entry("A").toIdentifier())).thenReturn(a);
+      when(taskFolderService.getTaskFolder(sub.toIdentifier())).thenReturn(new AssetFolder());
+
+      assertEquals(0, gateway.countContainedTasks("A"));
+      assertEquals(1, gateway.countChildEntries("A"));
+   }
+
+   @Test void hasExplicitFolderPermissionReadsTheFolderGrantUnderTheNormalizedPath() {
+      when(securityEngine.getPermission(ResourceType.SCHEDULE_TASK_FOLDER, "A/B"))
+         .thenReturn(new Permission());
+      when(securityEngine.getPermission(ResourceType.SCHEDULE_TASK_FOLDER, "C")).thenReturn(null);
+
+      assertTrue(gateway.hasExplicitFolderPermission("/A/B"));
+      assertFalse(gateway.hasExplicitFolderPermission("C"));
+   }
+
+   @Test void isOwnerInheritedComparesTheFolderOwnerWithItsParentsOwner() throws Exception {
+      IdentityID admin = new IdentityID("admin", "host-org");
+      IdentityID other = new IdentityID("other", "host-org");
+      AssetFolder root = new AssetFolder();
+      root.setOwner(admin);
+      AssetFolder same = new AssetFolder();
+      same.setOwner(admin);
+      AssetFolder different = new AssetFolder();
+      different.setOwner(other);
+      when(taskFolderService.getTaskFolder(entry("/").toIdentifier())).thenReturn(root);
+      when(taskFolderService.getTaskFolder(entry("Same").toIdentifier())).thenReturn(same);
+      when(taskFolderService.getTaskFolder(entry("Diff").toIdentifier())).thenReturn(different);
+
+      assertTrue(gateway.isOwnerInherited("Same"));
+      assertFalse(gateway.isOwnerInherited("Diff"));
+   }
+
+   @Test void isOwnerInheritedIsFalseWhenTheFolderOrItsParentCannotBeRead() throws Exception {
+      AssetFolder root = new AssetFolder();
+      when(taskFolderService.getTaskFolder(entry("/").toIdentifier())).thenReturn(root);
+      when(taskFolderService.getTaskFolder(entry("Gone").toIdentifier()))
+         .thenThrow(new RuntimeException("boom"));
+      when(taskFolderService.getTaskFolder(entry("Orphan/Child").toIdentifier()))
+         .thenReturn(new AssetFolder());
+      when(taskFolderService.getTaskFolder(entry("Orphan").toIdentifier()))
+         .thenThrow(new RuntimeException("boom"));
+
+      assertFalse(gateway.isOwnerInherited("Gone"));
+      assertFalse(gateway.isOwnerInherited("Orphan/Child"));
    }
 
    // -------------------------------------------------------------------------

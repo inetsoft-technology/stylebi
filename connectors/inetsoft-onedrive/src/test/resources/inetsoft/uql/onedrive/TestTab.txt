@@ -1,0 +1,3 @@
+MoveID	SKU	Direction	Units	Comment
+M-1	K-01	in	10	restock, north dock
+M-2	K-04	out	6	

@@ -26,20 +26,30 @@ import inetsoft.uql.ConditionListWrapper;
 import inetsoft.uql.HierarchyItem;
 import inetsoft.uql.XCondition;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.AggregateInfo;
 import inetsoft.uql.asset.Assembly;
+import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.SQLBoundTableAssembly;
 import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.asset.Worksheet;
+import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.util.script.ScriptEnv;
+import inetsoft.util.script.ScriptEnvRepository;
+import inetsoft.web.wiz.pairing.SheetAgentBroadcastService;
 import inetsoft.web.wiz.pairing.EditorContext;
 import inetsoft.web.wiz.pairing.JoinSession;
 import inetsoft.web.wiz.pairing.PairingException;
+import inetsoft.web.wiz.pairing.SheetPairingService;
 import inetsoft.web.wiz.pairing.SheetType;
+import inetsoft.web.wiz.script.DraftText;
 import inetsoft.web.wiz.script.PaneScopeService;
 import inetsoft.web.wiz.script.ScriptTarget;
 import inetsoft.web.wiz.script.model.ScriptInfo;
 import inetsoft.web.wiz.script.model.ScriptTargetInfo;
+import inetsoft.web.wiz.script.model.ScriptWriteResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -87,17 +97,20 @@ public class WorksheetScriptService {
 
    @Autowired
    public WorksheetScriptService(WorksheetEditService editService,
-                                 WorksheetAgentController worksheetController)
+                                 WorksheetAgentController worksheetController,
+                                 SheetAgentBroadcastService broadcast)
    {
       this.editService = editService;
       this.worksheetController = worksheetController;
+      this.broadcast = broadcast;
    }
 
    /** Convenience overload — no other fields were sent alongside {@code text}. */
-   public void write(JoinSession session, Principal agent, ScriptTarget target, String text)
+   public ScriptWriteResult write(JoinSession session, Principal agent, ScriptTarget target,
+                                  String text)
       throws Exception
    {
-      write(session, agent, target, text, Map.of());
+      return write(session, agent, target, text, Map.of());
    }
 
    /**
@@ -106,6 +119,9 @@ public class WorksheetScriptService {
     * @param extras any OTHER fields the caller also sent (e.g. {@code type}, {@code sql}, a
     *               rename) — always refused. Pass {@link Map#of()}, or use the 4-arg overload,
     *               when there are none.
+    * @return {@code null} for an ordinary edit of an existing location. For a PENDING
+    *         (Create Expression) session nothing is written: the text is pushed to the user's
+    *         open dialog as a draft and the result says so
     * @throws PairingException if {@code session} may not act on {@code target} (see
     *                          {@link PaneScopeService#check}), {@code target} is not one of the
     *                          two kinds this service serves, {@code extras} is non-empty, the
@@ -113,14 +129,56 @@ public class WorksheetScriptService {
     *                          ({@code worksheetExpression}), or {@code text} does not parse as a
     *                          condition ({@code worksheetCondition}).
     */
-   public void write(JoinSession session, Principal agent, ScriptTarget target, String text,
-                     Map<String, Object> extras)
+   public ScriptWriteResult write(JoinSession session, Principal agent, ScriptTarget target,
+                                  String text, Map<String, Object> extras)
+      throws Exception
+   {
+      return write(session, agent, target, text, null, null, extras);
+   }
+
+   /**
+    * Like {@link #write(JoinSession, Principal, ScriptTarget, String, Map)}, also accepting the
+    * dialog's SQL/Script switch and return data type.
+    *
+    * <p>Either of those makes the whole call a DRAFT push into the user's open dialog, for an
+    * existing location as much as a pending one: the switch and the return type are dialog state
+    * the user confirms with OK, so applying them to the worksheet here would bypass the dialog
+    * (and survive its Cancel). {@code text} is then optional; omitted, the dialog keeps its text.
+    *
+    * @param sql        {@code true} for SQL, {@code false} for Script, {@code null} to leave the
+    *                   switch alone. Served for worksheetExpression and worksheetConditionValue
+    * @param returnType the return data type, {@code null} to leave it alone. Served for
+    *                   worksheetExpression only (a condition value has no return type)
+    */
+   public ScriptWriteResult write(JoinSession session, Principal agent, ScriptTarget target,
+                                  String text, Boolean sql, String returnType,
+                                  Map<String, Object> extras)
       throws Exception
    {
       requireServedKind(target);
       requireWorksheetSession(session);
       requirePaneScope(session, target);
       rejectExtras(extras);
+
+      if(sql != null || returnType != null) {
+         return pushModeDraft(session, agent, target, text, sql, returnType);
+      }
+
+      if(target.kind().isDraftOnly()) {
+         return writeDraft(session, agent, target, text);
+      }
+
+      // Decided from the grant alone, before any column lookup: a pending session is ALWAYS
+      // draft-only, even if a column of that name has since appeared (another session added
+      // it), so it can never edit an unrelated column.
+      if(isPendingExpression(session, target)) {
+         return pushPendingDraft(session, agent, target, text);
+      }
+
+      if(text == null) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                    "text is required (omit it only when setting 'sql' or 'type').");
+      }
 
       EditRequest req = switch(target.kind()) {
          case WORKSHEET_EXPRESSION -> expressionEditRequest(session, agent, target, text);
@@ -135,6 +193,288 @@ public class WorksheetScriptService {
       // session outright (whole-branch review finding 1). This call is already narrowed by
       // requirePaneScope above, against the exact target being written -- see editOp's javadoc.
       worksheetController.editOp(session.sessionToken(), req, agent);
+
+      if(target.kind() == ScriptTarget.Kind.WORKSHEET_EXPRESSION ||
+         target.kind() == ScriptTarget.Kind.WORKSHEET_CONDITION_VALUE)
+      {
+         // editOp only repaints the worksheet canvas. An open Edit Expression dialog holds the
+         // old text as client state and its OK sends that stale text back over this write, so
+         // push the new text for the dialog to show (it parks it behind its own clobber guard if
+         // the user has typed). Best effort: the write already succeeded.
+         RuntimeWorksheet rws = editService.resolve(session.sessionToken(), agent);
+
+         if(rws != null) {
+            stampSocketSession(rws, session);
+            broadcast.broadcastScriptRefresh(rws, session.runtimeId(), agent,
+                                             target.kind().wireName(), target.assemblyName(),
+                                             target.name(), text);
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * The write of a draft-only kind (a variable default or a query's SQL): nothing on the
+    * worksheet is touched, the text is pushed into the dialog the user has open. For the SQL kind
+    * the Free Form SQL permission is checked FIRST, before the text is looked at, so a user
+    * without it learns nothing and nothing is pushed.
+    */
+   private ScriptWriteResult writeDraft(JoinSession session, Principal agent, ScriptTarget target,
+                                        String text)
+      throws Exception
+   {
+      boolean sql = target.kind() == ScriptTarget.Kind.WORKSHEET_SQL_QUERY;
+
+      // Resolved first so the gate can judge the runtime OWNER. This is not a probe: resolve only
+      // proves the session belongs to the agent's user and names no table.
+      RuntimeWorksheet rws = editService.resolve(session.sessionToken(), agent);
+
+      if(rws == null) {
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    "Runtime not found or expired: " + session.runtimeId());
+      }
+
+      if(sql) {
+         requireFreeFormSql(rws);
+      }
+
+      DraftText.Prepared prepared = sql
+         ? DraftText.prepare(text, DraftText.EqualsMode.NONE, null)
+         : DraftText.prepare(text, DraftText.EqualsMode.STRIP, this::syntaxProblem);
+
+      stampSocketSession(rws, session);
+      boolean sent = broadcast.pushScriptRefresh(rws, session.runtimeId(), agent,
+                                                 target.kind().wireName(), target.assemblyName(),
+                                                 target.name(), prepared.text());
+
+      if(!sent) {
+         throw new PairingException(sql
+            ? "The Database Query dialog for '" + target.assemblyName() + "' is not reachable " +
+              "(closed or disconnected), so nothing was pushed. Ask the user to reopen the " +
+              "dialog, edit the SQL directly and click Connect to Claude next to the SQL box."
+            : "The formula dialog for the default value of variable '" + target.assemblyName() +
+              "' is not reachable (closed or disconnected), so nothing was pushed. Ask the user " +
+              "to reopen the formula dialog and click Connect to Claude.");
+      }
+
+      boolean pendingVariable = session.editorContext() != null && session.editorContext().pending();
+      String note = sql ? WorksheetDraftTargets.sqlWriteNote(target)
+         : WorksheetDraftTargets.variableWriteNote(target, pendingVariable,
+                                                   prepared.changedEquals());
+
+      return new ScriptWriteResult(true, true, note, null);
+   }
+
+   /**
+    * The Free Form SQL gate of the {@code worksheetSqlQuery} kind (design: the permission is a
+    * function of a principal, so it lives here and in {@code SheetPairingService}, not in the
+    * principal-free {@link PaneScopeService#matchesGrant}). The same text for every denial.
+    *
+    * <p>The principal is the runtime OWNER ({@code rws.getUser()}), the real browser-session
+    * principal, never the agent principal: {@code WizServiceAuthenticationFilter} tags every
+    * agent/JWT principal {@code wiz=true}. {@code editService.resolve} has already proven that the
+    * owner is the agent's user.
+    */
+   private void requireFreeFormSql(RuntimeWorksheet rws) throws PairingException {
+      if(!sqlAllowedFor(rws)) {
+         throw new PairingException(PairingException.Kind.USER_MISMATCH,
+                                    SheetPairingService.FREE_FORM_SQL_DENIED);
+      }
+   }
+
+   /** The single place the runtime owner is judged; no runtime or no owner is denied. */
+   private boolean sqlAllowedFor(RuntimeWorksheet rws) {
+      return rws != null && freeFormSqlAllowed(rws.getUser());
+   }
+
+   /**
+    * Overridable seam: whether {@code user} holds the Free Form SQL permission. Production fails
+    * closed; a test injects allow/deny without a security engine.
+    */
+   boolean freeFormSqlAllowed(Principal user) {
+      return SheetPairingService.isFreeFormSqlAllowed(user);
+   }
+
+   /** Overridable seam: the script engine is not initialised in unit tests. */
+   String syntaxProblem(String text) {
+      return DraftText.jsSyntaxProblem(text);
+   }
+
+   /** The return data types the formula dialog's Return Data Type select offers. */
+   private static final Set<String> RETURN_TYPES = new LinkedHashSet<>(List.of(
+      "string", "boolean", "float", "double", "character", "byte", "short", "integer", "long",
+      "timeInstant", "date", "time"));
+
+   /**
+    * Pushes a SQL/Script switch and/or return data type (and optionally text) into the user's open
+    * formula dialog as a draft. The worksheet is never touched; the user's OK applies it.
+    */
+   private ScriptWriteResult pushModeDraft(JoinSession session, Principal agent,
+                                           ScriptTarget target, String text, Boolean sql,
+                                           String returnType)
+      throws Exception
+   {
+      boolean expression = target.kind() == ScriptTarget.Kind.WORKSHEET_EXPRESSION;
+
+      if(!expression && target.kind() != ScriptTarget.Kind.WORKSHEET_CONDITION_VALUE) {
+         throw new PairingException(
+            PairingException.Kind.INVALID_ARGUMENT,
+            "'sql' (SQL/Script mode) and 'type' (return type) can only be set on a " +
+            "worksheetExpression or worksheetConditionValue target, not on '" +
+            target.kind().wireName() + "'.");
+      }
+
+      if(returnType != null && !expression) {
+         throw new PairingException(
+            PairingException.Kind.INVALID_ARGUMENT,
+            "'type' (return type) is not available on a worksheetConditionValue target: a " +
+            "condition value has no return type, only the SQL/Script mode ('sql').");
+      }
+
+      String canonicalType = null;
+
+      if(returnType != null) {
+         canonicalType = RETURN_TYPES.stream()
+            .filter(t -> t.equalsIgnoreCase(returnType.trim())).findFirst().orElse(null);
+
+         if(canonicalType == null) {
+            throw new PairingException(
+               PairingException.Kind.INVALID_ARGUMENT,
+               "Unknown return type '" + returnType + "'. Expected one of " +
+               String.join(", ", RETURN_TYPES) + ".");
+         }
+      }
+
+      RuntimeWorksheet rws = editService.resolve(session.sessionToken(), agent);
+
+      if(rws == null) {
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    "Runtime not found or expired: " + session.runtimeId());
+      }
+
+      stampSocketSession(rws, session);
+      boolean sent = broadcast.pushScriptDraft(rws, session.runtimeId(), agent,
+                                               target.kind().wireName(), target.assemblyName(),
+                                               target.name(), text, sql, canonicalType);
+
+      if(!sent) {
+         throw new PairingException(
+            "The formula dialog for '" + target.name() + "' on '" + target.assemblyName() +
+            "' is not reachable (closed or disconnected), so nothing was changed. Ask the user " +
+            "to reopen it and click Connect Agent.");
+      }
+
+      List<String> parts = new ArrayList<>();
+
+      if(sql != null) {
+         parts.add("mode " + (sql ? "SQL" : "Script"));
+      }
+
+      if(canonicalType != null) {
+         parts.add("return type " + canonicalType);
+      }
+
+      if(text != null) {
+         parts.add("text");
+      }
+
+      return new ScriptWriteResult(
+         true, true,
+         "Pushed " + String.join(" and ", parts) + " to the open formula dialog for '" +
+         target.name() + "' on '" + target.assemblyName() + "' as a draft. Nothing is applied " +
+         "to the worksheet until the user clicks OK (Cancel discards it), and the server cannot " +
+         "see whether the dialog showed it: if the user had already changed that setting, the " +
+         "draft waits behind the dialog's reload prompt instead. Do not retry or read back to " +
+         "verify.",
+         null);
+   }
+
+   private static boolean isPendingExpression(JoinSession session, ScriptTarget target) {
+      EditorContext grant = session.editorContext();
+
+      return target.kind() == ScriptTarget.Kind.WORKSHEET_EXPRESSION && grant != null &&
+         grant.pending() &&
+         ScriptTarget.Kind.WORKSHEET_EXPRESSION.wireName().equals(grant.kind());
+   }
+
+   /**
+    * The pending session's write: validate, then push {@code text} into the open Create
+    * Expression dialog. The worksheet is never touched, so Cancel leaves it unchanged.
+    */
+   private ScriptWriteResult pushPendingDraft(JoinSession session, Principal agent,
+                                              ScriptTarget target, String text)
+      throws Exception
+   {
+      if(text == null) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                    "text is required.");
+      }
+
+      RuntimeWorksheet rws = editService.resolve(session.sessionToken(), agent);
+
+      if(rws == null) {
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    "Runtime not found or expired: " + session.runtimeId());
+      }
+
+      stampSocketSession(rws, session);
+      boolean sent = broadcast.pushScriptRefresh(rws, session.runtimeId(), agent,
+                                                 target.kind().wireName(), target.assemblyName(),
+                                                 target.name(), text);
+
+      if(!sent) {
+         throw new PairingException(
+            "The Create Expression dialog for '" + target.name() + "' on '" +
+            target.assemblyName() + "' is not reachable (closed or disconnected), so nothing " +
+            "was written. Ask the user to reopen Create Expression and click Connect Agent.");
+      }
+
+      return new ScriptWriteResult(
+         true, true,
+         "Pushed to the open Create Expression dialog for the NEW column '" + target.name() +
+         "' on '" + target.assemblyName() + "' as a draft. Nothing exists on the worksheet until " +
+         "the user clicks OK (Cancel discards the draft), and the server cannot see whether the " +
+         "dialog showed it: if the user had already typed, the draft waits behind the dialog's " +
+         "reload prompt instead. Do not retry or read back to verify; after OK, " +
+         "read_worksheet_model shows the column.",
+         draftSyntaxWarning(target.name(), text));
+   }
+
+   /**
+    * A JavaScript syntax warning for the draft, or null. Only a warning: the dialog also holds
+    * the SQL/JavaScript choice, which the server cannot see, and valid SQL (a CASE expression)
+    * does not parse as JavaScript.
+    */
+   private static String draftSyntaxWarning(String name, String text) {
+      if(text.isBlank()) {
+         return null;
+      }
+
+      try {
+         ScriptEnv env = ScriptEnvRepository.getScriptEnv();
+
+         if(env != null) {
+            env.checkFunction(name, ExpressionRef.getSQLExpression(false, text));
+         }
+
+         return null;
+      }
+      catch(Exception ex) {
+         return "The draft does not parse as a JavaScript expression (" + ex.getMessage() +
+            "). Ignore this if the expression is SQL; otherwise fix it before the user clicks OK.";
+      }
+   }
+
+   /** Same stamping as {@code WorksheetEditService.applySocketSession}, for a path that skips it. */
+   private static void stampSocketSession(RuntimeWorksheet rws, JoinSession session) {
+      if(session.socketSessionId() != null && rws.getSocketSessionId() == null) {
+         rws.setSocketSessionId(session.socketSessionId());
+      }
+
+      if(rws.getSocketUserName() == null && session.socketUserName() != null) {
+         rws.setSocketUserName(session.socketUserName());
+      }
    }
 
    // ---------------------------------------------------------------------------
@@ -159,6 +499,23 @@ public class WorksheetScriptService {
     * column on every table is a target" enumeration would explode into a list nobody asked for.
     */
    public List<ScriptTargetInfo> list(RuntimeWorksheet rws, JoinSession session) {
+      EditorContext draftGrant = session == null ? null : session.editorContext();
+
+      if(draftGrant != null && (EditorContext.WORKSHEET_VARIABLE_DEFAULT.equals(draftGrant.kind()) ||
+                                EditorContext.WORKSHEET_SQL_QUERY.equals(draftGrant.kind())))
+      {
+         // The value is the user's open dialog draft, so no enumerated target can match it: the
+         // table enumeration is skipped and the one synthetic target comes from the grant. A
+         // session whose Free Form SQL permission was revoked after mint lists nothing (a mint
+         // would already have been refused).
+         if(EditorContext.WORKSHEET_SQL_QUERY.equals(draftGrant.kind()) && !sqlAllowedFor(rws)) {
+            return List.of();
+         }
+
+         ScriptTargetInfo draft = WorksheetDraftTargets.targetInfo(draftGrant);
+         return draft == null ? List.of() : List.of(draft);
+      }
+
       List<ScriptTargetInfo> all = new ArrayList<>();
       Worksheet ws = rws == null ? null : rws.getWorksheet();
 
@@ -176,9 +533,47 @@ public class WorksheetScriptService {
       }
 
       EditorContext grant = session.editorContext();
+
+      if(grant.pending() &&
+         ScriptTarget.Kind.WORKSHEET_EXPRESSION.wireName().equals(grant.kind()))
+      {
+         return pendingTargets(grant);
+      }
+
       return all.stream()
          .filter(info -> matchesGrant(grant, info))
          .toList();
+   }
+
+   /**
+    * The single synthetic target of a pending (Create Expression) session. The column does not
+    * exist yet, so no enumerated target matches the grant and a listing would otherwise be empty
+    * and read as "nothing to write". Any real column that later takes the same name is
+    * deliberately not listed: a pending session never reaches it.
+    */
+   private static List<ScriptTargetInfo> pendingTargets(EditorContext grant) {
+      String table = grant.table() != null && !grant.table().isBlank()
+         ? grant.table() : grant.assembly();
+
+      ScriptTarget target;
+
+      try {
+         target = ScriptTarget.of(ScriptTarget.Kind.WORKSHEET_EXPRESSION, table, grant.name());
+      }
+      catch(PairingException ex) {
+         return List.of();
+      }
+
+      return List.of(new ScriptTargetInfo(
+         target.id(), ScriptTarget.Kind.WORKSHEET_EXPRESSION.wireName(), table, grant.name(),
+         null, null,
+         "NEW worksheet expression column '" + grant.name() + "' on " + table +
+         " -- not created until the user clicks OK in Create Expression; update_script pushes a " +
+         "draft into that dialog",
+         "when the user clicks OK in Create Expression",
+         false, true,
+         "worksheetExpression:" + table + ":" + grant.name(),
+         "worksheet", null, null, Boolean.TRUE));
    }
 
    /** Decodes {@code info}'s own id back into a {@link ScriptTarget} to test it against grant. */
@@ -222,7 +617,8 @@ public class WorksheetScriptService {
             true,                            // an expression column always has a body (may be "")
             true,                            // no per-column enable flag exists
             "worksheetExpression:" + t.getName() + ":" + name,
-            "worksheet", null));             // no legacy delimited form
+            "worksheet", null,              // no legacy delimited form
+            null));                          // expression: calc fields only
       }
    }
 
@@ -267,7 +663,7 @@ public class WorksheetScriptService {
             "each time " + t.getName() + " is queried",
             true, true,
             "worksheetCondition:" + t.getName() + ":" + name,
-            "worksheet", null));
+            "worksheet", null, null));
       }
    }
 
@@ -282,6 +678,19 @@ public class WorksheetScriptService {
       requireServedKind(target);
       requireWorksheetSession(session);
       requirePaneScope(session, target);
+
+      if(target.kind().isDraftOnly()) {
+         return readDraft(session, agent, target);
+      }
+
+      if(isPendingExpression(session, target)) {
+         return new ScriptInfo(
+            target.toString(), "", true, Boolean.TRUE,
+            "NEW expression column '" + target.name() + "' on '" + target.assemblyName() +
+            "': it does not exist until the user clicks OK in Create Expression, so there is no " +
+            "text to read. The draft lives only in the user's open dialog and the server cannot " +
+            "see it. The empty text is NOT an empty expression and NOT a failed write.");
+      }
 
       RuntimeWorksheet rws = editService.resolve(session.sessionToken(), agent);
       Worksheet ws = rws == null ? null : rws.getWorksheet();
@@ -299,6 +708,58 @@ public class WorksheetScriptService {
          default -> throw new PairingException(
             "'" + target.kind().wireName() + "' is not servable by WorksheetScriptService.");
       };
+   }
+
+   /**
+    * The read of a draft-only kind, answered BEFORE any table lookup (a variable is not a table).
+    * A variable default has nothing on the server to read: an empty pending draft. A query table's
+    * SQL is read from the worksheet when the table exists (the same text the shipped
+    * {@code get_query_plan} returns) and is empty for a query that does not exist yet. The Free
+    * Form SQL gate runs first and is stricter than {@code get_query_plan}, which has no check.
+    */
+   private ScriptInfo readDraft(JoinSession session, Principal agent, ScriptTarget target)
+      throws PairingException
+   {
+      boolean pending = session.editorContext() != null && session.editorContext().pending();
+
+      if(target.kind() == ScriptTarget.Kind.WORKSHEET_VARIABLE_DEFAULT) {
+         return WorksheetDraftTargets.readVariable(target, pending);
+      }
+
+      // Resolved first so the gate can judge the runtime OWNER (see requireFreeFormSql); the
+      // worksheet itself is not looked at before the gate.
+      RuntimeWorksheet rws = editService.resolve(session.sessionToken(), agent);
+
+      if(rws == null) {
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    "Runtime not found or expired: " + session.runtimeId());
+      }
+
+      requireFreeFormSql(rws);
+
+      if(pending) {
+         return WorksheetDraftTargets.readPendingSql(target);
+      }
+
+      Worksheet ws = rws.getWorksheet();
+      Assembly a = ws == null ? null : ws.getAssembly(target.assemblyName());
+
+      if(!(a instanceof SQLBoundTableAssembly sqlTable)) {
+         throw new PairingException(
+            "Not a SQL-bound table: " + target.assemblyName() + ". Open the Database Query " +
+            "dialog of a SQL query table and click Connect to Claude there.");
+      }
+
+      String sql = "";
+
+      if(sqlTable.getInfo() instanceof SQLBoundTableAssemblyInfo info &&
+         info.getQuery() != null && info.getQuery().getSQLDefinition() != null)
+      {
+         String applied = info.getQuery().getSQLDefinition().getSQLString();
+         sql = applied == null ? "" : applied;
+      }
+
+      return WorksheetDraftTargets.readAppliedSql(target, sql);
    }
 
    private static ScriptInfo readExpression(TableAssembly t, ScriptTarget target)
@@ -344,13 +805,29 @@ public class WorksheetScriptService {
       Condition c = findCondition(t, target.name());
 
       if(c == null) {
-         return new ScriptInfo(target.toString(), "", true);
+         // Bug #81557: no condition exists yet, so the dialog's value is a draft only the user's
+         // browser holds. Same shape as a pending Create Expression read.
+         return new ScriptInfo(
+            target.toString(), "", true, Boolean.TRUE,
+            "NO condition exists yet on '" + t.getName() + "." + target.name() + "': the value " +
+            "lives only in the user's open dialog until they click OK, so there is no text to " +
+            "read. The empty text is NOT an empty expression. Create the condition first with " +
+            "edit_condition; this pane may then edit its single value.", null);
       }
 
       requireSingleValueOperator(c, target);
       Object v = c.getValueCount() > 0 ? c.getValue(0) : null;
-      String value = v == null ? "" : String.valueOf(v);
-      return new ScriptInfo(target.toString(), value, true);
+      // Bug #81556: an Expression value reads back as its own text, what the dialog shows, not the
+      // display string "Expression[Javascript:...]". Bug #81557: and says which kind it is, the
+      // dialog's Script/SQL switch.
+      if(v instanceof ExpressionValue ev) {
+         String type = ExpressionValue.SQL.equals(ev.getType()) ? "sql" : "script";
+         return new ScriptInfo(target.toString(), String.valueOf(ev.getExpression()), true, null,
+                               null, type);
+      }
+
+      return new ScriptInfo(target.toString(), v == null ? "" : String.valueOf(v), true, null, null,
+                            "literal");
    }
 
    /** The existing {@link Condition} on {@code field}, or {@code null} if none is set yet. */
@@ -429,7 +906,8 @@ public class WorksheetScriptService {
 
    private static final Set<ScriptTarget.Kind> SERVED_KINDS = EnumSet.of(
       ScriptTarget.Kind.WORKSHEET_EXPRESSION, ScriptTarget.Kind.WORKSHEET_CONDITION,
-      ScriptTarget.Kind.WORKSHEET_CONDITION_VALUE);
+      ScriptTarget.Kind.WORKSHEET_CONDITION_VALUE, ScriptTarget.Kind.WORKSHEET_VARIABLE_DEFAULT,
+      ScriptTarget.Kind.WORKSHEET_SQL_QUERY);
 
    private static void requireServedKind(ScriptTarget target) throws PairingException {
       ScriptTarget.Kind kind = target.kind();
@@ -437,7 +915,8 @@ public class WorksheetScriptService {
       if(!SERVED_KINDS.contains(kind)) {
          throw new PairingException(
             "WorksheetScriptService only serves worksheetExpression/worksheetCondition/" +
-            "worksheetConditionValue, not '" + kind.wireName() + "'.");
+            "worksheetConditionValue/worksheetVariableDefault/worksheetSqlQuery, not '" +
+            kind.wireName() + "'.");
       }
    }
 
@@ -449,7 +928,8 @@ public class WorksheetScriptService {
    private static void requireWorksheetSession(JoinSession session) throws PairingException {
       if(session == null || session.sheetType() != SheetType.WORKSHEET) {
          throw new PairingException(
-            "worksheetExpression/worksheetCondition/worksheetConditionValue require a session " +
+            "worksheetExpression/worksheetCondition/worksheetConditionValue/" +
+            "worksheetVariableDefault/worksheetSqlQuery require a session " +
             "joined to a worksheet runtime, not " +
             (session == null ? "no session" : session.sheetType()) + ".");
       }
@@ -494,6 +974,8 @@ public class WorksheetScriptService {
             "worksheet-chat's add_expression_column to create one first.");
       }
 
+      refuseHiddenPreGroupingColumn(resolveTable(session, agent, table), table, name);
+
       return new EditRequest(
          "edit_expression",   // op
          table,                // table
@@ -523,6 +1005,34 @@ public class WorksheetScriptService {
          null, null, null, null, null, null, null  // endpoint, parameters, lookup, lookupExpandArrays,
                                               // lookupTopLevelOnly, suffix, customLookups
       );
+   }
+
+   /**
+    * A grouped table's query only outputs group keys and aggregate formulas, so an expression
+    * column that is neither never reaches the output; editing it would report success while
+    * the grouped result stays unchanged. Mirrors the plugin's edit_expression guard, which a
+    * pane-scoped session cannot reach (the worksheet model read is whole-sheet only).
+    */
+   private static void refuseHiddenPreGroupingColumn(TableAssembly t, String table, String name)
+      throws PairingException
+   {
+      AggregateInfo aggregate = t.getAggregateInfo();
+
+      if(aggregate == null || aggregate.isEmpty() ||
+         ColumnLossReport.aggregateLosesColumn(aggregate, attr -> name.equals(attr)))
+      {
+         return;
+      }
+
+      throw new PairingException(
+         PairingException.Kind.INVALID_ARGUMENT,
+         "Table '" + table + "' has a group/aggregate applied (set_group_aggregate), and a " +
+         "grouped table's query only outputs columns that are a group key or an aggregate " +
+         "formula -- expression column '" + name + "' is neither, so editing it would not " +
+         "change the grouped output. Two ways to fix it: mirror this table first (add_mirror) " +
+         "and edit the expression on the mirror instead, or, if '" + name + "' should behave " +
+         "as another group key, add it to the groups list via a follow-up set_group_aggregate " +
+         "call.");
    }
 
    /**
@@ -657,8 +1167,23 @@ public class WorksheetScriptService {
 
       requireSingleValueOperator(current, target);
 
+      // Bug #81556: the pane edits an Expression value. Keep it an Expression of the same type
+      // (JavaScript/SQL) instead of storing the text as a literal.
+      boolean expressionValue =
+         current.getValueCount() > 0 && current.getValue(0) instanceof ExpressionValue;
+
+      if(expressionValue &&
+         ExpressionValue.JAVASCRIPT.equals(((ExpressionValue) current.getValue(0)).getType()))
+      {
+         String problem = syntaxProblem(text);
+
+         if(problem != null) {
+            throw new PairingException(problem);
+         }
+      }
+
       return new EditRequest(
-         "edit_condition",         // op
+         expressionValue ? "edit_condition_expression" : "edit_condition",   // op
          table,                     // table
          null,                      // column
          null,                      // name
@@ -666,9 +1191,9 @@ public class WorksheetScriptService {
          null,                      // newName
          field,                     // field -- the paired column; never caller-supplied
          operatorSymbol(current),   // operation -- preserved from the EXISTING condition
-         List.of(text),             // values -- the only field this pane may change
+         expressionValue ? null : List.of(text), // values -- the only field this pane may change
          null, null, null,          // direction, groups, aggregates
-         null, false,               // expression, sql
+         expressionValue ? text : null, false,   // expression (Expression value text), sql
          null, null, null, null, null,   // leftTable, leftKey, rightTable, rightKey, joinType
          null, null, null, null,         // visible, tables, source, concatType
          null, null, null, null, null,   // conditions, ranking, headerColumns, dateOption, boundaries
@@ -771,4 +1296,5 @@ public class WorksheetScriptService {
 
    private final WorksheetEditService editService;
    private final WorksheetAgentController worksheetController;
+   private final SheetAgentBroadcastService broadcast;
 }

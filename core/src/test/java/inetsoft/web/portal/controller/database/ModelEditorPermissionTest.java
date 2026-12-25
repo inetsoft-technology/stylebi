@@ -31,6 +31,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.ColumnCache;
 import inetsoft.web.admin.content.database.model.DataModelFolderManagerService;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
+import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.portal.data.DatabaseDatasourcesController;
 import inetsoft.web.portal.data.DatasourcesService;
 import inetsoft.web.portal.model.database.*;
@@ -339,7 +340,7 @@ class ModelEditorPermissionTest {
       assertDenied(() -> manager(runtimes)
          .updateAndSaveModel(DS, FOLDER, null, VIEW, viewDefinition(VIEW, "rt"), principal));
       verify(dataSourceService, never()).getModelAssetEntry(any());
-      verify(dataModel, never()).addPartition(any());
+      verify(dataModel, never()).addPartitionOrThrow(any());
       verify(repository, never()).updateDataModel(any());
    }
 
@@ -351,7 +352,7 @@ class ModelEditorPermissionTest {
 
       assertDenied(() -> manager(runtimes)
          .updateAndSaveModel(DS, FOLDER, null, VIEW, viewDefinition(VIEW, "rt"), principal));
-      verify(dataModel, never()).addPartition(any());
+      verify(dataModel, never()).addPartitionOrThrow(any());
       verify(repository, never()).updateDataModel(any());
    }
 
@@ -384,7 +385,7 @@ class ModelEditorPermissionTest {
       model.setFolder(FOLDER);
 
       assertDenied(() -> manager(runtimes).createAndSaveModel(DS, FOLDER, null, model, principal));
-      verify(dataModel, never()).addPartition(any());
+      verify(dataModel, never()).addPartitionOrThrow(any());
       verify(repository, never()).updateDataModel(any());
    }
 
@@ -398,7 +399,7 @@ class ModelEditorPermissionTest {
          .getModelAssetEntry(any());
 
       assertReached(() -> manager(runtimes).createAndSaveModel(DS, FOLDER, null, model, principal));
-      verify(dataModel).addPartition(argThat(p -> "NewView".equals(p.getName())));
+      verify(dataModel).addPartitionOrThrow(argThat(p -> "NewView".equals(p.getName())));
    }
 
    @Test
@@ -409,7 +410,7 @@ class ModelEditorPermissionTest {
       model.setFolder(FOLDER);
 
       assertDenied(() -> manager(runtimes).createAndSaveModel(DS, FOLDER, null, model, principal));
-      verify(dataModel, never()).addPartition(any());
+      verify(dataModel, never()).addPartitionOrThrow(any());
       verify(repository, never()).updateDataModel(any());
    }
 
@@ -425,7 +426,7 @@ class ModelEditorPermissionTest {
       model.setFolder(FOLDER);
 
       assertDenied(() -> manager(runtimes).createAndSaveModel(DS, FOLDER, VIEW, model, principal));
-      verify(base, never()).addPartition(any(), anyBoolean());
+      verify(base, never()).addPartitionOrThrow(any());
       verify(repository, never()).updateDataModel(any());
    }
 
@@ -452,7 +453,7 @@ class ModelEditorPermissionTest {
 
       // the request names no folder, the base view's folder is what is checked
       assertReached(() -> manager(runtimes).createAndSaveModel(DS, null, VIEW, model, principal));
-      verify(base).addPartition(argThat(p -> "Ext".equals(p.getName())), eq(false));
+      verify(base).addPartitionOrThrow(argThat(p -> "Ext".equals(p.getName())));
       verify(repository).updateDataModel(dataModel);
    }
 
@@ -737,6 +738,37 @@ class ModelEditorPermissionTest {
 
       assertTrue(vpmController(tree).getAvailableTreeNodes(node, principal).isEmpty());
       verify(tree).getAlias(node);
+   }
+
+   @Test
+   void vpmFullTree_sourceReadOnly_isDenied() throws Exception {
+      grant(ResourceType.DATA_SOURCE, DS, ResourceAction.READ);
+      DatabaseTreeService tree = mock(DatabaseTreeService.class);
+
+      assertDenied(() -> vpmController(tree).getAvailableTree(DS, principal));
+      verify(tree, never()).getFullDatabaseTree(any(), any(), any(), anyBoolean(), anyBoolean(),
+                                                any(), any());
+      verify(tree, never()).getAllAlias(any(), any());
+   }
+
+   @Test
+   void vpmFullTree_noGrant_isDenied() throws Exception {
+      DatabaseTreeService tree = mock(DatabaseTreeService.class);
+
+      assertDenied(() -> vpmController(tree).getAvailableTree(DS, principal));
+      verify(tree, never()).getAllAlias(any(), any());
+   }
+
+   @Test
+   void vpmFullTree_sourceWrite_reachesTree() throws Exception {
+      grantSourceReadWrite(DS);
+      DatabaseTreeService tree = mock(DatabaseTreeService.class);
+      when(tree.getFullDatabaseTree(any(), any(), any(), anyBoolean(), anyBoolean(), any(), any()))
+         .thenReturn(new ArrayList<>());
+      when(tree.getAllAlias(any(), any())).thenReturn(mock(TreeNodeModel.class));
+
+      assertNotNull(vpmController(tree).getAvailableTree(DS, principal));
+      verify(tree).getAllAlias(DS, principal);
    }
 
    // ---- data model folder rename: #103 ----

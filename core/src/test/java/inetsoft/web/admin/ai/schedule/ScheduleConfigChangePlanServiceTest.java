@@ -18,12 +18,14 @@
 package inetsoft.web.admin.ai.schedule;
 
 import inetsoft.report.internal.Util;
+import inetsoft.sree.security.ResourceAction;
 import inetsoft.util.Tool;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
 import inetsoft.web.admin.schedule.model.ScheduleConfigurationModel;
 import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
+import inetsoft.web.admin.security.ResourcePermissionModel;
 import inetsoft.web.viewsheet.model.dialog.schedule.TimeRangeModel;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -256,6 +258,84 @@ class ScheduleConfigChangePlanServiceTest {
    }
 
    // -------------------------------------------------------------------------
+   // Bug #79545: renaming a time range must carry its permissions to the new name
+   // -------------------------------------------------------------------------
+
+   @Test void renamingTimeRangeMarksPermissionsModifiedAndCarriesExistingGrant() throws Exception {
+      ResourcePermissionModel grant = permissionModel();
+      stubConfig(List.of(), List.of(rangeWithPermissions("Morning", grant)));
+      ScheduleConfigChangePlanRequest req = request("rename", List.of(
+         updateRange("Morning", "Morning2", "06:00", "12:00", false)));
+
+      TimeRangeModel after = service.resolveFull(req, user).after().timeRanges().get(0);
+
+      assertEquals("Morning2", after.name());
+      assertEquals(Boolean.TRUE, after.modified());
+      assertSame(grant, after.permissions());
+   }
+
+   @Test void timeRangeUpdateWithoutRenameLeavesModifiedNull() throws Exception {
+      stubConfig(List.of(), List.of(rangeWithPermissions("Morning", permissionModel())));
+      ScheduleConfigChangePlanRequest req = request("edit", List.of(
+         updateRange("Morning", "Morning", "07:00", "12:00", false)));
+
+      TimeRangeModel after = service.resolveFull(req, user).after().timeRanges().get(0);
+
+      assertNull(after.modified());
+      assertNull(after.permissions());
+   }
+
+   @Test void renamingTimeRangeWithNoStoredGrantDoesNotWritePermissions() throws Exception {
+      stubConfig(List.of(), List.of(range("Morning", "06:00", "12:00", false)));
+      ScheduleConfigChangePlanRequest req = request("rename", List.of(
+         updateRange("Morning", "Morning2", "06:00", "12:00", false)));
+
+      TimeRangeModel after = service.resolveFull(req, user).after().timeRanges().get(0);
+
+      assertNull(after.modified());
+      assertNull(after.permissions());
+   }
+
+   @Test void carryPermissionsOnRenamePrefersTheCallersPermissions() {
+      ResourcePermissionModel stored = permissionModel();
+      ResourcePermissionModel supplied = permissionModel();
+      TimeRangeModel existing = rangeWithPermissions("Morning", stored);
+      TimeRangeModel spec = TimeRangeModel.builder().from(existing).name("Morning2")
+         .permissions(supplied).build();
+
+      TimeRangeModel result = ScheduleConfigChangePlanService.carryPermissionsOnRename(existing, spec);
+
+      assertEquals(Boolean.TRUE, result.modified());
+      assertSame(supplied, result.permissions());
+   }
+
+   @Test void carryPermissionsOnRenameHonoursAnExplicitModifiedFlag() {
+      TimeRangeModel existing = rangeWithPermissions("Morning", permissionModel());
+      TimeRangeModel spec = TimeRangeModel.builder().from(existing).name("Morning2")
+         .permissions((ResourcePermissionModel) null).modified(false).build();
+
+      assertSame(spec, ScheduleConfigChangePlanService.carryPermissionsOnRename(existing, spec));
+   }
+
+   private static ResourcePermissionModel permissionModel() {
+      return ResourcePermissionModel.builder()
+         .permissions(List.of())
+         .displayActions(EnumSet.of(ResourceAction.ACCESS))
+         .securityEnabled(true)
+         .requiresBoth(false)
+         .derivePermissionLabel("")
+         .grantReadToAllVisible(false)
+         .build();
+   }
+
+   private static TimeRangeModel rangeWithPermissions(String name, ResourcePermissionModel permissions) {
+      return TimeRangeModel.builder()
+         .name(name).startTime("06:00").endTime("12:00").defaultRange(false)
+         .permissions(permissions)
+         .build();
+   }
+
+   // -------------------------------------------------------------------------
    // Bug #79032: the preview must mirror the server's placeholder-password rule
    // -------------------------------------------------------------------------
 
@@ -385,6 +465,155 @@ class ScheduleConfigChangePlanServiceTest {
    // -------------------------------------------------------------------------
    // helpers
    // -------------------------------------------------------------------------
+
+   // -------------------------------------------------------------------------
+   // Bug #79546: a password embedded in the path is split out exactly as the write stores it
+   // -------------------------------------------------------------------------
+
+   private static final String PW = "QaProbeSecret123";
+
+   private static ScheduleConfigChangeRequest withInfo(
+      ScheduleConfigChangeRequest change, Map<String, Object> extra)
+   {
+      Map<String, Object> info = new HashMap<>(extra);
+      info.put("path", change.getSpec().get("path"));
+      change.getSpec().put("pathInfoModel", info);
+      return change;
+   }
+
+   private ScheduleConfigChangePlanService.Resolution resolveFull(ScheduleConfigChangeRequest... changes) throws Exception {
+      return service.resolveFull(request("task", List.of(changes)), user);
+   }
+
+   private static void assertNoSecret(ScheduleConfigChangePlanService.Resolution r) {
+      assertFalse(r.plan().changes().toString().contains(PW), r.plan().changes().toString());
+      assertFalse(r.entries().toString().contains(PW), r.entries().toString());
+   }
+
+   @Test void createWithPasswordInPathSplitsItOutOfThePlan() throws Exception {
+      stubConfig(List.of(), List.of());
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(
+         createLocation("ftp://qauser:" + PW + "@127.0.0.1/qa-probe", "L"));
+
+      PlanChange c = r.plan().changes().get(0);
+      assertEquals("ftp://qauser@127.0.0.1/qa-probe", c.property());
+      assertTrue(c.proposedValue().contains("path=ftp://qauser@127.0.0.1/qa-probe"), c.proposedValue());
+      assertTrue(c.proposedValue().contains("ftp=true"), c.proposedValue());
+      assertTrue(c.proposedValue().contains("username=qauser"), c.proposedValue());
+      assertTrue(c.proposedValue().contains("password=(set)"), c.proposedValue());
+      assertEquals("ftp://qauser@127.0.0.1/qa-probe", r.entries().get(0).afterKey());
+      assertNoSecret(r);
+   }
+
+   @Test void sftpPathPasswordIsSplit() throws Exception {
+      stubConfig(List.of(), List.of());
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(
+         createLocation("sftp://qauser:" + PW + "@host/dir", "L"));
+
+      assertEquals("sftp://qauser@host/dir", r.plan().changes().get(0).property());
+      assertEquals("sftp://qauser@host/dir", r.entries().get(0).afterKey());
+      assertNoSecret(r);
+   }
+
+   @Test void passwordWithAtSignInPathIsSplitOnTheLastAt() throws Exception {
+      stubConfig(List.of(), List.of());
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(
+         createLocation("ftp://qauser:p@ss" + PW + "@host/dir", "L"));
+
+      assertEquals("ftp://qauser@host/dir", r.plan().changes().get(0).property());
+      assertFalse(r.plan().changes().toString().contains("ss" + PW));
+   }
+
+   @Test void passwordLessUserInPathIsLeftAlone() throws Exception {
+      stubConfig(List.of(), List.of());
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(
+         createLocation("ftp://qauser@host/dir", "L"));
+
+      assertEquals("ftp://qauser@host/dir", r.plan().changes().get(0).property());
+      assertTrue(r.plan().changes().get(0).proposedValue().contains("path=ftp://qauser@host/dir"));
+   }
+
+   @Test void nonFtpPathWithAtAndColonIsLeftAlone() throws Exception {
+      stubConfig(List.of(), List.of());
+      String path = "\\\\srv\\share\\a@b:c";
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(createLocation(path, "L"));
+
+      assertEquals(path, r.plan().changes().get(0).property());
+      assertEquals(path, r.entries().get(0).afterKey());
+   }
+
+   @Test void pathPasswordBeatsThePasswordField() throws Exception {
+      stubConfig(List.of(), List.of());
+      Map<String, Object> extra = new HashMap<>();
+      extra.put("username", "other");
+      extra.put("password", "FieldPw");
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(withInfo(
+         createLocation("ftp://qauser:" + PW + "@host/dir", "L"), extra));
+
+      PlanChange c = r.plan().changes().get(0);
+      assertEquals("ftp://qauser@host/dir", c.property());
+      assertTrue(c.proposedValue().contains("username=qauser"), c.proposedValue());
+      assertNoSecret(r);
+   }
+
+   @Test void pathPasswordBeatsTheSecretId() throws Exception {
+      stubConfig(List.of(), List.of());
+      Map<String, Object> extra = new HashMap<>();
+      extra.put("useCredential", true);
+      extra.put("secretId", "sec-1");
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(withInfo(
+         createLocation("ftp://qauser:" + PW + "@host/dir", "L"), extra));
+
+      PlanChange c = r.plan().changes().get(0);
+      assertEquals("ftp://qauser@host/dir", c.property());
+      assertTrue(c.proposedValue().contains("username=qauser"), c.proposedValue());
+      assertFalse(c.proposedValue().contains("sec-1"), c.proposedValue());
+      assertNoSecret(r);
+   }
+
+   @Test void updateWithPasswordInPathSplitsItOutOfThePlan() throws Exception {
+      stubConfig(List.of(storedLocation("ftp://qauser@host/old", "qauser", "Old")), List.of());
+      ScheduleConfigChangeRequest change = createLocation("ftp://qauser:" + PW + "@host/new", "L");
+      change.setVerb(ScheduleConfigChangeRequest.VERB_UPDATE);
+      change.setKey("ftp://qauser:" + PW + "@host/old");
+
+      ScheduleConfigChangePlanService.Resolution r = resolveFull(change);
+
+      assertEquals("ftp://qauser@host/old", r.plan().changes().get(0).property());
+      assertEquals("ftp://qauser@host/new", r.entries().get(0).afterKey());
+      assertNoSecret(r);
+   }
+
+   @Test void deleteKeyWithPasswordMatchesTheStoredPathAndIsNotEchoed() throws Exception {
+      stubConfig(List.of(storedLocation("ftp://qauser@host/old", "qauser", "Old")), List.of());
+
+      ScheduleConfigChangePlanService.Resolution r =
+         resolveFull(deleteLocation("ftp://qauser:" + PW + "@host/old"));
+
+      assertEquals("ftp://qauser@host/old", r.plan().changes().get(0).property());
+      assertNoSecret(r);
+   }
+
+   @Test void unknownKeyWithPasswordIsRefusedWithoutEchoingThePassword() throws Exception {
+      stubConfig(List.of(), List.of());
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> resolveFull(deleteLocation("ftp://qauser:" + PW + "@host/missing")));
+      assertFalse(ex.getMessage().contains(PW), ex.getMessage());
+   }
+
+   @Test void duplicateAndOverlapErrorsDoNotEchoThePathPassword() throws Exception {
+      stubConfig(List.of(storedLocation("ftp://qauser@host/dir", "qauser", "Old")), List.of());
+
+      IllegalArgumentException dup = assertThrows(IllegalArgumentException.class,
+         () -> resolveFull(createLocation("ftp://qauser:" + PW + "@host/dir", "New")));
+      assertTrue(dup.getMessage().contains("already exists"), dup.getMessage());
+      assertFalse(dup.getMessage().contains(PW), dup.getMessage());
+
+      IllegalArgumentException overlap = assertThrows(IllegalArgumentException.class,
+         () -> resolveFull(createLocation("ftp://qauser:" + PW + "@host/dir/sub", "New")));
+      assertFalse(overlap.getMessage().contains(PW), overlap.getMessage());
+   }
 
    private void stubConfig(List<ServerLocation> locations, List<TimeRangeModel> ranges) throws Exception {
       when(gateway.getFullConfig(user)).thenReturn(sampleModel(locations, ranges));
@@ -615,5 +844,172 @@ class ScheduleConfigChangePlanServiceTest {
 
       assertTrue(ScheduleConfigChangePlanService.projectTimeRange(range)
                     .startsWith("name=Morning\\;defaultRange\\=true;startTime="));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #79544: a time range's permission write is part of the plan hash
+   // -------------------------------------------------------------------------
+
+   private static Map<String, Object> grant(String user, String... actions) {
+      Map<String, Object> id = new HashMap<>();
+      id.put("name", user);
+      id.put("orgID", "host-org");
+      Map<String, Object> entry = new HashMap<>();
+      entry.put("identityID", id);
+      entry.put("type", 0);
+      entry.put("actions", List.of(actions));
+      return entry;
+   }
+
+   @SafeVarargs
+   private static Map<String, Object> permissions(Map<String, Object>... entries) {
+      Map<String, Object> perm = new HashMap<>();
+      perm.put("permissions", List.of(entries));
+      perm.put("displayActions", List.of("READ", "WRITE"));
+      perm.put("securityEnabled", true);
+      perm.put("requiresBoth", false);
+      perm.put("derivePermissionLabel", "inherit");
+      perm.put("grantReadToAllVisible", false);
+      return perm;
+   }
+
+   private ResolvedPlan previewRange(Boolean modified, Map<String, Object> permissions)
+      throws Exception
+   {
+      ScheduleConfigChangeRequest change = createRange("Nightly", "01:00", "03:00", false);
+
+      if(modified != null) {
+         change.getSpec().put("modified", modified);
+      }
+
+      if(permissions != null) {
+         change.getSpec().put("permissions", permissions);
+      }
+
+      return preview(change);
+   }
+
+   @Test void timeRangeWithAGrantHashesDifferentlyFromOneWithout() throws Exception {
+      ResolvedPlan without = previewRange(null, null);
+      ResolvedPlan with = previewRange(true, permissions(grant("alice", "READ")));
+      assertNotEquals(without.planHash(), with.planHash());
+      // the displayed projection is unchanged, so apply's read-back verification still matches
+      assertEquals(without.changes().get(0).proposedValue(), with.changes().get(0).proposedValue());
+      assertTrue(with.changes().get(0).description().contains("ALSO WRITES"));
+      assertFalse(without.changes().get(0).description().contains("ALSO WRITES"));
+   }
+
+   @Test void timeRangeDifferentGrantsHashDifferently() throws Exception {
+      assertNotEquals(
+         previewRange(true, permissions(grant("alice", "READ"))).planHash(),
+         previewRange(true, permissions(grant("alice", "READ", "WRITE"))).planHash());
+      assertNotEquals(
+         previewRange(true, permissions(grant("alice", "READ"))).planHash(),
+         previewRange(true, permissions(grant("bob", "READ"))).planHash());
+   }
+
+   @Test void timeRangeSameGrantHashesTheSameRegardlessOfOrder() throws Exception {
+      assertEquals(
+         previewRange(true, permissions(grant("alice", "READ", "WRITE"), grant("bob", "READ")))
+            .planHash(),
+         previewRange(true, permissions(grant("bob", "READ"), grant("alice", "WRITE", "READ")))
+            .planHash());
+   }
+
+   @Test void timeRangePermissionsAreIgnoredWhenModifiedIsNull() throws Exception {
+      // an echoed read record carries permissions but no modified; nothing is written, so it
+      // must hash like a plain spec
+      assertEquals(previewRange(null, null).planHash(),
+                   previewRange(null, permissions(grant("alice", "READ"))).planHash());
+   }
+
+   @Test void timeRangeUpdateWithAGrantChangesTheHash() throws Exception {
+      stubConfig(List.of(), List.of(range("Morning", "06:00", "12:00", false)));
+      ScheduleConfigChangeRequest plain = updateRange("Morning", "Morning", "06:00", "12:00", false);
+      ScheduleConfigChangeRequest granted = updateRange("Morning", "Morning", "06:00", "12:00", false);
+      granted.getSpec().put("modified", true);
+      granted.getSpec().put("permissions", permissions(grant("alice", "READ")));
+
+      assertNotEquals(service.resolve(request("t", List.of(plain)), user).planHash(),
+                      service.resolve(request("t", List.of(granted)), user).planHash());
+   }
+
+   // Bug #80355: apply writes the grant only through a non-null permission model, so
+   // modified=true with no permissions writes nothing (and leaves an orphaned grant) while the
+   // plan claimed "ALSO WRITES". Refused at plan time for create and update.
+
+   @Test void createTimeRangeWithModifiedTrueAndNoPermissionsIsRefused() throws Exception {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                                                () -> previewRange(true, null));
+      assertTrue(e.getMessage().contains("spec.permissions"), e.getMessage());
+   }
+
+   @Test void updateTimeRangeWithModifiedTrueAndNoPermissionsIsRefused() throws Exception {
+      stubConfig(List.of(), List.of(range("Morning", "06:00", "12:00", false)));
+      ScheduleConfigChangeRequest update =
+         updateRange("Morning", "Morning", "06:00", "12:00", false);
+      update.getSpec().put("modified", true);
+
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class, () -> service.resolve(request("t", List.of(update)), user));
+      assertTrue(e.getMessage().contains("spec.permissions"), e.getMessage());
+   }
+
+   @Test void createTimeRangeWithModifiedTrueAndEmptyEntriesPlansTruthfully() throws Exception {
+      ResolvedPlan plan = previewRange(true, permissions());
+      assertTrue(plan.changes().get(0).description().contains("0 grant entries"));
+   }
+
+   @Test void createTimeRangeWithModifiedTrueAndPermissionsPlans() throws Exception {
+      ResolvedPlan plan = previewRange(true, permissions(grant("alice", "READ")));
+      assertTrue(plan.changes().get(0).description().contains("1 grant entries"));
+   }
+
+   @Test void createTimeRangeWithModifiedNullAndNoPermissionsPlansWithoutWriteNote()
+      throws Exception
+   {
+      assertFalse(previewRange(null, null).changes().get(0).description()
+                     .contains("ALSO WRITES"));
+   }
+
+   @Test void createTimeRangeWithModifiedFalseAndNoPermissionsDoesNotClaimAWrite()
+      throws Exception
+   {
+      assertFalse(previewRange(false, null).changes().get(0).description()
+                     .contains("ALSO WRITES"));
+   }
+
+   // a rename with modified == null carries permissions (Bug #79545), so the carried grant is a
+   // write that must be bound into the hash
+
+   @Test void renameCarryingStoredGrantChangesTheHash() throws Exception {
+      ScheduleConfigChangeRequest rename = updateRange("Morning", "Morning2", "06:00", "12:00", false);
+
+      stubConfig(List.of(), List.of(range("Morning", "06:00", "12:00", false)));
+      String withoutGrant = service.resolve(request("t", List.of(rename)), user).planHash();
+
+      stubConfig(List.of(), List.of(rangeWithPermissions("Morning", permissionModel())));
+      ResolvedPlan withGrant = service.resolve(request("t", List.of(rename)), user);
+
+      assertNotEquals(withoutGrant, withGrant.planHash());
+      assertTrue(withGrant.changes().get(0).description().contains("ALSO WRITES"));
+   }
+
+   @Test void renameCarryingCallerGrantWithNullModifiedChangesTheHash() throws Exception {
+      stubConfig(List.of(), List.of(range("Morning", "06:00", "12:00", false)));
+      ScheduleConfigChangeRequest plain = updateRange("Morning", "Morning2", "06:00", "12:00", false);
+      ScheduleConfigChangeRequest granted = updateRange("Morning", "Morning2", "06:00", "12:00", false);
+      granted.getSpec().put("permissions", permissions(grant("alice", "READ")));
+
+      assertNotEquals(service.resolve(request("t", List.of(plain)), user).planHash(),
+                      service.resolve(request("t", List.of(granted)), user).planHash());
+   }
+
+   @Test void renameWithoutAnyGrantHashesLikeBefore() throws Exception {
+      stubConfig(List.of(), List.of(range("Morning", "06:00", "12:00", false)));
+      ScheduleConfigChangeRequest rename = updateRange("Morning", "Morning2", "06:00", "12:00", false);
+
+      assertEquals(service.resolve(request("t", List.of(rename)), user).planHash(),
+                   service.resolve(request("t", List.of(rename)), user).planHash());
    }
 }

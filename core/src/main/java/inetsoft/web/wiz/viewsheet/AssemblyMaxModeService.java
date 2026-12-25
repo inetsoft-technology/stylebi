@@ -18,7 +18,10 @@
 package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.DataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.MaxModeSupportAssembly;
+import inetsoft.uql.viewsheet.internal.MaxModeSupportAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.viewsheet.controller.chart.VSChartMaxModeService;
 import inetsoft.web.viewsheet.controller.table.VSTableMaxModeService;
 import inetsoft.web.viewsheet.event.chart.VSChartEvent;
@@ -52,6 +55,36 @@ import java.util.Map;
  */
 @Service
 public class AssemblyMaxModeService {
+   /**
+    * Whether {@link #setMaxMode} accepts the assembly: the same three-way dispatch it applies, so
+    * a reader can tell "not enlarged" from "has no enlarged state".
+    */
+   public static boolean supportsMaxMode(Object assembly) {
+      return assembly instanceof TableDataVSAssembly || assembly instanceof ChartVSAssembly ||
+         assembly instanceof MaxModeSupportAssembly;
+   }
+
+   /**
+    * The assembly's current enlarged size, or null when it is at actual size or has no such state.
+    *
+    * <p>Read from the assembly info the way the Viewer's own models do
+    * ({@code VSObjectModel}, {@code VSChartModel}), not from {@code Viewsheet.isMaxMode()}: that
+    * flag is sheet-wide and is not persisted, so a reopened sheet whose chart still carries its
+    * saved {@code maxSize} reads false there. Chart and table infos override
+    * {@code DataVSAssemblyInfo.getMaxSize()}; selection lists/trees/containers and range sliders
+    * implement {@link MaxModeSupportAssemblyInfo}.
+    */
+   public static Dimension maxSizeOf(Object assembly) {
+      VSAssemblyInfo info = assembly instanceof VSAssembly vsAssembly
+         ? vsAssembly.getVSAssemblyInfo() : null;
+
+      if(info instanceof DataVSAssemblyInfo data) {
+         return data.getMaxSize();
+      }
+
+      return info instanceof MaxModeSupportAssemblyInfo support ? support.getMaxSize() : null;
+   }
+
    /**
     * Mirrors the shape of {@code GuiTool.getMaxModeSize()}'s own no-container fallback (a
     * typical browser window size, minus the same fixed margins that fallback subtracts) --
@@ -114,6 +147,27 @@ public class AssemblyMaxModeService {
             throw new IllegalArgumentException("Unknown assembly '" + assemblyName + "'.");
          }
 
+         // The Viewer offers no Show Enlarged on a Selection Container's child (only the container
+         // itself can be enlarged), and enlarging one blanks the Viewer. Restoring stays allowed
+         // so a sheet already in that state can be repaired: a child that carries a maxSize is
+         // restored, and a child that does not has nothing to restore.
+         VSAssembly container = assembly.getContainer();
+
+         if(container instanceof CurrentSelectionVSAssembly) {
+            if(maximized) {
+               throw new IllegalArgumentException(
+                  "'" + assemblyName + "' is inside Selection Container '" +
+                  container.getAbsoluteName() + "'; maximize the container instead.");
+            }
+
+            if(maxSizeOf(assembly) == null) {
+               // restoring would clear the sheet-wide flag a maximized container relies on
+               result.put("assembly", assemblyName);
+               result.put("maximized", false);
+               return;
+            }
+         }
+
          if(assembly instanceof TableDataVSAssembly) {
             MaxTableEvent event = ImmutableMaxTableEvent.builder()
                .maxSize(maxSize)
@@ -134,9 +188,10 @@ public class AssemblyMaxModeService {
          }
          else {
             throw new IllegalArgumentException(
-               "'" + assemblyName + "' is a " + assembly.getClass().getSimpleName() +
+               "'" + assemblyName + "' is a " + PropertyAliases.typeNameOf(assembly) +
                ", which has no Maximize/Restore runtime state. Only tables/crosstabs/calc " +
-               "tables, charts, selection lists/trees and range sliders support it.");
+               "tables, charts, selection lists/trees, range sliders and selection containers " +
+               "support it.");
          }
 
          result.put("assembly", assemblyName);

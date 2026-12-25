@@ -26,9 +26,7 @@ import inetsoft.uql.rest.json.RestDataIteratorStrategyFactory;
 import inetsoft.uql.rest.json.RestJsonQuery;
 import inetsoft.uql.rest.json.lookup.*;
 import inetsoft.uql.rest.json.lookup.LookupService;
-import inetsoft.sree.SreeEnv;
 import inetsoft.uql.util.BaseJsonTable;
-import inetsoft.uql.util.JsonRowSampler;
 import inetsoft.uql.util.JsonShapeDistiller;
 import inetsoft.uql.util.LookupList;
 import inetsoft.uql.util.LookupMap;
@@ -55,6 +53,7 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
    public XTableNode runStream() {
       final BaseJsonTable table = getTable();
       table.beginStreamedLoading();
+      warnLookupsBelowExpansion(query);
 
       try(RestDataIteratorStrategy<Object> strategy = factory.createStrategy(query)) {
          strategy.setLiveMode(isLiveMode());
@@ -69,6 +68,16 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
             if(json == null) {
                break;
             }
+
+            // A response was received and parsed; see RestJsonQueryRunner.runStream.
+            if(!isCancelled()) {
+               query.setRunCompleted(true);
+            }
+
+            // Remove the fields the endpoint declares as never to be exposed, FIRST: the shape, the
+            // sample and the table below are all taken from this same object, and each of them
+            // would otherwise carry the value out of the connector.
+            removeExcludedFields(json);
 
             // Distil the response's SHAPE before jsonPath narrows it, and before doLookups mutates
             // it by grafting lookup responses in. Three things make this the right point and no
@@ -92,6 +101,12 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
                shapeResponse(json);
             }
 
+            if("$".equals(query.getValidJsonPath()) &&
+               ((EndpointJsonQuery<?>) query).isEmptyRecordEnvelope(json))
+            {
+               continue;
+            }
+
             doLookups(query, json);
 
             final Object selectedData = selectData(json, query.getValidJsonPath(), transformer);
@@ -112,6 +127,8 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
 
             table.loadStreamed(selectedData);
          }
+
+         reportRowLimit(strategy, table);
       }
       catch(Exception ex) {
          if(!(ex instanceof InterruptedException) || !isCancelled()) {
@@ -120,6 +137,18 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
       }
 
       return table;
+   }
+
+   @Override
+   protected void removeExcludedFields(Object json) {
+      transformer.deletePaths(json, ((EndpointJsonQuery<?>) query).resolveExcludedJsonPaths());
+   }
+
+   @Override
+   protected void removeExcludedFields(RestJsonQuery lookupQuery, Object json) {
+      if(lookupQuery instanceof EndpointJsonQuery<?>) {
+         transformer.deletePaths(json, ((EndpointJsonQuery<?>) lookupQuery).resolveExcludedJsonPaths());
+      }
    }
 
    /**
@@ -139,53 +168,6 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
          LOG.debug("Failed to distil the response shape for " + query.getClass().getSimpleName(), ex);
       }
    }
-
-   /**
-    * Record a bounded sample of the selected rows on the query, swallowing anything that goes wrong
-    * — a by-product, on the same terms as {@link #shapeResponse}.
-    *
-    * <p>NOTHING IS SAMPLED UNLESS THE CALLER ASKED. {@code TabularQuery.getSampleRowLimit} is 0 by
-    * default, so every path that does not set it — the composer dialog, every later render, any
-    * caller that only wanted columns — runs exactly the request it ran before and pays for exactly
-    * the response it did before. Rows are returned to whoever asked for them and are spent tokens
-    * in that answer, which makes the count the caller's decision rather than a default.</p>
-    *
-    * <p>{@code rest.sample.rows} is the CEILING on that decision, and at {@code 0} the switch that
-    * stops any response value leaving the connector no matter what is requested. So the deployment
-    * bounds the exposure and the caller bounds the cost; neither can override the other. A value
-    * that is not a number lands in the catch below and yields no sample, which is the right way to
-    * be wrong about a knob that governs customer data.</p>
-    */
-   private void sampleRows(Object selectedData) {
-      try {
-         int requested = query.getSampleRowLimit();
-
-         if(requested <= 0) {
-            return;
-         }
-
-         int ceiling = Integer.parseInt(
-            SreeEnv.getProperty(SAMPLE_ROWS_PROPERTY,
-                                Integer.toString(JsonRowSampler.DEFAULT_MAX_ROWS)));
-
-         if(ceiling <= 0) {
-            return;
-         }
-
-         JsonRowSampler.Result result =
-            JsonRowSampler.sample(selectedData, Math.min(requested, ceiling));
-         query.setSampleRows(result.getRows(), result.isTruncated());
-      }
-      catch(Exception ex) {
-         LOG.debug("Failed to sample rows for " + query.getClass().getSimpleName(), ex);
-      }
-   }
-
-   /**
-    * The most rows a caller may have reported back, and at 0 the switch that turns sampling off
-    * entirely. A ceiling, not a default: a caller that asks for nothing gets nothing.
-    */
-   private static final String SAMPLE_ROWS_PROPERTY = "rest.sample.rows";
 
    private static final Logger LOG =
       LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());

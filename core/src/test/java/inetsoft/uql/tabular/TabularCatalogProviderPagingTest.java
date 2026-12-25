@@ -333,6 +333,63 @@ class TabularCatalogProviderPagingTest {
 
    // ----- shared fixture helpers -----
 
+   // ----- display name matching (bug 82641) -----
+
+   @Test
+   void nameContains_matchesDisplayNameWhenIdDoesNot() throws Exception {
+      FixedCatalogProvider provider = new FixedCatalogProvider(List.of(
+         new TabularDatasetRef("erm2-nwe9", "311 Service Requests"),
+         new TabularDatasetRef("8wbx-tsch", "Constituent Mailing List")));
+
+      TabularCatalogPage page =
+         provider.listDatasets(DS, new TabularCatalogRequest("constituent", 10, null));
+
+      assertEquals(List.of("8wbx-tsch"), idList(page.datasets()));
+      assertEquals("Constituent Mailing List", page.datasets().get(0).name());
+   }
+
+   @Test
+   void nameContains_stillMatchesIdWhenNameIsPresent() throws Exception {
+      FixedCatalogProvider provider = new FixedCatalogProvider(List.of(
+         new TabularDatasetRef("erm2-nwe9", "311 Service Requests"),
+         new TabularDatasetRef("8wbx-tsch", "Constituent Mailing List")));
+
+      TabularCatalogPage page =
+         provider.listDatasets(DS, new TabularCatalogRequest("ERM2", 10, null));
+
+      assertEquals(List.of("erm2-nwe9"), idList(page.datasets()));
+   }
+
+   @Test
+   void nameContains_nullName_doesNotThrowAndMatchesIdOnly() throws Exception {
+      FixedCatalogProvider provider = new FixedCatalogProvider(List.of(
+         new TabularDatasetRef("orders", null), new TabularDatasetRef("items")));
+
+      TabularCatalogPage page =
+         provider.listDatasets(DS, new TabularCatalogRequest("ord", 10, null));
+
+      assertEquals(List.of("orders"), idList(page.datasets()));
+      assertTrue(provider.listDatasets(DS, new TabularCatalogRequest("zzz", 10, null))
+                    .datasets().isEmpty());
+   }
+
+   @Test
+   void nameContains_sameNameDifferentIds_returnsBoth() throws Exception {
+      FixedCatalogProvider provider = new FixedCatalogProvider(List.of(
+         new TabularDatasetRef("aaaa-1111", "Budget"), new TabularDatasetRef("bbbb-2222", "Budget")));
+
+      TabularCatalogPage page =
+         provider.listDatasets(DS, new TabularCatalogRequest("budget", 10, null));
+
+      assertEquals(List.of("aaaa-1111", "bbbb-2222"), idList(page.datasets()));
+   }
+
+   @Test
+   void blankName_isNormalisedToNull() {
+      assertNull(new TabularDatasetRef("x", "   ").name());
+      assertNull(new TabularDatasetRef("x").name());
+   }
+
    private static List<TabularDatasetRef> refs(String... ids) {
       return Arrays.stream(ids).map(TabularDatasetRef::new).collect(Collectors.toList());
    }

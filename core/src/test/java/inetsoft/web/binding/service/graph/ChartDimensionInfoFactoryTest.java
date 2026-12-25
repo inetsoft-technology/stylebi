@@ -187,6 +187,23 @@ class ChartDimensionInfoFactoryTest {
       assertNull(ref.getNamedGroupInfo());
    }
 
+   // Bug #82539: the reused ref (original descriptor) keeps its old group when the incoming
+   // model carries none, so a chart group could never be removed by re-sending the field.
+   @Test
+   void aModelWithoutAGroupClearsTheReusedRefsExistingGroup() {
+      ChartDimensionRefModel model = new ChartDimensionRefModel();
+      model.setOrder(XConstants.SORT_DESC);
+      model.setDataRefModel(regionColumnModel());
+      model.setNamedGroupInfo(null);
+
+      VSChartDimensionRef ref = new VSChartDimensionRef();
+      ref.setNamedGroupInfo(new ExpertNamedGroupInfo());
+      factory.pasteChartRef(null, model, ref);
+
+      assertNull(ref.getNamedGroupInfo());
+      assertEquals(XConstants.SORT_DESC, ref.getOrder(), "the sort direction stays");
+   }
+
    /**
     * PCB-007: a {@code ChartDimensionRefModel} built via the wiz layer's no-arg constructor
     * (e.g. {@code FieldRefFactory.toChartRef}) that never had a date level set carries the

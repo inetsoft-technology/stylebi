@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.service;
 
+import inetsoft.uql.tabular.HttpParameter;
 import inetsoft.uql.tabular.PropertyMeta;
 import inetsoft.uql.tabular.RestParameter;
 import inetsoft.uql.tabular.RestParameters;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +63,9 @@ public final class TabularEndpointBindingSupport {
     */
    private static final int MAX_LOOKUP_DEPTH = 5;
 
+   /** The connector default for both lookup flags (EndpointJsonQuery's field initialisers). */
+   private static final boolean DEFAULT_LOOKUP_FLAG = true;
+
    /**
     * Set the endpoint and its parameter values on a NAMED CONNECTOR's tabular query (one whose
     * query class exposes an {@code endpoint} property), and return the URL suffix that results.
@@ -79,6 +84,32 @@ public final class TabularEndpointBindingSupport {
                                                String expandedPath, String dsName)
       throws Exception
    {
+      return applyEndpointContract(
+         query, pmap, endpoint, parameters, jsonPath, expanded, expandedPath, null, dsName);
+   }
+
+   /**
+    * Same as the overload above, for a caller that also owns the endpoint-level settings carried
+    * in {@code extraProperties}: {@value #CUSTOM_ENDPOINT_PROPERTY} (the literal URL suffix an
+    * {@value #CUSTOM_ENDPOINT} endpoint calls) and {@value #ADDITIONAL_PARAMETERS_PROPERTY} (extra
+    * query-string values). Both shape the URL suffix this method reads back at the end, so they
+    * have to be written here, before that read -- applied afterwards, as every other
+    * {@code extraProperties} entry is, a {@value #CUSTOM_ENDPOINT} endpoint has no suffix to read
+    * and the call dies on it.
+    *
+    * @param extraProperties the request's {@code extraProperties} ({@code null} when the caller
+    *                        does not manage them: the query keeps whatever it already holds).
+    *                        Non-null means the request restates the whole query, so an omitted
+    *                        {@value #ADDITIONAL_PARAMETERS_PROPERTY} is cleared instead of keeping
+    *                        what an earlier edit set.
+    */
+   public static String applyEndpointContract(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                               String endpoint, Map<String, String> parameters,
+                                               String jsonPath, Boolean expanded,
+                                               String expandedPath,
+                                               Map<String, Object> extraProperties, String dsName)
+      throws Exception
+   {
       PropertyMeta endpointProp = pmap.get("endpoint");
 
       if(endpointProp == null) {
@@ -90,6 +121,9 @@ public final class TabularEndpointBindingSupport {
 
       String trimmedEndpoint = endpoint.trim();
       assertKnownEndpoint(query, trimmedEndpoint, dsName);
+      // Read before the write: an edit that switches endpoints must not inherit the previous
+      // endpoint's request body (see applyPostRequestBody).
+      boolean endpointChanged = !trimmedEndpoint.equals(endpointProp.getValue(query));
       endpointProp.setValue(query, trimmedEndpoint);
 
       // Read back, because setValue swallows a failed invocation. Everything below derives from
@@ -101,17 +135,23 @@ public final class TabularEndpointBindingSupport {
             "'; see the server log for the reflection failure.");
       }
 
+      applyEndpointSettings(query, pmap, trimmedEndpoint, extraProperties, dsName);
+
       // Read AFTER the endpoint is set, because that is when the connector's updatePagination has
-      // decided it. A POST endpoint is refused rather than attempted: the body it needs is carried
-      // on a private field of the connector's query and is only moved into the request body by a
-      // dialog BUTTON method this property-based path never runs.
+      // decided it. A POST endpoint gets its request body here: the caller's, else the catalogue
+      // template the connector's dialog button would copy in. Never sent with an empty body.
       PropertyMeta requestTypeProp = pmap.get("requestType");
 
       if(requestTypeProp != null && "POST".equals(requestTypeProp.getValue(query))) {
+         applyPostRequestBody(query, pmap, trimmedEndpoint, extraProperties, endpointChanged,
+                              dsName);
+      }
+      else if(extraProperties != null && extraProperties.get(REQUEST_BODY_PROPERTY) != null) {
+         // Refused rather than dropped: a GET request carries no body, so accepting it would
+         // report success for a body that is never sent.
          throw new IllegalArgumentException(
-            "Endpoint '" + trimmedEndpoint + "' of '" + dsName + "' is a POST endpoint, which " +
-            "cannot be created this way yet: its request body comes from a template that only " +
-            "the connector's own dialog populates. Choose a GET endpoint.");
+            "Endpoint '" + trimmedEndpoint + "' of '" + dsName + "' is a GET endpoint, which " +
+            "sends no request body; remove extraProperties." + REQUEST_BODY_PROPERTY + ".");
       }
 
       PropertyMeta paramProp = pmap.get("parameters");
@@ -126,50 +166,63 @@ public final class TabularEndpointBindingSupport {
       Map<String, String> supplied = parameters == null
          ? new LinkedHashMap<>() : new LinkedHashMap<>(parameters);
       List<String> missing = new ArrayList<>();
+      List<String> invalid = new ArrayList<>();
+      boolean enforceChoices = !CUSTOM_ENDPOINT.equals(trimmedEndpoint);
 
       for(RestParameter parameter : params.getParameters()) {
          String value = supplied.remove(parameter.getName());
 
          if(value != null && !value.isBlank()) {
-            parameter.setValue(value.trim());
+            // A parameter whose placeholder is a closed list ("Cash|Accrual") takes only those
+            // values: the vendor answers any other spelling with a 400 that names no cause. A date
+            // format placeholder takes only a date the vendor can parse: it answers an unparsable
+            // one with the unfiltered result.
+            String resolved = enforceChoices
+               ? RestParameterChoices.resolveValue(parameter.getPlaceholder(), value.trim())
+               : value.trim();
+
+            if(resolved == null) {
+               invalid.add(TabularQueryContractSupport.invalidValueText(
+                  parameter.getName(), value.trim(), parameter.getPlaceholder()));
+               continue;
+            }
+
+            parameter.setValue(resolved);
          }
          else if(parameter.isRequired()) {
             missing.add(parameter.getName());
          }
+         else {
+            // The request restates the whole query, so an omitted (or blank) optional parameter
+            // goes back to the endpoint default instead of keeping the value an earlier edit set.
+            parameter.setValue(null);
+         }
       }
 
-      // Every missing required name at once, rather than one round trip per name -- every round
-      // trip past this point is a metered request.
-      if(!missing.isEmpty()) {
-         throw new IllegalArgumentException(
-            "Endpoint '" + trimmedEndpoint + "' requires parameter(s) with no value supplied: " +
-            String.join(", ", missing) + ". Supply them; do not guess an identifier.");
-      }
-
-      // A name the endpoint does not declare is an error, not something to drop. Dropping it runs
-      // a DIFFERENT query than the one that was asked for and reports success -- and the likeliest
-      // cause is a caller using another endpoint's contract, which no later step can detect.
-      if(!supplied.isEmpty()) {
-         throw new IllegalArgumentException(
-            "Endpoint '" + trimmedEndpoint + "' has no parameter(s) named: " +
-            String.join(", ", supplied.keySet()) + ". Its parameters are: " +
-            params.getParameters().stream()
-               .map(p -> p.getName() + (p.isRequired() ? " (required)" : ""))
-               .collect(Collectors.joining(", ")) + ".");
-      }
+      // Every missing required name AND every unknown name at once, rather than one round trip per
+      // finding -- every round trip past this point is a metered request. A name the endpoint
+      // does not declare is an error, not something to drop: dropping it runs a DIFFERENT query
+      // than the one that was asked for and reports success, and the likeliest cause is a caller
+      // using another endpoint's contract, which no later step can detect.
+      TabularQueryContractSupport.requireValidParameters(
+         "Endpoint '" + trimmedEndpoint + "'", missing, supplied.keySet(), invalid,
+         params.getParameters().stream()
+            .map(p -> RestParameterChoices.describeParameter(
+               p.getName(), p.isRequired(), p.getPlaceholder()))
+            .collect(Collectors.joining(", ")));
 
       paramProp.setValue(query, params);
-      setOptionalProperty(pmap, query, "jsonPath", jsonPath);
-      setOptionalProperty(pmap, query, "expanded", expanded);
-      setOptionalProperty(pmap, query, "expandedPath", expandedPath);
+      TabularQuery defaults = TabularQueryContractSupport.defaultsOf(query);
+      setOrResetProperty(pmap, query, defaults, "jsonPath", jsonPath);
+      setOrResetProperty(pmap, query, defaults, "expanded", expanded);
+      setOrResetProperty(pmap, query, defaults, "expandedPath", expandedPath);
 
       // The one end-to-end check, and the reason it is worth a line of its own: reading "suffix"
       // back invokes the connector's getSuffix(), which rebuilds the URL from the endpoint
       // template and the values just set. A null means one of the silent paths above fired after
       // all -- the endpoint name resolved to no template, or a parameter never made it onto the
       // bean.
-      PropertyMeta suffixProp = pmap.get("suffix");
-      Object suffix = suffixProp == null ? null : suffixProp.getValue(query);
+      Object suffix = readDerivedSuffix(query, pmap);
 
       if(!(suffix instanceof String s) || s.isBlank()) {
          throw new IllegalStateException(
@@ -178,6 +231,459 @@ public final class TabularEndpointBindingSupport {
       }
 
       return s;
+   }
+
+   /**
+    * Read the URL suffix a named connector derived from its endpoint and parameter values.
+    *
+    * <p>Through the {@code suffix} property when the connector exposes it. A connector that
+    * overrides {@code getSuffix()} (QuickBooks Reports, Salesforce Reports and Firebase patch the
+    * template that way) without repeating {@code @Property} on the override does not expose it:
+    * {@code PropertyMeta} reads the annotation from the declaring method only, so the property
+    * drops out of the map even though the superclass getter carries it. Treating that as "no
+    * suffix" refused every endpoint of those connectors with an unexpected server error, so the
+    * public getter is called directly when the property is absent.</p>
+    */
+   private static Object readDerivedSuffix(TabularQuery query, Map<String, PropertyMeta> pmap) {
+      PropertyMeta suffixProp = pmap.get("suffix");
+
+      if(suffixProp != null) {
+         return suffixProp.getValue(query);
+      }
+
+      try {
+         return query.getClass().getMethod("getSuffix").invoke(query);
+      }
+      catch(NoSuchMethodException ex) {
+         return null;
+      }
+      catch(java.lang.reflect.InvocationTargetException ex) {
+         throw new IllegalStateException(
+            "Could not build the URL suffix for " + query.getClass().getSimpleName() + ": " +
+            ex.getCause(), ex.getCause());
+      }
+      catch(ReflectiveOperationException ex) {
+         throw new IllegalStateException(
+            "Could not read the URL suffix of " + query.getClass().getSimpleName() + ".", ex);
+      }
+   }
+
+   /**
+    * The connector's internal endpoint value for "call the URL suffix in
+    * {@value #CUSTOM_ENDPOINT_PROPERTY}" ({@code EndpointJsonQuery.isCustomEndpoint}). It is in
+    * every endpoint connector's {@code getEndpoints()} but has no endpoint-catalogue entry, so
+    * no template, no parameter contract and no lookups.
+    */
+   public static final String CUSTOM_ENDPOINT = "CUSTOM";
+
+   /** The query property holding the literal suffix of a {@value #CUSTOM_ENDPOINT} endpoint. */
+   public static final String CUSTOM_ENDPOINT_PROPERTY = "customEndpt";
+
+   /** The query property holding extra query-string values appended to the endpoint's URL. */
+   public static final String ADDITIONAL_PARAMETERS_PROPERTY = "additionalParameters";
+
+   /**
+    * The {@code extraProperties} entries {@link #applyEndpointContract} owns for an endpoint-form
+    * request. A caller hands whatever is left to the generic contract path, which refuses the
+    * composite {@value #ADDITIONAL_PARAMETERS_PROPERTY} and would see
+    * {@value #CUSTOM_ENDPOINT_PROPERTY} only after the suffix had to be read.
+    */
+   public static Map<String, Object> withoutEndpointSettings(Map<String, Object> extraProperties) {
+      Map<String, Object> rest = new LinkedHashMap<>(extraProperties);
+      rest.remove(CUSTOM_ENDPOINT_PROPERTY);
+      rest.remove(ADDITIONAL_PARAMETERS_PROPERTY);
+      rest.remove(REQUEST_BODY_PROPERTY);
+      return rest;
+   }
+
+   /** The query property a POST endpoint's request body is carried in. */
+   public static final String REQUEST_BODY_PROPERTY = "requestBody";
+
+   /**
+    * The connector method that copies the selected endpoint's catalogue body template
+    * ({@code bodyTemplate} in its {@code endpoints.json}) into {@value #REQUEST_BODY_PROPERTY}:
+    * the Composer dialog's "populate request body template" button (Copper, Clockify, Google
+    * Search Console, 42matters). The template is held on a private field the property path cannot
+    * reach, so the button method is called by name, as the dialog does. Core cannot reference the
+    * connector classes, so this is a literal, like the other connector-side facts in this file.
+    */
+   static final String POPULATE_BODY_TEMPLATE_METHOD = "populateRequestBodyTemplate";
+
+   /**
+    * Give a POST catalogue endpoint its request body, read back, and refuse by name an endpoint
+    * that would otherwise be sent with an empty body.
+    *
+    * <ul>
+    *   <li>{@code extraProperties.requestBody} given: that body (a string, or a JSON object/array
+    *       that is serialized).</li>
+    *   <li>Not given, {@code extraProperties} null (an edit that does not manage them) and the
+    *       endpoint unchanged: the body the query already holds is kept.</li>
+    *   <li>Otherwise not given: the body is reset to the connector's catalogue template, or to
+    *       empty (and refused) when it ships none. An edit that switches endpoints therefore never
+    *       sends the previous endpoint's body.</li>
+    * </ul>
+    */
+   private static void applyPostRequestBody(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                            String endpoint, Map<String, Object> extraProperties,
+                                            boolean endpointChanged, String dsName)
+   {
+      String subject = "Endpoint '" + endpoint + "' of '" + dsName + "'";
+      PropertyMeta bodyProp = requireRequestBodyProperty(pmap, subject);
+      Object supplied = extraProperties == null ? null : extraProperties.get(REQUEST_BODY_PROPERTY);
+
+      if(supplied != null) {
+         String body = requestBodyText(supplied, subject);
+
+         // Refused before the write: PropertyMeta stores a blank string as null, so the read-back
+         // below would report a reflection failure instead of the real cause.
+         if(body.isBlank()) {
+            throw new IllegalArgumentException(
+               REQUEST_BODY_PROPERTY + " of " + subject + " is blank; pass the JSON the API " +
+               "expects, or omit it to use the connector's body template.");
+         }
+
+         bodyProp.setValue(query, body);
+
+         if(!body.equals(bodyProp.getValue(query))) {
+            throw new IllegalStateException(
+               "Setting " + REQUEST_BODY_PROPERTY + " on " + subject + " had no effect; see the " +
+               "server log for the reflection failure.");
+         }
+      }
+      else if(extraProperties != null || endpointChanged || isBlankBody(bodyProp.getValue(query))) {
+         resetBodyToTemplate(query, bodyProp);
+      }
+
+      requirePostRequestBody(query, pmap, subject);
+   }
+
+   /**
+    * Replace whatever body the query holds with the catalogue template, or with an empty body when
+    * the connector ships none. The body is cleared first, through the setter itself with an empty
+    * string: {@code PropertyMeta.setValue} turns a blank into null, and a connector such as InfluxDB
+    * ignores a null body, so neither would clear a stale one.
+    */
+   static void resetBodyToTemplate(TabularQuery query, PropertyMeta bodyProp) {
+      try {
+         bodyProp.getDescriptor().getWriteMethod().invoke(query, "");
+      }
+      catch(java.lang.reflect.InvocationTargetException ex) {
+         throw new IllegalStateException(
+            "Could not clear the request body of " + query.getClass().getSimpleName() + ": " +
+            ex.getCause(), ex.getCause());
+      }
+      catch(ReflectiveOperationException ex) {
+         throw new IllegalStateException(
+            "Could not clear the request body of " + query.getClass().getSimpleName() + ".", ex);
+      }
+
+      populateBodyTemplate(query);
+   }
+
+   /**
+    * The extra properties to hand {@link TabularQueryContractSupport#applyQueryContract} after
+    * {@link #applyEndpointContract} bound a POST endpoint: the body it set goes back in, so that
+    * call, which restates a missing body to the template, keeps it. Re-writing the same value is a
+    * no-op on the query.
+    */
+   public static Map<String, Object> withBoundRequestBody(TabularQuery query,
+                                                          Map<String, PropertyMeta> pmap,
+                                                          Map<String, Object> params)
+   {
+      PropertyMeta requestTypeProp = pmap.get("requestType");
+      PropertyMeta bodyProp = pmap.get(REQUEST_BODY_PROPERTY);
+
+      if(requestTypeProp == null || bodyProp == null ||
+         !"POST".equals(requestTypeProp.getValue(query)))
+      {
+         return params;
+      }
+
+      Object body = bodyProp.getValue(query);
+
+      if(isBlankBody(body)) {
+         return params;
+      }
+
+      Map<String, Object> withBody = new LinkedHashMap<>(params);
+      withBody.put(REQUEST_BODY_PROPERTY, body);
+      return withBody;
+   }
+
+   /**
+    * Refuse a POST catalogue endpoint whose request body is still empty, naming the field that
+    * supplies one. Shared with {@link TabularQueryContractSupport#applyQueryContract}, whose
+    * queryParams form reaches the same endpoints.
+    */
+   static void requirePostRequestBody(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                      String subject)
+   {
+      PropertyMeta bodyProp = requireRequestBodyProperty(pmap, subject);
+
+      if(isBlankBody(bodyProp.getValue(query))) {
+         throw new IllegalArgumentException(
+            subject + " is a POST endpoint and its connector ships no request body template " +
+            "for it, so the body has to be supplied: pass the JSON the API expects as " +
+            REQUEST_BODY_PROPERTY + " (extraProperties." + REQUEST_BODY_PROPERTY + " with " +
+            "endpoint, or queryParams." + REQUEST_BODY_PROPERTY + ").");
+      }
+   }
+
+   private static PropertyMeta requireRequestBodyProperty(Map<String, PropertyMeta> pmap,
+                                                          String subject)
+   {
+      PropertyMeta bodyProp = pmap.get(REQUEST_BODY_PROPERTY);
+
+      if(bodyProp == null || bodyProp.getDescriptor().getWriteMethod() == null) {
+         throw new IllegalArgumentException(
+            subject + " is a POST endpoint, but its connector has no settable " +
+            REQUEST_BODY_PROPERTY + " property, so its request body cannot be set this way. " +
+            "Choose a GET endpoint.");
+      }
+
+      return bodyProp;
+   }
+
+   /**
+    * Copy the selected endpoint's catalogue body template into the request body, when the
+    * connector has the dialog's template button. A connector without it is left as it is.
+    */
+   static void populateBodyTemplate(TabularQuery query) {
+      java.lang.reflect.Method method;
+      Object[] args;
+
+      try {
+         method = query.getClass().getMethod(POPULATE_BODY_TEMPLATE_METHOD, String.class);
+         args = new Object[] { null };
+      }
+      catch(NoSuchMethodException ex) {
+         try {
+            method = query.getClass().getMethod(POPULATE_BODY_TEMPLATE_METHOD);
+            args = new Object[0];
+         }
+         catch(NoSuchMethodException none) {
+            return;
+         }
+      }
+
+      try {
+         method.invoke(query, args);
+      }
+      catch(java.lang.reflect.InvocationTargetException ex) {
+         throw new IllegalStateException(
+            "Could not fill the request body template of " + query.getClass().getSimpleName() +
+            ": " + ex.getCause(), ex.getCause());
+      }
+      catch(ReflectiveOperationException ex) {
+         throw new IllegalStateException(
+            "Could not fill the request body template of " + query.getClass().getSimpleName() +
+            ".", ex);
+      }
+   }
+
+   /**
+    * The request body text for a supplied value. A JSON object or array (what a caller naturally
+    * sends for a JSON API) is serialized rather than refused, since its meaning is unambiguous;
+    * any other non-string value is refused by name.
+    */
+   static String requestBodyText(Object value, String subject) {
+      if(value instanceof String s) {
+         return s;
+      }
+
+      if(value instanceof Map || value instanceof Collection) {
+         try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
+         }
+         catch(com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalArgumentException(
+               REQUEST_BODY_PROPERTY + " of " + subject + " could not be written as JSON: " +
+               ex.getOriginalMessage());
+         }
+      }
+
+      throw new IllegalArgumentException(
+         REQUEST_BODY_PROPERTY + " of " + subject + " must be the request body text (or a JSON " +
+         "object/array), got " + value.getClass().getSimpleName() + ".");
+   }
+
+   private static boolean isBlankBody(Object body) {
+      return !(body instanceof String s) || s.isBlank();
+   }
+
+   /**
+    * Write the {@value #CUSTOM_ENDPOINT_PROPERTY} and {@value #ADDITIONAL_PARAMETERS_PROPERTY}
+    * settings, each read back, and refuse by name what cannot work. Every refusal here replaces a
+    * path that used to end in an unexpected server error or in a URL different from the one asked
+    * for.
+    */
+   private static void applyEndpointSettings(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                             String endpoint, Map<String, Object> extraProperties,
+                                             String dsName)
+   {
+      Object requestedPath =
+         extraProperties == null ? null : extraProperties.get(CUSTOM_ENDPOINT_PROPERTY);
+      PropertyMeta pathProp = pmap.get(CUSTOM_ENDPOINT_PROPERTY);
+
+      if(CUSTOM_ENDPOINT.equals(endpoint)) {
+         if(pathProp == null) {
+            throw new IllegalArgumentException(
+               "Endpoint '" + CUSTOM_ENDPOINT + "' of '" + dsName + "' has no " +
+               CUSTOM_ENDPOINT_PROPERTY + " property to carry its URL suffix; choose a named " +
+               "endpoint (see list_endpoint_lookups).");
+         }
+
+         if(requestedPath != null && !(requestedPath instanceof String)) {
+            throw new IllegalArgumentException(
+               "extraProperties." + CUSTOM_ENDPOINT_PROPERTY + " must be a string (the literal " +
+               "URL suffix), got " + requestedPath.getClass().getSimpleName() + ".");
+         }
+
+         // The request's value, else what the query already carries: an edit restating
+         // endpoint 'CUSTOM' works on a clone that holds the saved suffix.
+         Object current = pathProp.getValue(query);
+         String path = requestedPath != null ? ((String) requestedPath).trim()
+            : current instanceof String c ? c.trim() : "";
+
+         if(path.isEmpty()) {
+            throw new IllegalArgumentException(
+               "Endpoint '" + CUSTOM_ENDPOINT + "' of '" + dsName + "' calls the URL suffix you " +
+               "supply, so extraProperties." + CUSTOM_ENDPOINT_PROPERTY + " is required, for " +
+               "example {\"" + CUSTOM_ENDPOINT_PROPERTY + "\": \"/v1/items?limit=3\"}.");
+         }
+
+         if(path.indexOf('{') >= 0 || path.indexOf('}') >= 0) {
+            throw new IllegalArgumentException(
+               "extraProperties." + CUSTOM_ENDPOINT_PROPERTY + " '" + path + "' contains a " +
+               "{placeholder}; endpoint '" + CUSTOM_ENDPOINT + "' has no parameters to fill it " +
+               "from, so write the literal path.");
+         }
+
+         if(requestedPath != null) {
+            pathProp.setValue(query, path);
+
+            if(!path.equals(pathProp.getValue(query))) {
+               throw new IllegalStateException(
+                  "Failed to set " + CUSTOM_ENDPOINT_PROPERTY + " on the query for '" + dsName +
+                  "'; see the server log for the reflection failure.");
+            }
+         }
+      }
+      else if(requestedPath != null) {
+         throw new IllegalArgumentException(
+            "extraProperties." + CUSTOM_ENDPOINT_PROPERTY + " only applies to endpoint '" +
+            CUSTOM_ENDPOINT + "'; endpoint '" + endpoint + "' builds its own URL.");
+      }
+
+      if(extraProperties == null) {
+         return;
+      }
+
+      Object rawExtra = extraProperties.get(ADDITIONAL_PARAMETERS_PROPERTY);
+      PropertyMeta extraProp = pmap.get(ADDITIONAL_PARAMETERS_PROPERTY);
+
+      if(extraProp == null) {
+         if(rawExtra != null) {
+            throw new IllegalArgumentException(
+               "Data source '" + dsName + "' has no " + ADDITIONAL_PARAMETERS_PROPERTY +
+               " property.");
+         }
+
+         return;
+      }
+
+      // Written even when omitted: the request restates the whole query, so an edit that no
+      // longer names additionalParameters drops the ones an earlier call set.
+      HttpParameter[] parsed = rawExtra == null ? null : parseAdditionalParameters(rawExtra);
+      extraProp.setValue(query, parsed);
+      Object readBack = extraProp.getValue(query);
+      int expected = parsed == null ? 0 : parsed.length;
+      int actual = readBack instanceof HttpParameter[] a ? a.length : 0;
+
+      if(expected != actual) {
+         throw new IllegalStateException(
+            "Failed to set " + ADDITIONAL_PARAMETERS_PROPERTY + " on the query for '" + dsName +
+            "'; see the server log for the reflection failure.");
+      }
+   }
+
+   /**
+    * Parse {@value #ADDITIONAL_PARAMETERS_PROPERTY}: a query string ({@code "a=1&b=2"}) or a list
+    * of {@code {name, value}} objects. The query-string form splits on {@code &} and the first
+    * {@code =} and does not URL-decode or encode, so a value containing either character has to
+    * use the list form. Query-string values only -- the connector appends every
+    * entry to the URL whatever its type, so a HEADER entry would reach the server as a query
+    * value instead of a header, and is refused.
+    */
+   static HttpParameter[] parseAdditionalParameters(Object raw) {
+      List<HttpParameter> result = new ArrayList<>();
+
+      if(raw instanceof String text) {
+         for(String pair : text.split("&")) {
+            if(pair.isBlank()) {
+               continue;
+            }
+
+            int eq = pair.indexOf('=');
+
+            if(eq <= 0) {
+               throw new IllegalArgumentException(
+                  ADDITIONAL_PARAMETERS_PROPERTY + " entry '" + pair + "' is not name=value.");
+            }
+
+            result.add(queryParameter(pair.substring(0, eq), pair.substring(eq + 1)));
+         }
+      }
+      else if(raw instanceof Collection<?> items) {
+         for(Object item : items) {
+            if(!(item instanceof Map<?, ?> entry)) {
+               throw new IllegalArgumentException(
+                  ADDITIONAL_PARAMETERS_PROPERTY + " list entries must be {name, value} objects, " +
+                  "got " + (item == null ? "null" : item.getClass().getSimpleName()) + ".");
+            }
+
+            for(Object key : entry.keySet()) {
+               if(!"name".equals(key) && !"value".equals(key) && !"type".equals(key)) {
+                  throw new IllegalArgumentException(
+                     ADDITIONAL_PARAMETERS_PROPERTY + " entries take name, value and type only; " +
+                     "got '" + key + "'.");
+               }
+            }
+
+            Object type = entry.get("type");
+
+            if(type != null && !"QUERY".equalsIgnoreCase(type.toString())) {
+               throw new IllegalArgumentException(
+                  ADDITIONAL_PARAMETERS_PROPERTY + " supports query-string values only; type '" +
+                  type + "' is not supported (a header value cannot be sent this way).");
+            }
+
+            Object name = entry.get("name");
+            Object value = entry.get("value");
+            result.add(queryParameter(name == null ? null : name.toString(),
+                                      value == null ? "" : value.toString()));
+         }
+      }
+      else {
+         throw new IllegalArgumentException(
+            ADDITIONAL_PARAMETERS_PROPERTY + " must be a query string like \"a=1&b=2\" or a " +
+            "list of {name, value} objects, got " + raw.getClass().getSimpleName() + ".");
+      }
+
+      return result.isEmpty() ? null : result.toArray(new HttpParameter[0]);
+   }
+
+   private static HttpParameter queryParameter(String name, String value) {
+      if(name == null || name.isBlank()) {
+         throw new IllegalArgumentException(
+            ADDITIONAL_PARAMETERS_PROPERTY + " entries need a non-blank name.");
+      }
+
+      HttpParameter parameter = new HttpParameter();
+      parameter.setName(name.trim());
+      parameter.setValue(value);
+      parameter.setType(HttpParameter.ParameterType.QUERY);
+      return parameter;
    }
 
    /**
@@ -209,7 +715,8 @@ public final class TabularEndpointBindingSupport {
             "endpoint and cannot be set directly.");
       }
 
-      setOptionalProperty(pmap, query, "jsonPath", jsonPath);
+      setOrResetProperty(pmap, query, TabularQueryContractSupport.defaultsOf(query),
+                         "jsonPath", jsonPath);
       return trimmedSuffix;
    }
 
@@ -226,6 +733,13 @@ public final class TabularEndpointBindingSupport {
     * leave the old, longer chain in place. {@code setLookupEndpoint(null, i)} is the connector's
     * own documented way to clear and trim a level, so this is safe to call unconditionally --
     * on a query that never had a chain this deep, it is a no-op.</p>
+    *
+    * <p>An omitted {@code expandArrays}/{@code topLevelOnly} is reset to the connector default
+    * ({@link #DEFAULT_LOOKUP_FLAG}) rather than left as-is, so {@code edit_table} -- which works
+    * on a clone of the live query and restates the whole query, as it does for {@code lookup}
+    * above -- does not keep an earlier {@code false}. On a fresh query (add_table) the reset
+    * is a no-op. The reset runs here, before any {@code extraProperties}, so an explicit value
+    * there still wins.</p>
     */
    public static void applyLookupChain(TabularQuery query, Map<String, PropertyMeta> pmap,
                                        List<String> lookup, Boolean expandArrays,
@@ -280,8 +794,10 @@ public final class TabularEndpointBindingSupport {
          clearProperty(pmap, query, "lookupEndpoint" + i);
       }
 
-      setOptionalProperty(pmap, query, "lookupExpanded", expandArrays);
-      setOptionalProperty(pmap, query, "lookupTopLevelOnly", topLevelOnly);
+      setOptionalProperty(pmap, query, "lookupExpanded",
+                          expandArrays == null ? DEFAULT_LOOKUP_FLAG : expandArrays);
+      setOptionalProperty(pmap, query, "lookupTopLevelOnly",
+                          topLevelOnly == null ? DEFAULT_LOOKUP_FLAG : topLevelOnly);
    }
 
    /**
@@ -325,6 +841,8 @@ public final class TabularEndpointBindingSupport {
             " entries; a chain can be at most 5 levels deep.");
       }
 
+      TabularQuery defaults = TabularQueryContractSupport.defaultsOf(query);
+
       for(int i = 0; i < customLookups.size(); i++) {
          WorksheetMutationSupport.CustomLookupSpec level = customLookups.get(i);
 
@@ -342,8 +860,8 @@ public final class TabularEndpointBindingSupport {
          }
 
          setRequiredProperty(pmap, query, "lookupUrl" + i, level.url(), dsName, i);
-         setOptionalProperty(pmap, query, "lookupJsonPath" + i, level.jsonPath());
-         setOptionalProperty(pmap, query, "lookupKey" + i, level.key());
+         setOrResetProperty(pmap, query, defaults, "lookupJsonPath" + i, level.jsonPath());
+         setOrResetProperty(pmap, query, defaults, "lookupKey" + i, level.key());
          setOptionalProperty(pmap, query, "lookupIgnoreBaseUrl" + i,
             level.ignoreBaseUrl() == null ? Boolean.FALSE : level.ignoreBaseUrl());
       }
@@ -446,6 +964,22 @@ public final class TabularEndpointBindingSupport {
    }
 
    /**
+    * Set a property to the supplied value, or back to the connector's default when none was
+    * supplied: the request restates the whole query, so an omitted optional must not keep what an
+    * earlier edit set.
+    */
+   private static void setOrResetProperty(Map<String, PropertyMeta> pmap, TabularQuery query,
+                                          TabularQuery defaults, String name, Object value)
+   {
+      if(value == null) {
+         TabularQueryContractSupport.resetToDefault(query, defaults, pmap, name);
+      }
+      else {
+         setOptionalProperty(pmap, query, name, value);
+      }
+   }
+
+   /**
     * Unconditionally write {@code null} to a property when the connector exposes it -- unlike
     * {@link #setOptionalProperty}, which treats a null value as "nothing to do." Used to truncate
     * a lookup chain's trailing levels, where {@code null} IS the write (see
@@ -520,10 +1054,17 @@ public final class TabularEndpointBindingSupport {
       }
 
       if(!names.isEmpty() && !names.contains(endpoint)) {
-         List<String> sample = names.stream().sorted().limit(20).toList();
+         // CUSTOM is accepted but kept out of the sample: it is not an entry of the endpoint
+         // catalogue list_endpoint_lookups shows, and it is described separately below.
+         List<String> sample = names.stream()
+            .filter(name -> !CUSTOM_ENDPOINT.equals(name)).sorted().limit(20).toList();
          throw new IllegalArgumentException(
             "Data source '" + dsName + "' has no endpoint named '" + endpoint + "'. It has " +
-            names.size() + " endpoint(s), for example: " + String.join(", ", sample) + ".");
+            names.size() + " endpoint(s), for example: " + String.join(", ", sample) + "." +
+            (names.contains(CUSTOM_ENDPOINT)
+               ? " To call a URL of your own use endpoint '" + CUSTOM_ENDPOINT + "' with " +
+                 "extraProperties." + CUSTOM_ENDPOINT_PROPERTY + "."
+               : ""));
       }
    }
 

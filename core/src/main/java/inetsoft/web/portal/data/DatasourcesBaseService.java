@@ -25,6 +25,7 @@ import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.sync.DependencyTool;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.jdbc.util.JDBCUtil;
@@ -34,6 +35,7 @@ import inetsoft.uql.tabular.oauth.Tokens;
 import inetsoft.uql.util.*;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.admin.security.ConnectionStatus;
 import inetsoft.web.composer.model.ws.TabularOAuthParams;
 import inetsoft.web.portal.service.datasource.DataSourceStatusService;
@@ -348,13 +350,31 @@ public abstract class DatasourcesBaseService {
          if(result instanceof AdditionalConnectionDataSource<?> parent &&
             definition instanceof DataSourceDefinition dsDefinition)
          {
-            additionals = createAdditionalConnections(dsDefinition, parent,
-               stored instanceof AdditionalConnectionDataSource<?> storedParent ?
-                  storedParent : parent);
+            AdditionalConnectionDataSource<?> storedParent =
+               stored instanceof AdditionalConnectionDataSource<?> sp ? sp : null;
+            // read before the definitions are applied: an update may edit the stored object
+            List<XDataSource> storedChildren = new ArrayList<>();
 
-            for(AdditionalConnectionDataSource<?> child : additionals) {
+            if(storedParent != null && dsDefinition.getAdditionalConnections() != null) {
+               for(DataSourceDefinition additional : dsDefinition.getAdditionalConnections()) {
+                  XDataSource storedChild = storedParent.getDataSource(additional.getName());
+                  storedChildren.add(storedChild == null ? null : (XDataSource) Tool.clone(storedChild));
+               }
+            }
+
+            additionals = createAdditionalConnections(dsDefinition, parent,
+               storedParent != null ? storedParent : parent);
+            ServerFilePathPolicy policy = ServerFilePathPolicy.create(securityEngine);
+
+            for(int i = 0; i < additionals.size(); i++) {
+               AdditionalConnectionDataSource<?> child = additionals.get(i);
                SecretIdAuthorizer.checkSecretId(
                   SecretIdAuthorizer.getCloudSecretId(child), check);
+               // an additional connection is a data source of the same connector type, so its
+               // server path (the Portal and the wiz API both save it with the parent) is held
+               // to the same rule as the parent's, against the stored connection of that name
+               policy.checkDataSource(child, i < storedChildren.size() ? storedChildren.get(i) : null,
+                                      principal);
             }
          }
 
@@ -429,8 +449,9 @@ public abstract class DatasourcesBaseService {
       for(String source : sources) {
          // the folder delete refuses a source the user can't delete, so don't report its
          // dependencies
-         if(securityEngine.checkPermission(
-            principal, ResourceType.DATA_SOURCE, source, ResourceAction.DELETE))
+         // a wiz-tagged principal is checked as the real user (Redmine #82431)
+         if(WizUtil.checkPermission(
+            securityEngine, principal, ResourceType.DATA_SOURCE, source, ResourceAction.DELETE))
          {
             checkDataSourceOuterDependencies(source);
          }
@@ -483,15 +504,91 @@ public abstract class DatasourcesBaseService {
       }
    }
 
+   /**
+    * Checks that no asset depends on a data source. The dependents are the sheets that use the
+    * outer dependencies of its logical models, and the sheets built directly on the data source
+    * (a worksheet table from one of its physical or SQL tables), which the dependency storage
+    * keeps under the data source itself.
+    *
+    * @throws DependencyException if a sheet depends on the data source.
+    */
    public void checkDataSourceOuterDependencies(String dxname) throws Exception {
       XDataModel model = repository.getDataModel(dxname);
+      DependencyException modelEx = null;
 
       if(model != null) {
          for(String name : model.getLogicalModelNames()) {
             XLogicalModel lmodel = model.getLogicalModel(name);
-            checkModelOuterDependencies(lmodel);
+
+            try {
+               checkModelOuterDependencies(lmodel);
+            }
+            catch(DependencyException ex) {
+               modelEx = ex;
+               break;
+            }
          }
       }
+
+      DependencyException sheetEx = getSourceSheetDependencies(dxname, modelEx);
+
+      if(modelEx != null && sheetEx != null) {
+         throw new DependencyException(Arrays.asList(modelEx, sheetEx));
+      }
+      else if(modelEx != null) {
+         throw modelEx;
+      }
+      else if(sheetEx != null) {
+         throw sheetEx;
+      }
+   }
+
+   /**
+    * Gets the sheets built directly on a data source that are not already reported through a
+    * logical model. Models, queries and other non-sheet dependents are not reported, they go
+    * away with the data source.
+    */
+   private DependencyException getSourceSheetDependencies(String dxname,
+                                                          DependencyException modelEx)
+   {
+      List<AssetObject> dependents = DependencyTool.getDependencies(
+         DependencyTool.getAssetId(dxname, AssetEntry.Type.DATA_SOURCE));
+
+      if(dependents == null || dependents.isEmpty()) {
+         return null;
+      }
+
+      Set<String> reported = new HashSet<>();
+
+      if(modelEx != null) {
+         for(Object entry : modelEx.getEntries()) {
+            if(entry instanceof AssetEntry) {
+               reported.add(((AssetEntry) entry).toIdentifier());
+            }
+         }
+      }
+
+      List<Object> sheets = new ArrayList<>();
+
+      for(AssetObject dependent : dependents) {
+         if(dependent instanceof AssetEntry && ((AssetEntry) dependent).isSheet() &&
+            reported.add(((AssetEntry) dependent).toIdentifier()))
+         {
+            sheets.add(dependent);
+         }
+      }
+
+      // Bug #78430, don't report sheets that were renamed, moved or deleted
+      Object[] existing = DependencyException.getExistingDependencies(sheets.toArray());
+
+      if(existing == null || existing.length == 0) {
+         return null;
+      }
+
+      DependencyException ex = new DependencyException(dxname);
+      ex.addDependencies(existing);
+
+      return ex.isEmpty() ? null : ex;
    }
 
    public void checkModelOuterDependencies(XLogicalModel model) {

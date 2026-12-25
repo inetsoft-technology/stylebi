@@ -224,6 +224,25 @@ public class AssetUtil {
     */
    public static void getConditionDependeds(Worksheet ws,
                                             ConditionListWrapper list, Set set) {
+      getConditionDependeds(ws, list, set, null, true);
+   }
+
+   /**
+    * Get condition assemblies depended on, the tables read by JavaScript values included.
+    * @param self the assembly owning the condition, never a dependency of itself.
+    */
+   public static void getConditionDependeds(Worksheet ws, ConditionListWrapper list, Set set,
+                                            Assembly self)
+   {
+      getConditionDependeds(ws, list, set, self, true);
+   }
+
+   /**
+    * @param scripts true to include the tables read by JavaScript values (Bug #80088).
+    */
+   public static void getConditionDependeds(Worksheet ws, ConditionListWrapper list, Set set,
+                                            Assembly self, boolean scripts)
+   {
       if(list == null) {
          return;
       }
@@ -246,6 +265,10 @@ public class AssetUtil {
                acondition.getDependeds(set);
             }
 
+            if(scripts) {
+               getConditionScriptDependeds(ws, item, set, self);
+            }
+
             UserVariable[] vars = condition.getAllVariables();
 
             for(int j = 0; j < vars.length; j++) {
@@ -265,6 +288,97 @@ public class AssetUtil {
             }
          }
       }
+   }
+
+   /**
+    * Get the tables read by the JavaScript values of the conditions, so a table used by a
+    * condition script can't be removed (Bug #80088).
+    */
+   public static void getConditionScriptDependeds(Worksheet ws, ConditionListWrapper list,
+                                                  Set set, Assembly self)
+   {
+      if(list == null || list instanceof ConditionAssembly) {
+         return;
+      }
+
+      for(int i = 0; i < list.getConditionSize(); i += 2) {
+         getConditionScriptDependeds(ws, list.getConditionItem(i), set, self);
+      }
+   }
+
+   private static void getConditionScriptDependeds(Worksheet ws, ConditionItem item, Set set,
+                                                   Assembly self)
+   {
+      if(!(item.getXCondition() instanceof AssetCondition)) {
+         return;
+      }
+
+      AssetCondition acondition = (AssetCondition) item.getXCondition();
+
+      for(int j = 0; j < acondition.getValueCount(); j++) {
+         Object val = acondition.getValue(j);
+
+         if(val instanceof ExpressionValue) {
+            ExpressionValue eval = (ExpressionValue) val;
+            String exp = eval.getExpression();
+
+            if(ExpressionValue.JAVASCRIPT.equals(eval.getType()) && exp != null &&
+               !exp.isEmpty())
+            {
+               for(Assembly assembly : getScriptDependedAssemblies(ws, exp, self)) {
+                  if(assembly instanceof TableAssembly) {
+                     set.add(new AssemblyRef(assembly.getAssemblyEntry()));
+                  }
+               }
+            }
+         }
+      }
+   }
+
+   /**
+    * Get the tables and variables a script reads.
+    * @param self the assembly owning the script, excluded from the result.
+    */
+   public static Set<Assembly> getScriptDependedAssemblies(Worksheet ws, String exp,
+                                                           Assembly self)
+   {
+      Set<Assembly> dependeds = new HashSet<>();
+      ScriptIterator iterator = new ScriptIterator(exp);
+      ScriptIterator.ScriptListener listener = new ScriptIterator.ScriptListener() {
+         @Override
+         public void nextElement(ScriptIterator.Token token, ScriptIterator.Token pref,
+                                 ScriptIterator.Token cref)
+         {
+            if(token.isRef() && !Assembly.FIELD.equals(token.val) &&
+               (pref == null || !Assembly.FIELD.equals(pref.val)))
+            {
+               Assembly assembly = ws.getAssembly(token.val);
+
+               if(assembly instanceof TableAssembly && !assembly.equals(self)) {
+                  dependeds.add(assembly);
+               }
+            }
+
+            //bug1327952910298, make variable has depended.
+            if(token.isRef() && cref != null && cref.isRef() && pref == null &&
+               "parameter".equals(token.val))
+            {
+               for(Assembly assembly : ws.getAssemblies()) {
+                  if(assembly instanceof VariableAssembly) {
+                     UserVariable uvar = ((VariableAssembly) assembly).getVariable();
+
+                     if(uvar != null && uvar.getName().equals(cref.val)) {
+                        dependeds.add(assembly);
+                     }
+                  }
+               }
+            }
+         }
+      };
+
+      iterator.addScriptListener(listener);
+      iterator.iterate();
+      return dependeds;
    }
 
    /**
@@ -2242,6 +2356,70 @@ public class AssetUtil {
    }
 
    /**
+    * Find a path of dependencies that leads from an assembly back to itself, to say which
+    * assemblies form the cycle that {@link #getDependedAssemblies(AbstractSheet, Assembly, boolean,
+    * boolean, boolean)} reports as the assembly depending on itself. It follows the same
+    * dependencies as that method and is meant for the failure path only.
+    *
+    * @param sheet    the specified sheet container.
+    * @param assembly the assembly that depends on itself.
+    * @param view     <tt>true</tt> to include view, <tt>false</tt> otherwise.
+    * @param out      <tt>out</tt> to include out, <tt>false</tt> otherwise.
+    * @return the assembly names along the path, first and last being the given assembly, or an
+    *         empty list if no path back to the assembly exists.
+    */
+   public static List<String> findDependencyCycle(AbstractSheet sheet, Assembly assembly,
+                                                  boolean view, boolean out)
+   {
+      LinkedList<String> path = new LinkedList<>();
+      path.add(assembly.getName());
+
+      if(findDependencyCycle0(sheet, assembly, assembly, path, new HashSet<>(), view, out)) {
+         return new ArrayList<>(path);
+      }
+
+      return new ArrayList<>();
+   }
+
+   private static boolean findDependencyCycle0(
+      AbstractSheet sheet, Assembly root, Assembly current, LinkedList<String> path,
+      Set<Assembly> visited, boolean view, boolean out)
+   {
+      AssemblyRef[] refs = sheet.getDependeds(current.getAssemblyEntry(), view, out);
+
+      for(AssemblyRef ref : refs) {
+         if(ref.getType() != AssemblyRef.INPUT_DATA && ref.getType() != AssemblyRef.OUTPUT_DATA) {
+            continue;
+         }
+
+         Assembly next = sheet.getAssembly(ref.getEntry());
+
+         if(next == null) {
+            continue;
+         }
+
+         if(next == root) {
+            path.add(root.getName());
+            return true;
+         }
+
+         if(!visited.add(next)) {
+            continue;
+         }
+
+         path.add(next.getName());
+
+         if(findDependencyCycle0(sheet, root, next, path, visited, view, out)) {
+            return true;
+         }
+
+         path.removeLast();
+      }
+
+      return false;
+   }
+
+   /**
     * Check if a variable is contained in a list.
     *
     * @param list the specified list.
@@ -2943,10 +3121,15 @@ public class AssetUtil {
    }
 
    private static String getNextColumnName(Object[] headers, String prefix) {
-      Collection existing = Arrays.stream(headers).collect(toSet());
+      // columns are matched ignoring case downstream, so a kept header that differs from the
+      // generated name only by case ("measure" vs "Measure") counts as taken
+      Set<String> existing = Arrays.stream(headers)
+         .filter(Objects::nonNull)
+         .map(h -> h.toString().toLowerCase())
+         .collect(toSet());
       String name = prefix;
 
-      for(int i = 1; existing.contains(name); name = prefix + "_" + i++) {
+      for(int i = 1; existing.contains(name.toLowerCase()); name = prefix + "_" + i++) {
          // empty
       }
 

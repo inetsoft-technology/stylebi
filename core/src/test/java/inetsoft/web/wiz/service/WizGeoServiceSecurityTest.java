@@ -56,7 +56,7 @@ class WizGeoServiceSecurityTest {
          eq(principal), eq(ResourceType.VIEWSHEET), eq("*"), eq(ResourceAction.ACCESS)))
          .thenReturn(false);
 
-      WizGeoService service = new WizGeoService(vsService, chartHandler, securityEngine);
+      WizGeoService service = new WizGeoService(vsService, chartHandler, securityEngine, mock(inetsoft.web.wiz.binding.BindableFieldsService.class));
 
       assertThrows(SecurityException.class,
          () -> service.detect(new GeoDetectRequest(), principal));
@@ -75,7 +75,7 @@ class WizGeoServiceSecurityTest {
          eq(principal), eq(ResourceType.VIEWSHEET), eq("*"), eq(ResourceAction.ACCESS)))
          .thenReturn(false);
 
-      WizGeoService service = new WizGeoService(vsService, chartHandler, securityEngine);
+      WizGeoService service = new WizGeoService(vsService, chartHandler, securityEngine, mock(inetsoft.web.wiz.binding.BindableFieldsService.class));
 
       assertThrows(SecurityException.class,
          () -> service.apply(new GeoApplyRequest(), principal));

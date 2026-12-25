@@ -23,8 +23,9 @@ import { Subscription } from "rxjs";
 import { filter, take } from "rxjs/operators";
 import { StompClientConnection } from "../../../../../../shared/stomp/stomp-client-connection";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
-import { EditorContext } from "./editor-context";
+import { draftTargetLabel, dynamicValueLabel, EditorContext, isDialogRadioSwitch } from "./editor-context";
 import { FollowFocusService } from "./services/follow-focus.service";
+import { ComposerClientService } from "../composer-client.service";
 import { FormsModule } from "@angular/forms";
 
 /**
@@ -50,6 +51,51 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     *  than the whole sheet. Omitted from the mint payload entirely (not sent
     *  as null) when absent, e.g. a whole-sheet toolbar mint. */
    @Input() editorContext?: EditorContext;
+   /** Whether the pane's SQL/Script switch is on SQL. Left undefined by a host with no such
+    *  switch, so nothing is reported for it. The user can flip it after the code was minted, so
+    *  every change, and every fresh mint, is reported to the server, where it decides the syntax
+    *  `get_pane_context` describes. It is a separate input, not part of `editorContext`, because
+    *  that value is matched for equality when the pane is detached. */
+   @Input() sqlMode?: boolean;
+   /** Whether the pane's "Calculate Field From" choice is Aggregate rather than Detail. Reported
+    *  together with `sqlMode`, for the same reasons: the user can flip it after the code was
+    *  minted, and it decides whether `get_pane_context` describes a per-row or an aggregate
+    *  formula. Undefined (read as Detail) for a host with no such choice. */
+   @Input() aggregateMode?: boolean;
+   /** The return type the pane currently shows (the worksheet Edit Expression dialog), which the
+    *  user can change without confirming. Reported with `sqlMode` so `get_pane_context` lists
+    *  the location's own column under it. Undefined for a host with no such choice. */
+   @Input() returnType?: string;
+   /**
+    * Feature #80547. True when the host is the portal Viewer toolbar rather than the Composer.
+    * The server decides the session's mode from the runtime itself and never from the browser, so
+    * this flag carries nothing on the wire (the mint payload is unchanged). It only drives this
+    * component's own behaviour: no Follow Focus block (a viewer has no panes to follow), a short
+    * read-only note, and a `viewer-detach` for the old runtime when the viewer re-opens in the
+    * same page (see {@link #ngOnChanges}). Default false, so every Composer host is unchanged.
+    */
+   @Input() viewerMode = false;
+
+   /**
+    * Bug #82242. True for the Composer toolbar: the code pairs the whole Composer browser tab, not
+    * a sheet. It is minted on {@link composerClient}'s connection (which every sheet of the page
+    * shares, so it needs no sheet and outlives every sheet), with sheet type COMPOSER and no
+    * runtime. The code and the connected state belong to the tab and survive switching sheets.
+    * Pane hosts (script pane, formula editor) and the portal Viewer leave it false.
+    */
+   @Input() composerScope = false;
+   /** With {@link composerScope}: the page's Composer connection. */
+   @Input() composerClient?: ComposerClientService;
+   /**
+    * With {@link composerScope}: the sheet the user is looking at, if any, sent with the mint so
+    * the agent is also handed that sheet. Changing it does not reset the component.
+    */
+   @Input() focusedRuntimeId?: string | null;
+   /**
+    * With {@link composerScope}: whether an agent is connected to this Composer tab, as the server
+    * last said (ComposerAgentActiveCommand). What the connected status shows.
+    */
+   @Input() composerAgentConnected?: boolean;
 
    code: string | null = null;
    loading = false;
@@ -64,6 +110,28 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     * design spec records as deliberately out of scope.
     */
    connected = false;
+
+   /**
+    * The sheet-level agent state ({@code Sheet.agentConnected}, the source the tab icon reads,
+    * driven by SetAgentActiveCommand). Passed only by the whole-sheet toolbar instance; pane-scoped
+    * instances (script pane, formula editor) leave it undefined and keep the one-shot
+    * {@link #connected}, since a whole-sheet flag says nothing about their own location.
+    * Bug #80372.
+    */
+   @Input() sheetAgentConnected?: boolean;
+
+   /** What the "Agent connected" status shows. */
+   get isConnected(): boolean {
+      if(this.composerScope && this.composerAgentConnected !== undefined) {
+         return this.composerAgentConnected;
+      }
+
+      if(!this.editorContext && this.sheetAgentConnected !== undefined) {
+         return this.sheetAgentConnected;
+      }
+
+      return this.connected;
+   }
 
    private mintSubscription: Subscription | null = null;
    private activeRequest: { settled: boolean } | null = null;
@@ -112,6 +180,15 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
    private mintedEditorContext: EditorContext | null = null;
 
    /**
+    * The location the agent's session is bound to now: {@link #mintedEditorContext} until the user
+    * flips the dialog's radio (Script/onClick, onInit/onRefresh), then the script the session was
+    * moved to with it (see {@link #followRadio}). What the pane state is reported against.
+    * `detach()` still sends the minted context -- the server ends the session of that dialog
+    * whichever of its two scripts it sits on.
+    */
+   private boundContext: EditorContext | null = null;
+
+   /**
     * The session's LIVE target, tracked only on the whole-sheet (toolbar) instance --
     * {@code mintedEditorContext === null} -- since that is the only instance Follow Focus ever
     * retargets (a session must opt in, and only a whole-sheet session is ever pushed onto a
@@ -151,16 +228,37 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     * needs an agent present to be written (see FollowFocusService#setEnabled).
     */
    get followFocusToggleVisible(): boolean {
-      return !this.editorContext;
+      return !this.editorContext && !this.viewerMode;
    }
 
+   /**
+    * What the checkbox shows: the Composer-wide "follow the agent's tab" flag, so it reads the same
+    * on whichever sheet is focused (Bug #80379). The per-runtime pane-retarget flag is set by the
+    * same click (see FollowFocusService#setEnabled) but is not what this displays.
+    */
    get followFocusEnabled(): boolean {
-      return this.followFocusService.isEnabled(this.runtimeId);
+      return this.followFocusService.isFollowTabsEnabled();
    }
 
    toggleFollowFocus(event: Event): void {
       const enabled = (event.target as HTMLInputElement).checked;
-      this.followFocusService.setEnabled(this.runtimeId, this.socketConnection, enabled);
+
+      if(this.composerScope && (!this.focusedRuntimeId || !this.socketConnection)) {
+         this.followFocusService.setFollowTabsEnabled(enabled);
+         return;
+      }
+
+      this.followFocusService.setEnabled(
+         this.composerScope ? this.focusedRuntimeId : this.runtimeId, this.socketConnection,
+         enabled);
+   }
+
+   /**
+    * The connection mints and join notices travel on: the page's Composer connection for a
+    * Composer-scope instance, otherwise the sheet's own.
+    */
+   private get connection(): { whenConnected(): any; connectionError(): any } | null {
+      return this.composerScope ? this.composerClient ?? null : this.socketConnection ?? null;
    }
 
    /**
@@ -168,13 +266,45 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     * the exact shape the design spec's indicator calls for.
     */
    get currentTargetLabel(): string {
-      if(!this.currentTarget) {
+      if(this.composerScope) {
+         return "This Composer tab";
+      }
+
+      // A pane instance's session is scoped to its own location, never the whole sheet.
+      const target = this.currentTarget ?? this.mintedEditorContext;
+
+      if(!target) {
          return "Whole sheet";
       }
 
-      return this.currentTarget.assembly
-         ? `${this.currentTarget.assembly} → ${this.currentTarget.kind}`
-         : this.currentTarget.kind;
+      // A cell grant carries its coordinate in `name`; show it as row/col, never as a name.
+      if(target.kind === "calcTableCell") {
+         const cell = (target.name || "").split(",");
+         return `${target.assembly} → row ${cell[0]}, col ${cell[1]}`;
+      }
+
+      // A condition value's name is "filter" or "highlight:<name>", the grant's wire form.
+      if(target.kind === "vsConditionValue") {
+         const highlight = (target.name || "").startsWith("highlight:")
+            ? target.name.substring("highlight:".length) : null;
+         return highlight != null
+            ? `${target.assembly} → highlight '${highlight}' condition value`
+            : `${target.assembly} → filter condition value`;
+      }
+
+      // A dynamic value's name is a property key, optionally namespaced ("dateComparison:level").
+      if(target.kind === "dynamicValue") {
+         return `${target.assembly} → ${dynamicValueLabel(target.name)}`;
+      }
+
+      const draftLabel = draftTargetLabel(target);
+
+      if(draftLabel != null) {
+         return draftLabel;
+      }
+
+      const base = target.assembly ?`${target.assembly} → ${target.kind}` : target.kind;
+      return target.name ? `${base}: ${target.name}` : base;
    }
 
    /**
@@ -184,11 +314,11 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
     * displayed, long after the mint round-trip has completed and unsubscribed itself.
     */
    ngOnInit(): void {
-      if(!this.socketConnection) {
+      if(!this.connection) {
          return;
       }
 
-      this.connectSubscription = this.socketConnection.whenConnected().pipe(take(1)).subscribe(
+      this.connectSubscription = this.connection.whenConnected().pipe(take(1)).subscribe(
          (conn: StompClientConnection) => {
             this.joinedSubscription = conn.subscribe(
                "/user/commands/wiz/pairing/joined", (msg: any) => this.onJoined(msg));
@@ -196,17 +326,61 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
    }
 
    ngOnChanges(changes: SimpleChanges): void {
-      if(changes["runtimeId"] && !changes["runtimeId"].firstChange) {
+      if((changes["sqlMode"] && !changes["sqlMode"].firstChange) ||
+         (changes["aggregateMode"] && !changes["aggregateMode"].firstChange) ||
+         (changes["returnType"] && !changes["returnType"].firstChange))
+      {
+         this.reportPaneState();
+      }
+
+      // A Composer-scope code belongs to the tab, not to the sheet in focus (Bug #82242).
+      if(changes["runtimeId"] && !changes["runtimeId"].firstChange && !this.composerScope) {
+         // The viewer re-opened in the same page
+         // (reopenExpiredViewsheet) on the SAME socket, so the server never sees a socket close
+         // and must be told to end the session paired to the runtime that is going away.
+         if(this.viewerMode) {
+            this.detachViewer(changes["runtimeId"].previousValue);
+         }
+
          this.code = null;
          this.error = null;
          this.loading = false;
          this.copied = false;
          this.connected = false;
          this.mintedEditorContext = null;
+         this.boundContext = null;
          this.hasMinted = false;
          this.currentTarget = null;
          this.cancelRequest();
       }
+
+      if(changes["editorContext"]) {
+         this.followRadio();
+      }
+   }
+
+   /**
+    * The host's `editorContext` follows the dialog's radio, but the session was bound to the
+    * location a code was minted for. When the user flips the radio of an agent-connected dialog
+    * (Script/onClick, onInit/onRefresh), tells the server to move the session along, so the
+    * paired location, `status` and the script tools' default target stay on the script being
+    * looked at (Bug #81676). Nothing to move before an agent has joined -- there is no session
+    * yet -- so a join notice runs this again. The host's getter hands out a new object on every
+    * change detection, hence the comparison by value in {@link isDialogRadioSwitch}.
+    */
+   private followRadio(): void {
+      const live = this.editorContext;
+
+      if(!this.connected || !this.hasMinted || this.mintedEditorContext === null ||
+         !this.socketConnection || !isDialogRadioSwitch(this.boundContext, live))
+      {
+         return;
+      }
+
+      this.followFocusService.switchPane(
+         this.runtimeId, this.socketConnection, this.boundContext, live);
+      this.boundContext = live;
+      this.reportPaneState();
    }
 
    /**
@@ -286,7 +460,16 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
       // is already down at click; anything delivered later is a genuine post-click error.
       let subscribing = true;
       let downAtClick: string | null = null;
-      this.connectErrorSubscription = this.socketConnection.connectionError().pipe(
+      const connection = this.connection;
+
+      if(!connection) {
+         this.loading = false;
+         this.error = "Not connected to the server. Please try again.";
+         this.activeRequest = null;
+         return;
+      }
+
+      this.connectErrorSubscription = connection.connectionError().pipe(
          filter((message) => message != null)
       ).subscribe((message) => {
          if(subscribing) {
@@ -309,7 +492,7 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          settle(() => this.error = "Timed out connecting to the server. Please try again.");
       }, MINT_REQUEST_TIMEOUT_MS);
 
-      this.connectWaitSubscription = this.socketConnection.whenConnected().pipe(take(1))
+      this.connectWaitSubscription = connection.whenConnected().pipe(take(1))
          .subscribe((conn: StompClientConnection) => {
             if(request.settled) {
                return;
@@ -323,7 +506,9 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
                      if(body.code) {
                         this.code = body.code;
                         this.mintedEditorContext = requestedContext ?? null;
+                        this.boundContext = this.mintedEditorContext;
                         this.hasMinted = true;
+                        this.reportPaneState();
                      }
                      else {
                         this.error = body.error ?? "Failed to generate pairing code";
@@ -335,9 +520,12 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
                });
             });
 
-            const payload: any = { runtimeId: this.runtimeId, sheetType: this.sheetType };
+            const payload: any = this.composerScope
+               ? { sheetType: "COMPOSER", tabId: this.composerClient?.tabId ?? null,
+                   focusedRuntimeId: this.focusedRuntimeId ?? null }
+               : { runtimeId: this.runtimeId, sheetType: this.sheetType };
 
-            if(requestedContext) {
+            if(requestedContext && !this.composerScope) {
                payload.editorContext = requestedContext;
             }
 
@@ -366,7 +554,25 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          return;
       }
 
-      if(!this.hasMinted || body.runtimeId !== this.runtimeId) {
+      if(!this.hasMinted) {
+         return;
+      }
+
+      // A Composer-scope code is joined as the Composer session; its notice names no sheet.
+      if(this.composerScope) {
+         if(body.sheetType !== "COMPOSER" || body.focusChanged) {
+            return;
+         }
+
+         this.zone.run(() => {
+            this.connected = true;
+            this.code = null;
+            this.error = null;
+         });
+         return;
+      }
+
+      if(body.sheetType === "COMPOSER" || body.runtimeId !== this.runtimeId) {
          return;
       }
 
@@ -404,6 +610,9 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          if(this.mintedEditorContext === null) {
             this.currentTarget = body.editorContext ?? null;
          }
+
+         // The user may have flipped the radio between minting and the agent joining.
+         this.followRadio();
       });
    }
 
@@ -429,6 +638,23 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          (a.assembly ?? null) === (b.assembly ?? null) &&
          (a.name ?? null) === (b.name ?? null) &&
          (a.table ?? null) === (b.table ?? null);
+   }
+
+   /** Whether the Disconnect button shows: the Composer toolbar's instance while connected. */
+   get disconnectVisible(): boolean {
+      return this.composerScope && !this.viewerMode && this.isConnected;
+   }
+
+   /**
+    * Ends every agent connection to this Composer tab (Bug #83790). The displayed state is not
+    * changed here: the server answers with the command that flips it, so the toolbar never shows
+    * "disconnected" while the server still holds a pairing.
+    */
+   disconnectAgent(): void {
+      this.composerClient?.disconnectAgent();
+      this.code = null;
+      this.connected = false;
+      this.error = null;
    }
 
    onCopySuccess(): void {
@@ -467,6 +693,38 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          conn.send("/events/wiz/pairing/detach", {},
                    JSON.stringify({ editorContext: context }));
       });
+   }
+
+   /**
+    * Fire-and-forget: ends this socket's viewer-mode sessions on {@code runtimeId}, the runtime
+    * the viewer just left. The server binds it to the caller's own socket session and ignores any
+    * identity in the payload. Viewer hosts only.
+    */
+   private detachViewer(runtimeId: string | null | undefined): void {
+      if(!runtimeId || !this.socketConnection) {
+         return;
+      }
+
+      this.socketConnection.whenConnected().pipe(take(1)).subscribe((conn: StompClientConnection) => {
+         conn.send("/events/wiz/pairing/viewer-detach", {}, JSON.stringify({ runtimeId }));
+      });
+   }
+
+   /**
+    * Tells the server what the pane shows now, for the location the code was minted with (the one
+    * the agent's session is bound to). Nothing to report until a code exists for a pane-scoped
+    * mint, or when the host has no SQL/Script switch.
+    */
+   private reportPaneState(): void {
+      const context = this.boundContext;
+
+      if(this.sqlMode === undefined || !this.hasMinted || !context || !this.socketConnection) {
+         return;
+      }
+
+      this.followFocusService.reportPaneState(
+         this.runtimeId, this.socketConnection, context, this.sqlMode,
+         this.aggregateMode === true, this.returnType);
    }
 
    ngOnDestroy(): void {

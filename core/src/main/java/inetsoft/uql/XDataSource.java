@@ -102,6 +102,23 @@ public abstract class XDataSource implements Serializable, Cloneable, XMLSeriali
    }
 
    /**
+    * Get the stable id of this data source. The id is assigned by the registry when the data
+    * source is first stored and does not change when the data source is renamed or moved.
+    *
+    * @return the id, or null if none was assigned yet (a data source stored by an older version).
+    */
+   public String getId() {
+      return id;
+   }
+
+   /**
+    * Set the stable id of this data source. It is not part of {@link #equals(Object)}.
+    */
+   public void setId(String id) {
+      this.id = id;
+   }
+
+   /**
     * Get the data source full name.
     */
    public String getFullName() {
@@ -247,7 +264,14 @@ public abstract class XDataSource implements Serializable, Cloneable, XMLSeriali
     */
    @Override
    public void parseXML(Element root) throws Exception {
-      NodeList nlist = Tool.getChildNodesByTagName(root, "description");
+      NodeList nlist = Tool.getChildNodesByTagName(root, "id");
+
+      if(nlist.getLength() > 0) {
+         String value = Tool.getValue(nlist.item(0));
+         id = value == null || value.isEmpty() ? null : value;
+      }
+
+      nlist = Tool.getChildNodesByTagName(root, "description");
 
       if(nlist.getLength() > 0) {
          desc = Tool.getValue(nlist.item(0));
@@ -323,6 +347,10 @@ public abstract class XDataSource implements Serializable, Cloneable, XMLSeriali
    @Override
    public void writeXML(PrintWriter writer) {
       writer.println("<version>" + FileVersions.DATASOURCE + "</version>");
+
+      if(id != null) {
+         writer.println("<id>" + Tool.escape(id) + "</id>");
+      }
 
       if(desc != null) {
          writer.println("<description>" + Tool.escape(desc) + "</description>");
@@ -508,6 +536,7 @@ public abstract class XDataSource implements Serializable, Cloneable, XMLSeriali
    }
 
    private String name;
+   private String id;
    private String type;
    private String desc;
    private long created;

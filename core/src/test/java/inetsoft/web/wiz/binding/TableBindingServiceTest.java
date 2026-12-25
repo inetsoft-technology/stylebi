@@ -18,7 +18,11 @@
 package inetsoft.web.wiz.binding;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.TableDataPath;
+import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 import inetsoft.web.binding.controller.VSBindingModelService;
@@ -31,6 +35,7 @@ import inetsoft.web.binding.model.table.CrosstabBindingModel;
 import inetsoft.web.binding.model.table.CrosstabOptionInfo;
 import inetsoft.web.binding.model.table.TableBindingModel;
 import inetsoft.web.binding.service.VSBindingService;
+import inetsoft.web.wiz.binding.model.ColumnLabelEntry;
 import inetsoft.web.wiz.binding.model.FieldRef;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
 import inetsoft.test.BaseTestConfiguration;
@@ -613,6 +618,135 @@ class TableBindingServiceTest {
 
    // ── set_column_widths ────────────────────────────────────────────────────
 
+   /**
+    * Bug #79249: a stacked-measure crosstab (rows Year > Quarter, two aggregates) renders each
+    * measure name under one TableDataPath per nesting level -- {@code [Year, Quarter, agg]} on a
+    * detail row, {@code [Year, agg]} on the year subtotal row, {@code [ROW_GRAND_TOTAL, agg]} on
+    * the grand-total row -- and a format only reaches cells whose path is equal. The label must
+    * be written at every one of them, and must leave the other aggregate's paths alone.
+    */
+   @Test
+   void setColumnLabelsAliasesACrosstabAggregateAtEveryRenderedNestingLevel() throws Exception {
+      FormatInfo formatInfo = new FormatInfo();
+      List<TableDataPath> rendered = List.of(
+         measurePath("Year", "Quarter", "Sum(REV)"), measurePath("Year", "Quarter", "Count(ID)"),
+         measurePath("Year", "Sum(REV)"), measurePath("Year", "Count(ID)"),
+         measurePath("ROW_GRAND_TOTAL", "Sum(REV)"), measurePath("ROW_GRAND_TOTAL", "Count(ID)"));
+
+      labelStackedCrosstab(formatInfo, rendered);
+
+      for(TableDataPath path : rendered) {
+         String[] segs = path.getPath();
+         String agg = segs[segs.length - 1];
+
+         if(agg.equals("Sum(REV)")) {
+            assertEquals("Revenue", aliasAt(formatInfo, path), "alias missing at " + path);
+         }
+         else {
+            assertNull(aliasAt(formatInfo, path), "control aggregate must be untouched: " + path);
+         }
+      }
+   }
+
+   /**
+    * Bug #79249 (refuter A2): only the detail level renders when the label is written (row
+    * totals off); turning subtotals/grand total on afterwards must still show the alias, so the
+    * unrendered nesting levels are written too.
+    */
+   @Test
+   void setColumnLabelsAliasesCrosstabAggregateLevelsThatRenderOnlyAfterTotalsAreTurnedOn()
+      throws Exception
+   {
+      FormatInfo formatInfo = new FormatInfo();
+
+      labelStackedCrosstab(formatInfo, List.of(measurePath("Year", "Quarter", "Sum(REV)"),
+                                               measurePath("Year", "Quarter", "Count(ID)")));
+
+      assertEquals("Revenue", aliasAt(formatInfo, measurePath("Year", "Quarter", "Sum(REV)")));
+      assertEquals("Revenue", aliasAt(formatInfo, measurePath("Year", "Sum(REV)")),
+                   "year subtotal row, turned on later");
+      assertEquals("Revenue", aliasAt(formatInfo, measurePath("ROW_GRAND_TOTAL", "Sum(REV)")),
+                   "grand-total row, turned on later");
+      assertNull(aliasAt(formatInfo, measurePath("Year", "Count(ID)")));
+      assertNull(aliasAt(formatInfo, measurePath("ROW_GRAND_TOTAL", "Count(ID)")));
+   }
+
+   private static TableDataPath measurePath(String... segments) {
+      return new TableDataPath(-1, TableDataPath.HEADER, XSchema.STRING, segments);
+   }
+
+   private static String aliasAt(FormatInfo formatInfo, TableDataPath path) {
+      VSCompositeFormat format = formatInfo.getFormat(path);
+      VSFormat ufmt = format == null ? null : format.getUserDefinedFormat();
+
+      return ufmt != null && VSFormat.MESSAGE_FORMAT.equals(ufmt.getFormatValue())
+         ? ufmt.getFormatExtentValue() : null;
+   }
+
+   /**
+    * Runs {@code set_column_labels(CT1, {"Revenue" -> aggregates[0]})} against a stacked-measure
+    * crosstab (rows Year, Quarter; aggregates Sum(REV), Count(ID)) whose measure-name column
+    * (lens column 2) renders the given paths, one per lens row below the single header row.
+    */
+   private void labelStackedCrosstab(FormatInfo formatInfo, List<TableDataPath> rendered)
+      throws Exception
+   {
+      CrosstabBindingModel existing = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(existing, "rows", List.of(dim("Year"), dim("Quarter")));
+      TableBindingMutator.setShelf(existing, "aggregates", List.of(
+         new FieldRef("REV", "measure", "Sum", null, null),
+         new FieldRef("ID", "measure", "Count", null, null)));
+
+      VSDimensionRef year = new VSDimensionRef();
+      year.setGroupColumnValue("Year");
+      VSDimensionRef quarter = new VSDimensionRef();
+      quarter.setGroupColumnValue("Quarter");
+      // Mocks, not real VSAggregateRefs: see SetTableHeaderAliasHandlerTest (no Spring context).
+      VSAggregateRef sum = mock(VSAggregateRef.class);
+      when(sum.getFullName()).thenReturn("Sum(REV)");
+      VSAggregateRef count = mock(VSAggregateRef.class);
+      when(count.getFullName()).thenReturn("Count(ID)");
+
+      VSCrosstabInfo crossInfo = new VSCrosstabInfo();
+      crossInfo.setDesignRowHeaders(new DataRef[] { year, quarter });
+      crossInfo.setDesignAggregates(new DataRef[] { sum, count });
+
+      CrosstabVSAssembly assembly = mock(CrosstabVSAssembly.class);
+      when(assembly.getVSCrosstabInfo()).thenReturn(crossInfo);
+      when(assembly.getAbsoluteName()).thenReturn("CT1");
+      when(assembly.getFormatInfo()).thenReturn(formatInfo);
+
+      VSTableLens lens = mock(VSTableLens.class);
+      when(lens.getHeaderRowCount()).thenReturn(1);
+      when(lens.getHeaderColCount()).thenReturn(3);
+      when(lens.getColCount()).thenReturn(4);
+      when(lens.getRowCount()).thenReturn(1 + rendered.size());
+
+      for(int i = 0; i < rendered.size(); i++) {
+         when(lens.getTableDataPath(i + 1, 2)).thenReturn(rendered.get(i));
+      }
+
+      ViewsheetSandbox sandbox = mock(ViewsheetSandbox.class);
+      when(sandbox.getVSTableLens("CT1", false)).thenReturn(lens);
+
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssembly(anyString())).thenReturn(assembly);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(java.util.Optional.of(sandbox));
+
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      doAnswer(invocation -> {
+         ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+         mutation.run(rvs, "rt1", null);
+         return null;
+      }).when(sessions).mutate(anyString(), any(Principal.class), any());
+
+      List<String> applied = serviceWith(sessions, existing, mock(VSBindingModelService.class))
+         .setColumnLabels("tok", principal(), "CT1", Map.of("REV", "Revenue"), null).applied();
+
+      assertEquals(List.of("aggregates[0] -> Revenue"), applied);
+   }
    @Test
    void setColumnWidthsAppliesAPositiveWidthToTheMatchedColumn() throws Exception {
       TableBindingModel existing = new TableBindingModel();
@@ -986,6 +1120,80 @@ class TableBindingServiceTest {
       assertEquals("ORDERS", posted.getSource().getSource());
       assertEquals(inetsoft.uql.asset.SourceInfo.ASSET, posted.getSource().getType(),
                    "worksheet tables bind as ASSET — the form used everywhere else");
+   }
+
+   /**
+    * Bug #80479: a flagged Embedded Table whose worksheet table was already mirrored reads the
+    * raw table once set_table_source has written the binding.
+    */
+   @Test
+   void setSourceUnwrapsTheMirrorOfAFlaggedEmbeddedTable() throws Exception {
+      Viewsheet vs = viewsheetWithMirroredGrid(
+         new inetsoft.uql.asset.EmbeddedTableAssembly(new inetsoft.uql.asset.Worksheet(), "Targets"));
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(java.util.Optional.empty());
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      doAnswer(invocation -> {
+         ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+         mutation.run(rvs, "rt1", mock(inetsoft.web.wiz.dispatch.CapturingCommandDispatcher.class));
+         return null;
+      }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      assertInstanceOf(inetsoft.uql.asset.MirrorTableAssembly.class,
+                       vs.getBaseWorksheet().getAssembly("Targets"));
+
+      serviceWith(sessions, withTables("Targets"), mock(VSBindingModelService.class))
+         .setSource("tok", principal(), "TargetGrid", "Targets", false);
+
+      assertInstanceOf(inetsoft.uql.asset.EmbeddedTableAssembly.class,
+                       vs.getBaseWorksheet().getAssembly("Targets"));
+   }
+
+   /** A flagged Embedded Table bound to a worksheet table that is not embedded is left alone. */
+   @Test
+   void setSourceLeavesANonEmbeddedWorksheetTableMirrored() throws Exception {
+      inetsoft.uql.asset.Worksheet ws = new inetsoft.uql.asset.Worksheet();
+      inetsoft.uql.asset.BoundTableAssembly other =
+         new inetsoft.uql.asset.BoundTableAssembly(ws, "Targets");
+      Viewsheet vs = viewsheetWithMirroredGrid(other);
+      assertInstanceOf(inetsoft.uql.asset.MirrorTableAssembly.class,
+                       vs.getBaseWorksheet().getAssembly("Targets"));
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      assertFalse(inetsoft.web.wiz.viewsheet.EmbeddedTableFlag.unwrap(rvs, "TargetGrid"));
+      assertInstanceOf(inetsoft.uql.asset.MirrorTableAssembly.class,
+                       vs.getBaseWorksheet().getAssembly("Targets"));
+   }
+
+   /** Unflagged grid bound to {@code table}; its worksheet table is mirrored, then flagged. */
+   private static Viewsheet viewsheetWithMirroredGrid(inetsoft.uql.asset.TableAssembly table)
+      throws Exception
+   {
+      inetsoft.uql.asset.Worksheet ws = new inetsoft.uql.asset.Worksheet();
+
+      if(table instanceof inetsoft.uql.asset.EmbeddedTableAssembly) {
+         table = new inetsoft.uql.asset.EmbeddedTableAssembly(ws, "Targets");
+         ((inetsoft.uql.asset.EmbeddedTableAssembly) table).setEmbeddedData(
+            new inetsoft.uql.util.XEmbeddedTable(
+               new String[] { inetsoft.uql.schema.XSchema.STRING },
+               new Object[][] { { "Region" }, { "East" } }));
+      }
+      else {
+         table = new inetsoft.uql.asset.BoundTableAssembly(ws, "Targets");
+      }
+
+      ws.addAssembly(table);
+      Viewsheet vs = new Viewsheet();
+      EmbeddedTableVSAssembly grid = new EmbeddedTableVSAssembly(vs, "TargetGrid");
+      grid.setSourceInfo(new inetsoft.uql.asset.SourceInfo(
+         inetsoft.uql.asset.SourceInfo.ASSET, null, "Targets"));
+      vs.addAssembly(grid);
+      java.lang.reflect.Method setBase =
+         Viewsheet.class.getDeclaredMethod("setBaseWorksheet", inetsoft.uql.asset.Worksheet.class);
+      setBase.setAccessible(true);
+      setBase.invoke(vs, ws);
+      inetsoft.web.wiz.viewsheet.EmbeddedTableFlag.flag(grid);
+      return vs;
    }
 
    // Bug #79192: worksheet tables Customers and CUSTOMERS are two tables.
@@ -2802,6 +3010,97 @@ class TableBindingServiceTest {
       assertTrue(thrown.getMessage().contains("Category (hidden)"), thrown.getMessage());
    }
 
+   // ── remove_table_field index on a hidden column (bug-79493) ────────────────
+
+   private static TableVSAssembly tableWithTwoHidden() {
+      TableVSAssembly table = tableWithColumns("TableView2", "A", "C", "E");
+      inetsoft.uql.ColumnSelection hidden = columnRefSelectionOf("B", "D");
+      ((inetsoft.uql.asset.ColumnRef) hidden.getAttribute(0)).setHiddenPosition(1);
+      ((inetsoft.uql.asset.ColumnRef) hidden.getAttribute(1)).setHiddenPosition(3);
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setHiddenColumns(hidden);
+      return table;
+   }
+
+   @Test
+   void removeFieldRefusesAWrongIndexForAHiddenColumnAndKeepsItBound() throws Exception {
+      TableVSAssembly table = tableWithTwoHidden();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      // full order A,B,C,D,E: B sits at 1, so 3 is not its position
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.removeField("tok", principal(), "TableView2", "details", "B", 3));
+
+      assertTrue(e.getMessage().contains("'index' 3 is not a position of 'B'"), e.getMessage());
+      assertTrue(e.getMessage().contains("[1] B"), e.getMessage());
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      assertNotNull(info.getHiddenColumns().getAttribute("B"), "B must stay bound");
+      assertEquals(1, hiddenPositionOf(table, "B"));
+      assertEquals(3, hiddenPositionOf(table, "D"));
+   }
+
+   @Test
+   void removeFieldRefusesAnOutOfRangeIndexForAHiddenColumn() throws Exception {
+      TableVSAssembly table = tableWithTwoHidden();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      assertThrows(IllegalArgumentException.class,
+         () -> service.removeField("tok", principal(), "TableView2", "details", "B", 9));
+      assertThrows(IllegalArgumentException.class,
+         () -> service.removeField("tok", principal(), "TableView2", "details", "B", -1));
+      assertNotNull(((TableVSAssemblyInfo) table.getVSAssemblyInfo()).getHiddenColumns()
+                       .getAttribute("B"));
+   }
+
+   @Test
+   void removeFieldRemovesAHiddenColumnAtItsFullOrderIndex() throws Exception {
+      TableVSAssembly table = tableWithTwoHidden();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      service.removeField("tok", principal(), "TableView2", "details", "B", 1);
+
+      assertNull(((TableVSAssemblyInfo) table.getVSAssemblyInfo()).getHiddenColumns()
+                    .getAttribute("B"));
+   }
+
+   @Test
+   void removeFieldRemovesAHiddenColumnWithNoIndex() throws Exception {
+      TableVSAssembly table = tableWithTwoHidden();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      service.removeField("tok", principal(), "TableView2", "details", "D");
+
+      assertNull(((TableVSAssemblyInfo) table.getVSAssemblyInfo()).getHiddenColumns()
+                    .getAttribute("D"));
+      assertEquals(1, hiddenPositionOf(table, "B"), "B is before D, so its slot is unchanged");
+   }
+
+   @Test
+   void removeFieldOfAHiddenColumnRestampsTheOtherHiddenColumns() throws Exception {
+      TableVSAssembly table = tableWithTwoHidden();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      service.removeField("tok", principal(), "TableView2", "details", "B", 1);
+
+      // full order A,B,C,D,E becomes A,C,D,E: D moves from slot 3 to slot 2
+      assertEquals(2, hiddenPositionOf(table, "D"));
+   }
+
+   /** Bug #79493: the shown path takes the same full-order index, so a hidden neighbour's slot is refused. */
+   @Test
+   void removeFieldRefusesTheShownPositionOfAShownColumnWhenAHiddenOneIsBeforeIt()
+      throws Exception
+   {
+      TableVSAssembly table = tableWithColumns("TableView2", "A", "C", "D");
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setHiddenColumns(hiddenAt(1, "B"));
+      TableBindingService service = hiddenColumnService(table, null);
+
+      // full order A,B,C,D: C is at 2; 1 is only its position among the shown columns
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.removeField("tok", principal(), "TableView2", "details", "C", 1));
+
+      assertTrue(e.getMessage().contains("[2] C"), e.getMessage());
+   }
+
    /**
     * Bug #79208: a hidden column's label must land on the live {@code ColumnRef} in {@code
     * getHiddenColumns()} directly -- merging it into {@code model.getDetails()} to resolve/alias
@@ -3048,6 +3347,223 @@ class TableBindingServiceTest {
                   "a shown rename that collides with nothing -- shown or hidden -- must still " +
                   "be applied");
       assertEquals(List.of("Region -> Sales Region"), result.applied());
+   }
+
+   // ── set_column_labels entries[].index on a Table with hidden columns (bug-80016) ───
+
+   private static inetsoft.uql.asset.ColumnRef shownRef(TableVSAssembly table, String name) {
+      return (inetsoft.uql.asset.ColumnRef) ((TableVSAssemblyInfo) table.getVSAssemblyInfo())
+         .getColumnSelection().getAttribute(name);
+   }
+
+   private static String hiddenAlias(TableVSAssembly table, String name) {
+      return ((inetsoft.uql.asset.ColumnRef) ((TableVSAssemblyInfo) table.getVSAssemblyInfo())
+         .getHiddenColumns().getAttribute(name)).getAlias();
+   }
+
+   /** Bug #80016 (a): a hidden column's own full-order index is accepted and the label lands on it. */
+   @Test
+   void setColumnLabelsEntryAcceptsAHiddenColumnsOwnIndex() throws Exception {
+      TableVSAssembly table = tableWithHiddenB();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      TableBindingService.TableWrite result = service.setColumnLabels(
+         "tok", principal(), "TableView2", null,
+         List.of(new ColumnLabelEntry("details", "B", 1, "Bee")));
+
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      assertEquals("Bee", hiddenAlias(table, "B"));
+      assertNull(info.getColumnSelection().getAttribute("B"), "labeling must not un-hide it");
+      assertEquals(List.of("B -> Bee"), result.applied());
+   }
+
+   /** Bug #80016: the same hidden column WITHOUT an index goes through the hidden-label path too. */
+   @Test
+   void setColumnLabelsEntryOnAHiddenColumnWithNoIndexLabelsIt() throws Exception {
+      TableVSAssembly table = tableWithHiddenB();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      service.setColumnLabels("tok", principal(), "TableView2", null,
+                              List.of(new ColumnLabelEntry(null, "B", null, "Bee")));
+
+      assertEquals("Bee", hiddenAlias(table, "B"));
+   }
+
+   /** Bug #80016 (b): a shown column's get_table_binding position (shown and hidden) is accepted. */
+   @Test
+   void setColumnLabelsEntryAcceptsAShownColumnsFullOrderIndex() throws Exception {
+      TableVSAssembly table = tableWithHiddenB();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      service.setColumnLabels("tok", principal(), "TableView2", null,
+                              List.of(new ColumnLabelEntry("details", "C", 2, "See")));
+
+      assertEquals("See", shownRef(table, "C").getAlias());
+      assertNull(shownRef(table, "A").getAlias());
+   }
+
+   /** Bug #80016 (c): C's shown-only position (1) is not its position, so nothing is relabelled. */
+   @Test
+   void setColumnLabelsEntryRefusesAShownColumnsShownOnlyIndex() throws Exception {
+      TableVSAssembly table = tableWithHiddenB();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setColumnLabels("tok", principal(), "TableView2", null,
+            List.of(new ColumnLabelEntry("details", "C", 1, "See"))));
+
+      assertTrue(e.getMessage().contains("'index' 1"), e.getMessage());
+      assertTrue(e.getMessage().contains("'C'"), e.getMessage());
+      assertNull(shownRef(table, "C").getAlias());
+      assertNull(shownRef(table, "A").getAlias());
+   }
+
+   /** Bug #80016: a wrong index for a hidden column is refused and nothing is written. */
+   @Test
+   void setColumnLabelsEntryRefusesAWrongIndexForAHiddenColumn() throws Exception {
+      TableVSAssembly table = tableWithHiddenB();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      assertThrows(IllegalArgumentException.class,
+         () -> service.setColumnLabels("tok", principal(), "TableView2", null,
+            List.of(new ColumnLabelEntry("details", "B", 2, "Bee"))));
+
+      assertNull(hiddenAlias(table, "B"));
+   }
+
+   /** Bug #80016: a Table with no hidden column keeps the shown-only index (control). */
+   @Test
+   void setColumnLabelsEntryKeepsTheShownIndexWhenNothingIsHidden() throws Exception {
+      TableVSAssembly table = tableWithColumns("TableView2", "A", "C");
+      TableBindingService service = hiddenColumnService(table, null);
+
+      service.setColumnLabels("tok", principal(), "TableView2", null,
+                              List.of(new ColumnLabelEntry("details", "C", 1, "See")));
+
+      assertEquals("See", shownRef(table, "C").getAlias());
+   }
+
+   /** Bug #80016: a hidden column named by both 'labels' and an entry would collapse silently. */
+   @Test
+   void setColumnLabelsRefusesAHiddenColumnNamedByBothLabelsAndAnEntry() throws Exception {
+      TableVSAssembly table = tableWithHiddenB();
+      TableBindingService service = hiddenColumnService(table, null);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setColumnLabels("tok", principal(), "TableView2", Map.of("B", "One"),
+            List.of(new ColumnLabelEntry("details", "B", 1, "Two"))));
+
+      assertTrue(e.getMessage().contains("'B'"), e.getMessage());
+      assertNull(hiddenAlias(table, "B"));
+   }
+
+   // ── set_table_source on a Table with hidden columns (bug-79331) ───
+
+   /**
+    * Bug #79331: a forced repoint discarded only the shown fields; a hidden column the new source
+    * lacks stayed in getHiddenColumns(), so the factory's removeUnboundSorts kept its sort too.
+    */
+   @Test
+   void forcedSetSourceDropsAHiddenColumnTheNewSourceLacksAndItsSort() throws Exception {
+      TableVSAssembly table = tableWithColumns("Vtb103", "Region", "State", "City", "Category");
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      info.setHiddenColumns(columnRefSelectionOf("Company"));
+      info.setSortInfo(sortsOn(info, "Company", "Category"));
+      TableBindingService service = repointService(table);
+
+      service.setSource("tok", principal(), "Vtb103", "PrbSrc", true);
+
+      assertNull(info.getHiddenColumns().getAttribute("Company"),
+                 "hidden 'Company' does not exist in PrbSrc, so it must be discarded");
+      assertNull(orderOf(info.getSortInfo(), "Company"),
+                 "the discarded hidden column must not keep its sort");
+      assertNotNull(orderOf(info.getSortInfo(), "Category"),
+                    "a column the new source has keeps its sort");
+   }
+
+   /** Bug #79331: matched by column, not by alias -- a relabelled hidden column that exists stays. */
+   @Test
+   void forcedSetSourceKeepsAnAliasedHiddenColumnTheNewSourceHas() throws Exception {
+      TableVSAssembly table = tableWithColumns("Vtb103", "Region", "State");
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      inetsoft.uql.asset.ColumnRef aliased =
+         new inetsoft.uql.asset.ColumnRef(new inetsoft.uql.erm.AttributeRef(null, "Category"));
+      aliased.setAlias("Product Line");
+      inetsoft.uql.ColumnSelection hidden = new inetsoft.uql.ColumnSelection();
+      hidden.addAttribute(aliased);
+      info.setHiddenColumns(hidden);
+      TableBindingService service = repointService(table);
+
+      service.setSource("tok", principal(), "Vtb103", "PrbSrc", true);
+
+      assertEquals(1, info.getHiddenColumns().getAttributeCount(),
+                   "'Category' (aliased 'Product Line') exists in PrbSrc and must survive");
+   }
+
+   /** Bug #79331: a Table bound only through hidden columns is still refused without force. */
+   @Test
+   void unforcedSetSourceRefusesATableWhoseOnlyBoundColumnsAreHidden() throws Exception {
+      TableVSAssembly table = tableWithColumns("Vtb103");
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      info.setHiddenColumns(columnRefSelectionOf("Company"));
+      TableBindingService service = repointService(table);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> service.setSource("tok", principal(), "Vtb103", "PrbSrc", false));
+
+      assertTrue(thrown.getMessage().contains("1 hidden"), thrown.getMessage());
+      assertNotNull(info.getHiddenColumns().getAttribute("Company"));
+   }
+
+   private static inetsoft.uql.asset.SortInfo sortsOn(TableVSAssemblyInfo info, String asc,
+                                                      String desc)
+   {
+      inetsoft.uql.asset.SortInfo sinfo = new inetsoft.uql.asset.SortInfo();
+      inetsoft.uql.asset.SortRef a =
+         new inetsoft.uql.asset.SortRef(new inetsoft.uql.erm.AttributeRef(null, asc));
+      a.setOrder(inetsoft.uql.XConstants.SORT_ASC);
+      inetsoft.uql.asset.SortRef d =
+         new inetsoft.uql.asset.SortRef(new inetsoft.uql.erm.AttributeRef(null, desc));
+      d.setOrder(inetsoft.uql.XConstants.SORT_DESC);
+      sinfo.addSort(a);
+      sinfo.addSort(d);
+      return sinfo;
+   }
+
+   /**
+    * A real TableBindingModel on Prb7b (with Company) next to PrbSrc (without it); setBinding runs
+    * the real VSTableBindingFactory.updateTableAssembly, setBinding's first step for a Table.
+    */
+   private static TableBindingService repointService(TableVSAssembly table) throws Exception {
+      inetsoft.web.binding.service.DataRefModelFactoryService refModelService =
+         mock(inetsoft.web.binding.service.DataRefModelFactoryService.class);
+      when(refModelService.createDataRefModel(any())).thenAnswer(
+         invocation -> new inetsoft.web.binding.drm.ColumnRefModel(invocation.getArgument(0)));
+
+      VSBindingService binding = mock(VSBindingService.class);
+      when(binding.createModel(any())).thenAnswer(invocation -> {
+         TableBindingModel created =
+            new TableBindingModel(refModelService, (TableVSAssembly) invocation.getArgument(0));
+         created.setSource(new inetsoft.web.binding.model.SourceInfo());
+         created.getSource().setSource("Prb7b");
+         created.setTables(withTablesAndColumns(Map.of(
+            "Prb7b", List.of("Region", "State", "City", "Category", "Company"),
+            "PrbSrc", List.of("Region", "State", "Category"))).getTables());
+         return created;
+      });
+
+      VSBindingModelService bindings = mock(VSBindingModelService.class);
+      doAnswer(invocation -> {
+         ApplyVSAssemblyInfoEvent event = invocation.getArgument(1);
+         inetsoft.web.binding.service.VSTableBindingFactory.updateTableAssembly(
+            (TableBindingModel) event.getBinding(), table);
+         return null;
+      }).when(bindings).setBinding(anyString(), any(), any(), any());
+
+      return new TableBindingService(
+         sessionsFor(table), binding, bindings, refModelService,
+         mock(inetsoft.web.composer.vs.dialog.HideColumnsDialogService.class),
+         committingAssemblyInfoHandler());
    }
 
    private static TableVSAssembly tableWithHiddenB() {
@@ -3543,10 +4059,12 @@ class TableBindingServiceTest {
    void relaysTheDegeneratePercentWarningFromAShapeChangingWrite() throws Exception {
       CrosstabBindingModel existing = new CrosstabBindingModel();
       TableBindingMutator.setShelf(existing, "rows", List.of(dim("Region"), dim("Year")));
+      // built by the real read-back ctor, which pairs the legacy percentage with a PercentCalcInfo
+      inetsoft.uql.viewsheet.VSAggregateRef ref = new inetsoft.uql.viewsheet.VSAggregateRef();
+      ref.setColumnValue("Total");
+      ref.setPercentageOptionValue("1");
       inetsoft.web.binding.model.BAggregateRefModel agg =
-         new inetsoft.web.binding.model.BAggregateRefModel();
-      agg.setColumnValue("Total");
-      agg.setPercentage("1");
+         new inetsoft.web.binding.model.BAggregateRefModel(ref);
       existing.setAggregates(List.of(agg));
 
       Viewsheet vs = mock(Viewsheet.class);
@@ -3570,5 +4088,175 @@ class TableBindingServiceTest {
       verify(dispatcher, atLeastOnce()).sendCommand(eq("Crosstab1"), sent.capture());
       assertTrue(sent.getAllValues().stream().anyMatch(
          c -> c.getMessage().startsWith(TableBindingMutator.WARNING_PREFIX)));
+   }
+
+   // ── set_table_column_sort on a Form table (bug-81334) ──────────────────────
+
+   private static inetsoft.report.composition.FormTableLens formLens() {
+      return new inetsoft.report.composition.FormTableLens(
+         new inetsoft.report.lens.DefaultTableLens(new Object[][] {
+            { "product_id", "product_name" },
+            { 3, "c" }, { 1, "a" }, { 2, "b" } }));
+   }
+
+   private static TableVSAssembly formTable(String... columns) {
+      TableVSAssembly table = tableWithColumns("TableView1", columns);
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setForm(true);
+      return table;
+   }
+
+   /** Form-table harness: runtime sandbox serving {@code lens}; sort delegates like the real box. */
+   private static class FormHarness {
+      final TableVSAssembly table;
+      final inetsoft.report.composition.FormTableLens lens;
+      final RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      final inetsoft.web.wiz.dispatch.CapturingCommandDispatcher dispatcher =
+         mock(inetsoft.web.wiz.dispatch.CapturingCommandDispatcher.class);
+      final inetsoft.web.binding.handler.VSAssemblyInfoHandler handler =
+         mock(inetsoft.web.binding.handler.VSAssemblyInfoHandler.class);
+      final inetsoft.web.viewsheet.service.CoreLifecycleService lifecycle =
+         mock(inetsoft.web.viewsheet.service.CoreLifecycleService.class);
+      final TableBindingService service;
+
+      FormHarness(TableVSAssembly table, inetsoft.report.composition.FormTableLens lens,
+                  boolean runtime) throws Exception
+      {
+         this.table = table;
+         this.lens = lens;
+         Viewsheet vs = mock(Viewsheet.class);
+         when(vs.getAssembly(anyString())).thenReturn(table);
+         when(rvs.getViewsheet()).thenReturn(vs);
+         when(rvs.isRuntime()).thenReturn(runtime);
+         ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+         when(box.getFormTableLens("TableView1")).thenReturn(lens);
+         doAnswer(inv -> {
+            inetsoft.uql.asset.SortRef ref = inv.getArgument(1);
+            lens.sort(table.getVisibleColumns().indexOfAttribute(ref), ref.getOrder());
+            return null;
+         }).when(box).sortFormTableLens(anyString(), any());
+         when(rvs.getViewsheetSandbox()).thenReturn(java.util.Optional.of(box));
+
+         ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+         doAnswer(inv -> {
+            ViewsheetSessionService.Mutation mutation = inv.getArgument(2);
+            mutation.run(rvs, "rt1", dispatcher);
+            return null;
+         }).when(sessions).mutate(anyString(), any(Principal.class), any());
+
+         service = new TableBindingService(
+            sessions, mock(VSBindingService.class), mock(VSBindingModelService.class),
+            mock(inetsoft.web.binding.service.DataRefModelFactoryService.class),
+            mock(inetsoft.web.composer.vs.dialog.HideColumnsDialogService.class), handler,
+            lifecycle);
+      }
+
+      void sort(String column, String direction) throws Exception {
+         service.setColumnSort("tok", principal(), "TableView1", column, direction, null);
+      }
+
+      List<Object> ids() {
+         List<Object> ids = new ArrayList<>();
+
+         for(int r = 1; r < lens.getRowCount(); r++) {
+            ids.add(lens.getObject(r, 0));
+         }
+
+         return ids;
+      }
+   }
+
+   @Test
+   void setColumnSortSortsARuntimeFormTableInPlaceWithoutApply() throws Exception {
+      FormHarness h = new FormHarness(formTable("product_id", "product_name"), formLens(), true);
+
+      assertEquals(List.of(3, 1, 2), h.ids());
+      h.sort("product_id", "asc");
+      assertEquals(List.of(1, 2, 3), h.ids());
+      h.sort("product_id", "desc");
+      assertEquals(List.of(3, 2, 1), h.ids());
+      h.sort("product_id", "none");
+      assertEquals(List.of(3, 1, 2), h.ids(), "none returns to the lens build order");
+
+      assertFalse(h.lens.isChanged(), "a sort alone is not a pending edit");
+      verify(h.handler, never()).apply(any(), any(), any(), anyBoolean(), anyBoolean(),
+                                      anyBoolean(), anyBoolean(), any(), any(), any(), any(),
+                                      any());
+      verify(h.lifecycle, times(3)).loadTableLens(eq(h.rvs), eq("TableView1"), any(), any());
+      verify(h.dispatcher, times(3)).sendCommand(
+         eq("TableView1"), any(inetsoft.web.viewsheet.command.UpdateSortInfoCommand.class));
+      assertEquals(0, h.table.getSortInfo().getSortCount());
+   }
+
+   @Test
+   void setColumnSortOnAFormTableKeepsPendingEdits() throws Exception {
+      FormHarness h = new FormHarness(formTable("product_id", "product_name"), formLens(), true);
+      h.lens.setObject(2, 0, 7);   // display row 2 (id 1) -> CHANGED, id 7
+      h.lens.deleteRow(3);         // display row 3 (id 2) -> DELETED
+      assertTrue(h.lens.isChanged());
+      assertEquals(List.of(3, 7), h.ids());
+
+      h.sort("product_id", "asc");
+
+      assertEquals(List.of(3, 7), h.ids());
+      h.sort("product_id", "desc");
+      assertEquals(List.of(7, 3), h.ids(), "display order follows the edited value");
+      assertTrue(h.lens.isChanged(), "pending edits must survive the sort");
+      assertEquals(1, h.lens.rows(inetsoft.report.composition.FormTableRow.CHANGED).length);
+      assertEquals(1, h.lens.rows(inetsoft.report.composition.FormTableRow.DELETED).length);
+      verify(h.handler, never()).apply(any(), any(), any(), anyBoolean(), anyBoolean(),
+                                      anyBoolean(), anyBoolean(), any(), any(), any(), any(),
+                                      any());
+   }
+
+   @Test
+   void setColumnSortOnAFormTableReplacesTheEarlierSortAndSaysSo() throws Exception {
+      FormHarness h = new FormHarness(formTable("product_id", "product_name"), formLens(), true);
+
+      h.sort("product_id", "asc");
+      h.sort("product_name", "desc");
+
+      assertEquals(1, h.table.getSortInfo().getSortCount());
+      assertEquals(Integer.valueOf(inetsoft.report.StyleConstants.SORT_DESC),
+                   orderOf(h.table.getSortInfo(), "product_name"));
+      assertNull(orderOf(h.table.getSortInfo(), "product_id"));
+      assertEquals(List.of(3, 2, 1), h.ids());
+
+      ArgumentCaptor<inetsoft.web.viewsheet.command.MessageCommand> sent =
+         ArgumentCaptor.forClass(inetsoft.web.viewsheet.command.MessageCommand.class);
+      verify(h.dispatcher).sendCommand(eq("TableView1"), sent.capture());
+      assertTrue(sent.getValue().getMessage().contains("replaced the earlier sort on product_id"));
+   }
+
+   @Test
+   void setColumnSortRefusesAHiddenColumnOfARuntimeFormTable() throws Exception {
+      TableVSAssembly table = tableWithShownAndHidden(
+         "TableView1", new String[] {"product_name"}, new String[] {"product_id"});
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setForm(true);
+      FormHarness h = new FormHarness(table, formLens(), true);
+
+      Exception thrown = assertThrows(Exception.class, () -> h.sort("product_id", "asc"));
+
+      assertTrue(thrown.getMessage().contains("hidden column"), thrown.getMessage());
+      assertEquals(0, table.getSortInfo().getSortCount());
+   }
+
+   @Test
+   void setColumnSortRefusesARuntimeFormTableWithNoLens() throws Exception {
+      FormHarness h = new FormHarness(formTable("product_id"), null, true);
+
+      Exception thrown = assertThrows(Exception.class, () -> h.sort("product_id", "asc"));
+
+      assertTrue(thrown.getMessage().contains("no runtime form table data"), thrown.getMessage());
+   }
+
+   @Test
+   void setColumnSortOnADesignFormTableStillUsesApply() throws Exception {
+      FormHarness h = new FormHarness(formTable("product_id"), null, false);
+
+      h.sort("product_id", "asc");
+
+      verify(h.handler).apply(any(), any(), any(), anyBoolean(), anyBoolean(), anyBoolean(),
+                              anyBoolean(), any(), any(), any(), any(), any());
+      verify(h.lifecycle, never()).loadTableLens(any(), any(), any(), any());
    }
 }

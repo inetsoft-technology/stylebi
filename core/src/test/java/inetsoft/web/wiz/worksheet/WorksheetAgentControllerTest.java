@@ -22,6 +22,7 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletResponse;
 import inetsoft.web.WebConfig;
+import inetsoft.report.composition.QueryTreeModel;
 import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.RuntimeWorksheet;
@@ -30,6 +31,8 @@ import inetsoft.report.composition.execution.AssetQuery;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.composition.execution.BoundQuery;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.util.QueryManager;
+import inetsoft.util.CoreTool;
 import inetsoft.sree.ClientInfo;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.IdentityID;
@@ -55,16 +58,20 @@ import inetsoft.uql.erm.XAttribute;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XEntity;
 import inetsoft.uql.erm.XLogicalModel;
+import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.jdbc.JDBCSelection;
 import inetsoft.uql.jdbc.UniformSQL;
 import inetsoft.uql.jdbc.util.SQLTypes;
+import inetsoft.web.wiz.WizPermissionDeniedException;
+import inetsoft.web.wiz.service.TabularProbeCause;
 import inetsoft.web.wiz.model.DatabaseTableMeta;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.util.XEmbeddedTable;
+import inetsoft.uql.tabular.HttpParameter;
 import inetsoft.uql.tabular.RestParameter;
 import inetsoft.uql.tabular.TabularDataSource;
 import inetsoft.uql.tabular.TabularQuery;
@@ -82,13 +89,17 @@ import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.service.FakeColumnProducingCustomRestQuery;
 import inetsoft.web.wiz.service.FakeColumnProducingNamedConnectorQuery;
 import inetsoft.web.wiz.service.FakeCustomRestQuery;
+import inetsoft.web.wiz.service.FakeCustomEndpointQuery;
 import inetsoft.web.wiz.service.FakeNamedConnectorQuery;
+import inetsoft.web.wiz.service.FakeDelimitedFileQuery;
 import inetsoft.web.wiz.service.MetadataApiService;
 import inetsoft.web.wiz.service.RawDataService;
 import inetsoft.web.wiz.service.RenderNotReadyException;
 import inetsoft.web.wiz.service.RuntimeHeartbeatKeepAlive;
 import inetsoft.web.wiz.worksheet.model.WorksheetModel;
 import inetsoft.web.wiz.worksheet.model.WorksheetPropertiesModel;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -130,6 +141,42 @@ import static org.mockito.Mockito.*;
 @Tag("core")
 @WizAgentTestSupport
 class WorksheetAgentControllerTest {
+
+   /**
+    * Bug #80102: refresh_data {table} now waits up to 15s by default. The timing-sensitive tests
+    * below were written against a 2s cap and use a few seconds of simulated slowness, so they run
+    * with the wait shrunk back to 2s; the tests that cover the default set it explicitly.
+    */
+   @BeforeEach
+   void shrinkRefreshDataWait() {
+      WorksheetAgentController.refreshDataTableWaitMs = 2_000L;
+   }
+
+   @AfterEach
+   void restoreRefreshDataWait() {
+      WorksheetAgentController.refreshDataTableWaitMs =
+         WorksheetAgentController.DEFAULT_REFRESH_DATA_TABLE_WAIT_MS;
+   }
+
+   /**
+    * Bug #81366: an in-place save now asks MVManager which dashboards depend on the worksheet;
+    * by default no MV depends on anything. Tests of the MV guard re-stub {@link #mvManager}.
+    */
+   private MockedStatic<inetsoft.mv.MVManager> mvStatic;
+   private inetsoft.mv.MVManager mvManager;
+
+   @BeforeEach
+   void stubMvManager() {
+      mvManager = mock(inetsoft.mv.MVManager.class);
+      when(mvManager.findSheets(any(), anyBoolean())).thenReturn(new String[0]);
+      mvStatic = mockStatic(inetsoft.mv.MVManager.class);
+      mvStatic.when(inetsoft.mv.MVManager::getManager).thenReturn(mvManager);
+   }
+
+   @AfterEach
+   void releaseMvManager() {
+      mvStatic.close();
+   }
 
    // ---------------------------------------------------------------------------
    // Helpers
@@ -188,6 +235,9 @@ class WorksheetAgentControllerTest {
       userField.set(sheet, owner);
    }
 
+   /** The broadcast service the last {@code controller(..., renameTransformHandler)} call wired in. */
+   private static SheetAgentBroadcastService lastBroadcast;
+
    private static WorksheetAgentController controller(SheetAgentFeature feature,
                                                        SheetJoinService join,
                                                        SheetSessionService sessions,
@@ -209,7 +259,7 @@ class WorksheetAgentControllerTest {
    {
       return new WorksheetAgentController(feature, join, sessions, read, edit, ws,
                                           mock(WorksheetPreviewService.class),
-                                          mock(SheetAgentBroadcastService.class),
+                                          lastBroadcast = mock(SheetAgentBroadcastService.class),
                                           mock(inetsoft.uql.XRepository.class),
                                           mock(inetsoft.uql.asset.AssetRepository.class),
                                           mock(inetsoft.web.wiz.service.MetadataApiService.class),
@@ -221,6 +271,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -248,6 +299,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -276,6 +328,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           assetDataCache,
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -303,6 +356,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -330,6 +384,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+                                          mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
                                           rawDataService);
    }
 
@@ -343,6 +398,21 @@ class WorksheetAgentControllerTest {
                                                        WorksheetEditService edit,
                                                        WorksheetService ws,
                                                        inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy dialogServiceProxy)
+   {
+      return controller(feature, join, sessions, read, edit, ws, dialogServiceProxy,
+                        mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class));
+   }
+
+   /** Like the date-ranges overload, but lets a {@code query-plan} test control the
+    *  {@link inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy}. */
+   private static WorksheetAgentController controller(SheetAgentFeature feature,
+                                                       SheetJoinService join,
+                                                       SheetSessionService sessions,
+                                                       WorksheetReadService read,
+                                                       WorksheetEditService edit,
+                                                       WorksheetService ws,
+                                                       inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy dialogServiceProxy,
+                                                       inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlanServiceProxy)
    {
       return new WorksheetAgentController(feature, join, sessions, read, edit, ws,
                                           mock(WorksheetPreviewService.class),
@@ -358,6 +428,7 @@ class WorksheetAgentControllerTest {
                                           mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
                                           mock(inetsoft.report.composition.execution.AssetDataCache.class),
                                           dialogServiceProxy,
+                                          showPlanServiceProxy,
                                           mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -396,6 +467,7 @@ class WorksheetAgentControllerTest {
          mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
          mock(inetsoft.report.composition.execution.AssetDataCache.class),
          mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
          mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -661,6 +733,19 @@ class WorksheetAgentControllerTest {
          null, null, null, null, null, null, null, null, null, null, null, null, null,
          null, null, null, null, null, null, null, null, null, null, null, null, null, null,
          null, null,
+         null, null,
+         null, null, null, null, null, null, null
+      );
+   }
+
+   /** Builds an {@code insert_column} EditRequest with an explicit {@code insert} flag. */
+   private static EditRequest insertColumnRequest(String table, boolean insert) {
+      return new EditRequest(
+         "insert_column", table, null, null, null, null, null, null, null, null,
+         null, null, null, false, null, null, null, null, null, null, null, null, null, null,
+         null, null, null, null, null, null, null, null, null, null, null, null, null,
+         null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+         insert, null,
          null, null,
          null, null, null, null, null, null, null
       );
@@ -1189,6 +1274,246 @@ class WorksheetAgentControllerTest {
    }
 
    /**
+    * Bug #80969: an edit that only restates the request (here the suffix) onto a request that
+    * fails used to be committed with ok:true, because the probe started from the previous
+    * request's output columns and a failed run never overwrites them.
+    */
+   @Test
+   void editTableRefusesRequestOnlyEditOntoAFailingRequest() throws Exception {
+      assertRequestOnlyEditRefusedAndTableUnchanged("TOK-ET80969A", "/gone");
+   }
+
+   /**
+    * Bug #80969: same as above for a request that completes but yields no columns/rows; the
+    * runner never reports an error for it either.
+    */
+   @Test
+   void editTableRefusesRequestOnlyEditOntoAZeroRowRequest() throws Exception {
+      assertRequestOnlyEditRefusedAndTableUnchanged("TOK-ET80969B", "/nothing");
+   }
+
+   /** Control for #80969: a request-only edit onto a working request still replaces columns. */
+   @Test
+   void editTableRequestOnlyEditOntoAWorkingRequestStillApplies() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Fixture f = failureLeavesColumnsUntouchedFixture("TOK-ET80969C", agent);
+
+      assertDoesNotThrow(() -> f.ctrl().edit("TOK-ET80969C",
+         editTableRequest("Widgets", null, null, null, "/gadgets", null, null, null), agent));
+
+      ColumnSelection cols = f.assembly().getColumnSelection(false);
+      assertEquals(2, cols.getAttributeCount());
+      assertNotNull(cols.getAttribute("gadgetId"));
+      assertNull(cols.getAttribute("widgetId"));
+   }
+
+   private void assertRequestOnlyEditRefusedAndTableUnchanged(String token, String badSuffix)
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Fixture f = failureLeavesColumnsUntouchedFixture(token, agent);
+      TabularQuery liveQuery = ((TabularTableAssemblyInfo) f.assembly().getTableInfo()).getQuery();
+
+      PairingException ex = assertThrows(PairingException.class, () -> f.ctrl().edit(token,
+         editTableRequest("Widgets", null, null, null, badSuffix, null, null, null), agent));
+      assertTrue(ex.getMessage().contains("returned no columns"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("MyDatasource"), ex.getMessage());
+
+      assertSame(liveQuery, ((TabularTableAssemblyInfo) f.assembly().getTableInfo()).getQuery());
+      assertEquals("/widgets", ((FakeColumnProducingCustomRestQuery) liveQuery).getSuffix(),
+         "a refused edit must not mutate the live query");
+      ColumnSelection cols = f.assembly().getColumnSelection(false);
+      assertEquals(1, cols.getAttributeCount());
+      assertNotNull(cols.getAttribute("widgetId"));
+   }
+
+   private record Fixture(TabularTableAssembly assembly, WorksheetAgentController ctrl) {
+   }
+
+   /**
+    * Reports columns only for the suffixes it knows; any other suffix models a failed or empty
+    * request, which leaves the query's output columns as they were. Public with a no-argument
+    * constructor because the tabular property reflection needs one.
+    */
+   public static class FailureKeepsColumnsQuery extends FakeColumnProducingCustomRestQuery {
+      @Override
+      public void setColumnsBySuffix(Map<String, List<String>> columnsBySuffix) {
+         super.setColumnsBySuffix(columnsBySuffix);
+         known = columnsBySuffix;
+      }
+
+      @Override
+      public void loadOutputColumns(VariableTable vtable) {
+         if(known.containsKey(getSuffix())) {
+            super.loadOutputColumns(vtable);
+         }
+      }
+
+      private Map<String, List<String>> known = Map.of();
+   }
+
+   /**
+    * A live "/widgets" table over a connector that, like the real runners, leaves its output
+    * columns untouched when a request fails or returns nothing (the stock fake overwrites them
+    * with an empty array, which would hide the bug).
+    */
+   private Fixture failureLeavesColumnsUntouchedFixture(String token, Principal agent)
+      throws Exception
+   {
+      FailureKeepsColumnsQuery liveQuery = new FailureKeepsColumnsQuery();
+      liveQuery.setColumnsBySuffix(Map.of(
+         "/widgets", List.of("widgetId"),
+         "/gadgets", List.of("gadgetId", "gadgetName")));
+      liveQuery.setSuffix("/widgets");
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn("MyDatasource");
+      liveQuery.setDataSource(ds);
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly liveAssembly = new TabularTableAssembly(ws, "Widgets");
+      ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).setQuery(liveQuery);
+      ws.addAssembly(liveAssembly);
+      liveAssembly.loadColumnSelection(new VariableTable(), true, null);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      XRepository xrepository = mock(XRepository.class);
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(mock(TabularDataSource.class));
+
+      return new Fixture(liveAssembly, securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class)));
+   }
+
+   /**
+    * Bug #79598: a file-style connector (SelectableTabularQuery) caches its ColumnDefinition[]
+    * and rebuilds its output columns from that cache alone, so edit_table on a schema-affecting
+    * parameter (here the delimiter) kept the stale column set while ok:true was returned.
+    */
+   @Test
+   void editTableRebuildsColumnsOfSelectableQueryWhenSchemaParamChanges() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      TabularTableAssembly liveAssembly = fileTable("TOK-ET79598A", "a;b;c", agent);
+
+      // Wrong delimiter on the first add: the whole header is one column.
+      assertEquals(1, liveAssembly.getColumnSelection(false).getAttributeCount());
+
+      // queryParams restates the whole query: the header (this fake's stand-in for the file the
+      // columns are read from) is resent, since an omitted optional param is reset to its default.
+      runFileEdit("TOK-ET79598A", agent, Map.of("delimiter", ";", "header", "a;b;c"));
+
+      ColumnSelection cols = liveAssembly.getColumnSelection(false);
+      assertEquals(3, cols.getAttributeCount(), "columns must be rebuilt, not kept stale");
+      assertNotNull(cols.getAttribute("a"));
+      assertNotNull(cols.getAttribute("c"));
+      assertNull(cols.getAttribute("a;b;c"));
+   }
+
+   /**
+    * Bug #79598: when the reload after a file edit fails, the seeded live selection used to
+    * satisfy the "returned no columns" guard and the stale columns were committed with ok:true.
+    */
+   @Test
+   void editTableRefusesWhenSelectableQueryReloadFailsInsteadOfKeepingStaleColumns()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      TabularTableAssembly liveAssembly = fileTable("TOK-ET79598B", "a;b;c", agent);
+      FakeDelimitedFileQuery liveQuery =
+         (FakeDelimitedFileQuery) ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).getQuery();
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> runFileEdit("TOK-ET79598B", agent, Map.of("header", "")));
+      assertTrue(ex.getMessage().contains("returned no columns"), ex.getMessage());
+
+      assertSame(liveQuery, ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).getQuery());
+      assertEquals("a;b;c", liveQuery.getHeader(), "a refused edit must not mutate the live query");
+      assertEquals(1, liveAssembly.getColumnSelection(false).getAttributeCount());
+   }
+
+   /** Bug #79598: an explicit 'columns' definition from the caller is not reset away. */
+   @Test
+   void editTableKeepsCallerSuppliedColumnsDefinition() {
+      assertTrue(WorksheetAgentController.containsColumnsKey(Map.of(" Columns ", List.of())));
+      assertTrue(WorksheetAgentController.containsColumnsKey(Map.of("columns", List.of())));
+      assertFalse(WorksheetAgentController.containsColumnsKey(Map.of("delimiter", ";")));
+      assertFalse(WorksheetAgentController.containsColumnsKey(null));
+   }
+
+   private final Map<String, WorksheetAgentController> fileControllers = new java.util.HashMap<>();
+
+   private TabularTableAssembly fileTable(String token, String header, Principal agent)
+      throws Exception
+   {
+      FakeDelimitedFileQuery liveQuery = new FakeDelimitedFileQuery();
+      liveQuery.setHeader(header);
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn("MyDatasource");
+      when(ds.getType()).thenReturn("FakeDelimitedFile");
+      liveQuery.setDataSource(ds);
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly liveAssembly = new TabularTableAssembly(ws, "Files");
+      ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).setQuery(liveQuery);
+      ws.addAssembly(liveAssembly);
+      liveAssembly.loadColumnSelection(new VariableTable(), true, null);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      XRepository xrepository = mock(XRepository.class);
+      TabularDataSource<?> xds = mock(TabularDataSource.class);
+      when(xds.getType()).thenReturn("FakeDelimitedFile");
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(xds);
+
+      fileControllers.put(token, securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class)));
+      return liveAssembly;
+   }
+
+   private void runFileEdit(String token, Principal agent, Map<String, Object> queryParams)
+      throws Exception
+   {
+      EditRequest req = editTableRequest("Files", null, null, null, null, queryParams, null, null);
+      inetsoft.util.ConfigurationContext configContext = inetsoft.util.ConfigurationContext.getContext();
+      org.springframework.context.ApplicationContext realAppContext = configContext.getApplicationContext();
+      inetsoft.uql.util.Config configStub = mock(inetsoft.uql.util.Config.class);
+      when(configStub.getResourceBundle(any())).thenReturn(null);
+      org.springframework.context.ApplicationContext delegatingContext =
+         mock(org.springframework.context.ApplicationContext.class,
+              org.mockito.AdditionalAnswers.delegatesTo(realAppContext));
+      doReturn(configStub).when(delegatingContext).getBean(inetsoft.uql.util.Config.class);
+      configContext.setApplicationContext(delegatingContext);
+
+      try {
+         fileControllers.get(token).edit(token, req, agent);
+      }
+      finally {
+         configContext.setApplicationContext(realAppContext);
+      }
+   }
+
+   /**
     * Code-review follow-up (PR #5391, finding 2): a success test for the queryParams form -- only
     * the endpoint form had one, mirroring how addQueryParamsTable's own tests reuse
     * FakeNamedConnectorQuery's "endpoint" property THROUGH the generic queryParams map rather
@@ -1314,6 +1639,62 @@ class WorksheetAgentControllerTest {
       TabularQuery updatedQuery = ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).getQuery();
       assertEquals("Issues", ((FakeColumnProducingNamedConnectorQuery) updatedQuery).getLookupEndpoint0(),
          "edit_table must actually apply the lookup chain, not just accept and drop it");
+   }
+
+   /**
+    * edit_table restates the whole query, so omitting lookupExpandArrays / lookupTopLevelOnly
+    * resets them to the connector default (true) instead of keeping the live query's earlier
+    * false -- the same default add_table gives a fresh query.
+    */
+   @Test
+   void editTableOmittedLookupFlagsResetToConnectorDefault() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      FakeColumnProducingNamedConnectorQuery liveQuery = new FakeColumnProducingNamedConnectorQuery();
+      liveQuery.setColumnsByEndpoint(Map.of("Repos", List.of("repoId")));
+      liveQuery.setEndpoint("Repos");
+      liveQuery.setLookupExpanded(false);
+      liveQuery.setLookupTopLevelOnly(false);
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn("MyDatasource");
+      liveQuery.setDataSource(ds);
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly liveAssembly = new TabularTableAssembly(ws, "Calendars");
+      ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).setQuery(liveQuery);
+      ws.addAssembly(liveAssembly);
+      liveAssembly.loadColumnSelection(new VariableTable(), true, null);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq("TOK-ET11b"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      XRepository xrepository = mock(XRepository.class);
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(mock(TabularDataSource.class));
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class));
+
+      EditRequest req = editTableRequest(
+         "Calendars", "Repos", Map.of("id", "42"), List.of("Issues"), null, null, null, null);
+
+      assertDoesNotThrow(() -> ctrl.edit("TOK-ET11b", req, agent));
+
+      FakeColumnProducingNamedConnectorQuery updatedQuery = (FakeColumnProducingNamedConnectorQuery)
+         ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).getQuery();
+      assertTrue(updatedQuery.isLookupExpanded(),
+         "an omitted lookupExpandArrays must reset to the connector default, not keep false");
+      assertTrue(updatedQuery.isLookupTopLevelOnly(),
+         "an omitted lookupTopLevelOnly must reset to the connector default, not keep false");
    }
 
    /**
@@ -2134,7 +2515,7 @@ class WorksheetAgentControllerTest {
    }
 
    @Test
-   void previewKeepsColumnLimitWhenDroppedConditionWarningsAreAppended() throws Exception {
+   void previewKeepsColumnLimitAndRowLimitWhenDroppedConditionWarningsAreAppended() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
 
       Worksheet ws = new Worksheet();
@@ -2159,7 +2540,8 @@ class WorksheetAgentControllerTest {
       WorksheetPreviewService.PreviewResult unfiltered =
          new WorksheetPreviewService.PreviewResult(
             List.of(Map.of("x", "unfiltered-row")), List.of("limited"),
-            new WorksheetPreviewService.ColumnLimit(true, 200, 250));
+            new WorksheetPreviewService.ColumnLimit(true, 200, 250),
+            new WorksheetPreviewService.RowLimit(true, 10, "table", "Table max rows (10) reached."));
       when(previewSvc.preview(eq(rws), eq("T"), eq(0), eq(50))).thenReturn(unfiltered);
 
       WorksheetAgentController ctrl = controller(featureOn(),
@@ -2183,6 +2565,7 @@ class WorksheetAgentControllerTest {
          assertEquals(unfiltered.rows(), result.rows());
          assertEquals(2, result.warnings().size());
          assertEquals(unfiltered.columnLimit(), result.columnLimit());
+         assertEquals(unfiltered.rowLimit(), result.rowLimit());
          assertTrue(result.warnings().get(1).contains("declaredVar"),
             "warning must name the specific variable: " + result.warnings());
       }
@@ -2344,7 +2727,7 @@ class WorksheetAgentControllerTest {
          OutputStream out = invocation.getArgument(2);
          out.write(fakeCsv);
          return null;
-      }).when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any());
+      }).when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any(), any());
 
       WorksheetAgentController ctrl = controller(featureOn(),
          mock(SheetJoinService.class), mock(SheetSessionService.class),
@@ -2358,7 +2741,7 @@ class WorksheetAgentControllerTest {
 
       verify(servletResponse).setContentType("text/csv");
       verify(servletResponse).setHeader(eq("Content-Disposition"), contains("T.csv"));
-      verify(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any());
+      verify(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any(), any());
       assertArrayEquals(fakeCsv, written.toByteArray());
    }
 
@@ -2378,7 +2761,7 @@ class WorksheetAgentControllerTest {
 
       RawDataService rawDataService = mock(RawDataService.class);
       doThrow(new RuntimeException("Table missing not found."))
-         .when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("missing"), any());
+         .when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("missing"), any(), any());
 
       WorksheetAgentController ctrl = controller(featureOn(),
          mock(SheetJoinService.class), mock(SheetSessionService.class),
@@ -2392,6 +2775,33 @@ class WorksheetAgentControllerTest {
       assertTrue(ex.getMessage().contains("missing"));
    }
 
+   /** Bug #79596: warnings the service reports are sent as a header before the body. */
+   @Test
+   void exportTableSetsTheWarningsHeaderFromTheServiceBeforeStreaming() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.resolve(eq("TOK"), eq(agent))).thenReturn(rws);
+
+      RawDataService rawDataService = mock(RawDataService.class);
+      doAnswer(invocation -> {
+         java.util.function.Consumer<java.util.List<String>> sink = invocation.getArgument(3);
+         sink.accept(java.util.List.of("1 cell(s) were cut"));
+         return null;
+      }).when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any(), any());
+
+      WorksheetAgentController ctrl = controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class),
+         rawDataService);
+
+      HttpServletResponse servletResponse = mockServletResponse(new ByteArrayOutputStream());
+      ctrl.exportTable("TOK", "T", agent, servletResponse);
+
+      verify(servletResponse).setHeader("X-Wiz-Export-Warnings",
+         "%5B%221%20cell%28s%29%20were%20cut%22%5D");
+   }
+
    /** Redmine 78271: the export failure must reach the client as a body naming the cause. */
    @Test
    void exportTableReportsTheFailureCauseAsAResponseStatusException() throws Exception {
@@ -2402,7 +2812,7 @@ class WorksheetAgentControllerTest {
 
       RawDataService rawDataService = mock(RawDataService.class);
       doThrow(new RuntimeException("Failed to export worksheet table 'T': undefinedFn is not defined"))
-         .when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any());
+         .when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any(), any());
 
       WorksheetAgentController ctrl = controller(featureOn(),
          mock(SheetJoinService.class), mock(SheetSessionService.class),
@@ -2433,7 +2843,7 @@ class WorksheetAgentControllerTest {
 
       RawDataService rawDataService = mock(RawDataService.class);
       doThrow(new ExecutionException("sub-query failed", new IllegalStateException("root cause")))
-         .when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any());
+         .when(rawDataService).writeLiveWorksheetTableCsvStream(eq(rws), eq("T"), any(), any());
 
       WorksheetAgentController ctrl = controller(featureOn(),
          mock(SheetJoinService.class), mock(SheetSessionService.class),
@@ -2613,6 +3023,127 @@ class WorksheetAgentControllerTest {
 
       assertSame(expected, result);
       verify(dialogServiceProxy).getDateRanges("RUNTIME-DR-1", agent);
+   }
+
+   // ---------------------------------------------------------------------------
+   // query-plan (Bug #82346)
+   // ---------------------------------------------------------------------------
+
+   /** A controller whose edit service resolves {@code token} to a runtime holding {@code ws}. */
+   private static WorksheetAgentController queryPlanController(
+      String token, Principal agent, Worksheet ws,
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan) throws Exception
+   {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.resolveWithSession(eq(token), eq(agent)))
+         .thenReturn(new WorksheetEditService.ResolvedSession(rws, "RUNTIME-QP-1"));
+      return controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class),
+         mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         showPlan);
+   }
+
+   /**
+    * Bug #82346: query-plan returns the runtime plan from the same service the Composer's Show
+    * Plan uses, for a table that is not SQL-bound, and still answers {@code sql: ""} for it.
+    */
+   @Test
+   void queryPlanReturnsRuntimePlanForNonSqlTable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new BoundTableAssembly(ws, "PRODUCTS"));
+
+      QueryTreeModel.QueryNode plan = mock(QueryTreeModel.QueryNode.class);
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      when(showPlan.showPlan(eq("RUNTIME-QP-1"), eq("PRODUCTS"), eq(agent))).thenReturn(plan);
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "PRODUCTS", agent);
+
+      assertSame(plan, result.get("plan"));
+      assertEquals("", result.get("sql"));
+      assertEquals("PRODUCTS", result.get("table"));
+      assertFalse(result.containsKey("message"));
+   }
+
+   /**
+    * Bug #82346: a SQL-bound table keeps its stored {@code sql} (the preview-failure hint reads
+    * it) next to the runtime plan.
+    */
+   @Test
+   void queryPlanKeepsStoredSqlAlongsidePlanForSqlTable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly sqlt = new SQLBoundTableAssembly(ws, "W4Query");
+      UniformSQL sql = new UniformSQL();
+      sql.setSQLString("SELECT PRICE FROM SA.PRODUCTS WHERE PRICE > 100", false);
+      JDBCQuery q = mock(JDBCQuery.class);
+      when(q.getSQLDefinition()).thenReturn(sql);
+      ((SQLBoundTableAssemblyInfo) sqlt.getInfo()).setQuery(q);
+      ws.addAssembly(sqlt);
+
+      QueryTreeModel.QueryNode plan = mock(QueryTreeModel.QueryNode.class);
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      when(showPlan.showPlan(eq("RUNTIME-QP-1"), eq("W4Query"), eq(agent))).thenReturn(plan);
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "W4Query", agent);
+
+      assertEquals("SELECT PRICE FROM SA.PRODUCTS WHERE PRICE > 100", result.get("sql"));
+      assertSame(plan, result.get("plan"));
+   }
+
+   /** Bug #82346: an existing table with no plan answers {@code plan: null} plus a message. */
+   @Test
+   void queryPlanReportsAMessageWhenTheTableHasNoPlan() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new BoundTableAssembly(ws, "PRODUCTS"));
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "PRODUCTS", agent);
+
+      assertNull(result.get("plan"));
+      assertNotNull(result.get("message"));
+   }
+
+   /** Bug #82346: a plan that cannot be built must not fail the request or drop the stored sql. */
+   @Test
+   void queryPlanSurvivesAPlanBuildFailure() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new BoundTableAssembly(ws, "PRODUCTS"));
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      when(showPlan.showPlan(any(), any(), any())).thenThrow(new RuntimeException("boom"));
+
+      Map<String, Object> result =
+         queryPlanController("TOK-QP", agent, ws, showPlan).getQueryPlan("TOK-QP", "PRODUCTS", agent);
+
+      assertNull(result.get("plan"));
+      assertEquals("boom", result.get("planError"));
+      assertEquals("", result.get("sql"));
+   }
+
+   /** Bug #82346: an unknown table is a clear 404, not "Not a SQL-bound table". */
+   @Test
+   void queryPlanRejectsAnUnknownTable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy showPlan =
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class);
+      WorksheetAgentController ctrl = queryPlanController("TOK-QP", agent, new Worksheet(), showPlan);
+
+      ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+         () -> ctrl.getQueryPlan("TOK-QP", "Nope", agent));
+      assertEquals(404, ex.getStatusCode().value());
+      verifyNoInteractions(showPlan);
    }
 
    // ---------------------------------------------------------------------------
@@ -2842,6 +3373,124 @@ class WorksheetAgentControllerTest {
    }
 
    /**
+    * Bug #81559: {@code percentageOf} and {@code secondaryColumn} on a
+    * {@code set_group_aggregate} aggregate entry must reach the {@link AggregateRef} through
+    * the controller's dispatch switch. The switch rebuilt each spec from four of its six fields,
+    * so both were accepted and dropped.
+    */
+   @Test
+   void editDispatchesSetGroupAggregateWithPercentageOf() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "cust", "store", "amount");
+      ws.addAssembly(t);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      JoinSession s = session("TOK-PCT");
+      when(sessions.resolve(eq("TOK-PCT"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      List<WorksheetMutationSupport.GroupSpec> groups = List.of(
+         new WorksheetMutationSupport.GroupSpec("cust", null),
+         new WorksheetMutationSupport.GroupSpec("store", null));
+      List<WorksheetMutationSupport.AggregateSpec> aggregates = List.of(
+         new WorksheetMutationSupport.AggregateSpec(
+            "amount", "SUM", null, null, null, "group"));
+
+      EditRequest req = new EditRequest(
+         "set_group_aggregate", // op
+         "T",                   // table
+         null,                  // column
+         null,                  // name
+         null,                  // type
+         null,                  // newName
+         null,                  // field
+         null,                  // operation
+         null,                  // values
+         null,                  // direction
+         groups,                // groups
+         aggregates,            // aggregates
+         null,                  // expression
+         false,                 // sql
+         null,                  // leftTable
+         null,                  // leftKey
+         null,                  // rightTable
+         null,                  // rightKey
+         null,                  // joinType
+         null,                  // visible
+         null,                  // tables
+         null,                  // source
+         null,                  // concatType
+         null,                  // conditions
+         null,                  // ranking
+         null,                  // headerColumns
+         null,                  // dateOption
+         null,                  // boundaries
+         null,                  // datasource
+         null,                  // schema
+         null,                  // catalog
+         null,                  // logicalModel
+         null,                  // leftKeys
+         null,                  // rightKeys
+         null,                  // row
+         null,                  // col
+         null,                  // value
+         null,                  // index
+         null,                  // alias
+         null,                  // description
+         null,                  // maxRows
+         null,                  // distinct
+         null,                  // columnOrder
+         null,                  // groupMappings
+         null,                  // groupOthers
+         null,                  // variableValues
+         null,                  // x
+         null,                  // y
+         null,                  // label
+         null,                  // defaultValue
+         null,                  // mode
+         null,                  // insert
+         null,                  // subtables
+         null,                  // sourceTable
+         null,                  // attribute
+         null,                  // endpoint
+         null,                  // parameters
+         null,                  // lookup
+         null,                  // lookupExpandArrays
+         null,                  // lookupTopLevelOnly
+         null,                  // suffix
+         null,                  // customLookups
+         null,                  // crosstab
+         null,                  // labels
+         null,                  // choices
+         null,                  // joinPaths
+         null,                  // mergeable
+         null,                  // visibleInViewsheet
+         null,                  // confirmed
+         null,                  // rowCount
+         null                   // concatDistinct
+      );
+
+      WorksheetAgentController ctrl = controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
+
+      ctrl.edit("TOK-PCT", req, agent);
+
+      AggregateRef ref = t.getAggregateInfo().getAggregate(0);
+      assertTrue(ref.isPercentage(), "percentageOf must reach the AggregateRef");
+      assertEquals(inetsoft.uql.XConstants.PERCENTAGE_OF_GROUP, ref.getPercentageOption());
+   }
+
+   /**
     * Bug #76626: no {@code mcp__composer-chat__*} tool (nor, until now, the agent-bridge
     * itself) could read or write a worksheet table's MV incremental-refresh condition fields.
     * Confirms {@code set_mv_conditions} reaches {@link WorksheetEditService.Editor#setMVConditions}
@@ -3056,9 +3705,75 @@ class WorksheetAgentControllerTest {
       // doesn't wire -- mock it away to a no-op default (null, not a BoundQuery) since this test
       // isn't about that mechanism.
       try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
-         assertThrows(RenderNotReadyException.class,
+         RenderNotReadyException ex = assertThrows(RenderNotReadyException.class,
             () -> ctrl.edit("TOK-RD", refreshDataRequest("Crosstab1"), agent));
+         // Bug #80102: a worksheet table warm must not read as a chart render, and the retry hint
+         // must match the wait that was actually applied.
+         assertEquals(RenderNotReadyException.Subject.TABLE_REFRESH, ex.getSubject());
+         assertFalse(ex.getMessage().contains("Chart"), ex.getMessage());
+         assertEquals(2, ex.getRetryAfter());
       }
+   }
+
+   /**
+    * Bug #80102: the single-table wait and the Retry-After it advertises share one value, so the
+    * default answer is 15s (the 503 header for that value is covered in
+    * WizControllerErrorHandlerTest#tableRefreshNotReadyDoesNotPromiseConvergenceNorUseChartWording).
+    */
+   @Test
+   void refreshDataDefaultWaitAdvertisesFifteenSeconds() {
+      assertEquals(15_000L, WorksheetAgentController.DEFAULT_REFRESH_DATA_TABLE_WAIT_MS);
+      assertEquals(15, WorksheetAgentController.DEFAULT_REFRESH_DATA_TABLE_WAIT_MS / 1000);
+   }
+
+   /**
+    * Bug #80102: only refresh_data's single-table branch gets the larger wait. A reload that
+    * takes 3s (over the shared 2s cap) now completes within the default wait, so the call
+    * succeeds instead of returning RENDER_NOT_READY, and the default is the bounded 15s.
+    */
+   @Test
+   void refreshDataSingleTableDefaultWaitOutlastsAThreeSecondReload() throws Exception {
+      WorksheetAgentController.refreshDataTableWaitMs =
+         WorksheetAgentController.DEFAULT_REFRESH_DATA_TABLE_WAIT_MS;
+      assertEquals(15_000L, WorksheetAgentController.refreshDataTableWaitMs);
+
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      Worksheet ws = new Worksheet();
+      TableAssembly crosstab = TestWorksheets.withGroupSumAndSort(
+         TestWorksheets.nonEmbeddedTableWithColumns(ws, "Crosstab1", "cust", "amount"),
+         "cust", "amount");
+      ((BoundTableAssembly) crosstab).setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      ws.addAssembly(crosstab);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      when(box.getWorksheet()).thenReturn(ws);
+      when(box.getVariableTable()).thenReturn(new VariableTable());
+      doAnswer(invocation -> {
+         Thread.sleep(3_000);
+         return null;
+      }).when(box).refreshColumnSelection(eq("Crosstab1"), anyBoolean());
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq("TOK-RD80102"), any())).thenReturn(session("TOK-RD80102"));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      WorksheetAgentController ctrl = controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         ctrl.edit("TOK-RD80102", refreshDataRequest("Crosstab1"), agent);
+      }
+
+      verify(box, atLeastOnce()).refreshColumnSelection(eq("Crosstab1"), anyBoolean());
    }
 
    /** A table whose data is already warm (or warms within the bound) refreshes normally. */
@@ -3148,6 +3863,303 @@ class WorksheetAgentControllerTest {
       // Bug #76711 round 4 also clears the RUNTIME_MODE slot for this DESIGN_MODE table (see
       // refreshDataAlsoInvalidatesTheRuntimeModeSlotForADesignModeTable), so this is now 2 calls.
       verify(assetDataCache, atLeastOnce()).remove(any());
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #79595: refresh_data must relay the warning raised while it reloads, and a refresh of a
+   // dependent table must re-discover the columns of its tabular source.
+   // ---------------------------------------------------------------------------
+
+   /** TabularTableAssembly whose column discovery is only counted (it has no real query). */
+   private static final class CountingTabular extends TabularTableAssembly {
+      final java.util.concurrent.atomic.AtomicInteger loads =
+         new java.util.concurrent.atomic.AtomicInteger();
+
+      CountingTabular(Worksheet ws, String name) {
+         super(ws, name);
+      }
+
+      @Override
+      public void loadColumnSelection(VariableTable vtable, boolean addnew, QueryManager manager) {
+         loads.incrementAndGet();
+      }
+   }
+
+   private static WorksheetAgentController refreshController(Worksheet ws, AssetQuerySandbox box)
+      throws Exception
+   {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      when(box.getWorksheet()).thenReturn(ws);
+      when(box.getVariableTable()).thenReturn(new VariableTable());
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq("TOK-79595"), any())).thenReturn(session("TOK-79595"));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         mock(InnerJoinService.class));
+
+      return controller(featureOn(), mock(SheetJoinService.class),
+                        mock(SheetSessionService.class), mock(WorksheetReadService.class),
+                        editSvc, mock(WorksheetService.class),
+                        mock(inetsoft.report.composition.execution.AssetDataCache.class));
+   }
+
+   /** Single-table refresh reloads on a virtual thread; its warning must still reach the caller. */
+   @Test
+   void refreshDataSingleTableReturnsTheWarningRaisedOnTheReloadThread() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly table1 = TestWorksheets.nonEmbeddedTableWithColumns(
+         ws, "Table1", "cust", "amount");
+      table1.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      ws.addAssembly(table1);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      doAnswer(inv -> {
+         CoreTool.addUserWarning("Table1: aggregate column 'v' no longer exists upstream");
+         return null;
+      }).when(box).refreshColumnSelection(eq("Table1"), anyBoolean());
+
+      WorksheetAgentController ctrl = refreshController(ws, box);
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest("Table1"), agent);
+      }
+
+      assertNotNull(response.getBody(), "a refresh that raised a warning must not be a bare 204");
+      assertTrue(response.getBody().note().contains("'v' no longer exists"),
+                 "note: " + response.getBody().note());
+   }
+
+   @Test
+   void refreshDataBulkReturnsTheWarningRaisedWhileReloading() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly table1 = TestWorksheets.nonEmbeddedTableWithColumns(
+         ws, "Table1", "cust", "amount");
+      table1.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      ws.addAssembly(table1);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      doAnswer(inv -> {
+         CoreTool.addUserWarning("Table1: aggregate column 'v' no longer exists upstream");
+         return null;
+      }).when(box).getTableLens(eq("Table1"), anyInt());
+
+      WorksheetAgentController ctrl = refreshController(ws, box);
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest(null), agent);
+      }
+
+      assertNotNull(response.getBody());
+      assertTrue(response.getBody().note().contains("'v' no longer exists"),
+                 "note: " + response.getBody().note());
+   }
+
+   /** A stale message left on the pooled request thread must not be reported as this refresh's. */
+   @Test
+   void refreshDataDoesNotReportAMessageLeftPendingByAnEarlierRequest() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly table1 = TestWorksheets.nonEmbeddedTableWithColumns(
+         ws, "Table1", "cust", "amount");
+      table1.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      ws.addAssembly(table1);
+      WorksheetAgentController ctrl = refreshController(ws, mock(AssetQuerySandbox.class));
+      CoreTool.addUserWarning("left behind by an earlier request");
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest(null), agent);
+      }
+
+      assertNull(response.getBody());
+   }
+
+   @Test
+   void refreshDataOfAMirrorReloadsTheColumnsOfItsTabularSource() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      CountingTabular source = new CountingTabular(ws, "T");
+      source.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      ws.addAssembly(source);
+      ws.addAssembly(new MirrorTableAssembly(ws, "M", source));
+      CountingTabular unrelated = new CountingTabular(ws, "Other");
+      ws.addAssembly(unrelated);
+
+      WorksheetAgentController ctrl = refreshController(ws, mock(AssetQuerySandbox.class));
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         ctrl.edit("TOK-79595", refreshDataRequest("M"), agent);
+      }
+
+      assertEquals(1, source.loads.get(), "the mirror's tabular source must be re-discovered");
+      assertEquals(0, unrelated.loads.get(), "tables outside the refreshed chain stay untouched");
+   }
+
+   /** ev(id, v, n) tabular source and mirror ev_by_v = group by v, Sum(n); box drops v on refresh. */
+   private static Worksheet mirrorOverTabularWorksheet() {
+      Worksheet ws = new Worksheet();
+      CountingTabular ev = new CountingTabular(ws, "ev");
+      ev.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      setSelection(ev, "id", "v", "n");
+      ws.addAssembly(ev);
+      MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "ev_by_v", ev);
+      setSelection(mirror, "id", "v", "n");
+      TestWorksheets.withGroupSumAndSort(mirror, "v", "n");
+      ws.addAssembly(mirror);
+      return ws;
+   }
+
+   private static void setSelection(TableAssembly table, String... names) {
+      for(boolean pub : new boolean[] { false, true }) {
+         ColumnSelection cols = new ColumnSelection();
+
+         for(String name : names) {
+            cols.addAttribute(new ColumnRef(new AttributeRef(null, name)));
+         }
+
+         table.setColumnSelection(cols, pub);
+      }
+   }
+
+   /** Stands in for the real refresh, which re-validates every dependent against the source. */
+   private static void dropColumnVOnRefresh(Worksheet ws, AssetQuerySandbox box) throws Exception {
+      doAnswer(inv -> {
+         setSelection((TableAssembly) ws.getAssembly("ev"), "id", "n");
+         setSelection((TableAssembly) ws.getAssembly("ev_by_v"), "id", "n");
+         return null;
+      }).when(box).refreshColumnSelection(anyString(), anyBoolean());
+   }
+
+   /** Bug #79595 (a): the single-table refresh dropped the mirror's group with no message. */
+   @Test
+   void refreshDataSingleTableWarnsWhenAMirrorLosesItsGroupColumn() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = mirrorOverTabularWorksheet();
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      dropColumnVOnRefresh(ws, box);
+      WorksheetAgentController ctrl = refreshController(ws, box);
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest("ev_by_v"), agent);
+      }
+
+      assertNotNull(response.getBody(), "a refresh that dropped a group must not be a bare 204");
+      String note = response.getBody().note();
+      assertTrue(note.contains("ev_by_v") && note.contains("v") && note.contains("group"),
+                 "note: " + note);
+      assertEquals(0, ((TableAssembly) ws.getAssembly("ev_by_v")).getAggregateInfo()
+         .getGroupCount(), "the loss is real, the warning must not hide it");
+   }
+
+   /** Refreshing the tabular source itself reaches its dependents through the same diff. */
+   @Test
+   void refreshDataOfTheTabularSourceWarnsAboutItsDependents() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = mirrorOverTabularWorksheet();
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      dropColumnVOnRefresh(ws, box);
+      WorksheetAgentController ctrl = refreshController(ws, box);
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest("ev"), agent);
+      }
+
+      assertNotNull(response.getBody());
+      assertTrue(response.getBody().note().contains("ev_by_v"), response.getBody().note());
+   }
+
+   @Test
+   void refreshDataSingleTableStaysSilentWhenNothingWasLost() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = mirrorOverTabularWorksheet();
+      WorksheetAgentController ctrl = refreshController(ws, mock(AssetQuerySandbox.class));
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest("ev_by_v"), agent);
+      }
+
+      assertNull(response.getBody());
+   }
+
+   /**
+    * Bug #79595 (b): WorksheetEventUtil.refreshColumnSelection swallows what the sandbox throws,
+    * but not a failure to obtain the sandbox itself; that one must not abort the rest of the bulk
+    * refresh, and the column-loss warning gathered before it must still reach the response.
+    */
+   @Test
+   void refreshDataBulkSurvivesADependentRefreshThatThrows() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = mirrorOverTabularWorksheet();
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      dropColumnVOnRefresh(ws, box);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(box.getWorksheet()).thenReturn(ws);
+      when(box.getVariableTable()).thenReturn(new VariableTable());
+      java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+      // Lookup 1 is the controller's own, lookup 2 the dependents' re-validation that drops column
+      // v (and so produces the warning); every later lookup, the per-table loop's, fails.
+      when(rws.getAssetQuerySandbox()).thenAnswer(inv -> {
+         if(calls.incrementAndGet() > 2) {
+            throw new IllegalStateException("sandbox gone");
+         }
+
+         return box;
+      });
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq("TOK-79595"), any())).thenReturn(session("TOK-79595"));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         mock(InnerJoinService.class));
+      WorksheetAgentController ctrl = controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), editSvc,
+         mock(WorksheetService.class),
+         mock(inetsoft.report.composition.execution.AssetDataCache.class));
+
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest(null), agent);
+      }
+
+      assertTrue(calls.get() > 2, "the per-table refresh must have been attempted");
+      assertNotNull(response.getBody(), "the warning must survive the failed dependent refresh");
+      assertTrue(response.getBody().note().contains("ev_by_v"), response.getBody().note());
+      verify(box, atLeastOnce()).getTableLens(eq("ev_by_v"), anyInt());
+   }
+
+   @Test
+   void refreshDataBulkWarnsWhenAMirrorLosesItsGroupColumn() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = mirrorOverTabularWorksheet();
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      dropColumnVOnRefresh(ws, box);
+      WorksheetAgentController ctrl = refreshController(ws, box);
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         response = ctrl.edit("TOK-79595", refreshDataRequest(null), agent);
+      }
+
+      assertEquals(1, ((CountingTabular) ws.getAssembly("ev")).loads.get(),
+                   "the bulk refresh must re-discover the tabular source");
+      assertNotNull(response.getBody());
+      String note = response.getBody().note();
+      assertTrue(note.contains("ev_by_v") && note.contains("group"), "note: " + note);
    }
 
    /** Bug 76873: refreshing a table must also drop the cached results of its dependents. */
@@ -3801,6 +4813,102 @@ class WorksheetAgentControllerTest {
    }
 
    /**
+    * Bug #80308: the bulk {@code refresh_data {}} form (no {@code table}) must also refresh a
+    * {@code TabularTableAssembly}'s own stored {@code ColumnSelection} -- mirrors
+    * {@code refreshDataDiscoversColumnsForANeverRunTabularQuery}'s single-table assertion, but
+    * through the all-tables branch ({@code refreshDataRequest(null)}).
+    */
+   @Test
+   void refreshDataAllTablesDiscoversColumnsForANeverRunTabularQuery() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly table = spy(new TabularTableAssembly(ws, "Table1"));
+      table.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      doNothing().when(table).loadColumnSelection(any(), anyBoolean(), any());
+      ws.addAssembly(table);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      when(box.getWorksheet()).thenReturn(ws);
+      when(box.getVariableTable()).thenReturn(new VariableTable());
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq("TOK-RD80308a"), any())).thenReturn(session("TOK-RD80308a"));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      WorksheetAgentController ctrl = controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         ctrl.edit("TOK-RD80308a", refreshDataRequest(null), agent);
+      }
+
+      verify(table).loadColumnSelection(any(), eq(true), any());
+   }
+
+   /**
+    * Bug #80308: a {@code TabularTableAssembly} whose {@code loadColumnSelection} throws (e.g. its
+    * upstream schema became unreachable) must not abort the bulk loop -- the next table in the same
+    * {@code refresh_data {}} request still gets its column selection refreshed, mirroring
+    * {@code forceRuntimeRead}'s own existing per-table {@code PairingException} containment.
+    */
+   @Test
+   void refreshDataAllTablesContinuesPastATabularTableWhoseColumnSelectionFails() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly failing = spy(new TabularTableAssembly(ws, "TableA"));
+      failing.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query1"));
+      doThrow(new RuntimeException("TableA schema unreachable"))
+         .when(failing).loadColumnSelection(any(), anyBoolean(), any());
+      ws.addAssembly(failing);
+
+      TabularTableAssembly healthy = spy(new TabularTableAssembly(ws, "TableB"));
+      healthy.setSourceInfo(new SourceInfo(SourceInfo.ASSET, "ds", "Query2"));
+      doNothing().when(healthy).loadColumnSelection(any(), anyBoolean(), any());
+      ws.addAssembly(healthy);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      when(box.getWorksheet()).thenReturn(ws);
+      when(box.getVariableTable()).thenReturn(new VariableTable());
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq("TOK-RD80308b"), any())).thenReturn(session("TOK-RD80308b"));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      WorksheetAgentController ctrl = controller(featureOn(),
+         mock(SheetJoinService.class), mock(SheetSessionService.class),
+         mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
+
+      PairingException ex;
+
+      try(MockedStatic<AssetQuery> assetQuery = mockStatic(AssetQuery.class)) {
+         ex = assertThrows(PairingException.class,
+            () -> ctrl.edit("TOK-RD80308b", refreshDataRequest(null), agent));
+      }
+
+      assertTrue(ex.getMessage().contains("TableA schema unreachable"), ex.getMessage());
+      verify(failing).loadColumnSelection(any(), eq(true), any());
+      verify(healthy).loadColumnSelection(any(), eq(true), any());
+      verify(box).getTableLens("TableB", AssetQuerySandbox.RUNTIME_MODE);
+   }
+
+   /**
     * #8: an invalid table (here, the same missing-SourceInfo shape the sibling tests above now
     * avoid) must refuse loudly instead of silently proceeding -- mirrors
     * {@code WorksheetEventUtil.refreshAssembly}'s own {@code checkValidity()} gate, which the UI's
@@ -4183,8 +5291,61 @@ class WorksheetAgentControllerTest {
          mock(SheetJoinService.class), mock(SheetSessionService.class),
          mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
 
-      assertThrows(RenderNotReadyException.class,
+      // Bug #80102: other warm callers keep the shared 2s cap even though refresh_data {table}'s
+      // own wait is larger (the 3s stub above would complete inside 15s).
+      WorksheetAgentController.refreshDataTableWaitMs =
+         WorksheetAgentController.DEFAULT_REFRESH_DATA_TABLE_WAIT_MS;
+      RenderNotReadyException ex = assertThrows(RenderNotReadyException.class,
          () -> ctrl.edit("TOK-ICS", insertColumnRequest("T"), agent));
+      assertEquals(RenderNotReadyException.Subject.TABLE, ex.getSubject());
+      assertEquals(2, ex.getRetryAfter());
+   }
+
+   /** Bug #81498: insert_column refuses a table already at the organization column limit. */
+   @Test
+   void insertColumnRefusedAtOrganizationColumnLimit81498() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      int max = inetsoft.report.internal.Util.getOrganizationMaxColumn();
+      String[] types = new String[max];
+      Object[] header = new Object[max];
+      Object[] row = new Object[max];
+      ColumnSelection cs = new ColumnSelection();
+
+      for(int i = 0; i < max; i++) {
+         types[i] = XSchema.STRING;
+         header[i] = "c" + i;
+         row[i] = "v";
+         cs.addAttribute(new ColumnRef(new AttributeRef(null, "c" + i)));
+      }
+
+      for(boolean insert : new boolean[] { true, false }) {
+         Worksheet ws = new Worksheet();
+         EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, "T");
+         t.setEmbeddedData(new XEmbeddedTable(types, new Object[][] { header, row }));
+         t.setColumnSelection(cs.clone(), false);
+         ws.addAssembly(t);
+
+         RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+         when(rws.getWorksheet()).thenReturn(ws);
+         SheetSessionService sessions = mock(SheetSessionService.class);
+         SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+         when(sessions.resolve(eq("TOK-LIM"), any())).thenReturn(session("TOK-LIM"));
+         when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+         WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+            mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+            mock(InnerJoinService.class));
+         WorksheetAgentController ctrl = controller(featureOn(),
+            mock(SheetJoinService.class), mock(SheetSessionService.class),
+            mock(WorksheetReadService.class), editSvc, mock(WorksheetService.class));
+
+         PairingException ex = assertThrows(PairingException.class,
+            () -> ctrl.edit("TOK-LIM", insertColumnRequest("T", insert), agent));
+
+         assertTrue(ex.getMessage().contains(String.valueOf(max)), ex.getMessage());
+         assertEquals(max, t.getColumnSelection(false).getAttributeCount());
+         assertEquals(max, t.getEmbeddedData().getColCount());
+      }
    }
 
    /**
@@ -4604,6 +5765,50 @@ class WorksheetAgentControllerTest {
       ResponseEntity<EditResponse> again =
          ctrl.edit("TOK-SP", setPrimaryRequest("A"), agent);
       assertEquals(org.springframework.http.HttpStatus.NO_CONTENT, again.getStatusCode());
+   }
+
+   private static EditRequest setSortRequest(String table, String field, String direction)
+      throws Exception
+   {
+      ObjectMapper mapper = new WebConfig().objectMapper();
+      return mapper.readValue(
+         mapper.writeValueAsString(Map.of("op", "set_sort", "table", table, "field", field,
+                                          "direction", direction)),
+         EditRequest.class);
+   }
+
+   /**
+    * Feature #79222: set_sort NONE removes the sort through the controller, and NONE on an
+    * unsorted column says so in a 200 body (a real removal keeps the 204 No Content).
+    *
+    * <p>The existing channel for "something noteworthy happened" is {@link EditResponse}'s 200
+    * body (see {@code setPrimaryAssemblyReportsMadeVisible...}); it has no warnings field today,
+    * so this test pins only that the no-op is NOT a silent 204 and that the body mentions "sort".
+    * The field name is the builder's choice.</p>
+    */
+   @Test
+   void setSortNoneRemovesSortAndReportsNoOpWhenColumnHadNone() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      WorksheetAgentController ctrl = setPrimaryController(ws);
+      ObjectMapper mapper = new WebConfig().objectMapper();
+
+      ctrl.edit("TOK-SP", setSortRequest("T", "a", "ASC"), agent);
+
+      ResponseEntity<EditResponse> removed =
+         ctrl.edit("TOK-SP", setSortRequest("T", "a", "NONE"), agent);
+      assertEquals(org.springframework.http.HttpStatus.NO_CONTENT, removed.getStatusCode());
+      assertEquals(0, t.getSortInfo().getSorts().length);
+
+      ResponseEntity<EditResponse> noOp =
+         ctrl.edit("TOK-SP", setSortRequest("T", "b", "NONE"), agent);
+      assertEquals(org.springframework.http.HttpStatus.OK, noOp.getStatusCode(),
+         "a no-op NONE must be reported, not a silent 204");
+      assertTrue(mapper.writeValueAsString(noOp.getBody()).toLowerCase().contains("sort"),
+         "the no-op report must say the column had no sort");
+      assertEquals(0, t.getSortInfo().getSorts().length);
    }
 
    @Test
@@ -5398,8 +6603,98 @@ class WorksheetAgentControllerTest {
       verify(box).reset();
    }
 
+   // ---------------------------------------------------------------------------
+   // Bug #79223 -- edit_join takes an edge selector and remove_join_edge is routed
+   // ---------------------------------------------------------------------------
+
+   private WorksheetAgentController joinEdgeController(String token, Worksheet ws) throws Exception {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      when(box.getVariableTable()).thenReturn(new VariableTable());
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq(token), any())).thenReturn(session(token));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         new InnerJoinService(null, null));
+
+      return controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), editSvc,
+         mock(WorksheetService.class));
+   }
+
+   private static Worksheet chainTables79223() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "A", "a1", "a2"));
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "B", "b1", "b2"));
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "C", "c1"));
+      return ws;
+   }
+
+   /** J = A-B on a1=b1 and a2=b2, B-C on b1=c1, all INNER, built through the add_join op. */
+   private void addChainJoin79223(WorksheetAgentController ctrl, String token, Principal agent)
+      throws Exception
+   {
+      ctrl.edit(token, joinEdgeRequest(
+         "{\"op\":\"add_join\",\"name\":\"J\",\"joinPaths\":[" +
+         "{\"leftTable\":\"A\",\"leftKey\":\"a1\",\"rightTable\":\"B\",\"rightKey\":\"b1\",\"joinType\":\"INNER\"}," +
+         "{\"leftTable\":\"A\",\"leftKey\":\"a2\",\"rightTable\":\"B\",\"rightKey\":\"b2\",\"joinType\":\"INNER\"}," +
+         "{\"leftTable\":\"B\",\"leftKey\":\"b1\",\"rightTable\":\"C\",\"rightKey\":\"c1\",\"joinType\":\"INNER\"}]}"),
+         agent);
+   }
+
+   private static EditRequest joinEdgeRequest(String json) throws Exception {
+      return new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, EditRequest.class);
+   }
+
    @Test
-   void removeJoinOfVariableDropsRuntimeValue() throws Exception {
+   void editJoinRoutesTheEdgeSelectorToTheNamedPair() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = chainTables79223();
+      WorksheetAgentController ctrl = joinEdgeController("TOK-79223A", ws);
+      addChainJoin79223(ctrl, "TOK-79223A", agent);
+      RelationalJoinTableAssembly join = (RelationalJoinTableAssembly) ws.getAssembly("J");
+
+      ctrl.edit("TOK-79223A", joinEdgeRequest(
+         "{\"op\":\"edit_join\",\"name\":\"J\",\"joinType\":\"LEFT\"," +
+         "\"leftTable\":\"C\",\"rightTable\":\"B\"}"), agent);
+
+      assertEquals(TableAssemblyOperator.RIGHT_JOIN,
+                   join.getOperator("B", "C").getOperator(0).getOperation(),
+                   "C LEFT B is stored as B RIGHT C");
+      assertEquals(TableAssemblyOperator.INNER_JOIN,
+                   join.getOperator("A", "B").getOperator(0).getOperation(),
+                   "the other pair must not change");
+      assertThrows(PairingException.class, () -> ctrl.edit("TOK-79223A", joinEdgeRequest(
+         "{\"op\":\"edit_join\",\"name\":\"J\",\"joinType\":\"LEFT\"}"), agent),
+         "no selector on a two-edge join must be refused");
+   }
+
+   @Test
+   void removeJoinEdgeIsRoutedAndDropsOneKey() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = chainTables79223();
+      WorksheetAgentController ctrl = joinEdgeController("TOK-79223B", ws);
+      addChainJoin79223(ctrl, "TOK-79223B", agent);
+      RelationalJoinTableAssembly join = (RelationalJoinTableAssembly) ws.getAssembly("J");
+
+      ctrl.edit("TOK-79223B", joinEdgeRequest(
+         "{\"op\":\"remove_join_edge\",\"name\":\"J\",\"leftTable\":\"A\"," +
+         "\"rightTable\":\"B\",\"leftKey\":\"a2\",\"rightKey\":\"b2\"}"), agent);
+
+      assertEquals(1, join.getOperator("A", "B").getOperatorCount());
+      assertEquals("a1", join.getOperator("A", "B").getOperator(0).getLeftAttribute().getAttribute());
+      assertNotNull(join.getOperator("B", "C"));
+      assertSame(join, ws.getAssembly("J"));
+   }
+
+   @Test
+   void removeJoinOfVariableIsRefusedAndKeepsRuntimeValue() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
       Worksheet ws = new Worksheet();
       addVariable(ws, "state");
@@ -5408,9 +6703,13 @@ class WorksheetAgentControllerTest {
       AssetQuerySandbox box = mock(AssetQuerySandbox.class);
       WorksheetAgentController ctrl = variableSyncController("TOK-79001B", ws, vtable, box);
 
-      ctrl.edit("TOK-79001B", opRequest("remove_join", null, "state", null), agent);
+      PairingException ex = assertThrows(PairingException.class,
+         () -> ctrl.edit("TOK-79001B", opRequest("remove_join", null, "state", null), agent));
 
-      assertOnlyStateDropped(vtable);
+      assertTrue(ex.getMessage().contains("not a join"), ex.getMessage());
+      assertNotNull(ws.getAssembly("state"), "the variable must still be declared");
+      assertEquals("MD", vtable.get("state"), "the refused call must not drop the runtime value");
+      assertEquals("keep", vtable.get("other"));
    }
 
    @Test
@@ -5517,6 +6816,88 @@ class WorksheetAgentControllerTest {
       ctrl.edit("TOK-79001I", addVariableRequest("state", XSchema.STRING), agent);
 
       assertOnlyStateDropped(vtable);
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #79830 -- a value another declaration of the same variable name still owns survives
+   // ---------------------------------------------------------------------------
+
+   /** A mirror M_RATE that declares variable RATE next to the embedded variable RATE. */
+   private static Worksheet ratePlusMirrorDeclaration() {
+      Worksheet ws = new Worksheet();
+      addVariable(ws, "RATE");
+      DefaultVariableAssembly mirrored = new DefaultVariableAssembly(ws, "M_RATE");
+      mirrored.setVariable(new AssetVariable("RATE"));
+      ws.addAssembly(mirrored);
+      return ws;
+   }
+
+   @Test
+   void deleteVariableKeepsValueWhileAMirrorStillDeclaresTheName() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = ratePlusMirrorDeclaration();
+      VariableTable vtable = new VariableTable();
+      vtable.put("RATE", "0.3");
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      WorksheetAgentController ctrl = variableSyncController("TOK-79830A", ws, vtable, box);
+
+      ctrl.edit("TOK-79830A", deleteVariableRequest("RATE"), agent);
+
+      assertNull(ws.getAssembly("RATE"));
+      assertEquals("0.3", vtable.get("RATE"), "the mirror still declares RATE and owns its value");
+   }
+
+   @Test
+   void addVariableKeepsValueWhileAMirrorAlreadyDeclaresTheName() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      DefaultVariableAssembly mirrored = new DefaultVariableAssembly(ws, "M_RATE");
+      mirrored.setVariable(new AssetVariable("RATE"));
+      ws.addAssembly(mirrored);
+      VariableTable vtable = new VariableTable();
+      vtable.put("RATE", "0.3");
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      WorksheetAgentController ctrl = variableSyncController("TOK-79830B", ws, vtable, box);
+
+      ctrl.edit("TOK-79830B", addVariableRequest("RATE", XSchema.STRING), agent);
+
+      assertNotNull(ws.getAssembly("RATE"));
+      assertEquals("0.3", vtable.get("RATE"), "the mirror's live value must not be purged");
+   }
+
+   @Test
+   void renameVariableLeavesValueWithTheRemainingDeclarerOfTheOldName() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = ratePlusMirrorDeclaration();
+      VariableTable vtable = new VariableTable();
+      vtable.put("RATE", "0.3");
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      WorksheetAgentController ctrl = variableSyncController("TOK-79830C", ws, vtable, box);
+
+      ctrl.edit("TOK-79830C", renameVariableRequest("RATE", "RATE2"), agent);
+
+      assertEquals("0.3", vtable.get("RATE"));
+      assertFalse(vtable.contains("RATE2"), "the renamed variable starts unset");
+   }
+
+   @Test
+   void renameVariableOntoANameAMirrorDeclaresKeepsThatValue() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      addVariable(ws, "OLD");
+      DefaultVariableAssembly mirrored = new DefaultVariableAssembly(ws, "M_RATE");
+      mirrored.setVariable(new AssetVariable("RATE"));
+      ws.addAssembly(mirrored);
+      VariableTable vtable = new VariableTable();
+      vtable.put("RATE", "0.3");
+      vtable.put("OLD", "x");
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      WorksheetAgentController ctrl = variableSyncController("TOK-79830D", ws, vtable, box);
+
+      ctrl.edit("TOK-79830D", renameVariableRequest("OLD", "RATE"), agent);
+
+      assertEquals("0.3", vtable.get("RATE"), "the mirror's live value must not be wiped");
+      assertFalse(vtable.contains("OLD"));
    }
 
    // ---------------------------------------------------------------------------
@@ -6171,19 +7552,235 @@ class WorksheetAgentControllerTest {
       assertEquals("", box.getVariableTable().get("pCity"));
    }
 
-   @Test
-   void setVariableValuesNullInsideListIsStillRejected() throws Exception {
+   // Bug #79307: the "__null__" sentinel, a lone [null] and a lone ["__null__"] are the same
+   // clear request as a top-level null.
+   @ParameterizedTest
+   @CsvSource({"SCALAR", "SENTINEL_LIST", "NULL_LIST"})
+   void setVariableValuesSentinelAndLoneNullClearLikeNull(String form) throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
       Worksheet ws = worksheetReferencing("pState", "pCity");
       variableAssemblyForValues(ws, "pState", XSchema.STRING);
       AssetQuerySandbox box = new AssetQuerySandbox(ws, null, new VariableTable());
-      WorksheetAgentController ctrl = strictVariableController(ws, box, "TOK-SVC4");
+      WorksheetAgentController ctrl = strictVariableController(ws, box, "TOK-SVC4A");
+      List<String> neverSet = unsetVariableNames(box);
+
+      ctrl.edit("TOK-SVC4A", setVariableValuesRequest(Map.of("pState", "x")), agent);
+      assertEquals("x", box.getVariableTable().get("pState"));
+
+      Object clearValue = switch(form) {
+         case "SCALAR" -> "__null__";
+         case "SENTINEL_LIST" -> List.of("__null__");
+         default -> Collections.singletonList(null);
+      };
+      Map<String, Object> clear = new java.util.HashMap<>();
+      clear.put("pState", clearValue);
+      ctrl.edit("TOK-SVC4A", setVariableValuesRequest(clear), agent);
+
+      assertFalse(box.getVariableTable().contains("pState"),
+         "the sentinel must remove the key, not leave key -> null");
+      assertEquals(neverSet, unsetVariableNames(box),
+         "a variable cleared with the sentinel must be reported like a never-set one");
+   }
+
+   @ParameterizedTest
+   @CsvSource(value = {"NY|__null__", "__null__|NY", "__null__|__null__"}, delimiter = '|')
+   void setVariableValuesNullInsideMultiValueListIsRefusedAndKeepsPreviousValue(
+      String first, String second) throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = worksheetReferencing("pState", "pCity");
+      variableAssemblyForValues(ws, "pState", XSchema.STRING)
+         .getVariable().setDisplayStyle(inetsoft.uql.schema.UserVariable.CHECKBOXES);
+      AssetQuerySandbox box = new AssetQuerySandbox(ws, null, new VariableTable());
+      WorksheetAgentController ctrl = strictVariableController(ws, box, "TOK-SVC4B");
+
+      ctrl.edit("TOK-SVC4B", setVariableValuesRequest(Map.of("pState", "NY")), agent);
 
       PairingException ex = assertThrows(PairingException.class, () -> ctrl.edit(
-         "TOK-SVC4", setVariableValuesRequest(
-            Map.of("pState", java.util.Collections.singletonList((Object) null))), agent));
-      assertTrue(ex.getMessage().contains("pState"), ex.getMessage());
-      assertTrue(ex.getMessage().contains("null"), ex.getMessage());
+         "TOK-SVC4B", setVariableValuesRequest(Map.of("pState", List.of(first, second))), agent));
+      int badIndex = "__null__".equals(first) ? 0 : 1;
+      assertTrue(ex.getMessage().contains("variableValues['pState'][" + badIndex + "]"),
+         ex.getMessage());
+      assertTrue(ex.getMessage().contains("pass null alone"), ex.getMessage());
+      assertEquals("NY", box.getVariableTable().get("pState"),
+         "a refused call must leave the previous value in effect");
+   }
+
+   @Test
+   void setVariableValuesNullElementInsideMultiValueListIsRefused() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = worksheetReferencing("pState", "pCity");
+      variableAssemblyForValues(ws, "pState", XSchema.STRING)
+         .getVariable().setDisplayStyle(inetsoft.uql.schema.UserVariable.CHECKBOXES);
+      AssetQuerySandbox box = new AssetQuerySandbox(ws, null, new VariableTable());
+      WorksheetAgentController ctrl = strictVariableController(ws, box, "TOK-SVC4C");
+
+      PairingException ex = assertThrows(PairingException.class, () -> ctrl.edit(
+         "TOK-SVC4C", setVariableValuesRequest(
+            Map.of("pState", java.util.Arrays.asList("NY", null))), agent));
+      assertTrue(ex.getMessage().contains("variableValues['pState'][1]"), ex.getMessage());
+      assertFalse(box.getVariableTable().contains("pState"));
+   }
+
+   // Bug #79307: the empty-list refusal must point at null as the clear and must not claim that
+   // omitting the variable unsets it (omitting keeps the current value).
+   @Test
+   void setVariableValuesEmptyListMessageNamesVariableAndPointsAtNull() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = worksheetReferencing("pState", "pCity");
+      variableAssemblyForValues(ws, "pState", XSchema.STRING);
+      AssetQuerySandbox box = new AssetQuerySandbox(ws, null, new VariableTable());
+      WorksheetAgentController ctrl = strictVariableController(ws, box, "TOK-SVC4D");
+
+      PairingException ex = assertThrows(PairingException.class, () -> ctrl.edit(
+         "TOK-SVC4D", setVariableValuesRequest(Map.of("pState", List.of())), agent));
+      assertTrue(ex.getMessage().contains("variableValues['pState']"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("pass null"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("leave it unset"), ex.getMessage());
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #79307 -- a mirrored variable's value is keyed by the variable's own name
+   // ---------------------------------------------------------------------------
+
+   /** A saved worksheet declaring one variable assembly VAR_SRC whose variable is RATE. */
+   private static Worksheet rateSourceWorksheet() {
+      Worksheet sourceWs = new Worksheet();
+      addRateVariable(sourceWs, "VAR_SRC", "RATE");
+      return sourceWs;
+   }
+
+   private static void addRateVariable(Worksheet ws, String assemblyName, String variableName) {
+      DefaultVariableAssembly assembly = new DefaultVariableAssembly(ws, assemblyName);
+      AssetVariable var = new AssetVariable(variableName);
+      var.setTypeNode(XSchema.createPrimitiveType(XSchema.DOUBLE));
+      assembly.setVariable(var);
+      ws.addAssembly(assembly);
+   }
+
+   private AssetQuerySandbox mirrorBox;
+
+   /** Controller over {@code ws} whose repository serves {@code sourceWs} for any path. */
+   private WorksheetAgentController mirrorVariableController(
+      String token, Worksheet ws, Worksheet sourceWs) throws Exception
+   {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      mirrorBox = new AssetQuerySandbox(ws, null, new VariableTable());
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(rws.getAssetQuerySandbox()).thenReturn(mirrorBox);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      when(sessions.resolve(eq(token), any())).thenReturn(session(token));
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      AssetRepository assetRepository = mock(AssetRepository.class);
+      when(assetRepository.getSheet(any(AssetEntry.class), any(), eq(true), eq(AssetContent.ALL),
+         eq(false))).thenReturn(sourceWs);
+      when(assetRepository.getSheet(any(AssetEntry.class), any(), eq(false), eq(AssetContent.ALL)))
+         .thenReturn(sourceWs);
+
+      WorksheetEditService editSvc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         mock(InnerJoinService.class));
+
+      return controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), editSvc,
+         mock(WorksheetService.class), assetRepository);
+   }
+
+   private static EditRequest updateMirrorRequest(String table) throws Exception {
+      ObjectMapper mapper = new WebConfig().objectMapper();
+      return mapper.readValue(
+         mapper.writeValueAsString(Map.of("op", "update_mirror", "table", table)),
+         EditRequest.class);
+   }
+
+   @Test
+   void deletingMirroredVariableDropsValueKeyedByVariableName() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl =
+         mirrorVariableController("TOK-79307A", ws, rateSourceWorksheet());
+
+      ctrl.edit("TOK-79307A", addWorksheetMirrorRequest("M_RATE", "Src/VAR", null), agent);
+      assertTrue(ws.getAssembly("M_RATE") instanceof MirrorVariableAssembly);
+      mirrorBox.getVariableTable().put("RATE", "0.3");
+      mirrorBox.getVariableTable().put("other", "keep");
+
+      ctrl.edit("TOK-79307A", opRequest("delete_table", "M_RATE", null, null), agent);
+
+      assertFalse(mirrorBox.getVariableTable().contains("RATE"),
+         "the value keyed by the mirrored variable's own name must go with its last declarer");
+      assertEquals("keep", mirrorBox.getVariableTable().get("other"));
+   }
+
+   @Test
+   void deletingOneOfTwoMirrorsKeepsValueUntilTheLastDeclarerGoes() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl =
+         mirrorVariableController("TOK-79307B", ws, rateSourceWorksheet());
+
+      ctrl.edit("TOK-79307B", addWorksheetMirrorRequest("M1", "Src/VAR", null), agent);
+      mirrorBox.getVariableTable().put("RATE", "0.3");
+      ctrl.edit("TOK-79307B", addWorksheetMirrorRequest("M2", "Src/VAR", null), agent);
+      assertEquals("0.3", mirrorBox.getVariableTable().get("RATE"),
+         "adding a second declarer of an already declared variable must keep its value");
+
+      ctrl.edit("TOK-79307B", opRequest("delete_table", "M1", null, null), agent);
+      assertEquals("0.3", mirrorBox.getVariableTable().get("RATE"),
+         "M2 still declares RATE");
+
+      ctrl.edit("TOK-79307B", opRequest("delete_table", "M2", null, null), agent);
+      assertFalse(mirrorBox.getVariableTable().contains("RATE"));
+   }
+
+   @Test
+   void addMirrorDropsAStaleValueForTheVariableItNewlyDeclares() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl =
+         mirrorVariableController("TOK-79307C", ws, rateSourceWorksheet());
+      mirrorBox.getVariableTable().put("RATE", "0.3");
+
+      ctrl.edit("TOK-79307C", addWorksheetMirrorRequest("M_RATE", "Src/VAR", null), agent);
+
+      assertFalse(mirrorBox.getVariableTable().contains("RATE"),
+         "a freshly mirrored variable starts with no session value");
+   }
+
+   @Test
+   void refusedAddMirrorKeepsTheLiveValue() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl =
+         mirrorVariableController("TOK-79307D", ws, rateSourceWorksheet());
+      ctrl.edit("TOK-79307D", addWorksheetMirrorRequest("M_RATE", "Src/VAR", null), agent);
+      mirrorBox.getVariableTable().put("RATE", "0.3");
+
+      assertThrows(PairingException.class, () -> ctrl.edit(
+         "TOK-79307D", addWorksheetMirrorRequest("M_RATE", "Src/VAR", null), agent));
+
+      assertEquals("0.3", mirrorBox.getVariableTable().get("RATE"));
+   }
+
+   @Test
+   void updateMirrorDropsValueOfVariableTheResyncRemoved() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      Worksheet sourceWs = rateSourceWorksheet();
+      WorksheetAgentController ctrl = mirrorVariableController("TOK-79307E", ws, sourceWs);
+      ctrl.edit("TOK-79307E", addWorksheetMirrorRequest("M_RATE", "Src/VAR", null), agent);
+      mirrorBox.getVariableTable().put("RATE", "0.3");
+
+      // The source now declares the variable under another name; the resync re-copies it.
+      sourceWs.removeAssembly("VAR_SRC");
+      addRateVariable(sourceWs, "VAR_SRC", "RATE2");
+      ctrl.edit("TOK-79307E", updateMirrorRequest("M_RATE"), agent);
+
+      assertFalse(mirrorBox.getVariableTable().contains("RATE"),
+         "a variable the resync no longer declares must lose its value");
    }
 
    @ParameterizedTest
@@ -6230,6 +7827,154 @@ class WorksheetAgentControllerTest {
 
       ctrl.edit("TOK-SVS5", addVariableRequest("dVar", "date", "2026-03-01"), agent);
       assertNotNull(ws.getAssembly("dVar"));
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #82399: variable default as an expression / None, on both create paths and edit
+   // ---------------------------------------------------------------------------
+
+   /** Parsed the way Spring parses the real request body, so the wire field names are covered. */
+   private static EditRequest variableEditRequest(String json) throws Exception {
+      return new inetsoft.web.WebConfig().objectMapper().readValue(json, EditRequest.class);
+   }
+
+   private static AssetVariable storedVariable(Worksheet ws, String name) {
+      return ((DefaultVariableAssembly) ws.getAssembly(name)).getVariable();
+   }
+
+   @Test
+   void addVariableStoresAnExpressionDefaultOnADateVariable() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399A");
+
+      ResponseEntity<EditResponse> response = ctrl.edit("TOK-82399A", variableEditRequest("""
+         {"op": "add_variable", "name": "d", "type": "date",
+          "defaultValue": "=new Date()", "defaultValueType": "expression"}
+         """), agent);
+
+      ExpressionValue ev = assertInstanceOf(ExpressionValue.class,
+         storedVariable(ws, "d").getValueNode().getValue());
+      assertEquals("new Date()", ev.getExpression());
+      assertEquals(XSchema.DATE, storedVariable(ws, "d").getValueNode().getType());
+      assertEquals(204, response.getStatusCode().value(), "no warning: still the empty 204");
+   }
+
+   @Test
+   void addVariableNoneStoresNoDefault() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399B");
+
+      ctrl.edit("TOK-82399B", variableEditRequest("""
+         {"op": "add_variable", "name": "n", "type": "integer", "none": true}
+         """), agent);
+
+      assertNull(storedVariable(ws, "n").getValueNode());
+      assertEquals("integer", storedVariable(ws, "n").getTypeNode().getType());
+   }
+
+   @Test
+   void addVariableRefusesNoneTogetherWithADefaultValue() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399C");
+
+      PairingException ex = assertThrows(PairingException.class, () -> ctrl.edit(
+         "TOK-82399C", variableEditRequest("""
+            {"op": "add_variable", "name": "n", "type": "integer",
+             "defaultValue": "3", "none": true}
+            """), agent));
+      assertTrue(ex.getMessage().contains("none") && ex.getMessage().contains("defaultValue"),
+                 ex.getMessage());
+      assertNull(ws.getAssembly("n"), "a refused add leaves nothing behind");
+   }
+
+   @Test
+   void addVariableStringDefaultStartingWithEqualsIsALiteralWithAWarningInTheNote()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399D");
+
+      ResponseEntity<EditResponse> response = ctrl.edit("TOK-82399D", variableEditRequest("""
+         {"op": "add_variable", "name": "u", "type": "string", "defaultValue": "=user"}
+         """), agent);
+
+      assertEquals("=user", storedVariable(ws, "u").getValueNode().getValue());
+      assertEquals(200, response.getStatusCode().value());
+      assertNotNull(response.getBody());
+      assertTrue(response.getBody().note().contains("literal text default"),
+                 response.getBody().note());
+      assertTrue(response.getBody().note().contains("defaultValueType:'expression'"),
+                 response.getBody().note());
+   }
+
+   @Test
+   void postVariableEndpointTakesTheSameDefaultFieldsAndReportsTheWarning() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399E");
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new inetsoft.web.WebConfig().objectMapper();
+
+      ResponseEntity<EditResponse> expression = ctrl.addVariable("TOK-82399E", mapper.readValue("""
+         {"name": "d", "type": "date", "defaultValue": "=new Date()",
+          "defaultValueType": "expression"}
+         """, WorksheetAgentController.VariableRequest.class), agent);
+      ResponseEntity<EditResponse> none = ctrl.addVariable("TOK-82399E", mapper.readValue("""
+         {"name": "n", "type": "integer", "none": true}
+         """, WorksheetAgentController.VariableRequest.class), agent);
+      ResponseEntity<EditResponse> literal = ctrl.addVariable("TOK-82399E", mapper.readValue("""
+         {"name": "u", "type": "string", "defaultValue": "=user"}
+         """, WorksheetAgentController.VariableRequest.class), agent);
+
+      assertEquals("new Date()", ((ExpressionValue) storedVariable(ws, "d").getValueNode()
+         .getValue()).getExpression());
+      assertNull(storedVariable(ws, "n").getValueNode());
+      assertEquals("=user", storedVariable(ws, "u").getValueNode().getValue());
+      assertEquals(204, expression.getStatusCode().value());
+      assertEquals(204, none.getStatusCode().value());
+      assertEquals(200, literal.getStatusCode().value());
+      assertTrue(literal.getBody().note().contains("literal text default"));
+   }
+
+   @Test
+   void editVariableThroughTheControllerReportsTheStringEqualsWarningAndStoresExpressions()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      variableAssemblyForValues(ws, "u", "string");
+      variableAssemblyForValues(ws, "d", "date");
+      WorksheetAgentController ctrl = strictVariableController(
+         ws, mock(AssetQuerySandbox.class), "TOK-82399F");
+
+      ResponseEntity<EditResponse> literal = ctrl.edit("TOK-82399F", variableEditRequest("""
+         {"op": "edit_variable", "name": "u", "defaultValue": "=user"}
+         """), agent);
+      ResponseEntity<EditResponse> expression = ctrl.edit("TOK-82399F", variableEditRequest("""
+         {"op": "edit_variable", "name": "d", "defaultValue": "new Date()",
+          "defaultValueType": "expression"}
+         """), agent);
+
+      assertEquals(200, literal.getStatusCode().value());
+      assertTrue(literal.getBody().note().contains("literal text default"));
+      assertEquals("=user", storedVariable(ws, "u").getValueNode().getValue());
+      assertEquals(204, expression.getStatusCode().value());
+      assertEquals("new Date()", ((ExpressionValue) storedVariable(ws, "d").getValueNode()
+         .getValue()).getExpression());
+
+      ctrl.edit("TOK-82399F", variableEditRequest("""
+         {"op": "edit_variable", "name": "d", "none": true}
+         """), agent);
+      assertNull(storedVariable(ws, "d").getValueNode());
    }
 
    private static DefaultVariableAssembly variableAssemblyForValues(
@@ -6297,6 +8042,9 @@ class WorksheetAgentControllerTest {
 
       RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
       when(rws.getWorksheet()).thenReturn(ws);
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                        "wsSp", null);
+      when(rws.getEntry()).thenReturn(entry);
 
       SheetSessionService sessions = mock(SheetSessionService.class);
       SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
@@ -6314,6 +8062,7 @@ class WorksheetAgentControllerTest {
          new WorksheetAgentController.WorksheetPropertiesRequest("Good Alias 1", null), agent);
 
       assertEquals("Good Alias 1", ws.getWorksheetInfo().getAlias());
+      assertEquals("Good Alias 1", entry.getAlias());
    }
 
    /**
@@ -6332,6 +8081,9 @@ class WorksheetAgentControllerTest {
 
       RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
       when(rws.getWorksheet()).thenReturn(ws);
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                        "wsSp", null);
+      when(rws.getEntry()).thenReturn(entry);
 
       SheetSessionService sessions = mock(SheetSessionService.class);
       SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
@@ -6349,6 +8101,7 @@ class WorksheetAgentControllerTest {
          new WorksheetAgentController.WorksheetPropertiesRequest(goodAlias, null), agent);
 
       assertEquals(goodAlias, ws.getWorksheetInfo().getAlias());
+      assertEquals(goodAlias, entry.getAlias());
    }
 
    // ---------------------------------------------------------------------------
@@ -6385,6 +8138,38 @@ class WorksheetAgentControllerTest {
       assertEquals(2, resp.rows());
       assertEquals(2, resp.columns());
       assertNotNull(ws.getAssembly("Imported"));
+   }
+
+   /**
+    * Bug #81983 (BUG-77): the imported table's canvas size is the default node size, not a height
+    * derived from its row count, so a large import does not push every later assembly far down
+    * the worksheet canvas.
+    */
+   @Test
+   void importCsvGivesALargeTableTheDefaultCanvasSize() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = importCtrl(ws, "TOK-CSV-BIG");
+
+      StringBuilder csv = new StringBuilder("a,b\n");
+
+      for(int i = 0; i < 500; i++) {
+         csv.append(i).append(",x\n");
+      }
+
+      ctrl.importCsv("TOK-CSV-BIG",
+         new WorksheetAgentController.ImportCsvRequest("Big", csv.toString()), agent);
+      ctrl.importCsv("TOK-CSV-BIG",
+         new WorksheetAgentController.ImportCsvRequest("After", "a,b\n1,x\n2,y"), agent);
+
+      java.awt.Dimension expected =
+         new EmbeddedTableAssembly(new Worksheet(), "probe").getPixelSize();
+      EmbeddedTableAssembly big = importedTable(ws, "Big");
+      EmbeddedTableAssembly after = importedTable(ws, "After");
+
+      assertEquals(inetsoft.uql.asset.internal.AssetUtil.defw, big.getPixelSize().width);
+      assertEquals(expected.height, big.getPixelSize().height);
+      assertEquals(big.getPixelOffset().y + expected.height + 10, after.getPixelOffset().y);
    }
 
    /**
@@ -6521,6 +8306,70 @@ class WorksheetAgentControllerTest {
          "a replace must keep the same assembly instance, not swap in a new one under the same name");
       assertEquals("9", String.valueOf(after.getEmbeddedData().getObject(1, 0)),
          "the new file's data must have landed on the table");
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #81441: a replace is held to the Composer's 10000-row limit; a new table is not.
+   // ---------------------------------------------------------------------------
+
+   /** A header plus {@code n} data rows. */
+   private static String rowsCsv(int n) {
+      StringBuilder csv = new StringBuilder("a,b");
+
+      for(int i = 1; i <= n; i++) {
+         csv.append('\n').append(i).append(",x");
+      }
+
+      return csv.toString();
+   }
+
+   private static WorksheetAgentController.ImportCsvRequest replaceRequest(String csv) {
+      return new WorksheetAgentController.ImportCsvRequest(
+         null, csv, null, null, null, null, null, null, null, null, "Query1");
+   }
+
+   @Test
+   void importCsvReplaceOverTheRowLimitIsRefusedAndLeavesTheTableUntouched() throws Exception {
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = importCtrl(ws, "TOK-81441-A");
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      ctrl.importCsv("TOK-81441-A",
+         new WorksheetAgentController.ImportCsvRequest("Query1", rowsCsv(3)), agent);
+
+      int rowsBefore = importedTable(ws, "Query1").getEmbeddedData().getRowCount();
+
+      ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+         () -> ctrl.importCsv("TOK-81441-A", replaceRequest(rowsCsv(10001)), agent));
+
+      assertTrue(ex.getReason().contains("10000"), ex.getReason());
+      assertEquals(rowsBefore, importedTable(ws, "Query1").getEmbeddedData().getRowCount(),
+         "a refused replace must keep the table's own rows");
+   }
+
+   @Test
+   void importCsvReplaceAtExactlyTheRowLimitIsAccepted() throws Exception {
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = importCtrl(ws, "TOK-81441-B");
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      ctrl.importCsv("TOK-81441-B",
+         new WorksheetAgentController.ImportCsvRequest("Query1", rowsCsv(3)), agent);
+
+      WorksheetAgentController.ImportCsvResponse resp =
+         ctrl.importCsv("TOK-81441-B", replaceRequest(rowsCsv(10000)), agent);
+
+      assertEquals(10000, resp.rows());
+   }
+
+   @Test
+   void importCsvAsANewTableIsNotHeldToTheReplaceRowLimit() throws Exception {
+      Worksheet ws = new Worksheet();
+      WorksheetAgentController ctrl = importCtrl(ws, "TOK-81441-C");
+
+      WorksheetAgentController.ImportCsvResponse resp = ctrl.importCsv("TOK-81441-C",
+         new WorksheetAgentController.ImportCsvRequest("Big", rowsCsv(12000)),
+         TestPrincipals.user("alice", "host-org"));
+
+      assertEquals(12000, resp.rows());
    }
 
    // ---------------------------------------------------------------------------
@@ -7941,6 +9790,7 @@ class WorksheetAgentControllerTest {
          mock(inetsoft.web.wiz.viewsheet.SheetOpenService.class),
          mock(inetsoft.report.composition.execution.AssetDataCache.class),
          mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
          mock(inetsoft.web.wiz.service.RawDataService.class));
 
       ctrl.detach("TOK-D", agent);
@@ -7981,6 +9831,7 @@ class WorksheetAgentControllerTest {
          openService,
          mock(inetsoft.report.composition.execution.AssetDataCache.class),
          mock(inetsoft.web.composer.ws.dialog.AssemblyConditionDialogServiceProxy.class),
+         mock(inetsoft.web.composer.ws.dialog.ShowPlanServiceProxy.class),
          mock(inetsoft.web.wiz.service.RawDataService.class));
    }
 
@@ -8059,7 +9910,9 @@ class WorksheetAgentControllerTest {
 
       EditRequest req = addBoundTableRequest("dbo.orders", "MyDatasource");
 
-      assertThrows(SecurityException.class, () -> ctrl.edit("TOK-BT", req, agent));
+      WizPermissionDeniedException ex = assertThrows(WizPermissionDeniedException.class,
+         () -> ctrl.edit("TOK-BT", req, agent));
+      assertEquals(WizPermissionDeniedException.Code.PHYSICAL_TABLE_DENIED, ex.getCode());
 
       verify(securityEngine).checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
                                              eq("*"), eq(ResourceAction.ACCESS));
@@ -8101,6 +9954,52 @@ class WorksheetAgentControllerTest {
       verify(securityEngine).checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
                                              eq("*"), eq(ResourceAction.ACCESS));
       verify(metadataApiService).getJDBCDatasource("MyDatasource");
+   }
+
+   /**
+    * Bug #79760: add_table naming a datasource that does not exist answered the generic
+    * "StyleBI-side bug" 500. Drives the real controller (with its own local handlers) behind the
+    * real WizControllerErrorHandler advice, so a local handler or a catch-all taking precedence
+    * would show up here.
+    */
+   @Test
+   void addBoundTableWithMissingDatasourceAnswersBadRequestNamingIt() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      when(securityEngine.checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
+                                          eq("*"), eq(ResourceAction.ACCESS)))
+         .thenReturn(true);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("NoSuchDatasource"), eq(ResourceAction.READ),
+                                             eq(agent)))
+         .thenReturn(true);
+      MetadataApiService metadataApiService = mock(MetadataApiService.class);
+      when(metadataApiService.getJDBCDatasource("NoSuchDatasource"))
+         .thenThrow(new inetsoft.web.wiz.service.DatasourceNotFoundException("NoSuchDatasource"));
+
+      WorksheetAgentController ctrl = securityController(mock(WorksheetEditService.class),
+         dataSourceService, securityEngine, metadataApiService,
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      org.springframework.test.web.servlet.MockMvc mvc =
+         org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(ctrl)
+            .setControllerAdvice(new inetsoft.web.wiz.WizControllerErrorHandler())
+            .build();
+
+      mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                     .post("/api/wiz/v1/agent/worksheet/TOK-DS/edit")
+                     .principal(agent)
+                     .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+                     .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                     .content(new ObjectMapper().writeValueAsString(
+                        addBoundTableRequest("ORDERS", "NoSuchDatasource"))))
+         .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                       .status().isBadRequest())
+         .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                       .jsonPath("$.error").value("Data source 'NoSuchDatasource' not found."))
+         .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                       .jsonPath("$.errorCode").value("INVALID_ARGUMENT"));
    }
 
    @Test
@@ -9065,6 +10964,204 @@ class WorksheetAgentControllerTest {
       }
    }
 
+   /**
+    * Bug #81478: add_table endpoint "CUSTOM" with extraProperties.customEndpt and
+    * additionalParameters (a list of {name, value}) reaches the suffix read with both already
+    * written, so the table is created; with no customEndpt it is a refusal naming CUSTOM, never an
+    * unexpected server error.
+    */
+   @Test
+   void addTabularTableCustomEndpointUsesCustomEndptAndAdditionalParameters() throws Exception {
+      FakeCustomEndpointQuery query = new FakeCustomEndpointQuery();
+      Map<String, Object> extras = new java.util.LinkedHashMap<>();
+      extras.put("customEndpt", "/v0/app/Orders");
+      extras.put("additionalParameters", java.util.List.of(Map.of("name", "maxRecords", "value", "3")));
+
+      EditRequest req = addTabularTableRequestWithExtraProperties(
+         "t1", "MyDatasource", "CUSTOM", null, extras, null);
+
+      runAddTabularTableEndpoint(query, "TOK-CE1", req);
+
+      assertEquals("/v0/app/Orders", query.getCustomEndpt());
+      assertEquals("/v0/app/Orders?maxRecords=3", query.getSuffix());
+   }
+
+   @Test
+   void addTabularTableCustomEndpointWithoutCustomEndptIsARefusalNamingCustom() throws Exception {
+      FakeCustomEndpointQuery query = new FakeCustomEndpointQuery();
+      EditRequest req = addTabularTableRequestWithExtraProperties(
+         "t1", "MyDatasource", "CUSTOM", null, Map.of("suffix", "/v0/app/Orders"), null);
+
+      Exception ex = assertThrows(Exception.class,
+         () -> runAddTabularTableEndpoint(query, "TOK-CE2", req));
+
+      assertTrue(ex.getMessage().contains("CUSTOM"), ex.getMessage());
+      assertFalse(ex.getMessage().toLowerCase().contains("unexpected"), ex.getMessage());
+   }
+
+   /**
+    * Bug #81478, edit_table: an edit that does not carry extraProperties does not manage
+    * customEndpt/additionalParameters, so the saved ones survive (here: a maxRows-only change with
+    * the CUSTOM endpoint restated); an edit that carries extraProperties restates them, so one that
+    * leaves additionalParameters out clears the saved ones.
+    */
+   @Test
+   void editTableCustomEndpointRestatedKeepsSavedCustomEndptAndAdditionalParameters()
+      throws Exception
+   {
+      FakeCustomEndpointQuery liveQuery = savedCustomEndpointQuery("CUSTOM");
+      liveQuery.setCustomEndpt("/saved/path");
+
+      EditRequest req = editTableRequest(
+         "Calendars", "CUSTOM", null, null, null, null, null, 10);
+
+      TabularQuery updated = runEditTable(liveQuery, "TOK-CE3", req);
+
+      assertEquals("/saved/path", ((FakeCustomEndpointQuery) updated).getCustomEndpt());
+      assertEquals("/saved/path?k=v", ((FakeCustomEndpointQuery) updated).getSuffix());
+   }
+
+   @Test
+   void editTableEndpointRestatedWithoutExtraPropertiesKeepsSavedAdditionalParameters()
+      throws Exception
+   {
+      FakeCustomEndpointQuery liveQuery = savedCustomEndpointQuery("Repos");
+
+      EditRequest req = editTableRequest(
+         "Calendars", "Repos", Map.of("id", "42"), null, null, null, null, 10);
+
+      TabularQuery updated = runEditTable(liveQuery, "TOK-CE4", req);
+
+      HttpParameter[] kept = ((FakeCustomEndpointQuery) updated).getAdditionalParameters();
+      assertNotNull(kept, "a maxRows/parameters-only edit must not wipe the saved additionalParameters");
+      assertEquals(1, kept.length);
+      assertEquals("k", kept[0].getName());
+      assertEquals("/Repos/42?k=v", ((FakeCustomEndpointQuery) updated).getSuffix());
+   }
+
+   @Test
+   void editTableExtraPropertiesWithoutAdditionalParametersClearsTheSavedOnes() throws Exception {
+      FakeCustomEndpointQuery liveQuery = savedCustomEndpointQuery("Repos");
+
+      EditRequest req = editTableRequest(
+         "Calendars", "Repos", Map.of("id", "42"), null, null, null,
+         Map.of("jsonPath", "$.items[*]"), 10);
+
+      TabularQuery updated = runEditTable(liveQuery, "TOK-CE5", req);
+
+      assertNull(((FakeCustomEndpointQuery) updated).getAdditionalParameters());
+      assertEquals("/Repos/42", ((FakeCustomEndpointQuery) updated).getSuffix());
+      assertEquals("$.items[*]", ((FakeCustomEndpointQuery) updated).getJsonPath());
+   }
+
+   private static FakeCustomEndpointQuery savedCustomEndpointQuery(String endpoint) {
+      FakeCustomEndpointQuery liveQuery = new FakeCustomEndpointQuery();
+      liveQuery.setEndpoint(endpoint);
+      HttpParameter saved = new HttpParameter();
+      saved.setName("k");
+      saved.setValue("v");
+      saved.setType(HttpParameter.ParameterType.QUERY);
+      liveQuery.setAdditionalParameters(new HttpParameter[] { saved });
+      return liveQuery;
+   }
+
+   /** Runs edit_table on a live assembly bound to {@code liveQuery}; returns the committed query. */
+   private TabularQuery runEditTable(FakeCustomEndpointQuery liveQuery, String token,
+                                     EditRequest req) throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn("MyDatasource");
+      liveQuery.setDataSource(ds);
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly liveAssembly = new TabularTableAssembly(ws, "Calendars");
+      ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).setQuery(liveQuery);
+      ws.addAssembly(liveAssembly);
+      liveAssembly.loadColumnSelection(new VariableTable(), true, null);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      XRepository xrepository = mock(XRepository.class);
+      TabularDataSource<?> tabularDs = mock(TabularDataSource.class);
+      when(tabularDs.getType()).thenReturn("FakeNamedConnector");
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(tabularDs);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class));
+
+      // The generic extraProperties path reads the connector's resource bundle through this bean.
+      inetsoft.util.ConfigurationContext configContext = inetsoft.util.ConfigurationContext.getContext();
+      org.springframework.context.ApplicationContext realAppContext = configContext.getApplicationContext();
+      inetsoft.uql.util.Config configStub = mock(inetsoft.uql.util.Config.class);
+      when(configStub.getResourceBundle(any())).thenReturn(null);
+      org.springframework.context.ApplicationContext delegatingContext =
+         mock(org.springframework.context.ApplicationContext.class,
+              org.mockito.AdditionalAnswers.delegatesTo(realAppContext));
+      doReturn(configStub).when(delegatingContext).getBean(inetsoft.uql.util.Config.class);
+      configContext.setApplicationContext(delegatingContext);
+
+      try {
+         assertDoesNotThrow(() -> ctrl.edit(token, req, agent));
+      }
+      finally {
+         configContext.setApplicationContext(realAppContext);
+      }
+
+      return ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).getQuery();
+   }
+
+   private void runAddTabularTableEndpoint(FakeCustomEndpointQuery query, String token,
+                                           EditRequest req) throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      XRepository xrepository = mock(XRepository.class);
+
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+
+      TabularDataSource<?> ds = mock(TabularDataSource.class);
+      when(ds.getType()).thenReturn("FakeNamedConnector");
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(ds);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class));
+
+      inetsoft.util.ConfigurationContext configContext = inetsoft.util.ConfigurationContext.getContext();
+      org.springframework.context.ApplicationContext realAppContext = configContext.getApplicationContext();
+      inetsoft.uql.util.Config configStub = mock(inetsoft.uql.util.Config.class);
+      when(configStub.getResourceBundle(any())).thenReturn(null);
+      org.springframework.context.ApplicationContext delegatingContext =
+         mock(org.springframework.context.ApplicationContext.class,
+              org.mockito.AdditionalAnswers.delegatesTo(realAppContext));
+      doReturn(configStub).when(delegatingContext).getBean(inetsoft.uql.util.Config.class);
+      configContext.setApplicationContext(delegatingContext);
+
+      try(MockedStatic<TabularUtil> tabularUtil = mockStatic(TabularUtil.class, CALLS_REAL_METHODS)) {
+         tabularUtil.when(() -> TabularUtil.createQuery(eq("MyDatasource"))).thenReturn(query);
+
+         ctrl.edit(token, req, agent);
+         verify(editSvc).applyOnRuntime(eq(token), eq(agent), any());
+      }
+      finally {
+         configContext.setApplicationContext(realAppContext);
+      }
+   }
+
    /** Same as the endpoint-form test above, but through the suffix (generic/custom) branch. */
    @Test
    void addTabularTableThreadsExtraPropertiesIntoTheSharedHelperViaSuffix() throws Exception {
@@ -9507,6 +11604,384 @@ class WorksheetAgentControllerTest {
       }
    }
 
+   // ---------------------------------------------------------------------------
+   // Bug #79645: a probe whose request SUCCEEDED but selected zero rows must not be refused with
+   // the "check datasource credentials" advice; the three add_table/edit_table refusal sites all
+   // consult the response shape the same way.
+   // ---------------------------------------------------------------------------
+
+   /**
+    * Runs an add_table of {@code req} against a {@link FakeNamedConnectorQuery} that records
+    * {@code shape} (null: records none) and produces no columns, and returns the refusal message.
+    * Asserts the worksheet is left without any assembly.
+    */
+   private String addTableRefusalMessage(String token, EditRequest req, Object shape)
+      throws Exception
+   {
+      return addTableRefusalMessage(token, req, shape, null, null);
+   }
+
+   private String addTableRefusalMessage(String token, EditRequest req, Object shape,
+                                         List<String> referenced, VariableTable sandbox)
+      throws Exception
+   {
+      return addTableRefusalMessage(token, req, shape, referenced, sandbox, false);
+   }
+
+   private String addTableRefusalMessage(String token, EditRequest req, Object shape,
+                                         List<String> referenced, VariableTable sandbox,
+                                         boolean runCompleted)
+      throws Exception
+   {
+      return addTableRefusalMessage(token, req, shape, referenced, sandbox, runCompleted, null);
+   }
+
+   private String addTableRefusalMessage(String token, EditRequest req, Object shape,
+                                         List<String> referenced, VariableTable sandbox,
+                                         boolean runCompleted, String connectorMessage)
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      XRepository xrepository = mock(XRepository.class);
+
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+
+      TabularDataSource<?> ds = mock(TabularDataSource.class);
+      when(ds.getType()).thenReturn("FakeNamedConnector");
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(ds);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class));
+
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+
+      if(shape != null) {
+         query.reportResponseShape(shape, false);
+      }
+
+      query.setRunCompleted(runCompleted);
+
+      if(connectorMessage != null) {
+         query.reportUserMessage(connectorMessage);
+      }
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      if(sandbox != null) {
+         AssetQuerySandbox box = sandboxWith(sandbox);
+         when(rws.getAssetQuerySandbox()).thenReturn(box);
+      }
+
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      inetsoft.util.ConfigurationContext configContext = inetsoft.util.ConfigurationContext.getContext();
+      org.springframework.context.ApplicationContext realAppContext = configContext.getApplicationContext();
+      inetsoft.uql.util.Config configStub = mock(inetsoft.uql.util.Config.class);
+      when(configStub.getResourceBundle(any())).thenReturn(null);
+      org.springframework.context.ApplicationContext delegatingContext =
+         mock(org.springframework.context.ApplicationContext.class,
+              org.mockito.AdditionalAnswers.delegatesTo(realAppContext));
+      doReturn(configStub).when(delegatingContext).getBean(inetsoft.uql.util.Config.class);
+      configContext.setApplicationContext(delegatingContext);
+
+      try(MockedStatic<TabularUtil> tabularUtil = mockStatic(TabularUtil.class, CALLS_REAL_METHODS)) {
+         tabularUtil.when(() -> TabularUtil.createQuery(eq("MyDatasource"))).thenReturn(query);
+         stubReferencedVariables(tabularUtil, referenced);
+
+         PairingException ex = assertThrows(PairingException.class,
+            () -> ctrl.edit(token, req, agent));
+         assertEquals(0, ws.getAssemblies().length,
+            "a refused add_table probe must not leave an assembly in the worksheet");
+         return ex.getMessage();
+      }
+      finally {
+         configContext.setApplicationContext(realAppContext);
+      }
+   }
+
+   private static void assertZeroRowsRefusal(String message) {
+      assertTrue(message.contains("returned no columns"), message);
+      assertTrue(message.contains("completed successfully"), message);
+      assertTrue(message.contains("selected zero rows"), message);
+      assertFalse(message.contains("datasource credentials"), message);
+      assertFalse(message.contains("\n") || message.contains("\r"), message);
+   }
+
+   private static void assertGenericRefusal(String message) {
+      assertTrue(message.contains("returned no columns"), message);
+      assertTrue(message.contains("datasource credentials"), message);
+      assertFalse(message.contains("selected zero rows"), message);
+   }
+
+   @Test
+   void addTabularTableEndpointFormReportsZeroRowsWhenTheRequestSucceeded() throws Exception {
+      EditRequest req = addTabularTableRequestWithExtraProperties(
+         "t1", "MyDatasource", "Comments", null, Map.of("jsonPath", "$.items[*]"), null);
+
+      String message = addTableRefusalMessage(
+         "TOK-ZR1", req, Map.of("items", List.of()));
+
+      assertZeroRowsRefusal(message);
+      assertTrue(message.contains("The request to 'Comments' of 'MyDatasource'"), message);
+      assertTrue(message.contains("URL suffix sent:"), message);
+      assertTrue(message.contains("Extra properties sent:"), message);
+   }
+
+   @Test
+   void addTabularTableEndpointFormWithoutAShapeKeepsTheGenericAdvice() throws Exception {
+      EditRequest req = addTabularTableRequestWithExtraProperties(
+         "t1", "MyDatasource", "Comments", null, Map.of("jsonPath", "$.items[*]"), null);
+
+      assertGenericRefusal(addTableRefusalMessage("TOK-ZR2", req, null));
+   }
+
+   @Test
+   void addQueryParamsTableReportsZeroRowsWhenTheRequestSucceeded() throws Exception {
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      String message = addTableRefusalMessage(
+         "TOK-ZR3", req, Map.of("data", List.of()));
+
+      assertZeroRowsRefusal(message);
+      assertTrue(message.contains("The request to 'MyDatasource'"), message);
+      assertTrue(message.contains("Properties sent:"), message);
+   }
+
+   /**
+    * Bug #80830: a connector that records no response shape (MongoDB, Elasticsearch, ...) but whose
+    * runtime returned a table with nothing else reported must not be sent to the credentials.
+    */
+   @Test
+   void addQueryParamsTableReportsZeroRowsWhenTheRunCompletedWithoutAShape() throws Exception {
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      String message = addTableRefusalMessage("TOK-ZR7", req, null, null, null, true);
+
+      assertTrue(message.contains("returned no columns"), message);
+      assertTrue(message.contains("zero rows"), message);
+      assertFalse(message.contains("datasource credentials"), message);
+      assertFalse(message.contains("JSON REST endpoint"), message);
+      assertTrue(message.contains("The request to 'MyDatasource'"), message);
+   }
+
+   @Test
+   void addQueryParamsTableWithoutAShapeKeepsTheGenericAdvice() throws Exception {
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      assertGenericRefusal(addTableRefusalMessage("TOK-ZR4", req, null));
+   }
+
+   /**
+    * Runs an edit_table to an endpoint that yields no columns against a live two-column table,
+    * with the probe recording {@code shape} (null: none), and returns the refusal message. Asserts
+    * the live assembly's query and columns are unchanged.
+    */
+   private String editTableRefusalMessage(String token, Object shape) throws Exception {
+      return editTableRefusalMessage(token, shape, null, null);
+   }
+
+   private String editTableRefusalMessage(String token, Object shape, List<String> referenced,
+                                          VariableTable sandbox) throws Exception
+   {
+      return editTableRefusalMessage(token, shape, referenced, sandbox, null);
+   }
+
+   private String editTableRefusalMessage(String token, Object shape, List<String> referenced,
+                                          VariableTable sandbox, String connectorMessage)
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      FakeColumnProducingNamedConnectorQuery liveQuery = new FakeColumnProducingNamedConnectorQuery();
+      liveQuery.setColumnsByEndpoint(Map.of("Repos", List.of("repoId", "repoName")));
+      liveQuery.setEndpoint("Repos");
+
+      if(shape != null) {
+         liveQuery.reportResponseShape(shape, false);
+      }
+
+      if(connectorMessage != null) {
+         liveQuery.reportUserMessage(connectorMessage);
+      }
+
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn("MyDatasource");
+      liveQuery.setDataSource(ds);
+
+      Worksheet ws = new Worksheet();
+      TabularTableAssembly liveAssembly = new TabularTableAssembly(ws, "Calendars");
+      ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).setQuery(liveQuery);
+      ws.addAssembly(liveAssembly);
+      liveAssembly.loadColumnSelection(new VariableTable(), true, null);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      if(sandbox != null) {
+         AssetQuerySandbox box = sandboxWith(sandbox);
+         when(rws.getAssetQuerySandbox()).thenReturn(box);
+      }
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      XRepository xrepository = mock(XRepository.class);
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(mock(TabularDataSource.class));
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class));
+
+      // "Comments" is a known endpoint with no entry in columnsByEndpoint: zero columns.
+      EditRequest req = editTableRequest("Calendars", "Comments", null, null, null, null, null, null);
+
+      PairingException ex;
+
+      try(MockedStatic<TabularUtil> tabularUtil = mockStatic(TabularUtil.class, CALLS_REAL_METHODS)) {
+         stubReferencedVariables(tabularUtil, referenced);
+         ex = assertThrows(PairingException.class, () -> ctrl.edit(token, req, agent));
+      }
+
+      assertSame(liveQuery,
+         ((TabularTableAssemblyInfo) liveAssembly.getTableInfo()).getQuery(),
+         "a refused edit must not replace the live query object");
+      assertEquals("Repos", liveQuery.getEndpoint());
+      assertEquals(2, liveAssembly.getColumnSelection(false).getAttributeCount(),
+         "the OLD columns must still be present after a refused edit");
+      return ex.getMessage();
+   }
+
+   @Test
+   void editTableReportsZeroRowsWhenTheRequestSucceeded() throws Exception {
+      String message = editTableRefusalMessage("TOK-ZR5", Map.of("data", List.of()));
+
+      assertZeroRowsRefusal(message);
+      assertTrue(message.contains("The request to 'Comments' of 'MyDatasource'"), message);
+   }
+
+   @Test
+   void editTableWithoutAShapeKeepsTheGenericAdvice() throws Exception {
+      assertGenericRefusal(editTableRefusalMessage("TOK-ZR6", null));
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #81825: a connector that recorded why its request failed (Datagov 404, a response that
+   // is not the rows.json shape, ...) must have that cause in the refusal instead of the generic
+   // "check datasource credentials" advice.
+   // ---------------------------------------------------------------------------
+
+   private static final String DATAGOV_404 =
+      "The data.gov request to https://x/api/views/zzzz-zzzz.json failed: not found " +
+      "(HTTP 404), the dataset or path does not exist";
+   private static final String DATAGOV_ARRAY =
+      "The data.gov response from https://x/export/sn5i-xuny.json is not in the rows.json " +
+      "shape this connector reads (a JSON object with 'meta' and 'data'); point the URL suffix " +
+      "at the dataset's /resource/<id>.json path on the Socrata site instead";
+
+   private static void assertNamesTheCauseNotCredentials(String message, String cause) {
+      assertTrue(message.contains("The connector reported: " + cause), message);
+      assertFalse(message.contains("datasource credentials"), message);
+      assertFalse(message.toLowerCase().contains("credential"), message);
+      assertFalse(message.contains("\n") || message.contains("\r"), message);
+   }
+
+   private static String refusalWithMessage(String connectorMessage, Object loadError) {
+      CoreTool.clearUserMessage();
+      CoreTool.addUserMessage(connectorMessage);
+
+      try {
+         return refusal(new VariableTable(), List.of(), loadError, 0);
+      }
+      finally {
+         CoreTool.clearUserMessage();
+      }
+   }
+
+   @Test
+   void aDatagov404IsNamedAndNotBlamedOnCredentials() {
+      assertNamesTheCauseNotCredentials(refusalWithMessage(DATAGOV_404, null), DATAGOV_404);
+   }
+
+   @Test
+   void aNonRowsJsonResponseIsNamedAndNotBlamedOnCredentials() {
+      assertNamesTheCauseNotCredentials(refusalWithMessage(DATAGOV_ARRAY, null), DATAGOV_ARRAY);
+   }
+
+   @Test
+   void aConnector401MessageIsSurfacedVerbatim() {
+      String cause = "Error executing Rest query: HTTP response code: 401";
+      String message = refusalWithMessage(cause, null);
+
+      assertTrue(message.contains("The connector reported: " + cause), message);
+      assertFalse(message.contains("datasource credentials"), message);
+   }
+
+   @Test
+   void aLoadErrorAndAConnectorMessageAreBothShownWithoutTheGenericAdvice() {
+      String message = refusalWithMessage(DATAGOV_404, "load failed");
+
+      assertTrue(message.contains("LEAD (load failed)"), message);
+      assertNamesTheCauseNotCredentials(message, DATAGOV_404);
+   }
+
+   @Test
+   void aRefusalWithNoKnownCauseStillHasTheGenericAdvice() {
+      CoreTool.clearUserMessage();
+      assertTrue(refusal(new VariableTable(), List.of(), null, 0)
+                    .contains("datasource credentials"));
+   }
+
+   @Test
+   void addQueryParamsTableNamesTheConnectorCauseInsteadOfCredentials() throws Exception {
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      String message = addTableRefusalMessage(
+         "TOK-81825-1", req, null, null, null, false, DATAGOV_404);
+
+      assertTrue(message.contains("returned no columns"), message);
+      assertTrue(message.contains("Properties sent:"), message);
+      assertNamesTheCauseNotCredentials(message, DATAGOV_404);
+   }
+
+   @Test
+   void addTabularTableEndpointFormNamesTheConnectorCauseInsteadOfCredentials() throws Exception {
+      EditRequest req = addTabularTableRequestWithExtraProperties(
+         "t1", "MyDatasource", "Comments", null, Map.of("jsonPath", "$.items[*]"), null);
+
+      String message = addTableRefusalMessage(
+         "TOK-81825-2", req, null, null, null, false, DATAGOV_ARRAY);
+
+      assertTrue(message.contains("URL suffix sent:"), message);
+      assertNamesTheCauseNotCredentials(message, DATAGOV_ARRAY);
+   }
+
+   @Test
+   void editTableNamesTheConnectorCauseInsteadOfCredentials() throws Exception {
+      String message = editTableRefusalMessage("TOK-81825-3", null, null, null, DATAGOV_404);
+
+      assertTrue(message.contains("The request to 'Comments' of 'MyDatasource'"), message);
+      assertNamesTheCauseNotCredentials(message, DATAGOV_404);
+   }
+
    /**
     * Regression for WBT-009 (#76691): {@code addQueryParamsTable} shares the same
     * {@code AssetUtil.getNextName} collision-suffixing as {@code addBoundTable} (see
@@ -9579,6 +12054,73 @@ class WorksheetAgentControllerTest {
          "add_table's response must disclose the resolved assembly name");
       assertEquals("Products1", response.getBody().assemblyName(),
          "the response must report the ACTUAL resolved name, not the requested 'Products'");
+   }
+
+   @Test
+   void addQueryParamsTableEditResponseCarriesProbeWarningAsNote() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      XRepository xrepository = mock(XRepository.class);
+
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+
+      TabularDataSource<?> ds = mock(TabularDataSource.class);
+      when(ds.getType()).thenReturn("FakeNamedConnector");
+      when(xrepository.getDataSource(eq("MyDatasource"))).thenReturn(ds);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         xrepository, mock(QueryManagerService.class));
+
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery() {
+         @Override
+         public void loadOutputColumns(VariableTable vtable) throws Exception {
+            super.loadOutputColumns(vtable);
+            CoreTool.addUserWarning("The page count (Page Count XPath parameter) matched " +
+                                    "nothing on the first page, so only page 1 was read.");
+         }
+      };
+      query.setOutputColumns(new XTypeNode[] { new XTypeNode("id") });
+
+      EditRequest req = addQueryParamsTableRequest("Products", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new TabularTableAssembly(ws, "Products"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(editSvc.applyOnRuntime(eq("TOK-QP8N"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      inetsoft.util.ConfigurationContext configContext = inetsoft.util.ConfigurationContext.getContext();
+      org.springframework.context.ApplicationContext realAppContext = configContext.getApplicationContext();
+      inetsoft.uql.util.Config configStub = mock(inetsoft.uql.util.Config.class);
+      when(configStub.getResourceBundle(any())).thenReturn(null);
+      org.springframework.context.ApplicationContext delegatingContext =
+         mock(org.springframework.context.ApplicationContext.class,
+              org.mockito.AdditionalAnswers.delegatesTo(realAppContext));
+      doReturn(configStub).when(delegatingContext).getBean(inetsoft.uql.util.Config.class);
+      configContext.setApplicationContext(delegatingContext);
+
+      ResponseEntity<EditResponse> response;
+
+      try(MockedStatic<TabularUtil> tabularUtil = mockStatic(TabularUtil.class, CALLS_REAL_METHODS)) {
+         tabularUtil.when(() -> TabularUtil.createQuery(eq("MyDatasource"))).thenReturn(query);
+
+         response = ctrl.edit("TOK-QP8N", req, agent);
+      }
+      finally {
+         configContext.setApplicationContext(realAppContext);
+      }
+
+      assertNotNull(response.getBody());
+      assertNotNull(response.getBody().note(),
+         "a warning raised by the probe must be returned in EditResponse.note");
+      assertTrue(response.getBody().note().contains("only page 1 was read"));
    }
 
    /**
@@ -9788,6 +12330,202 @@ class WorksheetAgentControllerTest {
 
       assertNotNull(ws.getAssembly("Customer1"),
          "with a real collision on 'Customer' the new entity table must fall back to 'Customer1'");
+   }
+
+   // ---------------------------------------------------------------------------
+   // add_table maxRows / schema on the physical-table and logical-model forms (Bug #79759)
+   // ---------------------------------------------------------------------------
+
+   /** Builds an {@code add_table} EditRequest for the datasource forms, with optional maxRows. */
+   private static EditRequest addDatasourceTableRequest(
+      String table, String datasource, String logicalModel, String schema, Integer maxRows)
+      throws Exception
+   {
+      Map<String, Object> body = new java.util.LinkedHashMap<>();
+      body.put("op", "add_table");
+      body.put("table", table);
+      body.put("datasource", datasource);
+      if(logicalModel != null) body.put("logicalModel", logicalModel);
+      if(schema != null) body.put("schema", schema);
+      if(maxRows != null) body.put("maxRows", maxRows);
+
+      ObjectMapper mapper = new WebConfig().objectMapper();
+      return mapper.readValue(mapper.writeValueAsString(body), EditRequest.class);
+   }
+
+   /** Runs add_table against a logical model and returns the resulting worksheet. */
+   private Worksheet runAddLogicalModelTable(String token, EditRequest req, Principal agent)
+      throws Exception
+   {
+      XEntity customerEntity = new XEntity("Customer");
+      customerEntity.addAttribute(new XAttribute("Name", "SA.CUSTOMERS", "NAME", XSchema.STRING));
+      XLogicalModel orderModel = new XLogicalModel("Order Model");
+      orderModel.addEntity(customerEntity);
+
+      XDataModel dataModel = mock(XDataModel.class);
+      when(dataModel.getLogicalModel("Order Model")).thenReturn(orderModel);
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("Examples/Orders"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      when(dataSourceService.getDataModel("Examples/Orders")).thenReturn(dataModel);
+      when(dataSourceService.getModelAssetEntry(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSourceService.checkPermission(any(AssetEntry.class), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      ctrl.edit(token, req, agent);
+      return ws;
+   }
+
+   @Test
+   void addLogicalModelTableAppliesMaxRows79759() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      EditRequest req = addDatasourceTableRequest("Customer", "Examples/Orders", "Order Model",
+                                                  null, 4);
+
+      Worksheet ws = runAddLogicalModelTable("TOK-79759-LM1", req, agent);
+
+      assertEquals(4, ((TableAssembly) ws.getAssembly("Customer")).getMaxRows());
+   }
+
+   @Test
+   void addLogicalModelTableZeroMaxRowsMeansNoCap79759() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      EditRequest req = addDatasourceTableRequest("Customer", "Examples/Orders", "Order Model",
+                                                  null, 0);
+
+      Worksheet ws = runAddLogicalModelTable("TOK-79759-LM2", req, agent);
+
+      assertTrue(((TableAssembly) ws.getAssembly("Customer")).getMaxRows() <= 0);
+   }
+
+   @Test
+   void addLogicalModelTableRefusesNegativeMaxRowsBeforeAnyProbe79759() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      EditRequest req = addDatasourceTableRequest("Customer", "Examples/Orders", "Order Model",
+                                                  null, -3);
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> ctrl.edit("TOK-79759-LM3", req, agent));
+      assertTrue(ex.getMessage().contains("maxRows cannot be negative (got -3)"), ex.getMessage());
+      verifyNoInteractions(dataSourceService);
+      verifyNoInteractions(editSvc);
+   }
+
+   @Test
+   void addLogicalModelTableRefusesSchema79759() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         mock(DataSourceService.class), mock(SecurityEngine.class),
+         mock(MetadataApiService.class), mock(XRepository.class),
+         mock(QueryManagerService.class));
+
+      EditRequest req = addDatasourceTableRequest("Product", "Examples/Orders", "Order Model",
+                                                  "SA", null);
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> ctrl.edit("TOK-79759-LM4", req, agent));
+      assertTrue(ex.getMessage().contains("schema/catalog"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("logicalModel"), ex.getMessage());
+      verifyNoInteractions(editSvc);
+   }
+
+   @Test
+   void addBoundTableRefusesNegativeMaxRowsBeforeAnyProbe79759() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      MetadataApiService metadataApiService = mock(MetadataApiService.class);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         mock(DataSourceService.class), securityEngine, metadataApiService,
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      EditRequest req = addDatasourceTableRequest("ORDERS", "MyDatasource", null, "SA", -3);
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> ctrl.edit("TOK-79759-BT1", req, agent));
+      assertTrue(ex.getMessage().contains("maxRows cannot be negative (got -3)"), ex.getMessage());
+      verifyNoInteractions(securityEngine);
+      verifyNoInteractions(metadataApiService);
+      verifyNoInteractions(editSvc);
+   }
+
+   @Test
+   void addBoundTableAppliesMaxRows79759() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      MetadataApiService metadataApiService = mock(MetadataApiService.class);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+
+      when(securityEngine.checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
+                                          eq("*"), eq(ResourceAction.ACCESS)))
+         .thenReturn(true);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+
+      JDBCDataSource jdbcDs = mock(JDBCDataSource.class);
+      when(metadataApiService.getJDBCDatasource("MyDatasource")).thenReturn(jdbcDs);
+
+      XNode tableMetaData = new XNode("ORDERS");
+      tableMetaData.setAttribute("type", "TABLE");
+      when(metadataApiService.getTableMetaData(eq(jdbcDs), isNull(), eq("SA"), eq("ORDERS")))
+         .thenReturn(tableMetaData);
+
+      DatabaseTableMeta tableMeta = new DatabaseTableMeta();
+      tableMeta.setColumns(new ArrayList<>());
+      when(metadataApiService.getTableDetails(eq("MyDatasource"), eq("ORDERS"), isNull(),
+                                              eq("SA"), eq(agent)))
+         .thenReturn(tableMeta);
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(editSvc.applyOnRuntime(eq("TOK-79759-BT2"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, securityEngine, metadataApiService,
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      EditRequest req = addDatasourceTableRequest("ORDERS", "MyDatasource", null, "SA", 5);
+
+      try(MockedStatic<SQLTypes> sqlTypes = mockStatic(SQLTypes.class)) {
+         SQLTypes types = mock(SQLTypes.class);
+         sqlTypes.when(() -> SQLTypes.getSQLTypes(jdbcDs)).thenReturn(types);
+         when(types.getQualifiedName(eq(tableMetaData), eq(jdbcDs))).thenReturn("ORDERS");
+
+         ctrl.edit("TOK-79759-BT2", req, agent);
+      }
+
+      assertEquals(5, ((TableAssembly) ws.getAssembly("ORDERS")).getMaxRows());
    }
 
    // ---------------------------------------------------------------------------
@@ -10199,6 +12937,37 @@ class WorksheetAgentControllerTest {
       assertTrue(ex.getMessage().contains("]]>"), ex.getMessage());
       verifyNoInteractions(dataSourceService);
       verifyNoInteractions(editSvc);
+   }
+
+   @Test
+   void addNamedGroupOnPhysicalTableWithoutPhysicalTableActionIsPhysicalTableDenied83932()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      when(securityEngine.checkPermission(eq(agent), eq(ResourceType.PHYSICAL_TABLE),
+                                          eq("*"), eq(ResourceAction.ACCESS)))
+         .thenReturn(false);
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq("TOK-NGD-PT"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         mock(DataSourceService.class), securityEngine, mock(MetadataApiService.class),
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      EditRequest req = namedGroupDatasourceRequest(
+         "G", "Examples/Orders", null, "SA", null, "CUSTOMERS", "STATE", List.of(), false);
+
+      WizPermissionDeniedException ex = assertThrows(WizPermissionDeniedException.class,
+         () -> ctrl.edit("TOK-NGD-PT", req, agent));
+      assertEquals(WizPermissionDeniedException.Code.PHYSICAL_TABLE_DENIED, ex.getCode());
    }
 
    // ---------------------------------------------------------------------------
@@ -10669,7 +13438,7 @@ class WorksheetAgentControllerTest {
       // detecting a $(name) placeholder in the real SQL text is not what this test is verifying --
       // that detection is detectUndeclaredVariables'/VarSQL's own job, already covered elsewhere.
       WorksheetAgentController.EditSqlQueryRequest body =
-         new WorksheetAgentController.EditSqlQueryRequest("SqlTable1", "SELECT 1");
+         new WorksheetAgentController.EditSqlQueryRequest("SqlTable1", "SELECT 1", false);
 
       try(MockedStatic<WorksheetEventUtil> eventUtil =
              mockStatic(WorksheetEventUtil.class, CALLS_REAL_METHODS)) {
@@ -10743,7 +13512,7 @@ class WorksheetAgentControllerTest {
          .build();
 
       WorksheetAgentController.EditSqlQueryRequest body =
-         new WorksheetAgentController.EditSqlQueryRequest("SqlTable1", "SELECT 1");
+         new WorksheetAgentController.EditSqlQueryRequest("SqlTable1", "SELECT 1", false);
 
       try(MockedStatic<WorksheetEventUtil> eventUtil =
              mockStatic(WorksheetEventUtil.class, CALLS_REAL_METHODS)) {
@@ -10849,7 +13618,7 @@ class WorksheetAgentControllerTest {
             .thenReturn(command);
 
          return ctrl.editSqlQuery("TOK-79062",
-            new WorksheetAgentController.EditSqlQueryRequest("SqlTable1", "SELECT 1"), agent);
+            new WorksheetAgentController.EditSqlQueryRequest("SqlTable1", "SELECT 1", false), agent);
       }
    }
 
@@ -11283,6 +14052,236 @@ class WorksheetAgentControllerTest {
    }
 
    /**
+    * Bug #79707: a wildcard over a {@code $(@var)} placeholder table fails the parse and yields no
+    * columns; the refusal must name the wildcard/placeholder cause, not "check syntax".
+    */
+   @Test
+   void addSqlQueryNamesWildcardOverPlaceholderTableWhenParseFails() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      XRepository xrepository = mock(XRepository.class);
+
+      when(securityEngine.checkPermission(eq(agent), eq(ResourceType.FREE_FORM_SQL),
+                                          eq("*"), eq(ResourceAction.ACCESS)))
+         .thenReturn(true);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      when(xrepository.getDataSource("MyDatasource")).thenReturn(mock(JDBCDataSource.class));
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq("TOK-SQ-WC"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      QueryManagerService queryManagerService = mock(QueryManagerService.class);
+      when(queryManagerService.getColumnSelection(any(), any(), any(), any(), any()))
+         .thenReturn(new ColumnSelection());
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, securityEngine, mock(MetadataApiService.class),
+         xrepository, queryManagerService);
+
+      try(MockedConstruction<UniformSQL> ignored = mockConstruction(UniformSQL.class,
+         (m, ctx) -> stubUniformSqlConstruction(m, UniformSQL.PARSE_FAILED)))
+      {
+         PairingException wildcard = assertThrows(PairingException.class,
+            () -> ctrl.addSqlQuery("TOK-SQ-WC", new WorksheetAgentController.SqlQueryRequest(
+               "MyDatasource", "SELECT * FROM $(@srcTable)", null), agent));
+         assertTrue(wildcard.getMessage().contains("wildcard")
+                       && wildcard.getMessage().contains("$(@var)"),
+                    "got: " + wildcard.getMessage());
+
+         PairingException bad = assertThrows(PairingException.class,
+            () -> ctrl.addSqlQuery("TOK-SQ-WC", new WorksheetAgentController.SqlQueryRequest(
+               "MyDatasource", "SELECT FROM WHERE", null), agent));
+         assertTrue(bad.getMessage().contains("SQL could not be parsed — check syntax"),
+                    "got: " + bad.getMessage());
+      }
+   }
+
+   /** Bug #79707: which SQL shapes are recognized as wildcard-over-placeholder. */
+   @Test
+   void wildcardOverRawTextPlaceholderMessageMatchesOnlyWildcardShapes() {
+      assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM $(@srcTable)"));
+      assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT t.* FROM $(@srcTable) t"));
+      assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "select * from SA.$(@srcTable)"));
+      assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT a.ID, t.* FROM $(@srcTable) t JOIN a ON 1=1"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT t.ORDER_ID AS ORDER_ID FROM $(@srcTable) t"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT COUNT(*) AS N FROM $(@srcTable)"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT a * b AS P FROM $(@srcTable)"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM SA.ORDER_DETAILS"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(null));
+   }
+
+   /** Bug #80054: a wildcard whose qualifier is itself a {@code $(@var)} placeholder. */
+   @Test
+   void wildcardMessageMatchesPlaceholderQualifiedWildcards() {
+      for(String sql : new String[] {
+         "SELECT $(@srcTable).* FROM $(@srcTable)",
+         "select $(@t).*\nfrom $(@t)",
+         "SELECT DISTINCT $(@t).* FROM $(@t)",
+         "SELECT a, $(@t).* FROM x",
+         "SELECT SA.$(@t).* FROM SA.$(@t)",
+         "SELECT $(@t).$(@u).* FROM $(@t)",
+         "SELECT $(@t).*FROM $(@t)",
+         "SELECT $(@my-var).* FROM $(@my-var)" })
+      {
+         assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(sql), sql);
+      }
+
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT $(@v).COL FROM $(@v)"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT COUNT(*) AS N FROM $(@v)"));
+   }
+
+   /** Bug #80180: a placeholder only in a value position does not make the table a placeholder. */
+   @Test
+   void wildcardMessageIgnoresPlaceholdersInValuePositions() {
+      for(String sql : new String[] {
+         "SELECT * FROM SA.NO_SUCH_TABLE WHERE ORDER_ID = $(@n)",
+         "SELECT * FROM SA.ORDER_DETAILS WHERE ORDER_ID = $(@n)",
+         "SELECT t.* FROM SA.T t WHERE t.ID IN ($(@a), $(@b)) ORDER BY t.ID",
+         "SELECT * FROM SA.T t JOIN SA.U u ON t.ID = u.ID AND u.K = $(@k) WHERE t.X LIKE $(@p)",
+         "SELECT * FROM SA.T WHERE NAME = '$(@x)' GROUP BY A HAVING COUNT(*) > $(@n)",
+         "SELECT * FROM SA.A a JOIN SA.B b ON a.k = b.k, SA.C c WHERE c.x = $(@n)",
+         "SELECT * FROM SA.A a JOIN SA.B b ON a.k = COALESCE(b.k, $(@n)) JOIN SA.C c ON c.k = $(@m)",
+         "SELECT a.*, b.* FROM SA.A a, SA.B b WHERE a.k = b.k AND a.v = $(@n)" })
+      {
+         assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(sql), sql);
+      }
+
+      for(String sql : new String[] {
+         "SELECT * FROM $(@srcTable) WHERE ORDER_ID = $(@n)",
+         "SELECT * FROM SA.A a, SA.$(@t) b WHERE a.ID = $(@n)",
+         "SELECT * FROM SA.A a JOIN $(@t) b ON a.ID = b.ID",
+         "SELECT * FROM SA.A a JOIN SA.B b ON a.k = b.k, $(@t) c",
+         "SELECT * FROM SA.A a JOIN SA.B b ON a.k = b.k, SA.$(@t) c WHERE a.x = $(@n)",
+         "SELECT * FROM SA.A a JOIN SA.B b ON a.k = b.k JOIN $(@t) c ON c.k = a.k",
+         "SELECT * FROM (SELECT k FROM SA.U WHERE k = 1) s, $(@t) t",
+         "SELECT a.*, $(@t).* FROM SA.X a",
+         "SELECT *, $(@t).* FROM SA.X a",
+         "SELECT a.* , b.*, $(@t).*, c.* FROM SA.X a" })
+      {
+         assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(sql), sql);
+      }
+   }
+
+   /** Bug #80180: long quoted literals must not overflow the stack in the guard. */
+   @Test
+   void wildcardMessageHandlesLongQuotedLiterals() {
+      String plain = "x".repeat(10_000) + " $(@n) " + "y".repeat(10_000);
+      String escaped = "it''s $(@n) ".repeat(2_000);
+
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM SA.T WHERE NAME = '" + plain + "'"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM SA.T WHERE NAME = '" + escaped + "'"));
+      assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM $(@t) WHERE NAME = '" + plain + "'"));
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM SA.T WHERE NAME = '" + plain));
+      assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM $(@t) WHERE NAME = '" + plain));
+   }
+
+   /** Bug #80180: long unquoted qualifier chains / unclosed placeholders must not overflow or stall. */
+   @Test
+   void wildcardMessageHandlesLongQualifierChainsAndUnclosedPlaceholders() {
+      for(String q : new String[] { "a.", "\"q\".", "$(@q).", "averyverylongidentifier." }) {
+         assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+            "SELECT $(@n), " + q.repeat(5_000) + "x FROM t"), q);
+         String chained = WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+            "SELECT $(@n), " + q.repeat(5_000) + "* FROM t");
+
+         if(q.startsWith("$(@")) {
+            assertNotNull(chained, q);
+         }
+         else {
+            assertNull(chained, q);
+         }
+
+         assertNotNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+            "SELECT " + q.repeat(5_000) + "* FROM $(@t)"), q);
+      }
+
+      long start = System.nanoTime();
+      assertNull(WorksheetAgentController.wildcardOverRawTextPlaceholderMessage(
+         "SELECT * FROM SA.T WHERE X = " + "$(@".repeat(100_000)));
+      assertTrue(System.nanoTime() - start < 5_000_000_000L,
+                 "unclosed placeholders must scan in linear time");
+   }
+
+   /** Bug #80054: add_sql_query surfaces the cause-naming message for {@code $(@t).*}. */
+   @Test
+   void addSqlQueryNamesPlaceholderQualifiedWildcardWhenParseFails() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      XRepository xrepository = mock(XRepository.class);
+
+      when(securityEngine.checkPermission(eq(agent), eq(ResourceType.FREE_FORM_SQL),
+                                          eq("*"), eq(ResourceAction.ACCESS)))
+         .thenReturn(true);
+      when(dataSourceService.checkPermission(eq("MyDatasource"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      when(xrepository.getDataSource("MyDatasource")).thenReturn(mock(JDBCDataSource.class));
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq("TOK-SQ-80054"), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      QueryManagerService queryManagerService = mock(QueryManagerService.class);
+      when(queryManagerService.getColumnSelection(any(), any(), any(), any(), any()))
+         .thenReturn(new ColumnSelection());
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, securityEngine, mock(MetadataApiService.class),
+         xrepository, queryManagerService);
+
+      try(MockedConstruction<UniformSQL> ignored = mockConstruction(UniformSQL.class,
+         (m, ctx) -> stubUniformSqlConstruction(m, UniformSQL.PARSE_FAILED)))
+      {
+         PairingException wildcard = assertThrows(PairingException.class,
+            () -> ctrl.addSqlQuery("TOK-SQ-80054", new WorksheetAgentController.SqlQueryRequest(
+               "MyDatasource", "SELECT $(@srcTable).* FROM $(@srcTable)", null), agent));
+         assertTrue(wildcard.getMessage().contains("wildcard")
+                       && wildcard.getMessage().contains("$(@var)")
+                       && !wildcard.getMessage().contains("check syntax"),
+                    "got: " + wildcard.getMessage());
+
+         PairingException control = assertThrows(PairingException.class,
+            () -> ctrl.addSqlQuery("TOK-SQ-80054", new WorksheetAgentController.SqlQueryRequest(
+               "MyDatasource", "SELECT $(@srcTable).COL FROM $(@srcTable)", null), agent));
+         assertTrue(control.getMessage().contains("SQL could not be parsed — check syntax"),
+                    "got: " + control.getMessage());
+      }
+   }
+
+
+   /**
     * WSQ-006: when the SQL parses fine but the guard still fires (empty columns), a captured
     * driver error should be surfaced instead of the generic message. {@code sql.getParseResult()}
     * is stubbed to {@code PARSE_SUCCESS} via {@code stubUniformSqlConstruction}, and
@@ -11668,6 +14667,275 @@ class WorksheetAgentControllerTest {
       assertEquals(Boolean.TRUE, result.get("ok"));
       assertNull(result.get("warning"));
       verify(ws, never()).getRuntimeSheets(any());
+   }
+
+   private WorksheetAgentController mvSaveController(Principal agent, AssetEntry entry,
+                                                     WorksheetService ws) throws Exception
+   {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getEntry()).thenReturn(entry);
+      when(rws.getWorksheet()).thenReturn(new Worksheet());
+      when(rws.getCurrent()).thenReturn(1);
+      WorksheetEditService edit = mock(WorksheetEditService.class);
+      when(edit.resolveWithSession(eq("TOK-81366"), eq(agent)))
+         .thenReturn(new WorksheetEditService.ResolvedSession(rws, "rt-ws-81366"));
+      return controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), edit, ws);
+   }
+
+   /**
+    * Bug #81366: an in-place save of a worksheet that MV-backed dashboards depend on is refused,
+    * naming them, until confirmed:true -- and with confirmed:true it saves.
+    */
+   @Test
+   void inPlaceSaveOfMvBackedWorksheetRequiresConfirmation81366() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+
+      when(mvManager.findSheets(any(AssetEntry.class), eq(false)))
+         .thenReturn(new String[]{ "Sales Dash" });
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+
+         PairingException ex = assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null), agent));
+         assertTrue(ex.getMessage().contains("Sales Dash"), ex.getMessage());
+         assertTrue(ex.getMessage().contains("confirmed:true"), ex.getMessage());
+         verify(ws, never()).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest(null, null, true), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+         verify(ws).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      }
+   }
+
+   /**
+    * Bug #83025: while the runtime has a rename of a dependency parked (a moved data source), a
+    * save -- in place or as a copy -- is refused with an actionable message and writes nothing;
+    * the refusal repeats on a second attempt; without a pending rename the save works.
+    */
+   @Test
+   void saveIsRefusedWhileARenameIsPending83025() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getRuntimeSheets(any())).thenReturn(new RuntimeSheet[0]);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+      when(ws.needRenameDep("rt-ws-81366")).thenReturn(true);
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+
+         for(int i = 0; i < 2; i++) {
+            PairingException ex = assertThrows(PairingException.class, () ->
+               ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null),
+                         agent));
+            assertTrue(ex.getMessage().contains("Do not save"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("close this worksheet's tab"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("pairing code"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("open it again"), ex.getMessage());
+         }
+
+         assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest("Orders WS Copy", null),
+                      agent));
+         assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null, true),
+                      agent));
+         verify(ws, never()).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+
+         when(ws.needRenameDep("rt-ws-81366")).thenReturn(false);
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest(null, null, true), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+         verify(ws).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      }
+   }
+
+   /** Bug #81366 scope: a Save-As is never MV-gated and never asks MVManager. */
+   @Test
+   void saveAsDoesNotConsultMvManager81366() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getRuntimeSheets(any())).thenReturn(new RuntimeSheet[0]);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+      when(mvManager.findSheets(any(AssetEntry.class), anyBoolean()))
+         .thenReturn(new String[]{ "Sales Dash" });
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest("Orders WS Copy", null), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+      }
+
+      verify(mvManager, never()).findSheets(any(), anyBoolean());
+   }
+
+   /** Bug #81366 scope: a first save out of TEMPORARY_SCOPE is never MV-gated. */
+   @Test
+   void firstSaveDoesNotConsultMvManager81366() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry tempEntry = new AssetEntry(AssetRepository.TEMPORARY_SCOPE,
+         AssetEntry.Type.WORKSHEET, "__TEMPORARY__/ws-81366", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      WorksheetAgentController ctrl = mvSaveController(agent, tempEntry, ws);
+      when(mvManager.findSheets(any(AssetEntry.class), anyBoolean()))
+         .thenReturn(new String[]{ "Sales Dash" });
+
+      Map<String, Object> result = ctrl.save("TOK-81366",
+         new WorksheetAgentController.SaveRequest("agent_ws_81366", null), agent);
+
+      assertEquals(Boolean.TRUE, result.get("ok"));
+      verify(mvManager, never()).findSheets(any(), anyBoolean());
+   }
+
+   /**
+    * Bug #81366 scope: a name equal to the worksheet's own entry is an in-place save; it is
+    * refused by the own-location guard without confirmed:true, and saves with confirmed:true
+    * (one flag clears the guard, the MV gate does not add a second hurdle).
+    */
+   @Test
+   void ownEntryNameSavesWithConfirmedDespiteMvDependents81366() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null, "host-org");
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getRuntimeSheets(any())).thenReturn(new RuntimeSheet[0]);
+      when(ws.isDuplicatedEntry(any(), any())).thenReturn(true);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+      when(mvManager.findSheets(any(AssetEntry.class), anyBoolean()))
+         .thenReturn(new String[]{ "Sales Dash" });
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+
+         PairingException ex = assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest("Orders WS", null),
+                      agent));
+         assertTrue(ex.getMessage().contains("own location"), ex.getMessage());
+         verify(ws, never()).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest("Orders WS", null, true), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+         verify(ws).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      }
+   }
+
+   /** Bug #81366: a worksheet no MV depends on saves in place with no confirmation. */
+   @Test
+   void inPlaceSaveWithoutMvDependentsNeedsNoConfirmation81366() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest(null, null), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+      }
+   }
+
+   /**
+    * Bug #79733: WorksheetInfo is not serialized, so the alias/description set on the session
+    * must reach the AssetEntry handed to setWorksheet() -- on a first save and on a Save-As.
+    */
+   @Test
+   void saveCopiesWorksheetAliasAndDescriptionOntoTheSavedEntry() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      AssetEntry tempEntry = new AssetEntry(AssetRepository.TEMPORARY_SCOPE,
+         AssetEntry.Type.WORKSHEET, "__TEMPORARY__/ws-79733", null);
+      Worksheet sheet = new Worksheet();
+      sheet.getWorksheetInfo().setAlias("Orders Alias");
+      sheet.getWorksheetInfo().setDescription("Orders description");
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getEntry()).thenReturn(tempEntry);
+      when(rws.getWorksheet()).thenReturn(sheet);
+      when(rws.getCurrent()).thenReturn(0);
+
+      WorksheetEditService edit = mock(WorksheetEditService.class);
+      when(edit.resolveWithSession(eq("TOK-79733A"), eq(agent)))
+         .thenReturn(new WorksheetEditService.ResolvedSession(rws, "rt-ws-79733a"));
+
+      WorksheetService ws = mock(WorksheetService.class);
+      WorksheetAgentController ctrl = controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), edit, ws);
+
+      ctrl.save("TOK-79733A", new WorksheetAgentController.SaveRequest("agent_ws_79733", null),
+                agent);
+
+      ArgumentCaptor<AssetEntry> saved = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(ws).setWorksheet(any(), saved.capture(), any(), anyBoolean(), anyBoolean());
+      assertEquals("Orders Alias", saved.getValue().getAlias());
+      assertEquals("Orders description", saved.getValue().getProperty("description"));
+   }
+
+   /** Bug #79733: Save-As of a re-opened worksheet (info unset) keeps the session entry's values. */
+   @Test
+   void saveAsOfReopenedWorksheetKeepsSessionEntryAliasAndDescription() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      AssetEntry storedEntry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      storedEntry.setAlias("Stored Alias");
+      storedEntry.setProperty("description", "Stored description");
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getEntry()).thenReturn(storedEntry);
+      when(rws.getWorksheet()).thenReturn(new Worksheet());
+      when(rws.getCurrent()).thenReturn(1);
+
+      WorksheetEditService edit = mock(WorksheetEditService.class);
+      when(edit.resolveWithSession(eq("TOK-79733B"), eq(agent)))
+         .thenReturn(new WorksheetEditService.ResolvedSession(rws, "rt-ws-79733b"));
+
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getRuntimeSheets(eq(agent))).thenReturn(new RuntimeSheet[0]);
+      WorksheetAgentController ctrl = controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), edit, ws);
+
+      ctrl.save("TOK-79733B", new WorksheetAgentController.SaveRequest("Orders WS Copy", null),
+                agent);
+
+      ArgumentCaptor<AssetEntry> saved = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(ws).setWorksheet(any(), saved.capture(), any(), anyBoolean(), anyBoolean());
+      assertNotSame(storedEntry, saved.getValue());
+      assertEquals("Stored Alias", saved.getValue().getAlias());
+      assertEquals("Stored description", saved.getValue().getProperty("description"));
    }
 
    /**
@@ -12777,6 +16045,22 @@ class WorksheetAgentControllerTest {
       verify(c.ws).clearRenameDep("rt-vs-78662");
    }
 
+   /**
+    * Bug #80379: an agent's worksheet save repaints every dependent viewsheet the user has open,
+    * but the agent edited none of them, so Follow Focus must not switch the Composer to any.
+    */
+   @Test
+   void worksheetSaveRepaintsDependentViewsheetsWithoutFocusingThem80379() throws Exception {
+      CascadeCase c = cascadeSave(savedVsEntry(), 2, 2, false,
+                                  rvs -> when(rvs.getSocketSessionId()).thenReturn("stomp-1"));
+
+      assertEquals(List.of("rt-vs-78662"), c.result.get("reloadedViewsheets"));
+      // the repaint really happened, so the "never" below is not vacuous
+      verify(lastBroadcast).broadcastRefresh(eq(c.rvs), eq(SheetType.VIEWSHEET),
+                                             eq("rt-vs-78662"), any());
+      verify(lastBroadcast, never()).focusSheet(any(), any());
+   }
+
    /** A runtime with unsaved edits is kept as is and named as stale; the edits are not discarded. */
    @Test
    void renameCascadeKeepsDirtyViewsheetRuntimeAndReportsItStale78662() throws Exception {
@@ -13180,9 +16464,16 @@ class WorksheetAgentControllerTest {
    private record MaxRowsFixture(WorksheetAgentController ctrl, Worksheet ws, Principal agent) {}
 
    private static MaxRowsFixture maxRowsFixture(String token, Worksheet ws) throws Exception {
+      return maxRowsFixture(token, ws, null);
+   }
+
+   private static MaxRowsFixture maxRowsFixture(String token, Worksheet ws, AssetQuerySandbox box)
+      throws Exception
+   {
       Principal agent = TestPrincipals.user("alice", "host-org");
       RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
       when(rws.getWorksheet()).thenReturn(ws);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
 
       WorksheetEditService editSvc = mock(WorksheetEditService.class);
       when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
@@ -13237,6 +16528,280 @@ class WorksheetAgentControllerTest {
       }
    }
 
+   // ---------------------------------------------------------------------------
+   // Bug #79593: the column-discovery probe of add_table / edit_table must see the variable
+   // values set through set_variable_values (they live in the runtime sandbox's variable table),
+   // otherwise an unquoted $(var) is substituted as null and the connector rejects the query.
+   // ---------------------------------------------------------------------------
+
+   private static AssetQuerySandbox sandboxWith(VariableTable vars) {
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getVariableTable()).thenReturn(vars);
+      return box;
+   }
+
+   private static VariableTable sandboxVars() {
+      VariableTable vars = new VariableTable();
+      vars.put("cid", 7);
+      vars.put("region", "west");
+      vars.put("since", java.sql.Date.valueOf("2026-01-02"));
+      return vars;
+   }
+
+   private static void assertProbeSawSandboxValues(VariableTable sandbox) throws Exception {
+      VariableTable probe = FakeNamedConnectorQuery.getLastProbeVariables();
+      assertNotNull(probe, "the column-discovery probe must have run");
+      assertNotSame(sandbox, probe, "the probe gets a clone, never the live session table");
+      assertEquals(7, probe.get("cid"));
+      assertEquals("west", probe.get("region"));
+      assertEquals(java.sql.Date.valueOf("2026-01-02"), probe.get("since"));
+      assertEquals(3, sandbox.size(), "the sandbox table is left exactly as it was");
+      assertNull(sandbox.get(inetsoft.uql.XQuery.HINT_MAX_ROWS));
+   }
+
+   @Test
+   void addTableEndpointFormProbeReceivesSandboxVariables() throws Exception {
+      VariableTable vars = sandboxVars();
+      Worksheet ws = new Worksheet();
+      MaxRowsFixture f = maxRowsFixture("TOK-V1", ws, sandboxWith(vars));
+      FakeNamedConnectorQuery.clearLastProbeVariables();
+
+      runAddTabular(f, "TOK-V1",
+         addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, "Issues", null, null),
+         maxRowsNamedQuery());
+
+      assertProbeSawSandboxValues(vars);
+   }
+
+   @Test
+   void addTableQueryParamsFormProbeReceivesSandboxVariables() throws Exception {
+      VariableTable vars = sandboxVars();
+      Worksheet ws = new Worksheet();
+      MaxRowsFixture f = maxRowsFixture("TOK-V2", ws, sandboxWith(vars));
+      EditRequest req = addQueryParamsTableRequestWithMaxRows(
+         "Iss", MAXROWS_DS, Map.of("endpoint", "Issues"), null);
+      FakeNamedConnectorQuery.clearLastProbeVariables();
+
+      inetsoft.util.ConfigurationContext configContext = inetsoft.util.ConfigurationContext.getContext();
+      org.springframework.context.ApplicationContext realAppContext = configContext.getApplicationContext();
+      inetsoft.uql.util.Config configStub = mock(inetsoft.uql.util.Config.class);
+      when(configStub.getResourceBundle(any())).thenReturn(null);
+      org.springframework.context.ApplicationContext delegatingContext =
+         mock(org.springframework.context.ApplicationContext.class,
+              org.mockito.AdditionalAnswers.delegatesTo(realAppContext));
+      doReturn(configStub).when(delegatingContext).getBean(inetsoft.uql.util.Config.class);
+      configContext.setApplicationContext(delegatingContext);
+
+      try {
+         runAddTabular(f, "TOK-V2", req, maxRowsNamedQuery());
+      }
+      finally {
+         configContext.setApplicationContext(realAppContext);
+      }
+
+      assertProbeSawSandboxValues(vars);
+   }
+
+   @Test
+   void editTableProbeReceivesSandboxVariables() throws Exception {
+      VariableTable vars = sandboxVars();
+      Worksheet ws = new Worksheet();
+      maxRowsLiveTable(ws, "Repos", 100, 100);
+      MaxRowsFixture f = maxRowsFixture("TOK-V3", ws, sandboxWith(vars));
+      FakeNamedConnectorQuery.clearLastProbeVariables();
+
+      f.ctrl().edit("TOK-V3",
+         editTableRequest("Issues1", "Issues", null, null, null, null, null, null), f.agent());
+
+      assertProbeSawSandboxValues(vars);
+   }
+
+   // Bug #79637: a probe that returned no columns while the query references worksheet variables
+   // must name the variable, not blame the credentials. Each add_table / edit_table throw site is
+   // driven end to end so reverting any one of them to the generic advice fails a test.
+
+   private static void stubReferencedVariables(MockedStatic<TabularUtil> tabularUtil,
+                                               List<String> referenced)
+   {
+      if(referenced != null) {
+         List<UserVariable> vars = new ArrayList<>();
+         referenced.forEach(n -> vars.add(new UserVariable(n)));
+         tabularUtil.when(() -> TabularUtil.findVariables(any(), eq(true))).thenReturn(vars);
+      }
+   }
+
+   private static void assertNamesUnsetVariable(String message) {
+      assertTrue(message.contains("returned no columns"), message);
+      assertTrue(message.contains("probeName"), message);
+      assertTrue(message.contains("set_variable_values"), message);
+      assertFalse(message.contains("datasource credentials"), message);
+      assertFalse(message.contains("\n") || message.contains("\r"), message);
+   }
+
+   @Test
+   void addTabularTableEndpointFormNamesAnUnsetVariable() throws Exception {
+      EditRequest req = addTabularTableRequestWithExtraProperties(
+         "t1", "MyDatasource", "Comments", null, Map.of("jsonPath", "$.items[*]"), null);
+
+      assertNamesUnsetVariable(addTableRefusalMessage(
+         "TOK-V79637A", req, null, List.of("probeName"), new VariableTable()));
+   }
+
+   @Test
+   void addQueryParamsTableNamesAnUnsetVariable() throws Exception {
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      assertNamesUnsetVariable(addTableRefusalMessage(
+         "TOK-V79637B", req, null, List.of("probeName"), new VariableTable()));
+   }
+
+   @Test
+   void editTableNamesAnUnsetVariable() throws Exception {
+      assertNamesUnsetVariable(editTableRefusalMessage(
+         "TOK-V79637C", null, List.of("probeName"), new VariableTable()));
+   }
+
+   @Test
+   void addQueryParamsTableReportsASetVariableThatMatchedNoRows() throws Exception {
+      VariableTable vars = new VariableTable();
+      vars.put("probeName", "Customer 1");
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      String message = addTableRefusalMessage(
+         "TOK-V79637D", req, null, List.of("probeName"), vars);
+
+      assertTrue(message.contains("no rows with the current variable values probeName=Customer 1"),
+                 message);
+      assertFalse(message.contains("datasource credentials"), message);
+   }
+
+   @Test
+   void editTableReportsASetVariableThatMatchedNoRows() throws Exception {
+      VariableTable vars = new VariableTable();
+      vars.put("probeName", "Customer 1");
+
+      String message = editTableRefusalMessage(
+         "TOK-V79637E", null, List.of("probeName"), vars);
+
+      assertTrue(message.contains("probeName=Customer 1"), message);
+      assertFalse(message.contains("datasource credentials"), message);
+   }
+
+   @Test
+   void aSetVariableIsAddedToTheZeroRowsClauseWhenTheResponseShapeIsKnown() throws Exception {
+      VariableTable vars = new VariableTable();
+      vars.put("probeName", "Customer 1");
+      EditRequest req = addQueryParamsTableRequest("t1", "MyDatasource", null, null, null,
+         null, null, Map.of("endpoint", "Repos", "jsonPath", "$.data"));
+
+      String message = addTableRefusalMessage(
+         "TOK-V79637F", req, Map.of("data", List.of()), List.of("probeName"), vars);
+
+      assertTrue(message.contains("selected zero rows"), message);
+      assertTrue(message.contains("probeName=Customer 1"), message);
+   }
+
+   private static String refusal(VariableTable sandbox, List<String> referenced, Object loadError,
+                                 int timedOutSeconds)
+   {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      query.setTimedOutSeconds(timedOutSeconds);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      AssetQuerySandbox box = sandboxWith(sandbox);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+
+      try(MockedStatic<TabularUtil> tabularUtil = mockStatic(TabularUtil.class, CALLS_REAL_METHODS)) {
+         stubReferencedVariables(tabularUtil, referenced);
+         return WorksheetAgentController.emptyColumnsRefusal(
+            query, rws, loadError, TabularProbeCause.read(query, loadError), "LEAD", ". ECHO");
+      }
+   }
+
+   @Test
+   void aRealLoadErrorKeepsItsOwnSignalDespiteASetVariable() {
+      VariableTable vars = new VariableTable();
+      vars.put("probeName", "Customer 1");
+
+      String message = refusal(vars, List.of("probeName"), "HTTP 401", 0);
+
+      assertFalse(message.contains("returned no rows"), message);
+      assertTrue(message.contains("(HTTP 401)"), message);
+      assertTrue(message.contains("datasource credentials"), message);
+   }
+
+   @Test
+   void anUnsetVariableAndALoadErrorKeepTheCredentialsAdvice() {
+      String message = refusal(new VariableTable(), List.of("probeName"), "HTTP 401", 0);
+
+      assertTrue(message.contains("probeName"), message);
+      assertTrue(message.contains("datasource credentials"), message);
+   }
+
+   @Test
+   void aTimeoutKeepsTheTimeoutSentenceWithoutVariableWording() {
+      String message = refusal(new VariableTable(), List.of("probeName"), null, 30);
+
+      assertTrue(message.contains("timed out after 30 s"), message);
+      assertFalse(message.contains("probeName"), message);
+   }
+
+   @Test
+   void aCompletedRunWithNoOtherSignalReportsZeroRowsNotCredentials() {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      query.setRunCompleted(true);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      AssetQuerySandbox box = sandboxWith(new VariableTable());
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+
+      try(MockedStatic<TabularUtil> tabularUtil = mockStatic(TabularUtil.class, CALLS_REAL_METHODS)) {
+         stubReferencedVariables(tabularUtil, List.of());
+         String message = WorksheetAgentController.emptyColumnsRefusal(
+            query, rws, null, TabularProbeCause.read(query, null), "LEAD", ". ECHO");
+
+         assertTrue(message.contains("zero rows"), message);
+         assertFalse(message.contains("datasource credentials"), message);
+      }
+   }
+
+   @Test
+   void noReferencedVariableKeepsTheGenericAdvice() {
+      assertTrue(refusal(new VariableTable(), List.of(), null, 0)
+                    .contains("datasource credentials"));
+   }
+
+   @Test
+   void multiValueAndLongVariableValuesArePrintedReadably() {
+      VariableTable vars = new VariableTable();
+      vars.put("a", new Object[] { "x", "y" });
+      vars.put("b", "z".repeat(500));
+
+      String message = refusal(vars, List.of("a", "b"), null, 0);
+
+      assertTrue(message.contains("a=[x, y]"), message);
+      assertFalse(message.contains("[Ljava"), message);
+      assertTrue(message.contains("b=" + "z".repeat(80) + "..."), message);
+      assertFalse(message.contains("z".repeat(81)), message);
+   }
+
+   @Test
+   void theSandboxVariableTableIsNeverMutatedByTheRefusal() throws Exception {
+      VariableTable vars = new VariableTable();
+      vars.put("a", 1);
+
+      refusal(vars, List.of("a", "b"), null, 0);
+
+      assertEquals(1, vars.size());
+      assertNull(vars.get("b"));
+   }
+
+   @Test
+   void probeVariablesFallsBackToAnEmptyTableWithoutASandbox() {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      assertEquals(0, WorksheetAgentController.probeVariables(rws).size());
+   }
+
    @Test
    void addTableEndpointFormStoresMaxRowsOnTheAssembly() throws Exception {
       Worksheet ws = new Worksheet();
@@ -13261,6 +16826,56 @@ class WorksheetAgentControllerTest {
          addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, null, "/paged", 30), q);
 
       assertEquals(30, ((TableAssembly) ws.getAssembly("Iss")).getMaxRows());
+   }
+
+   /**
+    * Bug #83364 (BUG-150): a query whose probe, while running, lets another call register the same
+    * table name (the retry of a client-side timeout) before this one adds its assembly.
+    */
+   public static class RacingColumnQuery extends FakeColumnProducingNamedConnectorQuery {
+      static volatile Runnable duringProbe;
+
+      @Override
+      public void loadOutputColumns(VariableTable vtable) throws Exception {
+         super.loadOutputColumns(vtable);
+
+         if(duringProbe != null) {
+            duringProbe.run();
+         }
+      }
+   }
+
+   private static RacingColumnQuery racingQuery() {
+      RacingColumnQuery q = new RacingColumnQuery();
+      q.setColumnsByEndpoint(Map.of("Issues", List.of("issueId")));
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn(MAXROWS_DS);
+      q.setDataSource(ds);
+      return q;
+   }
+
+   @Test
+   void addTableLosingItsNameToAnEarlierRetryRefusesInsteadOfReplacing() throws Exception {
+      Worksheet ws = new Worksheet();
+      MaxRowsFixture f = maxRowsFixture("TOK-R150", ws);
+      EmbeddedTableAssembly retry = new EmbeddedTableAssembly(ws, "Iss");
+      RacingColumnQuery.duringProbe = () -> ws.addAssembly(retry);
+
+      try {
+         PairingException e = assertThrows(PairingException.class, () -> runAddTabular(
+            f, "TOK-R150",
+            addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, "Issues", null, 5000),
+            racingQuery()));
+
+         assertTrue(e.getMessage().contains("read_worksheet_model"), e.getMessage());
+         assertTrue(e.getMessage().contains("was created while the data source was being read"),
+                    e.getMessage());
+         assertSame(retry, ws.getAssembly("Iss"), "the retry's table must be left intact");
+         assertEquals(1, ws.getAssemblies().length);
+      }
+      finally {
+         RacingColumnQuery.duringProbe = null;
+      }
    }
 
    @Test
@@ -13416,4 +17031,361 @@ class WorksheetAgentControllerTest {
          ((TabularTableAssemblyInfo) t.getTableInfo()).getQuery()).getEndpoint());
    }
 
+   /**
+    * Bug #79530: a wiz-tagged principal is approved for every permission check, so the engine's
+    * own WRITE check in setSheet never refused a READ-only user; the save pre-check repeats it on
+    * a copy of the principal without the tag.
+    */
+   @Test
+   void saveWithoutWritePermissionIsRefusedAndNothingIsWritten79530() throws Exception {
+      IdentityID id = IdentityID.getIdentityIDFromKey("reader");
+      SRPrincipal wiz = new SRPrincipal(id, new IdentityID[0], new String[0], id.orgID, 1L);
+      wiz.setProperty("wiz", "true");
+
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getEntry()).thenReturn(entry);
+      when(rws.getWorksheet()).thenReturn(new Worksheet());
+
+      WorksheetEditService edit = mock(WorksheetEditService.class);
+      when(edit.resolveWithSession(eq("TOK-79530"), any()))
+         .thenReturn(new WorksheetEditService.ResolvedSession(rws, "rt-ws-79530"));
+
+      AssetRepository repo = mock(AssetRepository.class);
+      when(repo.containsEntry(any())).thenReturn(true);
+      doThrow(new inetsoft.util.MessageException("Write access denied: Orders WS"))
+         .when(repo).checkAssetPermission(any(), any(), eq(ResourceAction.WRITE));
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getAssetRepository()).thenReturn(repo);
+
+      WorksheetAgentController ctrl = controller(featureOn(), mock(SheetJoinService.class),
+         mock(SheetSessionService.class), mock(WorksheetReadService.class), edit, ws);
+
+      PairingException ex = assertThrows(PairingException.class, () -> ctrl.save("TOK-79530",
+         new WorksheetAgentController.SaveRequest(null, null), wiz));
+
+      assertTrue(ex.getMessage().contains("Write access denied: Orders WS"), ex.getMessage());
+      verify(ws, never()).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+   }
+
+   // ---------------------------------------------------------------------------
+   // add_table with a logicalModel and attributes -- a table over several entities (Bug #81176)
+   // ---------------------------------------------------------------------------
+
+   private static XLogicalModel multiEntityModel() {
+      XEntity customer = new XEntity("Customer");
+      customer.addAttribute(new XAttribute("Company", "SA.CUSTOMERS", "COMPANY", XSchema.STRING));
+      customer.addAttribute(new XAttribute("Name", "SA.CUSTOMERS", "NAME", XSchema.STRING));
+      XEntity order = new XEntity("Order");
+      XAttribute paid = new XAttribute("Paid", "SA.ORDERS", "PAID", XSchema.DOUBLE);
+      paid.setRefType(inetsoft.uql.erm.DataRef.MEASURE);
+      paid.setDescription("paid amount");
+      order.addAttribute(paid);
+      XEntity supplier = new XEntity("Supplier");
+      supplier.addAttribute(new XAttribute("Company", "SA.SUPPLIERS", "COMPANY", XSchema.STRING));
+      XEntity dotted = new XEntity("Dotted.Entity");
+      dotted.addAttribute(new XAttribute("Value", "SA.D", "V", XSchema.STRING));
+      XLogicalModel model = new XLogicalModel("Order Model");
+      model.addEntity(customer);
+      model.addEntity(order);
+      model.addEntity(supplier);
+      model.addEntity(dotted);
+      return model;
+   }
+
+   private static EditRequest attributesRequest(String table, Object attributes)
+      throws Exception
+   {
+      Map<String, Object> body = new java.util.LinkedHashMap<>();
+      body.put("op", "add_table");
+      if(table != null) body.put("table", table);
+      body.put("datasource", "Examples/Orders");
+      body.put("logicalModel", "Order Model");
+      body.put("attributes", attributes);
+      ObjectMapper mapper = new WebConfig().objectMapper();
+      return mapper.readValue(mapper.writeValueAsString(body), EditRequest.class);
+   }
+
+   /** Runs the request; the worksheet is returned and the response note stored in {@code note}. */
+   private Worksheet runAttributesTable(String token, EditRequest req, String[] note)
+      throws Exception
+   {
+      return runAttributesTable(token, req, note, entity -> attributesOf(entity));
+   }
+
+   private Worksheet runAttributesTable(String token, EditRequest req, String[] note,
+                                        java.util.function.Function<String, XAttribute[]> visible)
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      XDataModel dataModel = mock(XDataModel.class);
+      when(dataModel.getLogicalModel("Order Model")).thenReturn(multiEntityModel());
+
+      DataSourceService dataSourceService = mock(DataSourceService.class);
+      when(dataSourceService.checkPermission(eq("Examples/Orders"), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+      when(dataSourceService.getDataModel("Examples/Orders")).thenReturn(dataModel);
+      when(dataSourceService.getModelAssetEntry(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSourceService.checkPermission(any(AssetEntry.class), eq(ResourceAction.READ), eq(agent)))
+         .thenReturn(true);
+
+      Worksheet ws = new Worksheet();
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetEditService editSvc = mock(WorksheetEditService.class);
+      when(editSvc.applyOnRuntime(eq(token), eq(agent), any())).thenAnswer(inv -> {
+         WorksheetEditService.ThrowingFunction<RuntimeWorksheet, ?> fn = inv.getArgument(2);
+         return fn.apply(rws);
+      });
+
+      WorksheetAgentController ctrl = securityController(editSvc,
+         dataSourceService, mock(SecurityEngine.class), mock(MetadataApiService.class),
+         mock(XRepository.class), mock(QueryManagerService.class));
+
+      EditResponse resp;
+
+      // The visible attributes are the user's VPM view of the model.
+      try(org.mockito.MockedStatic<inetsoft.uql.util.XUtil> xutil =
+             mockStatic(inetsoft.uql.util.XUtil.class, org.mockito.Mockito.CALLS_REAL_METHODS))
+      {
+         xutil.when(() -> inetsoft.uql.util.XUtil.getAttributes(
+               eq("Examples/Orders"), eq("Order Model"), any(), eq(agent), eq(true), eq(true)))
+            .thenAnswer(inv -> visible.apply(inv.getArgument(2)));
+         resp = ctrl.edit(token, req, agent).getBody();
+      }
+
+      if(note != null && resp != null) {
+         note[0] = resp.note();
+      }
+
+      return ws;
+   }
+
+   private static XAttribute[] attributesOf(String entity) {
+      List<XAttribute> list = new ArrayList<>();
+      XEntity xe = multiEntityModel().getEntity(entity);
+
+      if(xe != null) {
+         xe.getAttributes().asIterator().forEachRemaining(list::add);
+      }
+
+      return list.toArray(new XAttribute[0]);
+   }
+
+   private static List<String> modelColumnNames(Worksheet ws, String table) {
+      ColumnSelection cs = ((TableAssembly) ws.getAssembly(table)).getColumnSelection(false);
+      List<String> names = new ArrayList<>();
+
+      for(int i = 0; i < cs.getAttributeCount(); i++) {
+         ColumnRef c = (ColumnRef) cs.getAttribute(i);
+         names.add(c.getEntity() + "." + c.getAttribute()
+                   + (c.getAlias() == null ? "" : "=" + c.getAlias()));
+      }
+
+      return names;
+   }
+
+   @Test
+   void addTableWithAttributesBuildsOneModelTableOverSeveralEntities81176() throws Exception {
+      EditRequest req = attributesRequest("Mixed", List.of(
+         Map.of("entity", "Customer", "attribute", "Company"),
+         Map.of("entity", "Order", "attribute", "Paid")));
+
+      Worksheet ws = runAttributesTable("TOK-81176-A", req, null);
+
+      BoundTableAssembly table = (BoundTableAssembly) ws.getAssembly("Mixed");
+      assertNotNull(table);
+      assertEquals(SourceInfo.MODEL, table.getSourceInfo().getType());
+      assertEquals("Examples/Orders", table.getSourceInfo().getPrefix());
+      assertEquals("Order Model", table.getSourceInfo().getSource());
+      assertEquals(List.of("Customer.Company", "Order.Paid"), modelColumnNames(ws, "Mixed"));
+
+      ColumnRef paid = (ColumnRef) table.getColumnSelection(false).getAttribute(1);
+      assertEquals(inetsoft.uql.erm.DataRef.MEASURE, paid.getRefType());
+      assertEquals("paid amount", paid.getDescription());
+   }
+
+   @Test
+   void addTableWithAttributesDefaultsTheNameToTheLastEntity81176() throws Exception {
+      EditRequest req = attributesRequest(null, List.of(
+         Map.of("entity", "Order", "attribute", "Paid"),
+         Map.of("entity", "Customer", "attribute", "Name")));
+
+      Worksheet ws = runAttributesTable("TOK-81176-B", req, null);
+
+      assertNotNull(ws.getAssembly("Customer"));
+   }
+
+   @Test
+   void sameAttributeNameInTwoEntitiesGetsADistinctAlias81176() throws Exception {
+      EditRequest req = attributesRequest("Both", List.of(
+         Map.of("entity", "Customer", "attribute", "Company"),
+         Map.of("entity", "Supplier", "attribute", "Company")));
+
+      Worksheet ws = runAttributesTable("TOK-81176-C", req, null);
+
+      assertEquals(List.of("Customer.Company", "Supplier.Company=Company_1"),
+                   modelColumnNames(ws, "Both"));
+   }
+
+   @Test
+   void entityAttributeStringIsAcceptedAsRef81176() throws Exception {
+      EditRequest req = attributesRequest("Refs", List.of(
+         Map.of("ref", "Customer.Name"), Map.of("ref", "Dotted.Entity.Value")));
+
+      Worksheet ws = runAttributesTable("TOK-81176-D", req, null);
+
+      assertEquals(List.of("Customer.Name", "Dotted.Entity.Value"), modelColumnNames(ws, "Refs"));
+   }
+
+   @Test
+   void unknownEntityIsRefusedNamingTheListEntry81176() throws Exception {
+      EditRequest req = attributesRequest("T", List.of(
+         Map.of("entity", "Customer", "attribute", "Name"),
+         Map.of("entity", "Nope", "attribute", "Name")));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> runAttributesTable("TOK-81176-E", req, null));
+      assertTrue(ex.getMessage().contains("attributes[1]: entity not found: Nope"), ex.getMessage());
+   }
+
+   @Test
+   void unknownAttributeIsRefusedNamingTheListEntry81176() throws Exception {
+      EditRequest req = attributesRequest("T", List.of(
+         Map.of("entity", "Customer", "attribute", "Missing")));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> runAttributesTable("TOK-81176-F", req, null));
+      assertTrue(ex.getMessage().contains("attributes[0]: attribute not found: Customer.Missing"),
+                 ex.getMessage());
+   }
+
+   @Test
+   void malformedAndEmptyAttributesAreRefused81176() throws Exception {
+      PairingException empty = assertThrows(PairingException.class,
+         () -> runAttributesTable("TOK-81176-G", attributesRequest("T", List.of()), null));
+      assertTrue(empty.getMessage().contains("attributes must list at least one"),
+                 empty.getMessage());
+
+      PairingException partial = assertThrows(PairingException.class,
+         () -> runAttributesTable("TOK-81176-H",
+            attributesRequest("T", List.of(Map.of("entity", "Customer"))), null));
+      assertTrue(partial.getMessage().contains("attributes[0] needs both entity and attribute"),
+                 partial.getMessage());
+
+      PairingException badRef = assertThrows(PairingException.class,
+         () -> runAttributesTable("TOK-81176-I",
+            attributesRequest("T", List.of(Map.of("ref", "Customer"))), null));
+      assertTrue(badRef.getMessage().contains("is not an entity.attribute"), badRef.getMessage());
+   }
+
+   @Test
+   void anAttributeTheUserCannotSeeIsRefusedAndAnEntityWithNoneVisibleOffersNothing81176()
+      throws Exception
+   {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      EditRequest req = attributesRequest("T", List.of(
+         Map.of("entity", "Supplier", "attribute", "Company")));
+
+      // VPM hides every attribute of Supplier: nothing is visible for it.
+      PairingException none = assertThrows(PairingException.class,
+         () -> runWithVisibility("TOK-81176-N", req, agent, entity -> new XAttribute[0]));
+      assertTrue(none.getMessage().contains("attributes[0]: Supplier.Company is not accessible"),
+                 none.getMessage());
+
+      // Only Name of Customer is visible: Company is refused, Name is built.
+      EditRequest company = attributesRequest("T", List.of(
+         Map.of("entity", "Customer", "attribute", "Company")));
+      PairingException hidden = assertThrows(PairingException.class,
+         () -> runWithVisibility("TOK-81176-O", company, agent,
+            entity -> new XAttribute[] {new XAttribute("Name", "SA.CUSTOMERS", "NAME", XSchema.STRING)}));
+      assertTrue(hidden.getMessage().contains("Customer.Company is not accessible"),
+                 hidden.getMessage());
+   }
+
+   @Test
+   void aVisibilityLookupThatFailsRefusesTheRequest81176() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      EditRequest req = attributesRequest("T", List.of(
+         Map.of("entity", "Customer", "attribute", "Name")));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> runWithVisibility("TOK-81176-P", req, agent, entity -> {
+            throw new IllegalStateException("vpm unavailable");
+         }));
+      assertTrue(ex.getMessage().contains("could not check which attributes of Customer"),
+                 ex.getMessage());
+   }
+
+   /** Runs the request with the user's visible attributes given by {@code visible}. */
+   private Worksheet runWithVisibility(String token, EditRequest req, Principal agent,
+                                       java.util.function.Function<String, XAttribute[]> visible)
+      throws Exception
+   {
+      return runAttributesTable(token, req, null, visible);
+   }
+
+   @Test
+   void repeatedAttributeIsRefused81176() throws Exception {
+      EditRequest req = attributesRequest("T", List.of(
+         Map.of("entity", "Customer", "attribute", "Name"),
+         Map.of("ref", "Customer.Name")));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> runAttributesTable("TOK-81176-J", req, null));
+      assertTrue(ex.getMessage().contains("attributes[1] repeats Customer.Name"), ex.getMessage());
+   }
+
+   @Test
+   void singleEntityFormStillTakesEveryAttribute81176() throws Exception {
+      Map<String, Object> body = new java.util.LinkedHashMap<>();
+      body.put("op", "add_table");
+      body.put("table", "Customer");
+      body.put("datasource", "Examples/Orders");
+      body.put("logicalModel", "Order Model");
+      ObjectMapper mapper = new WebConfig().objectMapper();
+      EditRequest req = mapper.readValue(mapper.writeValueAsString(body), EditRequest.class);
+
+      Worksheet ws = runAttributesTable("TOK-81176-K", req, null);
+
+      assertEquals(List.of("Customer.Company", "Customer.Name"), modelColumnNames(ws, "Customer"));
+   }
+
+   @Test
+   void aTrapOnTheNewTableIsReportedAsANoteAndTheTableIsStillAdded81176() throws Exception {
+      EditRequest req = attributesRequest("Trapped", List.of(
+         Map.of("entity", "Customer", "attribute", "Name"),
+         Map.of("entity", "Order", "attribute", "Paid")));
+      String[] note = new String[1];
+
+      try(org.mockito.MockedStatic<WorksheetTrapCheck> trap =
+             mockStatic(WorksheetTrapCheck.class))
+      {
+         trap.when(() -> WorksheetTrapCheck.newTableTrap(any(), any()))
+            .thenReturn(java.util.Optional.of("Data-model trap: Fan Trap is on Order, Customer"));
+         Worksheet ws = runAttributesTable("TOK-81176-L", req, note);
+         assertNotNull(ws.getAssembly("Trapped"));
+      }
+
+      assertEquals("Data-model trap: Fan Trap is on Order, Customer", note[0]);
+   }
+
+   @Test
+   void noTrapMeansNoNote81176() throws Exception {
+      EditRequest req = attributesRequest("Clean", List.of(
+         Map.of("entity", "Customer", "attribute", "Name")));
+      String[] note = new String[1];
+
+      try(org.mockito.MockedStatic<WorksheetTrapCheck> trap =
+             mockStatic(WorksheetTrapCheck.class))
+      {
+         trap.when(() -> WorksheetTrapCheck.newTableTrap(any(), any()))
+            .thenReturn(java.util.Optional.empty());
+         runAttributesTable("TOK-81176-M", req, note);
+      }
+
+      assertNull(note[0]);
+   }
 }

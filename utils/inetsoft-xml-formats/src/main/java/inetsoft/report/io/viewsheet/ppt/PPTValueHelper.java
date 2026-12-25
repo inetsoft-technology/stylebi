@@ -128,7 +128,17 @@ public class PPTValueHelper {
    }
 
    public void setPadding(Insets padding) {
+      setPadding(padding, 1);
+   }
+
+   /**
+    * Set the padding of the text box, applied as the text box insets.
+    * @param padding the padding, or null to use the default 1pt insets.
+    * @param scale   the factor converting the padding units to points.
+    */
+   public void setPadding(Insets padding, double scale) {
       this.padding = padding;
+      this.paddingScale = scale;
    }
 
    /**
@@ -199,6 +209,20 @@ public class PPTValueHelper {
                                    (float) bounds.getWidth(),
                                    (float) bounds.getHeight());
 
+      // bug #78672, the padding is written as the insets of the text box below, so the
+      // text must wrap and be cut off inside the padded area, not the full bounds. use the
+      // same scale as the insets so the area matches what ppt lays out.
+      double padWidth = 0;
+      double cutoffHeight = bounds.getHeight();
+
+      if(padding != null) {
+         padWidth = (padding.left + padding.right) * paddingScale;
+         double padHeight = (padding.top + padding.bottom) * paddingScale;
+         inBounds.width -= (float) padWidth;
+         // padding larger than the box leaves no height, but the first line is always written
+         cutoffHeight = Math.max(0, cutoffHeight - padHeight);
+      }
+
       if(!format.isWrapping()) {
          inBounds.width -= 2; // must consider margin for ppt!
 
@@ -220,6 +244,11 @@ public class PPTValueHelper {
          if(isTableCell) {
             inBounds.width -= WRAP_GAP;
          }
+      }
+
+      if(padWidth > 0) {
+         // padding larger than the box, keep room for at least a character
+         inBounds.width = Math.max(inBounds.width, fontH);
       }
 
       Bounds outBounds = new Bounds();
@@ -249,7 +278,7 @@ public class PPTValueHelper {
 
          // if the next line is outside of printable area,
          // ignore the line, otherwise it overlaps with line below
-         if(y + fontH >= bounds.getHeight()) {
+         if(y + fontH >= cutoffHeight) {
             break;
          }
       }
@@ -329,10 +358,10 @@ public class PPTValueHelper {
       }
 
       if(padding != null) {
-         textbox.setLeftInset(padding.left);
-         textbox.setRightInset(padding.right);
-         textbox.setTopInset(padding.top);
-         textbox.setBottomInset(padding.bottom);
+         textbox.setLeftInset(padding.left * paddingScale);
+         textbox.setRightInset(padding.right * paddingScale);
+         textbox.setTopInset(padding.top * paddingScale);
+         textbox.setBottomInset(padding.bottom * paddingScale);
       }
       else {
          textbox.setLeftInset(1);
@@ -548,4 +577,5 @@ public class PPTValueHelper {
    private int WRAP_GAP = 4;
    private boolean shadowed;
    private Insets padding;
+   private double paddingScale = 1;
 }

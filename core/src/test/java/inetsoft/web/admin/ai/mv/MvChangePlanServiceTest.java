@@ -20,6 +20,7 @@ package inetsoft.web.admin.ai.mv;
 import inetsoft.mv.MVDef;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.ResolvedPlan;
 import inetsoft.web.admin.content.repository.MVSupportService;
 import inetsoft.web.admin.model.NameLabelTuple;
@@ -71,6 +72,7 @@ class MvChangePlanServiceTest {
       lenient().when(result.getStatus()).thenReturn(candidates);
       lenient().when(mvGateway.getAnalysisResult(eq("A1"), any())).thenReturn(result);
       availableCycles("MV Cycle");
+      lenient().when(mvGateway.existsInOrg(anyString(), anyString())).thenReturn(true);
    }
 
    @AfterEach
@@ -171,5 +173,83 @@ class MvChangePlanServiceTest {
       String msg = refused(change(MvChangeRequest.VERB_CREATE, "Nope", "NoSuchCycle"))
          .getMessage();
       assertTrue(msg.contains("changes[0].mvNames"), msg);
+   }
+
+   // Bug #82221: set_cycle on a candidate that was never created persists the candidate's
+   // definition (registers the mv) at low risk, so it is refused at resolve time.
+   @Test void setCycleOnNotYetCreatedCandidateIsRefused() {
+      lenient().when(mvGateway.existsInOrg(eq("MV2"), anyString())).thenReturn(false);
+      String msg = refused(change(MvChangeRequest.VERB_SET_CYCLE, "MV2", "MV Cycle")).getMessage();
+      assertTrue(msg.contains("changes[0].mvNames"), msg);
+      assertTrue(msg.contains("\"MV2\""), msg);
+      assertTrue(msg.contains("has not been created yet"), msg);
+   }
+
+   @Test void setCycleOnExistingMvStaysLowRisk() throws Exception {
+      lenient().when(mvGateway.existsInOrg(eq("MV2"), anyString())).thenReturn(false);
+      ResolvedPlan plan = resolve(change(MvChangeRequest.VERB_SET_CYCLE, "MV1", "MV Cycle"));
+      assertEquals(AdminChangeRecord.RISK_LOW, plan.changes().get(0).risk());
+      assertFalse(plan.requiresAgentSignoff());
+   }
+
+   @Test void unknownCycleOnNotYetCreatedCandidateKeepsCycleRefusal() {
+      lenient().when(mvGateway.existsInOrg(eq("MV2"), anyString())).thenReturn(false);
+      String msg = refused(change(MvChangeRequest.VERB_SET_CYCLE, "MV2", "NoSuchCycle"))
+         .getMessage();
+      assertTrue(msg.contains("changes[0].cycle"), msg);
+   }
+
+   // Bug #83644: a create whose source was deleted after the analysis must be refused at resolve.
+
+   @Test void createIsRefusedWhenSourceWorksheetWasDeleted() throws Exception {
+      sourcesMissing("MV1", "1^2^__NULL__^ws1^host-org");
+      String msg = refused(change(MvChangeRequest.VERB_CREATE, "MV1", null)).getMessage();
+      assertTrue(msg.contains("changes[0].mvNames"), msg);
+      assertTrue(msg.contains("\"MV1\""), msg);
+      assertTrue(msg.contains("1^2^__NULL__^ws1^host-org"), msg);
+      assertTrue(msg.contains("analyze_mv"), msg);
+   }
+
+   @Test void createIsRefusedWhenSourceViewsheetWasDeleted() throws Exception {
+      sourcesMissing("MV1", "1^128^__NULL__^vs1^host-org");
+      String msg = refused(change(MvChangeRequest.VERB_CREATE, "MV1", null)).getMessage();
+      assertTrue(msg.contains("1^128^__NULL__^vs1^host-org"), msg);
+   }
+
+   @Test void createIsRefusedWhenParentViewsheetWasDeleted() throws Exception {
+      sourcesMissing("MV1", "1^128^__NULL__^parent-vs^host-org");
+      String msg = refused(change(MvChangeRequest.VERB_CREATE, "MV1", null)).getMessage();
+      assertTrue(msg.contains("parent-vs"), msg);
+   }
+
+   @Test void createIsAcceptedWhenEverySourceExists() throws Exception {
+      ResolvedPlan plan = resolve(change(MvChangeRequest.VERB_CREATE, "MV1", null));
+      assertEquals(AdminChangeRecord.RISK_HIGH, plan.changes().get(0).risk());
+   }
+
+   @Test void setCycleIsNotRefusedWhenSourceIsMissing() throws Exception {
+      sourcesMissing("MV1", "1^2^__NULL__^ws1^host-org");
+      ResolvedPlan plan = resolve(change(MvChangeRequest.VERB_SET_CYCLE, "MV1", "MV Cycle"));
+      assertEquals(AdminChangeRecord.RISK_LOW, plan.changes().get(0).risk());
+   }
+
+   private void sourcesMissing(String mvName, String... ids) throws Exception {
+      MVDef def = candidateDef(mvName);
+      lenient().when(mvGateway.missingSources(def)).thenReturn(List.of(ids));
+   }
+
+   private MVDef candidateDef(String mvName) {
+      try {
+         for(MVSupportService.MVStatus s : mvGateway.getAnalysisResult("A1", user).getStatus()) {
+            if(s.getDefinition().getName().equals(mvName)) {
+               return s.getDefinition();
+            }
+         }
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
+      throw new IllegalArgumentException(mvName);
    }
 }

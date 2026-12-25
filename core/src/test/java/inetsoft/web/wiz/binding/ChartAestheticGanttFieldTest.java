@@ -150,6 +150,79 @@ class ChartAestheticGanttFieldTest {
       assertField(CategoricalTextureFrame.class, bars.getTextureFrame(), "the bars");
    }
 
+   /** Bug #81486: the bars and the markers carry different colour fields, one write each. */
+   @Test
+   void aMeasureScopedColorWriteBindsStartAndMilestoneIndependently() throws Exception {
+      Pipeline gantt = pipeline(true);
+      FieldRef status = new FieldRef("STATUS", "dimension", null, null, null);
+      VSAestheticRef leftover = new VSAestheticRef();
+      leftover.setDataRef(dimension());
+      gantt.info().setColorField(leftover);
+
+      gantt.service.setField("tok", principal(), "Chart1", "color", PHASE, null, "START", "");
+      gantt.service.setField("tok", principal(), "Chart1", "color", status, null, "MILESTONE", "");
+
+      GanttVSChartInfo info = gantt.info();
+      assertEquals("PHASE", fieldName(info.getStartField(), "color"));
+      assertEquals("STATUS", fieldName(info.getMilestoneField(), "color"),
+                   "the second write must not overwrite the first");
+      assertNull(fieldName(info.getEndField(), "color"));
+      assertNull(info.getColorField(), "a chart-level leftover is cleared as setGanttField does");
+
+      @SuppressWarnings("unchecked")
+      Map<String, FieldRef> byMeasure =
+         (Map<String, FieldRef>) gantt.read("color").get("fieldRefsByMeasure");
+      assertEquals("PHASE", byMeasure.get("START").column());
+      assertEquals("STATUS", byMeasure.get("MILESTONE").column());
+   }
+
+   @Test
+   void measureAllOnAGanttWritesStartAndMilestoneAndClearTakesOneMeasure() throws Exception {
+      Pipeline gantt = pipeline(true);
+
+      gantt.service.setField("tok", principal(), "Chart1", "color", PHASE, null, "all", "");
+
+      assertEquals("PHASE", fieldName(gantt.info().getStartField(), "color"));
+      assertEquals("PHASE", fieldName(gantt.info().getMilestoneField(), "color"));
+
+      gantt.service.clearField("tok", principal(), "Chart1", "color", "MILESTONE", "");
+
+      assertEquals("PHASE", fieldName(gantt.info().getStartField(), "color"));
+      assertNull(fieldName(gantt.info().getMilestoneField(), "color"));
+   }
+
+   /** The milestone marker never draws a shape field, so a per-measure write must not store one. */
+   @Test
+   void aMeasureScopedShapeWriteTargetsTheStartOnly() throws Exception {
+      Pipeline gantt = pipeline(true);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> gantt.service.setField("tok", principal(), "Chart1", "shape", PHASE, null,
+                                      "MILESTONE", ""));
+      assertTrue(e.getMessage().contains("MILESTONE"), e.getMessage());
+      assertNull(fieldName(gantt.info().getMilestoneField(), "shape"));
+
+      gantt.service.setField("tok", principal(), "Chart1", "shape", PHASE, null, "all", "");
+
+      assertEquals("PHASE", fieldName(gantt.info().getStartField(), "shape"));
+      assertNull(fieldName(gantt.info().getMilestoneField(), "shape"));
+
+      gantt.service.setField("tok", principal(), "Chart1", "shape", PHASE, null, "START", "");
+      assertEquals("PHASE", fieldName(gantt.info().getStartField(), "shape"));
+   }
+
+   @Test
+   void aMeasureScopedWriteNamingTheEndFieldIsRefused() throws Exception {
+      Pipeline gantt = pipeline(true);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> gantt.service.setField("tok", principal(), "Chart1", "color", PHASE, null, "END",
+                                      ""));
+      assertTrue(e.getMessage().contains("START") && e.getMessage().contains("MILESTONE"),
+                 e.getMessage());
+      assertNull(fieldName(gantt.info().getEndField(), "color"));
+   }
+
    @Test
    void aGanttWithoutAMilestoneBindsTheStartFieldOnly() throws Exception {
       Pipeline gantt = pipeline(false);
@@ -242,6 +315,56 @@ class ChartAestheticGanttFieldTest {
       assertTrue(e.getMessage().contains("Gantt"), e.getMessage());
    }
 
+   /**
+    * Bug #80119: with the shape field already bound, a line frame that varies by category is
+    * refused by naming the channel to use, not by telling the caller to bind a field first (they
+    * already did, so that advice is circular).
+    */
+   @Test
+   void aGanttLineFrameRefusalWithShapeBoundDoesNotAskToBindAFieldFirst() throws Exception {
+      Pipeline gantt = pipeline(true);
+      gantt.service.setField("tok", principal(), "Chart1", "shape", PHASE, null, "");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> gantt.service.setFrame("tok", principal(), "Chart1", "line",
+                                      Map.of("type", "categorical"), ""));
+      assertTrue(e.getMessage().contains("line channel"), e.getMessage());
+      assertFalse(e.getMessage().contains("bind a field"), e.getMessage());
+      assertFalse(e.getMessage().contains("set_aesthetic_field first"), e.getMessage());
+      assertTrue(e.getMessage().contains("channel: \"texture\""), e.getMessage());
+   }
+
+   /**
+    * Shape lives on the start field only, so targeting the milestone measure must still see it
+    * as bound: same refusal, no "bind a field first" advice.
+    */
+   @Test
+   void aGanttLineFrameRefusalOnTheMilestoneMeasureSeesShapeAsBound() throws Exception {
+      Pipeline gantt = pipeline(true);
+      gantt.service.setField("tok", principal(), "Chart1", "shape", PHASE, null, "");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> gantt.service.setFrame("tok", principal(), "Chart1", "line",
+                                      Map.of("type", "categorical"), "MILESTONE", ""));
+      assertTrue(e.getMessage().contains("its shape field 'PHASE' is bound"), e.getMessage());
+      assertTrue(e.getMessage().contains("channel: \"texture\""), e.getMessage());
+      assertFalse(e.getMessage().contains("bind a dimension"), e.getMessage());
+      assertFalse(e.getMessage().contains("bind a field"), e.getMessage());
+   }
+
+   /** A bound shape field says nothing about colour: its Gantt guidance must stay. */
+   @Test
+   void aGanttColorFrameRefusalKeepsTheGanttGuidanceWhenShapeIsBound() throws Exception {
+      Pipeline gantt = pipeline(true);
+      gantt.service.setField("tok", principal(), "Chart1", "shape", PHASE, null, "");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> gantt.service.setFrame("tok", principal(), "Chart1", "color",
+                                      Map.of("type", "palette", "palette", "Blues"), ""));
+      assertTrue(e.getMessage().contains("This is a Gantt chart: bind a field with " +
+                                         "set_aesthetic_field first"), e.getMessage());
+   }
+
    private static String fieldName(ChartRef ref, String channel) {
       ChartBindable bindable = (ChartBindable) ref;
       AestheticRef field = switch(channel) {
@@ -327,6 +450,33 @@ class ChartAestheticGanttFieldTest {
       aggregate.setDataRef(new AttributeRef(column));
       aggregate.setFormula(AggregateFormula.NONE);
       return aggregate;
+   }
+
+   private static FieldRef withResetCalc(String column, String agg) {
+      inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo calc =
+         new inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo();
+      calc.setAggregate(agg);
+      return new FieldRef(column, "measure", agg, null, null, null, null, null, calc);
+   }
+
+   private static List<String> resetNotes(List<String> returned) {
+      return returned.stream().filter(n -> n.startsWith("Binding reset: ")).toList();
+   }
+
+   /** Bug #80648: the Gantt route into bindField reports the reset too. */
+   @Test
+   void aGanttFormulaChangeThatDropsACalculatorReturnsTheResetNote() throws Exception {
+      Pipeline gantt = pipeline(true);
+      gantt.service.setField("tok", principal(), "Chart1", "color", withResetCalc("START", "Sum"),
+                             null, "");
+      ChartBindingMutator.drainNotes();
+
+      List<String> returned = gantt.service.setField(
+         "tok", principal(), "Chart1", "color",
+         new FieldRef("START", "measure", "Average", null, null), null, "");
+
+      assertFalse(resetNotes(returned).isEmpty(), returned.toString());
+      assertTrue(resetNotes(returned).get(0).contains("Sum to Average"), returned.toString());
    }
 
    private static Principal principal() {

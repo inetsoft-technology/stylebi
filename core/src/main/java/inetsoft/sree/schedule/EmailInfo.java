@@ -41,6 +41,25 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
    }
 
    /**
+    * Copies the settings. The fields are texts and flags, which the copy may share, except the
+    * CSV settings: the copy gets its own {@link CSVConfig} object (a field copy, so setting the
+    * delimiter, quote or flags on the copy leaves the original alone). That object's list of
+    * tables to export is not copied: it is only ever replaced through its setter, never changed
+    * in place, so the copy and the original may share it.
+    */
+   @Override
+   public Object clone() {
+      try {
+         EmailInfo copy = (EmailInfo) super.clone();
+         copy.csvConfig = csvConfig == null ? null : (CSVConfig) csvConfig.clone();
+         return copy;
+      }
+      catch(CloneNotSupportedException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   /**
     * Set the emails to send the report.
     * @param emails comma separated email list.
     */
@@ -267,6 +286,12 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
 
       from = tag.getAttribute("from");
       from = byteDecode(from);
+
+      // Bug #79654, the former built-in default is not a configured address; treat it as unset
+      // so the sender falls back to mail.from.address
+      if(LEGACY_DEFAULT_FROM.equals(from)) {
+         from = null;
+      }
 
       format = tag.getAttribute("format");
       format = byteDecode(format);
@@ -538,8 +563,10 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
     */
    private static final String XML_ILLEGAL_CHARS_ATTR = "ctrlEncoded";
 
+   private static final String LEGACY_DEFAULT_FROM = "stylereport@inetsoft.com";
+
    private String emails = "";
-   private String from = "stylereport@inetsoft.com";
+   private String from = null;
    private String ccAddresses;
    private String bccAddresses;
    private String format = "PDF";

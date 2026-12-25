@@ -22,6 +22,7 @@ import inetsoft.sree.security.OrganizationManager;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
+import inetsoft.web.admin.ai.StorageBackupPolicy;
 import inetsoft.web.admin.ai.TaskAuditToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -83,10 +84,14 @@ public class ScheduleCycleChangePlanService {
 
       String planHash = hash(changes);
       String task = req.getTask().trim();
-      // requiresStorageBackup: unconditionally true, every verb here mutates the cycle store.
+      // requiresStorageBackup: false only when every change is a cycle create (a create refuses an
+      // existing name and its undo deletes the new cycle; Bug #80650, see StorageBackupPolicy).
       // requiresAgentSignoff: unconditionally true (decision D8).
-      return new ResolvedPlan(task, Collections.unmodifiableList(changes), true, true, planHash,
-                              TaskAuditToken.issue(planHash, task));
+      boolean requiresBackup = StorageBackupPolicy.requiresBackup(
+         req.getChanges(),
+         c -> ScheduleCycleChangeRequest.VERB_CREATE.equals(normalizeVerb("", c.verb())));
+      return new ResolvedPlan(task, Collections.unmodifiableList(changes), requiresBackup, true,
+                              planHash, TaskAuditToken.issue(planHash, task));
    }
 
    private PlanChange resolveOne(String label, ScheduleCycleChangeRequest change, Principal user,
@@ -153,7 +158,11 @@ public class ScheduleCycleChangePlanService {
             label + ".spec.name: a scheduled cycle named \"" + name + "\" already exists");
       }
 
-      ScheduleConditionConverter.requireKnownTimeRanges(
+      ScheduleConditionConverter.refuseTimeRanges(
+         label + ".spec.conditions", change.spec().conditions());
+      ScheduleConditionConverter.refuseRunOnce(
+         label + ".spec.conditions", change.spec().conditions());
+      ScheduleConditionConverter.requireTimeOfDayInRange(
          label + ".spec.conditions", change.spec().conditions());
       ScheduleConditionConverter.requireKnownTimeZones(
          label + ".spec.conditions", change.spec().conditions());
@@ -200,6 +209,9 @@ public class ScheduleCycleChangePlanService {
       String newName = isBlank(spec.name()) ? currentName : spec.name().trim();
 
       if(!newName.equals(currentName)) {
+         // a rename target is a name used by this submission too (Bug #79525)
+         requireUnseen(label + ".spec.name", newName, seenNames);
+
          if(cycleGateway.cycleExists(newName, user)) {
             throw new IllegalArgumentException(
                label + ".spec.name: a scheduled cycle named \"" + newName + "\" already exists");
@@ -219,7 +231,11 @@ public class ScheduleCycleChangePlanService {
       }
 
       if(spec.conditions() != null) {
-         ScheduleConditionConverter.requireKnownTimeRanges(
+         ScheduleConditionConverter.refuseTimeRanges(
+            label + ".spec.conditions", spec.conditions());
+         ScheduleConditionConverter.refuseRunOnce(
+            label + ".spec.conditions", spec.conditions());
+         ScheduleConditionConverter.requireTimeOfDayInRange(
             label + ".spec.conditions", spec.conditions());
          ScheduleConditionConverter.requireKnownTimeZones(
             label + ".spec.conditions", spec.conditions());
@@ -234,7 +250,14 @@ public class ScheduleCycleChangePlanService {
       proposed.setOrgId(orgId);
       proposed.setEnabled(current.isEnabled());
       proposed.setConditions(conditions);
-      proposed.setInfo(current.getInfo());
+
+      // ScheduleCycleService#editCycle stores the carried-over info under the new name, so the
+      // projection must too; clone so the current asset's info (and currentValue) stay untouched.
+      DataCycleManager.CycleInfo proposedInfo = current.getInfo() == null
+         ? new DataCycleManager.CycleInfo(newName, orgId)
+         : (DataCycleManager.CycleInfo) current.getInfo().clone();
+      proposedInfo.setName(newName);
+      proposed.setInfo(proposedInfo);
 
       String currentProjection = AdminScheduleCycleGateway.projectXml(current);
       String proposedProjection = AdminScheduleCycleGateway.projectXml(proposed);

@@ -1677,6 +1677,121 @@ class ChartRegionPropertyServiceTest {
       LegendFormatDialogModel model = legendModel();
       model.setDimension(dimension);
       model.setTime(time);
+      // The dialog shows Ignore Null when dimension && field != null; this legend has a field.
+      model.getLegendFormatGeneralPaneModel().setNotShowNullVisible(dimension);
+      when(h.regions.getLegendFormatDialogModel(anyString(), anyString(), anyString(), anyString(),
+                                                any(Principal.class)))
+         .thenReturn(model);
+      return h;
+   }
+
+   /**
+    * A legend model built by the real dialog constructor, as {@code ChartRegionHandler
+    * .createLegendFormatDialogModel} builds it, so {@code notShowNullVisible} is the model's own
+    * {@code dimension && field != null}. The descriptors and the area are bare mocks (the real
+    * descriptors need a Spring context, see {@link #viewsheet(boolean, String)}).
+    */
+   private static LegendFormatDialogModel realLegendModel(boolean dimension, boolean time,
+                                                          String field)
+   {
+      inetsoft.report.composition.region.ChartArea area =
+         mock(inetsoft.report.composition.region.ChartArea.class);
+      inetsoft.report.composition.region.LegendsArea legendsArea =
+         mock(inetsoft.report.composition.region.LegendsArea.class);
+      when(area.getLegendsArea()).thenReturn(legendsArea);
+      when(legendsArea.getLegendAreas())
+         .thenReturn(new inetsoft.report.composition.region.LegendArea[0]);
+      inetsoft.uql.viewsheet.graph.ChartInfo info = mock(inetsoft.uql.viewsheet.graph.ChartInfo.class);
+      inetsoft.uql.viewsheet.graph.LegendsDescriptor legends =
+         mock(inetsoft.uql.viewsheet.graph.LegendsDescriptor.class);
+      inetsoft.uql.viewsheet.graph.LegendDescriptor legend =
+         mock(inetsoft.uql.viewsheet.graph.LegendDescriptor.class);
+      return new LegendFormatDialogModel(info, legends, legend, area, List.of(), "Color", field,
+                                         "Measures", dimension, time, false);
+   }
+
+   private Harness legendHarness(LegendFormatDialogModel model) throws Exception {
+      Harness h = harness();
+      when(h.regions.getLegendFormatDialogModel(anyString(), anyString(), anyString(), anyString(),
+                                                any(Principal.class)))
+         .thenReturn(model);
+      return h;
+   }
+
+   /**
+    * Bug #80505 item 1: the automatic multi-measure legend is a dimension frame with no field, so
+    * the dialog hides Ignore Null there. The guard, the list row and the list note follow the
+    * model's own flag instead of dimension alone, and nothing is stored.
+    */
+   @Test
+   void refusesNotShowNullOnADimensionLegendWithNoFieldBound() throws Exception {
+      LegendFormatDialogModel model = realLegendModel(true, false, null);
+      assertTrue(model.isDimension());
+      assertFalse(model.getLegendFormatGeneralPaneModel().isNotShowNullVisible());
+      Harness h = legendHarness(model);
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                             Map.of("notShowNull", true), ""));
+
+      assertTrue(thrown.getMessage().contains("notShowNull"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("no dimension field"), thrown.getMessage());
+      verifyNoLegendWrite(h);
+   }
+
+   @Test
+   void acceptsFalseNotShowNullOnADimensionLegendWithNoFieldBound() throws Exception {
+      Harness h = legendHarness(realLegendModel(true, false, null));
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                    Map.of("notShowNull", false), "");
+
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(), any(),
+                                                   anyString(), any(Principal.class), any());
+   }
+
+   @Test
+   void listFlagsNotShowNullInapplicableOnADimensionLegendWithNoFieldBound() throws Exception {
+      Harness h = legendHarness(realLegendModel(true, false, null));
+
+      Map<String, Object> listed = h.service.list("tok", principal(), "Chart1", "legend", "0", null);
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
+      Map<String, Object> notShowNull = props.stream()
+         .filter(p -> "notShowNull".equals(p.get("name"))).findFirst().orElseThrow();
+      assertEquals(false, notShowNull.get("applies"));
+      assertTrue(String.valueOf(listed.get("note")).contains("notShowNull (marked applies:false)"),
+                 String.valueOf(listed.get("note")));
+   }
+
+   /** Control: the same real model with a field bound still takes notShowNull and lists it as applicable. */
+   @Test
+   void stillAcceptsNotShowNullOnADimensionLegendWithAFieldBound() throws Exception {
+      LegendFormatDialogModel model = realLegendModel(true, false, "Customer:Region");
+      assertTrue(model.getLegendFormatGeneralPaneModel().isNotShowNullVisible());
+      Harness h = legendHarness(model);
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                    Map.of("notShowNull", true), "");
+
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(), any(),
+                                                   anyString(), any(Principal.class), any());
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>)
+         h.service.list("tok", principal(), "Chart1", "legend", "0", null).get("properties");
+      Map<String, Object> notShowNull = props.stream()
+         .filter(p -> "notShowNull".equals(p.get("name"))).findFirst().orElseThrow();
+      assertFalse(notShowNull.containsKey("applies"));
+   }
+
+   /** A measure legend whose Scale tab hides Reverse, as a treemap Size legend does. */
+   private Harness reverseHiddenLegendHarness() throws Exception {
+      Harness h = harness();
+      LegendFormatDialogModel model = legendModel();
+      model.getLegendScalePaneModel().setReverseVisible(false);
       when(h.regions.getLegendFormatDialogModel(anyString(), anyString(), anyString(), anyString(),
                                                 any(Principal.class)))
          .thenReturn(model);
@@ -1753,6 +1868,60 @@ class ChartRegionPropertyServiceTest {
    }
 
    @Test
+   void refusesNotShowNullOnMeasureLegend() throws Exception {
+      Harness h = legendHarness(false, false);
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                             Map.of("notShowNull", true), ""));
+
+      assertTrue(thrown.getMessage().contains("notShowNull"));
+      verifyNoLegendWrite(h);
+   }
+
+   /**
+    * A time-scale legend also refuses notShowNull, but for UI parity (the Composer's dialog hides
+    * the control there too, same as for a dimension-only measure legend), not because the engine
+    * is verified to ignore it the way it is for a measure legend -- TimeScale does read
+    * Scale.NO_NULL, unlike LinearScale/LogScale/PowerScale.
+    */
+   @Test
+   void refusesNotShowNullOnTimeLegend() throws Exception {
+      Harness h = legendHarness(false, true);
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                             Map.of("notShowNull", true), ""));
+
+      assertTrue(thrown.getMessage().contains("notShowNull"));
+      verifyNoLegendWrite(h);
+   }
+
+   @Test
+   void acceptsNotShowNullOnDimensionLegend() throws Exception {
+      Harness h = legendHarness(true, false);
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                    Map.of("notShowNull", true), "");
+
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(), any(),
+                                                   anyString(), any(Principal.class), any());
+   }
+
+   @Test
+   void acceptsFalseNotShowNullOnMeasureLegend() throws Exception {
+      Harness h = legendHarness(false, false);
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                    Map.of("notShowNull", false), "");
+
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(), any(),
+                                                   anyString(), any(Principal.class), any());
+   }
+
+   @Test
    void staleLegendScaleValueNotInPatchIsNotRefused() throws Exception {
       Harness h = harness();
       LegendFormatDialogModel model = legendModel();
@@ -1803,8 +1972,37 @@ class ChartRegionPropertyServiceTest {
 
       @SuppressWarnings("unchecked")
       List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
-      assertTrue(props.stream().noneMatch(p -> p.containsKey("applies")));
-      assertNull(listed.get("note"));
+      List<String> scaleKeys = List.of("logarithmicScale", "reverse", "includeZero");
+      assertTrue(props.stream().filter(p -> scaleKeys.contains(p.get("name")))
+                    .noneMatch(p -> p.containsKey("applies")));
+      assertFalse(String.valueOf(listed.get("note")).contains("dimension/date"));
+   }
+
+   @Test
+   void listFlagsNotShowNullInapplicableOnMeasureLegend() throws Exception {
+      Harness h = legendHarness(false, false);
+
+      Map<String, Object> listed = h.service.list("tok", principal(), "Chart1", "legend", "0", null);
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
+      Map<String, Object> notShowNull = props.stream()
+         .filter(p -> "notShowNull".equals(p.get("name"))).findFirst().orElseThrow();
+      assertEquals(false, notShowNull.get("applies"));
+      assertTrue(String.valueOf(listed.get("note")).contains("bound to a dimension"));
+   }
+
+   @Test
+   void listDoesNotFlagNotShowNullOnDimensionLegend() throws Exception {
+      Harness h = legendHarness(true, false);
+
+      Map<String, Object> listed = h.service.list("tok", principal(), "Chart1", "legend", "0", null);
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
+      Map<String, Object> notShowNull = props.stream()
+         .filter(p -> "notShowNull".equals(p.get("name"))).findFirst().orElseThrow();
+      assertFalse(notShowNull.containsKey("applies"));
    }
 
    /**
@@ -2376,6 +2574,103 @@ class ChartRegionPropertyServiceTest {
       verifyNoInteractions(h.regions);
    }
 
+   private static Viewsheet candleLike(int chartType, ChartRef[] x, ChartRef[] y) {
+      Viewsheet vs = withRuntimeFields(withShelves(mixedShelfViewsheet(new ChartRef[0]), x, y));
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("Chart1")).getVSChartInfo();
+      when(info.getChartType()).thenReturn(chartType);
+      return vs;
+   }
+
+   private void assertIncrementAccepted(Harness h, String field) throws Exception {
+      stubAxisModel(h);
+
+      h.service.set("tok", principal(), "Chart1", "axis", "x", field,
+                    Map.of("increment", "6"), "");
+
+      verify(h.regions).setAxisPropertyDialogModel(anyString(), anyString(), anyString(), anyInt(),
+                                                   any(), any(), anyString(), any(Principal.class),
+                                                   any());
+   }
+
+   /** Bug #80340: a candle chart keeps its measures on OHLC shelves, so its x date is innermost. */
+   @Test
+   void acceptsIncrementOnACandleChartTimeSeriesXAxis() throws Exception {
+      Harness h = harness(candleLike(GraphTypes.CHART_CANDLE,
+                                     new ChartRef[] { dateDim() }, new ChartRef[0]));
+
+      assertIncrementAccepted(h, "Year(ORDER_DATE)");
+   }
+
+   @Test
+   void acceptsIncrementOnAStockChartTimeSeriesXAxis() throws Exception {
+      Harness h = harness(candleLike(GraphTypes.CHART_STOCK,
+                                     new ChartRef[] { dateDim() }, new ChartRef[0]));
+
+      assertIncrementAccepted(h, "Year(ORDER_DATE)");
+   }
+
+   @Test
+   void stillRefusesIncrementOnADateDimensionOnACandleChartYShelf() {
+      Harness h = harness(candleLike(GraphTypes.CHART_CANDLE,
+                                     new ChartRef[0], new ChartRef[] { dateDim() }));
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "axis", "y", "Year(ORDER_DATE)",
+                             Map.of("increment", "3"), ""));
+
+      assertTrue(thrown.getMessage().contains("increment"), thrown.getMessage());
+      verifyNoInteractions(h.regions);
+   }
+
+   @Test
+   void acceptsIncrementOnlyOnTheDateOfACandleChartCategoryAndDateXShelf() throws Exception {
+      Harness h = harness(candleLike(GraphTypes.CHART_CANDLE,
+                                     new ChartRef[] { categoryDim(), dateDim() }, new ChartRef[0]));
+      assertIncrementAccepted(h, "Year(ORDER_DATE)");
+
+      Harness other = harness(candleLike(GraphTypes.CHART_CANDLE,
+                                         new ChartRef[] { categoryDim(), dateDim() },
+                                         new ChartRef[0]));
+      assertThrows(IllegalArgumentException.class,
+         () -> other.service.set("tok", principal(), "Chart1", "axis", "x", "STATE",
+                                 Map.of("increment", "3"), ""));
+      verifyNoInteractions(other.regions);
+   }
+
+   @Test
+   void stillRefusesIncrementOnALineChartWithAnEmptyYShelfOrADateFollowedByAMeasure() {
+      Harness empty = harness(candleLike(GraphTypes.CHART_LINE,
+                                         new ChartRef[] { dateDim() }, new ChartRef[0]));
+      assertThrows(IllegalArgumentException.class,
+         () -> empty.service.set("tok", principal(), "Chart1", "axis", "x", "Year(ORDER_DATE)",
+                                 Map.of("increment", "3"), ""));
+      verifyNoInteractions(empty.regions);
+
+      Harness followed = harness(candleLike(GraphTypes.CHART_LINE,
+                                            new ChartRef[] { dateDim(), measureRef() },
+                                            new ChartRef[] { measureRef() }));
+      assertThrows(IllegalArgumentException.class,
+         () -> followed.service.set("tok", principal(), "Chart1", "axis", "x", "Year(ORDER_DATE)",
+                                    Map.of("increment", "3"), ""));
+      verifyNoInteractions(followed.regions);
+   }
+
+   @Test
+   void listsIncrementAsApplicableOnACandleChartTimeSeriesXAxis() throws Exception {
+      Harness h = harness(candleLike(GraphTypes.CHART_CANDLE,
+                                     new ChartRef[] { dateDim() }, new ChartRef[0]));
+      stubAxisModel(h);
+
+      Map<String, Object> listed =
+         h.service.list("tok", principal(), "Chart1", "axis", "x", "Year(ORDER_DATE)");
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
+      Map<String, Object> inc = props.stream().filter(p -> "increment".equals(p.get("name")))
+         .findFirst().orElseThrow();
+      assertFalse(Boolean.FALSE.equals(inc.get("applies")), String.valueOf(inc));
+   }
+
    private static VSChartAggregateRef measureRef() {
       VSChartAggregateRef measure = mock(VSChartAggregateRef.class);
       when(measure.isDiscrete()).thenReturn(false);
@@ -2443,6 +2738,7 @@ class ChartRegionPropertyServiceTest {
    void aDateMeasureAxisTakesADateRangeAndStoresItExactly() throws Exception {
       VSChartAggregateRef date = mock(VSChartAggregateRef.class);
       when(date.isDiscrete()).thenReturn(false);
+      when(date.getAxisDescriptor()).thenReturn(mock(AxisDescriptor.class));
       when(date.getFullName()).thenReturn("Max(ORDER_DATE)");
       when(date.getName()).thenReturn("ORDER_DATE");
       when(date.getDataType()).thenReturn(XSchema.DATE);
@@ -2463,6 +2759,683 @@ class ChartRegionPropertyServiceTest {
                                                    any(Principal.class), any());
    }
 
+   /**
+    * Bug #79294: a non-numeric value on an axis that refuses the key gets the axis-kind reason,
+    * not a "finite number" message that steers the caller into that refusal.
+    */
+   @Test
+   void aNonNumericValueOnADimensionAxisGetsTheLinearAxisReason() {
+      Harness h = harness();
+      Map<String, Object> patch = new java.util.LinkedHashMap<>();
+      patch.put("minimum", "2025-01-01");
+      patch.put("maximum", "x");
+      patch.put("minorIncrement", "abc");
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "axis", "x", null, patch, ""));
+
+      assertTrue(thrown.getMessage().contains("only apply to a linear (measure) axis"),
+                 thrown.getMessage());
+      assertFalse(thrown.getMessage().contains("finite number"), thrown.getMessage());
+      verifyNoInteractions(h.regions);
+   }
+
+   @Test
+   void aNonNumericValueOnALinearAxisStillGetsTheFiniteNumberReason() {
+      Harness h = harness();
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "axis", "y", null,
+                             Map.of("minimum", "abc"), ""));
+
+      assertTrue(thrown.getMessage().contains("finite number"), thrown.getMessage());
+      verifyNoInteractions(h.regions);
+   }
+
+   @Test
+   void listFlagsTheLinearOnlyKeysOnADimensionAxis() throws Exception {
+      Harness h = harness();
+      stubAxisModel(h);
+
+      Map<String, Object> flagged = flaggedKeys(
+         h.service.list("tok", principal(), "Chart1", "axis", "x", null));
+
+      assertEquals(java.util.Set.of("minimum", "maximum", "reverse", "logarithmicScale", "shared",
+                                    "minorIncrement", "increment"), flagged.keySet());
+      assertTrue(flagged.get("minimum").toString().contains("whatever the value"));
+   }
+
+   @Test
+   void listFlagsTheNonLinearOnlyKeysOnAMeasureAxis() throws Exception {
+      Harness h = harness();
+      stubAxisModel(h);
+
+      Map<String, Object> flagged = flaggedKeys(
+         h.service.list("tok", principal(), "Chart1", "axis", "y", null));
+
+      assertEquals(java.util.Set.of("ignoreNull", "truncate"), flagged.keySet());
+   }
+
+   @Test
+   void listFlagsTheIgnoredKeysOnATimeAxis() throws Exception {
+      VSChartAggregateRef date = mock(VSChartAggregateRef.class);
+      when(date.isDiscrete()).thenReturn(false);
+      when(date.getFullName()).thenReturn("Max(ORDER_DATE)");
+      when(date.getName()).thenReturn("ORDER_DATE");
+      when(date.getDataType()).thenReturn(XSchema.DATE);
+      Harness h = harness(withShelves(viewsheet(false), new ChartRef[0], new ChartRef[] { date }));
+      stubAxisModel(h);
+
+      Map<String, Object> flagged = flaggedKeys(
+         h.service.list("tok", principal(), "Chart1", "axis", "y", null));
+
+      assertEquals(java.util.Set.of("logarithmicScale", "reverse", "shared", "minorIncrement",
+                                    "ignoreNull", "truncate"), flagged.keySet());
+   }
+
+   /** The names listed with {@code applies:false}, mapped to their reasons. */
+   private static Map<String, Object> flaggedKeys(Map<String, Object> listed) {
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
+      Map<String, Object> flagged = new java.util.LinkedHashMap<>();
+
+      for(Map<String, Object> p : props) {
+         if(Boolean.FALSE.equals(p.get("applies"))) {
+            assertNotNull(p.get("reason"), (String) p.get("name"));
+            flagged.put((String) p.get("name"), p.get("reason"));
+         }
+      }
+
+      return flagged;
+   }
+
+   /** Bug #79294: a treemap Size legend has no reverse; the engine ignores it there. */
+   @Test
+   void refusesReverseOnALegendWhoseScalePaneHidesIt() throws Exception {
+      Harness h = reverseHiddenLegendHarness();
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                             Map.of("reverse", true), ""));
+
+      assertTrue(thrown.getMessage().contains("'reverse'"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("treemap Size legend"), thrown.getMessage());
+      verifyNoLegendWrite(h);
+   }
+
+   @Test
+   void acceptsFalseReverseOnALegendWhoseScalePaneHidesIt() throws Exception {
+      Harness h = reverseHiddenLegendHarness();
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                    Map.of("reverse", false, "logarithmicScale", true), "");
+
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(), any(),
+                                                   anyString(), any(Principal.class), any());
+   }
+
+   @Test
+   void listFlagsReverseOnALegendWhoseScalePaneHidesIt() throws Exception {
+      Harness h = reverseHiddenLegendHarness();
+
+      Map<String, Object> flagged = flaggedKeys(
+         h.service.list("tok", principal(), "Chart1", "legend", "0", null));
+
+      assertEquals(java.util.Set.of("reverse", "notShowNull"), flagged.keySet());
+      assertTrue(flagged.get("reverse").toString().contains("treemap Size legend"));
+   }
+
+   @Test
+   void aLegendWhoseScalePaneShowsReverseIsUnaffected() throws Exception {
+      Harness h = legendHarness(false, false);
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                    Map.of("reverse", true), "");
+
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(), any(),
+                                                   anyString(), any(Principal.class), any());
+      assertFalse(flaggedKeys(h.service.list("tok", principal(), "Chart1", "legend", "0", null))
+                    .containsKey("reverse"));
+   }
+
+   private static void verifyNoAxisWrite(Harness h) throws Exception {
+      verify(h.regions, never()).setAxisPropertyDialogModel(
+         anyString(), anyString(), anyString(), anyInt(), any(), any(), anyString(),
+         any(Principal.class), any());
+   }
+
+   private static void verifyAxisWritten(Harness h) throws Exception {
+      verify(h.regions).setAxisPropertyDialogModel(
+         anyString(), anyString(), anyString(), anyInt(), any(), any(), anyString(),
+         any(Principal.class), any());
+   }
+
+   /** A harness whose axis dialog returns an axis already holding the given stored scale values. */
+   private static Harness scaleHarness(String min, String max, String increment, String minor)
+      throws Exception
+   {
+      Harness h = harness();
+      AxisPropertyDialogModel model = axisModel();
+      model.getAxisLinePaneModel().setMinimum(min);
+      model.getAxisLinePaneModel().setMaximum(max);
+      model.getAxisLinePaneModel().setIncrement(increment);
+      model.getAxisLinePaneModel().setMinorIncrement(minor);
+      when(h.regions.getAxisPropertyDialogModel(anyString(), anyString(), anyString(), anyString(),
+                                                any(), anyString(), any(Principal.class)))
+         .thenReturn(model);
+      return h;
+   }
+
+   private static void setAxis(Harness h, Map<String, Object> patch) throws Exception {
+      h.service.set("tok", principal(), "Chart1", "axis", "y", null, patch, "");
+   }
+
+   private static Exception refusedAxis(Harness h, Map<String, Object> patch) throws Exception {
+      Exception thrown = assertThrows(IllegalArgumentException.class, () -> setAxis(h, patch));
+      verifyNoAxisWrite(h);
+      return thrown;
+   }
+
+   /** Bug #80321: minimum must stay below maximum, whichever side the patch writes. */
+   @Test
+   void refusesAMinimumNotBelowTheMaximum() throws Exception {
+      Exception both = refusedAxis(scaleHarness(null, null, null, null),
+                                   Map.of("minimum", "100", "maximum", "10"));
+      assertTrue(both.getMessage().contains("minimum"), both.getMessage());
+      assertTrue(both.getMessage().contains("maximum"), both.getMessage());
+
+      refusedAxis(scaleHarness(null, null, null, null),
+                  Map.of("minimum", "10", "maximum", "10"));
+   }
+
+   @Test
+   void judgesAPartialRangeWriteAgainstTheStoredOtherSide() throws Exception {
+      Exception onlyMax = refusedAxis(scaleHarness("50.0", null, null, null),
+                                      Map.of("maximum", "10"));
+      assertTrue(onlyMax.getMessage().contains("maximum"), onlyMax.getMessage());
+
+      refusedAxis(scaleHarness(null, "5.0E7", null, null), Map.of("minimum", "6e7"));
+   }
+
+   @Test
+   void acceptsAValidRangeAndClearingOneSide() throws Exception {
+      Harness h = scaleHarness("50.0", "100.0", null, null);
+      setAxis(h, Map.of("minimum", "0", "maximum", "200.5"));
+      verifyAxisWritten(h);
+
+      Harness cleared = scaleHarness("50.0", "100.0", null, null);
+      setAxis(cleared, Map.of("maximum", ""));
+      verifyAxisWritten(cleared);
+   }
+
+   @Test
+   void doesNotBlockAnUnrelatedWriteBecauseOfAnInvalidStoredRange() throws Exception {
+      Harness h = scaleHarness("100.0", "10.0", null, null);
+      setAxis(h, Map.of("showAxisLine", false));
+      verifyAxisWritten(h);
+   }
+
+   @Test
+   void refusesIncrementsAtOrBelowZero() throws Exception {
+      for(String bad : List.of("0", "-100000")) {
+         Exception thrown = refusedAxis(scaleHarness(null, null, null, null),
+                                        Map.of("increment", bad));
+         assertTrue(thrown.getMessage().contains("increment"), thrown.getMessage());
+      }
+
+      Exception minor = refusedAxis(scaleHarness(null, null, null, null),
+                                    Map.of("minorIncrement", "0"));
+      assertTrue(minor.getMessage().contains("minorIncrement"), minor.getMessage());
+   }
+
+   @Test
+   void refusesAMinorIncrementNotBelowTheIncrement() throws Exception {
+      Exception thrown = refusedAxis(scaleHarness(null, null, null, null),
+                                     Map.of("increment", "100", "minorIncrement", "1000"));
+      assertTrue(thrown.getMessage().contains("minorIncrement"), thrown.getMessage());
+
+      refusedAxis(scaleHarness(null, null, "100.0", null), Map.of("minorIncrement", "100"));
+      refusedAxis(scaleHarness(null, null, null, "50.0"), Map.of("increment", "10"));
+   }
+
+   @Test
+   void acceptsAValidIncrementPair() throws Exception {
+      Harness h = scaleHarness(null, null, null, null);
+      setAxis(h, Map.of("increment", "100", "minorIncrement", "0.5"));
+      verifyAxisWritten(h);
+   }
+
+   @Test
+   void enforcesTheDialogsInt32LimitsWithoutRejectingTheLimitsThemselves() throws Exception {
+      refusedAxis(scaleHarness(null, null, null, null), Map.of("maximum", "2147483648"));
+      refusedAxis(scaleHarness(null, null, null, null), Map.of("minimum", "-2147483649"));
+      refusedAxis(scaleHarness(null, null, null, null), Map.of("increment", "2147483648"));
+
+      Harness h = scaleHarness(null, null, null, null);
+      setAxis(h, Map.of("minimum", "-2147483648", "maximum", "2147483647",
+                        "increment", "2147483647", "minorIncrement", "1"));
+      verifyAxisWritten(h);
+   }
+
+   /** Bug #80321: a Mekko y axis lists the keys it ignores as not applying, as list and set agree. */
+   @Test
+   void listsTheMekkoYAxisKeysAsInapplicable() throws Exception {
+      Harness h = mekkoHarness();
+
+      Map<String, Object> listed = h.service.list("tok", principal(), "Chart1", "axis", "y", null);
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>) listed.get("properties");
+
+      for(String key : List.of("minimum", "maximum", "increment", "minorIncrement",
+                               "logarithmicScale", "reverse", "shared", "labelOnSecondaryAxis"))
+      {
+         Map<String, Object> one = props.stream().filter(p -> key.equals(p.get("name")))
+            .findFirst().orElseThrow();
+         assertEquals(false, one.get("applies"), key);
+         assertTrue(String.valueOf(one.get("reason")).contains("Marimekko"), key);
+      }
+
+      Map<String, Object> shown = props.stream()
+         .filter(p -> "showAxisLine".equals(p.get("name"))).findFirst().orElseThrow();
+      assertFalse(shown.containsKey("applies"));
+   }
+
+   @Test
+   void doesNotListScaleKeysAsInapplicableOnANonMekkoAxis() throws Exception {
+      Harness h = harness();
+      stubAxisModel(h);
+
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>)
+         h.service.list("tok", principal(), "Chart1", "axis", "y", null).get("properties");
+
+      assertTrue(props.stream().filter(p -> "minimum".equals(p.get("name")))
+                    .noneMatch(p -> p.containsKey("applies")));
+   }
+
+   /** Writing back defaults (false, empty, null) on a Mekko y axis sets nothing, so it is accepted. */
+   @Test
+   void acceptsNoOpValuesOfTheScaleKeysOnTheMekkoYAxis() throws Exception {
+      Harness h = mekkoHarness();
+      Map<String, Object> patch = new java.util.LinkedHashMap<>();
+      patch.put("reverse", false);
+      patch.put("logarithmicScale", "false");
+      patch.put("shared", false);
+      patch.put("minimum", "");
+      patch.put("maximum", null);
+      patch.put("increment", "");
+      patch.put("minorIncrement", null);
+
+      setAxis(h, patch);
+
+      verifyAxisWritten(h);
+   }
+
+   @Test
+   void stillRefusesARealValueNextToNoOpValuesOnTheMekkoYAxis() throws Exception {
+      Harness h = mekkoHarness();
+      Map<String, Object> patch = new java.util.LinkedHashMap<>();
+      patch.put("reverse", false);
+      patch.put("minimum", "5");
+
+      Exception thrown = assertThrows(IllegalArgumentException.class, () -> setAxis(h, patch));
+
+      assertTrue(thrown.getMessage().contains("minimum"), thrown.getMessage());
+      assertFalse(thrown.getMessage().contains("reverse"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+   }
+
+   /** The Composer's time-series increment gets the same positive-number validator (bug #80321). */
+   @Test
+   void refusesANonPositiveOrOversizedIncrementOnATimeAxis() throws Exception {
+      for(String bad : List.of("0", "-100000", "2147483648")) {
+         Harness h = timeAxisHarness();
+         Exception thrown = assertThrows(IllegalArgumentException.class,
+                                         () -> setAxis(h, Map.of("increment", bad)));
+         assertTrue(thrown.getMessage().contains("increment"), thrown.getMessage());
+         verifyNoAxisWrite(h);
+      }
+   }
+
+   @Test
+   void stillAcceptsAPositiveIncrementAndDatesOnATimeAxis() throws Exception {
+      Harness h = timeAxisHarness();
+
+      setAxis(h, Map.of("increment", "2", "minimum", "2025-01-01", "maximum", "2025-06-01"));
+
+      verifyAxisWritten(h);
+   }
+
+   /** A chart whose only y measure is date typed on a separated graph: the engine's TimeScale axis. */
+   private static Harness timeAxisHarness() throws Exception {
+      Viewsheet vs = viewsheet(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("Chart1")).getVSChartInfo();
+      VSChartAggregateRef date = (VSChartAggregateRef) info.getYFields()[0];
+      when(date.getDataType()).thenReturn(XSchema.DATE);
+      when(date.getFullName()).thenReturn("Max(Due)");
+      when(date.isDiscrete()).thenReturn(false);
+      AxisDescriptor dateDescriptor = mock(AxisDescriptor.class);
+      when(date.getAxisDescriptor()).thenReturn(dateDescriptor);
+      when(info.isSeparatedGraph()).thenReturn(true);
+      Harness h = harness(vs);
+      AxisPropertyDialogModel model = axisModel();
+      model.setLinear(true);
+      when(h.regions.getAxisPropertyDialogModel(anyString(), anyString(), anyString(), anyString(),
+                                                any(), anyString(), any(Principal.class)))
+         .thenReturn(model);
+      return h;
+   }
+
+   private static Harness mekkoHarness() throws Exception {
+      Viewsheet vs = viewsheet(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("Chart1")).getVSChartInfo();
+      when(info.getRTChartType()).thenReturn(GraphTypes.CHART_MEKKO);
+      Harness h = harness(vs);
+      stubAxisModel(h);
+      return h;
+   }
+
+   /** Bug #80321: a Marimekko y axis is drawn with fixed bounds, so the scale keys are refused. */
+   @ParameterizedTest
+   @ValueSource(strings = {"minimum", "maximum", "increment", "minorIncrement", "logarithmicScale",
+                           "reverse", "shared"})
+   void refusesScaleKeysOnTheMekkoYAxis(String key) throws Exception {
+      Harness h = mekkoHarness();
+      Object value = List.of("logarithmicScale", "reverse", "shared").contains(key) ? true : "5";
+
+      Exception thrown =
+         assertThrows(IllegalArgumentException.class, () -> setAxis(h, Map.of(key, value)));
+
+      assertTrue(thrown.getMessage().contains(key), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Marimekko"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+   }
+
+   @Test
+   void refusesATruthyLabelOnSecondaryAxisOnTheMekkoYAxisButAcceptsFalse() throws Exception {
+      Harness h = mekkoHarness();
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> setAxis(h, Map.of("labelOnSecondaryAxis", true)));
+      assertTrue(thrown.getMessage().contains("labelOnSecondaryAxis"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+
+      Harness cleared = mekkoHarness();
+      setAxis(cleared, Map.of("labelOnSecondaryAxis", false));
+      verifyAxisWritten(cleared);
+   }
+
+   @Test
+   void stillAcceptsOtherAxisKeysOnTheMekkoYAxis() throws Exception {
+      Harness h = mekkoHarness();
+      setAxis(h, Map.of("showAxisLine", false, "showAxisLabel", false));
+      verifyAxisWritten(h);
+   }
+
+   private static Harness chartTypeHarness(int type, boolean runtimeType) throws Exception {
+      Viewsheet vs = viewsheet(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("Chart1")).getVSChartInfo();
+
+      if(runtimeType) {
+         when(info.getRTChartType()).thenReturn(type);
+      }
+      else {
+         when(info.getChartType()).thenReturn(type);
+      }
+
+      Harness h = harness(vs);
+      stubAxisModel(h);
+      return h;
+   }
+
+   private static Map<String, Object> listedKey(Harness h, String target, String key)
+      throws Exception
+   {
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> props = (List<Map<String, Object>>)
+         h.service.list("tok", principal(), "Chart1", "axis", target, null).get("properties");
+      return props.stream().filter(p -> key.equals(p.get("name"))).findFirst().orElseThrow();
+   }
+
+   /** Bug #80354: the Pareto measure axis never draws the opposite-side bit, so the key is refused. */
+   @ParameterizedTest
+   @ValueSource(booleans = {true, false})
+   void refusesATruthyLabelOnSecondaryAxisOnTheParetoYAxisAndListsItInapplicable(boolean rt)
+      throws Exception
+   {
+      Harness h = chartTypeHarness(GraphTypes.CHART_PARETO, rt);
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> setAxis(h, Map.of("labelOnSecondaryAxis", true)));
+      assertTrue(thrown.getMessage().contains("labelOnSecondaryAxis"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Pareto"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+
+      Map<String, Object> listed = listedKey(h, "y", "labelOnSecondaryAxis");
+      assertEquals(false, listed.get("applies"));
+      assertTrue(String.valueOf(listed.get("reason")).contains("Pareto"), listed.toString());
+   }
+
+   @Test
+   void stillAcceptsLabelOnSecondaryAxisFalseOnTheParetoYAxis() throws Exception {
+      Harness h = chartTypeHarness(GraphTypes.CHART_PARETO, true);
+      setAxis(h, Map.of("labelOnSecondaryAxis", false));
+      verifyAxisWritten(h);
+   }
+
+   /** The Pareto dimension axis does take it (bug #74191). */
+   @Test
+   void stillAcceptsLabelOnSecondaryAxisOnTheParetoDimensionAxis() throws Exception {
+      Harness h = chartTypeHarness(GraphTypes.CHART_PARETO, true);
+      h.service.set("tok", principal(), "Chart1", "axis", "x", null,
+                    Map.of("labelOnSecondaryAxis", true), "");
+      verifyAxisWritten(h);
+      assertFalse(listedKey(h, "x", "labelOnSecondaryAxis").containsKey("applies"));
+   }
+
+   @Test
+   void refusesATruthyLabelOnSecondaryAxisOnARadarYAxis() throws Exception {
+      Harness h = chartTypeHarness(GraphTypes.CHART_RADAR, true);
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> setAxis(h, Map.of("labelOnSecondaryAxis", true)));
+      assertTrue(thrown.getMessage().contains("labelOnSecondaryAxis"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+      assertEquals(false, listedKey(h, "y", "labelOnSecondaryAxis").get("applies"));
+   }
+
+   @Test
+   void refusesATruthyLabelOnSecondaryAxisOn3DBarAndSaysTheAxisDisappears() throws Exception {
+      Harness h = chartTypeHarness(GraphTypes.CHART_3D_BAR, true);
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> setAxis(h, Map.of("labelOnSecondaryAxis", true)));
+      assertTrue(thrown.getMessage().contains("not supported, the axis disappears"),
+                 thrown.getMessage());
+      verifyNoAxisWrite(h);
+      assertEquals(false, listedKey(h, "y", "labelOnSecondaryAxis").get("applies"));
+   }
+
+   /** Mekko x is newly refused (MekkoCoord never reads the bit); y keeps its own message. */
+   @Test
+   void refusesATruthyLabelOnSecondaryAxisOnTheMekkoXAxis() throws Exception {
+      Harness h = mekkoHarness();
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "axis", "x", null,
+                             Map.of("labelOnSecondaryAxis", true), ""));
+      assertTrue(thrown.getMessage().contains("labelOnSecondaryAxis"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Marimekko"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+   }
+
+   /** The same keys stay valid on a non-Mekko chart, including a dual-axis primary y. */
+   @Test
+   void stillAcceptsLabelOnSecondaryAxisOnTheDualAxisPrimaryY() throws Exception {
+      Harness h = harness();
+      stubAxisModel(h);
+
+      setAxis(h, Map.of("labelOnSecondaryAxis", true, "minimum", "0", "maximum", "10"));
+
+      verifyAxisWritten(h);
+   }
+
+   /**
+    * Bug #80505 item 6: a true secondary axis is drawn at a fixed position, so the opposite-side
+    * bit is refused there (true), listed inapplicable, and accepted as a clear (false).
+    */
+   @ParameterizedTest
+   @ValueSource(strings = {"y2", "right_y_axis", "Y2"})
+   void refusesATruthyLabelOnSecondaryAxisOnTheSecondaryYAxis(String target) throws Exception {
+      Harness h = harness();
+      stubAxisModel(h);
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "axis", target, null,
+                             Map.of("labelOnSecondaryAxis", true), ""));
+
+      assertTrue(thrown.getMessage().contains("labelOnSecondaryAxis"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("secondary y axis"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+
+      Map<String, Object> listed = listedKey(h, target, "labelOnSecondaryAxis");
+      assertEquals(false, listed.get("applies"));
+      assertTrue(String.valueOf(listed.get("reason")).contains("secondary y axis"),
+                 listed.toString());
+   }
+
+   @Test
+   void acceptsLabelOnSecondaryAxisFalseOnTheSecondaryYAxis() throws Exception {
+      Harness h = harness();
+      stubAxisModel(h);
+
+      h.service.set("tok", principal(), "Chart1", "axis", "y2", null,
+                    Map.of("labelOnSecondaryAxis", false), "");
+
+      verifyAxisWritten(h);
+   }
+
+   /** A secondary measure on x of an inverted (swapped) graph puts the secondary axis at the top. */
+   private static Harness invertedSecondaryXHarness() throws Exception {
+      Viewsheet vs = viewsheet(true);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("Chart1")).getVSChartInfo();
+      ChartRef[] y = info.getYFields();
+      ChartRef[] x = info.getXFields();
+      when(info.isInvertedGraph()).thenReturn(true);
+      when(info.getXFields()).thenReturn(y);
+      when(info.getYFields()).thenReturn(x);
+      Harness h = harness(vs);
+      stubAxisModel(h);
+      return h;
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = {"x2", "top_x_axis"})
+   void refusesATruthyLabelOnSecondaryAxisOnTheSecondaryXAxisAfterASwap(String target)
+      throws Exception
+   {
+      Harness h = invertedSecondaryXHarness();
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "axis", target, null,
+                             Map.of("labelOnSecondaryAxis", true), ""));
+
+      assertTrue(thrown.getMessage().contains("labelOnSecondaryAxis"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("secondary x axis"), thrown.getMessage());
+      verifyNoAxisWrite(h);
+      assertEquals(false, listedKey(h, target, "labelOnSecondaryAxis").get("applies"));
+   }
+
+   @Test
+   void acceptsLabelOnSecondaryAxisFalseOnTheSecondaryXAxisAfterASwap() throws Exception {
+      Harness h = invertedSecondaryXHarness();
+
+      h.service.set("tok", principal(), "Chart1", "axis", "x2", null,
+                    Map.of("labelOnSecondaryAxis", false), "");
+
+      verifyAxisWritten(h);
+   }
+
+   /**
+    * Control (bug #80354 part B shape): the primary axes of the same dual-axis charts are not
+    * touched, and a primary whose labels were relocated is addressed as y / x, never y2 / x2.
+    */
+   @Test
+   void stillAcceptsLabelOnSecondaryAxisOnThePrimaryAxesNextToASecondary() throws Exception {
+      Harness y = harness();
+      stubAxisModel(y);
+      y.service.set("tok", principal(), "Chart1", "axis", "y", null,
+                    Map.of("labelOnSecondaryAxis", true), "");
+      verifyAxisWritten(y);
+      assertFalse(listedKey(y, "y", "labelOnSecondaryAxis").containsKey("applies"));
+
+      Harness x = invertedSecondaryXHarness();
+      x.service.set("tok", principal(), "Chart1", "axis", "x", null,
+                    Map.of("labelOnSecondaryAxis", true), "");
+      verifyAxisWritten(x);
+      assertFalse(listedKey(x, "x", "labelOnSecondaryAxis").containsKey("applies"));
+   }
+
+   /** Bug #80321: a legend style outside the dialog's border constants is refused by name. */
+   @ParameterizedTest
+   @ValueSource(strings = {"999", "-1", "1", "abc", "4.5"})
+   void refusesAnUnknownLegendBorderStyle(String style) throws Exception {
+      Harness h = harness();
+      when(h.regions.getLegendFormatDialogModel(anyString(), anyString(), anyString(), anyString(),
+                                                any(Principal.class)))
+         .thenReturn(legendModel());
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Chart1", "legend", "0", null,
+                             Map.of("style", style), ""));
+
+      assertTrue(thrown.getMessage().contains("'style'"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("4098"), thrown.getMessage());
+      verifyNoLegendWrite(h);
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = {0, 4097, 4098, 4099, 8195, 4113, 4145, 4193, 4241, 266240, 528384})
+   void acceptsEveryLegendBorderStyleTheDialogRecognises(int style) throws Exception {
+      Harness h = harness();
+      when(h.regions.getLegendFormatDialogModel(anyString(), anyString(), anyString(), anyString(),
+                                                any(Principal.class)))
+         .thenReturn(legendModel());
+
+      h.service.set("tok", principal(), "Chart1", "legend", "0", null, Map.of("style", style), "");
+
+      ArgumentCaptor<LegendFormatDialogModel> captor =
+         ArgumentCaptor.forClass(LegendFormatDialogModel.class);
+      verify(h.regions).setLegendFormatDialogModel(anyString(), anyString(), anyInt(),
+                                                   captor.capture(), anyString(),
+                                                   any(Principal.class), any());
+      assertEquals(style, captor.getValue().getLegendFormatGeneralPaneModel().getStyle());
+   }
+
+   /** Bug #80321: position, borderColor and style are shared by every legend; list() says so. */
+   @Test
+   void listsANoteThatLegendPositionBorderAndStyleAreShared() throws Exception {
+      Harness h = legendHarness(false, false);
+
+      Map<String, Object> listed = h.service.list("tok", principal(), "Chart1", "legend", "0", null);
+
+      String note = String.valueOf(listed.get("note"));
+      assertTrue(note.contains("position"), note);
+      assertTrue(note.contains("borderColor"), note);
+      assertTrue(note.contains("style"), note);
+      assertTrue(note.contains("every legend"), note);
+   }
+
+   @Test
+   void keepsTheDimensionLegendNoteAlongsideTheSharedNote() throws Exception {
+      Harness h = legendHarness(true, false);
+
+      String note = String.valueOf(
+         h.service.list("tok", principal(), "Chart1", "legend", "0", null).get("note"));
+
+      assertTrue(note.contains("dimension/date"), note);
+      assertTrue(note.contains("every legend"), note);
+   }
+
    private static AxisPropertyDialogModel axisModel() {
       AxisPropertyDialogModel model = new AxisPropertyDialogModel();
       model.setAxisLinePaneModel(new AxisLinePaneModel());
@@ -2476,7 +3449,10 @@ class ChartRegionPropertyServiceTest {
    private static LegendFormatDialogModel legendModel() {
       LegendFormatDialogModel model = new LegendFormatDialogModel();
       model.setLegendFormatGeneralPaneModel(new LegendFormatGeneralPaneModel());
-      model.setLegendScalePaneModel(new LegendScalePaneModel());
+      LegendScalePaneModel scale = new LegendScalePaneModel();
+      // A measure legend shows Reverse in the Scale tab; a treemap Size legend hides it.
+      scale.setReverseVisible(true);
+      model.setLegendScalePaneModel(scale);
       model.setAliasPaneModel(new AliasPaneModel());
       return model;
    }

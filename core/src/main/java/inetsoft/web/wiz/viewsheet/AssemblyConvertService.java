@@ -19,6 +19,7 @@ package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.graph.calc.PercentCalc;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
@@ -229,6 +230,17 @@ public class AssemblyConvertService {
                throw new IllegalArgumentException(
                   illegal(assemblyName, from, target, "a table or a crosstab"));
             }
+
+            // The Composer disables Convert to Freehand Table on a form Table
+            // (table-actions.ts: enabled: !model.form); the endpoint would silently drop the
+            // form/insert/delete/edit/write-back state.
+            if(assembly.getInfo() instanceof TableVSAssemblyInfo ti && ti.isForm()) {
+               throw new IllegalArgumentException(
+                  "'" + assemblyName + "' is a form Table and cannot be converted to a " +
+                  "freehand table: the Composer disables this action for it, and the " +
+                  "conversion would silently drop its form state. Turn form off first " +
+                  "(set_assembly_properties form:false).");
+            }
          }
       }
    }
@@ -326,6 +338,18 @@ public class AssemblyConvertService {
          !tableInfo.getHyperlinkAttr().isNull())
       {
          cleared.add("hyperlinks");
+      }
+
+      // A Table's hidden columns live outside its column selection, so the layout built from the
+      // rendered lens has no cell for them. A Crosstab's hidden columns stay as width-0 columns.
+      if(tableInfo instanceof TableVSAssemblyInfo tableOnly &&
+         tableOnly.getHiddenColumns() != null)
+      {
+         ColumnSelection hidden = tableOnly.getHiddenColumns();
+
+         for(int i = 0; i < hidden.getAttributeCount(); i++) {
+            cleared.add("hidden column " + hidden.getAttribute(i).getName());
+         }
       }
 
       if(!(assembly instanceof CrosstabVSAssembly crosstab)) {

@@ -22,6 +22,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.web.viewsheet.controller.VSCalendarService;
 import inetsoft.web.viewsheet.event.calendar.CalendarSelectionEvent;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.viewsheet.service.VSInputService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -56,16 +57,56 @@ class CalendarInputServiceTest {
    @Test
    void refusesRangeComparisonWithoutDoubleCalendar() {
       Exception e = assertThrows(IllegalArgumentException.class,
-         () -> CalendarDisplayService.plan(false, false, false, false, null, null, true, "Cal1"));
+         () -> CalendarDisplayService.plan(false, false, false, false, null, null, true, true, "Cal1"));
 
       assertTrue(e.getMessage().contains("double-calendar"), e.getMessage());
+   }
+
+   /**
+    * The Composer hides the comparison toggle while {@code calendar.dateCompare.enabled} is false,
+    * but the service behind it does not check, so turning the mode on is refused here, before any
+    * toggle is applied.
+    */
+   @Test
+   void refusesRangeComparisonWhenTheServerHidesIt() {
+      Exception alone = assertThrows(IllegalArgumentException.class,
+         () -> CalendarDisplayService.plan(true, false, false, false, null, null, true, false, "Cal1"));
+      assertTrue(alone.getMessage().contains("calendar.dateCompare.enabled"), alone.getMessage());
+      assertTrue(alone.getMessage().contains("set_date_comparison"), alone.getMessage());
+
+      Exception withDouble = assertThrows(IllegalArgumentException.class,
+         () -> CalendarDisplayService.plan(false, false, false, false, null, true, true, false, "Cal1"));
+      assertTrue(withDouble.getMessage().contains("calendar.dateCompare.enabled"),
+                 withDouble.getMessage());
+   }
+
+   /** The property message wins over the double-calendar one: that advice could not succeed. */
+   @Test
+   void reportsTheDisabledPropertyBeforeTheDoubleCalendarRequirement() {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> CalendarDisplayService.plan(false, false, false, false, null, null, true, false, "Cal1"));
+
+      assertTrue(e.getMessage().contains("calendar.dateCompare.enabled"), e.getMessage());
+   }
+
+   /** Switching the mode off, or leaving it on when it already is, stays allowed. */
+   @Test
+   void stillAllowsRangeComparisonThatDoesNotTurnItOn() {
+      CalendarDisplayService.DisplayPlan off =
+         CalendarDisplayService.plan(true, false, true, false, null, null, false, false, "Cal1");
+      assertTrue(off.setRange());
+      assertFalse(off.rangeValue());
+
+      CalendarDisplayService.DisplayPlan stays =
+         CalendarDisplayService.plan(true, false, true, false, null, null, true, false, "Cal1");
+      assertFalse(stays.setRange(), "already in comparison mode: nothing to do, nothing refused");
    }
 
    /** Asking for both in one call is legal, and the plan orders double before range. */
    @Test
    void allowsRangeComparisonWhenTheSameCallTurnsOnDoubleCalendar() {
       CalendarDisplayService.DisplayPlan plan =
-         CalendarDisplayService.plan(false, false, false, false, null, true, true, "Cal1");
+         CalendarDisplayService.plan(false, false, false, false, null, true, true, true, "Cal1");
 
       assertTrue(plan.setDouble(), "double calendar must be applied");
       assertTrue(plan.doubleValue());
@@ -77,7 +118,7 @@ class CalendarInputServiceTest {
    @Test
    void refusesRangeComparisonWhileSwitchingToASingleCalendar() {
       Exception e = assertThrows(IllegalArgumentException.class,
-         () -> CalendarDisplayService.plan(true, false, false, false, null, false, true, "Cal1"));
+         () -> CalendarDisplayService.plan(true, false, false, false, null, false, true, true, "Cal1"));
 
       assertTrue(e.getMessage().contains("single calendar"), e.getMessage());
    }
@@ -90,11 +131,11 @@ class CalendarInputServiceTest {
     */
    @Test
    void reportsThatChangingTheDisplayClearedTheDates() {
-      assertTrue(CalendarDisplayService.plan(false, false, false, true, true, null, null, "Cal1")
+      assertTrue(CalendarDisplayService.plan(false, false, false, true, true, null, null, true, "Cal1")
                     .sideEffects().contains("the selected dates were cleared"),
                  "a year-view change clears the dates");
 
-      assertTrue(CalendarDisplayService.plan(false, false, false, true, null, true, null, "Cal1")
+      assertTrue(CalendarDisplayService.plan(false, false, false, true, null, true, null, true, "Cal1")
                     .sideEffects().contains("the selected dates were cleared"),
                  "so does a double-calendar change");
    }
@@ -102,7 +143,7 @@ class CalendarInputServiceTest {
    /** With nothing selected there is nothing to lose, and it must not claim otherwise. */
    @Test
    void doesNotClaimClearedDatesWhenNoneWereSelected() {
-      assertFalse(CalendarDisplayService.plan(false, false, false, false, true, null, null, "Cal1")
+      assertFalse(CalendarDisplayService.plan(false, false, false, false, true, null, null, true, "Cal1")
                      .sideEffects().contains("the selected dates were cleared"));
    }
 
@@ -110,7 +151,7 @@ class CalendarInputServiceTest {
    @Test
    void reportsTheClearedDatesOnlyOnce() {
       List<String> effects =
-         CalendarDisplayService.plan(false, false, false, true, true, true, null, "Cal1")
+         CalendarDisplayService.plan(false, false, false, true, true, true, null, true, "Cal1")
             .sideEffects();
 
       assertEquals(1, effects.stream().filter(e -> e.contains("dates were cleared")).count(),
@@ -120,17 +161,17 @@ class CalendarInputServiceTest {
    /** Turning on double calendar also forces submit-on-change off and doubles the width. */
    @Test
    void reportsTheWidthAndSubmitOnChangeEffectsOfDoubleCalendar() {
-      assertTrue(CalendarDisplayService.plan(false, false, false, false, null, true, null, "Cal1")
+      assertTrue(CalendarDisplayService.plan(false, false, false, false, null, true, null, true, "Cal1")
                     .sideEffects().stream().anyMatch(e -> e.contains("widened")));
    }
 
    /** Turning it off silently turns range comparison off with it — but only if it was on. */
    @Test
    void reportsThatLeavingDoubleCalendarTurnsOffRangeComparison() {
-      assertTrue(CalendarDisplayService.plan(true, false, true, false, null, false, null, "Cal1")
+      assertTrue(CalendarDisplayService.plan(true, false, true, false, null, false, null, true, "Cal1")
                     .sideEffects().contains("range comparison was turned off"));
 
-      assertFalse(CalendarDisplayService.plan(true, false, false, false, null, false, null, "Cal1")
+      assertFalse(CalendarDisplayService.plan(true, false, false, false, null, false, null, true, "Cal1")
                      .sideEffects().contains("range comparison was turned off"),
                   "nothing to turn off when period was already false");
    }
@@ -139,7 +180,7 @@ class CalendarInputServiceTest {
    @Test
    void planNothingWhenTheDisplayAlreadyMatches() {
       CalendarDisplayService.DisplayPlan plan =
-         CalendarDisplayService.plan(false, true, false, false, true, false, null, "Cal1");
+         CalendarDisplayService.plan(false, true, false, false, true, false, null, true, "Cal1");
 
       assertFalse(plan.setDouble());
       assertFalse(plan.setYearView());
@@ -152,7 +193,7 @@ class CalendarInputServiceTest {
       CalendarHarness h = calendarWith(null);
 
       assertThrows(IllegalArgumentException.class,
-         () -> h.service.setDisplay("tok", principal(), "Cal1", null, null, null, ""));
+         () -> h.service.setDisplay("tok", principal(), "Cal1", null, null, null, null, null, ""));
    }
 
    @Test
@@ -160,7 +201,7 @@ class CalendarInputServiceTest {
       CalendarHarness h = calendarWith(mock(ChartVSAssembly.class));
 
       Exception e = assertThrows(IllegalArgumentException.class,
-         () -> h.service.setDisplay("tok", principal(), "Chart1", true, null, null, ""));
+         () -> h.service.setDisplay("tok", principal(), "Chart1", true, null, null, null, null, ""));
 
       assertTrue(e.getMessage().contains("not a calendar"), e.getMessage());
       verifyNoInteractions(h.calendars);
@@ -171,7 +212,7 @@ class CalendarInputServiceTest {
       CalendarHarness h = calendarWith(null);
 
       Exception e = assertThrows(IllegalArgumentException.class,
-         () -> h.service.setDisplay("tok", principal(), "Nope", true, null, null, ""));
+         () -> h.service.setDisplay("tok", principal(), "Nope", true, null, null, null, null, ""));
 
       assertTrue(e.getMessage().contains("Nope"), e.getMessage());
       verifyNoInteractions(h.calendars);
@@ -213,6 +254,19 @@ class CalendarInputServiceTest {
          () -> h.service.setDates("tok", principal(), "Chart1", List.of("d2026-3-1"), ""));
 
       assertTrue(e.getMessage().contains("not a calendar"), e.getMessage());
+      verifyNoInteractions(h.calendars);
+   }
+
+   @Test
+   void refusesDatesOnACalendarWithNoColumnBound() {
+      // getDataRef() is null on a fresh mock: the calendar is unbound, so the dates would filter nothing.
+      CalendarHarness h = calendarWith(mock(CalendarVSAssembly.class));
+
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> h.service.setDates("tok", principal(), "Cal1", List.of("d2026-3-1"), ""));
+
+      assertTrue(e.getMessage().contains("no column bound"), e.getMessage());
+      assertTrue(e.getMessage().contains("Cal1"), e.getMessage());
       verifyNoInteractions(h.calendars);
    }
 
@@ -531,11 +585,59 @@ class CalendarInputServiceTest {
       Exception e = assertThrows(IllegalArgumentException.class,
          () -> CalendarDisplayService.validateInRange(
             new String[]{ "d2025-11-1", "d2030-0-1" }, new String[]{ "d2025-11-1", "d2025-11-30" },
-            new String[]{ "2022-2-13", "2025-11-30" }, "Cal1"));
+            new String[]{ "2022-2-13", "2025-11-30" }, 0, "Cal1"));
 
       assertTrue(e.getMessage().contains("select 2030-01-01:"), e.getMessage());
       assertFalse(e.getMessage().contains("2025-12-01"), e.getMessage());
       assertTrue(e.getMessage().contains("2022-03-13 to 2025-12-30"), e.getMessage());
+   }
+
+   /** With no design sample limit the range is the whole column, and the message says so. */
+   @Test
+   void saysTheRangeCoversTheColumnWhenTheDesignSampleIsUnlimited() {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> CalendarDisplayService.validateInRange(
+            new String[]{ "d2030-0-1" }, new String[]{ "d2025-11-30" },
+            new String[]{ "2022-2-13", "2025-11-30" }, 0, "Cal1"));
+
+      assertTrue(e.getMessage().contains("which covers the bound column's data"), e.getMessage());
+      assertFalse(e.getMessage().contains("maxRows"), e.getMessage());
+   }
+
+   /**
+    * With a design sample limit the range may stop short of the table's later dates, so the
+    * message must not claim it covers the column; it names the limit and how to change it.
+    */
+   @Test
+   void namesTheDesignSampleLimitInsteadOfClaimingTheRangeCoversTheColumn() {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> CalendarDisplayService.validateInRange(
+            new String[]{ "d2030-0-1" }, new String[]{ "d2025-11-30" },
+            new String[]{ "2022-2-13", "2025-11-30" }, 50000, "Cal1"));
+
+      String m = e.getMessage();
+      assertTrue(m.startsWith("'Cal1' cannot select 2030-01-01: it is outside its selectable "
+         + "range (2022-03-13 to 2025-12-30)."), m);
+      assertFalse(m.contains("covers the bound column"), m);
+      assertTrue(m.contains("only the first 50000 rows of the source"), m);
+      assertTrue(m.contains("maxRows"), m);
+      assertTrue(m.contains("set_viewsheet_properties"), m);
+      assertTrue(m.endsWith("to the nearest end of that range instead."), m);
+   }
+
+   /** The month check of set_calendar_display words the same limit, and keeps its prefix. */
+   @Test
+   void theMonthRangeCheckNamesTheDesignSampleLimitToo() {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> CalendarDisplayService.resolveNavigation(
+            "2099-06", null, false, false, false, new String[]{ "2022-2-13", "2025-11-30" },
+            "", null, 30000, "Cal1"));
+
+      String m = e.getMessage();
+      assertTrue(m.startsWith("'month' 2099-06 is outside the selectable range of 'Cal1' "), m);
+      assertFalse(m.contains("covers the bound column"), m);
+      assertTrue(m.contains("only the first 30000 rows of the source"), m);
+      assertTrue(m.endsWith("Nothing was changed."), m);
    }
 
    @Test
@@ -551,7 +653,7 @@ class CalendarInputServiceTest {
       String[] dates = { "d2025-11-1", "d2025-11-10" };
 
       assertDoesNotThrow(() -> CalendarDisplayService.validateInRange(
-         dates, dates.clone(), new String[]{ "2022-2-13", "2025-11-30" }, "Cal1"));
+         dates, dates.clone(), new String[]{ "2022-2-13", "2025-11-30" }, 50000, "Cal1"));
    }
 
    // ── input value checks (Bug #77033) ───────────────────────────────────────
@@ -775,7 +877,8 @@ class CalendarInputServiceTest {
 
    private static InputHarness input(VSAssembly assembly) {
       VSInputService inputs = mock(VSInputService.class);
-      return new InputHarness(new InputValueService(sessions(assembly), inputs), inputs);
+      return new InputHarness(new InputValueService(sessions(assembly), inputs,
+                                                          mock(CoreLifecycleService.class)), inputs);
    }
 
    private static ViewsheetSessionService sessions(VSAssembly assembly) {

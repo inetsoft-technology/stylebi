@@ -103,6 +103,7 @@ import { ModelService } from "../../widget/services/model.service";
 import { ScaleService } from "../../widget/services/scale/scale-service";
 import { VSScaleService } from "../../widget/services/scale/vs-scale.service";
 import { SplitPane } from "../../widget/split-pane/split-pane.component";
+import { FocusSheetCommand } from "../command/focus-sheet-command";
 import { OpenComposerAssetCommand } from "../command/open-composer-asset-command";
 import { LibraryAsset } from "../data/library-asset";
 import { OpenLibraryAssetEvent } from "../data/open-libraryAsset-event";
@@ -133,7 +134,7 @@ import { ScriptPropertyDialogComponent } from "../dialog/script/script-property-
 import { WSObjectType } from "../dialog/ws/new-worksheet-dialog.component";
 import { ClipboardService } from "./clipboard.service";
 import { ComponentsPane } from "./components-pane/components-pane.component";
-import { ComposerClientService } from "./composer-client.service";
+import { ComposerAgentState, ComposerClientService } from "./composer-client.service";
 import { ComposerRecentService } from "./composer-recent.service";
 import { ComposerTabModel } from "./composer-tab-model";
 import { ResizeHandlerService } from "./resize-handler.service";
@@ -147,6 +148,7 @@ import { LineAnchorService } from "../services/line-anchor.service";
 import { CloseSheetEvent } from "./vs/event/close-sheet-event";
 import { LayoutUndoRedoEvent } from "./vs/event/layout-undo-redo-event";
 import { SaveSheetEvent } from "./ws/socket/save-sheet-event";
+import { FollowFocusService } from "./wiz/services/follow-focus.service";
 import { WizService } from "./wiz/services/wiz.service";
 import { WizComponentsPane } from "./wiz/wiz-components-pane/wiz-components-pane.component";
 import {
@@ -241,6 +243,12 @@ const CONFIRM_MESSAGE = {
    optionsWithCancel: { "yes": "_#(js:Yes)", "no": "_#(js:No)", "cancel": "_#(js:Cancel)" }
 };
 
+interface TableStyleSaveResult {
+   conflict: boolean;
+   lastModified: number;
+   message: string;
+}
+
 /**
  * The main pane of the worksheet composer.
  * Its purpose is to control the layout of its children panes.
@@ -328,6 +336,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    previewMode: boolean = false;
    printLayout: boolean = false;
    sheets: Sheet[] = [];
+
+   /**
+    * Whether an agent is connected to this Composer tab (Bug #82242), as the server last said. The
+    * toolbar's link icon shows it, whatever sheet is focused and however many are open.
+    */
+   composerAgentState: ComposerAgentState = { active: false };
    _focusedSheet: Sheet;
    touchDevice: boolean = false;
    lastClick: Point = new Point();
@@ -374,6 +388,19 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    tabContentEleToChild: ElementRef;
    openedTabs: ComposerTabModel[] = [];
    private _focusedTab: ComposerTabModel;
+   // Follow Focus tab switching (Bug #80379): the tab follows the agent once it settles on a
+   // sheet (no hint for the quiet period, last sheet wins), at the latest after the max wait,
+   // and an agent-driven switch is held for the dwell. The user's own tab click wins over the
+   // agent for a short while.
+   static readonly FOCUS_HINT_QUIET_MS = 750;
+   static readonly FOCUS_HINT_MAX_WAIT_MS = 3000;
+   static readonly FOCUS_HINT_DWELL_MS = 1500;
+   static readonly FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS = 2000;
+   private pendingFocusRuntimeId: string = null;
+   private firstPendingHintTime = 0;
+   private focusHintTimer: any = null;
+   private lastUserTabSelectTime = 0;
+   private lastFollowSwitchTime = 0;
    private propertyDialogModal: NgbModalRef;
    dashboardTabModel: DashboardTabModel | null = null;
 
@@ -386,7 +413,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       private hyperLinkService: ShowHyperlinkService,
       private assetTreeService: AssetTreeService,
       private uiContextService: UIContextService,
-      private composerClient: ComposerClientService,
+      public composerClient: ComposerClientService,
       private composerRecentService: ComposerRecentService,
       private changeDetectorRef: ChangeDetectorRef,
       private http: HttpClient,
@@ -398,7 +425,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       private aiAssistantService: AiAssistantService,
       private aiAssistantDialogService: AiAssistantDialogService,
       private dashboardTabService: DashboardTabService,
-      private wizService: WizService)
+      private wizService: WizService,
+      private followFocusService: FollowFocusService)
    {
       this.aiAssistantService.loadCurrentUser();
       GuiTool.isTouchDevice().then((value: boolean) => {
@@ -641,6 +669,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.subscriptions.unsubscribe();
          this.subscriptions = null;
       }
+
+      this.discardFocusHint();
 
       if(this.composerClient) {
          this.composerClient.disconnect();
@@ -966,6 +996,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    onTabSelected(tab: ComposerTabModel): void {
+      // a user's tab click (the tab bar is the only caller): the agent's Follow Focus hints stand
+      // back for a moment so they do not pull the user away from what they just chose
+      this.lastUserTabSelectTime = Date.now();
+      this.discardFocusHint();
+      this.selectTab(tab);
+   }
+
+   private selectTab(tab: ComposerTabModel): void {
       if(this.isSheet(tab.asset)) {
          this.scriptDisabled = true;
          this.regionsDisabled = true;
@@ -1794,7 +1832,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.pendingAgentCommands.delete(runtimeId);
 
          if(command) {
-            this.applyAgentActive(command);
+            this.applyCloseRuntimeOnTabClose(command);
          }
       };
       const keep = () => this.navigateToExisting(this.sheets.indexOf(sheet));
@@ -2045,13 +2083,38 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                }
             }
             else {
-               this.http.post(URI_SAVE_TABLESTYLE, library).subscribe();
-               this.stylePaneComponent.showNotifications();
-               library.undoRedoList[index].origianlIndex = index;
-               library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
-               library.isModified = false;
+               this.postTableStyle(library, index);
             }
          });
+   }
+
+   private postTableStyle(library: TableStyleModel, index: number): void {
+      this.http.post<TableStyleSaveResult>(URI_SAVE_TABLESTYLE, library).subscribe((result) => {
+         if(result?.conflict) {
+            // the stored style changed after this editor opened it (Bug #81335)
+            ComponentTool.showConfirmDialog(this.modalService, "_#(js:Warning)", result.message,
+                                            CONFIRM_MESSAGE.options)
+               .then((choice) => {
+                  if(choice === "yes") {
+                     library.overwrite = true;
+                     this.postTableStyle(library, index);
+                  }
+               });
+
+            return;
+         }
+
+         library.overwrite = false;
+
+         if(result) {
+            library.lastModified = result.lastModified;
+         }
+
+         this.stylePaneComponent.showNotifications();
+         library.undoRedoList[index].origianlIndex = index;
+         library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
+         library.isModified = false;
+      });
    }
 
    saveTableStyleAs(library: TableStyleModel, isClose: boolean = false) {
@@ -2079,12 +2142,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                saveModel: result
             };
 
-            this.http.post<string>(URI_SAVE_AS_TABLESTYLE, request).subscribe((styleId) => {
+            this.http.post<{styleId: string, lastModified: number}>(URI_SAVE_AS_TABLESTYLE, request).subscribe((saved) => {
                this.focusedTab.asset.isModified = false;
                this.focusedTab.asset.label = result.name;
                this.focusedTab.asset.id = TableStyleUtil.styleIdentifier(result.folder, result.name, entry.organization);
                library.newAsset = false;
-               library.styleId = styleId;
+               library.styleId = saved.styleId;
+               library.lastModified = saved.lastModified;
                library.undoRedoList[index].origianlIndex = index;
                library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
                setTimeout(() => { this.stylePaneComponent.showNotifications(); }, 0);
@@ -2188,6 +2252,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.focusedTab.asset.id = scriptId.toString();
                this.focusedTab.asset.label = result.name;
                setTimeout(() => { this.scriptEditPaneComponent.showNotifications(); }, 0);
+            }, (error) => {
+               ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
             });
 
             if(close) {
@@ -3003,8 +3069,105 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.resizeHandlerService.onVerticalResizeEnd();
    }
 
+   /**
+    * Bug #80379: an agent edited the sheet `command.runtimeId`; with Follow Focus ticked, switch
+    * to its tab as if the user had clicked it. Only a hint: it never opens a tab (opening stays
+    * with OpenComposerAssetCommand), and it is dropped unless {@link applyFocusHint}'s guards
+    * pass at the moment it would act.
+    */
+   private onFocusSheetHint(command: FocusSheetCommand): void {
+      if(!command?.runtimeId || !this.followFocusService.isFollowTabsEnabled()) {
+         return;
+      }
+
+      const now = Date.now();
+
+      // the user just chose a tab: a hint arriving now would act only after the quiet period,
+      // past the end of the user-click guard, so drop it here as well as when it acts
+      if(now - this.lastUserTabSelectTime <
+         ComposerMainComponent.FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS)
+      {
+         return;
+      }
+
+      if(this.pendingFocusRuntimeId == null) {
+         this.firstPendingHintTime = now;
+      }
+
+      // wait until the agent stops sending hints (the last sheet wins), but no longer than the
+      // max wait from the first hint of the run, and not inside the dwell of the last agent
+      // switch: a hint that comes too soon is deferred, never dropped
+      this.pendingFocusRuntimeId = command.runtimeId;
+      const delay = Math.max(
+         Math.min(ComposerMainComponent.FOCUS_HINT_QUIET_MS,
+            this.firstPendingHintTime + ComposerMainComponent.FOCUS_HINT_MAX_WAIT_MS - now),
+         this.lastFollowSwitchTime + ComposerMainComponent.FOCUS_HINT_DWELL_MS - now, 0);
+
+      if(this.focusHintTimer != null) {
+         clearTimeout(this.focusHintTimer);
+      }
+
+      this.focusHintTimer = setTimeout(() => {
+         this.focusHintTimer = null;
+         this.zone.run(() => this.applyFocusHint());
+      }, delay);
+   }
+
+   private discardFocusHint(): void {
+      if(this.focusHintTimer != null) {
+         clearTimeout(this.focusHintTimer);
+         this.focusHintTimer = null;
+      }
+
+      this.pendingFocusRuntimeId = null;
+   }
+
+   private applyFocusHint(): void {
+      const runtimeId = this.pendingFocusRuntimeId;
+      this.pendingFocusRuntimeId = null;
+
+      // every condition is read now, not when the hint arrived
+      if(!runtimeId || !this.followFocusService.isFollowTabsEnabled() ||
+         Date.now() - this.lastUserTabSelectTime <
+            ComposerMainComponent.FOCUS_HINT_SUPPRESS_AFTER_USER_TAB_MS ||
+         this.isModalOpen() || this.importDialogOpen)
+      {
+         return;
+      }
+
+      // do not pull the user out of binding edit, the wizard, a preview or a layout they are in
+      if(this.previewMode || this.layoutMode || this.wizardEditMode || this.wizVisualizationMode ||
+         this.focusedViewsheet?.bindingEditMode)
+      {
+         return;
+      }
+
+      // a preview tab shares its parent's runtime id until the server gives it its own, and a
+      // link-view tab is a view of another sheet: neither is "the sheet the agent edited"
+      const tab = this.openedTabs.find(t => {
+         const asset = t.asset as Sheet;
+         const vs = asset as Viewsheet;
+
+         return this.isSheet(t.asset) && asset.runtimeId === runtimeId &&
+            !(asset.type === "viewsheet" && (vs.preview || vs.linkview)) &&
+            asset.runtimeId.indexOf(AssetConstants.PREVIEW_VIEWSHEET) == -1;
+      });
+
+      // not open in this Composer (closed, or another window): never open it from a hint
+      if(!tab || tab === this.focusedTab || tab.asset === this.focusedSheet) {
+         return;
+      }
+
+      this.lastFollowSwitchTime = Date.now();
+      this.selectTab(tab);
+   }
+
    private initComposerClient(): void {
       this.composerClient.connect();
+      this.composerClient.focusSheet.subscribe(
+         (command: FocusSheetCommand) => this.onFocusSheetHint(command));
+      this.composerClient.agentState.subscribe(
+         (state: ComposerAgentState) => this.composerAgentState = state);
       this.composerClient.editAsset.subscribe((command: OpenComposerAssetCommand) => {
          this.zone.run(() => {
             if(command.viewsheet) {
@@ -3026,7 +3189,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
                this.openViewsheet(command.assetId, false, command.runtimeId);
-               this.applyAgentActive(command);
+               this.applyCloseRuntimeOnTabClose(command);
             }
             else if(command.wsWizard) {
                this.saveToFolderId = command.folderId;
@@ -3039,7 +3202,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
                this.pendingAgentCommands.set(command.runtimeId, command);
                this.openWorksheet(command.assetId, false, command.runtimeId);
-               this.applyAgentActive(command);
+               this.applyCloseRuntimeOnTabClose(command);
 
                // a tab that was not created in this tick (modified-tab Discard dialog) applies
                // it from attachAgentWorksheetRuntime once the tab exists
@@ -3052,27 +3215,20 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    /**
-    * Sets the tab bar's agent-connected indicator on a sheet {@link openViewsheet}/
-    * {@link openWorksheet} just opened synchronously, from state carried on the same
-    * OpenComposerAssetCommand that opened it.
-    *
-    * <p>Deliberately not left to a separate SetAgentActiveCommand push: that command is only
-    * delivered to a tab already subscribed to its runtime's own channel, which this very
-    * OpenComposerAssetCommand is what establishes -- a push sent before this command arrives (the
-    * server's own agent-tool call sites used to do exactly that) has no subscriber yet and is
-    * silently lost. openViewsheet/openWorksheet create and push the sheet's model object onto
-    * this.sheets synchronously, so it can already be found here in the same tick.
+    * A tab opened with a server-provided runtime id defaults to closeOnServer=false (the runtime
+    * is shared with an agent session). When the server created the runtime only for this tab
+    * (create_viewsheet/create_worksheet) it says so, and closing the tab must then close the
+    * runtime too. Independent of agentActive.
     */
-   private applyAgentActive(command: OpenComposerAssetCommand): void {
-      if(!command.agentActive || !command.runtimeId) {
+   private applyCloseRuntimeOnTabClose(command: OpenComposerAssetCommand): void {
+      if(!command.closeRuntimeOnTabClose || !command.runtimeId) {
          return;
       }
 
       const sheet = this.sheets.find((s) => s.runtimeId === command.runtimeId);
 
       if(sheet) {
-         sheet.agentConnected = true;
-         sheet.agentOwnerLabel = command.agentOwnerLabel;
+         sheet.closeOnServer = true;
       }
    }
 

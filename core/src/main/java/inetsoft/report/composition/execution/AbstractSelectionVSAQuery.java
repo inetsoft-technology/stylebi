@@ -23,6 +23,7 @@ import inetsoft.mv.trans.AbstractTransformer;
 import inetsoft.mv.trans.TransformationDescriptor;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.TableLens;
+import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.filter.Formula;
 import inetsoft.report.filter.NoneFormula;
 import inetsoft.report.internal.table.TableFormat;
@@ -31,6 +32,7 @@ import inetsoft.report.script.viewsheet.VSAScriptable;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
@@ -39,6 +41,8 @@ import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.profile.ProfileUtils;
+import inetsoft.util.script.ScriptException;
+import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.StringUtils;
@@ -308,10 +312,47 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
    }
 
    /**
-    * Refresh the view selection value.
+    * Refresh the view selection value: run the assembly script, then sort and format the
+    * selection values. An ordinary script error does not skip the sort and format step, so
+    * a failing script does not leave the values without a format (Bug #82105, #82107); the
+    * error is rethrown afterwards so the caller still reports it.
     */
    protected void refreshViewSelectionValue0() throws Exception {
-      box.executeScriptForExport(getAssembly());
+      ScriptException scriptError = null;
+
+      try {
+         // a failing script is recorded and tolerated during an export (#76765)
+         box.executeScriptForExport(getAssembly());
+      }
+      catch(ScriptException ex) {
+         // a stop (timeout/cancel) or a failed table load ends the refresh now
+         ScriptTimeoutGuard.rethrowStop(ex);
+         TableLoadException.rethrow(ex);
+         scriptError = ex;
+      }
+
+      try {
+         refreshViewSortAndFormat();
+      }
+      catch(Exception ex) {
+         if(scriptError == null) {
+            throw ex;
+         }
+
+         scriptError.addSuppressed(ex);
+      }
+
+      if(scriptError != null) {
+         throw scriptError;
+      }
+   }
+
+   /**
+    * Sort the selection values and apply the cell format to each of them. Called by
+    * {@link #refreshViewSelectionValue0()} after the assembly script, even when the script
+    * failed.
+    */
+   protected void refreshViewSortAndFormat() throws Exception {
    }
 
    /**
@@ -567,6 +608,18 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
             tableAppliedSelections.values().removeIf(Collection::isEmpty);
          }
       }
+   }
+
+   /**
+    * Check if this refresh runs on the Use Metadata placeholder data of a design-time
+    * viewsheet. The data then holds placeholder rows instead of the real values, so it
+    * must only change what is displayed, never the persistent selection state: the state
+    * is also the input of the next refresh, and rebuilding it from placeholder rows would
+    * drop the user's selection for good once Use Metadata is turned off (Bug #80814).
+    */
+   protected boolean isMetadataDesignMode() {
+      return box.getMode() != RuntimeViewsheet.VIEWSHEET_RUNTIME_MODE &&
+         getViewsheet().getViewsheetInfo().isMetadata();
    }
 
    /**

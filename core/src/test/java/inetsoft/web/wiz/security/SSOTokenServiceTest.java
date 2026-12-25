@@ -26,6 +26,7 @@ package inetsoft.web.wiz.security;
 
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import inetsoft.sree.ClientInfo;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.FSUser;
 import inetsoft.sree.security.*;
@@ -161,6 +162,32 @@ class SSOTokenServiceTest {
       JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
       assertEquals("acme", claims.getStringClaim("organizationId"),
          "Token must encode the principal's orgId");
+   }
+
+   @Test
+   void createSSOToken_principalWithNullOrg_fallsBackToResolvedOrganization() throws Exception {
+      SRPrincipal p = new SRPrincipal(new IdentityID("carol", null), new IdentityID[0],
+                                      new String[0], null, 1L);
+      assertNull(p.getOrgId(), "precondition: principal has no org id");
+
+      String token = service.createSSOToken(p, "https://test.example.com");
+
+      String claim = SignedJWT.parse(token).getJWTClaimsSet().getStringClaim("organizationId");
+      assertNotNull(claim, "organizationId claim must always be present");
+      assertFalse(claim.isBlank(), "organizationId claim must not be blank");
+      assertEquals(OrganizationManager.getInstance().getCurrentOrgID(p), claim);
+   }
+
+   @Test
+   void createSSOToken_principalWithBlankOrg_fallsBackToResolvedOrganization() throws Exception {
+      SRPrincipal p = new SRPrincipal(new IdentityID("dave", null), new IdentityID[0],
+                                      new String[0], "  ", 1L);
+
+      String token = service.createSSOToken(p, "https://test.example.com");
+
+      String claim = SignedJWT.parse(token).getJWTClaimsSet().getStringClaim("organizationId");
+      assertNotNull(claim);
+      assertFalse(claim.isBlank());
    }
 
    @Test
@@ -406,5 +433,41 @@ class SSOTokenServiceTest {
          () -> assertEquals(jwt.getHeader().getKeyID(), key.get("kid"),
             "JWKS key id must match the token header kid")
       );
+   }
+
+   // Bug #83567: the sessionBound claim
+
+   private SRPrincipal browserPrincipal() {
+      ClientInfo info = new ClientInfo(
+         new IdentityID("alice", "orgA"), "10.0.0.1", "browser-session-1", Locale.US);
+      return new SRPrincipal(info, new IdentityID[0], new String[0], "orgA", 1L);
+   }
+
+   @Test
+   void createSSOToken_sessionBound_hasNoSessionBoundClaim() throws Exception {
+      SRPrincipal p = browserPrincipal();
+
+      for(String token : List.of(
+         service.createSSOToken(p, "https://test.example.com"),
+         service.createSSOToken(p, "https://test.example.com", null),
+         service.createSSOToken(p, "https://test.example.com", null, true)))
+      {
+         JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
+         assertFalse(claims.getClaims().containsKey("sessionBound"));
+         assertEquals("browser-session-1", claims.getStringClaim("clientSession"));
+      }
+   }
+
+   @Test
+   void createSSOToken_sessionUnbound_carriesBooleanFalseAndTheSameClientSession()
+      throws Exception
+   {
+      String token = service.createSSOToken(
+         browserPrincipal(), "https://test.example.com", null, false);
+
+      JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
+      assertEquals(Boolean.FALSE, claims.getClaim("sessionBound"));
+      assertEquals("browser-session-1", claims.getStringClaim("clientSession"));
+      assertEquals("10.0.0.1", claims.getStringClaim("clientAddress"));
    }
 }

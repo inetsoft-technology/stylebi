@@ -142,6 +142,74 @@ public final class BindableColumns {
    }
 
    /**
+    * The geo-shelf counterpart of {@link #require}: the same scope and fail-open rules, but the
+    * refusal says the column was not found in the chart's source, which is what a geo write
+    * needs to report instead of the layer error an unresolved column used to end in (#80345).
+    *
+    * @throws IllegalArgumentException naming the column and the chart's source
+    */
+   public static void requireGeoColumns(List<BindableTable> tables, String assembly,
+                                        Collection<String> columns)
+   {
+      requireInSource(tables, assembly, columns, true);
+   }
+
+   /**
+    * The same scope and fail-open rules as {@link #requireGeoColumns}, for a caller that only
+    * reads a column (browse values) and so must not be told to pick a column "for the geo shelf".
+    *
+    * @throws IllegalArgumentException naming the column, the assembly and the available columns
+    */
+   public static void requireSourceColumns(List<BindableTable> tables, String assembly,
+                                           Collection<String> columns)
+   {
+      requireInSource(tables, assembly, columns, false);
+   }
+
+   private static void requireInSource(List<BindableTable> tables, String assembly,
+                                       Collection<String> columns, boolean geo)
+   {
+      if(columns == null || columns.isEmpty()) {
+         return;
+      }
+
+      List<BindableTable> listed = tables == null ? List.of() : tables;
+      String source = currentSourceOf(listed);
+      Set<String> available = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+      for(BindableTable table : listed) {
+         if(source != null && !Boolean.TRUE.equals(table.current())) {
+            continue;
+         }
+
+         if(table.hasWarnings()) {
+            return;
+         }
+
+         for(var field : table.fields()) {
+            if(field.column() != null) {
+               available.add(field.column());
+            }
+         }
+      }
+
+      for(String column : columns) {
+         if(column == null || column.isBlank() || isDynamicColumn(column)) {
+            continue;
+         }
+
+         if(!available.contains(column)) {
+            throw new IllegalArgumentException(
+               "Column '" + column + "' was not found in the source of " + assembly +
+               (source == null ? "" : " ('" + source + "')") + ". Available: " +
+               String.join(", ", available) +
+               (geo ? ". Pick a column of that source for the geo shelf."
+                    : ". Use one of those column names."));
+         }
+      }
+   }
+
+   /**
     * Replaces each field's column with the source's real spelling, so a name that only differs by
     * case is stored as the column it unambiguously identifies (#78436).
     *
@@ -363,6 +431,22 @@ public final class BindableColumns {
          ". Guessing would bind the wrong table and render something that looks right.");
    }
 
+   /**
+    * Refuses a table named explicitly when it is not in the assembly's own listing, independent of
+    * whether any fields are being written in the same call.
+    *
+    * <p>{@link #requireSource} exists to decide a write's source, so it no-ops on an empty
+    * {@code fields} — but a bare repoint such as {@code set_chart_source} writes no fields at all
+    * and would otherwise reach {@link #matchListed} through no path.
+    */
+   public static void requireKnownTable(List<BindableTable> tables, String assembly,
+                                        String requested)
+   {
+      if(requested != null) {
+         matchListed(tables == null ? List.of() : tables, requested, assembly);
+      }
+   }
+
    private static List<FieldRef> named(Collection<FieldRef> fields) {
       List<FieldRef> named = new ArrayList<>();
 
@@ -539,7 +623,7 @@ public final class BindableColumns {
       return text != null && text.startsWith("$(") && text.endsWith(")");
    }
 
-   private static boolean isDynamicColumn(String text) {
+   static boolean isDynamicColumn(String text) {
       return isDynamicVariableReference(text) || text != null && text.startsWith("=");
    }
 

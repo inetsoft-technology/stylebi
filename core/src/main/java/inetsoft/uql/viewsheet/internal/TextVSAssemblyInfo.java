@@ -149,7 +149,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          }
 
          if(popLocationValue != null) {
-            info.popLocationValue = popLocationValue;
+            info.popLocationValue = (DynamicValue) popLocationValue.clone();
          }
 
          if(popComponentValue != null) {
@@ -246,7 +246,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
       // don't format num to be formatted as date so aggregate of date
       // (e.g. count) won't be treated as a date
-      String text = XUtil.format(fmt, rval, true);
+      String text;
+
+      try {
+         text = XUtil.format(fmt, rval, true);
+      }
+      catch(IllegalArgumentException ex) {
+         // value doesn't match the format (e.g. a String for {0,number}), show it as is
+         text = Tool.toString(rval);
+      }
 
       return (text == null || text.length() == 0) ? null : text;
    }
@@ -539,6 +547,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       popOptionValue.setRValue(null);
       popComponentValue.setRValue(null);
       popLocationValue.setRValue(null);
+      alphaValue.setRValue(null);
 
       if(getBindingInfo() == null || getBindingInfo().isEmpty()) {
          setValue(null);

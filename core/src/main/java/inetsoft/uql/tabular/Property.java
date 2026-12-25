@@ -34,6 +34,13 @@ public @interface Property {
    // display label for the property
    String label() default "";
 
+   /**
+    * Name of the property whose backing value this property also writes, for a second, scalar
+    * route to the same field. A request that supplies either of the two supplies both, so the
+    * pass that puts an omitted property back to its default must not reset the shared value.
+    */
+   String aliasOf() default "";
+
    // true if this value is a password
    boolean password() default false;
 
@@ -53,7 +60,9 @@ public @interface Property {
    double max() default Double.NaN;
 
    /**
-    * Regular expression validation.
+    * Regular expression validation. When more than one pattern is given they are positional
+    * alternatives, not conjunctive constraints: the first applies to a folder selection and the
+    * second to a file selection, so a value is valid if it matches the pattern for its kind.
     */
    String[] pattern() default {};
 
@@ -117,6 +126,28 @@ public @interface Property {
     * (Bug #78594).
     */
    boolean backtickIdentifiers() default false;
+
+   /**
+    * True if a bare UUID is a valid literal in the dialect of a {@link #sql()}
+    * property with a non-JSON {@link #literalEscapeStyle()} (CQL uuid and
+    * timeuuid columns): an unquoted placeholder whose String value is exactly
+    * a UUID is then emitted as a bare token instead of a quoted literal. For
+    * a text column a UUID-shaped value must be written quoted,
+    * {@code '$(v)'}. Other bare-only types (boolean, blob) are not covered
+    * (Bug #79597).
+    */
+   boolean rawUuidStrings() default false;
+
+   /**
+    * True if the dialect of a {@link #sql()} property with a non-JSON
+    * {@link #literalEscapeStyle()} has no JDBC escape syntax (CQL, executed by
+    * a native driver): an unquoted date, time or timestamp placeholder is then
+    * emitted as a single-quoted ISO literal instead of {d '..'}, {t '..'} or
+    * {ts '..'}; a timestamp carries an explicit offset. Left false for
+    * engines executed through a JDBC Statement (Hive, OrientDB, Aerospike),
+    * whose driver may process the escapes (Bug #80174).
+    */
+   boolean quotedDateLiterals() default false;
 
    /**
     * The comment syntax of the language of a {@link #sql()} property, so

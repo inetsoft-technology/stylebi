@@ -19,12 +19,17 @@ package inetsoft.web.wiz.binding;
 
 import inetsoft.uql.XPrincipal;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.util.ConfigurationContext;
+import inetsoft.web.binding.handler.VSChartHandler;
 import inetsoft.web.wiz.binding.model.AssemblyBinding;
 import inetsoft.web.wiz.binding.model.ChartTypeState;
 import inetsoft.web.wiz.binding.model.BindableTable;
 import inetsoft.web.wiz.binding.model.ColumnLabelEntry;
 import inetsoft.web.wiz.binding.model.ColumnVisibilityEntry;
 import inetsoft.web.wiz.binding.model.FieldRef;
+import inetsoft.web.wiz.model.GeoDetectResponse;
+import inetsoft.web.wiz.model.MapViewResponse;
+import inetsoft.web.wiz.service.WizGeoService;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.viewsheet.ViewsheetFormatService;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
@@ -178,6 +183,7 @@ public class BindingAgentController {
       throws Exception
    {
       requireEnabled();
+      requireKnownTable(sessionToken, user, request.assembly(), request.table());
       return ViewsheetSessionService.warningsBody(
          chartService.setSource(sessionToken, user, request.assembly(), request.table(),
                              Boolean.TRUE.equals(request.force()), linkUri));
@@ -208,13 +214,104 @@ public class BindingAgentController {
                                   resolved == null ? null : resolved.source(), linkUri));
    }
 
+   /**
+    * @param layer Country, State, Province, City or Zip; omitted (null) keeps the column's own
+    *              layer, which a column not yet geographic does not have (Bug #81664).
+    */
+   public record GeoShelfField(String column, String layer) {}
+   public record GeoShelfRequest(String assembly, List<GeoShelfField> fields,
+                                 String mapType) {}
+
+   /**
+    * Writes a map chart's geo shelf with real geo column registration and detection; see
+    * {@link ChartGeoShelf}. The handler is looked up rather than injected so this controller's
+    * constructor stays as it is.
+    */
+   @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/geo-shelf")
+   public Map<String, Object> setChartGeoShelf(@PathVariable String sessionToken,
+                                               @RequestBody GeoShelfRequest request,
+                                               Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      List<ChartGeoShelf.Field> fields = request.fields() == null ? null
+         : request.fields().stream()
+            .map(f -> new ChartGeoShelf.Field(f.column(), f.layer())).toList();
+      fields = requireGeoColumnsInSource(sessionToken, user, request.assembly(), fields);
+      List<ChartGeoShelf.Detected> detected = ChartGeoShelf.write(
+         sessions, sessionToken, user, request.assembly(),
+         ConfigurationContext.getContext().getSpringBean(VSChartHandler.class), fields,
+         request.mapType());
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("geo", detected);
+
+      return out;
+   }
+
+   /** Body of {@code geo/clear}: remove the geographic mark from {@code column}. */
+   public record GeoClearRequest(String assembly, String column) {}
+   /** Body of {@code chart/map-view/get}. */
+   public record MapViewGetRequest(String assembly) {}
+   /**
+    * Body of {@code chart/map-view/set}: a relative zoom step and/or relative pans, or
+    * {@code reset} (exclusive with the rest).
+    */
+   public record MapViewSetRequest(String assembly, Integer zoomBy, Double panX, Double panY,
+                                   Boolean reset) {}
+
+   /**
+    * Clear Geographic for one column of a map chart; one undo checkpoint. The failure leaves the
+    * chart as it was ({@link WizGeoService#clear}). Resolved from the session token like
+    * {@code chart/geo-shelf}.
+    */
+   @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/geo/clear")
+   public GeoDetectResponse clearGeographic(@PathVariable String sessionToken,
+                                            @RequestBody GeoClearRequest request, Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      GeoDetectResponse[] out = new GeoDetectResponse[1];
+      sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
+         out[0] = geoService().clear(rvs, request.assembly(), request.column()));
+      return out[0];
+   }
+
+   /** Reads a map chart's saved zoom/pan; no checkpoint, no broadcast. */
+   @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/map-view/get")
+   public MapViewResponse getChartMapView(@PathVariable String sessionToken,
+                                          @RequestBody MapViewGetRequest request, Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return geoService().getMapView(sessions.resolve(sessionToken, user), request.assembly());
+   }
+
+   /** Sets or resets a map chart's saved zoom/pan; one undo checkpoint. */
+   @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/map-view/set")
+   public MapViewResponse setChartMapView(@PathVariable String sessionToken,
+                                          @RequestBody MapViewSetRequest request, Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      MapViewResponse[] out = new MapViewResponse[1];
+      sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
+         out[0] = geoService().setMapView(rvs, request.assembly(), request.zoomBy(),
+                                          request.panX(), request.panY(), request.reset()));
+      return out[0];
+   }
+
+   private WizGeoService geoService() {
+      return ConfigurationContext.getContext().getSpringBean(WizGeoService.class);
+   }
+
    /** @see TableSortRequest — same shape, applied to a chart's x/y/group dimension shelves. */
    public record ChartSortRequest(String assembly, String shelf, String column, Integer index,
                                   String direction, String sortByField,
-                                  List<String> manualOrder) {}
+                                  List<String> manualOrder, String forMeasure) {}
    /** @see TableRankingRequest */
    public record ChartRankingRequest(String assembly, String shelf, String column, Integer index,
-                                     String mode, Integer n, String measure, Boolean others) {}
+                                     String mode, Object n, String measure, Boolean others,
+                                     String forMeasure) {}
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/sort")
    public Map<String, Object> setChartSort(@PathVariable String sessionToken,
@@ -230,7 +327,7 @@ public class BindingAgentController {
                            new DimensionSortRanking.Sort(request.direction(),
                                                          request.sortByField(),
                                                          request.manualOrder()),
-                           linkUri));
+                           request.forMeasure(), linkUri));
    }
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/ranking")
@@ -247,7 +344,7 @@ public class BindingAgentController {
                               new DimensionSortRanking.Ranking(request.mode(), request.n(),
                                                                request.measure(),
                                                                request.others()),
-                              linkUri));
+                              request.forMeasure(), linkUri));
    }
 
    @GetMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/type")
@@ -315,9 +412,22 @@ public class BindingAgentController {
                                      linkUri));
    }
 
-   /** @param table see {@link ShelfRequest#table()}. */
+   /**
+    * @param table see {@link ShelfRequest#table()}.
+    * @param measure bug #80332: the measure of a multi-style chart to write the field for, or the
+    *        reserved literal {@code all} (case-insensitive) for every measure the chart renders
+    *        its own aesthetic fields for. Absent keeps the chart-level write, which a multi-style
+    *        chart refuses. Appended last so the 4-argument form below stays source compatible.
+    */
    public record AestheticFieldRequest(String assembly, String channel, FieldRef field,
-                                       String table) {}
+                                       String table, String measure)
+   {
+      public AestheticFieldRequest(String assembly, String channel, FieldRef field,
+                                   String table)
+      {
+         this(assembly, channel, field, table, null);
+      }
+   }
    /**
     * @param measure see
     *        {@link ChartAestheticMutator#setFrame(inetsoft.web.binding.model.ChartBindingModel,
@@ -325,7 +435,15 @@ public class BindingAgentController {
     *        every measure, which is what a chart with one measure wants.
     */
    public record AestheticFrameRequest(String assembly, String channel,
-                                       Map<String, Object> frame, String measure) {}
+                                       Map<String, Object> frame, String measure,
+                                       Boolean summary) {
+      /** Pre-{@code summary} shape, kept so existing callers keep compiling. */
+      public AestheticFrameRequest(String assembly, String channel, Map<String, Object> frame,
+                                   String measure)
+      {
+         this(assembly, channel, frame, measure, null);
+      }
+   }
    /** @param measure see {@link AestheticFrameRequest#measure()}. */
    public record AestheticResetRequest(String assembly, String channel, String measure) {}
 
@@ -349,7 +467,7 @@ public class BindingAgentController {
                                                Principal user)
    {
       requireEnabled();
-      return aestheticService.options();
+      return aestheticService.options(user);
    }
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/aesthetic-field")
@@ -366,7 +484,8 @@ public class BindingAgentController {
                                              List.of(request.field()));
       return ViewsheetSessionService.warningsBody(
          aestheticService.setField(sessionToken, user, request.assembly(), request.channel(),
-                                resolved.fields().get(0), resolved.source(), linkUri));
+                                resolved.fields().get(0), resolved.source(),
+                                request.measure(), linkUri));
    }
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/aesthetic-field/clear")
@@ -379,7 +498,7 @@ public class BindingAgentController {
       requireEnabled();
       return ViewsheetSessionService.warningsBody(
          aestheticService.clearField(sessionToken, user, request.assembly(), request.channel(),
-                                  linkUri));
+                                  request.measure(), linkUri));
    }
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/frame")
@@ -392,7 +511,8 @@ public class BindingAgentController {
       requireEnabled();
       return ViewsheetSessionService.warningsBody(
          aestheticService.setFrame(sessionToken, user, request.assembly(), request.channel(),
-                                request.frame(), request.measure(), linkUri));
+                                request.frame(), request.measure(), linkUri,
+                                Boolean.TRUE.equals(request.summary())));
    }
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/chart/frame/reset")
@@ -456,7 +576,8 @@ public class BindingAgentController {
    public record SelectionSourceRequest(String assembly, String table, List<String> columns,
                                         List<String> additionalTables, String measure,
                                         String parentIdColumn, String idColumn,
-                                        String labelColumn, Boolean force) {}
+                                        String labelColumn, Boolean force,
+                                        String formula, String title) {}
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/selection/source")
    public Map<String, Object> setSelectionSource(
@@ -469,7 +590,8 @@ public class BindingAgentController {
                                         request.columns(), request.additionalTables(),
                                         request.measure(), request.parentIdColumn(),
                                         request.idColumn(), request.labelColumn(),
-                                        Boolean.TRUE.equals(request.force()), linkUri);
+                                        Boolean.TRUE.equals(request.force()), linkUri,
+                                        request.formula(), request.title());
    }
 
    /**
@@ -481,8 +603,12 @@ public class BindingAgentController {
     *                 NOT commit.
     * @param rewrittenDependents on a rename, the other calc fields whose expression referenced
     *                 the old name and was rewritten to the new one; empty otherwise.
+    * @param trapDetected {@code true} when the expression mixes columns across a data-model trap
+    *                 (see {@code CalcFieldAgentService.CalcFieldResult#trapDetected}); the write
+    *                 still committed either way.
     */
-   public record CalcFieldResponse(List<String> warnings, List<String> rewrittenDependents) {}
+   public record CalcFieldResponse(List<String> warnings, List<String> rewrittenDependents,
+                                   boolean trapDetected) {}
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/calc-field")
    public CalcFieldResponse modifyCalcField(@PathVariable String sessionToken,
@@ -494,7 +620,8 @@ public class BindingAgentController {
       requireEnabled();
       CalcFieldAgentService.CalcFieldResult result =
          calcFieldService.modify(sessionToken, user, request, linkUri);
-      return new CalcFieldResponse(result.warnings(), result.rewrittenDependents());
+      return new CalcFieldResponse(
+         result.warnings(), result.rewrittenDependents(), result.trapDetected());
    }
 
    @PostMapping("/api/wiz/v1/agent/binding/{sessionToken}/table/source")
@@ -504,6 +631,7 @@ public class BindingAgentController {
       throws Exception
    {
       requireEnabled();
+      requireKnownTable(sessionToken, user, request.assembly(), request.table());
       return ViewsheetSessionService.warningsBody(
          tableService.setSource(sessionToken, user, request.assembly(), request.table(),
                              Boolean.TRUE.equals(request.force())));
@@ -688,7 +816,7 @@ public class BindingAgentController {
                                   String direction, String sortByField,
                                   List<String> manualOrder) {}
    public record TableRankingRequest(String assembly, String shelf, String column, Integer index,
-                                     String mode, Integer n, String measure, Boolean others) {}
+                                     String mode, Object n, String measure, Boolean others) {}
    public record TableLabelRequest(String assembly, Map<String, String> labels,
                                    List<ColumnLabelEntry> entries) {}
    public record TableOptionRequest(String assembly, Map<String, Object> options) {}
@@ -900,7 +1028,7 @@ public class BindingAgentController {
    public ResponseEntity<Map<String, String>> handlePairingException(PairingException e) {
       HttpStatus status = switch(e.getKind()) {
          case SESSION_EXPIRED -> HttpStatus.NOT_FOUND;
-         case USER_MISMATCH, FEATURE_DISABLED -> HttpStatus.FORBIDDEN;
+         case USER_MISMATCH, FEATURE_DISABLED, VIEWER_MODE -> HttpStatus.FORBIDDEN;
          case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
          case INTERNAL -> HttpStatus.INTERNAL_SERVER_ERROR;
          default -> HttpStatus.BAD_REQUEST;
@@ -959,6 +1087,71 @@ public class BindingAgentController {
       catch(Exception e) {
          LOG.debug("Could not list bindable columns for {}; skipping the check", assembly, e);
          return new Resolved(null, fields);
+      }
+   }
+
+   /**
+    * Refuses a table name a bare repoint names explicitly but {@code list_bindable_fields} would
+    * not offer for the assembly — the check {@link #resolveSourceTable} would otherwise apply, but
+    * only ever runs for a write that also carries fields, which {@code set_chart_source} never does
+    * (bug #80607: {@code chart/source} has no {@code fields} to validate, so it reached only the
+    * broader, unfiltered table set {@code ChartBindingService.setSource} resolves against). A
+    * listing failure is skipped, as in {@link #resolveSourceTable}.
+    */
+   private void requireKnownTable(String sessionToken, Principal user, String assembly,
+                                  String table)
+   {
+      try {
+         List<BindableTable> tables =
+            fieldsService.list(sessions.runtimeId(sessionToken, user), assembly, user);
+         BindableColumns.requireKnownTable(tables, assembly, table);
+      }
+      catch(IllegalArgumentException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not list bindable columns for {}; skipping the check", assembly, e);
+      }
+   }
+
+   /**
+    * Refuses a geo column that is not in the chart's source before anything is registered, and
+    * stores the source's real spelling of the others (#80345). A listing failure is skipped, as in
+    * {@link #resolveSourceTable}.
+    */
+   private List<ChartGeoShelf.Field> requireGeoColumnsInSource(String sessionToken, Principal user,
+                                                               String assembly,
+                                                               List<ChartGeoShelf.Field> fields)
+   {
+      if(fields == null || fields.isEmpty()) {
+         return fields;
+      }
+
+      try {
+         List<BindableTable> tables =
+            fieldsService.list(sessions.runtimeId(sessionToken, user), assembly, user);
+         List<FieldRef> refs = fields.stream()
+            .map(f -> new FieldRef(f.column(), "dimension", null, null, null, null, null, null,
+                                   null, null, null, null, null, null))
+            .toList();
+         List<FieldRef> canonical = BindableColumns.canonicalize(tables, assembly, null, refs);
+         BindableColumns.requireGeoColumns(
+            tables, assembly, canonical.stream().map(FieldRef::column).toList());
+         List<ChartGeoShelf.Field> result = new java.util.ArrayList<>();
+
+         for(int i = 0; i < fields.size(); i++) {
+            result.add(new ChartGeoShelf.Field(canonical.get(i).column(), fields.get(i).layer()));
+         }
+
+         return result;
+      }
+      catch(IllegalArgumentException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not list bindable columns for {}; skipping the geo column check",
+                   assembly, e);
+         return fields;
       }
    }
 

@@ -744,22 +744,13 @@ class WorksheetEditServiceMutatorsTest {
    }
 
    /**
-    * L2 Group 2 findings 13/14 root-cause narrowing: live testing showed {@code secondaryColumn}/
-    * {@code percentageOf} have no effect on {@code preview_worksheet_data}'s actual output despite
-    * looking structurally correct in {@link WorksheetMutationSupport#applyAggregateInfo}. This test
-    * rules out the wiz-agent mutation path itself (and, transitively, Jackson record
-    * deserialization of {@link WorksheetMutationSupport.AggregateSpec}, which a standalone
-    * {@code ObjectMapper} repro also confirmed picks the canonical 6-arg constructor correctly):
-    * the {@link AggregateRef} added to the {@link TableAssembly}'s {@link AggregateInfo} carries
-    * both fields correctly immediately after {@code setGroupAggregate} returns, through the exact
-    * code path the live MCP tool call uses. The still-undiagnosed part of the defect is therefore
-    * downstream, in the query-execution layer ({@code AssetQuery}'s summary-building loops, e.g.
-    * {@code AssetQuery.java:1994-2104} and {@code :2717-2790}, both of which iterate an
-    * {@code AggregateRef[] aggregates} array whose ultimate source was not traced this pass) — not
-    * in any code this lane's audit or fixes touch.
+    * {@code secondaryColumn} reaches the {@link AggregateRef} through {@code setGroupAggregate};
+    * {@code percentageOf} is covered by {@code setGroupAggregateAppliesPercentageOfGrandTotal}. Bug #81559: their effect on the worksheet's rows is pinned by
+    * {@code AggregatePercentageTest}, which runs the real query engine; the controller's own
+    * pass-through by {@code WorksheetAgentControllerTest#editDispatchesSetGroupAggregateWithPercentageOf}.
     */
    @Test
-   void setGroupAggregateAppliesSecondaryColumnAndPercentageToTheAggregateInfo() throws Exception {
+   void setGroupAggregateAppliesSecondaryColumnToTheAggregateInfo() throws Exception {
       Worksheet ws = new Worksheet();
       EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "cat", "val", "val2");
       ws.addAssembly(t);
@@ -770,15 +761,49 @@ class WorksheetEditServiceMutatorsTest {
          ed.setGroupAggregate("T",
             groups("cat"),
             List.of(new WorksheetMutationSupport.AggregateSpec(
-               "val", "First", "first_val", null, "val2", "grand_total")))
+               "val", "First", "first_val", null, "val2", null)))
       );
 
       AggregateInfo ai = t.getAggregateInfo();
       inetsoft.uql.asset.AggregateRef ar = ai.getAggregate(0);
       assertNotNull(ar.getSecondaryColumn(), "secondaryColumn should survive setGroupAggregate");
       assertEquals("val2", ar.getSecondaryColumn().getName());
-      assertTrue(ar.isPercentage());
-      assertEquals(inetsoft.uql.XConstants.PERCENTAGE_OF_GRANDTOTAL, ar.getPercentageOption());
+   }
+
+   /** Bug #81559: Percentage is refused, by name, for a formula the Composer does not offer it for. */
+   @Test
+   void setGroupAggregateRefusesPercentageOfForAFormulaWithoutPercentage() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "cat", "val");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      Exception ex = assertThrows(Exception.class, () -> svc.apply("TOK", agent, ed ->
+         ed.setGroupAggregate("T", groups("cat"), List.of(
+            new WorksheetMutationSupport.AggregateSpec(
+               "val", "First", null, null, null, "group")))));
+
+      assertTrue(ex.getMessage().contains("percentageOf") && ex.getMessage().contains("First"),
+                 ex.getMessage());
+   }
+
+   /** Bug #81559: an unknown percentageOf value is refused, naming the accepted values. */
+   @Test
+   void setGroupAggregateRefusesAnUnknownPercentageOf() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "cat", "val");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      Exception ex = assertThrows(Exception.class, () -> svc.apply("TOK", agent, ed ->
+         ed.setGroupAggregate("T", groups("cat"), List.of(
+            new WorksheetMutationSupport.AggregateSpec(
+               "val", "Sum", null, null, null, "parent")))));
+
+      assertTrue(ex.getMessage().contains("'parent'") && ex.getMessage().contains("grand_total"),
+                 ex.getMessage());
    }
 
    // N must be ignored (not throw, not corrupt the ref) for a formula that doesn't use it.
@@ -1595,6 +1620,59 @@ class WorksheetEditServiceMutatorsTest {
    }
 
    @Test
+   void editDateRangeColumnKeepsGroupWhoseWrapperSharesTheRenamedRange() throws Exception {
+      // Guard: the group's own ColumnRef wrapper is a different object from the selection's
+      // but wraps the same DateRangeRef (passes without the repoint too; it pins the shape).
+      assertGroupFollowsRelevel(false);
+   }
+
+   @Test
+   void editDateRangeColumnKeepsGroupWhoseWrapperHoldsItsOwnRangeCopy() throws Exception {
+      // The group holds a deep copy of the range ref, so nothing but the edit itself can
+      // carry the rename to it.
+      assertGroupFollowsRelevel(true);
+   }
+
+   private void assertGroupFollowsRelevel(boolean deepCopy) throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");
+      ws.addAssembly(t);
+      ColumnRef dateCol = (ColumnRef) t.getColumnSelection(false).getAttribute("orderDate");
+      dateCol.setDataType(XSchema.DATE);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.addDateRangeColumn("T", "orderDate", "QUARTER_OF_YEAR"));
+      svc.apply("TOK", agent, ed ->
+         ed.setGroupAggregate("T",
+            List.of(new WorksheetMutationSupport.GroupSpec("QuarterOfYear(orderDate)")),
+            List.of(new WorksheetMutationSupport.AggregateSpec("total", "SUM", null))));
+
+      // Force the state a refreshed table is in: the group's wrapper is not the
+      // selection's column object.
+      GroupRef group = t.getAggregateInfo().getGroup(0);
+      ColumnRef selected =
+         (ColumnRef) t.getColumnSelection(false).getAttribute("QuarterOfYear(orderDate)");
+      DateRangeRef range = (DateRangeRef) selected.getDataRef();
+      ColumnRef ownWrapper = new ColumnRef(deepCopy ? (DataRef) range.clone() : range);
+      assertEquals("QuarterOfYear(orderDate)", ownWrapper.getName()); // caches the old name
+      group.setDataRef(ownWrapper);
+      assertEquals("QuarterOfYear(orderDate)", group.getName()); // caches the group's name
+      assertEquals("QuarterOfYear(orderDate)".hashCode(), group.hashCode());
+
+      svc.apply("TOK", agent, ed ->
+         ed.editDateRangeColumn("T", "QuarterOfYear(orderDate)", "MONTH_OF_YEAR"));
+
+      AggregateInfo ai = t.getAggregateInfo();
+      assertEquals(1, ai.getGroupCount(), "the edited table must stay grouped");
+      assertEquals("MonthOfYear(orderDate)", ai.getGroup(0).getName(),
+                   "the group must follow the renamed range column");
+      assertNotNull(t.getColumnSelection(true).getAttribute("MonthOfYear(orderDate)"),
+                    "the renamed range column must stay in the output");
+      assertNull(t.getColumnSelection(true).getAttribute("QuarterOfYear(orderDate)"));
+   }
+
+   @Test
    void editDateRangeColumnFailsLoudOnNonRangeColumn() throws Exception {
       Worksheet ws = new Worksheet();
       EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");
@@ -1997,6 +2075,443 @@ class WorksheetEditServiceMutatorsTest {
       DataRef unwrapped = ((ColumnRef) cs.getAttribute("total_range")).getDataRef();
       assertArrayEquals(new double[] { 10000, 50000 },
          ((NumericRangeRef) unwrapped).getValueRangeInfo().getValues());
+   }
+
+   // =========================================================================
+   // Bug #82399: numeric range options (Less Than Min / Greater Than Max / Upper Inclusive) and
+   // variable defaults (expression / None)
+   // =========================================================================
+
+   private static NumericRangeRef numericRange(EmbeddedTableAssembly t, String column) {
+      DataRef ref = t.getColumnSelection(false).getAttribute(column);
+      DataRef unwrapped = ref instanceof ColumnRef cr ? cr.getDataRef() : ref;
+      return (NumericRangeRef) unwrapped;
+   }
+
+   /** One-table worksheet plus the service to edit it, for the range option tests. */
+   private record RangeFixture(EmbeddedTableAssembly table, Principal agent,
+                               WorksheetEditService svc)
+   {
+      NumericRangeRef range(String column) {
+         return numericRange(table, column);
+      }
+   }
+
+   private RangeFixture rangeFixture() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "amount", "total");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      return new RangeFixture(t, agent, service(rws(ws), "Worksheet/ws1", agent, "TOK"));
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "true,  true,  false",
+      "true,  true,  true",
+      "false, false, false",
+      "false, false, true",
+      "true,  false, false",
+      "true,  false, true",
+      "false, true,  false",
+      "false, true,  true"
+   })
+   void addNumericRangeColumnAppliesEveryRangeOptionCombination(boolean lessThanMin,
+                                                                 boolean greaterThanMax,
+                                                                 boolean upperInclusive)
+      throws Exception
+   {
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null,
+         lessThanMin, greaterThanMax, upperInclusive));
+
+      ValueRangeInfo info = f.range("amount_range").getValueRangeInfo();
+      assertEquals(lessThanMin, info.isShowBottomValue());
+      assertEquals(greaterThanMax, info.isShowTopValue());
+      assertEquals(upperInclusive ? InclusiveType.UPPER : InclusiveType.LOWER,
+                   info.getInclusiveType());
+
+      // The generated CASE text is what the engine runs and what read_worksheet_model shows
+      // today, so the claim is made on it, not only on the flags.
+      String sql = f.range("amount_range").getExpression();
+      String bottom = "field['amount'] " + (upperInclusive ? "<=" : "<") + " 50.0 THEN";
+      String top = "field['amount'] " + (upperInclusive ? ">" : ">=") + " 200.0 THEN";
+      String middle = upperInclusive
+         ? "field['amount'] > 50.0 AND field['amount'] <= 200.0 THEN"
+         : "field['amount'] >= 50.0 AND field['amount'] < 200.0 THEN";
+      assertEquals(lessThanMin, sql.contains(bottom), sql);
+      assertEquals(greaterThanMax, sql.contains(top), sql);
+      assertTrue(sql.contains(middle), sql);
+   }
+
+   @Test
+   void addNumericRangeColumnWithoutRangeOptionsKeepsTodaysExpression() throws Exception {
+      RangeFixture omitted = rangeFixture();
+      omitted.svc().apply("TOK", omitted.agent(), ed ->
+         ed.addNumericRangeColumn("T", "amount", new double[] { 50, 200 }, null));
+      RangeFixture explicit = rangeFixture();
+      explicit.svc().apply("TOK", explicit.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null, true, true, false));
+
+      ValueRangeInfo info = omitted.range("amount_range").getValueRangeInfo();
+      assertTrue(info.isShowBottomValue());
+      assertTrue(info.isShowTopValue());
+      assertEquals(InclusiveType.LOWER, info.getInclusiveType());
+      assertEquals(explicit.range("amount_range").getExpression(),
+                   omitted.range("amount_range").getExpression());
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      // lessThanMin, greaterThanMax, boundary count, expected label count
+      "true,  true,  2, 3",
+      "true,  false, 2, 2",
+      "false, true,  2, 2",
+      "false, false, 2, 1",
+      "true,  true,  1, 2",
+      "true,  false, 1, 1",
+      "false, true,  1, 1",
+      "false, false, 1, 1"
+   })
+   void addNumericRangeColumnLabelCountFollowsTheFlags(boolean lessThanMin, boolean greaterThanMax,
+                                                       int boundaryCount, int expected)
+      throws Exception
+   {
+      double[] boundaries = new double[boundaryCount];
+
+      for(int i = 0; i < boundaryCount; i++) {
+         boundaries[i] = 100 * (i + 1);
+      }
+
+      String[] exact = new String[expected];
+      String[] longer = new String[expected + 1];
+      String[] shorter = new String[expected - 1];
+      java.util.Arrays.setAll(exact, i -> "L" + i);
+      java.util.Arrays.setAll(longer, i -> "L" + i);
+      java.util.Arrays.setAll(shorter, i -> "L" + i);
+
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", boundaries, exact, lessThanMin, greaterThanMax, null));
+      assertArrayEquals(exact, f.range("amount_range").getValueRangeInfo().getLabels());
+      // every label actually lands in the CASE: nothing is silently dropped or shifted
+      String sql = f.range("amount_range").getExpression();
+
+      for(String label : exact) {
+         assertTrue(sql.contains("'" + label + "'"), label + " missing from " + sql);
+      }
+
+      for(String[] wrong : expected > 1 ? new String[][] { longer, shorter }
+                                        : new String[][] { longer }) {
+         RangeFixture g = rangeFixture();
+         PairingException ex = assertThrows(PairingException.class, () ->
+            g.svc().apply("TOK", g.agent(), ed -> ed.addNumericRangeColumn(
+               "T", "amount", boundaries, wrong, lessThanMin, greaterThanMax, null)));
+         assertTrue(ex.getMessage().contains("exactly " + expected + " entries"), ex.getMessage());
+         assertTrue(ex.getMessage().contains("got " + wrong.length), ex.getMessage());
+         assertNull(g.table().getColumnSelection(false).getAttribute("amount_range"));
+      }
+   }
+
+   @Test
+   void editNumericRangeColumnKeepsExistingRangeOptionsWhenNotGiven() throws Exception {
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null, false, true, true));
+
+      f.svc().apply("TOK", f.agent(), ed ->
+         ed.editNumericRangeColumn("T", "amount_range", new double[] { 10, 300 }, null));
+
+      ValueRangeInfo info = f.range("amount_range").getValueRangeInfo();
+      assertArrayEquals(new double[] { 10, 300 }, info.getValues());
+      assertFalse(info.isShowBottomValue());
+      assertTrue(info.isShowTopValue());
+      assertEquals(InclusiveType.UPPER, info.getInclusiveType());
+   }
+
+   @Test
+   void editNumericRangeColumnChangesOnlyTheRangeOptionsGiven() throws Exception {
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null, false, true, true));
+
+      f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+         "T", "amount_range", new double[] { 50, 200 }, null, true, null, null));
+      ValueRangeInfo info = f.range("amount_range").getValueRangeInfo();
+      assertTrue(info.isShowBottomValue());
+      assertTrue(info.isShowTopValue(), "an omitted flag keeps its value");
+      assertEquals(InclusiveType.UPPER, info.getInclusiveType(), "an omitted flag keeps its value");
+
+      f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+         "T", "amount_range", new double[] { 50, 200 }, null, null, false, false));
+      info = f.range("amount_range").getValueRangeInfo();
+      assertTrue(info.isShowBottomValue());
+      assertFalse(info.isShowTopValue());
+      assertEquals(InclusiveType.LOWER, info.getInclusiveType(),
+                   "upperInclusive:false is LOWER, never NONE");
+   }
+
+   @Test
+   void editNumericRangeColumnLabelCountUsesTheColumnsExistingFlags() throws Exception {
+      // The Composer (or add with a flag off) can leave a column with fewer buckets than the old
+      // "boundaries + 1" rule assumed; its edit must be checked against ITS flags.
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null, false, false, true));
+
+      f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+         "T", "amount_range", new double[] { 50, 200 }, new String[] { "Mid" }));
+      assertArrayEquals(new String[] { "Mid" },
+                        f.range("amount_range").getValueRangeInfo().getLabels());
+
+      // the old n+1 count is now wrong for this column, and a refusal changes nothing
+      PairingException ex = assertThrows(PairingException.class, () ->
+         f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+            "T", "amount_range", new double[] { 50, 200 }, new String[] { "a", "b", "c" })));
+      assertTrue(ex.getMessage().contains("exactly 1 entries"), ex.getMessage());
+      assertArrayEquals(new String[] { "Mid" },
+                        f.range("amount_range").getValueRangeInfo().getLabels());
+   }
+
+   @Test
+   void editNumericRangeColumnLabelCountUsesTheFlagsBeingSetInTheSameEdit() throws Exception {
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null));   // both buckets on: 3 labels
+
+      f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+         "T", "amount_range", new double[] { 50, 200 }, new String[] { "Low", "Mid" },
+         true, false, null));
+
+      ValueRangeInfo info = f.range("amount_range").getValueRangeInfo();
+      assertArrayEquals(new String[] { "Low", "Mid" }, info.getLabels());
+      assertFalse(info.isShowTopValue());
+
+      PairingException ex = assertThrows(PairingException.class, () ->
+         f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+            "T", "amount_range", new double[] { 50, 200 }, new String[] { "Low", "Mid", "Hi" },
+            true, false, null)));
+      assertTrue(ex.getMessage().contains("exactly 2 entries"), ex.getMessage());
+   }
+
+   @Test
+   void editNumericRangeColumnSingleBoundaryWithBothBucketsOffTakesOneLabel() throws Exception {
+      RangeFixture f = rangeFixture();
+      f.svc().apply("TOK", f.agent(), ed -> ed.addNumericRangeColumn(
+         "T", "amount", new double[] { 50, 200 }, null, false, false, null));
+
+      f.svc().apply("TOK", f.agent(), ed -> ed.editNumericRangeColumn(
+         "T", "amount_range", new double[] { 100 }, new String[] { "Exactly 100" }));
+
+      String sql = f.range("amount_range").getExpression();
+      assertTrue(sql.contains("BETWEEN 100.0 AND 100.0 THEN 'Exactly 100'"), sql);
+   }
+
+   // ---- variable defaults ---------------------------------------------------
+
+   private record VariableFixture(Worksheet ws, Principal agent, WorksheetEditService svc) {
+      AssetVariable variable(String name) {
+         return ((DefaultVariableAssembly) ws.getAssembly(name)).getVariable();
+      }
+
+      /** Runs editVariable and returns the warning the editor reported. */
+      String edit(String name, String type, String defaultValue, String defaultValueType,
+                  Boolean none) throws Exception
+      {
+         String[] warning = new String[1];
+         svc.apply("TOK", agent, ed -> {
+            ed.editVariable(name, type, null, defaultValue, null, defaultValueType, none);
+            warning[0] = ed.variableDefaultWarning();
+         });
+         return warning[0];
+      }
+   }
+
+   /** A variable built the way createVariable builds one: type node set, no default given. */
+   private VariableFixture variableFixture(String name, String type) throws Exception {
+      Worksheet ws = new Worksheet();
+      AssetVariable var = new AssetVariable(name);
+      var.setTypeNode(XSchema.createPrimitiveType(type));
+      DefaultVariableAssembly assembly = new DefaultVariableAssembly(ws, name);
+      assembly.setVariable(var);
+      ws.addAssembly(assembly);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      return new VariableFixture(ws, agent, service(rws(ws), "Worksheet/ws1", agent, "TOK"));
+   }
+
+   @Test
+   void editVariableStoresAnExpressionDefaultOnADateVariable() throws Exception {
+      // The reported failure: "=new Date()" on a date variable was refused as "not a valid date".
+      VariableFixture f = variableFixture("d", "date");
+
+      assertNull(f.edit("d", null, "=new Date()", "expression", null));
+
+      Object stored = f.variable("d").getValueNode().getValue();
+      ExpressionValue ev = assertInstanceOf(ExpressionValue.class, stored);
+      assertEquals("new Date()", ev.getExpression(), "ONE leading '=' is stripped");
+      assertEquals(ExpressionValue.JAVASCRIPT, ev.getType());
+      assertEquals(XSchema.DATE, f.variable("d").getValueNode().getType(),
+                   "the node keeps the variable's type, as the Composer dialog stores it");
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "'new Date()', new Date()",
+      "'= new Date() ', new Date()",
+      "'==x', =x",
+      "'  =  1 + 1', 1 + 1"
+   })
+   void editVariableExpressionDefaultStripsOneLeadingEqualsAndTrims(String given, String stored)
+      throws Exception
+   {
+      VariableFixture f = variableFixture("v", "string");
+      f.edit("v", null, given, "expression", null);
+      assertEquals(stored,
+                   ((ExpressionValue) f.variable("v").getValueNode().getValue()).getExpression());
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "integer", "double", "boolean", "string", "time", "timeInstant", "long" })
+   void editVariableExpressionDefaultWorksForEveryType(String type) throws Exception {
+      VariableFixture f = variableFixture("v", type);
+      f.edit("v", null, "1 + 1", "expression", null);
+      assertInstanceOf(ExpressionValue.class, f.variable("v").getValueNode().getValue());
+      assertEquals(type, f.variable("v").getValueNode().getType());
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "''", "'   '", "'='", "' = '" })
+   void editVariableRefusesABlankExpressionDefault(String blank) throws Exception {
+      VariableFixture f = variableFixture("v", "string");
+      PairingException ex = assertThrows(PairingException.class,
+         () -> f.edit("v", null, blank, "expression", null));
+      assertTrue(ex.getMessage().contains("defaultValueType"), ex.getMessage());
+   }
+
+   @Test
+   void editVariableRefusesAnExpressionTypeWithoutADefaultValue() throws Exception {
+      VariableFixture f = variableFixture("v", "string");
+      PairingException ex = assertThrows(PairingException.class,
+         () -> f.edit("v", null, null, "expression", null));
+      assertTrue(ex.getMessage().contains("defaultValue"), ex.getMessage());
+   }
+
+   @Test
+   void editVariableNoneClearsTheDefault() throws Exception {
+      VariableFixture f = variableFixture("n", "integer");
+      f.edit("n", null, "5", null, null);
+      assertEquals(5, f.variable("n").getValueNode().getValue());
+
+      f.edit("n", null, null, null, true);
+
+      assertNull(f.variable("n").getValueNode(), "None is exactly the native setValueNode(null)");
+   }
+
+   @Test
+   void editVariableNoneRunsAfterATypeChangeInTheSameEdit() throws Exception {
+      // setTypeNode re-creates an empty node when the node is null, so clearing before it would
+      // leave a typed null-valued node instead of the native "None".
+      VariableFixture f = variableFixture("n", "integer");
+      f.edit("n", null, "5", null, null);
+
+      f.edit("n", "string", null, null, true);
+
+      assertNull(f.variable("n").getValueNode());
+      assertEquals("string", f.variable("n").getTypeNode().getType());
+   }
+
+   @Test
+   void editVariableRefusesNoneTogetherWithADefaultValue() throws Exception {
+      VariableFixture f = variableFixture("n", "string");
+      f.edit("n", null, "keep", null, null);
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> f.edit("n", null, "x", null, true));
+      assertTrue(ex.getMessage().contains("none") && ex.getMessage().contains("defaultValue"),
+                 ex.getMessage());
+      ex = assertThrows(PairingException.class,
+         () -> f.edit("n", null, null, "expression", true));
+      assertTrue(ex.getMessage().contains("none") && ex.getMessage().contains("defaultValueType"),
+                 ex.getMessage());
+      assertEquals("keep", f.variable("n").getValueNode().getValue(), "a refusal changes nothing");
+   }
+
+   @Test
+   void editVariableNoneFalseAndNullBehaveAsBefore() throws Exception {
+      VariableFixture f = variableFixture("n", "integer");
+      f.edit("n", null, "5", null, false);
+      assertEquals(5, f.variable("n").getValueNode().getValue());
+      f.edit("n", null, null, null, false);
+      assertEquals(5, f.variable("n").getValueNode().getValue(),
+                   "defaultValue == null with no none/defaultValueType still means unchanged");
+      f.edit("n", null, "7", "value", null);
+      assertEquals(7, f.variable("n").getValueNode().getValue());
+   }
+
+   @Test
+   void editVariableRefusesAnUnknownDefaultValueType() throws Exception {
+      VariableFixture f = variableFixture("v", "string");
+      PairingException ex = assertThrows(PairingException.class,
+         () -> f.edit("v", null, "x", "formula", null));
+      assertTrue(ex.getMessage().contains("defaultValueType"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("formula"), ex.getMessage());
+   }
+
+   @Test
+   void editVariableDefaultValueTypeIsCaseInsensitive() throws Exception {
+      VariableFixture f = variableFixture("v", "string");
+      f.edit("v", null, "1 + 1", " Expression ", null);
+      assertInstanceOf(ExpressionValue.class, f.variable("v").getValueNode().getValue());
+   }
+
+   @Test
+   void editVariableStringDefaultStartingWithEqualsIsALiteralWithAWarning() throws Exception {
+      VariableFixture f = variableFixture("s", "string");
+
+      String warning = f.edit("s", null, "=user", null, null);
+
+      assertEquals("=user", f.variable("s").getValueNode().getValue());
+      assertNotNull(warning);
+      assertTrue(warning.contains("literal"), warning);
+      assertTrue(warning.contains("defaultValueType:'expression'"), warning);
+   }
+
+   @Test
+   void editVariableGivesNoWarningWhenTheDefaultIsTypedOrDoesNotStartWithEquals()
+      throws Exception
+   {
+      VariableFixture f = variableFixture("s", "string");
+      assertNull(f.edit("s", null, "=user", "value", null), "explicitly a value: no warning");
+      assertNull(f.edit("s", null, "user", null, null));
+      assertNull(f.edit("s", null, "=user", "expression", null));
+   }
+
+   @Test
+   void editVariableLiteralDefaultStillGoesThroughTheStrictParser() throws Exception {
+      VariableFixture f = variableFixture("n", "integer");
+      PairingException ex = assertThrows(PairingException.class,
+         () -> f.edit("n", null, "=1", null, null));
+      assertTrue(ex.getMessage().contains("not a valid integer"), ex.getMessage());
+   }
+
+   @Test
+   void expressionDefaultSurvivesAnXmlRoundTripOnADateVariable() throws Exception {
+      VariableFixture f = variableFixture("d", "date");
+      f.edit("d", null, "=new Date()", "expression", null);
+
+      java.io.StringWriter out = new java.io.StringWriter();
+      java.io.PrintWriter writer = new java.io.PrintWriter(out);
+      f.variable("d").writeXML(writer);
+      writer.flush();
+      org.w3c.dom.Element elem = inetsoft.util.Tool.parseXML(
+         new java.io.StringReader(out.toString())).getDocumentElement();
+      AssetVariable back = new AssetVariable();
+      back.parseXML(elem);
+
+      ExpressionValue ev = assertInstanceOf(ExpressionValue.class, back.getValueNode().getValue());
+      assertEquals("new Date()", ev.getExpression());
+      assertEquals(XSchema.DATE, back.getValueNode().getType());
    }
 
    @Test
@@ -2855,6 +3370,84 @@ class WorksheetEditServiceMutatorsTest {
    // =========================================================================
 
    @Test
+   void addExpressionColumnRefusedAtOrganizationColumnLimit81443() throws Exception {
+      int max = inetsoft.report.internal.Util.getOrganizationMaxColumn();
+      String[] cols = new String[max];
+
+      for(int i = 0; i < max; i++) {
+         cols[i] = "c" + i;
+      }
+
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", cols);
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply("TOK", agent,
+         ed -> ed.addExpressionColumn("T", "x1", "1", "integer", false)));
+
+      assertTrue(ex.getMessage().contains(String.valueOf(max)), ex.getMessage());
+      assertEquals(max, t.getColumnSelection(false).getAttributeCount());
+   }
+
+   /** A real embedded table holding {@code count} string columns, in data and column selection. */
+   private EmbeddedTableAssembly wideEmbedded(Worksheet ws, int count) {
+      String[] types = new String[count];
+      Object[] header = new Object[count];
+      Object[] row = new Object[count];
+
+      for(int i = 0; i < count; i++) {
+         types[i] = XSchema.STRING;
+         header[i] = "c" + i;
+         row[i] = "v";
+      }
+
+      EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, "T");
+      t.setEmbeddedData(new XEmbeddedTable(types, new Object[][] { header, row }));
+      ColumnSelection cs = new ColumnSelection();
+
+      for(int i = 0; i < count; i++) {
+         cs.addAttribute(new ColumnRef(new AttributeRef(null, "c" + i)));
+      }
+
+      t.setColumnSelection(cs, false);
+      return t;
+   }
+
+   @Test
+   void addColumnRefusedAtOrganizationColumnLimit81498() throws Exception {
+      int max = inetsoft.report.internal.Util.getOrganizationMaxColumn();
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = wideEmbedded(ws, max);
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.addColumn("T", null, null)));
+
+      assertTrue(ex.getMessage().contains(String.valueOf(max)), ex.getMessage());
+      assertEquals(max, t.getColumnSelection(false).getAttributeCount());
+      assertEquals(max, t.getEmbeddedData().getColCount());
+   }
+
+   @Test
+   void addColumnAllowedOneBelowOrganizationColumnLimit81498() throws Exception {
+      int max = inetsoft.report.internal.Util.getOrganizationMaxColumn();
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = wideEmbedded(ws, max - 1);
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.addColumn("T", null, null));
+
+      assertEquals(max, t.getColumnSelection(false).getAttributeCount());
+      assertEquals(max, t.getEmbeddedData().getColCount());
+   }
+
+   @Test
    void addExpressionColumnAddsRef() throws Exception {
       Worksheet ws = new Worksheet();
       EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a");
@@ -3617,6 +4210,60 @@ class WorksheetEditServiceMutatorsTest {
       assertNotNull(ws.getAssembly("M"), "and so must the mirror that depends on it");
    }
 
+   /** Bug #79722: remove_join on a plain table used to delete it; it is refused instead. */
+   @Test
+   void removeJoinRefusesAPlainTable() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "L", "id"));
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.removeJoin("L")));
+
+      assertTrue(ex.getMessage().contains("not a join"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("delete_table"), ex.getMessage());
+      assertNotNull(ws.getAssembly("L"), "the table must still be there");
+   }
+
+   @Test
+   void removeJoinRefusesAMirrorAndAConcatenation() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "A", "id"));
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "B", "id"));
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+      svc.apply("TOK", agent, ed -> {
+         ed.addMirror("M", "A");
+         ed.addConcatenation("U", List.of("A", "B"), "UNION");
+      });
+
+      for(String name : new String[] { "M", "U" }) {
+         PairingException ex = assertThrows(PairingException.class,
+            () -> svc.apply("TOK", agent, ed -> ed.removeJoin(name)));
+
+         assertTrue(ex.getMessage().contains("not a join"), ex.getMessage());
+         assertNotNull(ws.getAssembly(name), name + " must still be there");
+      }
+   }
+
+   /** Guards against narrowing the check to keyed joins only. */
+   @Test
+   void removeJoinStillRemovesAMergeJoin() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "A", "id"));
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "B", "id"));
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> {
+         ed.addMergeJoin("MJ", new String[] { "A", "B" });
+         ed.removeJoin("MJ");
+      });
+
+      assertNull(ws.getAssembly("MJ"), "merge join 'MJ' should have been removed");
+   }
+
    // =========================================================================
    // Bug #76786 (WBS-063): add_join extends an existing named join in place, symmetrically,
    // instead of always nesting it as a member of a brand-new assembly. Every test here uses
@@ -4372,6 +5019,94 @@ class WorksheetEditServiceMutatorsTest {
       assertTrue(ex.getMessage().contains("id"), ex.getMessage());
       ColumnRef idRef = (ColumnRef) left.getColumnSelection(false).getAttribute("id");
       assertTrue(idRef.isVisible(), "the join key must remain visible after the refusal");
+   }
+
+   private static boolean visible(TableAssembly t, String col) {
+      return ((ColumnRef) t.getColumnSelection(false).getAttribute(col)).isVisible();
+   }
+
+   @Test
+   void setColumnVisibilityRefusesHidingTheLastVisibleColumnOfAnEmbeddedTable() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "E", "id", "name", "val");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("E", "id", false));
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("E", "name", false));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.setColumnVisibility("E", "val", false)));
+      assertTrue(ex.getMessage().toLowerCase().contains("at least one visible column"),
+         ex.getMessage());
+      assertTrue(visible(t, "val"));
+
+      // confirmed must not bypass the rule
+      assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.setColumnVisibility("E", "val", false, true)));
+      assertTrue(visible(t, "val"));
+
+      // re-hiding an already hidden column and showing are never refusals
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("E", "id", false));
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("E", "id", true));
+      assertTrue(visible(t, "id"));
+      assertFalse(visible(t, "name"));
+   }
+
+   @Test
+   void setColumnVisibilityRefusesHidingTheLastVisibleColumnOfASnapshotEmbeddedTable()
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      SnapshotEmbeddedTableAssembly t =
+         TestWorksheets.snapshotTableWithColumns(ws, "S", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("S", "a", false));
+
+      assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.setColumnVisibility("S", "b", false)));
+      assertTrue(visible(t, "b"));
+   }
+
+   @Test
+   void setColumnVisibilityRefusesHidingTheLastVisibleColumnOfAMirrorAndKeepsOthersHidden()
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "E", "id", "name", "val");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.addMirror("M", "E"));
+      MirrorTableAssembly m = (MirrorTableAssembly) ws.getAssembly("M");
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("M", "id", false));
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("M", "name", false));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.setColumnVisibility("M", "val", false)));
+      assertTrue(ex.getMessage().toLowerCase().contains("at least one visible column"),
+         ex.getMessage());
+      assertTrue(visible(m, "val"));
+      assertFalse(visible(m, "id"), "id must stay hidden after the refused hide");
+      assertFalse(visible(m, "name"), "name must stay hidden after the refused hide");
+   }
+
+   @Test
+   void setColumnVisibilityStillHidesTheOnlyColumnOfOtherTableTypes() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "B", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("B", "a", false));
+
+      assertFalse(visible(t, "a"));
    }
 
    @Test
@@ -6723,6 +7458,64 @@ class WorksheetEditServiceMutatorsTest {
       verify(dialogService, never()).check(anyString(), any(), eq(false));
    }
 
+   /**
+    * The refusal an agent gets for an uncompilable expression carries the underlying cause and
+    * no UI confirm prompt: it comes from the plain error messages, not from the expression
+    * dialog's "...Do you want to continue?" ones. Both callers (add + edit) x both modes (sql +
+    * js) go through the same validation, so all four are pinned.
+    */
+   @Test
+   void expressionRefusalsCarryTheCauseAndNoConfirmPrompt() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+
+      ExpressionDialogService sqlDialog = mock(ExpressionDialogService.class);
+      doThrow(new Exception("unexpected token: )"))
+         .when(sqlDialog).check(eq("bad ("), any(), eq(true));
+      doThrow(new Exception())
+         .when(sqlDialog).check(eq("no message ("), any(), eq(true));
+      WorksheetEditService sqlSvc = serviceWithExpressionValidation(
+         rws(ws), "Worksheet/ws1", agent, "TOK", sqlDialog);
+      sqlSvc.apply("TOK", agent, ed ->
+         ed.addExpressionColumn("T", "calc", "1", "integer", true));
+
+      String addSql = assertThrows(PairingException.class, () -> sqlSvc.apply("TOK", agent, ed ->
+         ed.addExpressionColumn("T", "bad", "bad (", "integer", true))).getMessage();
+      String editSql = assertThrows(PairingException.class, () -> sqlSvc.apply("TOK", agent, ed ->
+         ed.editExpression("T", "calc", "bad (", "integer", true))).getMessage();
+      String noMessage = assertThrows(PairingException.class, () -> sqlSvc.apply("TOK", agent, ed ->
+         ed.editExpression("T", "calc", "no message (", "integer", true))).getMessage();
+
+      ExpressionDialogService realDialog = new ExpressionDialogService(
+         mock(ViewsheetService.class), mock(VSScriptableController.class),
+         mock(DataSourceRegistry.class));
+      WorksheetEditService jsSvc = serviceWithExpressionValidation(
+         rws(ws), "Worksheet/ws1", agent, "TOK", realDialog);
+      jsSvc.apply("TOK", agent, ed ->
+         ed.addExpressionColumn("T", "jscalc", "field['a'] * 1", "integer", false));
+
+      String addJs = assertThrows(PairingException.class, () -> jsSvc.apply("TOK", agent, ed ->
+         ed.addExpressionColumn("T", "badjs", "field['a'] - (", "integer", false))).getMessage();
+      String editJs = assertThrows(PairingException.class, () -> jsSvc.apply("TOK", agent, ed ->
+         ed.editExpression("T", "jscalc", "field['a'] - (", "integer", false))).getMessage();
+
+      for(String message : new String[] { addSql, editSql, noMessage, addJs, editJs }) {
+         assertFalse(message.toLowerCase().contains("continue"), message);
+      }
+
+      assertTrue(addSql.endsWith("\"unexpected token: )\""), addSql);
+      assertTrue(editSql.endsWith("\"unexpected token: )\""), editSql);
+      assertFalse(noMessage.contains("null"), noMessage);
+
+      // JS: "Error generated by column <name> in <table> data block: "<non-empty cause>""
+      assertTrue(addJs.matches("(?s)Error generated by column badjs in T data block: \".+\""), addJs);
+      assertTrue(editJs.matches("(?s)Error generated by column jscalc in T data block: \".+\""),
+                 editJs);
+      assertFalse(addJs.contains("null"), addJs);
+   }
+
    @Test
    void editExpressionAddsWhenNotFound() throws Exception {
       Worksheet ws = new Worksheet();
@@ -7745,6 +8538,257 @@ class WorksheetEditServiceMutatorsTest {
          "the embedded table's internal types[] must be rolled back too, not just the ColumnRef");
    }
 
+   // ---- change_column_type: parse format (Bug #79225) ----
+
+   private EmbeddedTableAssembly embeddedTextDates(Worksheet ws, String name) {
+      EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, name);
+      t.setEmbeddedData(new XEmbeddedTable(
+         new String[] { XSchema.STRING, XSchema.STRING },
+         new Object[][] { { "d", "n" }, { "03/7/2024", "1" }, { "12/25/2023", "2" },
+                          { "1/1/2025", "3" } }));
+      return t;
+   }
+
+   private static String isoDate(Object value) {
+      assertInstanceOf(java.util.Date.class, value, "expected a converted date, got " + value);
+      return new java.text.SimpleDateFormat("yyyy-MM-dd").format((java.util.Date) value);
+   }
+
+   @Test
+   void changeColumnTypeWithFormatParsesEveryTextDateRow() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextDates(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.changeColumnType("T", "d", "date", false, "MM/d/yyyy"));
+
+      assertEquals(XSchema.DATE, t.getEmbeddedData().getDataType(0));
+      assertEquals("2024-03-07", isoDate(t.getEmbeddedData().getObject(1, 0)));
+      assertEquals("2023-12-25", isoDate(t.getEmbeddedData().getObject(2, 0)));
+      assertEquals("2025-01-01", isoDate(t.getEmbeddedData().getObject(3, 0)));
+      DataRef ref = t.getColumnSelection(false).getAttribute("d");
+      assertEquals(XSchema.DATE, ((ColumnRef) ref).getDataType());
+   }
+
+   @Test
+   void changeColumnTypeWithWrongFormatAndNoConfirmationLeavesColumnUnchanged() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextDates(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent, ed -> ed.changeColumnType("T", "d", "date", false, "yyyy.MM.dd")));
+
+      assertTrue(ex.getMessage().contains("Nothing was changed"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("yyyy.MM.dd"), ex.getMessage());
+      assertEquals(XSchema.STRING, t.getEmbeddedData().getDataType(0));
+      assertEquals("03/7/2024", t.getEmbeddedData().getObject(1, 0));
+      assertEquals(XSchema.STRING,
+         ((ColumnRef) t.getColumnSelection(false).getAttribute("d")).getDataType());
+   }
+
+   @Test
+   void changeColumnTypeWithWrongFormatAndConfirmationNullsUnparseableValues() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextDates(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.changeColumnType("T", "d", "date", true, "yyyy.MM.dd"));
+
+      assertEquals(XSchema.DATE, t.getEmbeddedData().getDataType(0));
+      assertNull(t.getEmbeddedData().getObject(1, 0));
+   }
+
+   @Test
+   void changeColumnTypeBlankFormatBehavesLikeNoFormat() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextDates(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.changeColumnType("T", "n", "integer", false, "   "));
+
+      assertEquals(XSchema.INTEGER, t.getEmbeddedData().getDataType(1));
+      assertEquals(1, ((Number) t.getEmbeddedData().getObject(1, 1)).intValue());
+   }
+
+   // ---- change_column_type: Bug #79305 ----
+
+   private EmbeddedTableAssembly embeddedTextColumn(Worksheet ws, String... values) {
+      Object[][] rows = new Object[values.length + 1][];
+      rows[0] = new Object[] { "n" };
+
+      for(int i = 0; i < values.length; i++) {
+         rows[i + 1] = new Object[] { values[i] };
+      }
+
+      EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, "T");
+      t.setEmbeddedData(new XEmbeddedTable(new String[] { XSchema.STRING }, rows));
+      return t;
+   }
+
+   @Test
+   void changeColumnTypeHonoursANumericFormatOnAPlainColumn() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextColumn(ws, "(1234)", "500", "(7)");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent,
+         ed -> ed.changeColumnType("T", "n", "integer", false, "#,##0;(#,##0)"));
+
+      assertEquals(-1234, ((Number) t.getEmbeddedData().getObject(1, 0)).intValue());
+      assertEquals(500, ((Number) t.getEmbeddedData().getObject(2, 0)).intValue());
+      assertEquals(-7, ((Number) t.getEmbeddedData().getObject(3, 0)).intValue());
+   }
+
+   @Test
+   void changeColumnTypeRefusesTextThatDoesNotMatchANumericFormat() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextColumn(ws, "1,234.50", "2,000.00");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent, ed -> ed.changeColumnType("T", "n", "double", false, "'EUR'0.00")));
+
+      assertTrue(ex.getMessage().contains("'EUR'0.00"), ex.getMessage());
+      assertEquals(XSchema.STRING, t.getEmbeddedData().getDataType(0));
+      assertEquals("1,234.50", t.getEmbeddedData().getObject(1, 0));
+      assertEquals(XSchema.STRING,
+         ((ColumnRef) t.getColumnSelection(false).getAttribute("n")).getDataType());
+   }
+
+   @Test
+   void changeColumnTypeWithoutFormatRefusesUnparseableDateText() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextColumn(ws, "2024-07-03", "not a date");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent, ed -> ed.changeColumnType("T", "n", "date", false)));
+
+      assertTrue(ex.getMessage().contains("Nothing was changed"), ex.getMessage());
+      assertEquals(XSchema.STRING, t.getEmbeddedData().getDataType(0));
+      assertEquals("not a date", t.getEmbeddedData().getObject(2, 0));
+
+      svc.apply("TOK", agent, ed -> ed.changeColumnType("T", "n", "date", true));
+      assertEquals(XSchema.DATE, t.getEmbeddedData().getDataType(0));
+      assertNull(t.getEmbeddedData().getObject(2, 0));
+   }
+
+   @Test
+   void changeColumnTypeRefusesAFormatOnAnExpressionColumnOfAnEmbeddedTable() throws Exception {
+      for(String[] target : new String[][] {
+         { "date", "dd|MM|yyyy" }, { "time", "HH|mm" }, { "timeInstant", "dd|MM|yyyy HH:mm" },
+         { "double", "#,##0.00" }, { "integer", "#,##0" } })
+      {
+         Worksheet ws = new Worksheet();
+         EmbeddedTableAssembly t = embeddedWithData(ws, "T");
+         ws.addAssembly(t);
+         Principal agent = TestPrincipals.user("alice", "host-org");
+         WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+         svc.apply("TOK", agent,
+            ed -> ed.addExpressionColumn("T", "px", "field['a']", "string", false));
+
+         PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+            "TOK", agent, ed -> ed.changeColumnType("T", "px", target[0], false, target[1])),
+            target[0]);
+
+         assertTrue(ex.getMessage().contains("format"), ex.getMessage());
+         assertTrue(ex.getMessage().contains("px"), ex.getMessage());
+         assertEquals(XSchema.STRING,
+            ((ColumnRef) t.getColumnSelection(false).getAttribute("px")).getDataType(),
+            "a refused format must leave the declared type unchanged: " + target[0]);
+      }
+   }
+
+   @Test
+   void changeColumnTypeOnAnExpressionColumnWithoutFormatIsUnchanged() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedWithData(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+      svc.apply("TOK", agent,
+         ed -> ed.addExpressionColumn("T", "px", "field['a']", "string", false));
+
+      svc.apply("TOK", agent, ed -> ed.changeColumnType("T", "px", "date", false));
+
+      assertEquals(XSchema.DATE,
+         ((ColumnRef) t.getColumnSelection(false).getAttribute("px")).getDataType());
+   }
+
+   @Test
+   void changeColumnTypeRejectsAnInvalidFormatPatternBeforeChangingAnything() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextDates(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent, ed -> ed.changeColumnType("T", "d", "date", true, "bbbb")));
+
+      assertTrue(ex.getMessage().contains("Invalid format pattern"), ex.getMessage());
+      assertEquals(XSchema.STRING, t.getEmbeddedData().getDataType(0));
+      assertEquals("03/7/2024", t.getEmbeddedData().getObject(1, 0));
+   }
+
+   @Test
+   void changeColumnTypeRejectsAFormatForATargetTypeThatHasNone() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedTextDates(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent, ed -> ed.changeColumnType("T", "d", "boolean", true, "MM/d/yyyy")));
+
+      assertTrue(ex.getMessage().contains("format"), ex.getMessage());
+      assertEquals(XSchema.STRING, t.getEmbeddedData().getDataType(0));
+   }
+
+   @Test
+   void changeColumnTypeRejectsAFormatOnANonEmbeddedTable() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent, ed -> ed.changeColumnType("T", "a", "date", true, "MM/d/yyyy")));
+
+      assertTrue(ex.getMessage().contains("embedded"), ex.getMessage());
+   }
+
+   @Test
+   void editRequestCompatConstructorDefaultsFormatToNull() {
+      EditRequest req = new EditRequest(
+         "change_column_type", "T", "d", null, "date", null, null, null, null, null, null, null,
+         null, false, null, null, null, null, null, null, null, null, null, null, null, null,
+         null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+         null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+         null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+         null, null, null, null, null, null, null, null, null, null, null);
+
+      assertNull(req.format());
+      assertEquals("change_column_type", req.op());
+   }
+
    // =========================================================================
    // Column reorder tests
    // =========================================================================
@@ -8086,6 +9130,57 @@ class WorksheetEditServiceMutatorsTest {
          "an expression column has no data behind it, so removing it from a snapshot is safe");
       assertNotNull(t.getColumnSelection(false).getAttribute("a"),
          "the data column is untouched");
+   }
+
+   // Bug #81442: native Composer keeps >=1 non-expression column on an embedded table.
+   @Test
+   void removeColumnRefusesTheLastNonExpressionColumnOfAnEmbeddedTable81442() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+      svc.apply("TOK", agent, ed -> ed.addExpressionColumn("T", "k", "1", XSchema.INTEGER, false));
+
+      svc.apply("TOK", agent, ed -> ed.removeColumn("T", "a"));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.removeColumn("T", "b")));
+
+      assertTrue(ex.getMessage().contains("at least one non-expression column"), ex.getMessage());
+      assertNotNull(t.getColumnSelection(false).getAttribute("b"), "b must survive the refusal");
+      assertEquals(1, t.getEmbeddedData().getColCount(), "the data column must not be deleted");
+   }
+
+   @Test
+   void removeColumnAllowsAnExpressionColumnWhileADataColumnRemains81442() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+      svc.apply("TOK", agent, ed -> ed.addExpressionColumn("T", "k", "1", XSchema.INTEGER, false));
+      svc.apply("TOK", agent, ed -> ed.addExpressionColumn("T", "k2", "2", XSchema.INTEGER, false));
+
+      svc.apply("TOK", agent, ed -> ed.removeColumn("T", "k2"));
+
+      assertNotNull(t.getColumnSelection(false).getAttribute("a"));
+      assertNull(t.getColumnSelection(false).getAttribute("k2"));
+   }
+
+   @Test
+   void removeColumnCountsAHiddenDataColumnAsRemaining81442() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+      svc.apply("TOK", agent, ed -> ed.setColumnVisibility("T", "b", false));
+
+      svc.apply("TOK", agent, ed -> ed.removeColumn("T", "a"));
+
+      assertNull(t.getColumnSelection(false).getAttribute("a"));
+      assertNotNull(t.getColumnSelection(false).getAttribute("b"));
    }
 
    // =========================================================================
@@ -8532,6 +9627,25 @@ class WorksheetEditServiceMutatorsTest {
    }
 
    /**
+    * Bug #79340: a rename rewrites script references as worksheet['New Name'], which cannot hold
+    * both quote kinds, a backslash or a square bracket, so the rename is refused.
+    */
+   @Test
+   void renameTableRefusesANameThatCannotBeQuotedInAScript() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(table(ws, "A", col("id", XSchema.INTEGER)));
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.renameTable("A", "a'b\"c")));
+
+      assertTrue(ex.getMessage().contains("'"), ex.getMessage());
+      assertNotNull(ws.getAssembly("A"), "the rename must not have happened");
+      assertNull(ws.getAssembly("a'b\"c"));
+   }
+
+   /**
     * {@code requireStorableName} was wired into {@code placeAssembly}/{@code renameTable} only.
     * The multi-table {@code addJoin} overload cannot go through {@code placeAssembly} (it has to
     * register the join before wiring its edges via {@code InnerJoinService}), so it bypassed the
@@ -8677,6 +9791,50 @@ class WorksheetEditServiceMutatorsTest {
 
       assertTrue(ex.getMessage().contains("negative"), ex.getMessage());
       assertEquals(3, t.getEmbeddedData().getRowCount(), "the refused call must not touch the data");
+   }
+
+   /**
+    * A refused maxRows must not leave the rename or description from the same call behind:
+    * apply() has no rollback, so every validation has to run before the first write.
+    */
+   @Test
+   void setTablePropertiesRefusedMaxRowsLeavesNameAndDescriptionUnchanged() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent,
+         ed -> ed.setTableProperties("T", "Renamed", "should not land", -5, null, null, null,
+                                     null)));
+
+      assertTrue(ex.getMessage().contains("negative"), ex.getMessage());
+      assertNotNull(ws.getAssembly("T"), "the table must keep its original name");
+      assertNull(ws.getAssembly("Renamed"), "the refused call must not rename the table");
+      assertNull(((TableAssembly) ws.getAssembly("T")).getDescription(),
+                 "the refused call must not write the description");
+   }
+
+   @Test
+   void setTablePropertiesRefusedRowCountLeavesNameAndDescriptionUnchanged() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = embeddedWithData(ws, "T");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.apply(
+         "TOK", agent,
+         ed -> ed.setTableProperties("T", "Renamed", "should not land", null, null, null, null,
+                                     -1)));
+
+      assertTrue(ex.getMessage().contains("negative"), ex.getMessage());
+      assertNotNull(ws.getAssembly("T"), "the table must keep its original name");
+      assertNull(ws.getAssembly("Renamed"), "the refused call must not rename the table");
+      assertNull(((TableAssembly) ws.getAssembly("T")).getDescription(),
+                 "the refused call must not write the description");
    }
 
    /**
@@ -9993,22 +11151,51 @@ class WorksheetEditServiceMutatorsTest {
       assertTrue(ex.getMessage().contains("isPaid"));
    }
 
+   /**
+    * Bug #79447: two rankings are accepted only on distinct group columns of a grouped table,
+    * each with an 'of' aggregate, the one multi-entry shape the engine evaluates (nested
+    * per-parent top-N). They are stored as one list joined by an AND junction.
+    */
    @Test
-   void setRankingsEstablishesMultipleIndependentRankings() throws Exception {
+   void setRankingsAcceptsDistinctGroupColumnsWithOf() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(
+         ws, "T", "customer", "employee", "amount");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> {
+         ed.setGroupAggregate("T", groups("customer", "employee"),
+            List.of(new WorksheetMutationSupport.AggregateSpec("amount", "Sum", "Total")));
+         ed.setRankings("T", List.of(
+            new WorksheetMutationSupport.RankingSpec("customer", 3, "TOP_N", false, "Total"),
+            new WorksheetMutationSupport.RankingSpec("employee", 2, "BOTTOM_N", false, "Total")));
+      });
+
+      ConditionList cl = t.getRankingConditionList().getConditionList();
+      assertEquals(3, cl.getSize(), "two rankings joined by one AND junction");
+      assertEquals("customer", cl.getConditionItem(0).getAttribute().getAttribute());
+      assertEquals("employee", cl.getConditionItem(2).getAttribute().getAttribute());
+   }
+
+   /** Bug #79447: an ungrouped table cannot take two rankings; the list is left as it was. */
+   @Test
+   void setRankingsRejectsTwoRankingsOnAnUngroupedTable() throws Exception {
       Worksheet ws = new Worksheet();
       TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "customer", "employee");
       ws.addAssembly(t);
       Principal agent = TestPrincipals.user("alice", "host-org");
       WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
 
-      svc.apply("TOK", agent, ed -> ed.setRankings("T", List.of(
-         new WorksheetMutationSupport.RankingSpec("customer", 3, "TOP_N", false),
-         new WorksheetMutationSupport.RankingSpec("employee", 2, "BOTTOM_N", false))));
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setRankings("T", List.of(
+            new WorksheetMutationSupport.RankingSpec("customer", 3, "TOP_N", false),
+            new WorksheetMutationSupport.RankingSpec("employee", 2, "BOTTOM_N", false)))));
 
-      ConditionList cl = t.getRankingConditionList().getConditionList();
-      assertEquals(3, cl.getSize(), "two rankings joined by one AND junction");
-      assertEquals("customer", cl.getConditionItem(0).getAttribute().getAttribute());
-      assertEquals("employee", cl.getConditionItem(2).getAttribute().getAttribute());
+      assertTrue(ex.getMessage().contains("more than one ranking"), ex.getMessage());
+      assertTrue(t.getRankingConditionList() == null ||
+                 t.getRankingConditionList().getConditionList().getSize() == 0);
    }
 
    @Test
@@ -10059,6 +11246,241 @@ class WorksheetEditServiceMutatorsTest {
 
       assertTrue(ex.getMessage().contains("typo'd_column"));
       assertTrue(t.getPreConditionList() == null || t.getPreConditionList().isEmpty());
+   }
+
+   // =========================================================================
+   // Bug #79224: "subquery" valueSpec -- pulls the condition value from a column of ANOTHER
+   // table already in the worksheet (StyleBI's native "Use a Subquery in a Condition" feature).
+   // =========================================================================
+
+   private static WorksheetMutationSupport.ConditionValueSpec subquerySpec79224(
+      String table, String column, String subqueryColumn, String currentColumn)
+   {
+      inetsoft.web.wiz.worksheet.model.WorksheetModel.SubQueryWhereModel where =
+         subqueryColumn == null && currentColumn == null ? null :
+         new inetsoft.web.wiz.worksheet.model.WorksheetModel.SubQueryWhereModel(
+            subqueryColumn, currentColumn);
+      return new WorksheetMutationSupport.ConditionValueSpec(
+         "subquery", null, null, null, table, column, where, null);
+   }
+
+   @Test
+   void setConditionsSubqueryValueSpecBuildsSubQueryValue() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+         new WorksheetMutationSupport.ConditionNode(
+            new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+               List.of(subquerySpec79224("S", "v", null, null))),
+            null, 0))));
+
+      Condition c = firstCondition(t);
+      assertEquals(1, c.getValueCount());
+      assertInstanceOf(SubQueryValue.class, c.getValue(0));
+      SubQueryValue sv = (SubQueryValue) c.getValue(0);
+      assertEquals("S", sv.getQuery());
+      assertEquals("v", sv.getAttribute().getName());
+      assertNull(sv.getSubAttribute());
+      assertNull(sv.getMainAttribute());
+      assertNotNull(sv.getTable(), "SubQueryValue.getTable() must be populated by update()");
+   }
+
+   @Test
+   void setConditionsSubqueryValueSpecBuildsCorrelatedSubQueryValue() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v", "k");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+         new WorksheetMutationSupport.ConditionNode(
+            new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+               List.of(subquerySpec79224("S", "v", "k", "b"))),
+            null, 0))));
+
+      Condition c = firstCondition(t);
+      assertEquals(1, c.getValueCount());
+      SubQueryValue sv = (SubQueryValue) c.getValue(0);
+      assertEquals("S", sv.getQuery());
+      assertEquals("v", sv.getAttribute().getName());
+      assertEquals("k", sv.getSubAttribute().getName());
+      assertEquals("b", sv.getMainAttribute().getName());
+      assertNotNull(sv.getTable());
+   }
+
+   /**
+    * Bug #79224 (gap 4): the subquery table's column lookups go through {@code
+    * resolveFieldOrNull}, not a bare {@code ColumnSelection.getAttribute()} call, so a
+    * display-aliased target column resolves the same way the "field" valueSpec precedent does.
+    */
+   @Test
+   void setConditionsSubqueryValueSpecResolvesAliasedSubqueryColumn() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v");
+
+      // The subquery branch resolves subqueryColumn/subqueryCorrelationColumn against the
+      // subquery table's PUBLIC selection (resolveFieldOrNull(subqueryTable, ..., true)), so the
+      // alias must be set there -- AbstractTableAssembly#setColumnSelection(cs, false) already
+      // eagerly clones the private selection's columns into a separate public ColumnRef the
+      // moment the table is constructed, so aliasing the private ColumnRef afterward does not
+      // retroactively alias the public one.
+      ((ColumnRef) s.getColumnSelection(true).getAttribute("v")).setAlias("vAlias");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+         new WorksheetMutationSupport.ConditionNode(
+            new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+               List.of(subquerySpec79224("S", "vAlias", null, null))),
+            null, 0))));
+
+      SubQueryValue sv = (SubQueryValue) firstCondition(t).getValue(0);
+      assertEquals("vAlias", sv.getAttribute().getName());
+   }
+
+   @Test
+   void setConditionsRejectsUnknownSubqueryTable() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("NoSuchTable", "v", null, null))),
+               null, 0)))));
+
+      assertTrue(ex.getMessage().contains("NoSuchTable"), ex.getMessage());
+      assertTrue(t.getPreConditionList() == null || t.getPreConditionList().isEmpty());
+   }
+
+   @Test
+   void setConditionsRejectsUnknownSubqueryColumn() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("S", "nosuch", null, null))),
+               null, 0)))));
+
+      assertTrue(ex.getMessage().contains("nosuch"), ex.getMessage());
+   }
+
+   @Test
+   void setConditionsRejectsUnknownSubqueryCorrelationColumn() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("S", "v", "nosuch", "b"))),
+               null, 0)))));
+
+      assertTrue(ex.getMessage().contains("nosuch"), ex.getMessage());
+   }
+
+   @Test
+   void setConditionsRejectsUnknownCurrentColumn() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v", "k");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("S", "v", "k", "nosuch"))),
+               null, 0)))));
+
+      assertTrue(ex.getMessage().contains("nosuch"), ex.getMessage());
+   }
+
+   @Test
+   void setConditionsRejectsSubqueryWithOnlySubqueryCorrelationColumnGiven() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v", "k");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("S", "v", "k", null))),
+               null, 0)))));
+   }
+
+   @Test
+   void setConditionsRejectsSubqueryWithOnlyCurrentColumnGiven() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      TableAssembly s = TestWorksheets.nonEmbeddedTableWithColumns(ws, "S", "v", "k");
+      ws.addAssembly(t);
+      ws.addAssembly(s);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("S", "v", null, "b"))),
+               null, 0)))));
+   }
+
+   @Test
+   void setConditionsRejectsSubqueryTableEqualToOwnTable() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setConditions("T", List.of(
+            new WorksheetMutationSupport.ConditionNode(
+               new WorksheetMutationSupport.ConditionSpec("a", "one_of", null, false, null,
+                  List.of(subquerySpec79224("T", "b", null, null))),
+               null, 0)))));
+
+      assertTrue(ex.getMessage().contains("same table"), ex.getMessage());
    }
 
    // =========================================================================
@@ -10443,6 +11865,138 @@ class WorksheetEditServiceMutatorsTest {
          svc.apply("TOK", agent, ed -> ed.setSort("T", "NoSuchColumn", "ASC")));
 
       assertTrue(ex.getMessage().contains("NoSuchColumn"));
+   }
+
+   /** Feature #79222: NONE removes only the targeted SortRef; the other sorts keep their order. */
+   @Test
+   void setSortNoneRemovesOnlyTheTargetedSortAndKeepsOtherOrder() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b", "c");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> {
+         ed.setSort("T", "a", "ASC");
+         ed.setSort("T", "b", "DESC");
+         ed.setSort("T", "c", "ASC");
+      });
+      svc.apply("TOK", agent, ed -> ed.setSort("T", "b", "NONE"));
+
+      inetsoft.uql.asset.SortRef[] sorts = t.getSortInfo().getSorts();
+      assertEquals(2, sorts.length, "NONE must remove b's sort, leaving a and c");
+      assertEquals("a", sorts[0].getAttribute());
+      assertEquals(XConstants.SORT_ASC, sorts[0].getOrder());
+      assertEquals("c", sorts[1].getAttribute());
+      assertEquals(XConstants.SORT_ASC, sorts[1].getOrder());
+   }
+
+   /** Feature #79222: "none" and "clear" are aliases of NONE, case-insensitive. */
+   @ParameterizedTest
+   @ValueSource(strings = {"NONE", "none", "None", "clear", "CLEAR", "Clear"})
+   void setSortNoneAliasesRemoveTheSort(String direction) throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> {
+         ed.setSort("T", "a", "DESC");
+         ed.setSort("T", "b", "ASC");
+      });
+      svc.apply("TOK", agent, ed -> ed.setSort("T", "a", direction));
+
+      inetsoft.uql.asset.SortRef[] sorts = t.getSortInfo().getSorts();
+      assertEquals(1, sorts.length, direction + " must remove a's sort");
+      assertEquals("b", sorts[0].getAttribute());
+   }
+
+   /** Feature #79222: NONE on a column with no sort is a no-op: no throw, no sort created. */
+   @Test
+   void setSortNoneOnUnsortedColumnIsANoOp() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setSort("T", "a", "ASC"));
+      svc.apply("TOK", agent, ed -> ed.setSort("T", "b", "NONE"));
+
+      inetsoft.uql.asset.SortRef[] sorts = t.getSortInfo().getSorts();
+      assertEquals(1, sorts.length, "NONE on unsorted b must not add a sort");
+      assertEquals("a", sorts[0].getAttribute());
+   }
+
+   /** Feature #79222: NONE on a table that never had a SortInfo leaves it with no sorts. */
+   @Test
+   void setSortNoneOnTableWithNoSortsLeavesNoSorts() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setSort("T", "a", "NONE"));
+
+      assertTrue(t.getSortInfo() == null || t.getSortInfo().getSorts().length == 0,
+         "NONE must not create a sort on a never-sorted table");
+   }
+
+   /** Feature #79222: NONE still validates the column, so a typo is refused, not a silent no-op. */
+   @Test
+   void setSortNoneRejectsUnresolvableField() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      PairingException ex = assertThrows(PairingException.class, () ->
+         svc.apply("TOK", agent, ed -> ed.setSort("T", "NoSuchColumn", "NONE")));
+
+      assertTrue(ex.getMessage().contains("NoSuchColumn"));
+   }
+
+   /** Feature #79222: after NONE, setting the column again appends it at the LAST priority. */
+   @Test
+   void setSortAfterNoneReAddsColumnAtLastPriority() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> {
+         ed.setSort("T", "a", "ASC");
+         ed.setSort("T", "b", "ASC");
+         ed.setSort("T", "a", "NONE");
+         ed.setSort("T", "a", "DESC");
+      });
+
+      inetsoft.uql.asset.SortRef[] sorts = t.getSortInfo().getSorts();
+      assertEquals(2, sorts.length);
+      assertEquals("b", sorts[0].getAttribute());
+      assertEquals("a", sorts[1].getAttribute());
+      assertEquals(XConstants.SORT_DESC, sorts[1].getOrder());
+   }
+
+   /**
+    * Characterization (Feature #79222 probe), not a requirement: the backend does no direction
+    * validation, so an unrecognized value is currently treated as ASC.
+    */
+   @Test
+   void setSortUnknownDirectionCurrentlyTreatedAsAsc() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "a");
+      ws.addAssembly(t);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.setSort("T", "a", "sideways"));
+
+      assertEquals(XConstants.SORT_ASC, t.getSortInfo().getSort(0).getOrder());
    }
 
    @Test

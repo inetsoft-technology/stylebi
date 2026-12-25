@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionItem;
 import inetsoft.uql.ConditionList;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.AttachedAssembly;
@@ -46,11 +47,14 @@ import inetsoft.web.binding.model.NamedGroupInfoModel;
 import inetsoft.web.binding.model.ChartBindingModel;
 import inetsoft.web.binding.model.graph.calc.PercentCalcInfo;
 import inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo;
+import inetsoft.web.binding.model.graph.calc.ValueOfCalcInfo;
+import inetsoft.web.binding.model.table.BaseTableBindingModel;
 import inetsoft.web.binding.model.table.CrosstabBindingModel;
 import inetsoft.web.binding.model.table.TableBindingModel;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.wiz.binding.model.ColumnLabelEntry;
 import inetsoft.web.wiz.binding.model.FieldRef;
+import inetsoft.web.wiz.pairing.WizAgentTestSupport;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -62,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+@WizAgentTestSupport
 @Tag("core")
 class TableBindingMutatorTest {
    private static FieldRef dim(String column) {
@@ -898,6 +903,42 @@ class TableBindingMutatorTest {
       assertEquals("$(Spinner1)", model.getRows().get(0).getRankingCol());
    }
 
+   /** Bug #82314: a "=script" ranking mode/N/measure is a render-time dynamic value too. */
+   @Test
+   void acceptsAScriptRankingModeNAndMeasureWithoutMatchingAnyBoundAggregate() {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(model, "rows", List.of(dim("Region")));
+      TableBindingMutator.setShelf(model, "aggregates",
+                                   List.of(new FieldRef("Sales", "measure", "sum", null, null)));
+
+      TableBindingMutator.setRanking(model, "rows", "Region", null,
+         new DimensionSortRanking.Ranking("=Mode.value", "=Spin.value", "=Combo.selectedObject",
+                                          null));
+
+      assertEquals("=Mode.value", model.getRows().get(0).getRankingOption());
+      assertEquals("=Spin.value", model.getRows().get(0).getRankingN());
+      assertEquals("=Combo.selectedObject", model.getRows().get(0).getRankingCol());
+   }
+
+   /**
+    * Bug #82314 covers the ranking measure only: sortByField is the same dynamic-combo-box class
+    * but a separate follow-up, so a "=script" sort measure is still refused.
+    */
+   @Test
+   void stillRefusesAScriptSortByField() {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(model, "rows", List.of(dim("Region")));
+      TableBindingMutator.setShelf(model, "aggregates",
+                                   List.of(new FieldRef("Sales", "measure", "sum", null, null)));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setSort(model, "rows", "Region", null,
+            new DimensionSortRanking.Sort("value_desc", "=Combo.selectedObject", null)));
+
+      assertTrue(thrown.getMessage().contains("=Combo.selectedObject"));
+   }
+
    /**
     * A genuinely unbound LITERAL name must still be refused exactly as before -- the new dynamic-
     * value early return must not widen into accepting an arbitrary unresolved string.
@@ -1299,6 +1340,201 @@ class TableBindingMutatorTest {
          "(bug #77025 R2)");
       assertEquals(String.valueOf(inetsoft.uql.XCondition.NONE),
                    model.getRows().get(0).getRankingOption());
+   }
+
+   // ── Bug #81983 (BUG-52 part B): rank by a calculator-prefixed measure name ──
+   //
+   // VSAssemblyInfoHandler.validateTopN keeps a ranking only when it equals the aggregate's
+   // getFullName(true): for a percent measure that carries the calculator prefix. Any other
+   // spelling silently falls back to the first aggregate, so the prefixed name must be accepted
+   // for ranking (and only for ranking: a sort resolves the plain column name).
+
+   private static FieldRef percentWithPrefix(String column, String aggregate, String prefix,
+                                             boolean supportSortByValue)
+   {
+      PercentCalcInfo info = new PercentCalcInfo();
+      info.setPrefix(prefix);
+      info.setSupportSortByValue(supportSortByValue);
+      return new FieldRef(column, "measure", aggregate, null, null, null, null, null,
+                          info, null, null, null, null, null, null);
+   }
+
+   private static CrosstabBindingModel rowsWithAggregates(FieldRef... aggregates) {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(model, "rows", List.of(dim("Team")));
+      TableBindingMutator.setShelf(model, "aggregates", List.of(aggregates));
+      TableBindingMutator.drainNotes();
+      return model;
+   }
+
+   @Test
+   void rankingAcceptsThePrefixedNameOfAPercentMeasureAtAnyPosition() {
+      String prefixed = "% of total by row: Sum(Net Amount)";
+      CrosstabBindingModel later = rowsWithAggregates(
+         measure("Quantity", "Sum"),
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true));
+      CrosstabBindingModel first = rowsWithAggregates(
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true),
+         measure("Quantity", "Sum"));
+
+      TableBindingMutator.setRanking(later, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, prefixed, null));
+      TableBindingMutator.setRanking(first, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, prefixed, null));
+
+      assertEquals(prefixed, later.getRows().get(0).getRankingCol());
+      assertEquals(prefixed, first.getRows().get(0).getRankingCol());
+   }
+
+   @Test
+   void sortStillRefusesThePrefixedNameAndSaysToUseTheColumnName() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         measure("Quantity", "Sum"),
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setSort(model, "rows", "Team", null,
+            new DimensionSortRanking.Sort("value_desc", "% of total by row: Sum(Net Amount)", null)));
+
+      assertTrue(thrown.getMessage().contains("accepted for a ranking"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("'Net Amount'"), thrown.getMessage());
+   }
+
+   @Test
+   void aCalculatorThatDoesNotSortByValueKeepsRefusingThePrefixedName() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", false));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setRanking(model, "rows", "Team", null,
+            new DimensionSortRanking.Ranking("top", 3, "% of total by row: Sum(Net Amount)",
+                                             null)));
+      TableBindingMutator.setRanking(model, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, "Sum(Net Amount)", null));
+
+      assertTrue(thrown.getMessage().contains("not a bound aggregate"), thrown.getMessage());
+      assertEquals("Sum(Net Amount)", model.getRows().get(0).getRankingCol(),
+                   "the plain full name stays accepted exactly as before");
+   }
+
+   @Test
+   void thePrefixedNameFollowsTheLiveCalculatorNotAConstant() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         percentWithPrefix("Net Amount", "Sum", "% of total: ", true));
+
+      TableBindingMutator.setRanking(model, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, "% of total: Sum(Net Amount)", null));
+      Exception stale = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setRanking(model, "rows", "Team", null,
+            new DimensionSortRanking.Ranking("top", 3, "% of total by row: Sum(Net Amount)",
+                                             null)));
+
+      assertEquals("% of total: Sum(Net Amount)", model.getRows().get(0).getRankingCol());
+      assertTrue(stale.getMessage().contains("not a bound aggregate"), stale.getMessage());
+      assertTrue(stale.getMessage().contains("% of total: Sum(Net Amount)"),
+                 "names the spelling that is accepted now: " + stale.getMessage());
+   }
+
+   @Test
+   void anUnknownPrefixedNameIsStillRefused() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setRanking(model, "rows", "Team", null,
+            new DimensionSortRanking.Ranking("top", 3, "% of total by row: Sum(Nope)", null)));
+
+      assertTrue(thrown.getMessage().contains("% of total by row: Sum(Nope)"));
+      assertTrue(thrown.getMessage().contains("not a bound aggregate"), thrown.getMessage());
+   }
+
+   @Test
+   void aStoredPrefixedRankingIsReportedWhenItsAggregateIsRemoved() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         measure("Quantity", "Sum"),
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true));
+      TableBindingMutator.setRanking(model, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, "% of total by row: Sum(Net Amount)", null));
+
+      TableBindingMutator.setShelf(model, "aggregates", List.of(measure("Quantity", "Sum")));
+
+      assertNull(model.getRows().get(0).getRankingCol());
+      List<String> notes = resetNotes();
+      assertEquals(1, notes.size(), notes.toString());
+      assertTrue(notes.get(0).contains("the ranking of 'Team' on rows by '% of total by row: " +
+                                       "Sum(Net Amount)' was removed"), notes.get(0));
+   }
+
+   @Test
+   void aMisCasedPrefixedNameIsStoredInTheCanonicalSpellingTheServerCompares() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         measure("Quantity", "Sum"),
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true));
+
+      TableBindingMutator.setRanking(model, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, "% OF TOTAL BY ROW: SUM(NET AMOUNT)", null));
+
+      assertEquals("% of total by row: Sum(Net Amount)", model.getRows().get(0).getRankingCol(),
+                   "validateTopN compares case-sensitively, so the canonical spelling is stored");
+   }
+
+   @Test
+   void theExactPrefixedNameIsStoredUnchanged() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         percentWithPrefix("Net Amount", "Sum", "% of total by row: ", true));
+
+      TableBindingMutator.setRanking(model, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3, "% of total by row: Sum(Net Amount)", null));
+
+      assertEquals("% of total by row: Sum(Net Amount)", model.getRows().get(0).getRankingCol());
+   }
+
+   @Test
+   void aTwoColumnPrefixedNameKeepsItsSecondColumnAndGetsACanonicalHead() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         percentWithPrefix("Discount", "WeightedAverage", "% of total by row: ", true));
+
+      TableBindingMutator.setRanking(model, "rows", "Team", null,
+         new DimensionSortRanking.Ranking("top", 3,
+            "% OF TOTAL BY ROW: weightedaverage(DISCOUNT, Quantity)", null));
+
+      assertEquals("% of total by row: WeightedAverage(Discount, Quantity)",
+                   model.getRows().get(0).getRankingCol());
+   }
+
+   @Test
+   void aTwoColumnPrefixedNameWithoutTheSpaceAfterTheCommaIsRefused() {
+      CrosstabBindingModel model = rowsWithAggregates(
+         percentWithPrefix("Discount", "WeightedAverage", "% of total by row: ", true));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setRanking(model, "rows", "Team", null,
+            new DimensionSortRanking.Ranking("top", 3,
+               "% of total by row: WeightedAverage(Discount,Quantity)", null)));
+
+      assertTrue(thrown.getMessage().contains("not a bound aggregate"), thrown.getMessage());
+   }
+
+   @Test
+   void onlyThePercentCalculatorGetsThePrefixedRankingName() {
+      ValueOfCalcInfo previous = new ValueOfCalcInfo();
+      previous.setPrefix("Previous year: ");
+      previous.setSupportSortByValue(true);
+      CrosstabBindingModel model = rowsWithAggregates(
+         new FieldRef("Net Amount", "measure", "Sum", null, null, null, null, null,
+                      previous, null, null, null, null, null, null));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> TableBindingMutator.setRanking(model, "rows", "Team", null,
+            new DimensionSortRanking.Ranking("top", 3, "Previous year: Sum(Net Amount)", null)));
+
+      assertTrue(thrown.getMessage().contains("not a bound aggregate"), thrown.getMessage());
    }
 
    // ── calculateInfo survives an aggregates shelf rewrite (bug #76881) ────────
@@ -2893,6 +3129,232 @@ class TableBindingMutatorTest {
       assertTrue(TableBindingMutator.drainNotes().isEmpty());
    }
 
+   private static CrosstabBindingModel withPercentSum() {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(model, "aggregates", List.of(percentMeasure("Total")));
+      TableBindingMutator.drainNotes();
+      return model;
+   }
+
+   private static List<String> resetNotes() {
+      return TableBindingMutator.drainNotes().stream()
+         .filter(n -> n.startsWith(TableBindingMutator.NOTE_PREFIX)).toList();
+   }
+
+   @Test
+   void aFormulaChangeThatDropsACalculatorSaysSo() {
+      CrosstabBindingModel model = withPercentSum();
+      TableBindingMutator.setShelf(model, "aggregates", List.of(measure("Total", "Average")));
+
+      assertNull(model.getAggregates().get(0).getCalculateInfo());
+      List<String> notes = resetNotes();
+      assertEquals(1, notes.size(), notes.toString());
+      assertTrue(notes.get(0).contains("'Total'") && notes.get(0).contains("PERCENT") &&
+                 notes.get(0).contains("Sum to Average") &&
+                 notes.get(0).contains("calculateInfo"), notes.get(0));
+   }
+
+   private static FieldRef percentOn(String column, String aggregate) {
+      return new FieldRef(column, "measure", aggregate, null, null, null, null, null,
+                          new PercentCalcInfo(), null, null, null, null, null, null);
+   }
+
+   private static CrosstabBindingModel withAggregates(FieldRef... fields) {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(model, "aggregates", List.of(fields));
+      TableBindingMutator.drainNotes();
+      return model;
+   }
+
+   @Test
+   void aMeasureBoundTwiceThatLosesItsCalculatorToAFormulaChangeSaysSo() {
+      // The reporter's shape (#80648): the vanished Sum+PERCENT has no Sum left, but the surviving
+      // Average already exists in the previous shelf, so the new second Average is unpaired.
+      CrosstabBindingModel model = withAggregates(
+         percentOn("Revenue", "Sum"), measure("Revenue", "Average"));
+
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measure("Revenue", "Average"), measure("Revenue", "Average")));
+
+      assertNull(model.getAggregates().get(0).getCalculateInfo());
+      assertNull(model.getAggregates().get(1).getCalculateInfo());
+      List<String> notes = resetNotes();
+      assertEquals(1, notes.size(), notes.toString());
+      assertTrue(notes.get(0).contains("'Revenue'") && notes.get(0).contains("PERCENT") &&
+                 notes.get(0).contains("Sum to Average"), notes.get(0));
+   }
+
+   @Test
+   void aSurvivingSameFormulaOccurrenceDoesNotHideAVanishedCalculator() {
+      // The calculator belonged to the second Sum, which pairs with nothing in the write.
+      CrosstabBindingModel model = withAggregates(
+         measure("Revenue", "Sum"), percentOn("Revenue", "Sum"));
+
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measure("Revenue", "Sum"), measure("Revenue", "Average")));
+
+      assertNull(model.getAggregates().get(0).getCalculateInfo());
+      assertNull(model.getAggregates().get(1).getCalculateInfo());
+      List<String> notes = resetNotes();
+      assertEquals(1, notes.size(), notes.toString());
+      assertTrue(notes.get(0).contains("Sum to Average"), notes.get(0));
+   }
+
+   @Test
+   void aCalculatorThatPairsWithTheFirstSameFormulaOccurrenceIsKeptWithNoResetNote() {
+      CrosstabBindingModel model = withAggregates(
+         percentOn("Revenue", "Sum"), measure("Revenue", "Sum"));
+
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measure("Revenue", "Average"), measure("Revenue", "Sum")));
+
+      assertNull(model.getAggregates().get(0).getCalculateInfo());
+      assertNotNull(model.getAggregates().get(1).getCalculateInfo());
+      List<String> notes = TableBindingMutator.drainNotes();
+      assertTrue(notes.stream().anyMatch(
+         n -> n.startsWith(TableBindingMutator.KEPT_NOTE_PREFIX)), notes.toString());
+      assertTrue(notes.stream().noneMatch(
+         n -> n.startsWith(TableBindingMutator.NOTE_PREFIX)), notes.toString());
+   }
+
+   @Test
+   void resendingTheSameDuplicateFormulasKeepsTheCalculatorAndRaisesNoResetNote() {
+      CrosstabBindingModel model = withAggregates(
+         percentOn("Revenue", "Sum"), measure("Revenue", "Sum"));
+
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measure("Revenue", "Sum"), measure("Revenue", "Sum")));
+
+      assertNotNull(model.getAggregates().get(0).getCalculateInfo());
+      assertNull(model.getAggregates().get(1).getCalculateInfo());
+      assertTrue(resetNotes().isEmpty());
+   }
+
+   @Test
+   void pairByOccurrencePairsTheKthIncomingDuplicateWithTheKthPreviousOne() {
+      List<BAggregateRefModel> previous = List.of(
+         ref("Revenue", "Sum"), ref("Revenue", "Sum"), ref("Revenue", "Average"));
+      List<BAggregateRefModel> incoming = List.of(
+         ref("Revenue", "Sum"), ref("Revenue", "Average"), ref("Revenue", "Sum"),
+         ref("Revenue", "Sum"), ref("Cost", "Sum"));
+
+      assertArrayEquals(new int[] { 0, 2, 1, -1, -1 },
+                        TableBindingMutator.pairByOccurrence(previous, incoming));
+   }
+
+   private static BAggregateRefModel ref(String column, String formula) {
+      BAggregateRefModel ref = new BAggregateRefModel();
+      ref.setName(column);
+      ref.setColumnValue(column);
+      ref.setFormula(formula);
+      return ref;
+   }
+
+   @Test
+   void theResetNoteNamesWhatTheWriteDidNotNameOnlyOnce() {
+      CrosstabBindingModel model = withAggregates(percentOn("Revenue", "Sum"));
+      TableBindingMutator.setShelf(model, "aggregates", List.of(measure("Revenue", "Average")));
+      List<String> named = resetNotes();
+      assertEquals(1, named.size(), named.toString());
+      assertEquals(1, occurrences(named.get(0), "did not name"), named.get(0));
+
+      // Max is never the default formula, so omitting the aggregate is a formula change too.
+      model = withAggregates(percentOn("Revenue", "Max"));
+      TableBindingMutator.setShelf(model, "aggregates", List.of(measure("Revenue", null)));
+      List<String> omitted = resetNotes();
+      assertEquals(1, omitted.size(), omitted.toString());
+      assertEquals(1, occurrences(omitted.get(0), "did not name"), omitted.get(0));
+      assertTrue(omitted.get(0).contains("default formula"), omitted.get(0));
+   }
+
+   private static int occurrences(String text, String needle) {
+      int count = 0;
+
+      for(int at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+         count++;
+      }
+
+      return count;
+   }
+
+   @Test
+   void aFormulaChangeToNthLargestOrFirstStillSaysSo() {
+      for(String formula : List.of("First", "NthLargest")) {
+         CrosstabBindingModel model = withPercentSum();
+         TableBindingMutator.setShelf(model, "aggregates",
+            List.of(formula.equals("First") ? measure("Total", formula) : nth("Total", formula, "3")));
+
+         List<String> notes = resetNotes();
+         assertEquals(1, notes.size(), formula + ": " + notes);
+         assertTrue(notes.get(0).contains("Sum to " + formula), notes.get(0));
+      }
+   }
+
+   @Test
+   void dropAnotherMeasureWhileKeepingAnExistingOneRaisesNoFormulaChangeNote() {
+      CrosstabBindingModel model = withPercentSum();
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(percentMeasure("Total"), measure("Total", "Average")));
+      TableBindingMutator.drainNotes();
+
+      TableBindingMutator.setShelf(model, "aggregates", List.of(measure("Total", "Average")));
+
+      assertTrue(resetNotes().isEmpty());
+   }
+
+   @Test
+   void aKeptCalculatorWithANewSiblingFormulaGetsTheKeptNoteOnly() {
+      CrosstabBindingModel model = withPercentSum();
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measure("Total", "Sum"), measure("Total", "Average")));
+
+      List<String> notes = TableBindingMutator.drainNotes();
+      assertTrue(notes.stream().anyMatch(
+         n -> n.startsWith(TableBindingMutator.KEPT_NOTE_PREFIX)), notes.toString());
+      assertTrue(notes.stream().noneMatch(
+         n -> n.startsWith(TableBindingMutator.NOTE_PREFIX)), notes.toString());
+   }
+
+   @Test
+   void anExplicitNullOrSuppliedCalculateInfoOnAFormulaChangeRaisesNoNote() {
+      CrosstabBindingModel model = withPercentSum();
+      TableBindingMutator.setShelf(model, "aggregates", List.of(clearingCalc("Total", "Average")));
+      assertTrue(resetNotes().isEmpty());
+
+      model = withPercentSum();
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measureWithCalc("Total", "Average", runningTotal("Average"))));
+      assertTrue(resetNotes().isEmpty());
+      assertNotNull(model.getAggregates().get(0).getCalculateInfo());
+   }
+
+   @Test
+   void anOmittedAggregateOnAPreviousAverageCalculatorIsWordedAsTheDefaultFormula() {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(new FieldRef("Total", "measure", "Average", null, null, null, null, null,
+                              new PercentCalcInfo(), null, null, null, null, null, null)));
+      TableBindingMutator.drainNotes();
+
+      TableBindingMutator.setShelf(model, "aggregates", List.of(measure("Total", null)));
+
+      List<String> notes = resetNotes();
+      String effective = model.getAggregates().get(0).getFormula();
+
+      if(!"Average".equalsIgnoreCase(effective)) {
+         assertEquals(1, notes.size(), notes.toString());
+         assertTrue(notes.get(0).contains("default formula"), notes.get(0));
+         assertFalse(notes.get(0).contains("to " + effective), notes.get(0));
+      }
+   }
+
+   @Test
+   void addNeverRaisesAFormulaChangeNote() {
+      CrosstabBindingModel model = withPercentSum();
+      TableBindingMutator.addField(model, "aggregates", measure("Total", "Average"), null);
+      assertTrue(resetNotes().isEmpty());
+   }
+
    @Test
    void anExplicitNullCalculateInfoIsHarmlessOnADimensionAndOnAMeasureWithNone() {
       CrosstabBindingModel model = new CrosstabBindingModel();
@@ -2936,6 +3398,51 @@ class TableBindingMutatorTest {
 
    private static String alias(TableBindingModel model, int index) {
       return ((ColumnRefModel) model.getDetails().get(index)).getAlias();
+   }
+
+   // ── dynamic column on details (#79256) ────────────────────────────────────
+
+   @Test
+   void detailsRefusesADynamicColumnOnSetAndAdd() {
+      for(String dynamic : List.of("=ColumnPicker.selectedObject", "$(ColumnPicker)")) {
+         TableBindingModel model = new TableBindingModel();
+         TableBindingMutator.setShelf(model, "details", List.of(dim("Category")));
+
+         IllegalArgumentException set = assertThrows(IllegalArgumentException.class,
+            () -> TableBindingMutator.setShelf(model, "details",
+                                               List.of(dim("Category"), dim(dynamic))));
+         IllegalArgumentException add = assertThrows(IllegalArgumentException.class,
+            () -> TableBindingMutator.addField(model, "details", dim(dynamic), null));
+
+         for(IllegalArgumentException e : List.of(set, add)) {
+            assertTrue(e.getMessage().contains("'" + dynamic + "'"), e.getMessage());
+            assertTrue(e.getMessage().contains("details"), e.getMessage());
+            assertTrue(e.getMessage().contains("literal columns only"), e.getMessage());
+         }
+
+         assertEquals(1, model.getDetails().size(), "a refused write leaves details untouched");
+      }
+   }
+
+   @Test
+   void detailsStillAcceptsALiteralColumn() {
+      TableBindingModel model = new TableBindingModel();
+
+      TableBindingMutator.setShelf(model, "details", List.of(dim("Category")));
+      TableBindingMutator.addField(model, "details", dim("Order:Discount"), null);
+
+      assertEquals(2, model.getDetails().size());
+   }
+
+   @Test
+   void aCrosstabAggregatesShelfStillAcceptsADynamicColumn() {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+
+      TableBindingMutator.setShelf(model, "aggregates",
+         List.of(measure("=ColumnPicker.selectedObject", "Sum")));
+      TableBindingMutator.addField(model, "aggregates", measure("$(ColumnPicker)", "Sum"), null);
+
+      assertEquals(2, model.getAggregates().size());
    }
 
    @Test
@@ -3670,5 +4177,115 @@ class TableBindingMutatorTest {
                                   new DimensionSortRanking.Sort("desc", null, null));
 
       assertDoesNotThrow(() -> TableBindingMutator.setShelf(model, "rows", List.of(monthTs(true))));
+   }
+
+   // ── org column-count limit (Bug #82159) ───────────────────────────────────
+
+   private static void withColumnLimit(int limit, Runnable body) {
+      String original = SreeEnv.getProperty("max.col.count");
+
+      try {
+         SreeEnv.setProperty("max.col.count", String.valueOf(limit));
+         body.run();
+      }
+      finally {
+         SreeEnv.setProperty("max.col.count", original);
+      }
+   }
+
+   private static final RuntimeViewsheet LIVE = mock(RuntimeViewsheet.class);
+
+   private static void setShelfLive(BaseTableBindingModel model, String shelf,
+                                    List<FieldRef> fields)
+   {
+      try {
+         TableBindingMutator.setShelf(model, shelf, fields, LIVE, null, null);
+      }
+      catch(RuntimeException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         throw new RuntimeException(e);
+      }
+   }
+
+   private static void addFieldLive(BaseTableBindingModel model, String shelf, FieldRef field) {
+      try {
+         TableBindingMutator.addField(model, shelf, field, null, LIVE, null, null);
+      }
+      catch(RuntimeException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         throw new RuntimeException(e);
+      }
+   }
+
+   @Test
+   void refusesATableShelfWriteThatWouldExceedTheOrgColumnLimit() {
+      withColumnLimit(2, () -> {
+         TableBindingModel model = new TableBindingModel();
+         setShelfLive(model, "details", List.of(dim("A"), dim("B")));
+
+         assertThrows(IllegalArgumentException.class, () -> setShelfLive(
+            model, "details", List.of(dim("A"), dim("B"), dim("C"))));
+         assertThrows(IllegalArgumentException.class,
+                      () -> addFieldLive(model, "details", dim("C")));
+         assertEquals(2, model.getDetails().size(), "a refused write must not mutate the model");
+      });
+   }
+
+   @Test
+   void countsACrosstabsRowsColsAndAggregatesTogether() {
+      withColumnLimit(3, () -> {
+         CrosstabBindingModel model = new CrosstabBindingModel();
+         setShelfLive(model, "rows", List.of(dim("Region")));
+         setShelfLive(model, "cols", List.of(dim("Year")));
+         addFieldLive(model, "aggregates", measure("Sales", "Sum"));
+
+         Exception thrown = assertThrows(IllegalArgumentException.class,
+            () -> addFieldLive(model, "aggregates", measure("Cost", "Sum")));
+         assertTrue(thrown.getMessage().contains("3"), thrown.getMessage());
+         assertEquals(1, model.getAggregates().size());
+      });
+   }
+
+   @Test
+   void replacingAShelfDoesNotDoubleCountItsOwnPriorFields() {
+      withColumnLimit(2, () -> {
+         TableBindingModel model = new TableBindingModel();
+         setShelfLive(model, "details", List.of(dim("A"), dim("B")));
+
+         assertDoesNotThrow(() -> setShelfLive(
+            model, "details", List.of(dim("C"), dim("D"))));
+      });
+   }
+
+   @Test
+   void aWriteWithNoLiveViewsheetIsNotChecked() {
+      withColumnLimit(1, () -> {
+         TableBindingModel model = new TableBindingModel();
+
+         assertDoesNotThrow(() -> TableBindingMutator.setShelf(
+            model, "details", List.of(dim("A"), dim("B"))));
+      });
+   }
+
+   @Test
+   void aTableOverTheLimitCanStillBeShrunkOrMovedBetweenShelves() {
+      CrosstabBindingModel model = new CrosstabBindingModel();
+      setShelfLive(model, "rows", List.of(dim("Region"), dim("State")));
+      setShelfLive(model, "cols", List.of(dim("Year")));
+      addFieldLive(model, "aggregates", measure("Sales", "Sum"));
+
+      withColumnLimit(2, () -> {
+         assertDoesNotThrow(
+            () -> TableBindingMutator.moveField(model, "rows", "cols", "State", null));
+         assertDoesNotThrow(() -> setShelfLive(
+            model, "cols", List.of(dim("Year"))));
+         assertDoesNotThrow(() -> TableBindingMutator.removeField(model, "rows", "Region"));
+         assertThrows(IllegalArgumentException.class,
+                      () -> addFieldLive(model, "rows", dim("Zip")));
+      });
    }
 }

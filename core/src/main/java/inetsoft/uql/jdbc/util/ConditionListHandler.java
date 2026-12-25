@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Time;
 import java.sql.Types;
 import java.util.*;
@@ -442,22 +443,26 @@ public class ConditionListHandler {
          break;
       case XCondition.STARTING_WITH:
          XExpression xexpression = getExpression(cond, cond.getValue(0), vars);
+         String startEscape = escapeLikeVariable(xexpression, vars);
          String startStr = getStripQuotesString(sqlTypes, xexpression.getValue());
          condnode = new XBinaryCondition(
             field,
-            new XExpression("'" + startStr + "%'", XExpression.EXPRESSION),
+            new XExpression("'" + startStr + "%'" + startEscape, XExpression.EXPRESSION),
             "LIKE");
          break;
       case XCondition.CONTAINS:
          XExpression containsExpression = getExpression(cond, cond.getValue(0), vars);
+         String containsEscape = escapeLikeVariable(containsExpression, vars);
          String containsStr = getStripQuotesString(sqlTypes, containsExpression.getValue());
          condnode = new XBinaryCondition(
             field,
-            new XExpression("'%" + containsStr + "%'", XExpression.EXPRESSION),
+            new XExpression("'%" + containsStr + "%'" + containsEscape,
+                            XExpression.EXPRESSION),
             "LIKE");
          break;
       case XCondition.LIKE:
          XExpression likeExpression = getExpression(cond, cond.getValue(0), vars);
+         translateLikeWildcards(likeExpression, vars);
          String likeStr = getStripQuotesString(sqlTypes, likeExpression.getValue());
          condnode = new XBinaryCondition(
             field,
@@ -479,6 +484,18 @@ public class ConditionListHandler {
          break;
       default: // EQUAL_TO
          Object condValue = cond.getValue(0);
+
+         // a number that is not exactly an int (out of the int range, or fractional) can
+         // never equal an INTEGER column value. It can't be bound as is (the database may
+         // reject it, e.g. Derby 22003), nor narrowed (4294967297 would become 1 and match
+         // the wrong row, bug #82099), nor bound as null (a condition with a null parameter
+         // is dropped). Compare the column with itself instead: "col <> col" matches no row,
+         // and its negation matches every non-null row, like "<>" with any other value.
+         if(isInexactIntegerValue(field, condValue)) {
+            condnode = new XBinaryCondition(field, field, "<>");
+            break;
+         }
+
          condValue = fixConditionValue(field, condValue);
          condnode = new XBinaryCondition(field, getExpression(cond, condValue, vars, true), "=");
          break;
@@ -486,6 +503,90 @@ public class ConditionListHandler {
 
       condnode.setIsNot(cond.isNegated());
       return condnode;
+   }
+
+   /**
+    * The in-memory LIKE (Condition.getLikePattern) treats '?' as a single-character wildcard,
+    * like '_'. SQL LIKE only knows '_', so the '?' of a string value is translated to '_'
+    * in the variable table (the same technique as escapeLikeVariable) to select the same
+    * rows. Column expressions, non-string values and SQL expressions are left unchanged.
+    */
+   private void translateLikeWildcards(XExpression expression, VariableTable vars) {
+      Object text = expression.getValue();
+
+      if(!(text instanceof String) || !XExpression.EXPRESSION.equals(expression.getType())) {
+         return;
+      }
+
+      String placeholder = (String) text;
+
+      if(!placeholder.startsWith("$(") || !placeholder.endsWith(")")) {
+         return;
+      }
+
+      String name = placeholder.substring(2, placeholder.length() - 1);
+      Object value;
+
+      try {
+         value = vars.get(name);
+      }
+      catch(Exception ex) {
+         return;
+      }
+
+      if(value instanceof String && ((String) value).indexOf('?') >= 0) {
+         vars.put(name, ((String) value).replace('?', '_'));
+      }
+   }
+
+   /**
+    * Make a contains / starting with value match literally. The value is a variable that
+    * VarSQL splices into the quoted pattern later, so it is replaced in the variable table
+    * by its LIKE-escaped form (%, _ and the escape character, plus [ on SQL Server), and
+    * the matching ESCAPE clause is returned for the caller to append to the pattern.
+    * Returns an empty string and leaves the value as is when the data source's dialect is
+    * not known to support ESCAPE, or when the value is not a string variable (an inline
+    * literal or a SQL expression), so the generated SQL is unchanged there.
+    */
+   private String escapeLikeVariable(XExpression expression, VariableTable vars) {
+      Object text = expression.getValue();
+
+      if(sql == null || !(text instanceof String) ||
+         !XExpression.EXPRESSION.equals(expression.getType()))
+      {
+         return "";
+      }
+
+      String placeholder = (String) text;
+
+      if(!placeholder.startsWith("$(") || !placeholder.endsWith(")")) {
+         return "";
+      }
+
+      String name = placeholder.substring(2, placeholder.length() - 1);
+      Object value;
+
+      try {
+         value = vars.get(name);
+      }
+      catch(Exception ex) {
+         return "";
+      }
+
+      if(!(value instanceof String)) {
+         return "";
+      }
+
+      SQLHelper helper = SQLHelper.getSQLHelper(
+         SQLHelper.getProductName(sql.getDataSource(), true));
+      Character esc = helper.getLikeEscapeChar();
+
+      if(esc == null) {
+         return "";
+      }
+
+      vars.put(name, helper.escapeLikeValue((String) value));
+      return " ESCAPE '" + esc + "'";
    }
 
    private Object fixConditionValue(XExpression field, Object condValue) {
@@ -512,6 +613,13 @@ public class ConditionListHandler {
          return condValue;
       }
 
+      // don't narrow a number with Number.intValue(), which truncates it to its low 32 bits
+      // (4294967297 -> 1). An inexact number is handled by the caller (bug #82099).
+      if(sql_type == Types.INTEGER && condValue instanceof Number) {
+         Integer ival = toExactInteger((Number) condValue);
+         return ival != null ? ival : condValue;
+      }
+
       if(sql_type == Types.BOOLEAN || sql_type == Types.VARCHAR || sql_type == Types.INTEGER) {
          String sqlType = SQLTypes.getSQLTypes(null).convertToXType(sql_type);
 
@@ -524,6 +632,57 @@ public class ConditionListHandler {
       }
 
       return condValue;
+   }
+
+   /**
+    * Check if the condition value is a number that no value of the INTEGER field can equal.
+    */
+   private static boolean isInexactIntegerValue(XExpression field, Object condValue) {
+      return field != null && field.isSqlTypeSet() && field.getSqlType() == Types.INTEGER &&
+         condValue instanceof Number && toExactInteger((Number) condValue) == null;
+   }
+
+   /**
+    * Convert a number to an Integer only if the conversion is exact.
+    *
+    * @return the Integer with the same numeric value, or null if the number is fractional,
+    *         not finite or outside the int range.
+    */
+   private static Integer toExactInteger(Number value) {
+      if(value instanceof Integer) {
+         return (Integer) value;
+      }
+
+      if(value instanceof Short || value instanceof Byte) {
+         return value.intValue();
+      }
+
+      try {
+         if(value instanceof Long) {
+            return Math.toIntExact(value.longValue());
+         }
+
+         if(value instanceof BigInteger) {
+            return ((BigInteger) value).intValueExact();
+         }
+
+         if(value instanceof BigDecimal) {
+            return ((BigDecimal) value).intValueExact();
+         }
+
+         double dval = value.doubleValue();
+
+         if(Double.isFinite(dval) && dval == Math.rint(dval) &&
+            dval >= Integer.MIN_VALUE && dval <= Integer.MAX_VALUE)
+         {
+            return (int) dval;
+         }
+      }
+      catch(ArithmeticException ignore) {
+         // fractional or out of range, no exact int
+      }
+
+      return null;
    }
 
    /**

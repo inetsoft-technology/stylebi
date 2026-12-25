@@ -258,14 +258,27 @@ class DataSourcePathClashGuardTest {
       List<String> before = state("isP");
 
       assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(
-         service, "removeSelfResource", ResourceType.DATA_SOURCE, "isP"));
+         service, "removeSelfResource", removed(ResourceType.DATA_SOURCE, "isP")));
       assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(
-         service, "removeSelfResource", ResourceType.DATA_SOURCE_FOLDER, "isP"));
+         service, "removeSelfResource", removed(ResourceType.DATA_SOURCE_FOLDER, "isP")));
       ReflectionTestUtils.invokeMethod(
-         service, "removeSelfResource", ResourceType.DATA_SOURCE, "isOther");
+         service, "removeSelfResource", removed(ResourceType.DATA_SOURCE, "isOther"));
 
       assertEquals(before, state("isP"));
       assertFalse(containsDataSource("isOther"));
+   }
+
+   // IdentityService.RemovedResource is private, so it is built reflectively
+   private static Object removed(ResourceType type, String path) {
+      try {
+         Class<?> cls = Class.forName("inetsoft.web.admin.security.IdentityService$RemovedResource");
+         java.lang.reflect.Constructor<?> ctor = cls.getDeclaredConstructors()[0];
+         ctor.setAccessible(true);
+         return ctor.newInstance(null, type, path, Organization.getSelfOrganizationID());
+      }
+      catch(ReflectiveOperationException e) {
+         throw new IllegalStateException(e);
+      }
    }
 
    // ---- allowed: the other side holds nothing ----

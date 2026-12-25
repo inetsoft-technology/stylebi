@@ -60,6 +60,19 @@ class TabularEndpointBindingSupportTest {
    }
 
    @Test
+   void applyEndpointContractBuildsSuffixWhenTheGetterOverrideDropsTheProperty() throws Exception {
+      FakeUnannotatedSuffixEndpointQuery query = new FakeUnannotatedSuffixEndpointQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      assertNull(pmap.get("suffix"), "the override must hide the property for this test to bite");
+
+      String suffix = TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", null, null, null, null, "myds");
+
+      assertEquals("/Repos", suffix);
+      assertEquals("Repos", query.getEndpoint());
+   }
+
+   @Test
    void applyEndpointContractSubstitutesSuppliedParameterValues() throws Exception {
       FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
       RestParameter idParam = new RestParameter();
@@ -90,6 +103,71 @@ class TabularEndpointBindingSupportTest {
    }
 
    @Test
+   void applyEndpointContractOmittedOptionalParameterResetsPreviousValue() throws Exception {
+      assertOptionalParameterResetBy(null);
+   }
+
+   @Test
+   void applyEndpointContractBlankOptionalParameterResetsPreviousValue() throws Exception {
+      assertOptionalParameterResetBy(Map.of("step", "  "));
+   }
+
+   @Test
+   void applyEndpointContractSuppliedOptionalParameterStillApplies() throws Exception {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      RestParameter stepParam = new RestParameter();
+      stepParam.setName("step");
+      query.getParameters().getParameters().add(stepParam);
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      String suffix = TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", Map.of("step", " 7 "), null, null, null, "myds");
+
+      assertEquals("7", stepParam.getValue());
+      assertEquals("/Repos/7", suffix);
+   }
+
+   @Test
+   void applyEndpointContractOmittedRequiredParameterStillReportedMissingAfterEarlierValue()
+      throws Exception
+   {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      RestParameter idParam = new RestParameter();
+      idParam.setName("id");
+      idParam.setRequired(true);
+      query.getParameters().getParameters().add(idParam);
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", Map.of("id", "42"), null, null, null, "myds");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> TabularEndpointBindingSupport.applyEndpointContract(
+            query, pmap, "Repos", null, null, null, null, "myds"));
+      assertTrue(ex.getMessage().contains("id"), ex.getMessage());
+   }
+
+   private static void assertOptionalParameterResetBy(Map<String, String> restated)
+      throws Exception
+   {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      RestParameter stepParam = new RestParameter();
+      stepParam.setName("step");
+      query.getParameters().getParameters().add(stepParam);
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", Map.of("step", "7"), null, null, null, "myds");
+
+      // edit_table restates the whole query: the parameter comes back omitted or blank
+      String suffix = TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", restated, null, null, null, "myds");
+
+      assertNull(stepParam.getValue());
+      assertEquals("/Repos", suffix);
+      assertFalse(suffix.contains("7"), suffix);
+      assertFalse(suffix.contains("null"), suffix);
+   }
+
+   @Test
    void applyEndpointContractRejectsUnknownParameterName() {
       FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
       RestParameter idParam = new RestParameter();
@@ -101,6 +179,141 @@ class TabularEndpointBindingSupportTest {
          () -> TabularEndpointBindingSupport.applyEndpointContract(
             query, pmap, "Repos", Map.of("bogus", "1"), null, null, null, "myds"));
       assertTrue(ex.getMessage().contains("bogus"), ex.getMessage());
+   }
+
+   @Test
+   void applyEndpointContractMissingOnlyAlsoListsTheContract() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyWithIdAndOptionalStep(null));
+      String message = ex.getMessage();
+
+      assertTrue(message.contains("requires parameter(s) with no value supplied: id"), message);
+      assertFalse(message.contains("has no parameter(s) named"), message);
+      assertTrue(message.contains("Its parameters are: id (required), step"), message);
+      assertFalse(message.contains("\n"), message);
+   }
+
+   @Test
+   void applyEndpointContractUnknownOnlyAlsoListsTheContract() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyWithIdAndOptionalStep(Map.of("id", "1", "bogus", "1")));
+      String message = ex.getMessage();
+
+      assertTrue(message.contains("has no parameter(s) named: bogus"), message);
+      assertFalse(message.contains("requires parameter(s)"), message);
+      assertTrue(message.contains("Its parameters are: id (required), step"), message);
+      assertFalse(message.contains("\n"), message);
+   }
+
+   @Test
+   void applyEndpointContractCombinedNamesBothMissingAndUnknown() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyWithIdAndOptionalStep(new java.util.LinkedHashMap<>(Map.of("bogus", "1"))));
+      String message = ex.getMessage();
+
+      assertTrue(message.contains("requires parameter(s) with no value supplied: id"), message);
+      assertTrue(message.contains("has no parameter(s) named: bogus"), message);
+      assertTrue(message.contains("Its parameters are: id (required), step"), message);
+      assertFalse(message.contains("\n"), message);
+   }
+
+   // ─── declared choices (Bug #82261) ─────────────────────────────────────────
+
+   @Test
+   void applyEndpointContractRefusesValueOutsideDeclaredChoices() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyWithChoiceParameter("Sort Order", "ascend|descend", false, "sideways"));
+      String message = ex.getMessage();
+
+      assertTrue(message.contains("Sort Order = 'sideways'"), message);
+      assertTrue(message.contains("ascend | descend"), message);
+      assertFalse(message.contains("\n"), message);
+   }
+
+   @Test
+   void applyEndpointContractNormalizesCaseVariantToDeclaredChoice() throws Exception {
+      FakeLegacyEndpointQuery query =
+         applyWithChoiceParameter("Accounting Method", "Cash|Accrual", false, "cash");
+
+      assertEquals("Cash", query.getParameters().getParameters().get(0).getValue());
+   }
+
+   @Test
+   void applyEndpointContractRefusesNearMissOfDeclaredChoice() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyWithChoiceParameter("Accounting Method", "Cash|Accrual", false, "Cash basis"));
+
+      assertTrue(ex.getMessage().contains("Accounting Method = 'Cash basis'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Cash | Accrual"), ex.getMessage());
+   }
+
+   @Test
+   void applyEndpointContractAcceptsExactDeclaredChoice() throws Exception {
+      FakeLegacyEndpointQuery query =
+         applyWithChoiceParameter("Agency ID", "1|2", true, "2");
+
+      assertEquals("2", query.getParameters().getParameters().get(0).getValue());
+   }
+
+   @Test
+   void applyEndpointContractChecksEachElementOfCommaSeparatedValue() throws Exception {
+      FakeLegacyEndpointQuery query =
+         applyWithChoiceParameter("Generations", "legacy|dynamic", false,
+                                  "Dynamic, legacy");
+
+      assertEquals("dynamic,legacy", query.getParameters().getParameters().get(0).getValue());
+      assertThrows(IllegalArgumentException.class,
+         () -> applyWithChoiceParameter("Generations", "legacy|dynamic", false, "legacy,other"));
+   }
+
+   @Test
+   void applyEndpointContractLeavesOpenListsFormatsAndVariablesUnchecked() throws Exception {
+      assertEquals("fr", applyWithChoiceParameter("Language", "en|de|es|...", false, "fr")
+         .getParameters().getParameters().get(0).getValue());
+      assertEquals("2025-01-01", applyWithChoiceParameter(
+         "Start Date", "YYYY-MM-DD|YYYY-MM-DDThh:mm:ssZ", false, "2025-01-01")
+         .getParameters().getParameters().get(0).getValue());
+      assertEquals("$(method)", applyWithChoiceParameter(
+         "Accounting Method", "Cash|Accrual", false, "$(method)")
+         .getParameters().getParameters().get(0).getValue());
+   }
+
+   private static RestParameter choiceParameter(String name, String placeholder, boolean required) {
+      RestParameter parameter = new RestParameter();
+      parameter.setName(name);
+      parameter.setPlaceholder(placeholder);
+      parameter.setRequired(required);
+      return parameter;
+   }
+
+   private static FakeLegacyEndpointQuery applyWithChoiceParameter(String name, String placeholder,
+                                                                   boolean required, String value)
+      throws Exception
+   {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      query.getParameters().getParameters().add(choiceParameter(name, placeholder, required));
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", Map.of(name, value), null, null, null, "myds");
+      return query;
+   }
+
+   private static void applyWithIdAndOptionalStep(Map<String, String> supplied)
+      throws Exception
+   {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      RestParameter idParam = new RestParameter();
+      idParam.setName("id");
+      idParam.setRequired(true);
+      RestParameter stepParam = new RestParameter();
+      stepParam.setName("step");
+      query.getParameters().getParameters().add(idParam);
+      query.getParameters().getParameters().add(stepParam);
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", supplied, null, null, null, "myds");
    }
 
    @Test
@@ -280,6 +493,54 @@ class TabularEndpointBindingSupportTest {
       assertFalse(query.isLookupTopLevelOnly());
    }
 
+   @Test
+   void applyLookupChainOmittedFlagsResetPreviousFalseToConnectorDefault() throws Exception {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", null, null, null, null, "myds");
+      TabularEndpointBindingSupport.applyLookupChain(
+         query, pmap, List.of("Issues"), false, false, "Repos", "myds");
+
+      // edit_table works on a clone of the live query, which still carries the earlier false
+      FakeLegacyEndpointQuery clone = (FakeLegacyEndpointQuery) query.clone();
+      TabularEndpointBindingSupport.applyLookupChain(
+         clone, pmap, List.of("Issues"), null, null, "Repos", "myds");
+
+      assertTrue(clone.isLookupExpanded());
+      assertTrue(clone.isLookupTopLevelOnly());
+   }
+
+   @Test
+   void applyLookupChainExplicitFalseOverridesPreviousTrue() throws Exception {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", null, null, null, null, "myds");
+
+      TabularEndpointBindingSupport.applyLookupChain(
+         query, pmap, List.of("Issues"), true, true, "Repos", "myds");
+      TabularEndpointBindingSupport.applyLookupChain(
+         query, pmap, List.of("Issues"), false, false, "Repos", "myds");
+
+      assertFalse(query.isLookupExpanded());
+      assertFalse(query.isLookupTopLevelOnly());
+   }
+
+   @Test
+   void applyLookupChainExplicitTrueIsKept() throws Exception {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", null, null, null, null, "myds");
+
+      TabularEndpointBindingSupport.applyLookupChain(
+         query, pmap, List.of("Issues"), true, true, "Repos", "myds");
+
+      assertTrue(query.isLookupExpanded());
+      assertTrue(query.isLookupTopLevelOnly());
+   }
+
    // ─── applyCustomSuffix (generic/custom) ───────────────────────────────────
 
    @Test
@@ -411,5 +672,74 @@ class TabularEndpointBindingSupportTest {
       assertThrows(IllegalArgumentException.class,
          () -> TabularEndpointBindingSupport.applyCustomLookupChain(query, pmap, tooMany, "myds"));
       assertNull(query.getLookupUrl0(), "must refuse before writing anything");
+   }
+
+   // ─── omitted optional properties go back to the default ───────────────────
+
+   @Test
+   void applyEndpointContractOmittedJsonPathAndExpandedPathResetToDefault() throws Exception {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      query.setJsonPath("$.old");
+      query.setExpandedPath("$.oldExpanded");
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", null, null, null, null, "myds");
+
+      assertEquals(new FakeLegacyEndpointQuery().getJsonPath(), query.getJsonPath());
+      assertEquals(new FakeLegacyEndpointQuery().getExpandedPath(), query.getExpandedPath());
+   }
+
+   @Test
+   void applyEndpointContractSuppliedJsonPathStillApplies() throws Exception {
+      FakeLegacyEndpointQuery query = new FakeLegacyEndpointQuery();
+      query.setJsonPath("$.old");
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      TabularEndpointBindingSupport.applyEndpointContract(
+         query, pmap, "Repos", null, "$.new", null, null, "myds");
+
+      assertEquals("$.new", query.getJsonPath());
+   }
+
+   @Test
+   void applyCustomSuffixOmittedJsonPathResetsToDefault() {
+      FakeCustomRestQuery query = new FakeCustomRestQuery();
+      query.setJsonPath("$.old");
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      TabularEndpointBindingSupport.applyCustomSuffix(query, pmap, "/v1/widgets", null, "myds");
+
+      assertEquals(new FakeCustomRestQuery().getJsonPath(), query.getJsonPath());
+   }
+
+   @Test
+   void applyCustomSuffixSuppliedJsonPathStillApplies() {
+      FakeCustomRestQuery query = new FakeCustomRestQuery();
+      query.setJsonPath("$.old");
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+
+      TabularEndpointBindingSupport.applyCustomSuffix(
+         query, pmap, "/v1/widgets", "$.new", "myds");
+
+      assertEquals("$.new", query.getJsonPath());
+   }
+
+   @Test
+   void applyCustomLookupChainOmittedJsonPathAndKeyResetToDefault() {
+      FakeCustomRestQuery query = new FakeCustomRestQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularEndpointBindingSupport.applyCustomLookupChain(query, pmap, List.of(
+         new WorksheetMutationSupport.CustomLookupSpec(
+            "/v1/repos/{param1}/issues", "$.data[*]", "id", null)
+      ), "myds");
+
+      TabularEndpointBindingSupport.applyCustomLookupChain(query, pmap, List.of(
+         new WorksheetMutationSupport.CustomLookupSpec(
+            "/v1/repos/{param1}/issues", null, null, null)
+      ), "myds");
+
+      assertEquals(new FakeCustomRestQuery().getLookupJsonPath0(), query.getLookupJsonPath0());
+      assertEquals(new FakeCustomRestQuery().getLookupKey0(), query.getLookupKey0());
    }
 }

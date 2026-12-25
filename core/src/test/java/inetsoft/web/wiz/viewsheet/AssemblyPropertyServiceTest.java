@@ -22,9 +22,11 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.XConstants;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.DefaultVariableAssembly;
 import inetsoft.uql.asset.EmbeddedTableAssembly;
+import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
@@ -37,19 +39,30 @@ import inetsoft.web.composer.model.vs.CalendarPropertyDialogModel;
 import inetsoft.web.composer.model.vs.CheckboxPropertyDialogModel;
 import inetsoft.web.composer.model.vs.ChartLinePaneModel;
 import inetsoft.web.composer.model.vs.ChartPropertyDialogModel;
+import inetsoft.web.graph.model.dialog.ChartPlotOptionsPaneModel;
+import inetsoft.web.composer.model.vs.ComboBoxEditorModel;
 import inetsoft.web.composer.model.vs.ComboboxPropertyDialogModel;
 import inetsoft.web.composer.model.vs.CrosstabPropertyDialogModel;
 import inetsoft.web.composer.model.vs.DynamicValueModel;
 import inetsoft.web.composer.model.vs.GaugePropertyDialogModel;
+import inetsoft.web.composer.model.vs.SizePositionPaneModel;
+import inetsoft.web.composer.model.vs.RectanglePropertyDialogModel;
+import inetsoft.web.composer.model.vs.OvalPropertyDialogModel;
+import inetsoft.web.composer.model.vs.LinePropertyDialogModel;
 import inetsoft.web.composer.model.vs.GroupContainerPropertyDialogModel;
 import inetsoft.web.composer.model.vs.ImageAdvancedPaneModel;
 import inetsoft.web.composer.model.vs.ImageGeneralPaneModel;
 import inetsoft.web.composer.model.vs.ImagePreviewPaneModel;
 import inetsoft.web.composer.model.vs.ImagePropertyDialogModel;
+import inetsoft.web.composer.model.vs.ImageScalePaneModel;
 import inetsoft.web.composer.model.vs.StaticImagePaneModel;
+import inetsoft.web.composer.model.vs.TabPropertyDialogModel;
+import inetsoft.web.composer.model.vs.NumericRangePaneModel;
 import inetsoft.web.composer.model.vs.OutputColumnRefModel;
 import inetsoft.web.composer.model.vs.RadioButtonPropertyDialogModel;
 import inetsoft.web.composer.model.vs.RangeSliderPropertyDialogModel;
+import inetsoft.web.composer.model.vs.SliderPropertyDialogModel;
+import inetsoft.web.composer.model.vs.SpinnerPropertyDialogModel;
 import inetsoft.web.composer.model.vs.SelectionContainerPropertyDialogModel;
 import inetsoft.web.composer.model.vs.SelectionListPropertyDialogModel;
 import inetsoft.web.composer.model.vs.SelectionTreePropertyDialogModel;
@@ -173,12 +186,22 @@ class AssemblyPropertyServiceTest {
       }
    }
 
-   /** The flip side of the exclusion above: the sheet must NOT be reachable this way. */
+   /**
+    * The flip side of the exclusion above: the sheet (key {@code sheet}) must NOT be reachable
+    * this way, while an embedded viewsheet ASSEMBLY (key {@code viewsheet}, bug #80150) is wired
+    * like any other, and both its service methods resolve with the shared 3/6-argument shapes.
+    */
    @Test
-   void viewsheetIsNotWiredIntoTheAssemblyDispatchTable() {
+   void embeddedViewsheetIsWiredAndTheSheetIsNot() {
       AssemblyPropertyService service = serviceWith(mock(GaugeVSAssembly.class), null);
 
-      assertThrows(Exception.class, () -> service.bindingFor("viewsheet"));
+      assertThrows(Exception.class, () -> service.bindingFor(PropertyAliases.SHEET));
+
+      AssemblyPropertyService.Binding binding = service.bindingFor("viewsheet");
+      assertEquals("getViewsheetPropertyModel", binding.getter());
+      assertEquals("setViewsheetPropertyModel", binding.setter());
+      assertNotNull(AssemblyPropertyService.method(binding.service(), binding.getter(), 3));
+      assertNotNull(AssemblyPropertyService.method(binding.service(), binding.setter(), 6));
    }
 
    @Test
@@ -213,14 +236,63 @@ class AssemblyPropertyServiceTest {
          .filter(p -> "primary".equals(p.get("name")))
          .findFirst()
          .orElseThrow(() -> new AssertionError("gauge should list a 'primary' entry"));
-      assertEquals("Visible in External Viewsheets", primary.get("label"));
+      assertEquals("Visible in External Dashboards", primary.get("label"));
 
       Map<String, Object> visible = properties.stream()
          .filter(p -> "visible".equals(p.get("name")))
          .findFirst()
          .orElseThrow(() -> new AssertionError("gauge should list a 'visible' entry"));
-      assertNull(visible.get("label"),
-                 "an ordinary alias with no better caption than its own name has no label");
+      assertEquals("Visible", visible.get("label"), "Bug #83617: General options carry captions");
+
+      Map<String, Object> min = properties.stream()
+         .filter(p -> "min".equals(p.get("name")))
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("gauge should list a 'min' entry"));
+      assertNull(min.get("label"),
+                 "an alias with no better caption than its own name has no label");
+   }
+
+   /**
+    * Bug #79727: the plot-options pane captions the {@code showPoints} checkbox differently by
+    * chart type ("Show Lines" on a point chart, "Show Points" on a line or radar chart), but the
+    * listing carried no label for it. The label is now the model's own caption.
+    */
+   @Test
+   void listsTheModelCaptionOfShowPointsWhenTheControlIsShown() throws Exception {
+      assertEquals("Show Lines", showPointsLabel("Show Lines", true));
+      assertEquals("Show Points", showPointsLabel("Show Points", true));
+   }
+
+   @Test
+   void leavesShowPointsUnlabelledWhenTheControlIsHidden() throws Exception {
+      // a bar chart's model also carries "Show Lines", but the UI hides the checkbox
+      assertNull(showPointsLabel("Show Lines", false));
+   }
+
+   @Test
+   void leavesShowPointsUnlabelledWhenTheModelHasNoCaption() throws Exception {
+      assertNull(showPointsLabel(null, true));
+      assertNull(showPointsLabel(" ", true));
+   }
+
+   @SuppressWarnings("unchecked")
+   private static Object showPointsLabel(String caption, boolean visible) throws Exception {
+      ChartPropertyDialogModel model = new ChartPropertyDialogModel();
+      ChartPlotOptionsPaneModel plot = new ChartPlotOptionsPaneModel();
+      plot.setShowPointsLabel(caption);
+      plot.setShowPointsVisible(visible);
+      model.getChartAdvancedPaneModel().setChartPlotOptionsPaneModel(plot);
+      AssemblyPropertyService service = serviceWith(mock(ChartVSAssembly.class), model);
+
+      Map<String, Object> listed = service.list("tok", principal(), "Chart1");
+      java.util.List<Map<String, Object>> properties =
+         (java.util.List<Map<String, Object>>) listed.get("properties");
+
+      return properties.stream()
+         .filter(p -> "showPoints".equals(p.get("name")))
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("chart should list a 'showPoints' entry"))
+         .get("label");
    }
 
    @Test
@@ -1444,9 +1516,10 @@ class AssemblyPropertyServiceTest {
    //
    // labels/values have no short name (still raw-path-only), but VSInputService.setListValues
    // always writes them while sourceType (which gates whether they are ever read back) is
-   // derived from embedded/query alone, defaulting to NONE_SOURCE. Writing labels/values with no
-   // query/table/column in the same patch has unambiguous static-list intent, so embedded is
-   // implied true; a caller who also sets query/table/column, or embedded itself, is left alone.
+   // derived from embedded/query alone, defaulting to NONE_SOURCE. The items are only read when
+   // embedded is on, so writing labels/values implies embedded true whatever the same patch writes
+   // to query/table/column (query off: the items are the list; query on: MERGE_SOURCE). Only a
+   // caller who sets embedded itself is left alone (Redmine #80863).
 
    private static final String CHECKBOX_LABELS =
       "checkboxGeneralPaneModel.listValuesPaneModel.comboBoxEditorModel." +
@@ -1478,13 +1551,11 @@ class AssemblyPropertyServiceTest {
    }
 
    /**
-    * A patch that ALSO sets {@code table}/{@code column} alongside the static labels/values
-    * intends a real, distinct configuration ({@code embedded=false, query=true} ==
-    * {@code BOUND_SOURCE}) -- embedded must not be silently forced true, which would reclassify
-    * it into {@code MERGE_SOURCE} instead.
+    * A {@code table}/{@code column} written with query off is not a list source, so the items
+    * are the only source and embedded is implied true; a NONE_SOURCE list would show nothing.
     */
    @Test
-   void leavesEmbeddedAloneWhenTableAndColumnAreAlsoSetForCheckbox() throws Exception {
+   void impliesEmbeddedWhenTableAndColumnAreAlsoSetForCheckbox() throws Exception {
       CheckboxPropertyDialogModel model = new CheckboxPropertyDialogModel();
       AssemblyPropertyService service =
          serviceWithCheckbox(mock(CheckBoxVSAssembly.class), model, new Worksheet());
@@ -1496,20 +1567,19 @@ class AssemblyPropertyServiceTest {
 
       service.set("tok", principal(), "ShowSalesChartToggle", patch, "");
 
-      assertFalse(model.getCheckboxGeneralPaneModel().getListValuesPaneModel()
-                     .getComboBoxEditorModel().isEmbedded(),
-                  "a query/table/column binding in the same patch must not be reclassified " +
-                  "into MERGE_SOURCE by forcing embedded true");
+      ComboBoxEditorModel editor = model.getCheckboxGeneralPaneModel().getListValuesPaneModel()
+         .getComboBoxEditorModel();
+      assertTrue(editor.isEmbedded(),
+                 "with query off the static items are the only source, so embedded is implied");
+      assertFalse(editor.isQuery());
    }
 
    /**
-    * Same guard, exercised via {@code query} alone (no {@code table}/{@code column}) --
-    * {@code embedded=false, query=true} is itself a complete, real {@code BOUND_SOURCE}
-    * configuration, so this disjunct of the guard must trip on {@code query} by itself, not only
-    * when {@code table}/{@code column} are also present.
+    * {@code query:true} written with the items gives a merged list (MERGE_SOURCE), the same
+    * result as writing the items alone on a list whose query is already on.
     */
    @Test
-   void leavesEmbeddedAloneWhenQueryAloneIsAlsoSetForCheckbox() throws Exception {
+   void impliesEmbeddedForAMergedListWhenQueryIsAlsoSetForCheckbox() throws Exception {
       CheckboxPropertyDialogModel model = new CheckboxPropertyDialogModel();
       AssemblyPropertyService service =
          serviceWithCheckbox(mock(CheckBoxVSAssembly.class), model, new Worksheet());
@@ -1520,10 +1590,10 @@ class AssemblyPropertyServiceTest {
 
       service.set("tok", principal(), "ShowSalesChartToggle", patch, "");
 
-      assertFalse(model.getCheckboxGeneralPaneModel().getListValuesPaneModel()
-                     .getComboBoxEditorModel().isEmbedded(),
-                  "query set alone in the same patch must not be reclassified into " +
-                  "MERGE_SOURCE by forcing embedded true");
+      ComboBoxEditorModel editor = model.getCheckboxGeneralPaneModel().getListValuesPaneModel()
+         .getComboBoxEditorModel();
+      assertTrue(editor.isEmbedded(), "static items with query on must give a merged list");
+      assertTrue(editor.isQuery());
    }
 
    /** A caller who sets {@code embedded} explicitly is never overridden, even to {@code false}. */
@@ -1568,11 +1638,7 @@ class AssemblyPropertyServiceTest {
     * Same shape, ComboBox -- confirms the derivation is not CheckBox/RadioButton-only either.
     * ComboBox's registration ({@code register(registry, "combobox", ..., listInput(...))}) goes
     * through the identical {@code listInput()} helper as the other two, with no separate
-    * {@code dataInput()} merge -- {@code comboboxTableAliasIsTheListValuesQueryNotTheWriteBackTarget}
-    * in {@code PropertyAliasesTest} already pins that ComboBox's short {@code table} alias
-    * resolves to the list-values query path, not the unrelated {@code dataInputPaneModel.table}
-    * row/column write-back target -- so the guard's {@code table}/{@code column} disjunct is
-    * reachable via ComboBox's own short aliases too, not raw-path-only.
+    * {@code dataInput()} merge.
     */
    @Test
    void impliesEmbeddedWhenLabelsAndValuesAreSetAloneForCombobox() throws Exception {
@@ -1591,13 +1657,9 @@ class AssemblyPropertyServiceTest {
                  "as CheckBox/RadioButton");
    }
 
-   /**
-    * The guard case for ComboBox, using its own short {@code table}/{@code column} aliases (not
-    * a raw path) -- proves the guard's table/column disjunct is actually reachable for ComboBox
-    * through the vocabulary a caller would really use, not just in theory.
-    */
+   /** ComboBox's own short {@code table}/{@code column} aliases, with query off. */
    @Test
-   void leavesEmbeddedAloneWhenTableAndColumnAreAlsoSetForCombobox() throws Exception {
+   void impliesEmbeddedWhenTableAndColumnAreAlsoSetForCombobox() throws Exception {
       ComboboxPropertyDialogModel model = new ComboboxPropertyDialogModel();
       AssemblyPropertyService service =
          serviceWithCombobox(mock(ComboBoxVSAssembly.class), model, new Worksheet());
@@ -1609,10 +1671,146 @@ class AssemblyPropertyServiceTest {
 
       service.set("tok", principal(), "ShowSalesChartDropdown", patch, "");
 
-      assertFalse(model.getComboboxGeneralPaneModel().getListValuesPaneModel()
-                     .getComboBoxEditorModel().isEmbedded(),
-                  "ComboBox's own short table/column aliases must trip the guard just like the " +
-                  "raw path would, not be silently unreachable");
+      ComboBoxEditorModel editor = model.getComboboxGeneralPaneModel().getListValuesPaneModel()
+         .getComboBoxEditorModel();
+      assertTrue(editor.isEmbedded(),
+                 "with query off the static items are the only source, so embedded is implied");
+      assertFalse(editor.isQuery());
+   }
+
+   /** One list input type with its model, a service over it and its list-values editor. */
+   private record StaticListCase(String name, AssemblyPropertyService service,
+                                 java.util.function.Supplier<ComboBoxEditorModel> editor)
+   {
+   }
+
+   /**
+    * CheckBox, RadioButton and ComboBox, each over a column handler that resolves
+    * {@code CUSTOMERS.COMPANY_NAME}, optionally with a stored {@code query:true} source.
+    */
+   private static List<StaticListCase> staticListCases(boolean storedQuery) {
+      CheckboxPropertyDialogModel checkbox = new CheckboxPropertyDialogModel();
+      RadioButtonPropertyDialogModel radio = new RadioButtonPropertyDialogModel();
+      ComboboxPropertyDialogModel combobox = new ComboboxPropertyDialogModel();
+      List<StaticListCase> cases = List.of(
+         new StaticListCase("CheckBox",
+            listInputServiceWithColumns(mock(CheckBoxVSAssembly.class), checkbox),
+            () -> checkbox.getCheckboxGeneralPaneModel().getListValuesPaneModel()
+               .getComboBoxEditorModel()),
+         new StaticListCase("RadioButton",
+            listInputServiceWithColumns(mock(RadioButtonVSAssembly.class), radio),
+            () -> radio.getRadioButtonGeneralPaneModel().getListValuesPaneModel()
+               .getComboBoxEditorModel()),
+         new StaticListCase("ComboBox",
+            listInputServiceWithColumns(mock(ComboBoxVSAssembly.class), combobox),
+            () -> combobox.getComboboxGeneralPaneModel().getListValuesPaneModel()
+               .getComboBoxEditorModel()));
+
+      if(storedQuery) {
+         for(StaticListCase c : cases) {
+            ComboBoxEditorModel editor = c.editor().get();
+            editor.setQuery(true);
+            editor.getSelectionListDialogModel().getSelectionListEditorModel()
+               .setTable("CUSTOMERS");
+            editor.getSelectionListDialogModel().getSelectionListEditorModel()
+               .setColumn("COMPANY_NAME");
+            editor.getSelectionListDialogModel().getSelectionListEditorModel()
+               .setValue("COMPANY_NAME");
+         }
+      }
+
+      return cases;
+   }
+
+   /** The bug's patch: query switched off and the static items written, in either key order. */
+   @Test
+   void impliesEmbeddedWhenQueryFalseIsWrittenWithTheItemsInEitherOrder() {
+      for(boolean queryFirst : new boolean[] { true, false }) {
+         for(StaticListCase c : staticListCases(true)) {
+            Map<String, Object> patch = new LinkedHashMap<>();
+
+            if(queryFirst) {
+               patch.put("query", false);
+            }
+
+            patch.put("staticLabels", List.of("East Coast", "West Coast"));
+            patch.put("staticValues", List.of("USA East", "USA West"));
+
+            if(!queryFirst) {
+               patch.put("query", false);
+            }
+
+            setList(c.service(), patch);
+
+            String where = c.name() + (queryFirst ? ", query first" : ", query last");
+            assertTrue(c.editor().get().isEmbedded(), where + ": embedded must be implied");
+            assertFalse(c.editor().get().isQuery(), where);
+            assertEquals(List.of("USA East", "USA West"),
+                         List.of(c.editor().get().getVariableListDialogModel().getValues()),
+                         where);
+         }
+      }
+   }
+
+   /** query:true with a table/column and the items in one patch gives a merged list. */
+   @Test
+   void impliesEmbeddedForAMergedListWhenAQuerySourceIsWrittenWithTheItems() {
+      for(StaticListCase c : staticListCases(false)) {
+         Map<String, Object> patch = new LinkedHashMap<>();
+         patch.put("query", true);
+         patch.put("table", "CUSTOMERS");
+         patch.put("column", "COMPANY_NAME");
+         patch.put("staticLabels", List.of("Other"));
+         patch.put("staticValues", List.of("Other"));
+
+         setList(c.service(), patch);
+
+         assertTrue(c.editor().get().isEmbedded(), c.name() + ": embedded must be implied");
+         assertTrue(c.editor().get().isQuery(), c.name());
+      }
+   }
+
+   /** The items written alone over a stored query source also give a merged list. */
+   @Test
+   void impliesEmbeddedForAMergedListWhenTheItemsAreWrittenOverAStoredQuery() {
+      for(StaticListCase c : staticListCases(true)) {
+         setList(c.service(), Map.of("staticLabels", List.of("Other"),
+                                     "staticValues", List.of("Other")));
+
+         assertTrue(c.editor().get().isEmbedded(), c.name() + ": embedded must be implied");
+         assertTrue(c.editor().get().isQuery(), c.name());
+      }
+   }
+
+   /** An explicit embedded:false is kept even with query off; the items are still stored. */
+   @Test
+   void keepsAnExplicitEmbeddedFalseWrittenWithTheItems() {
+      for(StaticListCase c : staticListCases(true)) {
+         Map<String, Object> patch = new LinkedHashMap<>();
+         patch.put("query", false);
+         patch.put("embedded", false);
+         patch.put("staticLabels", List.of("East Coast"));
+         patch.put("staticValues", List.of("USA East"));
+
+         setList(c.service(), patch);
+
+         assertFalse(c.editor().get().isEmbedded(), c.name() + ": explicit embedded wins");
+         assertEquals(List.of("USA East"),
+                      List.of(c.editor().get().getVariableListDialogModel().getValues()),
+                      c.name());
+      }
+   }
+
+   /** The items alone on a fresh list: embedded implied, query left off. */
+   @Test
+   void impliesEmbeddedWhenTheItemsAreWrittenAloneOnEveryListInputType() {
+      for(StaticListCase c : staticListCases(false)) {
+         setList(c.service(), Map.of("staticLabels", List.of("East Coast"),
+                                     "staticValues", List.of("USA East")));
+
+         assertTrue(c.editor().get().isEmbedded(), c.name() + ": embedded must be implied");
+         assertFalse(c.editor().get().isQuery(), c.name());
+      }
    }
 
    /**
@@ -2080,10 +2278,15 @@ class AssemblyPropertyServiceTest {
    private static DataOutputService lastDataOutput;
    /** The chart/table/text/crosstab dialog-service mocks the last {@code serviceWith} built. */
    private static List<Object> lastDialogServices;
+   private static LinePropertyDialogService lastLine;
+   private static TabPropertyDialogService lastTab;
+   private static OvalPropertyDialogService lastOval;
+   private static RectanglePropertyDialogService lastRectangle;
    private static SelectionListPropertyDialogService lastSelectionList;
    private static SelectionTreePropertyDialogService lastSelectionTree;
    private static RangeSliderPropertyDialogService lastRangeSlider;
    private static CalendarPropertyDialogService lastCalendar;
+   private static inetsoft.web.viewsheet.service.VSInputService lastInput;
 
    private static void verifyNothingWritten() throws Exception {
       verify(lastSelectionList, never())
@@ -2104,6 +2307,93 @@ class AssemblyPropertyServiceTest {
 
       when(lastDataOutput.getOutputSelectionColumns(eq("rt1"), any(), any()))
          .thenReturn(columns.toArray(new OutputColumnRefModel[0]));
+   }
+
+   /** Like offerMeasures, but each entry is {@code name:type}, as the dropdown reports a type. */
+   private static void offerTypedMeasures(String... nameTypes) throws Exception {
+      List<OutputColumnRefModel> columns = new ArrayList<>();
+      columns.add(new OutputColumnRefModel());
+
+      for(String nameType : nameTypes) {
+         OutputColumnRefModel column = new OutputColumnRefModel();
+         column.setName(nameType.substring(0, nameType.indexOf(':')));
+         column.setDataType(nameType.substring(nameType.indexOf(':') + 1));
+         columns.add(column);
+      }
+
+      when(lastDataOutput.getOutputSelectionColumns(eq("rt1"), any(), any()))
+         .thenReturn(columns.toArray(new OutputColumnRefModel[0]));
+   }
+
+   private static void setTypedList(SelectionListPropertyDialogModel model,
+                                    Map<String, Object> patch) throws Exception
+   {
+      AssemblyPropertyService service =
+         serviceWithSelectionList(mock(SelectionListVSAssembly.class), model);
+      offerTypedMeasures("AMOUNT:double", "CITY:string");
+      service.set("tok", principal(), "List1", patch, "");
+   }
+
+   // -- #80836: Sum only for a numeric selection measure --
+
+   @Test
+   void refusesSumOnATextSelectionMeasureAndWritesNothing() throws Exception {
+      SelectionListPropertyDialogModel model = boundList();
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> setTypedList(model, Map.of("measure", "CITY", "formula", "Sum")));
+
+      assertTrue(thrown.getMessage().contains("CITY"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("string"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Count, Max or Min"), thrown.getMessage());
+      verifyNothingWritten();
+   }
+
+   @Test
+   void refusesAMeasureChangeToTextUnderAStoredSum() throws Exception {
+      SelectionListPropertyDialogModel model = boundList();
+      model.getSelectionListPaneModel().getSelectionMeasurePaneModel().setFormula("Sum");
+
+      assertThrows(IllegalArgumentException.class,
+         () -> setTypedList(model, Map.of("measure", "CITY")));
+      verifyNothingWritten();
+   }
+
+   @Test
+   void refusesSumOnATextMeasureOfASelectionTreeOnTheRawPath() throws Exception {
+      SelectionTreePropertyDialogModel model = boundTree();
+      model.getSelectionTreePaneModel().getSelectionMeasurePaneModel().setMeasure("CITY");
+      AssemblyPropertyService service =
+         serviceWithSelectionTree(mock(SelectionTreeVSAssembly.class), model);
+      offerTypedMeasures("AMOUNT:double", "CITY:string");
+
+      assertThrows(IllegalArgumentException.class, () -> service.set("tok", principal(), "Tree1",
+         Map.of("selectionTreePaneModel.selectionMeasurePaneModel.formula", "Sum"), ""));
+      verifyNothingWritten();
+   }
+
+   @Test
+   void acceptsCountMaxMinOnATextMeasureAndSumOnANumericOne() throws Exception {
+      for(String formula : new String[] {"Count", "Max", "Min"}) {
+         SelectionListPropertyDialogModel model = boundList();
+         setTypedList(model, Map.of("measure", "CITY", "formula", formula));
+         assertEquals(formula, listFormula(model));
+      }
+
+      SelectionListPropertyDialogModel numeric = boundList();
+      setTypedList(numeric, Map.of("measure", "AMOUNT", "formula", "Sum"));
+      assertEquals("Sum", listFormula(numeric));
+   }
+
+   @Test
+   void doesNotJudgeADynamicMeasureOrAnUntypedOneForSum() throws Exception {
+      SelectionListPropertyDialogModel dynamic = boundList();
+      setTypedList(dynamic, Map.of("measure", "$(m)", "formula", "Sum"));
+      assertEquals("Sum", listFormula(dynamic));
+
+      SelectionListPropertyDialogModel untyped = boundList();
+      setList(untyped, Map.of("measure", "AMOUNT", "formula", "Sum"));
+      assertEquals("Sum", listFormula(untyped));
    }
 
    private static SelectionListPropertyDialogModel boundList() {
@@ -2202,7 +2492,7 @@ class AssemblyPropertyServiceTest {
    // ── #78756: gauge/text/image output aggregate ──────────────────────────────
 
    private static GaugePropertyDialogModel boundGauge(String aggregate) {
-      GaugePropertyDialogModel model = new GaugePropertyDialogModel();
+      GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Total");
       model.getDataOutputPaneModel().setAggregate(aggregate);
       return model;
    }
@@ -2294,6 +2584,175 @@ class AssemblyPropertyServiceTest {
       service.set("tok", principal(), "Gauge1", Map.of("aggregate", "Foo"), "");
 
       assertEquals("Foo", model.getDataOutputPaneModel().getAggregate());
+   }
+
+   // ── #79540: gauge/text/image output table/column binding ───────────────────
+
+   private static Worksheet worksheetWithTables(String... names) {
+      Worksheet ws = mock(Worksheet.class);
+      List<Assembly> all = new ArrayList<>();
+
+      for(String name : names) {
+         TableAssembly table = mock(TableAssembly.class);
+         when(table.getName()).thenReturn(name);
+         when(ws.getAssembly(name)).thenReturn(table);
+         all.add(table);
+      }
+
+      when(ws.getAssemblies()).thenReturn(all.toArray(new Assembly[0]));
+      return ws;
+   }
+
+   private static GaugePropertyDialogModel gaugeBoundTo(String table, String column) {
+      GaugePropertyDialogModel model = new GaugePropertyDialogModel();
+      model.getDataOutputPaneModel().setTable(table);
+      model.getDataOutputPaneModel().setColumn(column);
+      model.getDataOutputPaneModel().setColumnType(XSchema.STRING);
+      return model;
+   }
+
+   private static AssemblyPropertyService outputBindingService(
+      VSAssembly assembly, Object model, Worksheet ws, VSOutputService outputService)
+   {
+      return serviceWith(assembly, model, null, ws, mock(ImagePropertyDialogService.class),
+                         mock(GaugePropertyDialogService.class), outputService,
+                         mock(VSColumnHandler.class));
+   }
+
+   private static VSOutputService outputServiceWithColumns(String table, ColumnSelection cols) {
+      VSOutputService outputService = mock(VSOutputService.class);
+
+      try {
+         when(outputService.getOutputTableColumns(any(), eq(table), eq(true), any()))
+            .thenReturn(cols);
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
+      return outputService;
+   }
+
+   @Test
+   void refusesANonexistentOutputColumnOnTheAliasAndTheRawPathAndWritesNothing() {
+      for(String key : new String[] {"column", "dataOutputPaneModel.column"}) {
+         GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Total");
+         VSOutputService outputService = outputServiceWithColumns(
+            "Table1", columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE));
+         AssemblyPropertyService service = outputBindingService(
+            mock(GaugeVSAssembly.class), model, worksheetWithTables("Table1"), outputService);
+
+         Exception e = assertThrows(IllegalArgumentException.class,
+            () -> service.set("tok", principal(), "Gauge1", Map.of(key, "Totl"), ""));
+
+         assertTrue(e.getMessage().contains("Totl"), e.getMessage());
+         assertTrue(e.getMessage().contains("Table1"), e.getMessage());
+         assertTrue(e.getMessage().contains("Total, Cost"), e.getMessage());
+         assertNothingWrittenBy(lastDialogServices);
+      }
+   }
+
+   @Test
+   void refusesANonexistentOutputTableAndWritesNothing() {
+      GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Total");
+      AssemblyPropertyService service = outputBindingService(
+         mock(GaugeVSAssembly.class), model, worksheetWithTables("Table1", "Table2"),
+         mock(VSOutputService.class));
+
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Gauge1", Map.of("table", "NoSuchTable"), ""));
+
+      assertTrue(e.getMessage().contains("NoSuchTable"), e.getMessage());
+      assertTrue(e.getMessage().contains("Table1, Table2"), e.getMessage());
+      assertNothingWrittenBy(lastDialogServices);
+   }
+
+   @Test
+   void refusesANonexistentTextOutputColumn() {
+      TextPropertyDialogModel model = new TextPropertyDialogModel();
+      model.getDataOutputPaneModel().setTable("Table1");
+      model.getDataOutputPaneModel().setColumn("Total");
+      AssemblyPropertyService service = outputBindingService(
+         mock(TextVSAssembly.class), model, worksheetWithTables("Table1"),
+         outputServiceWithColumns("Table1", columnsWithType("Total", XSchema.DOUBLE)));
+
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Text1", Map.of("column", "Nope"), ""));
+
+      assertTrue(e.getMessage().contains("Nope"), e.getMessage());
+   }
+
+   @Test
+   void acceptsARealOutputColumnAndCanonicalisesItsCase() throws Exception {
+      GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Cost");
+      AssemblyPropertyService service = outputBindingService(
+         mock(GaugeVSAssembly.class), model, worksheetWithTables("Table1"),
+         outputServiceWithColumns("Table1",
+                                  columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE)));
+
+      service.set("tok", principal(), "Gauge1", Map.of("column", "Total"), "");
+      assertEquals("Total", model.getDataOutputPaneModel().getColumn());
+
+      service.set("tok", principal(), "Gauge1", Map.of("column", "cost"), "");
+      assertEquals("Cost", model.getDataOutputPaneModel().getColumn());
+   }
+
+   @Test
+   void aTableOnlyChangeToARealTableDoesNotRecheckTheStoredColumn() throws Exception {
+      GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Total");
+      AssemblyPropertyService service = outputBindingService(
+         mock(GaugeVSAssembly.class), model, worksheetWithTables("Table1", "Table2"),
+         outputServiceWithColumns("Table2", columnsWithType("Other", XSchema.STRING)));
+
+      service.set("tok", principal(), "Gauge1", Map.of("table", "Table2"), "");
+
+      assertEquals("Table2", model.getDataOutputPaneModel().getTable());
+   }
+
+   @Test
+   void dynamicAndBlankOutputBindingValuesPassThrough() throws Exception {
+      GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Total");
+      AssemblyPropertyService service = outputBindingService(
+         mock(GaugeVSAssembly.class), model, worksheetWithTables("Table1"),
+         outputServiceWithColumns("Table1", columnsWithType("Total", XSchema.DOUBLE)));
+
+      for(String ok : new String[] {"$(col)", "=field['x']", ""}) {
+         service.set("tok", principal(), "Gauge1", Map.of("column", ok), "");
+         assertEquals(ok, model.getDataOutputPaneModel().getColumn());
+      }
+
+      for(String ok : new String[] {"$(tbl)", "=tableName", ""}) {
+         service.set("tok", principal(), "Gauge1", Map.of("table", ok), "");
+         assertEquals(ok, model.getDataOutputPaneModel().getTable());
+      }
+   }
+
+   @Test
+   void anUnrelatedPatchOverALegacyBadOutputBindingIsNotBlocked() throws Exception {
+      GaugePropertyDialogModel model = gaugeBoundTo("GoneTable", "GoneColumn");
+      AssemblyPropertyService service = outputBindingService(
+         mock(GaugeVSAssembly.class), model, worksheetWithTables("Table1"),
+         mock(VSOutputService.class));
+
+      service.set("tok", principal(), "Gauge1", Map.of("aggregate", "Sum"), "");
+
+      assertEquals("GoneTable", model.getDataOutputPaneModel().getTable());
+      assertEquals("GoneColumn", model.getDataOutputPaneModel().getColumn());
+   }
+
+   @Test
+   void outputBindingIsNotJudgedWithoutABaseWorksheetOrWithAnEmptyColumnList() throws Exception {
+      GaugePropertyDialogModel noWs = gaugeBoundTo("Table1", "Total");
+      outputBindingService(mock(GaugeVSAssembly.class), noWs, null,
+                           outputServiceWithColumns("Table1", columnsWithType("Total", XSchema.STRING)))
+         .set("tok", principal(), "Gauge1", Map.of("column", "Anything"), "");
+      assertEquals("Anything", noWs.getDataOutputPaneModel().getColumn());
+
+      GaugePropertyDialogModel denied = gaugeBoundTo("Table1", "Total");
+      outputBindingService(mock(GaugeVSAssembly.class), denied, worksheetWithTables("Table1"),
+                           outputServiceWithColumns("Table1", new ColumnSelection()))
+         .set("tok", principal(), "Gauge1", Map.of("column", "Anything"), "");
+      assertEquals("Anything", denied.getDataOutputPaneModel().getColumn());
    }
 
    // ── #78678: selection measure formula ──────────────────────────────────────
@@ -3267,6 +3726,210 @@ class AssemblyPropertyServiceTest {
       assertEquals(Boolean.TRUE, options.get(1).get("builtIn"));
    }
 
+   // ── named options for every closed-vocabulary property (bug #81539) ──────────
+   //
+   // list reports a closed int enum as a bare int; options ({value, label, stored}) carry the name
+   // to write and the int it reads back as, keyed by resolved path like the write side.
+
+   /** The {@code value -> stored} of a listed property's options, in listed order. */
+   @SuppressWarnings("unchecked")
+   private static Map<String, Object> optionStored(
+      AssemblyPropertyService service, String assembly, String alias) throws Exception
+   {
+      List<Map<String, Object>> properties =
+         (List<Map<String, Object>>) service.list("tok", principal(), assembly).get("properties");
+      Map<String, Object> property = properties.stream()
+         .filter(p -> alias.equals(p.get("name"))).findFirst().orElseThrow();
+      List<Map<String, Object>> options = (List<Map<String, Object>>) property.get("options");
+      assertNotNull(options, alias + " carries no options");
+      Map<String, Object> stored = new LinkedHashMap<>();
+
+      for(Map<String, Object> option : options) {
+         assertNotNull(option.get("label"), alias + " " + option);
+         assertNull(stored.put((String) option.get("value"), option.get("stored")),
+                    alias + " lists " + option.get("value") + " twice");
+      }
+
+      return stored;
+   }
+
+   @Test
+   void listNamesShowTypeByTheAssemblyItIsOn() throws Exception {
+      Map<String, Object> list = optionStored(
+         serviceWithSelectionList(mock(SelectionListVSAssembly.class),
+                                  new SelectionListPropertyDialogModel()),
+         "Selection1", "showType");
+      Map<String, Object> calendar = optionStored(
+         serviceWithCalendar(mock(CalendarVSAssembly.class), new CalendarPropertyDialogModel()),
+         "Calendar1", "showType");
+
+      assertEquals(Map.of("list", 0, "dropdown", 1), list);
+      assertEquals(Map.of("calendar", 1, "dropdown", 2), calendar);
+   }
+
+   /** Option label of a listed property's option {@code value}. */
+   @SuppressWarnings("unchecked")
+   private static String optionLabelOf(AssemblyPropertyService service, String assembly,
+                                       String alias, String value) throws Exception
+   {
+      List<Map<String, Object>> properties =
+         (List<Map<String, Object>>) service.list("tok", principal(), assembly).get("properties");
+      Map<String, Object> property = properties.stream()
+         .filter(p -> alias.equals(p.get("name"))).findFirst().orElseThrow();
+
+      return ((List<Map<String, Object>>) property.get("options")).stream()
+         .filter(o -> value.equals(o.get("value"))).map(o -> (String) o.get("label"))
+         .findFirst().orElseThrow();
+   }
+
+   /** Bug #81681: option labels use the Composer's words (Hide Others, Simple View, Range). */
+   @Test
+   void optionLabelsUseTheComposerCaptions() throws Exception {
+      AssemblyPropertyService selection = serviceWithSelectionList(
+         mock(SelectionListVSAssembly.class), new SelectionListPropertyDialogModel());
+      AssemblyPropertyService calendar = serviceWithCalendar(
+         mock(CalendarVSAssembly.class), new CalendarPropertyDialogModel());
+
+      assertEquals("Hide Others", optionLabelOf(selection, "Selection1", "sortType", "specific"));
+      assertEquals("Asc", optionLabelOf(selection, "Selection1", "sortType", "asc"));
+      assertEquals("Simple View", optionLabelOf(calendar, "Calendar1", "viewMode", "single"));
+      assertEquals("Range", optionLabelOf(calendar, "Calendar1", "viewMode", "double"));
+   }
+
+   @Test
+   void listNamesViewModeAndSelectionSortTypeAndTreeMode() throws Exception {
+      assertEquals(Map.of("single", 1, "double", 2),
+                   optionStored(serviceWithCalendar(mock(CalendarVSAssembly.class),
+                                                    new CalendarPropertyDialogModel()),
+                                "Calendar1", "viewMode"));
+      // One option per distinct int: the write-side aliases (unsorted, ascending, ...) are not listed.
+      assertEquals(List.of("none", "asc", "desc", "specific"),
+                   List.copyOf(optionStored(
+                      serviceWithSelectionList(mock(SelectionListVSAssembly.class),
+                                               new SelectionListPropertyDialogModel()),
+                      "Selection1", "sortType").keySet()));
+      assertEquals(List.of("column", "id"),
+                   List.copyOf(optionStored(
+                      serviceWithSelectionTree(mock(SelectionTreeVSAssembly.class),
+                                               new SelectionTreePropertyDialogModel()),
+                      "SelectionTree1", "mode").keySet()));
+   }
+
+   @Test
+   void listNamesTheChartLineStylesAndOnlyTrendLineHasDefault() throws Exception {
+      AssemblyPropertyService service =
+         serviceWith(mock(ChartVSAssembly.class), new ChartPropertyDialogModel());
+      Map<String, Object> grid = optionStored(service, "Chart1", "xGridLineStyle");
+      Map<String, Object> trend = optionStored(service, "Chart1", "trendLineStyle");
+
+      assertEquals(0, grid.get("none"));
+      assertEquals(GraphConstants.DASH_LINE, grid.get("dashed"));
+      assertEquals(GraphConstants.DOT_LINE, grid.get("dotted"));
+      assertEquals(10, grid.size());
+      assertNull(grid.get("default"));
+      assertEquals(-1, trend.get("default"));
+      assertEquals(GraphConstants.MEDIUM_LINE, trend.get("medium"));
+      assertEquals(GraphConstants.THIN_LINE,
+                   optionStored(service, "Chart1", "diagonalLineStyle").get("thin"));
+      assertEquals(GraphConstants.THICK_LINE,
+                   optionStored(service, "Chart1", "quadrantGridLineStyle").get("thick"));
+      assertEquals(GraphConstants.DASH_LINE,
+                   optionStored(service, "Chart1", "yGridLineStyle").get("dashed"));
+   }
+
+   /** A stored value no option names (a saved asset's) is still returned as is. */
+   @Test
+   @SuppressWarnings("unchecked")
+   void listKeepsAnUnnamedStoredValueAlongsideTheOptions() throws Exception {
+      ChartPropertyDialogModel model = new ChartPropertyDialogModel();
+      model.getChartLinePaneModel().setxGridLineStyle(999);
+      AssemblyPropertyService service = serviceWith(mock(ChartVSAssembly.class), model);
+      Map<String, Object> property =
+         ((List<Map<String, Object>>) service.list("tok", principal(), "Chart1")
+            .get("properties")).stream()
+            .filter(p -> "xGridLineStyle".equals(p.get("name"))).findFirst().orElseThrow();
+
+      assertEquals(999, property.get("value"));
+      assertFalse(((Map<String, Object>) optionStored(service, "Chart1", "xGridLineStyle"))
+                     .containsValue(999));
+   }
+
+   @Test
+   void listNamesTheOutputMagnitudeWithAsIsFirst() throws Exception {
+      GaugePropertyDialogModel gauge = gaugeBoundTo("Table1", "Total");
+      AssemblyPropertyService service = pr3Output(
+         gauge, mock(GaugeVSAssembly.class), "Table1", columnsWithType("Total", XSchema.DOUBLE));
+
+      assertEquals(Map.of("as is", 1, "thousands", 1000, "millions", 1000000,
+                          "billions", 1000000000),
+                   optionStored(service, "Gauge1", "magnitude"));
+   }
+
+   @Test
+   void listNamesTheShapeLineStyleByTheTokenItReadsBackAs() throws Exception {
+      Map<String, Object> line = optionStored(
+         serviceWithShape(mock(LineVSAssembly.class), new LinePropertyDialogModel()),
+         "Line1", "lineStyle");
+      Map<String, Object> rectangle = optionStored(
+         serviceWithShape(mock(RectangleVSAssembly.class), new RectanglePropertyDialogModel()),
+         "Rectangle1", "lineStyle");
+      Map<String, Object> oval = optionStored(
+         serviceWithShape(mock(OvalVSAssembly.class), new OvalPropertyDialogModel()),
+         "Oval1", "lineStyle");
+
+      assertEquals("DASH_LINE", line.get("dashed"));
+      assertEquals("DOT_LINE", line.get("dotted"));
+      assertEquals("DOUBLE_LINE", line.get("double"));
+      // A no-line shape reads back as NO_BORDER although NONE is what is written.
+      assertEquals("NO_BORDER", line.get("none"));
+      assertEquals(line, rectangle);
+      assertEquals(line, oval);
+   }
+
+   /** The natural names a shape accepts are the ones its options list: write one, read it back. */
+   @Test
+   void shapeLineStyleOptionsAreAcceptedOnWriteAndReadBackAsStored() throws Exception {
+      for(Map.Entry<String, Object> option : optionStored(
+         serviceWithShape(mock(LineVSAssembly.class), new LinePropertyDialogModel()),
+         "Line1", "lineStyle").entrySet())
+      {
+         LinePropertyDialogModel model = new LinePropertyDialogModel();
+         AssemblyPropertyService service = serviceWithShape(mock(LineVSAssembly.class), model);
+
+         service.set("tok", principal(), "Line1", Map.of("lineStyle", option.getKey()), "");
+
+         assertEquals("none".equals(option.getKey()) ? "NONE" : option.getValue(),
+                      model.getLinePropertyPaneModel().getLinePropPaneModel().getStyle(),
+                      option.getKey());
+      }
+   }
+
+   /** A Line/Oval/Rectangle service whose dialog service hands back {@code model}. */
+   private static AssemblyPropertyService serviceWithShape(VSAssembly assembly, Object model) {
+      AssemblyPropertyService service = serviceWith(assembly, model);
+
+      try {
+         if(model instanceof LinePropertyDialogModel line) {
+            when(lastLine.getLinePropertyDialogModel(anyString(), anyString(),
+                                                     any(Principal.class))).thenReturn(line);
+         }
+         else if(model instanceof RectanglePropertyDialogModel rectangle) {
+            when(lastRectangle.getRectanglePropertyDialogModel(anyString(), anyString(),
+                                                               any(Principal.class)))
+               .thenReturn(rectangle);
+         }
+         else if(model instanceof OvalPropertyDialogModel oval) {
+            when(lastOval.getOvalPropertyDialogModel(anyString(), anyString(),
+                                                     any(Principal.class))).thenReturn(oval);
+         }
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
+      return service;
+   }
+
    /** Clearing the style (empty string) is a legitimate "no style" request, not a dangling name. */
    @Test
    void allowsClearingTableStyleToEmpty() throws Exception {
@@ -3787,14 +4450,12 @@ class AssemblyPropertyServiceTest {
    }
 
    @Test
-   void allowsValidAndEqualTextInputBoundsAndIgnoresTheUnselectedEditor() {
+   void allowsValidAndEqualTextInputBounds() {
       TextInputPropertyDialogModel model = new TextInputPropertyDialogModel();
       Map<String, Object> patch = new LinkedHashMap<>();
       patch.put("textInputColumnOptionPaneModel.type", "Integer");
       patch.put("textInputColumnOptionPaneModel.integerEditorModel.minimum", 5);
       patch.put("textInputColumnOptionPaneModel.integerEditorModel.maximum", 5);
-      // A bad value on an editor the pane's type does not select is never stored, so not checked.
-      patch.put("textInputColumnOptionPaneModel.dateEditorModel.minimum", "garbage-not-a-date");
 
       assertDoesNotThrow(() -> setTextInputColumnOption(model, patch));
       assertEquals(5, model.getTextInputColumnOptionPaneModel().getIntegerEditorModel()
@@ -3875,15 +4536,90 @@ class AssemblyPropertyServiceTest {
       }
    }
 
+   /**
+    * A pattern for an editor the selected type does not use is never stored, and since bug #80464
+    * PR4 it is refused outright (PatchGuards) instead of being accepted and dropped; the regex
+    * check itself still judges only the active editor.
+    */
    @Test
-   void bug79095TextInputPatternOfTheInactiveEditorIsNotChecked() {
-      TextInputPropertyDialogModel model = textInputWithType("Integer");
-
-      assertDoesNotThrow(() -> setTextInputColumnOption(
-         model, patchOf("textInputColumnOptionPaneModel.passwordEditorModel.pattern", "[")));
-      assertDoesNotThrow(() -> setTextInputColumnOption(
+   void bug79095TextInputPatternOfTheInactiveEditorIsRefusedNotChecked() {
+      Exception e = assertThrows(IllegalArgumentException.class, () -> setTextInputColumnOption(
+         textInputWithType("Integer"),
+         patchOf("textInputColumnOptionPaneModel.passwordEditorModel.pattern", "[")));
+      assertTrue(e.getMessage().contains("inputControl") &&
+                 !e.getMessage().contains("regular expression"), e.getMessage());
+      assertThrows(IllegalArgumentException.class, () -> setTextInputColumnOption(
          textInputWithType("Password"),
          patchOf("textInputColumnOptionPaneModel.textEditorModel.pattern", "[")));
+      // the type and its editor in one call is the active editor again, and is regex-checked
+      assertThrows(IllegalArgumentException.class, () -> setTextInputColumnOption(
+         textInputWithType("Integer"),
+         patchOf("textInputColumnOptionPaneModel.type", "Password",
+                 "textInputColumnOptionPaneModel.passwordEditorModel.pattern", "[")));
+   }
+
+   // ── bug #80464 PR4: Input Control editor names, one editor per type ──
+
+   private static final String OPTION = "textInputColumnOptionPaneModel.";
+
+   /** alias, raw leaf, the type that owns the editor, a value. */
+   private static final Object[][] TEXT_INPUT_EDITOR_FIELDS = {
+      { "textPattern", "textEditorModel.pattern", "Text", "[0-9]+" },
+      { "textErrorMessage", "textEditorModel.errorMessage", "Text", "digits" },
+      { "passwordPattern", "passwordEditorModel.pattern", "Password", ".{8,}" },
+      { "passwordErrorMessage", "passwordEditorModel.errorMessage", "Password", "short" },
+      { "dateMinimum", "dateEditorModel.minimum", "Date", "2020-01-01" },
+      { "dateMaximum", "dateEditorModel.maximum", "Date", "2021-01-01" },
+      { "dateErrorMessage", "dateEditorModel.errorMessage", "Date", "bad date" },
+      { "integerMinimum", "integerEditorModel.minimum", "Integer", 1 },
+      { "integerMaximum", "integerEditorModel.maximum", "Integer", 9 },
+      { "integerErrorMessage", "integerEditorModel.errorMessage", "Integer", "bad int" },
+      { "floatMinimum", "floatEditorModel.minimum", "Float", 1.5f },
+      { "floatMaximum", "floatEditorModel.maximum", "Float", 9.5f },
+      { "floatErrorMessage", "floatEditorModel.errorMessage", "Float", "bad float" },
+   };
+
+   @Test
+   void textInputEditorFieldsAreWrittenWhileTheirInputControlIsSelected() {
+      for(Object[] field : TEXT_INPUT_EDITOR_FIELDS) {
+         for(String key : new String[] { (String) field[0], OPTION + field[1] }) {
+            TextInputPropertyDialogModel model = textInputWithType((String) field[2]);
+            setTextInputColumnOption(model, patchOf(key, field[3]));
+            assertEquals(field[3], PropertyPath.get(model, OPTION + field[1]), key);
+         }
+
+         // switching the type and writing its editor in one call is the active editor again
+         TextInputPropertyDialogModel other = textInputWithType("Text".equals(field[2]) ?
+                                                                   "Date" : "Text");
+         setTextInputColumnOption(other, patchOf("inputControl", field[2], field[0], field[3]));
+         assertEquals(field[2], other.getTextInputColumnOptionPaneModel().getType());
+         assertEquals(field[3], PropertyPath.get(other, OPTION + field[1]), (String) field[0]);
+      }
+   }
+
+   @Test
+   void textInputEditorFieldsOfAnotherInputControlAreRefusedOnTheAliasAndTheRawPath() {
+      for(Object[] field : TEXT_INPUT_EDITOR_FIELDS) {
+         String active = "Text".equals(field[2]) ? "Date" : "Text";
+
+         for(String key : new String[] { (String) field[0], OPTION + field[1] }) {
+            TextInputPropertyDialogModel model = textInputWithType(active);
+            Exception e = assertThrows(IllegalArgumentException.class,
+               () -> setTextInputColumnOption(model, patchOf(key, field[3])), key);
+
+            assertTrue(e.getMessage().contains(OPTION + field[1]) &&
+                       e.getMessage().contains("inputControl") &&
+                       e.getMessage().contains(active) && e.getMessage().contains(
+                          "\"" + field[2] + "\""), e.getMessage());
+            assertNothingWrittenBy(lastDialogServices);
+         }
+      }
+
+      // an unchanged echo of a stored value is not a write
+      TextInputPropertyDialogModel stored = textInputWithType("Date");
+      stored.getTextInputColumnOptionPaneModel().getIntegerEditorModel().setMinimum(3);
+      assertDoesNotThrow(() -> setTextInputColumnOption(
+         stored, patchOf("integerMinimum", 3)));
    }
 
    @Test
@@ -3920,6 +4656,9 @@ class AssemblyPropertyServiceTest {
    /** A model in the state the real getter returns: the info's default pattern, format off. */
    private static ComboboxPropertyDialogModel seededComboboxModel(boolean qdf, String pattern) {
       ComboboxPropertyDialogModel model = new ComboboxPropertyDialogModel();
+      // the Composer offers the format only for a date combo (bug #80464 PR3)
+      model.getComboboxGeneralPaneModel().getListValuesPaneModel().getComboBoxEditorModel()
+         .setDataType("date");
       model.getDataInputPaneModel().setQueryDateFormat(qdf);
       model.getDataInputPaneModel().setDateFormatPattern(pattern);
       return model;
@@ -3979,15 +4718,29 @@ class AssemblyPropertyServiceTest {
    }
 
    @Test
-   void bug79094PatternsTheRuntimeHonoursAreAcceptedVerbatim() throws Exception {
-      for(boolean qdf : new boolean[] { false, true }) {
-         for(String pattern : new String[] { "yyyy-MM", "yyyy_MM_dd", "dd.MM.yyyy", "'abc'",
-                                             "MMM d, yyyy", "yyyy-MM-dd 'HH:mm'" })
-         {
-            ComboboxPropertyDialogModel model = seededComboboxModel(qdf, "yyyy-MM-dd");
-            setCombobox(model, patchOf(DFP, pattern));
-            assertEquals(pattern, model.getDataInputPaneModel().getDateFormatPattern());
-         }
+   void bug79094PatternsTheDialogAcceptsAreAcceptedVerbatim() throws Exception {
+      // with the format off a changed pattern is refused instead (#80464 PR3, see
+      // aDateFormatPatternNeedsQueryDateFormatOn)
+      for(String pattern : new String[] { "dd.MM.yyyy", "MM/dd/yyyy", "yyyy-MM-dd",
+                                          "MMM d, yyyy", "yyyyMMdd" })
+      {
+         ComboboxPropertyDialogModel model = seededComboboxModel(true, "yyyy-MM-dd");
+         setCombobox(model, patchOf(DFP, pattern));
+         assertEquals(pattern, model.getDataInputPaneModel().getDateFormatPattern());
+      }
+   }
+
+   /** Dialog parity (2026-10-27): the Composer ComboBox dialog's validateDateFormat rule. */
+   @Test
+   void bug79094PatternsTheDialogRefusesAreRefusedEvenThoughTheRuntimeFormatsThem() {
+      for(String pattern : new String[] { "yyyy-MM", "yyyy_MM_dd", "abc", "EEE",
+                                          "EEE, yyyy-MM-dd", "'abc'", "yyyy-MM-dd 'HH:mm'",
+                                          "dd 'de' MMMM 'de' yyyy", "yyyy-MM-dd'" })
+      {
+         assertComboboxRefused(seededComboboxModel(true, "yyyy-MM-dd"),
+                               patchOf(DFP, pattern), pattern);
+         assertComboboxRefused(seededComboboxModel(false, "yyyy-MM-dd"),
+                               patchOf(QDF, true, DFP, pattern), pattern);
       }
    }
 
@@ -4958,6 +5711,18 @@ class AssemblyPropertyServiceTest {
                                                               any(Principal.class)))
                .thenReturn(comboboxModel);
          }
+         else if(inputModel instanceof SliderPropertyDialogModel sliderModel) {
+            when(inputService.getSliderPropertyDialogModel(anyString(), anyString(),
+                                                            any(Principal.class)))
+               .thenReturn(sliderModel);
+         }
+         else if(inputModel instanceof SpinnerPropertyDialogModel spinnerModel) {
+            when(inputService.getSpinnerPropertyDialogModel(anyString(), anyString(),
+                                                             any(Principal.class)))
+               .thenReturn(spinnerModel);
+         }
+
+         lastInput = inputService;
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -5064,7 +5829,23 @@ class AssemblyPropertyServiceTest {
          throw new IllegalStateException(e);
       }
 
+      TabPropertyDialogService tab = mock(TabPropertyDialogService.class);
+      lastTab = tab;
+
+      try {
+         if(model instanceof TabPropertyDialogModel tabModel) {
+            when(tab.getTabPropertyDialogModel(anyString(), anyString(), any(Principal.class)))
+               .thenReturn(tabModel);
+         }
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
       lastDialogServices = List.of(chart, table, text, crosstab);
+      lastLine = mock(LinePropertyDialogService.class);
+      lastOval = mock(OvalPropertyDialogService.class);
+      lastRectangle = mock(RectanglePropertyDialogService.class);
 
       return new AssemblyPropertyService(
          sessions, gauge, imageService,
@@ -5075,14 +5856,14 @@ class AssemblyPropertyServiceTest {
          selectionTree,
          inputService,
          rangeSlider,
-         calendar, mock(TabPropertyDialogService.class),
+         calendar, tab,
          calcTable,
          groupContainer,
-         mock(LinePropertyDialogService.class), mock(OvalPropertyDialogService.class),
-         mock(RectanglePropertyDialogService.class),
+         lastLine, lastOval, lastRectangle,
          selectionContainer,
          mock(SubmitPropertyDialogService.class),
-         outputService, columnHandler, lastDataOutput);
+         outputService, columnHandler, lastDataOutput,
+         mock(ViewsheetObjectPropertyDialogService.class));
    }
 
    // ── calendar viewMode / chart line-style int-enum domains (bug #78194) ───
@@ -5109,6 +5890,36 @@ class AssemblyPropertyServiceTest {
    }
 
    @Test
+   void acceptsComposerCaptionsForCalendarViewMode() throws Exception {
+      CalendarPropertyDialogModel model = new CalendarPropertyDialogModel();
+      AssemblyPropertyService service =
+         serviceWithCalendar(mock(CalendarVSAssembly.class), model);
+
+      for(String range : new String[] { "range", "Range", "RANGE", " range " }) {
+         service.set("tok", principal(), "Calendar1", Map.of("viewMode", 1), "");
+         service.set("tok", principal(), "Calendar1", Map.of("viewMode", range), "");
+         assertEquals(2, model.getCalendarAdvancedPaneModel().getViewMode(), range);
+      }
+
+      for(String simple : new String[] { "Simple View", "simple view", "simple_view",
+                                         "SimpleView", "simple" })
+      {
+         service.set("tok", principal(), "Calendar1", Map.of("viewMode", 2), "");
+         service.set("tok", principal(), "Calendar1", Map.of("viewMode", simple), "");
+         assertEquals(1, model.getCalendarAdvancedPaneModel().getViewMode(), simple);
+      }
+
+      service.set("tok", principal(), "Calendar1", Map.of("viewMode", "range"), "");
+
+      for(Object bad : new Object[] { "triple", 999, 0, -5 }) {
+         assertThrows(IllegalArgumentException.class,
+            () -> service.set("tok", principal(), "Calendar1", Map.of("viewMode", bad), ""));
+      }
+
+      assertEquals(2, model.getCalendarAdvancedPaneModel().getViewMode());
+   }
+
+   @Test
    void canonicalizesAndRefusesChartLineStyles() throws Exception {
       ChartPropertyDialogModel model = new ChartPropertyDialogModel();
       AssemblyPropertyService service = serviceWith(mock(ChartVSAssembly.class), model);
@@ -5122,7 +5933,8 @@ class AssemblyPropertyServiceTest {
 
       for(String key : new String[] { "trendLineStyle", "diagonalLineStyle",
                                       "quadrantGridLineStyle", "chartLinePaneModel.xGridLineStyle",
-                                      "chartLinePaneModel.yGridLineStyle" })
+                                      "chartLinePaneModel.yGridLineStyle", "xGridLineStyle",
+                                      "yGridLineStyle" })
       {
          for(Object bad : new Object[] { 999, -7, 1, "bogus" }) {
             Exception thrown = assertThrows(IllegalArgumentException.class,
@@ -5308,5 +6120,1804 @@ class AssemblyPropertyServiceTest {
       service.set("tok", principal(), "Gauge1", Map.of("height", 1, "left", 0, "top", 0), "");
 
       assertEquals(1, model.getGaugeGeneralPaneModel().getSizePositionPaneModel().getHeight());
+   }
+
+   // ── Slider / Spinner number range (bug #79247) ──────────────────────────────
+
+   private static Object rangeModel(boolean slider, String min, String max, String increment) {
+      Object model = slider ? new SliderPropertyDialogModel() : new SpinnerPropertyDialogModel();
+      NumericRangePaneModel pane = rangePane(model);
+      pane.setMinimum(min);
+      pane.setMaximum(max);
+      pane.setIncrement(increment);
+      return model;
+   }
+
+   private static NumericRangePaneModel rangePane(Object model) {
+      return model instanceof SliderPropertyDialogModel slider
+         ? slider.getSliderGeneralPaneModel().getNumericRangePaneModel()
+         : ((SpinnerPropertyDialogModel) model).getSpinnerGeneralPaneModel()
+            .getNumericRangePaneModel();
+   }
+
+   private static void setRange(boolean slider, Object model, Map<String, Object> patch)
+      throws Exception
+   {
+      AssemblyPropertyService service = slider
+         ? serviceWith(mock(SliderVSAssembly.class), model, model, null)
+         : serviceWith(mock(SpinnerVSAssembly.class), model, model, null);
+      service.set("tok", principal(), slider ? "Slider1" : "Spinner1", patch, "");
+   }
+
+   private static void verifyRangeWritten(boolean slider, int times) throws Exception {
+      if(slider) {
+         verify(lastInput, times(times)).setSliderPropertyDialogModel(
+            anyString(), anyString(), any(), any(), any(), any());
+      }
+      else {
+         verify(lastInput, times(times)).setSpinnerPropertyDialogModel(
+            anyString(), anyString(), any(), any(), any(), any());
+      }
+   }
+
+   /** Refused, the message carries every expected fragment, and nothing reached the store. */
+   private static void assertRangeRefused(boolean slider, String min, String max, String inc,
+                                          Map<String, Object> patch, String... fragments)
+      throws Exception
+   {
+      Object model = rangeModel(slider, min, max, inc);
+      Exception e = assertThrows(IllegalArgumentException.class,
+                                 () -> setRange(slider, model, patch), patch.toString());
+
+      for(String fragment : fragments) {
+         assertTrue(e.getMessage().contains(fragment), fragment + " missing: " + e.getMessage());
+      }
+
+      verifyRangeWritten(slider, 0);
+   }
+
+   private static void assertRangeAccepted(boolean slider, String min, String max, String inc,
+                                           Map<String, Object> patch)
+      throws Exception
+   {
+      setRange(slider, rangeModel(slider, min, max, inc), patch);
+      verifyRangeWritten(slider, 1);
+   }
+
+   @Test
+   void refusesAnInvertedOrEmptyNumberRange() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         Map<String, Object> inverted = new LinkedHashMap<>();
+         inverted.put("min", 10);
+         inverted.put("max", 5);
+         assertRangeRefused(slider, "0", "100", "10", inverted, "min", "max", "min=10", "max=5");
+
+         Map<String, Object> equal = new LinkedHashMap<>();
+         equal.put("min", 5);
+         equal.put("max", 5);
+         assertRangeRefused(slider, "0", "100", "10", equal, "min", "max");
+      }
+   }
+
+   @Test
+   void judgesASingleWrittenBoundAgainstTheStoredOne() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         assertRangeRefused(slider, "10", "100", "10", Map.of("max", 5), "max", "min=10");
+         assertRangeRefused(slider, "0", "100", "10", Map.of("min", 150), "min", "max=100");
+      }
+   }
+
+   @Test
+   void refusesANonPositiveIncrement() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         assertRangeRefused(slider, "0", "100", "10", Map.of("increment", 0), "increment");
+         assertRangeRefused(slider, "0", "100", "10", Map.of("increment", -1), "increment");
+         assertRangeRefused(slider, "0", "100", "10", Map.of("increment", "abc"), "increment");
+         assertRangeRefused(slider, "0", "100", "10", Map.of("increment", ""), "increment");
+      }
+   }
+
+   @Test
+   void refusesABoundThatIsNotAFiniteNumber() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         for(String bad : new String[] { "abc", "", "NaN", "1e999", "Infinity", "1d", "0x1p3",
+                                         "$(X", "1,5" })
+         {
+            assertRangeRefused(slider, "0", "100", "10", Map.of("min", bad), "min");
+            assertRangeRefused(slider, "0", "100", "10", Map.of("max", bad), "max");
+         }
+      }
+   }
+
+   @Test
+   void refusesANullBound() throws Exception {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put("min", null);
+      assertRangeRefused(true, "0", "100", "10", patch, "min");
+   }
+
+   @Test
+   void acceptsDynamicRangeValues() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         assertRangeAccepted(slider, "0", "100", "10", Map.of("min", "$(Lo)"));
+         assertRangeAccepted(slider, "0", "100", "10", Map.of("max", "=Lo+10"));
+         assertRangeAccepted(slider, "0", "100", "10", Map.of("min", "="));
+         assertRangeAccepted(slider, "0", "100", "10", Map.of("increment", "=5"));
+         assertRangeAccepted(slider, "0", "100", "10", Map.of("increment", "$(Step)"));
+      }
+   }
+
+   @Test
+   void acceptsAValidRangeAndDecimalSpellings() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         Map<String, Object> valid = new LinkedHashMap<>();
+         valid.put("min", 0);
+         valid.put("max", 100);
+         valid.put("increment", 10);
+         assertRangeAccepted(slider, "5", "50", "1", valid);
+      }
+
+      assertRangeAccepted(true, "0", "100", "10", Map.of("increment", 0.5));
+      assertRangeAccepted(false, "0", "100", "10", Map.of("min", "-2.5e1"));
+   }
+
+   @Test
+   void aRangeAlreadySavedInvalidDoesNotBlockAnUnrelatedWrite() throws Exception {
+      for(boolean slider : new boolean[] { true, false }) {
+         assertRangeAccepted(slider, "10", "5", "10", Map.of("increment", 20));
+         // min=1 is below the stored max of 5, so the written bound is itself fine.
+         assertRangeAccepted(slider, "10", "5", "10", Map.of("min", 1));
+         // The unwritten bound is dynamic or unreadable, so there is no order to judge.
+         assertRangeAccepted(slider, "0", "$(Hi)", "10", Map.of("min", 500));
+         assertRangeAccepted(slider, "0", "garbage", "10", Map.of("min", 500));
+      }
+   }
+
+   @Test
+   void namesTheRawPathLeafAndTheCallerAliasSpelling() {
+      String sliderMin = "sliderGeneralPaneModel.numericRangePaneModel.minimum";
+      Exception e = assertThrows(IllegalArgumentException.class, () -> setRange(
+         true, rangeModel(true, "0", "100", "10"), Map.of(sliderMin, "abc")));
+      assertTrue(e.getMessage().startsWith("minimum:"), e.getMessage());
+
+      String spinnerInc = "spinnerGeneralPaneModel.numericRangePaneModel.increment";
+      e = assertThrows(IllegalArgumentException.class, () -> setRange(
+         false, rangeModel(false, "0", "100", "10"), Map.of(spinnerInc, 0)));
+      assertTrue(e.getMessage().startsWith("increment:"), e.getMessage());
+
+      Map<String, Object> inverted = new LinkedHashMap<>();
+      inverted.put("sliderGeneralPaneModel.numericRangePaneModel.minimum", 10);
+      inverted.put("sliderGeneralPaneModel.numericRangePaneModel.maximum", 5);
+      e = assertThrows(IllegalArgumentException.class, () -> setRange(
+         true, rangeModel(true, "0", "100", "10"), inverted));
+      assertTrue(e.getMessage().contains("min") && e.getMessage().contains("max"),
+                 e.getMessage());
+   }
+
+   // ── Gauge number range (bug #79539) ──────────────────────────────────────────
+
+   private static GaugePropertyDialogModel gaugeRange(String min, String max, String minor,
+                                                      String major)
+   {
+      GaugePropertyDialogModel model = new GaugePropertyDialogModel();
+      var pane = model.getGaugeGeneralPaneModel().getNumberRangePaneModel();
+      pane.setMin(min);
+      pane.setMax(max);
+      pane.setMinorIncrement(minor);
+      pane.setMajorIncrement(major);
+      return model;
+   }
+
+   private static Map<String, Object> gaugePatch(Object... keyValues) {
+      Map<String, Object> patch = new LinkedHashMap<>();
+
+      for(int i = 0; i < keyValues.length; i += 2) {
+         patch.put((String) keyValues[i], keyValues[i + 1]);
+      }
+
+      return patch;
+   }
+
+   private static void assertGaugeRangeRefused(GaugePropertyDialogModel model,
+                                               Map<String, Object> patch, String... fragments)
+      throws Exception
+   {
+      GaugePropertyDialogService gaugeService = mock(GaugePropertyDialogService.class);
+      AssemblyPropertyService service =
+         serviceWithGauge(mock(GaugeVSAssembly.class), model, gaugeService, null);
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Gauge1", patch, ""), patch.toString());
+
+      for(String fragment : fragments) {
+         assertTrue(e.getMessage().contains(fragment), fragment + " missing: " + e.getMessage());
+      }
+
+      verify(gaugeService, never()).setGaugePropertyDialogModel(
+         anyString(), anyString(), any(), any(), any(), any());
+   }
+
+   private static void assertGaugeRangeAccepted(GaugePropertyDialogModel model,
+                                                Map<String, Object> patch)
+      throws Exception
+   {
+      GaugePropertyDialogService gaugeService = mock(GaugePropertyDialogService.class);
+      AssemblyPropertyService service =
+         serviceWithGauge(mock(GaugeVSAssembly.class), model, gaugeService, null);
+      service.set("tok", principal(), "Gauge1", patch, "");
+      verify(gaugeService, times(1)).setGaugePropertyDialogModel(
+         anyString(), anyString(), any(), any(), any(), any());
+   }
+
+   @Test
+   void refusesAnInvertedOrEqualGaugeMinMax() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("min", "100", "max", "50"), "min", "max", "min=100",
+                              "max=50");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("min", 7, "max", 7), "min=7", "max=7");
+   }
+
+   @Test
+   void refusesALoneGaugeBoundThatCrossesTheStoredOne() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("min", "250"), "min", "min=250", "max=200");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("max", "-1"), "max", "max=-1", "min=0");
+   }
+
+   @Test
+   void refusesANonNumericGaugeBound() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("min", "abc"), "min:", "abc");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("max", "NaN"), "max:", "NaN");
+   }
+
+   @Test
+   void refusesAGaugeBoundThatIsNotAnOrderedNumber() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("min", "200"), "min=200", "max=200");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("max", "0"), "max=0", "min=0");
+   }
+
+   @Test
+   void allowsBlankGaugeBoundsAndStoresThemAsNull() throws Exception {
+      String numberRange = "gaugeGeneralPaneModel.numberRangePaneModel.";
+      Object[] blanks = { null, "", "  " };
+
+      for(Object blank : blanks) {
+         for(String leaf : new String[] { "min", "max", "minorIncrement", "majorIncrement" }) {
+            for(String key : new String[] { leaf, numberRange + leaf }) {
+               GaugePropertyDialogModel model = gaugeRange("0", "200", "10", "50");
+               assertGaugeRangeAccepted(model, gaugePatch(key, blank));
+               var pane = model.getGaugeGeneralPaneModel().getNumberRangePaneModel();
+               String stored = switch(leaf) {
+                  case "min" -> pane.getMin();
+                  case "max" -> pane.getMax();
+                  case "minorIncrement" -> pane.getMinorIncrement();
+                  default -> pane.getMajorIncrement();
+               };
+               assertNull(stored, key + "=" + blank);
+            }
+         }
+      }
+   }
+
+   @Test
+   void allowsBlankGaugeMinWithAStoredMaxAndBothBlank() throws Exception {
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"), gaugePatch("min", ""));
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("min", "", "max", "  "));
+   }
+
+   @Test
+   void refusesANonPositiveOrNonNumericGaugeIncrement() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", "0"), "majorIncrement:");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", -5), "majorIncrement:", "-5");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", "abc"), "majorIncrement:", "abc");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("minorIncrement", "0"), "minorIncrement:");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("minorIncrement", "x"), "minorIncrement:", "x");
+   }
+
+   @Test
+   void refusesAGaugeMajorIncrementNotAboveTheMinor() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", "5", "minorIncrement", "10"),
+                              "majorIncrement", "minorIncrement", "5", "10");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", "10", "minorIncrement", "10"),
+                              "majorIncrement", "minorIncrement");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", "10"), "majorIncrement", "10");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("majorIncrement", "3"), "majorIncrement", "3");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("minorIncrement", "60"), "minorIncrement", "60",
+                              "50");
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+                              gaugePatch("minorIncrement", "50"), "minorIncrement");
+   }
+
+   @Test
+   void exemptsDynamicGaugeRangeValues() throws Exception {
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("min", "$(lo)", "max", "=hi()"));
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("max", "$(hi)"));
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("majorIncrement", "$(step)",
+                                          "minorIncrement", "=small()"));
+      assertGaugeRangeAccepted(gaugeRange("$(lo)", "=hi", "10", "50"),
+                               gaugePatch("min", "500"));
+   }
+
+   @Test
+   void acceptsAValidGaugeRange() throws Exception {
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("min", 0, "max", 100000000, "minorIncrement", "2.5",
+                                          "majorIncrement", "1.0E1"));
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("min", "-20", "max", "20"));
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("majorIncrement", "100"));
+   }
+
+   @Test
+   void allowsBlankGaugeIncrements() throws Exception {
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("minorIncrement", "", "majorIncrement", ""));
+      assertGaugeRangeAccepted(gaugeRange("0", "200", "10", "50"),
+                               gaugePatch("majorIncrement", ""));
+   }
+
+   @Test
+   void skipsTheGaugeOrderCheckAgainstAnUnsetCounterpart() throws Exception {
+      assertGaugeRangeAccepted(gaugeRange(null, null, null, null), gaugePatch("min", "5"));
+      assertGaugeRangeAccepted(gaugeRange(null, null, null, null), gaugePatch("max", "5"));
+      assertGaugeRangeAccepted(gaugeRange(null, null, null, null),
+                               gaugePatch("minorIncrement", "5"));
+      assertGaugeRangeAccepted(gaugeRange(null, null, null, null),
+                               gaugePatch("majorIncrement", "5"));
+   }
+
+   @Test
+   void unrelatedGaugeWritesAreNeverBlockedByAnInvalidStoredRange() throws Exception {
+      assertGaugeRangeAccepted(gaugeRange("100", "50", "0", "-5"),
+                               gaugePatch("showValue", false));
+   }
+
+   @Test
+   void refusesGaugeRangeWrittenThroughRawDottedPaths() throws Exception {
+      assertGaugeRangeRefused(gaugeRange("0", "200", "10", "50"),
+         gaugePatch("gaugeGeneralPaneModel.numberRangePaneModel.min", "100",
+                    "gaugeGeneralPaneModel.numberRangePaneModel.max", "50"), "min", "max");
+   }
+
+   // ── #79259 / #79260: cross-field guards (PatchGuards) ──
+
+   private static final String SCALE_PANE = "imageAdvancedPaneModel.imageScalePaneModel.";
+
+   private static TextPropertyDialogModel textEmbedPop(boolean embed, String pop) {
+      TextPropertyDialogModel model = textWithPopComponent(pop);
+      model.getTextGeneralPaneModel().getTextPaneModel().setUrl(embed);
+      model.getTextGeneralPaneModel().setPopComponents(new String[] { "T1", "T2" });
+      return model;
+   }
+
+   private static void setText(TextPropertyDialogModel model, Map<String, Object> patch)
+      throws Exception
+   {
+      serviceWith(mock(TextVSAssembly.class), model)
+         .set("tok", principal(), "Text1", patch, "");
+   }
+
+   private static void assertRefusedTextPatch(boolean embed, String pop, Map<String, Object> patch) {
+      TextPropertyDialogModel model = textEmbedPop(embed, pop);
+      AssemblyPropertyService service = serviceWith(mock(TextVSAssembly.class), model);
+
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Text1", patch, ""));
+
+      assertTrue(e.getMessage().contains("embedUrl"), e.getMessage());
+      assertTrue(e.getMessage().contains("popComponent"), e.getMessage());
+      assertNothingWrittenBy(lastDialogServices);
+   }
+
+   @Test
+   void refusesAPopComponentOnATextThatEmbedsAUrl() {
+      assertRefusedTextPatch(true, "", Map.of("popComponent", "T1"));
+   }
+
+   @Test
+   void refusesEmbeddingAUrlOnATextWithAPopComponent() {
+      assertRefusedTextPatch(false, "T1", Map.of("embedUrl", true));
+   }
+
+   @Test
+   void refusesEmbedAndPopComponentSetInOnePatch() {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put("embedUrl", true);
+      patch.put("popComponent", "T1");
+      assertRefusedTextPatch(false, "", patch);
+   }
+
+   @Test
+   void acceptsATextPatchThatClearsOneSideOfEmbedAndPop() throws Exception {
+      TextPropertyDialogModel model = textEmbedPop(false, "T1");
+      setText(model, Map.of("embedUrl", true, "popComponent", ""));
+      assertTrue(model.getTextGeneralPaneModel().getTextPaneModel().isUrl());
+      assertEquals("", model.getTextGeneralPaneModel().getPopComponent());
+
+      model = textEmbedPop(true, "");
+      setText(model, Map.of("embedUrl", false, "popComponent", "T1"));
+      assertFalse(model.getTextGeneralPaneModel().getTextPaneModel().isUrl());
+      assertEquals("T1", model.getTextGeneralPaneModel().getPopComponent());
+   }
+
+   @Test
+   void acceptsEachOfEmbedAndPopComponentAlone() throws Exception {
+      TextPropertyDialogModel model = textEmbedPop(false, "");
+      setText(model, Map.of("embedUrl", true));
+      assertTrue(model.getTextGeneralPaneModel().getTextPaneModel().isUrl());
+
+      model = textEmbedPop(false, "");
+      setText(model, Map.of("popComponent", "T1"));
+      assertEquals("T1", model.getTextGeneralPaneModel().getPopComponent());
+   }
+
+   /** Content that already has both (the native dialog stores it) stays editable. */
+   @Test
+   void keepsALegacyBothSetTextEditable() throws Exception {
+      TextPropertyDialogModel model = textEmbedPop(true, "T1");
+      assertDoesNotThrow(() -> setText(model, Map.of("embedUrl", true)));
+      assertDoesNotThrow(() -> setText(model, Map.of("popComponent", "T1")));
+      assertDoesNotThrow(() -> setText(model, Map.of("text", "x")));
+      // a patch that changes one side while both stay set is refused; clearing a side applies
+      assertRefusedTextPatch(true, "T1", Map.of("popComponent", "T2"));
+      setText(model, Map.of("popComponent", ""));
+      assertEquals("", model.getTextGeneralPaneModel().getPopComponent());
+   }
+
+   private static ImagePropertyDialogModel imageWithScale(boolean scale, boolean tile,
+                                                          boolean aspect, int top)
+   {
+      return ImagePropertyDialogModel.builder()
+         .imageAdvancedPaneModel(ImageAdvancedPaneModel.builder()
+            .popComponents(new String[] { "T1" })
+            .imageScalePaneModel(ImageScalePaneModel.builder()
+               .scaleImageChecked(scale).tile(tile).maintainAspectRatio(aspect).top(top)
+               .build())
+            .build())
+         .build();
+   }
+
+   private static ImageScalePaneModel setImageScale(ImagePropertyDialogModel model,
+                                                    Map<String, Object> patch)
+      throws Exception
+   {
+      ImagePropertyDialogService imageService = mock(ImagePropertyDialogService.class);
+      serviceWithImage(mock(ImageVSAssembly.class), model, imageService)
+         .set("tok", principal(), "Image1", patch, "");
+      ArgumentCaptor<ImagePropertyDialogModel> captor =
+         ArgumentCaptor.forClass(ImagePropertyDialogModel.class);
+      verify(imageService).setImagePropertyDialogModel(anyString(), anyString(), captor.capture(),
+                                                       any(), any(), any());
+      return captor.getValue().imageAdvancedPaneModel().imageScalePaneModel();
+   }
+
+   private static String refuseImageScale(ImagePropertyDialogModel model,
+                                          Map<String, Object> patch)
+   {
+      ImagePropertyDialogService imageService = mock(ImagePropertyDialogService.class);
+      AssemblyPropertyService service =
+         serviceWithImage(mock(ImageVSAssembly.class), model, imageService);
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Image1", patch, ""));
+      assertNothingWrittenBy(List.of(imageService));
+      return e.getMessage();
+   }
+
+   @Test
+   void refusesScaleAndTileTogetherOnAnImage() {
+      String msg = refuseImageScale(imageWithScale(true, false, true, 0),
+                                    Map.of(SCALE_PANE + "tile", true));
+      assertTrue(msg.contains("scaleImageChecked") && msg.contains("tile"), msg);
+
+      msg = refuseImageScale(imageWithScale(false, true, false, 0),
+                             Map.of(SCALE_PANE + "scaleImageChecked", true));
+      assertTrue(msg.contains("scaleImageChecked") && msg.contains("tile"), msg);
+
+      Map<String, Object> both = new LinkedHashMap<>();
+      both.put(SCALE_PANE + "scaleImageChecked", true);
+      both.put(SCALE_PANE + "tile", true);
+      refuseImageScale(imageWithScale(false, false, false, 0), both);
+   }
+
+   @Test
+   void acceptsSwitchingBetweenScaleAndTileInOnePatch() throws Exception {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "tile", true);
+      patch.put(SCALE_PANE + "scaleImageChecked", false);
+      ImageScalePaneModel pane = setImageScale(imageWithScale(true, false, true, 0), patch);
+      assertTrue(pane.tile());
+      assertFalse(pane.scaleImageChecked());
+
+      pane = setImageScale(imageWithScale(true, true, false, 0),
+                           Map.of(SCALE_PANE + "tile", false));
+      assertTrue(pane.scaleImageChecked());
+      assertFalse(pane.tile());
+   }
+
+   @Test
+   void keepsALegacyScaleAndTileImageEditable() throws Exception {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "scaleImageChecked", true);
+      patch.put(SCALE_PANE + "maintainAspectRatio", false);
+      patch.put(SCALE_PANE + "top", 10);
+      ImageScalePaneModel pane = setImageScale(imageWithScale(true, true, true, 0), patch);
+      assertEquals(10, pane.top());
+   }
+
+   /** A write that only echoes the stored scale and tile values of a legacy image is not refused. */
+   @Test
+   void acceptsABareEchoOfALegacyScaleAndTileImage() throws Exception {
+      Map<String, Object> echo = new LinkedHashMap<>();
+      echo.put(SCALE_PANE + "scaleImageChecked", true);
+      echo.put(SCALE_PANE + "tile", true);
+      ImageScalePaneModel pane = setImageScale(imageWithScale(true, true, true, 0), echo);
+      assertTrue(pane.scaleImageChecked() && pane.tile());
+
+      pane = setImageScale(imageWithScale(true, true, true, 0), Map.of(SCALE_PANE + "tile", true));
+      assertTrue(pane.scaleImageChecked() && pane.tile());
+   }
+
+   @Test
+   void refusesAnInsetWhileAspectRatioIsOnOrScaleIsOff() {
+      String msg = refuseImageScale(imageWithScale(true, false, true, 0),
+                                    Map.of(SCALE_PANE + "top", 10));
+      assertTrue(msg.contains("top") && msg.contains("maintainAspectRatio") &&
+                 msg.contains("scaleImageChecked"), msg);
+
+      for(String leaf : new String[] { "left", "bottom", "right" }) {
+         msg = refuseImageScale(imageWithScale(false, false, false, 0),
+                                Map.of(SCALE_PANE + leaf, 10));
+         assertTrue(msg.contains(leaf), msg);
+      }
+   }
+
+   /** The message reports the post-patch scale and aspect values, not the stored ones. */
+   @Test
+   void reportsThePostPatchScaleStateInTheInsetMessage() {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "scaleImageChecked", false);
+      patch.put(SCALE_PANE + "top", 10);
+      String msg = refuseImageScale(imageWithScale(true, false, false, 0), patch);
+      assertTrue(msg.contains("scaleImageChecked would be false"), msg);
+   }
+
+   /** Bug #80036: sibling of the insets rule -- maintainAspectRatio itself is also only stored
+    *  while Scale Image is on; a write while Scale Image is off used to report ok:true with
+    *  only the generic "may not apply to that assembly type" note and read back unchanged. */
+   @Test
+   void refusesMaintainAspectRatioWhileScaleIsOff() {
+      String msg = refuseImageScale(imageWithScale(false, false, true, 0),
+                                    Map.of(SCALE_PANE + "maintainAspectRatio", false));
+      assertTrue(msg.contains("maintainAspectRatio") && msg.contains("scaleImageChecked"), msg);
+
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "scaleImageChecked", false);
+      patch.put(SCALE_PANE + "maintainAspectRatio", false);
+      msg = refuseImageScale(imageWithScale(true, false, true, 0), patch);
+      assertTrue(msg.contains("maintainAspectRatio") && msg.contains("scaleImageChecked") &&
+                 msg.contains("scaleImageChecked would be false"), msg);
+   }
+
+   @Test
+   void acceptsMaintainAspectRatioWhenScaleIsOnInSamePatch() throws Exception {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "scaleImageChecked", true);
+      patch.put(SCALE_PANE + "maintainAspectRatio", false);
+      ImageScalePaneModel pane = setImageScale(imageWithScale(false, false, true, 0), patch);
+      assertFalse(pane.maintainAspectRatio());
+      assertTrue(pane.scaleImageChecked());
+   }
+
+   /** An unchanged echo of maintainAspectRatio while Scale Image is off is not refused. */
+   @Test
+   void acceptsABareEchoOfMaintainAspectRatioWhileScaleIsOff() throws Exception {
+      ImageScalePaneModel pane = setImageScale(imageWithScale(false, false, true, 0),
+                                               Map.of(SCALE_PANE + "maintainAspectRatio", true));
+      assertTrue(pane.maintainAspectRatio());
+      assertFalse(pane.scaleImageChecked());
+   }
+
+   @Test
+   void acceptsInsetsTogetherWithScaleOnAndAspectOffInEitherKeyOrder() throws Exception {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "top", 10);
+      patch.put(SCALE_PANE + "maintainAspectRatio", false);
+      patch.put(SCALE_PANE + "scaleImageChecked", true);
+      assertEquals(10, setImageScale(imageWithScale(false, false, false, 0), patch).top());
+
+      patch = new LinkedHashMap<>();
+      patch.put(SCALE_PANE + "scaleImageChecked", true);
+      patch.put(SCALE_PANE + "maintainAspectRatio", false);
+      patch.put(SCALE_PANE + "top", 10);
+      assertEquals(10, setImageScale(imageWithScale(false, false, true, 0), patch).top());
+   }
+
+   @Test
+   void acceptsAnUnchangedInsetEcho() throws Exception {
+      ImageScalePaneModel pane = setImageScale(imageWithScale(true, false, true, 0),
+                                               Map.of(SCALE_PANE + "top", 0));
+      assertEquals(0, pane.top());
+   }
+
+   @Test
+   void refusesANegativeInsetOnEachLeaf() {
+      for(String leaf : new String[] { "top", "left", "bottom", "right" }) {
+         String msg = refuseImageScale(imageWithScale(true, false, false, 0),
+                                       Map.of(SCALE_PANE + leaf, -5));
+         assertTrue(msg.contains(SCALE_PANE + leaf) && msg.contains("negative"), msg);
+      }
+
+      // a bad value is reported first, even when the mode is also wrong
+      String msg = refuseImageScale(imageWithScale(false, false, false, 0),
+                                    Map.of(SCALE_PANE + "top", -5));
+      assertTrue(msg.contains("negative"), msg);
+   }
+
+   @Test
+   void leavesAStoredNegativeInsetAloneWhenTheWriteEchoesIt() throws Exception {
+      ImageScalePaneModel pane = setImageScale(
+         imageWithScale(true, false, false, -3),
+         Map.of(SCALE_PANE + "scaleImageChecked", true, SCALE_PANE + "top", -3));
+      assertEquals(-3, pane.top());
+   }
+
+   @Test
+   void doesNotEvaluateTheScaleRulesForAnUnrelatedImageWrite() {
+      assertDoesNotThrow(() -> setImageScale(imageWithScale(true, true, true, -3),
+                                             Map.of("imageAdvancedPaneModel.popComponent", "")));
+   }
+
+   private static GroupContainerPropertyDialogModel groupWithScale(boolean scale, boolean tile,
+                                                                   boolean aspect, int top)
+   {
+      // populated the way GroupContainerPropertyDialogService.read does; a bare model silently
+      // drops writes to imageScalePane.*
+      GroupContainerPropertyDialogModel model = new GroupContainerPropertyDialogModel();
+      model.setImageScalePane(ImageScalePaneModel.builder()
+         .scaleImageChecked(scale).tile(tile).maintainAspectRatio(aspect).top(top).build());
+      return model;
+   }
+
+   private static void assertGroupRefused(GroupContainerPropertyDialogModel model,
+                                          Map<String, Object> patch, String... names)
+   {
+      AssemblyPropertyService service = serviceWith(mock(GroupContainerVSAssembly.class), model);
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Group1", patch, ""));
+
+      for(String name : names) {
+         assertTrue(e.getMessage().contains(name), e.getMessage());
+      }
+
+      assertNothingWrittenBy(lastDialogServices);
+   }
+
+   @Test
+   void appliesTheScaleRulesToAGroupContainerImageScalePane() throws Exception {
+      assertGroupRefused(groupWithScale(true, false, false, 0),
+                         Map.of("imageScalePane.tile", true), "scaleImageChecked", "tile");
+      assertGroupRefused(groupWithScale(true, false, true, 0),
+                         Map.of("imageScalePane.top", 10), "top", "maintainAspectRatio");
+      assertGroupRefused(groupWithScale(true, false, false, 0),
+                         Map.of("imageScalePane.top", -5), "top", "negative");
+
+      GroupContainerPropertyDialogModel model = groupWithScale(false, false, true, 0);
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put("imageScalePane.scaleImageChecked", true);
+      patch.put("imageScalePane.maintainAspectRatio", false);
+      patch.put("imageScalePane.top", 10);
+      serviceWith(mock(GroupContainerVSAssembly.class), model)
+         .set("tok", principal(), "Group1", patch, "");
+      assertEquals(10, model.getImageScalePane().top());
+   }
+
+   // ── #81420: group container image names and the tab list guard ──
+
+   private static GroupContainerPropertyDialogModel groupWithImage(String selected, boolean gif,
+                                                                   boolean scale, boolean aspect)
+   {
+      GroupContainerPropertyDialogModel model = groupWithScale(scale, false, aspect, 0);
+      model.getGroupContainerGeneralPane().setStaticImagePane(
+         StaticImagePaneModel.builder()
+            .imagePreviewPaneModel(ImagePreviewPaneModel.builder()
+               .selectedImage(selected).animateGifImage(gif).alpha(100).build())
+            .build());
+      return model;
+   }
+
+   private static void setGroup(GroupContainerPropertyDialogModel model, Map<String, Object> patch)
+      throws Exception
+   {
+      serviceWith(mock(GroupContainerVSAssembly.class), model)
+         .set("tok", principal(), "Group1", patch, "");
+   }
+
+   @Test
+   void aGroupContainerImageAndScalePaneHaveNamedProperties() throws Exception {
+      GroupContainerPropertyDialogModel model = groupWithImage("a.png", false, false, true);
+      setGroup(model, patchOf("alpha", 40, "scaleImage", true, "maintainAspectRatio", false,
+                              "cellGridTop", 3, "cellGridLeft", 4, "cellGridBottom", 5,
+                              "cellGridRight", 6));
+
+      assertEquals(40, model.getGroupContainerGeneralPane().getStaticImagePane()
+         .imagePreviewPaneModel().alpha());
+      assertTrue(model.getImageScalePane().scaleImageChecked());
+      assertFalse(model.getImageScalePane().maintainAspectRatio());
+      assertEquals(3, model.getImageScalePane().top());
+      assertEquals(4, model.getImageScalePane().left());
+      assertEquals(5, model.getImageScalePane().bottom());
+      assertEquals(6, model.getImageScalePane().right());
+
+      model = groupWithImage("a.png", false, false, false);
+      setGroup(model, patchOf("tile", true, "animateGIF", true));
+      assertTrue(model.getImageScalePane().tile());
+      assertTrue(model.getGroupContainerGeneralPane().getStaticImagePane()
+         .imagePreviewPaneModel().animateGifImage());
+   }
+
+   @Test
+   void aGroupContainerSvgCannotUseScaleCellGridAndAnAnimatedGifHasNoInsets() throws Exception {
+      for(String key : new String[] { "maintainAspectRatio", "imageScalePane.maintainAspectRatio" }) {
+         assertGroupRefused(groupWithImage("^UPLOADED^logo.svg", false, true, true),
+                            Map.of(key, false), "SVG");
+      }
+
+      // a raster image keeps the cell grid
+      GroupContainerPropertyDialogModel raster = groupWithImage("a.png", false, true, true);
+      setGroup(raster, Map.of("maintainAspectRatio", false));
+      assertFalse(raster.getImageScalePane().maintainAspectRatio());
+
+      assertGroupRefused(groupWithImage("a.gif", true, true, false), Map.of("cellGridTop", 5),
+                         "animated GIF");
+
+      // turning the animation off in the same call restores the insets
+      GroupContainerPropertyDialogModel gif = groupWithImage("a.gif", true, true, false);
+      setGroup(gif, patchOf("animateGIF", false, "cellGridTop", 5));
+      assertEquals(5, gif.getImageScalePane().top());
+   }
+
+   @Test
+   void theGroupContainerDialogFlagsItsApplyMethodNeverReadsAreRefused() {
+      for(String key : new String[] {
+         "groupContainerGeneralPane.generalPropPane.submitOnChange",
+         "groupContainerGeneralPane.generalPropPane.basicGeneralPaneModel.shadow" })
+      {
+         Exception e = assertThrows(IllegalArgumentException.class,
+            () -> PropertyAliases.resolveForWrite("groupcontainer", key), key);
+         assertTrue(e.getMessage().contains("read-only on groupcontainer"), e.getMessage());
+         assertFalse(e.getMessage().contains("bounding box"), e.getMessage());
+      }
+   }
+
+   private static final String TAB_LABELS = "tabGeneralPaneModel.tabListPaneModel.labels";
+   private static final String TAB_ASSEMBLIES = "tabGeneralPaneModel.tabListPaneModel.assemblies";
+
+   private static TabPropertyDialogModel tabWith(String[] assemblies, String[] labels) {
+      TabPropertyDialogModel model = new TabPropertyDialogModel();
+      model.getTabGeneralPaneModel().getTabListPaneModel().setAssemblies(assemblies);
+      model.getTabGeneralPaneModel().getTabListPaneModel().setLabels(labels);
+      return model;
+   }
+
+   private static String[] pages() {
+      return new String[] { "T1", "T2", "T3" };
+   }
+
+   private static void setTab(TabPropertyDialogModel model, Map<String, Object> patch)
+      throws Exception
+   {
+      serviceWith(mock(TabVSAssembly.class), model).set("tok", principal(), "Tab1", patch, "");
+   }
+
+   private static String refuseTab(TabPropertyDialogModel model, Map<String, Object> patch) {
+      AssemblyPropertyService service = serviceWith(mock(TabVSAssembly.class), model);
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Tab1", patch, ""));
+      assertTrue(mockingDetails(lastTab).getInvocations().stream()
+                    .noneMatch(call -> call.getMethod().getName().startsWith("set")),
+                 "a refused patch must not reach the native setter");
+      return e.getMessage();
+   }
+
+   /** The reporter's AIOOBE: labels longer than the tab, with an empty entry past its end. */
+   @Test
+   void refusesTabLabelsLongerThanTheTabInsteadOfAnIndexError() {
+      for(String key : new String[] { "tabLabels", TAB_LABELS }) {
+         String msg = refuseTab(tabWith(pages(), new String[0]),
+                                Map.of(key, List.of("A", "B", "C", "")));
+         assertTrue(msg.contains(TAB_LABELS) && msg.contains("never longer"), msg);
+      }
+   }
+
+   @Test
+   void acceptsTabLabelsThatAreShorterThanOrAsLongAsTheTab() throws Exception {
+      TabPropertyDialogModel model = tabWith(pages(), new String[0]);
+      setTab(model, Map.of("tabLabels", List.of("Solo")));
+      assertArrayEquals(new String[] { "Solo" },
+                        model.getTabGeneralPaneModel().getTabListPaneModel().getLabels());
+
+      setTab(model, Map.of("tabLabels", List.of("A", "B", "C")));
+      assertArrayEquals(new String[] { "A", "B", "C" },
+                        model.getTabGeneralPaneModel().getTabListPaneModel().getLabels());
+   }
+
+   @Test
+   void refusesTabAssembliesThatAreNotExactlyThePagesOfTheTab() {
+      for(List<String> bad : List.of(List.of("T1", "no_such_assembly"),
+                                     List.of("T1", "T2"),
+                                     List.of("T1", "T2", "T3", "T4"),
+                                     List.of("T1", "T1", "T2")))
+      {
+         String msg = refuseTab(tabWith(pages(), new String[0]), Map.of(TAB_ASSEMBLIES, bad));
+         assertTrue(msg.contains(TAB_ASSEMBLIES) && msg.contains("exactly once") &&
+                    msg.contains("[T1, T2, T3]"), msg);
+      }
+   }
+
+   @Test
+   void refusesTabListsThatAreNull() {
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put("tabLabels", null);
+      assertTrue(refuseTab(tabWith(pages(), new String[0]), patch).contains("not null"));
+   }
+
+   /** Labels pair with assemblies by position: a bare reorder would mislabel every page. */
+   @Test
+   void aTabReorderMustBringItsLabelsAlong() throws Exception {
+      String msg = refuseTab(tabWith(pages(), new String[] { "A", "B", "C" }),
+                             Map.of(TAB_ASSEMBLIES, List.of("T3", "T2", "T1")));
+      assertTrue(msg.contains("reorder_container_children"), msg);
+
+      TabPropertyDialogModel both = tabWith(pages(), new String[] { "A", "B", "C" });
+      setTab(both, patchOf(TAB_ASSEMBLIES, List.of("T3", "T2", "T1"),
+                           "tabLabels", List.of("C", "B", "A")));
+      assertArrayEquals(new String[] { "T3", "T2", "T1" },
+                        both.getTabGeneralPaneModel().getTabListPaneModel().getAssemblies());
+
+      // a tab with no labels has none to mispair
+      TabPropertyDialogModel unlabelled = tabWith(pages(), new String[0]);
+      setTab(unlabelled, Map.of(TAB_ASSEMBLIES, List.of("T3", "T1", "T2")));
+      assertArrayEquals(new String[] { "T3", "T1", "T2" },
+                        unlabelled.getTabGeneralPaneModel().getTabListPaneModel()
+                           .getAssemblies());
+   }
+
+   /** A tab whose lists were skewed before stays editable; the guard judges what a patch changes. */
+   @Test
+   void aTabAlreadyOutOfStepStaysEditableByUnrelatedWrites() throws Exception {
+      TabPropertyDialogModel model = tabWith(pages(), new String[] { "A", "B", "C", "D" });
+      setTab(model, patchOf("bottomTabs", true, "visible", false));
+      assertTrue(model.getTabGeneralPaneModel().getBottomTabs());
+
+      // an unchanged echo of the stored labels is not a change either
+      setTab(model, Map.of("tabLabels", List.of("A", "B", "C", "D")));
+   }
+
+   @Test
+   void bottomTabsAndTabLabelsAreNamedTabProperties() throws Exception {
+      TabPropertyDialogModel model = tabWith(pages(), new String[0]);
+      setTab(model, Map.of("bottomTabs", true));
+      assertTrue(model.getTabGeneralPaneModel().getBottomTabs());
+      assertEquals(TAB_LABELS, PropertyAliases.resolveForWrite("tab", "tabLabels"));
+      assertEquals("tabGeneralPaneModel.bottomTabs",
+                   PropertyAliases.resolveForWrite("tab", "bottomTabs"));
+   }
+
+   // ── #79615: a locked Image/Line/Oval/Rectangle's geometry is read-only (LockedGeometryGuard) ──
+
+   private static final String SHAPE_POSITION = "shapeGeneralPaneModel.sizePositionPaneModel.";
+   private static final String IMAGE_POSITION = "imageGeneralPaneModel.sizePositionPaneModel.";
+   private static final String[] LOCKABLE_TYPES = { "image", "rectangle", "oval", "line" };
+
+   private static SizePositionPaneModel position(boolean locked) {
+      SizePositionPaneModel pane = new SizePositionPaneModel();
+      pane.setTop(40);
+      pane.setLeft(50);
+      pane.setWidth(200);
+      pane.setHeight(150);
+      pane.setLocked(locked);
+      return pane;
+   }
+
+   /** One lockable assembly: its service, the pane the model holds and the native setter mock. */
+   private record Lockable(String name, String prefix, AssemblyPropertyService service,
+                           SizePositionPaneModel pane, Object writer)
+   {
+   }
+
+   private static Lockable lockable(String type, boolean locked) throws Exception {
+      SizePositionPaneModel pane = position(locked);
+
+      switch(type) {
+      case "image": {
+         ImagePropertyDialogService imageService = mock(ImagePropertyDialogService.class);
+         ImagePropertyDialogModel model = ImagePropertyDialogModel.builder()
+            .imageGeneralPaneModel(
+               ImageGeneralPaneModel.builder().sizePositionPaneModel(pane).build())
+            .build();
+         AssemblyPropertyService service =
+            serviceWithImage(mock(ImageVSAssembly.class), model, imageService);
+         return new Lockable("Image1", IMAGE_POSITION, service, pane, imageService);
+      }
+      case "rectangle": {
+         RectanglePropertyDialogModel model = new RectanglePropertyDialogModel();
+         model.getShapeGeneralPaneModel().setSizePositionPaneModel(pane);
+         AssemblyPropertyService service = serviceWith(mock(RectangleVSAssembly.class), model);
+         when(lastRectangle.getRectanglePropertyDialogModel(anyString(), anyString(),
+                                                            any(Principal.class)))
+            .thenReturn(model);
+         return new Lockable("Rectangle1", SHAPE_POSITION, service, pane, lastRectangle);
+      }
+      case "oval": {
+         OvalPropertyDialogModel model = new OvalPropertyDialogModel();
+         model.getShapeGeneralPaneModel().setSizePositionPaneModel(pane);
+         AssemblyPropertyService service = serviceWith(mock(OvalVSAssembly.class), model);
+         when(lastOval.getOvalPropertyDialogModel(anyString(), anyString(),
+                                                  any(Principal.class)))
+            .thenReturn(model);
+         return new Lockable("Oval1", SHAPE_POSITION, service, pane, lastOval);
+      }
+      default: {
+         LinePropertyDialogModel model = new LinePropertyDialogModel();
+         model.getShapeGeneralPaneModel().setSizePositionPaneModel(pane);
+         AssemblyPropertyService service = serviceWith(mock(LineVSAssembly.class), model);
+         when(lastLine.getLinePropertyDialogModel(anyString(), anyString(),
+                                                  any(Principal.class)))
+            .thenReturn(model);
+         return new Lockable("Line1", SHAPE_POSITION, service, pane, lastLine);
+      }
+      }
+   }
+
+   private static void setOn(Lockable target, Map<String, Object> patch) throws Exception {
+      target.service().set("tok", principal(), target.name(), patch, "");
+   }
+
+   private static void assertGeometryRefused(Lockable target, String key, Object value) {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> setOn(target, Map.of(key, value)), key);
+
+      assertTrue(e.getMessage().contains("'" + key + "'"), e.getMessage());
+      assertTrue(e.getMessage().contains(target.name()), e.getMessage());
+      assertTrue(e.getMessage().contains("locked"), e.getMessage());
+      assertTrue(e.getMessage().contains("set_lock"), e.getMessage());
+      // the model is the read copy PropertyPath mutates in place; what is stored is what the
+      // native setter received, and it received nothing
+      assertNothingWrittenBy(List.of(target.writer()));
+   }
+
+   @Test
+   void refusesGeometryOnALockedAssemblyByAliasAndByRawPath() throws Exception {
+      for(String type : LOCKABLE_TYPES) {
+         for(String leaf : new String[] { "top", "left", "width", "height" }) {
+            assertGeometryRefused(lockable(type, true), leaf, 300);
+            Lockable target = lockable(type, true);
+            assertGeometryRefused(target, target.prefix() + leaf, 300);
+         }
+      }
+   }
+
+   @Test
+   void refusesGeometryOnALockedAssemblyUnderACapitalizedLeaf() throws Exception {
+      for(String type : LOCKABLE_TYPES) {
+         Lockable target = lockable(type, true);
+         assertGeometryRefused(target, target.prefix() + "Top", 300);
+      }
+   }
+
+   @Test
+   void refusesAMixedPatchWithoutWritingItsOtherFields() throws Exception {
+      Lockable target = lockable("line", true);
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put("shadow", true);
+      patch.put("top", 99);
+
+      assertThrows(IllegalArgumentException.class, () -> setOn(target, patch));
+      assertNothingWrittenBy(List.of(target.writer()));
+   }
+
+   @Test
+   void appliesGeometryOnAnUnlockedAssembly() throws Exception {
+      for(String type : LOCKABLE_TYPES) {
+         Lockable target = lockable(type, false);
+         setOn(target, Map.of("top", 300, "width", 80));
+         assertEquals(300, target.pane().getTop(), type);
+         assertEquals(80, target.pane().getWidth(), type);
+      }
+   }
+
+   @Test
+   void appliesANonGeometryPatchOnALockedAssembly() throws Exception {
+      Lockable target = lockable("line", true);
+      assertDoesNotThrow(() -> setOn(target, Map.of("shadow", true)));
+      assertEquals(40, target.pane().getTop());
+   }
+
+   /** An echo of the current geometry is not a change, with or without a real change beside it. */
+   @Test
+   void doesNotRefuseAnUnchangedEchoOfALockedGeometry() throws Exception {
+      for(String type : LOCKABLE_TYPES) {
+         Lockable target = lockable(type, true);
+         assertDoesNotThrow(
+            () -> setOn(target, Map.of("top", 40, "left", 50, "width", 200, "height", 150)),
+            type);
+         assertDoesNotThrow(() -> setOn(target, Map.of("top", "40", "left", 50.0)), type);
+      }
+
+      Lockable line = lockable("line", true);
+      assertDoesNotThrow(() -> setOn(line, Map.of("top", 40, "shadow", true)));
+   }
+
+   @Test
+   void keepsLockedReadOnlyThroughThePropertyPath() throws Exception {
+      Lockable target = lockable("rectangle", true);
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> setOn(target, Map.of("locked", false)));
+      assertTrue(e.getMessage().contains("read-only"), e.getMessage());
+      assertTrue(target.pane().isLocked());
+   }
+
+   // ── #80464 PR3: guards paired with the new aliases ──
+
+   private static final String SCALE = "imageAdvancedPaneModel.imageScalePaneModel.";
+   private static final String PREVIEW =
+      "imageGeneralPaneModel.staticImagePaneModel.imagePreviewPaneModel.";
+
+   private static ImagePropertyDialogModel pr3Image(boolean scale, boolean tile, boolean aspect,
+                                                     int top, String selected, boolean gif,
+                                                     String dynamic)
+   {
+      return ImagePropertyDialogModel.builder()
+         .imageGeneralPaneModel(ImageGeneralPaneModel.builder()
+            .staticImagePaneModel(StaticImagePaneModel.builder()
+               .imagePreviewPaneModel(ImagePreviewPaneModel.builder()
+                  .selectedImage(selected).animateGifImage(gif).build())
+               .build())
+            .build())
+         .imageAdvancedPaneModel(ImageAdvancedPaneModel.builder()
+            .popComponents(new String[] { "T1" })
+            .dynamicImagePaneModel(inetsoft.web.composer.model.vs.DynamicImagePaneModel.builder()
+               .dynamicImageSelected(dynamic != null).dynamicImageValue(dynamic).build())
+            .imageScalePaneModel(ImageScalePaneModel.builder()
+               .scaleImageChecked(scale).tile(tile).maintainAspectRatio(aspect).top(top).build())
+            .build())
+         .build();
+   }
+
+   @Test
+   void imageScaleAliasesWriteThroughAndTheExclusionGuardFiresOnAliasAndRawPath()
+      throws Exception
+   {
+      // the issue's own repro: tile an image that is scaled; alias and raw path both refused
+      for(String key : new String[] { "tile", SCALE + "tile" }) {
+         String msg = refuseImageScale(pr3Image(true, false, true, 0, "a.png", false, null),
+                                       Map.of(key, true));
+         assertTrue(msg.contains("scaleImageChecked") && msg.contains("tile"), msg);
+      }
+
+      for(String key : new String[] { "scaleImage", SCALE + "scaleImageChecked" }) {
+         String msg = refuseImageScale(pr3Image(false, true, false, 0, "a.png", false, null),
+                                       Map.of(key, true));
+         assertTrue(msg.contains("mutually exclusive"), msg);
+      }
+
+      ImageScalePaneModel pane = setImageScale(
+         pr3Image(false, false, false, 0, "a.png", false, null),
+         patchOf("scaleImage", true, "maintainAspectRatio", false, "cellGridTop", 3,
+                 "cellGridLeft", 4, "cellGridBottom", 5, "cellGridRight", 6));
+      assertTrue(pane.scaleImageChecked());
+      assertFalse(pane.maintainAspectRatio());
+      assertEquals(3, pane.top());
+      assertEquals(4, pane.left());
+      assertEquals(5, pane.bottom());
+      assertEquals(6, pane.right());
+
+      assertTrue(setImageScale(pr3Image(false, false, false, 0, "a.png", false, null),
+                               Map.of("tile", true)).tile());
+   }
+
+   @Test
+   void anSvgCannotUseScaleCellGridAndAnAnimatedGifHasNoInsets() throws Exception {
+      for(String key : new String[] { "maintainAspectRatio", SCALE + "maintainAspectRatio" }) {
+         String msg = refuseImageScale(
+            pr3Image(true, false, true, 0, "^UPLOADED^logo.svg", false, null),
+            Map.of(key, false));
+         assertTrue(msg.contains("SVG"), msg);
+      }
+
+      // a dynamic plain path wins over the static pick, as the pane's selectedImagePath does
+      String dynamic = refuseImageScale(
+         pr3Image(true, false, true, 0, "a.png", false, "logo.svg"),
+         Map.of("maintainAspectRatio", false));
+      assertTrue(dynamic.contains("SVG"), dynamic);
+
+      // a script/variable dynamic value is not judged; a raster image keeps the cell grid
+      assertFalse(setImageScale(
+         pr3Image(true, false, true, 0, "a.png", false, "$(img)"),
+         Map.of("maintainAspectRatio", false)).maintainAspectRatio());
+      assertFalse(setImageScale(
+         pr3Image(true, false, true, 0, "a.png", false, null),
+         Map.of("maintainAspectRatio", false)).maintainAspectRatio());
+
+      for(String key : new String[] { "cellGridTop", SCALE + "top" }) {
+         String msg = refuseImageScale(pr3Image(true, false, false, 0, "a.gif", true, null),
+                                       Map.of(key, 5));
+         assertTrue(msg.contains("animated GIF"), msg);
+      }
+
+      // turning the animation off in the same call restores the insets
+      assertEquals(5, setImageScale(
+         pr3Image(true, false, false, 0, "a.gif", true, null),
+         patchOf(PREVIEW + "animateGifImage", false, "cellGridTop", 5)).top());
+   }
+
+   @Test
+   void multiLineIsRefusedUnlessTheInputControlIsText() throws Exception {
+      for(String key : new String[] { "multiLine", "textInputGeneralPaneModel.multiLine" }) {
+         TextInputPropertyDialogModel date = new TextInputPropertyDialogModel();
+         date.getTextInputColumnOptionPaneModel().setType("Date");
+         AssemblyPropertyService service =
+            serviceWithTextInput(mock(TextInputVSAssembly.class), date, new Worksheet());
+         Exception e = assertThrows(IllegalArgumentException.class,
+            () -> service.set("tok", principal(), "T1", Map.of(key, true), ""));
+         assertTrue(e.getMessage().contains("Multiple Lines") &&
+                    e.getMessage().contains("Date"), e.getMessage());
+         assertNothingWrittenBy(lastDialogServices);
+      }
+
+      TextInputPropertyDialogModel text = new TextInputPropertyDialogModel();
+      text.getTextInputColumnOptionPaneModel().setType("Text");
+      serviceWithTextInput(mock(TextInputVSAssembly.class), text, new Worksheet())
+         .set("tok", principal(), "T1", Map.of("multiLine", true), "");
+      assertTrue(text.getTextInputGeneralPaneModel().isMultiLine());
+
+      // the same patch that turns it on while moving the type off Text is refused too
+      TextInputPropertyDialogModel both = new TextInputPropertyDialogModel();
+      both.getTextInputColumnOptionPaneModel().setType("Text");
+      AssemblyPropertyService service =
+         serviceWithTextInput(mock(TextInputVSAssembly.class), both, new Worksheet());
+      assertThrows(IllegalArgumentException.class, () -> service.set(
+         "tok", principal(), "T1", patchOf("inputControl", "Integer", "multiLine", true), ""));
+
+      // moving the type off Text while a stored multiLine:true stays is what the Composer does
+      for(String key : new String[] { "inputControl", "textInputColumnOptionPaneModel.type" }) {
+         TextInputPropertyDialogModel typeOnly = new TextInputPropertyDialogModel();
+         typeOnly.getTextInputColumnOptionPaneModel().setType("Text");
+         typeOnly.getTextInputGeneralPaneModel().setMultiLine(true);
+         serviceWithTextInput(mock(TextInputVSAssembly.class), typeOnly, new Worksheet())
+            .set("tok", principal(), "T1", Map.of(key, "Date"), "");
+         assertEquals("Date", typeOnly.getTextInputColumnOptionPaneModel().getType());
+         assertTrue(typeOnly.getTextInputGeneralPaneModel().isMultiLine());
+      }
+
+      // multiLine:true together with inputControl:Text is fine, on the alias and the raw path
+      for(String[] keys : new String[][] { { "multiLine", "inputControl" },
+         { "textInputGeneralPaneModel.multiLine", "textInputColumnOptionPaneModel.type" } })
+      {
+         TextInputPropertyDialogModel date = new TextInputPropertyDialogModel();
+         date.getTextInputColumnOptionPaneModel().setType("Date");
+         serviceWithTextInput(mock(TextInputVSAssembly.class), date, new Worksheet())
+            .set("tok", principal(), "T1", patchOf(keys[0], true, keys[1], "Text"), "");
+         assertTrue(date.getTextInputGeneralPaneModel().isMultiLine());
+         assertEquals("Text", date.getTextInputColumnOptionPaneModel().getType());
+      }
+
+      // turning it off, or any other write, is never blocked by a stale true
+      TextInputPropertyDialogModel stale = new TextInputPropertyDialogModel();
+      stale.getTextInputColumnOptionPaneModel().setType("Date");
+      stale.getTextInputGeneralPaneModel().setMultiLine(true);
+      serviceWithTextInput(mock(TextInputVSAssembly.class), stale, new Worksheet())
+         .set("tok", principal(), "T1", Map.of("multiLine", false), "");
+      assertFalse(stale.getTextInputGeneralPaneModel().isMultiLine());
+   }
+
+   @Test
+   void inputControlIsNormalizedToTheCanonicalTypeOrRefused() throws Exception {
+      for(String[] c : new String[][] { { "date", "Date" }, { "INTEGER", "Integer" },
+                                        { " float ", "Float" }, { "password", "Password" },
+                                        { "TEXT", "Text" } })
+      {
+         for(String key : new String[] { "inputControl", "textInputColumnOptionPaneModel.type" }) {
+            TextInputPropertyDialogModel model = new TextInputPropertyDialogModel();
+            serviceWithTextInput(mock(TextInputVSAssembly.class), model, new Worksheet())
+               .set("tok", principal(), "T1", Map.of(key, c[0]), "");
+            assertEquals(c[1], model.getTextInputColumnOptionPaneModel().getType(), key + c[0]);
+         }
+      }
+
+      for(String key : new String[] { "inputControl", "textInputColumnOptionPaneModel.type" }) {
+         TextInputPropertyDialogModel model = new TextInputPropertyDialogModel();
+         model.getTextInputColumnOptionPaneModel().setType("Text");
+         AssemblyPropertyService service =
+            serviceWithTextInput(mock(TextInputVSAssembly.class), model, new Worksheet());
+
+         for(String bad : new String[] { "Spinner", "", "CheckBox" }) {
+            Exception e = assertThrows(IllegalArgumentException.class,
+               () -> service.set("tok", principal(), "T1", Map.of(key, bad), ""));
+            assertTrue(e.getMessage().contains("Text, Date, Integer, Float or Password"),
+                       e.getMessage());
+            assertEquals("Text", model.getTextInputColumnOptionPaneModel().getType());
+         }
+      }
+   }
+
+   @Test
+   void checkboxWriteBackTableMustBeAVariable() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new DefaultVariableAssembly(ws, "StartDate"));
+
+      for(String key : new String[] { "writeBackTable", "dataInputPaneModel.table" }) {
+         CheckboxPropertyDialogModel ok = new CheckboxPropertyDialogModel();
+         serviceWithCheckbox(mock(CheckBoxVSAssembly.class), ok, ws)
+            .set("tok", principal(), "C1", Map.of(key, "$(StartDate)"), "");
+         assertEquals("$(StartDate)", ok.getDataInputPaneModel().getTable());
+
+         CheckboxPropertyDialogModel bare = new CheckboxPropertyDialogModel();
+         serviceWithCheckbox(mock(CheckBoxVSAssembly.class), bare, ws)
+            .set("tok", principal(), "C1", Map.of(key, "StartDate"), "");
+         // accepted as a variable; the setter, not this layer, rewrites it to $(StartDate)
+         assertEquals("StartDate", bare.getDataInputPaneModel().getTable());
+
+         Exception unknown = assertThrows(IllegalArgumentException.class,
+            () -> serviceWithCheckbox(mock(CheckBoxVSAssembly.class),
+                                      new CheckboxPropertyDialogModel(), ws)
+               .set("tok", principal(), "C1", Map.of(key, "$(Nope)"), ""));
+         assertTrue(unknown.getMessage().contains("Nope"), unknown.getMessage());
+
+         CheckboxPropertyDialogModel clear = new CheckboxPropertyDialogModel();
+         clear.getDataInputPaneModel().setTable("$(StartDate)");
+         serviceWithCheckbox(mock(CheckBoxVSAssembly.class), clear, ws)
+            .set("tok", principal(), "C1", Map.of(key, ""), "");
+         assertEquals("", clear.getDataInputPaneModel().getTable());
+      }
+
+      // a real worksheet table is what the guard exists for
+      for(String key : new String[] { "writeBackTable", "dataInputPaneModel.table" }) {
+         Exception e = assertThrows(IllegalArgumentException.class,
+            () -> serviceWithCheckbox(mock(CheckBoxVSAssembly.class),
+                                      new CheckboxPropertyDialogModel(),
+                                      worksheetWithTables("Table1"))
+               .set("tok", principal(), "C1", Map.of(key, "Table1"), ""));
+         assertTrue(e.getMessage().contains("variable") && e.getMessage().contains("Table1"),
+                    e.getMessage());
+      }
+
+      // Column / Row / Write Back stay refused on a check box (#78579)
+      for(String key : new String[] { "dataInputPaneModel.columnValue",
+                                      "dataInputPaneModel.rowValue" })
+      {
+         assertThrows(IllegalArgumentException.class,
+            () -> serviceWithCheckbox(mock(CheckBoxVSAssembly.class),
+                                      new CheckboxPropertyDialogModel(), ws)
+               .set("tok", principal(), "C1", Map.of(key, "x"), ""));
+      }
+   }
+
+   private AssemblyPropertyService pr3Output(Object model, VSAssembly assembly, String table,
+                                             ColumnSelection cols)
+   {
+      return outputBindingService(assembly, model, worksheetWithTables(table),
+                                  outputServiceWithColumns(table, cols));
+   }
+
+   private static String refusedOutput(AssemblyPropertyService service, String name,
+                                       Map<String, Object> patch)
+   {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), name, patch, ""), patch.toString());
+      assertNothingWrittenBy(lastDialogServices);
+      return e.getMessage();
+   }
+
+   @Test
+   void outputWithAndOperandFollowTheFormulaArity() throws Exception {
+      ColumnSelection cols = columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE);
+
+      for(String with : new String[] { "with", "dataOutputPaneModel.with" }) {
+         String agg = with.equals("with") ? "aggregate" : "dataOutputPaneModel.aggregate";
+
+         // a two-column formula needs the second column
+         String msg = refusedOutput(
+            pr3Output(gaugeBoundTo("Table1", "Total"), mock(GaugeVSAssembly.class), "Table1",
+                      cols), "Gauge1", Map.of(agg, "Correlation"));
+         assertTrue(msg.contains("second column") && msg.contains("dataOutputPaneModel.with"), msg);
+
+         GaugePropertyDialogModel ok = gaugeBoundTo("Table1", "Total");
+         pr3Output(ok, mock(GaugeVSAssembly.class), "Table1", cols)
+            .set("tok", principal(), "Gauge1", patchOf(agg, "Correlation", with, "Cost"), "");
+         assertEquals("Cost", ok.getDataOutputPaneModel().getWith());
+
+         // a second column for a one-column formula is dropped by the dialog
+         GaugePropertyDialogModel one = gaugeBoundTo("Table1", "Total");
+         one.getDataOutputPaneModel().setAggregate("Sum");
+         msg = refusedOutput(pr3Output(one, mock(GaugeVSAssembly.class), "Table1", cols),
+                             "Gauge1", Map.of(with, "Cost"));
+         assertTrue(msg.contains("does not take a second column"), msg);
+      }
+
+      // N/P operand: needed only by Nth/Pth formulas, and a positive whole number or dynamic
+      for(String num : new String[] { "nthOperand", "dataOutputPaneModel.num" }) {
+         GaugePropertyDialogModel sum = gaugeBoundTo("Table1", "Total");
+         sum.getDataOutputPaneModel().setAggregate("Sum");
+         String msg = refusedOutput(pr3Output(sum, mock(GaugeVSAssembly.class), "Table1", cols),
+                                    "Gauge1", Map.of(num, "3"));
+         assertTrue(msg.contains("no N/P operand"), msg);
+
+         for(String bad : new String[] { "0", "-2", "abc", "1.5", "" }) {
+            GaugePropertyDialogModel nth = gaugeBoundTo("Table1", "Total");
+            nth.getDataOutputPaneModel().setAggregate("NthLargest");
+            msg = refusedOutput(pr3Output(nth, mock(GaugeVSAssembly.class), "Table1", cols),
+                                "Gauge1", Map.of(num, bad));
+            assertTrue(msg.contains("N/P operand"), bad + ": " + msg);
+         }
+
+         for(String good : new String[] { "3", "$(N)", "=Gauge1.n" }) {
+            GaugePropertyDialogModel nth = gaugeBoundTo("Table1", "Total");
+            nth.getDataOutputPaneModel().setAggregate("NthLargest");
+            pr3Output(nth, mock(GaugeVSAssembly.class), "Table1", cols)
+               .set("tok", principal(), "Gauge1", Map.of(num, good), "");
+            assertEquals(good, nth.getDataOutputPaneModel().getNum());
+         }
+      }
+
+      // the same rules hold on Text
+      TextPropertyDialogModel text = new TextPropertyDialogModel();
+      text.getDataOutputPaneModel().setTable("Table1");
+      text.getDataOutputPaneModel().setColumn("Total");
+      String msg = refusedOutput(pr3Output(text, mock(TextVSAssembly.class), "Table1", cols),
+                                 "Text1", Map.of("aggregate", "First"));
+      assertTrue(msg.contains("second column"), msg);
+   }
+
+   @Test
+   void outputAggregateMustFitTheColumnType() throws Exception {
+      ColumnSelection cols = columnsWithType("When", XSchema.TIME_INSTANT, "Flag", XSchema.BOOLEAN,
+                                             "Total", XSchema.DOUBLE, "Name", XSchema.STRING);
+
+      for(String key : new String[] { "aggregate", "dataOutputPaneModel.aggregate" }) {
+         String msg = refusedOutput(
+            pr3Output(gaugeBoundTo("Table1", "When"), mock(GaugeVSAssembly.class), "Table1", cols),
+            "Gauge1", Map.of(key, "Sum"));
+         assertTrue(msg.contains("timeInstant") && msg.contains("When"), msg);
+
+         msg = refusedOutput(
+            pr3Output(gaugeBoundTo("Table1", "Flag"), mock(GaugeVSAssembly.class), "Table1", cols),
+            "Gauge1", Map.of(key, "Max"));
+         assertTrue(msg.contains("boolean"), msg);
+
+         for(String[] ok : new String[][] { { "When", "Max" }, { "Flag", "Count" },
+                                            { "Total", "Sum" }, { "Name", "Max" } })
+         {
+            GaugePropertyDialogModel model = gaugeBoundTo("Table1", ok[0]);
+            pr3Output(model, mock(GaugeVSAssembly.class), "Table1", cols)
+               .set("tok", principal(), "Gauge1", Map.of(key, ok[1]), "");
+         }
+      }
+
+      // moving the column under a stored aggregate is judged too
+      GaugePropertyDialogModel sum = gaugeBoundTo("Table1", "Total");
+      sum.getDataOutputPaneModel().setAggregate("Sum");
+      String msg = refusedOutput(pr3Output(sum, mock(GaugeVSAssembly.class), "Table1", cols),
+                                 "Gauge1", Map.of("column", "When"));
+      assertTrue(msg.contains("timeInstant"), msg);
+
+      // a dynamic aggregate is never judged
+      GaugePropertyDialogModel dynamic = gaugeBoundTo("Table1", "When");
+      pr3Output(dynamic, mock(GaugeVSAssembly.class), "Table1", cols)
+         .set("tok", principal(), "Gauge1", Map.of("aggregate", "$(Agg)"), "");
+   }
+
+   @Test
+   void outputMagnitudeIsOneOfTheFourScalesOnAllThreeTypes() throws Exception {
+      ColumnSelection cols = columnsWithType("Total", XSchema.DOUBLE);
+
+      for(String key : new String[] { "magnitude", "dataOutputPaneModel.magnitude" }) {
+         for(Object[] c : new Object[][] { { "thousands", 1000 }, { "Millions", 1000000 },
+                                           { "billions", 1000000000 }, { "as is", 1 },
+                                           { 1000, 1000 }, { "1000000", 1000000 } })
+         {
+            GaugePropertyDialogModel gauge = gaugeBoundTo("Table1", "Total");
+            pr3Output(gauge, mock(GaugeVSAssembly.class), "Table1", cols)
+               .set("tok", principal(), "Gauge1", Map.of(key, c[0]), "");
+            assertEquals(c[1], gauge.getDataOutputPaneModel().getMagnitude(), key + c[0]);
+         }
+
+         for(Object bad : new Object[] { 7, 0, 100, "kilo", -1000 }) {
+            GaugePropertyDialogModel gauge = gaugeBoundTo("Table1", "Total");
+            String msg = refusedOutput(
+               pr3Output(gauge, mock(GaugeVSAssembly.class), "Table1", cols), "Gauge1",
+               Map.of(key, bad));
+            assertTrue(msg.contains("magnitude") && msg.contains("thousands"), msg);
+            assertEquals(1, gauge.getDataOutputPaneModel().getMagnitude());
+         }
+
+         TextPropertyDialogModel text = new TextPropertyDialogModel();
+         text.getDataOutputPaneModel().setTable("Table1");
+         text.getDataOutputPaneModel().setColumn("Total");
+         pr3Output(text, mock(TextVSAssembly.class), "Table1", cols)
+            .set("tok", principal(), "Text1", Map.of(key, "millions"), "");
+         assertEquals(1000000, text.getDataOutputPaneModel().getMagnitude());
+      }
+   }
+
+   private static ComboboxPropertyDialogModel pr3Combo(String dataType, boolean qdf,
+                                                        String pattern)
+   {
+      ComboboxPropertyDialogModel model = new ComboboxPropertyDialogModel();
+      model.getComboboxGeneralPaneModel().getListValuesPaneModel().getComboBoxEditorModel()
+         .setDataType(dataType);
+      model.getDataInputPaneModel().setQueryDateFormat(qdf);
+      model.getDataInputPaneModel().setDateFormatPattern(pattern);
+      return model;
+   }
+
+   private static String refusedCombo(ComboboxPropertyDialogModel model, Map<String, Object> patch) {
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> setCombobox(model, patch), patch.toString());
+      assertFalse(e.getMessage().startsWith("Setting"), e.getMessage());
+      return e.getMessage();
+   }
+
+   private static final String EDITOR =
+      "comboboxGeneralPaneModel.listValuesPaneModel.comboBoxEditorModel.";
+
+   @Test
+   void queryDateFormatNeedsADateOrTimeInstantComboBox() throws Exception {
+      for(String key : new String[] { "queryDateFormat", QDF }) {
+         for(String type : new String[] { "string", "integer", "double", "boolean" }) {
+            String msg = refusedCombo(pr3Combo(type, false, "yyyy-MM-dd"), Map.of(key, true));
+            assertTrue(msg.contains("date or timeInstant") && msg.contains(type), msg);
+         }
+
+         for(String type : new String[] { "date", "timeInstant" }) {
+            ComboboxPropertyDialogModel model = pr3Combo(type, false, "yyyy-MM-dd");
+            setCombobox(model, Map.of(key, true));
+            assertTrue(model.getDataInputPaneModel().isQueryDateFormat());
+         }
+
+         // switching it off is always fine, and the type may change in the same call
+         setCombobox(pr3Combo("string", true, "yyyy-MM-dd"), Map.of(key, false));
+         ComboboxPropertyDialogModel both = pr3Combo("string", false, "yyyy-MM-dd");
+         setCombobox(both, patchOf(key, true, EDITOR + "dataType", "date"));
+         assertTrue(both.getDataInputPaneModel().isQueryDateFormat());
+      }
+
+      // moving a date combo with the format on to another type switches the format off, as the
+      // Composer does (data-input-pane ngOnChanges); the pattern is kept
+      for(String key : new String[] { EDITOR + "dataType", "dataType" }) {
+         ComboboxPropertyDialogModel moved = pr3Combo("date", true, "dd.MM.yyyy");
+         setCombobox(moved, Map.of(key, "string"));
+         assertFalse(moved.getDataInputPaneModel().isQueryDateFormat());
+         assertEquals("dd.MM.yyyy", moved.getDataInputPaneModel().getDateFormatPattern());
+      }
+
+      // turning it on for a non-date type in the same call as the type change is still refused
+      String msg = refusedCombo(pr3Combo("date", true, "yyyy-MM-dd"),
+                                patchOf(EDITOR + "dataType", "string", QDF, true));
+      assertTrue(msg.contains("date or timeInstant") && msg.contains("dataType"), msg);
+
+      // date -> timeInstant keeps the format on
+      ComboboxPropertyDialogModel instant = pr3Combo("date", true, "yyyy-MM-dd");
+      setCombobox(instant, Map.of(EDITOR + "dataType", "timeInstant"));
+      assertTrue(instant.getDataInputPaneModel().isQueryDateFormat());
+
+      // an unrelated write on a combo already in that state is never blocked
+      setCombobox(pr3Combo("string", true, "yyyy-MM-dd"),
+                  Map.of("inputLabelPaneModel.labelText", "x"));
+   }
+
+   @Test
+   void aDateFormatPatternNeedsQueryDateFormatOn() throws Exception {
+      for(String key : new String[] { "dateFormatPattern", DFP }) {
+         String msg = refusedCombo(pr3Combo("date", false, "yyyy-MM-dd"),
+                                   Map.of(key, "dd.MM.yyyy"));
+         assertTrue(msg.contains("queryDateFormat") && msg.contains("dd.MM.yyyy"), msg);
+
+         ComboboxPropertyDialogModel on = pr3Combo("date", false, "yyyy-MM-dd");
+         setCombobox(on, patchOf(key, "dd.MM.yyyy", "queryDateFormat", true));
+         assertEquals("dd.MM.yyyy", on.getDataInputPaneModel().getDateFormatPattern());
+
+         ComboboxPropertyDialogModel already = pr3Combo("date", true, "yyyy-MM-dd");
+         setCombobox(already, Map.of(key, "dd.MM.yyyy"));
+         assertEquals("dd.MM.yyyy", already.getDataInputPaneModel().getDateFormatPattern());
+
+         // the unchanged read-back value, and clearing it, are not refused with the format off
+         setCombobox(pr3Combo("date", false, "yyyy-MM-dd"), Map.of(key, "yyyy-MM-dd"));
+         setCombobox(pr3Combo("date", false, "yyyy-MM-dd"), Map.of(key, ""));
+      }
+
+      // an unusable pattern keeps the #79094 refusal with the format off
+      assertComboboxRefused(pr3Combo("date", false, "yyyy-MM-dd"), patchOf(DFP, "abc"), "abc");
+   }
+
+   @Test
+   void comboBoxDateRangeNeedsCalendarMode() throws Exception {
+      for(String key : new String[] { "minDate", "maxDate" }) {
+         for(String path : new String[] { key, EDITOR + key }) {
+            String msg = refusedCombo(pr3Combo("date", false, "yyyy-MM-dd"),
+                                      Map.of(path, "2024-01-01"));
+            assertTrue(msg.contains(key) && msg.contains("calendar"), msg);
+
+            ComboboxPropertyDialogModel on = pr3Combo("date", false, "yyyy-MM-dd");
+            setCombobox(on, patchOf(path, "2024-01-01", "calendar", true));
+            assertEquals("2024-01-01", key.equals("minDate") ?
+               on.getComboboxGeneralPaneModel().getListValuesPaneModel().getComboBoxEditorModel()
+                  .getMinDate() :
+               on.getComboboxGeneralPaneModel().getListValuesPaneModel().getComboBoxEditorModel()
+                  .getMaxDate());
+         }
+      }
+
+      // clearing a bound, or a write while calendar is already on, is fine
+      setCombobox(pr3Combo("date", false, "yyyy-MM-dd"), Map.of("minDate", ""));
+      ComboboxPropertyDialogModel cal = pr3Combo("date", false, "yyyy-MM-dd");
+      cal.getComboboxGeneralPaneModel().getListValuesPaneModel().getComboBoxEditorModel()
+         .setCalendar(true);
+      setCombobox(cal, Map.of("minDate", "2024-01-01"));
+   }
+
+   // ── #80798: output formula writes need a bound table and a set aggregate ──
+
+   /** A Gauge, Text or Image with an empty Data pane, and the service that edits it. */
+   private AssemblyPropertyService unboundOutput(String type, Object[] modelOut) {
+      ColumnSelection cols = columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE);
+
+      switch(type) {
+      case "Text":
+         modelOut[0] = new TextPropertyDialogModel();
+         return pr3Output(modelOut[0], mock(TextVSAssembly.class), "Table1", cols);
+      case "Image":
+         modelOut[0] = ImagePropertyDialogModel.builder().build();
+         return serviceWithImage(mock(ImageVSAssembly.class), (ImagePropertyDialogModel) modelOut[0],
+                                 mock(ImagePropertyDialogService.class));
+      default:
+         modelOut[0] = new GaugePropertyDialogModel();
+         return pr3Output(modelOut[0], mock(GaugeVSAssembly.class), "Table1", cols);
+      }
+   }
+
+   @Test
+   void refusesAnOutputFormulaWriteWhenNoTableIsBound() {
+      Object[][] writes = {
+         { "aggregate", "Sum" }, { "dataOutputPaneModel.aggregate", "Sum" },
+         { "aggregate", "$(x)" }, { "with", "Cost" }, { "dataOutputPaneModel.with", "Cost" },
+         { "nthOperand", "3" }, { "dataOutputPaneModel.num", "3" },
+         { "magnitude", "thousands" }, { "magnitude", 1000 },
+         { "dataOutputPaneModel.magnitude", "millions" }
+      };
+
+      for(String type : new String[] { "Gauge", "Text", "Image" }) {
+         for(Object[] write : writes) {
+            Object[] model = new Object[1];
+            AssemblyPropertyService service = unboundOutput(type, model);
+            Exception e = assertThrows(IllegalArgumentException.class,
+               () -> service.set("tok", principal(), type + "1",
+                                 Map.of((String) write[0], write[1]), ""),
+               type + " " + write[0] + "=" + write[1]);
+
+            assertTrue(e.getMessage().contains("not bound to a table"), e.getMessage());
+            assertTrue(e.getMessage().contains("Nothing was changed"), e.getMessage());
+         }
+      }
+   }
+
+   @Test
+   void acceptsTheDefaultOutputValuesWhenNoTableIsBound() throws Exception {
+      Object[] model = new Object[1];
+      AssemblyPropertyService service = unboundOutput("Gauge", model);
+
+      service.set("tok", principal(), "Gauge1",
+                  patchOf("aggregate", "none", "nthOperand", "1", "magnitude", 1), "");
+      service.set("tok", principal(), "Gauge1", Map.of("with", ""), "");
+   }
+
+   @Test
+   void acceptsATableColumnAndAggregateWrittenInOneCall() throws Exception {
+      Object[] model = new Object[1];
+      AssemblyPropertyService service = unboundOutput("Gauge", model);
+
+      service.set("tok", principal(), "Gauge1",
+                  patchOf("table", "Table1", "column", "Total", "aggregate", "Sum"), "");
+
+      assertEquals("Sum", ((GaugePropertyDialogModel) model[0]).getDataOutputPaneModel()
+         .getAggregate());
+   }
+
+   @Test
+   void refusesWithAndOperandOnABoundOutputWhoseAggregateIsUnset() {
+      ColumnSelection cols = columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE);
+
+      for(Object[] write : new Object[][] { { "with", "Cost" }, { "nthOperand", "3" } }) {
+         String msg = refusedOutput(
+            pr3Output(gaugeBoundTo("Table1", "Total"), mock(GaugeVSAssembly.class), "Table1",
+                      cols), "Gauge1", Map.of((String) write[0], write[1]));
+
+         assertTrue(msg.contains("no aggregate is set"), msg);
+      }
+   }
+
+   @Test
+   void clearsTheStaleWithAndOperandWhenTheAggregateChangesToOneThatIgnoresThem()
+      throws Exception
+   {
+      ColumnSelection cols = columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE);
+
+      GaugePropertyDialogModel first = gaugeBoundTo("Table1", "Total");
+      first.getDataOutputPaneModel().setAggregate("First");
+      first.getDataOutputPaneModel().setWith("Cost");
+      pr3Output(first, mock(GaugeVSAssembly.class), "Table1", cols)
+         .set("tok", principal(), "Gauge1", Map.of("aggregate", "Sum"), "");
+      assertEquals("Sum", first.getDataOutputPaneModel().getAggregate());
+      assertTrue(first.getDataOutputPaneModel().getWith() == null ||
+                 first.getDataOutputPaneModel().getWith().isEmpty());
+
+      GaugePropertyDialogModel nth = gaugeBoundTo("Table1", "Total");
+      nth.getDataOutputPaneModel().setAggregate("NthLargest");
+      nth.getDataOutputPaneModel().setNum("3");
+      pr3Output(nth, mock(GaugeVSAssembly.class), "Table1", cols)
+         .set("tok", principal(), "Gauge1", Map.of("aggregate", "Sum"), "");
+      assertEquals("1", nth.getDataOutputPaneModel().getNum());
+   }
+
+   @Test
+   void keepsTheWithWhenTheAggregateIsDynamicOrStillTwoColumn() throws Exception {
+      ColumnSelection cols = columnsWithType("Total", XSchema.DOUBLE, "Cost", XSchema.DOUBLE);
+
+      for(String aggregate : new String[] { "$(agg)", "Last" }) {
+         GaugePropertyDialogModel model = gaugeBoundTo("Table1", "Total");
+         model.getDataOutputPaneModel().setAggregate("First");
+         model.getDataOutputPaneModel().setWith("Cost");
+         pr3Output(model, mock(GaugeVSAssembly.class), "Table1", cols)
+            .set("tok", principal(), "Gauge1", Map.of("aggregate", aggregate), "");
+         assertEquals("Cost", model.getDataOutputPaneModel().getWith(), aggregate);
+      }
+   }
+
+   // ── bug #81419: the remaining Properties-dialog settings, written through their names ─────
+
+   @Test
+   void writesAChartsTitleHeightPaddingDrillingAndDateComparisonByName() throws Exception {
+      ChartPropertyDialogModel model = new ChartPropertyDialogModel();
+      AssemblyPropertyService service = serviceWith(mock(ChartVSAssembly.class), model);
+      Map<String, Object> patch = new LinkedHashMap<>();
+      patch.put("titleHeight", 30);
+      patch.put("paddingTop", 2);
+      patch.put("paddingLeft", 3);
+      patch.put("paddingBottom", 4);
+      patch.put("paddingRight", 5);
+      patch.put("drillEnabled", false);
+      patch.put("dateComparisonEnabled", false);
+
+      service.set("tok", principal(), "Chart1", patch, "");
+
+      assertEquals(30, model.getChartGeneralPaneModel().getSizePositionPaneModel().getTitleHeight());
+      assertEquals(2, model.getChartGeneralPaneModel().getPaddingPaneModel().getTop());
+      assertEquals(3, model.getChartGeneralPaneModel().getPaddingPaneModel().getLeft());
+      assertEquals(4, model.getChartGeneralPaneModel().getPaddingPaneModel().getBottom());
+      assertEquals(5, model.getChartGeneralPaneModel().getPaddingPaneModel().getRight());
+      assertFalse(model.getChartAdvancedPaneModel().isEnableDrilling());
+      assertFalse(model.getChartAdvancedPaneModel().isDateComparisonEnabled());
+   }
+
+   /** The dialog refuses these; StyleBI used to clamp the height to 0 and store the inset. */
+   @Test
+   void refusesAChartTitleHeightBelowOneAndANegativePaddingWithoutWritingAnything()
+      throws Exception
+   {
+      for(Map<String, Object> patch : List.of(Map.<String, Object>of("titleHeight", -4),
+                                              Map.<String, Object>of("titleHeight", 0),
+                                              Map.<String, Object>of("paddingTop", -7),
+                                              Map.<String, Object>of(
+                                                 "chartGeneralPaneModel.paddingPaneModel.left", -1),
+                                              Map.<String, Object>of(
+                                                 "chartGeneralPaneModel.sizePositionPaneModel."
+                                                    + "titleHeight", -4)))
+      {
+         ChartPropertyDialogModel model = new ChartPropertyDialogModel();
+         AssemblyPropertyService service = serviceWith(mock(ChartVSAssembly.class), model);
+         String key = patch.keySet().iterator().next();
+
+         Exception e = assertThrows(IllegalArgumentException.class,
+            () -> service.set("tok", principal(), "Chart1", patch, ""), key);
+         assertTrue(e.getMessage().contains(key), e.getMessage());
+         assertNothingWrittenBy(lastDialogServices);
+      }
+   }
+
+   @Test
+   void refusesANegativePaddingOnAGaugeAndAppliesAValidOne() throws Exception {
+      GaugePropertyDialogModel model = new GaugePropertyDialogModel();
+      AssemblyPropertyService service = serviceWith(mock(GaugeVSAssembly.class), model);
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> service.set("tok", principal(), "Gauge1", Map.of("paddingBottom", -2), ""));
+      service.set("tok", principal(), "Gauge1", Map.of("paddingBottom", 6), "");
+      assertEquals(6, model.getGaugeGeneralPaneModel().getPaddingPaneModel().getBottom());
+   }
+
+   @Test
+   void refusesATrendLineMeasureThatIsNotOneOfTheChartsMeasures() throws Exception {
+      ChartPropertyDialogModel model = new ChartPropertyDialogModel();
+      model.getChartLinePaneModel().setMeasures(new String[] { "Sales", "Cost" });
+      AssemblyPropertyService service = serviceWith(mock(ChartVSAssembly.class), model);
+
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Chart1",
+                           Map.of("trendLineMeasures", List.of("Sales", "Margin")), ""));
+      assertTrue(e.getMessage().contains("Margin"), e.getMessage());
+      assertNothingWrittenBy(lastDialogServices);
+
+      service.set("tok", principal(), "Chart1", Map.of("trendLineMeasures", List.of("Cost")), "");
+      assertArrayEquals(new String[] { "Cost" }, model.getChartLinePaneModel().getTrendLineMeasures());
+   }
+
+   @Test
+   void writesACalcTablesTitleHeightAndTrailerCountsAndRefusesNegativeOnes() throws Exception {
+      CalcTablePropertyDialogModel model = new CalcTablePropertyDialogModel();
+      AssemblyPropertyService service = serviceWith(mock(CalcTableVSAssembly.class), model);
+
+      service.set("tok", principal(), "Calc1",
+                  Map.of("titleHeight", 26, "trailerRowCount", 1, "trailerColCount", 2), "");
+      assertEquals(26, model.getTableViewGeneralPaneModel().getSizePositionPaneModel()
+         .getTitleHeight());
+      assertEquals(1, model.getCalcTableAdvancedPaneModel().getTrailerRowCount());
+      assertEquals(2, model.getCalcTableAdvancedPaneModel().getTrailerColCount());
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> service.set("tok", principal(), "Calc1",
+                                     Map.of("trailerRowCount", -1), ""));
+      assertEquals(1, model.getCalcTableAdvancedPaneModel().getTrailerRowCount());
+   }
+
+   /** The group container's names reach PatchGuards' scale rules and the image-tree check. */
+   @Test
+   void theGroupContainerNamesMeetTheSameGuardsAsTheRawPaths() throws Exception {
+      assertGroupRefused(groupWithScale(true, false, false, 0), Map.of("tile", true),
+                         "scaleImageChecked", "tile");
+      assertGroupRefused(groupWithScale(true, false, true, 0), Map.of("cellGridTop", 10),
+                         "top", "maintainAspectRatio");
+
+      GroupContainerPropertyDialogModel model = groupContainerModelWithTree();
+      AssemblyPropertyService service = serviceWith(mock(GroupContainerVSAssembly.class), model);
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> service.set("tok", principal(), "Group1",
+                                     Map.of("staticImage", "$(X)"), ""));
+      service.set("tok", principal(), "Group1",
+                  Map.of("staticImage", "^UPLOADED^2.png", "animateGIF", true,
+                         "alpha", 60), "");
+
+      var preview = model.getGroupContainerGeneralPane().getStaticImagePane()
+         .imagePreviewPaneModel();
+      assertEquals("^UPLOADED^2.png", preview.selectedImage());
+      assertTrue(preview.animateGifImage());
+      assertEquals(60, preview.alpha());
+
+      // out of range: refused with the field named, the stored alpha is unchanged
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> service.set("tok", principal(), "Group1", Map.of("alpha", 500), ""));
+      assertTrue(e.getMessage().contains("alpha"), e.getMessage());
+      assertEquals(60, model.getGroupContainerGeneralPane().getStaticImagePane()
+         .imagePreviewPaneModel().alpha());
    }
 }

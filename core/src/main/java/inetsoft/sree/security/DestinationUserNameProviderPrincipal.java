@@ -78,6 +78,8 @@ public class DestinationUserNameProviderPrincipal
    }
 
    public void setHttpSessionId(String httpSessionId) {
+      PermissionRequestScope.invalidate(this);
+
       // first time? copy from local to distributed
       if(this.httpSessionId == null) {
          this.httpSessionId = httpSessionId;
@@ -129,6 +131,7 @@ public class DestinationUserNameProviderPrincipal
     * only put back to its previous value if it still holds the value this principal wrote.
     */
    public void unbindHttpSession() {
+      PermissionRequestScope.invalidate(this);
       Map<String, BindWrite> writes = bindWrites;
       DistributedMap<String, Object> map = getSessionAttributeMap();
       bindWrites = null;
@@ -154,11 +157,13 @@ public class DestinationUserNameProviderPrincipal
    }
 
    private void putSessionAttribute(DistributedMap<String, Object> map, String key, Object value) {
+      PermissionRequestScope.invalidate(this);
       recordBindWrite(map, key, value);
       map.put(key, value);
    }
 
    private void removeSessionAttribute(DistributedMap<String, Object> map, String key) {
+      PermissionRequestScope.invalidate(this);
       recordBindWrite(map, key, null);
       map.remove(key);
    }
@@ -173,6 +178,7 @@ public class DestinationUserNameProviderPrincipal
 
    @Override
    public void setProperty(String name, String val) {
+      PermissionRequestScope.invalidate(this);
       super.setProperty(name, val);
 
       // store local only
@@ -204,13 +210,17 @@ public class DestinationUserNameProviderPrincipal
          return super.getProperty(name);
       }
 
-      DistributedMap<String, Object> map = getSessionAttributeMap();
+      // within a PermissionRequestScope the session attribute read is done once per property
+      Object value = PermissionRequestScope.memo(this, "property", name, () -> {
+         DistributedMap<String, Object> map = getSessionAttributeMap();
+         return map == null ? LOCAL_PROPERTY : map.get(PROP_PREFIX + name);
+      });
 
-      if(map == null) {
+      if(value == LOCAL_PROPERTY) {
          return super.getProperty(name);
       }
 
-      return (String) map.get(PROP_PREFIX + name);
+      return (String) value;
    }
 
    @Override
@@ -294,6 +304,34 @@ public class DestinationUserNameProviderPrincipal
       return ts != null ? ts.longValue() : 0;
    }
 
+   /**
+    * Gets the last access time of this login as the HTTP session records it, for a copy that is not
+    * bound to the session. The copies kept in {@link SecurityEngine} are serialized before the
+    * session exists, so their own {@link #getLastAccess()} stays at the login time; the access
+    * listeners (HTTP requests, websocket messages) update the value that is shared through the
+    * session, and this reads it.
+    *
+    * @param httpSessionId the HTTP session ID of this login, i.e. the session of its client info.
+    *
+    * @return the later of this principal's own last access and the session's, so a missing or
+    *         unknown session never makes the login look older than it is.
+    */
+   public long getSessionLastAccess(String httpSessionId) {
+      long own = getLastAccess();
+
+      if(httpSessionId == null || httpSessionId.equals(this.httpSessionId)) {
+         return own;
+      }
+
+      DistributedMap<String, Object> map = IgniteSessionRepository.getSessionAttributeMap(httpSessionId);
+
+      if(map != null && map.get(FIELD_PREFIX + "lastAccess") instanceof Long live) {
+         return Math.max(own, live);
+      }
+
+      return own;
+   }
+
    @Override
    public void setLastAccess(long accessed) {
       super.setLastAccess(accessed);
@@ -359,6 +397,7 @@ public class DestinationUserNameProviderPrincipal
       return "true".equals(prop.get(SUtil.EM_USER));
    }
 
+   private static final Object LOCAL_PROPERTY = new Object();
    private String httpSessionId;
    // what the first bind wrote to the session attribute map until it is committed or undone
    private Map<String, BindWrite> bindWrites;

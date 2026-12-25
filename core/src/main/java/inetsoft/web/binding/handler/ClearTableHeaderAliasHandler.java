@@ -22,8 +22,10 @@ import inetsoft.uql.XConstants;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 
-import java.util.Map;
+import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -83,6 +85,27 @@ public class ClearTableHeaderAliasHandler {
       }
    }
 
+   /**
+    * Clears the alias written at exactly {@code dataPaths} -- for a caller that already resolved
+    * which header cell it means (an aggregate that shares its name with another measure), where
+    * {@link #clearAlias(DataRef, FormatInfo, int)} would clear every measure of that name.
+    */
+   public static void clearAliasAt(Collection<TableDataPath> dataPaths, FormatInfo formatInfo) {
+      if(dataPaths == null || formatInfo == null || formatInfo.getFormatMap() == null) {
+         return;
+      }
+
+      for(TableDataPath dataPath : dataPaths) {
+         VSCompositeFormat format = formatInfo.getFormatMap().get(dataPath);
+
+         if(format != null) {
+            VSCompositeFormat nformat = format.clone();
+            formatInfo.getFormatMap().put(dataPath, nformat);
+            clearAlias(nformat);
+         }
+      }
+   }
+
    public static void processClearAliasFormat(Map<TableDataPath, VSCompositeFormat> formatMap,
                                               TableDataPath oldDataPath)
    {
@@ -105,6 +128,57 @@ public class ClearTableHeaderAliasHandler {
       format = format.clone();
       ClearTableHeaderAliasHandler.clearAlias(format);
       formatMap.put(oldDataPath, format);
+   }
+
+   /**
+    * {@link #processClearAliasFormat}, except that a vacated summary header path of a measure
+    * still bound on {@code crosstab} keeps its label (bug #79331). Adding a deeper row level
+    * re-keys the old detail path {@code [Year, Quarter, Sum(X)]} to the new detail, and that
+    * same path is now the new quarter subtotal; clearing it left those rows with the default
+    * name. Corner and dimension labels are cleared as before (bug #78530), and so is the path of
+    * a measure the write removed. Evaluated against the crosstab's info when the sync runs, which
+    * is the new binding.
+    */
+   public static BiConsumer<Map<TableDataPath, VSCompositeFormat>, TableDataPath>
+      clearVacatedKeepingBoundMeasures(CrosstabVSAssembly crosstab)
+   {
+      return (formatMap, oldDataPath) -> {
+         if(!isBoundMeasureHeader(crosstab.getVSCrosstabInfo(), oldDataPath)) {
+            processClearAliasFormat(formatMap, oldDataPath);
+         }
+      };
+   }
+
+   private static boolean isBoundMeasureHeader(VSCrosstabInfo cinfo, TableDataPath dataPath) {
+      String[] path = dataPath == null ? null : dataPath.getPath();
+
+      if(cinfo == null || path == null || path.length == 0 ||
+         dataPath.getType() != TableDataPath.HEADER || path[0].contains("Cell ["))
+      {
+         return false;
+      }
+
+      String last = path[path.length - 1];
+      DataRef[] aggs = cinfo.getRuntimeAggregates();
+
+      if(aggs == null || Arrays.stream(VSUtil.buildName(aggs, true))
+         .noneMatch(name -> isAggregateSegment(name, last)))
+      {
+         return false;
+      }
+
+      List<DataRef> dims = new ArrayList<>();
+
+      if(cinfo.getRuntimeRowHeaders() != null) {
+         dims.addAll(Arrays.asList(cinfo.getRuntimeRowHeaders()));
+      }
+
+      if(cinfo.getRuntimeColHeaders() != null) {
+         dims.addAll(Arrays.asList(cinfo.getRuntimeColHeaders()));
+      }
+
+      // syncSummaryHeader treats a last segment naming a dimension as a dimension header.
+      return !Arrays.asList(VSUtil.buildName(dims.toArray(new DataRef[0]), false)).contains(last);
    }
 
    public static void clearHeaderAliasByIndex(Map<TableDataPath, VSCompositeFormat> formatMap,
@@ -149,7 +223,23 @@ public class ClearTableHeaderAliasHandler {
    // TableDataPath -> name), rather than re-deriving the same regex/full-name match a second time.
    static boolean matchAgg(DataRef dataRef, String[] path) {
       return dataRef instanceof VSAggregateRef
-         && ((VSAggregateRef) dataRef).getFullName().equals(path[path.length - 1]);
+         && isAggregateSegment(((VSAggregateRef) dataRef).getFullName(), path[path.length - 1]);
+   }
+
+   /**
+    * Whether {@code segment}, the last segment of a header cell's path, is a rendering of the
+    * aggregate named {@code fullName}: the name itself, or the name with the {@code ".N"} suffix
+    * the crosstab lens appends to the Nth measure that shares a column and formula with an
+    * earlier one ({@code Util.getDupHeader}). Which duplicate a suffixed segment belongs to is
+    * not decided here -- see {@link SetTableHeaderAliasHandler#occurrence}.
+    */
+   public static boolean isAggregateSegment(String fullName, String segment) {
+      if(fullName == null || segment == null || !segment.startsWith(fullName)) {
+         return false;
+      }
+
+      return segment.length() == fullName.length() ||
+         DUPLICATE_SUFFIX_PATTERN.matcher(segment.substring(fullName.length())).matches();
    }
 
    static boolean matchDim(DataRef dataRef, String[] path, int colIndex) {
@@ -171,4 +261,5 @@ public class ClearTableHeaderAliasHandler {
    }
 
    private static final Pattern HEADER_ROW_PATH_PATTERN = Pattern.compile("^Cell \\[(\\d+),(\\d+)]$");
+   private static final Pattern DUPLICATE_SUFFIX_PATTERN = Pattern.compile("\\.\\d+");
 }

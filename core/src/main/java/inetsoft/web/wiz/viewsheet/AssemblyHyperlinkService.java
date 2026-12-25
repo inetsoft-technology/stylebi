@@ -17,7 +17,9 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
+import inetsoft.graph.data.BoxDataSet;
 import inetsoft.graph.data.DataSet;
+import inetsoft.graph.data.DataSetFilter;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.TableDataDescriptor;
 import inetsoft.report.TableDataPath;
@@ -26,40 +28,59 @@ import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.table.RuntimeCalcTableLens;
 import inetsoft.report.internal.table.TableAttr;
+import inetsoft.report.internal.table.TableHyperlinkAttr;
+import inetsoft.report.lens.AttributeTableLens;
 import inetsoft.report.script.viewsheet.VSAScriptable;
 import inetsoft.report.script.viewsheet.ViewsheetScope;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
+import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.DrillPath;
+import inetsoft.uql.XDrillInfo;
 import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.EmbeddedTableVSAssembly;
+import inetsoft.uql.viewsheet.GaugeVSAssembly;
+import inetsoft.uql.viewsheet.ImageVSAssembly;
 import inetsoft.uql.viewsheet.TableDataVSAssembly;
 import inetsoft.uql.viewsheet.TableVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DataVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RangeOutputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.model.vs.HyperlinkDialogModel;
 import inetsoft.web.composer.model.vs.InputParameterDialogModel;
 import inetsoft.web.composer.vs.dialog.HyperlinkDialogService;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -81,6 +102,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class AssemblyHyperlinkService {
+   private static final Logger LOG = LoggerFactory.getLogger(AssemblyHyperlinkService.class);
+
    /**
     * Agent-facing link types. The integers never appear in either direction.
     *
@@ -145,8 +168,17 @@ public class AssemblyHyperlinkService {
    public Map<String, Object> read(String sessionToken, Principal user, String assemblyName,
                                    Region region) throws Exception
    {
+      return readOnRuntime(sessions.resolve(sessionToken, user), user, assemblyName, region);
+   }
+
+   /**
+    * {@link #read} against an already-resolved runtime, for callers that address a viewsheet by
+    * runtime id rather than by a Composer pairing token (the wiz chat endpoints).
+    */
+   public Map<String, Object> readOnRuntime(RuntimeViewsheet rvs, Principal user,
+                                            String assemblyName, Region region) throws Exception
+   {
       Region target = region == null ? Region.whole() : region;
-      RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
       int col = resolveCol(rvs, assemblyName, target);
       TableLensGuard.Cell cell = requireTableCell(rvs, assemblyName, target.row(), col);
       requireBoundChartColName(rvs, assemblyName, target);
@@ -154,7 +186,17 @@ public class AssemblyHyperlinkService {
          rvs.getID(), assemblyName, cell.row(), cell.col(), target.colName(), target.axis(),
          target.text(), target.titleLink(), target.emptyPlotLink(), user);
       Map<String, Object> out = describe(assemblyName, model, target,
-         model == null ? null : tableLinkScope(rvs, assemblyName, cell, model.isApplyToRow()));
+         model == null ? null : tableLinkScope(rvs, assemblyName, cell, model.isApplyToRow()),
+         chartSharesLinkSlot(rvs, assemblyName, target));
+      List<Map<String, Object>> inherited = tableInheritedLinks(rvs, assemblyName, cell);
+
+      if(inherited == null) {
+         inherited = nonTableInheritedLinks(rvs, assemblyName, target);
+      }
+
+      if(inherited != null) {
+         out.put("inheritedLinks", inherited);
+      }
 
       // A freehand table cell is addressed by layout row/col and read at its runtime instance;
       // echo the cell the caller named, not the runtime one it rendered at.
@@ -185,6 +227,25 @@ public class AssemblyHyperlinkService {
       }
    }
 
+   /**
+    * Whether a chart field's data-point and axis-label addresses resolve to one ChartRef; null
+    * when there is no chart or colName to resolve, which leaves the caller's own answer.
+    */
+   private static Boolean chartSharesLinkSlot(RuntimeViewsheet rvs, String assemblyName,
+                                              Region target)
+   {
+      Viewsheet vs = rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+      if(assembly instanceof ChartVSAssembly &&
+         assembly.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo info)
+      {
+         return HyperlinkDialogService.sharesLinkSlot(info, target.colName(), target.text());
+      }
+
+      return null;
+   }
+
    /** One {@code sessions.mutate}, so one undo checkpoint. */
    public List<String> set(String sessionToken, Principal user, String assemblyName,
                            Region region, Map<String, Object> link, String linkUri)
@@ -202,42 +263,201 @@ public class AssemblyHyperlinkService {
       // carrying linkType=viewsheet with a null destination -- precisely the broken link the
       // validation above exists to prevent, arrived at by another road.
       String assetId = "viewsheet".equals(type)
-         ? resolveViewsheetTarget(link, sessionToken, user) : null;
+         ? resolveViewsheetTarget(link, sessions.resolve(sessionToken, user).getAssetRepository(),
+                                  user)
+         : null;
 
       // Also validated here, before the runtime is touched, and after assetId so it isn't
       // resolved twice: a bookmark that HyperlinkDialogService.getHyperlink would otherwise
       // silently drop (wrong linkType, or a name matching no VSBookmarkInfo) is refused instead.
       requireValidBookmark(type, link, assetId, user);
 
-      CellLinkScope[] scope = new CellLinkScope[1];
-      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
-         requireTableRendered(rvs, assemblyName);
-         Region target = region == null ? Region.whole() : region;
-         int col = resolveCol(rvs, assemblyName, target);
-         TableLensGuard.Cell cell = requireTableCell(rvs, assemblyName, target.row(), col);
-         HyperlinkDialogModel model = hyperlinkService.getHyperlinkDialogModel(
-            runtimeId, assemblyName, cell.row(), cell.col(), target.colName(),
-            target.axis(), target.text(), target.titleLink(), target.emptyPlotLink(), user);
+      // Refuse before mutate(): a refused call inside it still costs an undo step and a revision.
+      // Checked again inside the mutation in case the assembly changed in between.
+      if(!"none".equals(type)) {
+         requireHyperlinkable(sessions.resolve(sessionToken, user), assemblyName);
+      }
 
-         applyRowScope(assemblyName, model, link, rowLinkTarget(rvs, assemblyName, target.row()));
-         scope[0] = tableLinkScope(rvs, assemblyName, cell, model.isApplyToRow());
-         apply(rvs, assemblyName, model, type, link, assetId);
-         model.setRejectDerivedMeasure(true);
-         ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
-            hyperlinkService.setHyperlinkDialogModel(runtimeId, assemblyName, model, linkUri,
-                                                     user, dispatcher));
-      });
+      List<String>[] extra = new List[1];
+      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
+         extra[0] = writeLink(rvs, runtimeId, dispatcher, user, assemblyName, region, link, type,
+                              assetId, linkUri));
 
       List<String> out = warnings == null ? new ArrayList<>() : new ArrayList<>(warnings);
 
-      // The caller addressed one cell; when the link it wrote is really the link of every cell of
-      // that kind, say so (bug #78931), as get_hyperlink's cellLinkScope does on a read.
-      if(scope[0] != null && scope[0].sharedByKind()) {
-         out.add("The link on '" + assemblyName + "' was " +
-                 ("none".equals(type) ? "cleared" : "set") + " for " + scope[0].scope() + ".");
+      if(extra[0] != null) {
+         out.addAll(extra[0]);
       }
 
       return out;
+   }
+
+   /**
+    * {@link #set} against an already-resolved runtime, for callers that address a viewsheet by
+    * runtime id rather than by a Composer pairing token. The same validation runs, in the same
+    * order, before the runtime is touched. There is no undo checkpoint or paired-browser
+    * broadcast: those belong to a pairing session, which these callers do not have. Returns the
+    * warnings the write itself produced (shared-by-kind scope, data-model trap).
+    */
+   public List<String> setOnRuntime(RuntimeViewsheet rvs, String runtimeId,
+                                    CommandDispatcher dispatcher, Principal user,
+                                    String assemblyName, Region region, Map<String, Object> link,
+                                    String linkUri) throws Exception
+   {
+      String type = requireType(link);
+      requireValueForType(type, link);
+      requireBooleans(link);
+      String assetId = "viewsheet".equals(type)
+         ? resolveViewsheetTarget(link, rvs.getAssetRepository(), user) : null;
+      requireValidBookmark(type, link, assetId, user);
+
+      if(!"none".equals(type)) {
+         requireHyperlinkable(rvs, assemblyName);
+      }
+
+      return writeLink(rvs, runtimeId, dispatcher, user, assemblyName, region, link, type,
+                       assetId, linkUri);
+   }
+
+   private List<String> writeLink(RuntimeViewsheet rvs, String runtimeId,
+                                  CommandDispatcher dispatcher, Principal user,
+                                  String assemblyName, Region region, Map<String, Object> link,
+                                  String type, String assetId, String linkUri) throws Exception
+   {
+      if(!"none".equals(type)) {
+         requireHyperlinkable(rvs, assemblyName);
+      }
+
+      requireTableRendered(rvs, assemblyName);
+      Region target = region == null ? Region.whole() : region;
+      int col = resolveCol(rvs, assemblyName, target);
+      TableLensGuard.Cell cell = requireTableCell(rvs, assemblyName, target.row(), col);
+      HyperlinkDialogModel model = hyperlinkService.getHyperlinkDialogModel(
+         runtimeId, assemblyName, cell.row(), cell.col(), target.colName(),
+         target.axis(), target.text(), target.titleLink(), target.emptyPlotLink(), user);
+
+      applyRowScope(assemblyName, model, link, rowLinkTarget(rvs, assemblyName, target.row()));
+      CellLinkScope scope = tableLinkScope(rvs, assemblyName, cell, model.isApplyToRow());
+      apply(rvs, assemblyName, model, type, link, assetId);
+      model.setRejectDerivedMeasure(true);
+
+      // Bug #80476: the Composer dialog asks before a plain Table link commits. Checked here,
+      // before setHyperlinkDialogModel, which mutates the live info in place; the write is
+      // applied either way. Crosstab, freehand-table, Text, Image and Gauge links have no native
+      // check, and a Chart link is covered by the VSObjectPropertyService hook.
+      String trap = tableLinkTrap(rvs, assemblyName, model, user).orElse(null);
+      ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
+         hyperlinkService.setHyperlinkDialogModel(runtimeId, assemblyName, model, linkUri,
+                                                  user, dispatcher));
+
+      List<String> out = new ArrayList<>();
+
+      // The caller addressed one cell; when the link it wrote is really the link of every cell of
+      // that kind, say so (bug #78931), as get_hyperlink's cellLinkScope does on a read.
+      if(scope != null && scope.sharedByKind()) {
+         out.add("The link on '" + assemblyName + "' was " +
+                 ("none".equals(type) ? "cleared" : "set") + " for " + scope.scope() + ".");
+      }
+
+      if(trap != null) {
+         out.add(AgentTrapWarning.forCondition(trap));
+      }
+
+      return out;
+   }
+
+   /**
+    * The trap, if any, that the link about to be written to a plain Table introduces. Both infos
+    * are clones, so the live assembly is untouched (unlike the native checkVSTableTrap).
+    */
+   Optional<String> tableLinkTrap(RuntimeViewsheet rvs, String assemblyName,
+                                  HyperlinkDialogModel model, Principal user)
+      throws Exception
+   {
+      try {
+         Viewsheet vs = rvs.getViewsheet();
+         VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+         if(!(assembly instanceof TableVSAssembly) ||
+            !(assembly.getInfo() instanceof TableVSAssemblyInfo current))
+         {
+            return Optional.empty();
+         }
+
+         Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+         if(box == null || box.isEmpty()) {
+            return Optional.empty();
+         }
+
+         TableVSAssemblyInfo oinfo = (TableVSAssemblyInfo) current.clone();
+         TableVSAssemblyInfo ninfo = (TableVSAssemblyInfo) current.clone();
+         Hyperlink hyperlink = hyperlinkService.getHyperlink(model, user);
+
+         if(model.isApplyToRow()) {
+            ninfo.setHyperlinkAttr(new TableHyperlinkAttr());
+            ninfo.setRowHyperlink(hyperlink);
+         }
+         else {
+            VSTableLens lens = box.get().getVSTableLens(assemblyName, false);
+
+            if(lens == null) {
+               return Optional.empty();
+            }
+
+            if(ninfo.getHyperlinkAttr() == null) {
+               ninfo.setHyperlinkAttr(new TableHyperlinkAttr());
+            }
+
+            ninfo.getHyperlinkAttr().setHyperlink(
+               lens.getTableDataPath(model.getRow(), model.getCol()), hyperlink);
+            ninfo.setRowHyperlink(null);
+         }
+
+         return AgentTrapCheck.newTrap(rvs, DataSourceRegistry.getRegistry(), oinfo, ninfo);
+      }
+      catch(Exception e) {
+         // A warning-only check must never turn a write into a failure; the write repeats the
+         // same operations and reports any real error itself.
+         LOG.warn("Data-model trap check of a table link failed; the write is not blocked", e);
+         return Optional.empty();
+      }
+   }
+
+   /**
+    * Refuses a hyperlink on an assembly type the Composer offers no Hyperlink action for (Form
+    * inputs, Submit, Shape, Cylinder, Thermometer, SlidingScale, selection and container types).
+    *
+    * <p>{@code HyperlinkDialogService} stores a link on the info of any assembly, but only
+    * Table/Crosstab/CalcTable, Chart, Text, Image and Gauge read one back when they render, so the
+    * write reported success and the link could never fire. An allow-list, so a future type is
+    * refused until it renders hyperlinks. Skipped when clearing ({@code none}), so a stray link
+    * already stored on such an assembly can still be removed; a missing assembly is left to the
+    * later steps to report.
+    */
+   private static void requireHyperlinkable(RuntimeViewsheet rvs, String assemblyName) {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+      if(assembly == null) {
+         return;
+      }
+
+      if(assembly instanceof TableDataVSAssembly || assembly instanceof ChartVSAssembly ||
+         assembly instanceof TextVSAssembly || assembly instanceof ImageVSAssembly ||
+         assembly instanceof GaugeVSAssembly)
+      {
+         return;
+      }
+
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+      String type = (info == null ? assembly : info).getClass().getSimpleName()
+         .replaceFirst("VSAssembly(Info)?$", "");
+
+      throw new IllegalArgumentException(
+         "'" + assemblyName + "' is a " + type + ", which cannot carry a hyperlink -- the " +
+         "Composer offers no Hyperlink for this type and nothing reads one when it is clicked. " +
+         "Set the link on a Text, Image, Gauge, Table, Crosstab or Chart instead.");
    }
 
    /**
@@ -508,7 +728,15 @@ public class AssemblyHyperlinkService {
    public Map<String, Object> listLinkTargets(String sessionToken, Principal user, String folder,
                                               String query, Integer limit) throws Exception
    {
-      AssetRepository repository = sessions.resolve(sessionToken, user).getAssetRepository();
+      return listLinkTargets(sessions.resolve(sessionToken, user).getAssetRepository(), user,
+                             folder, query, limit);
+   }
+
+   /** {@link #listLinkTargets(String, Principal, String, String, Integer)} against a repository. */
+   public Map<String, Object> listLinkTargets(AssetRepository repository, Principal user,
+                                              String folder, String query, Integer limit)
+      throws Exception
+   {
       IdentityID owner = IdentityID.getIdentityIDFromKey(user.getName());
       int cap = limit == null ? 200 : limit;
       String root = folder == null || folder.isEmpty() ? "/" : folder;
@@ -583,6 +811,121 @@ public class AssemblyHyperlinkService {
    private static final AssetEntry.Selector SELECTOR = new AssetEntry.Selector(
       AssetEntry.Type.REPOSITORY_FOLDER, AssetEntry.Type.VIEWSHEET);
 
+   /**
+    * A single target's bookmarks and declared parameters -- the two pieces of data the Composer's
+    * own Hyperlink dialog shows (its Bookmark dropdown and its Parameter dialog's name dropdown)
+    * that {@link #listLinkTargets} and {@link #set} never surface: a target's bookmark names
+    * otherwise leak only through a rejected {@link #set} call's error text, and its parameter
+    * names are never surfaced at all (bug #80474).
+    *
+    * <p>Resolves {@code assetLinkPath}/{@code assetLinkId} the same way {@link #set}'s
+    * {@link #resolveTargetId} does, but checks READ explicitly
+    * ({@code assetRepository.checkAssetPermission}, mirroring
+    * {@code HyperlinkDialogController.getBookmarks}'s own gate) rather than relying on
+    * {@code containsEntry}, which does no permission checking at all -- reusing the write path's
+    * resolution as-is here would leak a target's bookmarks/parameters for a viewsheet the caller
+    * cannot read.
+    *
+    * <p>A missing, unresolvable or unreadable target answers with empty lists rather than
+    * throwing, matching both UI endpoints this mirrors ({@code getBookmarks},
+    * {@code getViewsheetParameters}): the response must not distinguish "exists but unreadable"
+    * from "doesn't exist", so a caller cannot use this to probe for an asset's existence.
+    *
+    * <p>A <b>recycled</b> target is deliberately answered like any other readable one (unlike
+    * {@link #set}, which refuses a recycled target outright): a recycled-but-still-readable
+    * asset's bookmarks/parameters are real data, whereas {@code set}'s concern is not creating a
+    * new link that goes nowhere -- a concern this read-only method has no reason to share.
+    */
+   public Map<String, Object> describeTarget(String sessionToken, Principal user,
+                                             String assetLinkPath, String assetLinkId)
+      throws Exception
+   {
+      if(isBlankTarget(assetLinkPath, assetLinkId)) {
+         return emptyTargetDetails();
+      }
+
+      return describeTarget(sessions.resolve(sessionToken, user).getAssetRepository(), user,
+                            assetLinkPath, assetLinkId);
+   }
+
+   private static boolean isBlankTarget(String assetLinkPath, String assetLinkId) {
+      return (assetLinkPath == null || assetLinkPath.isBlank()) &&
+         (assetLinkId == null || assetLinkId.isBlank());
+   }
+
+   /** {@link #describeTarget(String, Principal, String, String)} against a repository. */
+   public Map<String, Object> describeTarget(AssetRepository repository, Principal user,
+                                             String assetLinkPath, String assetLinkId)
+      throws Exception
+   {
+      if(isBlankTarget(assetLinkPath, assetLinkId)) {
+         return emptyTargetDetails();
+      }
+
+      String assetId;
+
+      try {
+         assetId = resolveTargetId(assetLinkPath, assetLinkId, repository, user, true);
+      }
+      catch(IllegalArgumentException e) {
+         return emptyTargetDetails();
+      }
+
+      AssetEntry entry = AssetEntry.createAssetEntry(assetId);
+
+      if(entry == null) {
+         return emptyTargetDetails();
+      }
+
+      try {
+         repository.checkAssetPermission(user, entry, ResourceAction.READ, true);
+      }
+      catch(MessageException e) {
+         return emptyTargetDetails();
+      }
+
+      IdentityID currentUser = IdentityID.getIdentityIDFromKey(user.getName());
+      List<Map<String, Object>> bookmarks = new ArrayList<>();
+
+      for(VSBookmarkInfo bookmark : VSUtil.getBookmarks(assetId, currentUser)) {
+         Map<String, Object> out = new LinkedHashMap<>();
+         out.put("name", bookmark.getName());
+         out.put("owner", VSUtil.getUserAlias(bookmark.getOwner()));
+         bookmarks.add(out);
+      }
+
+      List<Map<String, Object>> parameters = new ArrayList<>();
+      Viewsheet vs;
+
+      try {
+         vs = (Viewsheet) repository.getSheet(entry, user, true, AssetContent.NO_DATA);
+      }
+      catch(MessageException e) {
+         vs = null;
+      }
+
+      if(vs != null) {
+         for(UserVariable variable : vs.getAllVariables()) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("name", variable.getName());
+            out.put("type", variable.getTypeNode() == null ? null : variable.getTypeNode().getType());
+            parameters.add(out);
+         }
+      }
+
+      Map<String, Object> result = new LinkedHashMap<>();
+      result.put("parameters", parameters);
+      result.put("bookmarks", bookmarks);
+      return result;
+   }
+
+   private static Map<String, Object> emptyTargetDetails() {
+      Map<String, Object> result = new LinkedHashMap<>();
+      result.put("parameters", new ArrayList<>());
+      result.put("bookmarks", new ArrayList<>());
+      return result;
+   }
+
    // ── vocabulary ────────────────────────────────────────────────────────────
 
    private static String requireType(Map<String, Object> link) {
@@ -632,21 +975,38 @@ public class AssemblyHyperlinkService {
     * destination is refused, because such a link is accepted by the dialog and then does nothing
     * when clicked.
     */
-   private String resolveViewsheetTarget(Map<String, Object> link, String sessionToken,
-                                         Principal user) throws Exception
+   private static String resolveViewsheetTarget(Map<String, Object> link,
+                                                AssetRepository repository, Principal user)
+      throws Exception
    {
-      String explicit = str(link, "assetLinkId");
+      return resolveTargetId(str(link, "assetLinkPath"), str(link, "assetLinkId"), repository,
+                             user, false);
+   }
 
-      if(explicit != null) {
-         AssetRepository idRepository =
-            sessions.resolve(sessionToken, user).getAssetRepository();
-         requireOpenableAssetId(explicit, str(link, "assetLinkPath"), idRepository, user);
-         return explicit;
+   /**
+    * The scope-trying logic {@link #resolveViewsheetTarget} and {@link #describeTarget} both
+    * need: an explicit {@code explicitId} is validated and returned as-is; otherwise {@code path}
+    * is tried in the caller's own user scope (the {@code My Dashboards/} form
+    * {@code resolveViewsheetTarget}'s own javadoc explains), then the global scope, then the
+    * caller's personal scope again without the prefix.
+    *
+    * <p>{@code allowRecycled} is false for the write path, which must keep refusing a link to a
+    * deleted viewsheet (unchanged behavior, pinned by existing tests). It is true for
+    * {@code describeTarget}: a recycled-but-still-readable target's bookmarks/parameters are real
+    * data, unlike a new link to it going nowhere, so a read tool answers rather than refusing.
+    */
+   public static String resolveTargetId(String path, String explicitId, AssetRepository repository,
+                                         Principal user, boolean allowRecycled) throws Exception
+   {
+      if(explicitId != null) {
+         requireOpenableAssetId(explicitId, path, repository, user, allowRecycled);
+         return explicitId;
       }
 
-      String path = str(link, "assetLinkPath");
-      requireNotRecycled(path);
-      AssetRepository repository = sessions.resolve(sessionToken, user).getAssetRepository();
+      if(!allowRecycled) {
+         requireNotRecycled(path);
+      }
+
       IdentityID owner = IdentityID.getIdentityIDFromKey(user.getName());
 
       // get_hyperlink reads a link to the caller's own sheet back as "My Dashboards/<path>"
@@ -660,7 +1020,7 @@ public class AssemblyHyperlinkService {
             AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET,
             path.substring(myPrefix.length()), owner);
 
-         if(repository.containsEntry(mine)) {
+         if(repository.containsEntry(mine) && isReadable(repository, user, mine)) {
             return mine.toIdentifier();
          }
       }
@@ -668,14 +1028,14 @@ public class AssemblyHyperlinkService {
       AssetEntry global = new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, path, null);
 
-      if(repository.containsEntry(global)) {
+      if(repository.containsEntry(global) && isReadable(repository, user, global)) {
          return global.toIdentifier();
       }
 
       AssetEntry personal = new AssetEntry(
          AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET, path, owner);
 
-      if(repository.containsEntry(personal)) {
+      if(repository.containsEntry(personal) && isReadable(repository, user, personal)) {
          return personal.toIdentifier();
       }
 
@@ -726,7 +1086,8 @@ public class AssemblyHyperlinkService {
     * them, so only the path agreement is enforced there.
     */
    private static void requireOpenableAssetId(String id, String path, AssetRepository repository,
-                                              Principal user) throws Exception
+                                              Principal user, boolean allowRecycled)
+      throws Exception
    {
       AssetEntry entry;
 
@@ -743,7 +1104,9 @@ public class AssemblyHyperlinkService {
             "exactly as list_hyperlink_targets returns it, or use 'assetLinkPath'.");
       }
 
-      requireNotRecycled(entry.getPath());
+      if(!allowRecycled) {
+         requireNotRecycled(entry.getPath());
+      }
 
       String expected = entry.getPath();
       String given = path;
@@ -767,11 +1130,52 @@ public class AssemblyHyperlinkService {
       boolean otherOrg = entryOrg != null && callerOrg != null &&
          !entryOrg.equalsIgnoreCase(callerOrg);
 
-      if(!otherOrg && !repository.containsEntry(entry)) {
+      // An existing-but-unreadable target must be indistinguishable from a missing one: same
+      // text, so a caller cannot probe for another user's dashboards (or, via the bookmark
+      // validation that follows, learn their bookmark names). Another user's private dashboard
+      // (My Dashboards) counts as unreadable for every caller, an Administrator included
+      // (bug #80639), exactly as list_hyperlink_targets never offers it.
+      if(isForeignUserScope(entry, user) ||
+         (!otherOrg && !repository.containsEntry(entry)) ||
+         !isReadable(repository, user, entry))
+      {
          throw new IllegalArgumentException(
             "No viewsheet with assetLinkId '" + id + "'. A link to a viewsheet that does not " +
             "exist is accepted by the dialog and then does nothing when clicked, so it is " +
             "refused here instead. Use an assetLinkId from list_hyperlink_targets.");
+      }
+   }
+
+   /**
+    * True when {@code entry} is a private (user-scope, My Dashboards) asset owned by someone other
+    * than {@code user}, in any organization. The READ rule alone cannot express "never": it lets a
+    * system administrator read every user's private entries, whereas a link to another user's
+    * private dashboard is offered to nobody. {@link #listLinkTargets} walks only the caller's own
+    * user scope ({@code owner} built from {@code user.getName()}), so this is the same ownership
+    * test, applied to an explicit id (bug #80639).
+    */
+   private static boolean isForeignUserScope(AssetEntry entry, Principal user) {
+      return entry.getScope() == AssetRepository.USER_SCOPE &&
+         !IdentityID.getIdentityIDFromKey(user.getName()).equals(entry.getUser());
+   }
+
+   /**
+    * True when {@code user} may READ {@code entry}. {@code containsEntry} is a permission-free
+    * storage lookup, so the write path needs this gate to match the read tools
+    * ({@link #describeTarget}, {@code getBookmarks}). A system administrator passes by product
+    * design; the owner-only rule for private dashboards is {@link #isForeignUserScope}.
+    */
+   private static boolean isReadable(AssetRepository repository, Principal user, AssetEntry entry) {
+      try {
+         repository.checkAssetPermission(user, entry, ResourceAction.READ, true);
+         return true;
+      }
+      catch(MessageException e) {
+         return false;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to check READ permission on {}", entry, e);
+         return false;
       }
    }
 
@@ -1191,10 +1595,17 @@ public class AssemblyHyperlinkService {
    }
 
    private static Map<String, Object> describe(String assemblyName, HyperlinkDialogModel model,
-                                               Region asked, CellLinkScope scope)
+                                               Region asked, CellLinkScope scope,
+                                               Boolean chartSharesLinkSlot)
    {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("assembly", assemblyName);
+
+      // Echoed so a client can tell a text-element read from an older server that ignores the
+      // text flag and answers with the field's plain link (bug #79852).
+      if(asked != null && asked.text()) {
+         out.put("text", true);
+      }
 
       if(model == null) {
          out.put("linkType", "none");
@@ -1256,10 +1667,13 @@ public class AssemblyHyperlinkService {
       // a title/empty-plot-link request, is exactly the shape where axis:true resolves to the same
       // ChartRef (and therefore the same Hyperlink) as a plain colName call. Setting one overwrites
       // the other's destination. This is the "fail loud" half of VHL-001 (bug #76580): a caller is
-      // told plainly rather than silently losing the other link.
+      // told plainly rather than silently losing the other link. Not so where the two addresses
+      // resolve to different refs (a treemap-family chart's group field vs its color field), so
+      // the resolved answer, when there is one, overrides the shape test.
       out.put("axisAndDataPointShareLink",
               model.getColName() != null &&
-              !(asked != null && (asked.titleLink() || asked.emptyPlotLink())));
+              !(asked != null && (asked.titleLink() || asked.emptyPlotLink())) &&
+              (chartSharesLinkSlot == null || chartSharesLinkSlot));
 
       // A table cell's link is stored under the cell's kind, not its position, so the row/col
       // above only address it; these say which rendered cells actually fire it (bug #78931).
@@ -1304,6 +1718,226 @@ public class AssemblyHyperlinkService {
       VSTableLens lens = box == null || box.isEmpty()
          ? null : TableLensGuard.lensOrNull(box.get(), assemblyName, false);
       return lens == null ? null : cellLinkScope(lens, cell.row(), cell.col());
+   }
+
+   /**
+    * Auto Drill links the data model attaches to the addressed cell (bug #80475); {@code null}
+    * for a non-table assembly (see {@link #nonTableInheritedLinks}) or a table that did not
+    * render. They are not part of the cell's
+    * own stored hyperlink (the dialog model never carries them), yet the Viewer shows them.
+    */
+   private static List<Map<String, Object>> tableInheritedLinks(RuntimeViewsheet rvs,
+                                                                String assemblyName,
+                                                                TableLensGuard.Cell cell)
+      throws Exception
+   {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+      if(!(assembly instanceof TableDataVSAssembly)) {
+         return null;
+      }
+
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+      VSTableLens lens = box == null || box.isEmpty()
+         ? null : TableLensGuard.lensOrNull(box.get(), assemblyName, false);
+      return lens == null ? null : inheritedLinks(lens, cell.row(), cell.col());
+   }
+
+   /**
+    * The drill paths at a rendered cell, read the way the Viewer reads them
+    * ({@code BaseTableCellModel}/{@code VSTableLens.getCellHyperlink}): from the inner table
+    * under the {@link AttributeTableLens}, falling back to the filter's own source. Empty when
+    * the cell has no drill info (a header cell, or a descriptor that does not know the
+    * attribute metadata).
+    */
+   static List<Map<String, Object>> inheritedLinks(TableLens lens, int row, int col) {
+      List<Map<String, Object>> links = new ArrayList<>();
+
+      if(lens == null) {
+         return links;
+      }
+
+      TableLens inner = Util.getNestedTable(lens, AttributeTableLens.class);
+
+      if(inner == null) {
+         inner = lens instanceof TableFilter filter ? filter.getTable() : lens;
+      }
+
+      return drillPathLinks(inner == null ? null : inner.getXDrillInfo(row, col), null);
+   }
+
+   /**
+    * The Auto Drill links of a chart field, Text or Gauge-family assembly (bug #80805), read the
+    * way the Viewer reads them; {@code null} when this assembly type or region does not carry
+    * them, or when the assembly did not render. An empty list means it rendered and has none.
+    *
+    * <p>A chart's drill belongs to a bound field, not to the assembly, so it is reported only
+    * when the region names one ({@code colName}); a whole-assembly, title or empty-plot read
+    * has no field to look up and reports nothing rather than a guess. Inherited links are
+    * supplementary, so a failure to render the data is never an error here.
+    */
+   static List<Map<String, Object>> nonTableInheritedLinks(RuntimeViewsheet rvs,
+                                                           String assemblyName, Region target)
+   {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+      boolean chart = assembly instanceof ChartVSAssembly;
+      boolean output = assembly instanceof TextVSAssembly || assembly instanceof GaugeVSAssembly;
+
+      if(!chart && !output) {
+         return null;
+      }
+
+      String colName = target == null ? null : target.colName();
+
+      if(chart && (colName == null || colName.isBlank() || target.titleLink() ||
+                   target.emptyPlotLink()))
+      {
+         return null;
+      }
+
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+      if(box == null || box.isEmpty()) {
+         return null;
+      }
+
+      try {
+         Object data = box.get().getData(assemblyName);
+
+         if(chart) {
+            return data instanceof DataSet ds ? chartInheritedLinks(ds, colName) : null;
+         }
+
+         // The drill info of a Text or Gauge is filled in on its info while its data is
+         // computed, which the getData call above did.
+         return outputInheritedLinks(assembly.getVSAssemblyInfo());
+      }
+      catch(Exception e) {
+         LOG.debug("Inherited links of {} are unavailable: its data did not render",
+                   assemblyName, e);
+         return null;
+      }
+   }
+
+   /**
+    * The drill paths of a Text or Gauge-family info, as {@code OutputVSAssemblyInfo.getHyperlinks}
+    * hands them to the Viewer. {@code null} for any other info. A Text drops a drill path whose
+    * web link is a bare {@code hyperlink:column} reference (or has no link), as {@code
+    * VSTextModel.isValidLink} does; a Gauge keeps every path.
+    */
+   static List<Map<String, Object>> outputInheritedLinks(VSAssemblyInfo info) {
+      if(info instanceof TextVSAssemblyInfo text) {
+         return drillPathLinks(text.getXDrillInfo(), AssemblyHyperlinkService::isRenderedTextLink);
+      }
+
+      if(info instanceof RangeOutputVSAssemblyInfo range) {
+         return drillPathLinks(range.getXDrillInfo(), null);
+      }
+
+      return null;
+   }
+
+   private static boolean isRenderedTextLink(DrillPath path) {
+      if(path.getLinkType() != DrillPath.WEB_LINK) {
+         return true;
+      }
+
+      String link = path.getLink();
+      return link != null && !link.matches("^hyperlink:\\w+$");
+   }
+
+   /**
+    * The drill paths of the chart field {@code colName}, found the way {@code
+    * GraphUtil.getDrillLinks} finds a field's drill info: the data set column of that header, then
+    * the drill info the base table keeps for that column. Drill info is column metadata, so the
+    * first data row stands for the whole column. {@code null} when the data is not a viewsheet
+    * data set or the field is not one of its columns.
+    */
+   static List<Map<String, Object>> chartInheritedLinks(DataSet data, String colName) {
+      DataSet root = data;
+
+      while(root instanceof DataSetFilter filter && filter.getRootDataSet() != root) {
+         root = filter.getRootDataSet();
+      }
+
+      if(root instanceof BoxDataSet box) {
+         root = box.getDataSet();
+      }
+
+      if(!(root instanceof VSDataSet vsData)) {
+         return null;
+      }
+
+      int col = vsData.indexOfHeader(colName);
+
+      for(int i = 0; col < 0 && i < vsData.getColCount(); i++) {
+         if(colName.equalsIgnoreCase(vsData.getHeader(i))) {
+            col = i;
+         }
+      }
+
+      if(col < 0) {
+         return null;
+      }
+
+      TableLens lens = vsData.getTable();
+
+      if(lens == null || col >= lens.getColCount() || !lens.moreRows(lens.getHeaderRowCount())) {
+         return new ArrayList<>();
+      }
+
+      return drillPathLinks(lens.getXDrillInfo(lens.getHeaderRowCount(), col), null);
+   }
+
+   /**
+    * One shared conversion for every assembly type, so the shape reported for a table cell, a
+    * chart field, a Text and a Gauge cannot drift apart.
+    */
+   private static List<Map<String, Object>> drillPathLinks(XDrillInfo info,
+                                                           Predicate<DrillPath> keep)
+   {
+      List<Map<String, Object>> links = new ArrayList<>();
+
+      if(info == null) {
+         return links;
+      }
+
+      for(int i = 0; i < info.getDrillPathCount(); i++) {
+         DrillPath path = info.getDrillPath(i);
+
+         if(path == null || keep != null && !keep.test(path)) {
+            continue;
+         }
+
+         Map<String, Object> link = new LinkedHashMap<>();
+         link.put("source", "dataModel");
+         link.put("name", path.getName());
+         int type = path.getLinkType();
+         link.put("linkType", type == DrillPath.WEB_LINK ? "web"
+            : type == DrillPath.VIEWSHEET_LINK ? "viewsheet" : (Object) type);
+         link.put("target", path.getLink());
+         link.put("targetFrame", path.getTargetFrame());
+         link.put("tooltip", path.getToolTip());
+         List<Map<String, Object>> params = new ArrayList<>();
+         Enumeration<String> names = path.getParameterNames();
+
+         while(names != null && names.hasMoreElements()) {
+            String name = names.nextElement();
+            Map<String, Object> param = new LinkedHashMap<>();
+            param.put("name", name);
+            param.put("field", path.getParameterField(name));
+            param.put("type", path.getParameterType(name));
+            param.put("hardCoded", path.isParameterHardCoded(name));
+            params.add(param);
+         }
+
+         link.put("parameters", params);
+         links.add(link);
+      }
+
+      return links;
    }
 
    /**

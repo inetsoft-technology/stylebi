@@ -27,6 +27,7 @@ import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.PlanHashInputs;
 import inetsoft.web.admin.ai.ResolvedPlan;
+import inetsoft.web.admin.ai.StorageBackupPolicy;
 import inetsoft.web.admin.ai.TaskAuditToken;
 import inetsoft.web.admin.security.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,6 +89,9 @@ public class ProviderChangePlanService {
       }
 
       List<PlanChange> changes = new ArrayList<>();
+      // Bug #81073: per change, true when its rollback is an exact inverse, so the whole-storage
+      // snapshot is skipped only when every change is true.
+      List<Boolean> snapshotSkippable = new ArrayList<>();
       Set<String> seenKeys = new HashSet<>();
       Map<ProviderChain, String> chainProjections = new EnumMap<>(ProviderChain.class);
       // Bug #79016: hidden per-change hash input for a supplied password (see hash()).
@@ -116,6 +120,8 @@ public class ProviderChangePlanService {
             changes.add(resolveCreate(label, chain, name, providerType, change.getSpec(),
                                       change.getDatabaseSpec(), currentList, seenKeys,
                                       hiddenInputs));
+            snapshotSkippable.add(isRemoteDirectoryType(chain, providerType) &&
+                                  authenticationChainExists());
             continue;
          }
 
@@ -136,10 +142,13 @@ public class ProviderChangePlanService {
                   "source provider's own configuration -- use newName to control only its name");
             }
 
+            boolean[] sourceIsRemoteDirectory = new boolean[1];
             changes.add(resolveDuplicate(label, chain, name, change.getNewName(), currentList,
                                          seenKeys,
                                          reservedDuplicateNames.computeIfAbsent(
-                                            chain, c -> new HashSet<>())));
+                                            chain, c -> new HashSet<>()),
+                                         sourceIsRemoteDirectory));
+            snapshotSkippable.add(sourceIsRemoteDirectory[0] && authenticationChainExists());
             continue;
          }
 
@@ -158,6 +167,7 @@ public class ProviderChangePlanService {
 
             changes.add(resolveUpdate(label, chain, name, change.getSpec(), change.getDatabaseSpec(),
                                       currentList, seenKeys, user, hiddenInputs));
+            snapshotSkippable.add(false);
             continue;
          }
 
@@ -177,12 +187,29 @@ public class ProviderChangePlanService {
          }
 
          changes.add(resolveDelete(label, chain, name, user, currentList, seenKeys));
+         snapshotSkippable.add(false);
       }
 
       String task = req.getTask().trim();
       String planHash = hash(changes, chainProjections, hiddenInputs);
-      return new ResolvedPlan(task, Collections.unmodifiableList(changes), true, true,
+      // Bug #81073: the rollback of adding an LDAP/DATABASE authentication provider to an existing
+      // chain removes it by name, an exact inverse. A FILE provider seeds default records into its
+      // own storage that the removal leaves behind; a delete re-adds at the END of the chain and
+      // cannot restore a masked password; an update rotates a password it never captured.
+      boolean requiresBackup = StorageBackupPolicy.requiresBackup(snapshotSkippable, skip -> skip);
+      return new ResolvedPlan(task, Collections.unmodifiableList(changes), requiresBackup, true,
                               planHash, TaskAuditToken.issue(planHash, task));
+   }
+
+   private static boolean isRemoteDirectoryType(ProviderChain chain, String providerType) {
+      return chain == ProviderChain.AUTHENTICATION &&
+         ("LDAP".equalsIgnoreCase(providerType) || "DATABASE".equalsIgnoreCase(providerType));
+   }
+
+   /** {@code addAuthenticationProvider} creates a new chain, a side effect the rollback does not
+    * reverse, when none exists yet. */
+   private boolean authenticationChainExists() {
+      return securityEngine.getAuthenticationChain().isPresent();
    }
 
    // ---------------------------------------------------------------- create
@@ -531,7 +558,7 @@ public class ProviderChangePlanService {
     * carried over from {@code current} unchanged. {@code ldapServer}, when sent, is validated the
     * same way {@link #requireLdapSpec} validates it for create. Package-visible so
     * {@link ProviderChangesetApplyService} can build the SAME merged value fresh at apply time
-    * (never re-deriving the merge independently, mirroring {@code DataSourceChangePlanService
+    * (never re-deriving the merge independently, mirroring {@code former DataSourceChangePlanService
     * .buildProposedJdbc}'s own precedent).
     */
    static LdapAuthenticationProviderModel mergePartialLdapSpec(String label,
@@ -561,9 +588,14 @@ public class ProviderChangePlanService {
       builder.rootDN(spec.getRootDN() != null ? spec.getRootDN() : current.rootDN());
       builder.useCredential(spec.getUseCredential() != null ? spec.getUseCredential() :
                             current.useCredential());
-      builder.adminID(spec.getAdminID() != null ? spec.getAdminID() : current.adminID());
-      builder.secretId(spec.getSecretId() != null ? spec.getSecretId() : current.secretId());
-      builder.password(spec.getPassword() != null ? spec.getPassword() : current.password());
+      boolean ldapSecretMode = spec.getUseCredential() != null ? spec.getUseCredential() :
+         current.useCredential();
+      builder.adminID(spec.getAdminID() != null ? spec.getAdminID() :
+                      ldapSecretMode ? null : current.adminID());
+      builder.secretId(spec.getSecretId() != null ? spec.getSecretId() :
+                       ldapSecretMode ? current.secretId() : null);
+      builder.password(spec.getPassword() != null ? spec.getPassword() :
+                       ldapSecretMode ? null : current.password());
       builder.userFilter(spec.getUserFilter() != null ? spec.getUserFilter() : current.userFilter());
       builder.userBase(spec.getUserBase() != null ? spec.getUserBase() : current.userBase());
       builder.userAttr(spec.getUserAttr() != null ? spec.getUserAttr() : current.userAttr());
@@ -593,7 +625,7 @@ public class ProviderChangePlanService {
     * {@code useCredential=true}/{@code secretId} mode would pass a naive per-field-if-present check
     * cleanly (neither the omitted {@code secretId} nor the newly-sent {@code password} violates
     * anything in isolation) while producing a merged model that is internally contradictory.
-    * Mirrors {@code DataSourceChangePlanService.requireCredentialCrossValidation}'s exact shape:
+    * Mirrors {@code former DataSourceChangePlanService.requireCredentialCrossValidation}'s exact shape:
     * check which raw {@code spec} fields the caller actually sent against the RESOLVED state of the
     * proposed object. Package-visible for the same apply-time reuse reason as
     * {@link #mergePartialLdapSpec}.
@@ -860,7 +892,7 @@ public class ProviderChangePlanService {
     */
    private PlanChange resolveDuplicate(String label, ProviderChain chain, String name, String newName,
                                        List<SecurityProviderStatus> currentList, Set<String> seenKeys,
-                                       Set<String> reservedNames)
+                                       Set<String> reservedNames, boolean[] sourceIsRemoteDirectory)
       throws Exception
    {
       String key = key(chain, name);
@@ -877,6 +909,9 @@ public class ProviderChangePlanService {
 
       if(chain == ProviderChain.AUTHENTICATION) {
          AuthenticationProviderModel source = authenticationProviderService.getAuthenticationProvider(name);
+         sourceIsRemoteDirectory[0] =
+            source.providerType() == SecurityProviderType.LDAP ||
+            source.providerType() == SecurityProviderType.DATABASE;
          AuthenticationProviderModel duplicated =
             ((ImmutableAuthenticationProviderModel) source).withProviderName(actualNewName);
          String proposed = ProviderProjection.projectAuthenticationProvider(duplicated);

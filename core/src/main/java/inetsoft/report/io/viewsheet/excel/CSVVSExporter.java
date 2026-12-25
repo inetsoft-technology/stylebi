@@ -47,7 +47,8 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
          CSVConfig config = (CSVConfig) extraConfig;
          String delimiter = config.isTabDelimited() ? "\t" : config.getDelimiter();
 
-         if(delimiter == null) {
+         // a delimiter field left blank is stored as "", which would write no separator at all
+         if(delimiter == null || delimiter.isEmpty()) {
             delimiter = ",";
          }
 
@@ -187,6 +188,14 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
    }
 
    /**
+    * CSV observes each table in {@link #writeTableDataAssembly}, over every column it writes.
+    */
+   @Override
+   protected boolean observesTablesInWriter() {
+      return true;
+   }
+
+   /**
     * Write a table data assembly to a csv file.
     * @param assembly table data assembly.
     * @param table table lens of table data assembly.
@@ -224,6 +233,16 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
       // Used to determine which columns are hidden
       if(((VSTableLens) table).getColumnWidths().length == 0) {
          ((VSTableLens) table).initTableGrid(assembly.getVSAssemblyInfo());
+      }
+
+      if(tableObserver != null) {
+         try {
+            tableObserver.accept(assembly.getAbsoluteName(), table);
+         }
+         catch(Exception e) {
+            LOG.warn("Failed to inspect table for the cell size cap:" +
+                     assembly.getAbsoluteName(), e);
+         }
       }
 
       try(OutputStream out = new FileOutputStream(csvFile)) {
@@ -412,6 +431,11 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
    public List<File> getResultFiles() {
       return new ArrayList<>(resultFiles);
    }
+
+   /**
+    * Sets an observer called with each table assembly name and its lens just before that table is
+    * written to CSV, while the lens still yields uncut values (Bug #80182).
+    */
 
    public void setExcelFile(File excelFile) {
       this.excelFile = excelFile;

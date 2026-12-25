@@ -33,14 +33,18 @@ import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.CandleChartInfo;
 import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.GanttChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Which axes a chart actually has, and which legends it actually renders.
@@ -189,6 +193,40 @@ final class ChartRegionResolver {
       // REAL-SIZE one, so each half is resolved from the same graph its areas come from.
       return new Regions(resolve(chart, pair == null ? null : pair.getExpandedVGraph()),
                          legends(pair == null ? null : pair.getRealSizeVGraph()));
+   }
+
+   /**
+    * The legends of the chart that are switched off: the bound ones from the descriptors, plus
+    * the automatic colour legend (the "Measures" legend) when the laid-out graph shows the chart
+    * would draw one (bug #80505 item 3). See {@link ChartVisibilityState#hiddenAutomaticColorLegend}.
+    */
+   static ChartVisibilityState.HiddenLegends hiddenLegends(RuntimeViewsheet rvs,
+                                                           ChartVSAssembly chart)
+   {
+      ChartDescriptor desc = ChartVisibilityState.descriptor(chart);
+      VSChartInfo info = chart.getVSChartInfo();
+      boolean maxMode = ChartVisibilityState.maxMode(rvs, chart);
+      ChartVisibilityState.HiddenLegends bound =
+         ChartVisibilityState.hiddenLegends(desc, info, maxMode);
+      VGraphPair pair = laidOutPair(rvs, chart);
+      VGraph graph = pair == null ? null : pair.getRealSizeVGraph();
+
+      if(graph == null) {
+         return bound;
+      }
+
+      boolean drawn = legends(graph).legends().stream()
+         .anyMatch(legend -> legend.field() == null && "color".equals(legend.channel()));
+      ChartVisibilityState.HiddenLegend automatic = ChartVisibilityState.hiddenAutomaticColorLegend(
+         graph.getEGraph(), info, desc, maxMode, drawn);
+
+      if(automatic == null) {
+         return bound;
+      }
+
+      List<ChartVisibilityState.HiddenLegend> all = new ArrayList<>(bound.hidden());
+      all.add(automatic);
+      return new ChartVisibilityState.HiddenLegends(List.copyOf(all));
    }
 
    /**
@@ -374,7 +412,9 @@ final class ChartRegionResolver {
     * subtracted - a legend region needs the graph itself, so without one there is nothing to
     * read or write. Same wording as {@link #requireLegendField}.
     */
-   static void requireLegend(Legends legends, int index) {
+   static void requireLegend(Legends legends, int index,
+                             ChartVisibilityState.HiddenLegends hidden)
+   {
       if(!legends.measured()) {
          throw new IllegalArgumentException(
             "This chart has no laid-out graph yet - it is unbound, empty, or still computing - " +
@@ -386,8 +426,22 @@ final class ChartRegionResolver {
          return;
       }
 
+      // A legend whose descriptor is off is not built into the laid-out graph, so the list above
+      // cannot tell a hidden legend from an absent one (bug #80331). Only a bound legend whose
+      // descriptor says hidden is called hidden: an empty list alone is not evidence, because a
+      // legend with a single value is not drawn either.
+      if(hidden.any()) {
+         throw new IllegalArgumentException(
+            "This chart has " + hidden.hidden().size() + " legend(s) but they are hidden (" +
+            hidden.describe() + "); '" + index + "' " + (legends.count() == 0
+               ? "cannot be read or written while hidden"
+               : "is out of range for the " + legends.count() + " drawn legend(s)") +
+            ". Show them first with set_chart_element_visibility {element: 'legend', " +
+            "visible: true}, then retry.");
+      }
+
       String range = legends.count() == 0
-         ? "This chart has no legends"
+         ? "This chart has no legends (a legend with a single value is not drawn)"
          : legends.count() == 1
             ? "This chart has 1 legend, so the only valid index is 0"
             : "This chart has " + legends.count() + " legends, so the valid indexes are 0 to " +
@@ -511,7 +565,7 @@ final class ChartRegionResolver {
       return false;
    }
 
-   private static Set<String> fromBinding(VSChartInfo info) {
+   static Set<String> fromBinding(VSChartInfo info) {
       Set<String> present = new LinkedHashSet<>();
 
       if(info == null) {
@@ -525,8 +579,12 @@ final class ChartRegionResolver {
          present.add("x");
       }
 
-      if(y != null && y.length > 0) {
+      if(y != null && y.length > 0 || candlePriceRefs(info).length > 0) {
          present.add("y");
+      }
+
+      if(!present.contains("x") && ganttTimeRefs(info).length > 0) {
+         present.add("x");
       }
 
       // The secondary axis belongs to a measure, and it lands opposite whichever shelf holds the
@@ -539,6 +597,60 @@ final class ChartRegionResolver {
       }
 
       return present;
+   }
+
+   /**
+    * The open/high/low/close fields of a candle or stock chart, in that order, skipping unbound
+    * ones and de-duplicating by full name (Min(TOTAL) bound as both open and low is one axis
+    * field, and a name matching twice would be refused as ambiguous); empty for every other chart. Their prices are on no y-shelf field, yet {@code
+    * CandleGraphGenerator} draws and scales one price axis for them from the shared axis
+    * descriptor (bug #80505), so they stand in for the y shelf when it is empty.
+    */
+   static ChartRef[] candlePriceRefs(VSChartInfo info) {
+      if(!(info instanceof CandleChartInfo candle)) {
+         return new ChartRef[0];
+      }
+
+      return Stream.of(candle.getOpenField(), candle.getHighField(), candle.getLowField(),
+                       candle.getCloseField())
+         .filter(Objects::nonNull)
+         .collect(Collectors.toMap(ChartRef::getFullName, r -> r, (a, b) -> a,
+                                   LinkedHashMap::new))
+         .values().toArray(new ChartRef[0]);
+   }
+
+   /**
+    * The start/end fields of a Gantt chart, in that order, skipping unbound ones and
+    * de-duplicating by full name; empty for every other chart. Like a candle's prices they sit on
+    * no x-shelf field, yet the Gantt draws one time axis for them (bug #81591), so they stand in
+    * for the x shelf when it is empty.
+    */
+   static ChartRef[] ganttTimeRefs(VSChartInfo info) {
+      if(!(info instanceof GanttChartInfo gantt)) {
+         return new ChartRef[0];
+      }
+
+      return Stream.of(gantt.getStartField(), gantt.getEndField())
+         .filter(Objects::nonNull)
+         .collect(Collectors.toMap(ChartRef::getFullName, r -> r, (a, b) -> a,
+                                   LinkedHashMap::new))
+         .values().toArray(new ChartRef[0]);
+   }
+
+   /**
+    * The fields an engine-drawn axis stands on when its own shelf is empty: a candle's prices for
+    * y, a Gantt's start/end for x; empty for any other axis.
+    */
+   static ChartRef[] engineAxisRefs(VSChartInfo info, String axis) {
+      if("y".equals(axis)) {
+         return candlePriceRefs(info);
+      }
+
+      if("x".equals(axis)) {
+         return ganttTimeRefs(info);
+      }
+
+      return new ChartRef[0];
    }
 
    private static boolean hasSecondaryMeasure(ChartRef[] refs) {

@@ -21,6 +21,7 @@ import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
@@ -28,6 +29,7 @@ import inetsoft.web.admin.content.repository.RepletRegistryService;
 import inetsoft.web.admin.sheet.Sheet;
 import inetsoft.web.admin.sheet.SheetList;
 import inetsoft.web.security.auth.MissingResourceException;
+import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.security.auth.UnauthorizedAccessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -107,6 +109,37 @@ public class WorksheetService {
    }
 
    /**
+    * Checks whether renaming the worksheet to the given location would land on an occupied path
+    * (another worksheet or worksheet folder in the same scope/owner/organization).
+    * A rename onto the worksheet's own current location is not a collision.
+    */
+   public boolean isRenameTargetTaken(String id, String path, boolean global, IdentityID owner,
+                                      Principal user) throws Exception
+   {
+      AssetEntry oldEntry = getAssetEntry(id, user);
+      int scope = global ? AssetRepository.GLOBAL_SCOPE : AssetRepository.USER_SCOPE;
+      IdentityID entryUser = global ? null : owner;
+      AssetEntry newEntry = new AssetEntry(
+         scope, AssetEntry.Type.WORKSHEET, path, entryUser, oldEntry.getOrgID());
+
+      if(newEntry.equals(oldEntry)) {
+         return false;
+      }
+
+      AssetEntry.Type[] types = { AssetEntry.Type.WORKSHEET, AssetEntry.Type.FOLDER };
+
+      for(AssetEntry.Type type : types) {
+         if(assetRepository.containsEntry(
+            new AssetEntry(scope, type, path, entryUser, oldEntry.getOrgID())))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Renames a worksheet.
     */
    public void renameWorksheet(String id, String path, boolean global, IdentityID owner,
@@ -117,6 +150,10 @@ public class WorksheetService {
          ActionRecord.OBJECT_TYPE_WORKSHEET, actionTimestamp, ActionRecord.ACTION_STATUS_FAILURE, "");
 
       try {
+         if(isRenameTargetTaken(id, path, global, owner, user)) {
+            throw new ResourceExistsException(path);
+         }
+
          AssetEntry oldEntry = getAssetEntry(id, user);
          AssetEntry newEntry = new AssetEntry(
             global ? AssetRepository.GLOBAL_SCOPE : AssetRepository.USER_SCOPE,
@@ -124,13 +161,16 @@ public class WorksheetService {
 
          //handle site admin in different organization, ensure same org for asset rename
          newEntry.setOrgID(oldEntry.getOrgID());
-         record.setObjectName(oldEntry.getName());
+         // Bug #79257: alias and the "description" property are not part of the entry path,
+         // so carry them over or the rename silently resets them.
+         AssetUtil.copyWSInfo(oldEntry, newEntry);
+         record.setObjectName(oldEntry.getDescription());
          record.setActionError("Target Entry: " + newEntry.getDescription());
 
          assetRepository.changeSheet(oldEntry, newEntry, user, true, true, false);
          record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
       }
-      catch(UnauthorizedAccessException | MissingResourceException e) {
+      catch(UnauthorizedAccessException | MissingResourceException | ResourceExistsException e) {
          record.setActionError("Failed to rename worksheet: " + id);
          throw e;
       }
@@ -162,7 +202,7 @@ public class WorksheetService {
 
       try {
          AssetEntry entry = getAssetEntry(id, user);
-         record.setObjectName(entry.getName());
+         record.setObjectName(entry.getDescription());
          assetRepository.removeSheet(entry, user, true);
          record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
       }

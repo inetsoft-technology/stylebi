@@ -61,10 +61,12 @@ import { InputTrimDirective } from "../directive/input-trim.directive";
 
 import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
-import { ViewsheetClientService } from "../../common/viewsheet-client";
-import { EditorContext } from "../../composer/gui/wiz/editor-context";
+import { ViewsheetClientService, ViewsheetCommandMessage } from "../../common/viewsheet-client";
+import { EditorContext, VSConditionPairingScope, vsConditionValueName } from "../../composer/gui/wiz/editor-context";
 import { ConnectToClaudeComponent } from "../../composer/gui/wiz/connect-to-claude.component";
 import { FollowFocusService } from "../../composer/gui/wiz/services/follow-focus.service";
+import { matchesAgentScriptRefresh, shouldApplyAgentScriptPush } from "../../composer/gui/wiz/agent-script-refresh";
+import { RefreshAgentScriptCommand } from "../../vsobjects/command/refresh-agent-script-command";
 
 const DATE_PARTS: any[] = [
    { label: "_#(js:Year)", data: "year" },
@@ -118,6 +120,10 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
    @Input() isVSContext: boolean = true;
    @Input() isHighlight: boolean = false;
    @Input() isCalcTable: boolean = false;
+   /** The single selected cell a calc-table (Freehand) dialog is editing, as row/col. Mints
+    *  a pairing code scoped to that one cell. Unset when more than one cell is selected, which
+    *  hides the Connect button: a cell grant cannot honestly cover a multi-cell edit. */
+   @Input() contextCell: {row: number, col: number} = null;
 
    /** Runtime identifier of the sheet hosting the expression this dialog is
     *  editing. Scopes an agent pairing session to this expression's sheet
@@ -134,6 +140,14 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
     *  repurposing it would change those existing HTTP call parameters. editorContext
     *  prefers this field and falls back to `assemblyName` when it is absent. */
    @Input() contextTable?: string;
+   /** The property of a dynamic value (a dynamic-combo-box in Expression mode) this dialog is
+    *  editing: the `name` of a "dynamicValue" pairing target, on `contextTable ?? assemblyName`.
+    *  Without it a dynamic value has no pairing target and the button stays hidden. */
+   @Input() dynamicProperty?: string;
+   /** The exact pairing target of a host that knows its own location (a hyperlink region, a
+    *  worksheet variable default). It wins over every flag above: `deriveEditorContext` returns
+    *  it as is, so a host never depends on the flag combination that happens to select its kind. */
+   @Input() pairingContext?: EditorContext | null;
 
    @Input() availableFields: DataRef[];
    @Input() availableCells: string[];
@@ -155,9 +169,14 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
     *  `ScriptTarget.Kind.WORKSHEET_CONDITION_VALUE`'s javadoc. Negation/equal-inclusive
     *  (`!=` vs `=`, `<=` vs `<`) don't change the value COUNT, so the raw `ConditionOperation`
     *  enum is enough to classify this without needing the resolved symbol string the server
-    *  uses. Absent (e.g. a viewsheet condition, which addresses by assembly alone) simply means
-    *  the single-value check never applies. */
+    *  uses. For a viewsheet condition (`vsConditionValue`) it only has to tell "has a value
+    *  slot" from NULL/NOT_NULL, which have none. Absent means neither check passes. */
    @Input() conditionOperation?: ConditionOperation;
+   /** Which viewsheet condition list this dialog's value belongs to, for `vsConditionValue`:
+    *  the owning assembly and the highlight name (null for the filter). Unset outside the
+    *  viewsheet Conditions/Highlight dialogs, which hides the Connect button for a
+    *  viewsheet-hosted condition -- there is then no scope to pair to. */
+   @Input() vsConditionScope?: VSConditionPairingScope;
 
    @Input() grayedOutFields: DataRef[];
    @Input() userAggNames: string[] = [];
@@ -176,6 +195,13 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
     * this dialog opens with, which intentionally does not exist on the runtime yet.
     */
    @Input() isNewCalcField: boolean = false;
+   /**
+    * True only when the worksheet Create Expression dialog is authoring a brand-new expression
+    * column rather than editing one. Threaded into `deriveEditorContext()`'s `worksheetExpression`
+    * case as `pending`, so mint validation accepts the pre-assigned name (e.g. "Expression1"),
+    * which intentionally does not exist on the worksheet until the user clicks OK.
+    */
+   @Input() isNewExpression: boolean = false;
    @Input() calcType: string;
    @Input() calcFieldsGroup: string[] = [];
 
@@ -204,6 +230,9 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
    @Output() onCommit: EventEmitter<FormulaEditorDialogModel> =
       new EventEmitter<FormulaEditorDialogModel>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
+   /** Fires when an agent write to this dialog's location was received while the dialog is
+    *  open, so the host can refresh any cached state of the edited location. */
+   @Output() agentScriptPushed: EventEmitter<string> = new EventEmitter<string>();
    @Output() aggregateModify: EventEmitter<any> = new EventEmitter<any>();
    @Output() aggregateDelete: EventEmitter<any> = new EventEmitter<any>();
    @ViewChild("newAggrDialog") newAggrDialog: TemplateRef<any>;
@@ -235,6 +264,24 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
     */
    private pushedEditorContext: EditorContext | null = null;
 
+   /** The text last known to match the server -- set at open and whenever an agent's push is
+    *  actually applied. Compared against `expression` to detect a local, unsaved edit; never
+    *  updated by the human simply typing. */
+   private lastKnownExpression: string;
+
+   /** Set when a `RefreshAgentScriptCommand` arrives for this exact `editorContext` while
+    *  `expression` already diverges from `lastKnownExpression` -- applying it would silently
+    *  overwrite unsaved local text. Holds the pushed text; `reloadStaleExpression()` is the
+    *  explicit, human-driven way to accept it anyway. See `shouldApplyAgentScriptPush`. */
+   staleExpression: string | null = null;
+
+   /** The text-less counterparts of lastKnownExpression/staleExpression, for the SQL/Script
+    *  switch and the return data type an agent can also draft. */
+   private lastKnownFormulaType: any;
+   private lastKnownDataType: string;
+   staleFormulaType: any = null;
+   staleDataType: string | null = null;
+
    get title(): string {
       return this.isCube ? "_#(js:Create Measure)" : this.isCalc ? "_#(js:Edit Calculated Field)" :
          "_#(js:Formula Editor)";
@@ -254,8 +301,9 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
     * server error is worse than no button.
     */
    get canPair(): boolean {
-      return this.hasPairingTransport &&
-         FormulaEditorDialog.isAddressable(this.deriveEditorContext());
+      const context = this.deriveEditorContext();
+
+      return this.hasPairingTransport && !!context && FormulaEditorDialog.isAddressable(context);
    }
 
    /** A runtime and a socket to mint against. Necessary for pairing, not sufficient -- see
@@ -267,8 +315,9 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
    /** Derives the script location this dialog is editing from its own inputs
     *  so a pairing code minted from here scopes the agent session to just
     *  this expression rather than the whole sheet. A viewsheet-hosted
-    *  condition (isVSContext) binds to the assembly's main script context;
-    *  a worksheet-hosted condition binds to the worksheet condition itself. */
+    *  condition (isVSContext) binds to that one condition value of the
+    *  Conditions/Highlight dialog (`vsConditionValue`); a worksheet-hosted
+    *  condition binds to the worksheet condition value. */
    get editorContext(): EditorContext | null {
       // Gated on the transport, NOT on canPair: this getter answers "which location is this
       // dialog editing", which is still a fact when the location happens not to be addressable.
@@ -280,10 +329,41 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
 
    /** The derivation itself, without `canPair`'s own guard -- `canPair` calls this, so the two
     *  cannot be mutually recursive. */
-   private deriveEditorContext(): EditorContext {
+   private deriveEditorContext(): EditorContext | null {
       // contextTable, when the caller supplied it, over assemblyName -- see contextTable's
       // doc comment for why they're not the same field.
       const assembly = this.contextTable ?? this.assemblyName;
+
+      // A host that names its own location (see pairingContext) is the most specific statement
+      // there is, so it is returned before any flag is read. That also keeps a host that must
+      // keep a flag for another reason (the hyperlink editor's isCondition only selects the
+      // condition script palette) from being mistaken for the kind that flag normally means.
+      if(this.pairingContext) {
+         return this.pairingContext;
+      }
+
+      // The cube Create/Edit Measure dialog edits an MDX text the worksheet script path cannot
+      // serve, so it has no pairing target and must not fall through to calcField.
+      if(this.isCube) {
+         return null;
+      }
+
+      // A dynamic value names the property it edits. An explicit property is the most specific
+      // statement this dialog can make, so it wins over isCondition (a dynamic combo may still be
+      // in condition mode for the script palette) and every other flag. A blank property or
+      // assembly stays a dynamicValue context, which `isAddressable` refuses: it must never fall
+      // through to the whole-assembly script.
+      if(this.dynamicProperty != null) {
+         return { kind: "dynamicValue", assembly, name: this.dynamicProperty };
+      }
+
+      // A freehand cell formula is addressed by (calc table, row/col), not by the table
+      // assembly script it would otherwise be mistaken for.
+      if(this.isCalcTable) {
+         return { kind: "calcTableCell", assembly,
+                  name: this.contextCell ? `${this.contextCell.row},${this.contextCell.col}`
+                     : undefined };
+      }
 
       if(this.isCalc) {
          return { kind: "calcField", assembly, name: this.formulaName,
@@ -291,10 +371,19 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
       }
 
       if(this.isCondition) {
-         // A viewsheet-hosted condition binds to the assembly's main script context, which is
-         // addressed by assembly alone -- `name` would be rejected there.
+         // A viewsheet-hosted condition is ONE value slot of the Conditions/Highlight dialog, never
+         // the assembly's script. `vsConditionScope` names the owning assembly and which list;
+         // without it, or when it disagrees with `isHighlight` (the BETWEEN/ONE_OF editors
+         // forward both, but fail closed rather than mislabel filter vs highlight), or for an
+         // operator with no value slot, `name` is omitted and `isAddressable` hides the button.
          if(this.isVSContext) {
-            return { kind: "assemblyMain", assembly };
+            const scope = this.vsConditionScope;
+            const consistent = !!scope && (scope.highlightName != null) === this.isHighlight;
+
+            return consistent && FormulaEditorDialog.hasVSValueSlot(this.conditionOperation)
+               ? { kind: "vsConditionValue", assembly: scope.assembly,
+                   name: vsConditionValueName(scope) }
+               : { kind: "vsConditionValue", assembly: scope?.assembly };
          }
 
          // A worksheet-hosted condition: this dialog is ExpressionEditor's, which edits a
@@ -310,8 +399,16 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
             : { kind: "worksheetConditionValue", assembly };
       }
 
-      return { kind: this.isVSContext ? "assemblyMain" : "worksheetExpression",
-               assembly, name: this.formulaName };
+      if(!this.isVSContext && this.isNewExpression) {
+         return { kind: "worksheetExpression", assembly, name: this.formulaName, pending: true };
+      }
+
+      // A viewsheet-hosted dialog that is none of the cases above has no pairing target of its own
+      // (a dynamic value, hyperlink, ... that was handed a transport). It must not fall back to
+      // `assemblyMain`: that would let an agent overwrite the assembly's whole main script. Null
+      // also keeps agent pushes (`matchesAgentScriptRefresh`) from matching this dialog.
+      return this.isVSContext ? null
+         : { kind: "worksheetExpression", assembly, name: this.formulaName };
    }
 
    /**
@@ -323,7 +420,12 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
     * opens with an empty `formulaName`, because the user has not named the thing yet.
     */
    private static readonly COLUMN_ADDRESSED_KINDS =
-      ["calcField", "worksheetExpression", "worksheetCondition", "worksheetConditionValue"];
+      ["calcField", "worksheetExpression", "worksheetCondition", "worksheetConditionValue",
+       "calcTableCell", "vsConditionValue", "dynamicValue", "vsHyperlinkExpression"];
+
+   /** Kinds addressed by the assembly alone (a worksheet variable has exactly one default). A
+    *  blank assembly must hide the button; a kind in neither list is always addressable. */
+   private static readonly ASSEMBLY_ADDRESSED_KINDS = ["worksheetVariableDefault"];
 
    /**
     * The operations with exactly one value slot -- the only shape `worksheetConditionValue` may
@@ -336,7 +438,22 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
       ConditionOperation.STARTING_WITH, ConditionOperation.CONTAINS, ConditionOperation.LIKE
    ];
 
+   /**
+    * Whether a viewsheet condition with this operator has a value slot an expression can sit in.
+    * Every operator does (single-value, BETWEEN's two slots, ONE_OF/NOT_ONE_OF) except NULL and
+    * NOT_NULL, which have none and cannot be switched to an Expression. An unknown operator
+    * fails closed.
+    */
+   private static hasVSValueSlot(operation: ConditionOperation | undefined): boolean {
+      return operation != null && operation !== ConditionOperation.NONE &&
+         operation !== ConditionOperation.NULL;
+   }
+
    private static isAddressable(context: EditorContext): boolean {
+      if(FormulaEditorDialog.ASSEMBLY_ADDRESSED_KINDS.indexOf(context.kind) >= 0) {
+         return !!context.assembly && !context.name;
+      }
+
       if(FormulaEditorDialog.COLUMN_ADDRESSED_KINDS.indexOf(context.kind) < 0) {
          return true;
       }
@@ -382,6 +499,19 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
       this.oname = this.formulaName;
       this.returnTypes = FormulaEditorService.returnTypes;
       this.init = true;
+      this.lastKnownExpression = this.expression;
+      this.lastKnownFormulaType = this.currentFormulaType();
+      this.lastKnownDataType = this.form.contains("dataType") ?
+         this.form.get("dataType").value : this.dataType;
+
+      if(this.hasPairingTransport && this.socketConnection.commands) {
+         this.subscriptions.add(this.socketConnection.commands.subscribe(
+            (message: ViewsheetCommandMessage) => {
+               if(message.type === "RefreshAgentScriptCommand") {
+                  this.onAgentScriptRefresh(message.command as RefreshAgentScriptCommand);
+               }
+            }));
+      }
 
       // Follow Focus (separate from, and in addition to, the ConnectToClaudeComponent#detach()
       // call in ngOnDestroy below): if the human has opted in, this dialog opening pushes an
@@ -400,7 +530,21 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
 
          if(this.followFocusPushed) {
             this.pushedEditorContext = pushedContext;
+            // A session retargeted here never minted a code from this dialog, so the connect
+            // component reports nothing for it; the switch is reported for the pushed context.
+            this.reportPushedPaneState();
          }
+      }
+   }
+
+   /** Reports the SQL/Script switch for the context Follow Focus pushed, when there is one. */
+   private reportPushedPaneState(): void {
+      const sql = this.paneSqlMode;
+
+      if(this.pushedEditorContext && sql !== undefined) {
+         this.followFocusService.reportPaneState(
+            this.runtimeId, this.socketConnection, this.pushedEditorContext, sql,
+            this.paneAggregateMode === true, this.paneReturnType);
       }
    }
 
@@ -449,9 +593,11 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
       if(this.returnTypeVisible) {
          this.form.addControl("formulaType", new UntypedFormControl(this.formulaType));
          this.form.addControl("dataType", new UntypedFormControl(this.dataType));
+         this.form.get("dataType").valueChanges.forEach(() => this.reportPushedPaneState());
          this.form.get("formulaType").valueChanges.forEach((value) => {
             this.populateTrees();
             this.checkValid();
+            this.reportPushedPaneState();
             // Need to do this because message dialog causes blur and modifies formControl.touched
             this.form.get("formulaType").markAsTouched();
          });
@@ -466,6 +612,7 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
             this.calcType = value;
             this.form.get("dataType").setValue(this.calcType == "aggregate" ? "double" : "string");
             this.form.get("formulaType").setValue(FormulaType.SCRIPT);
+            this.reportPushedPaneState();
          }));
       }
    }
@@ -583,6 +730,115 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
 
    cancel(): void {
       this.onCancel.emit("cancel");
+   }
+
+   /**
+    * Applies (or, if the human has an unsaved local edit, defers) an agent's just-written
+    * expression text for the exact location this dialog is editing. Pushes for any other
+    * location (a different calc field, a different assembly's condition, ...) are ignored.
+    */
+   private onAgentScriptRefresh(command: RefreshAgentScriptCommand): void {
+      if(!matchesAgentScriptRefresh(command, this.editorContext)) {
+         return;
+      }
+
+      if(command.text != null) {
+         this.agentScriptPushed.emit(command.text);
+
+         if(!shouldApplyAgentScriptPush(this.expression, this.lastKnownExpression)) {
+            this.staleExpression = command.text;
+         }
+         else {
+            this.expression = command.text;
+            this.lastKnownExpression = command.text;
+            this.staleExpression = null;
+         }
+      }
+
+      // The SQL/Script switch and the return type are drafts of the same kind as the text: they
+      // reach the worksheet only through this dialog's OK, and are parked behind the same Reload
+      // prompt when the human has already changed that setting.
+      if(command.sql != null) {
+         const wanted = this.formulaTypeFor(command.sql);
+
+         if(shouldApplyAgentScriptPush(this.currentFormulaType(), this.lastKnownFormulaType)) {
+            this.setFormulaType(wanted);
+            this.lastKnownFormulaType = wanted;
+            this.staleFormulaType = null;
+         }
+         else {
+            this.staleFormulaType = wanted;
+         }
+      }
+
+      if(command.returnType != null) {
+         if(!this.form.contains("dataType")) {
+            console.warn("Agent pushed a return type to a formula dialog without one: " +
+                         command.returnType);
+         }
+         else if(shouldApplyAgentScriptPush(this.form.get("dataType").value,
+                                            this.lastKnownDataType))
+         {
+            this.form.get("dataType").setValue(command.returnType);
+            this.lastKnownDataType = command.returnType;
+            this.staleDataType = null;
+         }
+         else {
+            this.staleDataType = command.returnType;
+         }
+      }
+   }
+
+   /** Whether an agent push is parked behind the Reload prompt. */
+   get hasStalePush(): boolean {
+      return this.staleExpression != null || this.staleFormulaType != null ||
+         this.staleDataType != null;
+   }
+
+   /** The SQL/Script switch's value: the radio's string, or a condition's ExpressionType. */
+   private currentFormulaType(): any {
+      return this.form.contains("formulaType") ? this.form.get("formulaType").value :
+         this.formulaType;
+   }
+
+   /** The value of the switch for `sql`, in the representation this dialog is holding. */
+   private formulaTypeFor(sql: boolean): any {
+      if(this.form.contains("formulaType")) {
+         return sql ? FormulaType.SQL : FormulaType.SCRIPT;
+      }
+
+      return sql ? ExpressionType.SQL : ExpressionType.JS;
+   }
+
+   private setFormulaType(value: any): void {
+      if(this.form.contains("formulaType")) {
+         this.form.get("formulaType").setValue(value);
+      }
+      else {
+         this.formulaType = value;
+         this.populateTrees();
+      }
+   }
+
+   /** The human's explicit choice to accept a deferred push, discarding their own local edit. */
+   reloadStaleExpression(): void {
+      if(this.staleExpression != null) {
+         this.expression = this.staleExpression;
+         this.lastKnownExpression = this.staleExpression;
+         this.staleExpression = null;
+      }
+
+      if(this.staleFormulaType != null) {
+         this.setFormulaType(this.staleFormulaType);
+         this.lastKnownFormulaType = this.staleFormulaType;
+         this.staleFormulaType = null;
+      }
+
+      if(this.staleDataType != null && this.form.contains("dataType")) {
+         this.form.get("dataType").setValue(this.staleDataType);
+         this.lastKnownDataType = this.staleDataType;
+         this.staleDataType = null;
+      }
    }
 
    populateTrees(): void {
@@ -1355,6 +1611,45 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
                });
          }
       }
+   }
+
+   /**
+    * The SQL/Script switch as the paired agent must see it: a calculated field formula, a
+    * worksheet expression column and a worksheet condition's Expression value have the switch
+    * (the other locations this dialog serves are always script), so every other location reports
+    * nothing. The user can flip it after pairing, hence an input of its own rather than part of
+    * {@link #editorContext}, which the server matches for equality. Bug #81557: the worksheet
+    * kinds report it too, so `get_pane_context` can tell a Script from a SQL value.
+    */
+   get paneSqlMode(): boolean | undefined {
+      const kind = this.editorContext?.kind;
+
+      return kind != null && FormulaEditorDialog.SQL_SWITCH_KINDS.indexOf(kind) >= 0
+         ? this.isSqlType() : undefined;
+   }
+
+   /** The pairing kinds whose dialog has the SQL/Script switch. */
+   private static readonly SQL_SWITCH_KINDS =
+      ["calcField", "worksheetExpression", "worksheetConditionValue"];
+
+   /**
+    * The "Calculate Field From" choice as the paired agent must see it (Aggregate vs Detail): only
+    * a calculated field formula has it, so every other location reports nothing. An input of its
+    * own for the same reason as {@link #paneSqlMode}.
+    */
+   get paneAggregateMode(): boolean | undefined {
+      return this.editorContext?.kind === "calcField" ? this.calcType == "aggregate" : undefined;
+   }
+
+   /**
+    * The Return Type the worksheet Edit/Create Expression dialog currently shows, as the paired
+    * agent must see it (bug #81789): the user can change it without clicking OK, and the server
+    * only holds the applied type. Only a worksheet expression column has the choice, so every
+    * other location reports nothing.
+    */
+   get paneReturnType(): string | undefined {
+      return this.editorContext?.kind === "worksheetExpression" && this.form?.contains("dataType")
+         ? this.form.get("dataType").value : undefined;
    }
 
    isSqlType(): boolean {

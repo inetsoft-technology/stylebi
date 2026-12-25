@@ -31,7 +31,7 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
           </selection-general-pane>
         </ng-template>
       </ng-container>
@@ -39,7 +39,7 @@
         <a ngbNavLink>_#(Data)</a>
         <ng-template ngbNavContent>
           <selection-tree-pane
-            [model]="model.selectionTreePaneModel" [runtimeId]="runtimeId"
+            [model]="model.selectionTreePaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
             [singleSelection]="model.selectionGeneralPaneModel?.singleSelection"
             (onAddColumn)="onAddColumn($event)"
           [variableValues]="variableValues"></selection-tree-pane>

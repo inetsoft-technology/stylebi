@@ -86,13 +86,46 @@ final class ScheduleConditionConverter {
    }
 
    /**
-    * Applies {@link #requireKnownTimeRange} to every condition of a list.
+    * Refuses a time range on any condition of a list. Enterprise Manager disables time ranges for
+    * a scheduled cycle, so one set through the API would be a state the editor cannot produce. A
+    * null or blank name means "no time range" and is accepted, so the output of reading a cycle
+    * can be sent back unchanged. {@link #convertCondition(TimeCondition)} deliberately stays
+    * lenient (cycle rollback feeds it stored conditions), so user input must be checked here, at
+    * plan time.
     *
     * @param conditionsLabel the path of the list, e.g. {@code changes[0].spec.conditions}.
     */
-   static void requireKnownTimeRanges(String conditionsLabel, List<TimeCondition> conditions) {
+   static void refuseTimeRanges(String conditionsLabel, List<TimeCondition> conditions) {
       for(int i = 0; i < conditions.size(); i++) {
-         requireKnownTimeRange(conditionsLabel + "[" + i + "]", conditions.get(i).getTimeRange());
+         String timeRange = conditions.get(i).getTimeRange();
+
+         if(timeRange != null && !timeRange.isBlank()) {
+            throw new IllegalArgumentException(
+               conditionsLabel + "[" + i + "].timeRange: \"" + timeRange + "\" -- a time range " +
+               "is not supported on a scheduled cycle (Enterprise Manager disables time ranges " +
+               "for cycles); remove timeRange");
+         }
+      }
+   }
+
+   /**
+    * Refuses a run-once (AT) condition on any condition of a list. Enterprise Manager offers only
+    * Daily/Weekly/Monthly/Hourly for a scheduled cycle, so an AT one set through the API would be a
+    * state the editor cannot produce. {@link #convertCondition(TimeCondition)} deliberately stays
+    * lenient (cycle rollback feeds it stored conditions, and schedule tasks share it), so user
+    * input must be checked here, at plan time.
+    *
+    * @param conditionsLabel the path of the list, e.g. {@code changes[0].spec.conditions}.
+    */
+   static void refuseRunOnce(String conditionsLabel, List<TimeCondition> conditions) {
+      for(int i = 0; i < conditions.size(); i++) {
+         if(conditions.get(i).getType() == TimeCondition.Type.AT) {
+            throw new IllegalArgumentException(
+               conditionsLabel + "[" + i + "].type: \"AT\" -- a run-once (AT) condition is not " +
+               "supported on a scheduled cycle (Enterprise Manager offers only " +
+               "Daily/Weekly/Monthly/Hourly for cycles); use EVERY_DAY, EVERY_WEEK, EVERY_MONTH " +
+               "or EVERY_HOUR");
+         }
       }
    }
 
@@ -123,6 +156,53 @@ final class ScheduleConditionConverter {
             conditionLabel + ".timeZone: \"" + timeZone + "\" is not a recognized time zone id " +
             "(use a Java/IANA id such as \"America/New_York\" or \"Etc/UTC\", or a custom id " +
             "such as \"GMT+8\"); it would otherwise be stored as GMT");
+      }
+   }
+
+   /**
+    * Refuses a time of day outside the ranges {@code TimeCondition.validateRanges} enforces
+    * (hour 0-23, minute and second 0-59; for EVERY_HOUR also the end fields, where -1 means
+    * unset). AT is exempt, its time comes from {@code date}. Without this an hour of 25 is shown
+    * to the reviewer as "1" (the plan XML wraps it) and a minute of 70 is stored as given.
+    * {@link #convertCondition(TimeCondition)} deliberately stays lenient (rollback and read-back
+    * feed it stored values), so user input must be checked here, at plan time.
+    *
+    * @param conditionLabel the path of the condition, e.g. {@code changes[0].spec.conditions[1]}.
+    */
+   static void requireTimeOfDayInRange(String conditionLabel, TimeCondition condition) {
+      if(condition.getType() == TimeCondition.Type.AT) {
+         return;
+      }
+
+      requireInRange(conditionLabel, "hour", condition.getHour(), 0, 23);
+      requireInRange(conditionLabel, "minute", condition.getMinute(), 0, 59);
+      requireInRange(conditionLabel, "second", condition.getSecond(), 0, 59);
+
+      if(condition.getType() == TimeCondition.Type.EVERY_HOUR) {
+         requireInRange(conditionLabel, "hourEnd", condition.getHourEnd(), -1, 23);
+         requireInRange(conditionLabel, "minuteEnd", condition.getMinuteEnd(), -1, 59);
+         requireInRange(conditionLabel, "secondEnd", condition.getSecondEnd(), -1, 59);
+      }
+   }
+
+   private static void requireInRange(String conditionLabel, String field, int value, int min,
+                                      int max)
+   {
+      if(value < min || value > max) {
+         throw new IllegalArgumentException(
+            conditionLabel + "." + field + ": expected an integer between " + min + " and " +
+            max + "; got " + value);
+      }
+   }
+
+   /**
+    * Applies {@link #requireTimeOfDayInRange(String, TimeCondition)} to every condition of a list.
+    *
+    * @param conditionsLabel the path of the list, e.g. {@code changes[0].spec.conditions}.
+    */
+   static void requireTimeOfDayInRange(String conditionsLabel, List<TimeCondition> conditions) {
+      for(int i = 0; i < conditions.size(); i++) {
+         requireTimeOfDayInRange(conditionsLabel + "[" + i + "]", conditions.get(i));
       }
    }
 

@@ -22,6 +22,7 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.XPrincipal;
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.web.wiz.pairing.*;
@@ -30,6 +31,7 @@ import inetsoft.web.wiz.script.model.ScriptContext;
 import inetsoft.web.wiz.script.model.ScriptExecResult;
 import inetsoft.web.wiz.script.model.ScriptInfo;
 import inetsoft.web.wiz.script.model.ScriptTargetsResponse;
+import inetsoft.web.wiz.script.model.ScriptWriteResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +41,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -63,6 +67,7 @@ public class ViewsheetAgentController {
                                    ScriptEditService editService,
                                    ScriptReadService readService,
                                    ScriptExecuteService executeService,
+                                   ScriptStateRefreshService stateRefreshService,
                                    ScriptContextService contextService,
                                    ScriptApiService apiService,
                                    ScriptImageService imageService,
@@ -75,6 +80,7 @@ public class ViewsheetAgentController {
       this.editService = editService;
       this.readService = readService;
       this.executeService = executeService;
+      this.stateRefreshService = stateRefreshService;
       this.contextService = contextService;
       this.apiService = apiService;
       this.imageService = imageService;
@@ -93,7 +99,7 @@ public class ViewsheetAgentController {
     * this with {@code POST ...?code=...}.</p>
     */
    @PostMapping("/api/wiz/v1/agent/script/join")
-   public JoinResponse join(@RequestParam String code, Principal user) throws PairingException {
+   public JoinResponse join(@RequestParam(required = false) String code, Principal user) throws PairingException {
       requireEnabled();
       SheetJoinService.JoinOutcome outcome = joinService.join(code, user);
       JoinSession session = outcome.session();
@@ -126,9 +132,15 @@ public class ViewsheetAgentController {
     *                      fresh from the live {@link JoinSession} on every call, never cached.
     * @param followFocusEnabled whether Follow Focus is opted in for this session (see
     *                      {@code SheetSessionService.setFollowFocus}).
+    * @param unsavedChanges {@code true} when the runtime viewsheet's undo position differs from
+    *                      its save point (the test behind the Composer tab's "*"), or when the
+    *                      sheet has never been saved (temporary scope), so the Viewer still shows
+    *                      the last saved version, or nothing. Reads only the viewsheet's own undo
+    *                      stack: an edit made solely in a print or device layout uses a separate
+    *                      stack and is not reflected.
     */
    public record SessionInfo(String runtimeId, String sheetType, EditorContext editorContext,
-                             boolean followFocusEnabled) {}
+                             boolean followFocusEnabled, boolean unsavedChanges) {}
 
    /**
     * Reports this session's OWN current scope, resolved fresh from the live {@link JoinSession}
@@ -156,10 +168,28 @@ public class ViewsheetAgentController {
       throws PairingException
    {
       requireEnabled();
-      editService.resolve(sessionToken, user);
+      RuntimeViewsheet rvs = editService.resolve(sessionToken, user);
       JoinSession session = resolveSession(sessionToken, user);
       return new SessionInfo(session.runtimeId(), session.sheetType().name().toLowerCase(),
-                             session.editorContext(), session.followFocusEnabled());
+                             session.editorContext(), session.followFocusEnabled(),
+                             hasUnsavedChanges(rvs));
+   }
+
+   /**
+    * Whether the runtime viewsheet differs from what is saved: its undo position is not its save
+    * point (a save point discarded by an edit after an undo reads {@code -1}, so it stays unsaved
+    * until the next save), or it is a never-saved sheet, whose position and save point both start
+    * at the same index even though nothing exists in the repository (the same test {@code save}
+    * uses to ask for a name).
+    */
+   private static boolean hasUnsavedChanges(RuntimeViewsheet rvs) {
+      if(rvs == null) {
+         return false;
+      }
+
+      AssetEntry entry = rvs.getEntry();
+      return rvs.getCurrent() != rvs.getSavePoint() ||
+         entry != null && entry.getScope() == AssetRepository.TEMPORARY_SCOPE;
    }
 
    /**
@@ -202,18 +232,49 @@ public class ViewsheetAgentController {
    public record WriteScriptRequest(String target, String id, String kind, String assembly,
                                     String name, String text) {}
 
-   /** Overwrites the script text at {@code target} and broadcasts a refresh. */
+   /**
+    * Overwrites the script text at {@code target} and broadcasts a refresh.
+    *
+    * <p>Returns {@code null} (an empty 200) for every script kind. A draft-only target
+    * ({@code vsConditionValue}, {@code dynamicValue}) is branched off BEFORE
+    * {@code editService.apply}: it is a draft pushed into the user's open dialog, and
+    * {@code apply} would bump the write revision (failing the user's own OK with a write
+    * conflict), add an undo checkpoint and broadcast a refresh.
+    */
    @PostMapping("/api/wiz/v1/agent/script/{sessionToken}/script")
-   public void writeScript(@PathVariable String sessionToken,
-                           @RequestBody WriteScriptRequest req, Principal user)
+   public ScriptWriteResult writeScript(@PathVariable String sessionToken,
+                                        @RequestBody WriteScriptRequest req, Principal user)
       throws Exception
    {
       requireEnabled();
+      RuntimeViewsheet draftRvs = editService.resolve(sessionToken, user);
+      ScriptTarget draftTarget =
+         target(draftRvs, req.id(), req.kind(), req.assembly(), req.name(), req.target());
+
+      if(draftTarget.kind().isDraftOnly()) {
+         requirePaneScope(sessionToken, user, draftTarget);
+         return editService.writeDraft(draftRvs, user, draftTarget, req.text());
+      }
+
+      if(draftTarget.kind() == ScriptTarget.Kind.CALC_FIELD) {
+         requirePaneScope(sessionToken, user, draftTarget);
+         JoinSession session = resolveSession(sessionToken, user);
+
+         // The "New Calculated Field" dialog names its field before the user clicks OK, so the
+         // field does not exist yet: the text is a draft for that dialog, not a runtime write.
+         if(editService.isPendingCalcFieldDraft(draftRvs, session, draftTarget)) {
+            return editService.writeCalcFieldDraft(draftRvs, user, session, draftTarget,
+                                                   req.text());
+         }
+      }
+
       editService.apply(sessionToken, user, rvs -> {
          ScriptTarget t = target(rvs, req.id(), req.kind(), req.assembly(), req.name(), req.target());
          requirePaneScope(sessionToken, user, t);
-         editService.write(rvs, t, req.text());
+         editService.write(rvs, user, t, req.text());
       });
+
+      return null;
    }
 
    public record SetEnabledRequest(String target, String id, String kind, String assembly,
@@ -221,17 +282,25 @@ public class ViewsheetAgentController {
 
    /** Toggles whether the script at {@code target} is enabled and broadcasts a refresh. */
    @PostMapping("/api/wiz/v1/agent/script/{sessionToken}/enable")
-   public void setEnabled(@PathVariable String sessionToken,
-                          @RequestBody SetEnabledRequest req, Principal user)
+   public SetEnabledResult setEnabled(@PathVariable String sessionToken,
+                                      @RequestBody SetEnabledRequest req, Principal user)
       throws Exception
    {
       requireEnabled();
+      List<ScriptEditService.SharedFlagTarget> siblings = new ArrayList<>();
       editService.apply(sessionToken, user, rvs -> {
          ScriptTarget t = target(rvs, req.id(), req.kind(), req.assembly(), req.name(), req.target());
          requirePaneScope(sessionToken, user, t);
          editService.setEnabled(rvs, t, req.enabled());
+         // Named from the written location, not from a grant-scoped listing, so a pane-scoped
+         // session is told about a sibling it is not allowed to list.
+         siblings.addAll(editService.flagSiblings(rvs, t, req.enabled()));
       });
+      return new SetEnabledResult(siblings);
    }
+
+   /** Targets that share the written target's enable flag and so changed with it. */
+   public record SetEnabledResult(List<ScriptEditService.SharedFlagTarget> alsoChanged) {}
 
    public record ExecuteRequest(String target, String id, String kind, String assembly,
                                 String name) {}
@@ -257,7 +326,9 @@ public class ViewsheetAgentController {
             ScriptTarget t =
                target(rvs, req.id(), req.kind(), req.assembly(), req.name(), req.target());
             requirePaneScope(sessionToken, user, t);
-            return executeService.dryRun(rvs, t);
+            ScriptExecuteService.requireRunnable(t);
+            return stateRefreshService.runAndRefresh(
+               rvs, user, "", () -> executeService.dryRun(rvs, t));
          },
          result -> !result.requiresConfirmation());
    }
@@ -277,7 +348,9 @@ public class ViewsheetAgentController {
             ScriptTarget t =
                target(rvs, req.id(), req.kind(), req.assembly(), req.name(), req.target());
             requirePaneScope(sessionToken, user, t);
-            return executeService.runLive(rvs, t, req.confirmed());
+            ScriptExecuteService.requireRunnable(t);
+            return stateRefreshService.runAndRefresh(
+               rvs, user, "", () -> executeService.runLive(rvs, t, req.confirmed()));
          });
    }
 
@@ -312,7 +385,8 @@ public class ViewsheetAgentController {
     * @param note non-null when a requested assembly couldn't be rendered on its own and this
     *        image is the whole viewsheet instead — see {@link ScriptImageService.ChartImage}.
     */
-   public record ChartImageResponse(String image, String format, int width, int height, String note) {}
+   public record ChartImageResponse(String image, String format, int width, int height, String note,
+                                    int naturalWidth, int naturalHeight, double scale) {}
 
    /**
     * Renders {@code target}'s current state to a PNG snapshot — lets the agent actually see the
@@ -360,7 +434,8 @@ public class ViewsheetAgentController {
 
       String base64 = Base64.getEncoder().encodeToString(img.pngBytes());
       return new ChartImageResponse(base64, img.isPng() ? "png" : "svg", img.width(), img.height(),
-                                    img.note());
+                                    img.note(), img.naturalWidth(), img.naturalHeight(),
+                                    img.scale());
    }
 
    private static boolean isBlank(String s) {
@@ -398,6 +473,11 @@ public class ViewsheetAgentController {
          throw new PairingException("Cannot save: agent principal is not an XPrincipal (" +
                                     user.getClass().getName() + ")");
       }
+
+      // Bug #79530: the engine's own WRITE check is approved for a wiz principal; verify the
+      // user's real write permission before overwriting.
+      WizUtil.requireSaveWritePermission(viewsheetService.getAssetRepository(), entry, xp,
+                                         "viewsheet");
 
       try {
          viewsheetService.setViewsheet(rvs.getViewsheet(), entry, xp, true, true);
@@ -467,8 +547,8 @@ public class ViewsheetAgentController {
       JoinSession session = sessionService.resolve(sessionToken, agentKey(user));
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessionService, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return session;
@@ -483,7 +563,7 @@ public class ViewsheetAgentController {
                                   name, legacyTarget);
    }
 
-   private static String agentKey(Principal agent) {
+   static String agentKey(Principal agent) {
       if(agent instanceof XPrincipal p) {
          IdentityID id = IdentityID.getIdentityIDFromKey(p.getName());
          return id != null ? id.convertToKey() : p.getName();
@@ -498,10 +578,16 @@ public class ViewsheetAgentController {
 
    @ExceptionHandler(PairingException.class)
    public ResponseEntity<Map<String, String>> handlePairingException(PairingException e) {
+      return pairingResponse(e);
+   }
+
+   /** The HTTP answer for a {@link PairingException}; shared with {@link PaneContextController}. */
+   static ResponseEntity<Map<String, String>> pairingResponse(PairingException e) {
       HttpStatus status = switch(e.getKind()) {
          case SESSION_EXPIRED  -> HttpStatus.NOT_FOUND;
          case USER_MISMATCH,
-              FEATURE_DISABLED -> HttpStatus.FORBIDDEN;
+              FEATURE_DISABLED,
+              VIEWER_MODE      -> HttpStatus.FORBIDDEN;
          case RATE_LIMITED     -> HttpStatus.TOO_MANY_REQUESTS;
          case INTERNAL        -> HttpStatus.INTERNAL_SERVER_ERROR;
          default              -> HttpStatus.BAD_REQUEST;
@@ -522,6 +608,7 @@ public class ViewsheetAgentController {
    private final ScriptEditService editService;
    private final ScriptReadService readService;
    private final ScriptExecuteService executeService;
+   private final ScriptStateRefreshService stateRefreshService;
    private final ScriptContextService contextService;
    private final ScriptApiService apiService;
    private final ScriptImageService imageService;

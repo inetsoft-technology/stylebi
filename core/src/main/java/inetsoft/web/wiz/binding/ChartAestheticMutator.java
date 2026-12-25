@@ -23,6 +23,7 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.report.composition.region.ChartConstants;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
+import inetsoft.web.binding.model.BDimensionRefModel;
 import inetsoft.web.binding.model.BindingRefModel;
 import inetsoft.web.binding.model.ChartBindingModel;
 import inetsoft.web.binding.model.ColorMapModel;
@@ -38,6 +39,7 @@ import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -150,7 +152,13 @@ public final class ChartAestheticMutator {
       String previousFullName = existing == null ? null : existing.getFullName();
       VisualFrameModel previousFrame = existing == null ? null : existing.getFrame();
       VisualFrameModel carriedFrame = existing != null ? existing.getFrame() : unboundFrame;
-      ChartRefModel dataInfo = FieldRefFactory.toChartRef(field, model, rvs, source, refModelService);
+      ChartRefModel dataInfo = FieldRefFactory.toChartRef(
+         field, model, rvs, source, refModelService,
+         FieldRefFactory.findExpertPlaceholder(
+            field, Collections.singletonList(previousData)));
+      ChartBindingMutator.requireDiscreteAllowed(model, name, field, dataInfo);
+      ChartBindingMutator.requireDiscreteAllowedForCalcField(
+         model, rvs, source, field, dataInfo, Collections.singletonList(previousData));
       info.setFullName(field.column());
       ChartBindingMutator.carryForwardSameField(previousData, dataInfo, field);
       info.setDataInfo(dataInfo);
@@ -304,6 +312,314 @@ public final class ChartAestheticMutator {
       assign(model, name, null);
    }
 
+   /** Bug #80332: the reserved {@code measure} value that targets every measure of the chart. */
+   public static final String ALL_MEASURES = "all";
+
+   /** Whether {@code measure} is the reserved all-measures literal (case-insensitive). */
+   static boolean isAllMeasures(String measure) {
+      return measure != null && ALL_MEASURES.equalsIgnoreCase(measure.trim());
+   }
+
+   /**
+    * Bug #80332: binds a field on one measure (or all) of a multi-style chart -- what the
+    * Composer's Aesthetic pane does when its measure selector is on a measure or on "All". A
+    * multi-aesthetic chart renders each measure from that measure's own colour/shape/size/text
+    * field and ignores the chart-level slot {@link #setField} writes, which is why that write is
+    * refused there.
+    *
+    * <p>Targets are {@link #multiAggregates}, the measures the renderer consumes
+    * ({@code getAestheticAggregateRefs}); {@code all} writes every one of them, and a measure
+    * bound twice on Y is one target, as it is to the renderer. Every target is resolved before
+    * any is written, and is put back as it was when a guard refuses the write. An existing
+    * binding keeps its frame ({@link #bindField}); a new one gets none, since a measure's
+    * field-less frame is a static one that {@code GraphUtil.fixVisualFrame} replaces.
+    *
+    * <p>Decision (A3): the chart-level slot of a non-Gantt multi-style chart is left alone: this
+    * write does not own it, and the renderer ignores it either way. On a Gantt chart, whose start
+    * and milestone are the targets ({@link #ganttMeasureTargets}), the chart-level slot can only
+    * be a leftover, so it is cleared as {@link #setGanttField} does.
+    *
+    * @param perMeasureFrameChannels see {@link #setFrame(ChartBindingModel, String, Map, boolean,
+    *        Collection)}; color/shape/size are refused by name when the chart does not render them
+    *        per measure, since the field would be stored and never drawn.
+    * @return the indexes, within {@link #multiAggregates}, of the measures written, so the caller
+    *         can run its per-target validators ({@link #measureField}).
+    */
+   public static List<Integer> setMeasureField(ChartBindingModel model, String channel,
+                                               FieldRef field, RuntimeViewsheet rvs,
+                                               SourceInfo source,
+                                               DataRefModelFactoryService refModelService,
+                                               Collection<String> perMeasureFrameChannels,
+                                               String measure)
+      throws Exception
+   {
+      String name = requireMeasureChannel(channel, perMeasureFrameChannels);
+
+      if(field == null) {
+         throw new IllegalArgumentException(
+            "Binding the " + name + " channel needs a field. To unbind it, use " +
+            "clear_aesthetic_field instead — an absent field is not the same request as an " +
+            "explicit clear.");
+      }
+
+      List<ChartAggregateRefModel> all = multiAggregates(model);
+      List<ChartAggregateRefModel> targets = selectMeasures(all, name, measure);
+      boolean gantt = GraphTypes.isGantt(model.getChartType());
+
+      if(gantt) {
+         targets = ganttMeasureTargets(model, name, measure, targets);
+      }
+
+      List<AestheticInfo> before = new ArrayList<>();
+      List<AestheticInfo> beforeState = new ArrayList<>();
+
+      for(ChartAggregateRefModel target : targets) {
+         AestheticInfo existing = aggregateFieldOf(target, name);
+         before.add(existing);
+         beforeState.add(existing == null ? null : snapshot(existing));
+      }
+
+      try {
+         for(int i = 0; i < targets.size(); i++) {
+            ChartAggregateRefModel target = targets.get(i);
+            bindField(model, name, field, rvs, source, refModelService, before.get(i), null,
+                      info -> assignAggregateField(target, name, info));
+         }
+      }
+      catch(RuntimeException e) {
+         for(int i = 0; i < targets.size(); i++) {
+            AestheticInfo existing = before.get(i);
+
+            if(existing != null) {
+               AestheticInfo state = beforeState.get(i);
+               existing.setFullName(state.getFullName());
+               existing.setDataInfo(state.getDataInfo());
+               existing.setFrame(state.getFrame());
+            }
+
+            assignAggregateField(targets.get(i), name, existing);
+         }
+
+         throw e;
+      }
+
+      if(gantt) {
+         // A Gantt chart's chart-level slot can only be a leftover: it renders nothing but still
+         // joins the chart's query, as in setGanttField.
+         assign(model, name, null);
+      }
+
+      List<Integer> written = new ArrayList<>();
+
+      for(ChartAggregateRefModel target : targets) {
+         written.add(all.indexOf(target));
+      }
+
+      return written;
+   }
+
+   /**
+    * Bug #81486: narrows the measures a per-measure write on a Gantt chart may target to
+    * {@link #ganttFieldTargets}, so a field is never stored where it is never drawn. Only shape
+    * differs from {@link #multiAggregates}: the milestone marker takes its shape from a static
+    * frame, so {@code all} writes the start only, and naming the milestone is refused. The end
+    * field is not a target on any channel; {@link #requireTargetMeasure} already refuses it.
+    */
+   private static List<ChartAggregateRefModel> ganttMeasureTargets(
+      ChartBindingModel model, String channel, String measure,
+      List<ChartAggregateRefModel> selected)
+   {
+      List<ChartAggregateRefModel> allowed = ganttFieldTargets(model, channel);
+
+      if(isAllMeasures(measure)) {
+         if(allowed.isEmpty()) {
+            throw new IllegalArgumentException(
+               "This Gantt chart has no start field yet, and its " + channel + " channel is " +
+               "drawn from the start measure. Bind the start and end fields with " +
+               "set_chart_single_shelf first.");
+         }
+
+         return allowed;
+      }
+
+      if(!allowed.containsAll(selected)) {
+         throw new IllegalArgumentException(
+            "A Gantt chart's milestone markers never draw a " + channel + " field, so '" +
+            measure.trim() + "' cannot carry one. Name the start measure, or omit 'measure'.");
+      }
+
+      return selected;
+   }
+
+   /**
+    * Bug #80332: unbinds a channel from one measure (or all) of a multi-style chart. Nothing is
+    * written when the measure is unknown.
+    */
+   public static void clearMeasureField(ChartBindingModel model, String channel, String measure) {
+      String name = requireMeasureChannel(channel, null);
+
+      for(ChartAggregateRefModel target : selectMeasures(multiAggregates(model), name, measure)) {
+         assignAggregateField(target, name, null);
+      }
+   }
+
+   /**
+    * The field the measure at {@code index} of {@link #multiAggregates} carries for
+    * {@code channel}, for the per-target validators.
+    */
+   static AestheticInfo measureField(ChartBindingModel model, String channel, int index) {
+      List<ChartAggregateRefModel> all = multiAggregates(model);
+      return index < 0 || index >= all.size() ? null : aggregateFieldOf(all.get(index), channel);
+   }
+
+   /**
+    * Only color, shape, size and text exist on an aggregate; the node channels of a relation chart
+    * do not, and are refused here by name rather than hitting {@link #assignAggregateField}'s
+    * "Unhandled field channel".
+    */
+   static String requireMeasureChannel(String channel,
+                                               Collection<String> perMeasureFrameChannels)
+   {
+      return requireMeasureChannel(channel, perMeasureFrameChannels, false);
+   }
+
+   /**
+    * @param ordering whether the write is a per-measure sort or ranking ({@code forMeasure})
+    *                 rather than a binding ({@code measure}), which only changes the wording.
+    */
+   private static String requireMeasureChannel(String channel,
+                                               Collection<String> perMeasureFrameChannels,
+                                               boolean ordering)
+   {
+      String name = AestheticChannels.requireFieldChannel(channel, true);
+
+      if(AestheticChannels.NODE_CHANNELS.contains(name)) {
+         throw new IllegalArgumentException(
+            ordering
+               ? "Channel '" + name + "' has no per-measure field: 'forMeasure' applies to " +
+                 "color, shape, size and text only."
+               : "Channel '" + name + "' has no per-measure field: 'measure' applies to color, " +
+                 "shape, size and text only. Omit 'measure' to bind " + name + " on the chart.");
+      }
+
+      if(perMeasureFrameChannels != null && !"text".equals(name) &&
+         !perMeasureFrameChannels.contains(name))
+      {
+         throw new IllegalArgumentException(
+            ordering
+               ? "This chart type does not render the " + name + " channel per measure, so a " +
+                 "sort or ranking on one measure's " + name + " field would be stored and " +
+                 "never drawn."
+               : "This chart type does not render the " + name + " channel per measure, so a " +
+                 name + " field bound to one measure would be stored and never drawn. Omit " +
+                 "'measure' to bind " + name + " on the chart instead.");
+      }
+
+      return name;
+   }
+
+   /**
+    * The dimension a per-measure sort or ranking ({@code forMeasure}) addresses on a multi-style
+    * chart: the dimension bound to {@code channel} on that one measure, which is what that
+    * measure's colour assignment and stacking read. The Composer orders one measure's field at a
+    * time (its measure selector on {@code (all)} offers nothing to edit), so {@code all} is
+    * refused.
+    *
+    * @param column the dimension the caller means; may be blank, otherwise it must be the one the
+    *               measure holds on that channel.
+    */
+   static BDimensionRefModel requireMeasureDimension(ChartBindingModel model, String channel,
+                                                     String measure, String column,
+                                                     Collection<String> perMeasureFrameChannels)
+   {
+      String name = requireMeasureChannel(channel, perMeasureFrameChannels, true);
+
+      if(isAllMeasures(measure)) {
+         throw new IllegalArgumentException(
+            "'forMeasure' names ONE measure: the Composer orders one measure's " + name +
+            " field at a time, and so does this tool. 'all' is not supported; repeat the call " +
+            "for each measure.");
+      }
+
+      List<ChartAggregateRefModel> all = multiAggregates(model);
+
+      if(all.isEmpty()) {
+         throw new IllegalArgumentException(
+            "This chart has no measure whose " + name + " field could be sorted. Bind a measure " +
+            "with set_chart_shelf first.");
+      }
+
+      ChartAggregateRefModel target = requireTargetMeasure(all, name, measure.trim());
+      AestheticInfo info = aggregateFieldOf(target, name);
+
+      if(info == null || info.getDataInfo() == null) {
+         throw new IllegalArgumentException(
+            "Measure '" + measureLabel(target) + "' has no " + name + " field bound, so there " +
+            "is nothing to sort or rank. Bind a dimension with set_aesthetic_field (measure: '" +
+            measureLabel(target) + "') first. Measures with a " + name + " field: " +
+            describeMeasuresWithField(model, name) + ".");
+      }
+
+      if(!(info.getDataInfo() instanceof BDimensionRefModel dimension)) {
+         throw new IllegalArgumentException(
+            "Measure '" + measureLabel(target) + "' holds a measure on its " + name + " channel, " +
+            "not a dimension; only a dimension has a sort order or ranking.");
+      }
+
+      String bound = dimension.getColumnValue() == null
+         ? dimension.getName() : dimension.getColumnValue();
+
+      if(column != null && !column.isBlank() && (bound == null || !bound.equalsIgnoreCase(column))) {
+         throw new IllegalArgumentException(
+            "'" + column + "' is not the field on the " + name + " channel of measure '" +
+            measureLabel(target) + "'. It holds: " + bound + ".");
+      }
+
+      return dimension;
+   }
+
+   /**
+    * The measures of a multi-style chart that carry a field on {@code channel}, keyed by
+    * {@link #measureLabel}, in shelf order -- what a per-measure sort or ranking can address.
+    */
+   static Map<String, AestheticInfo> measureFields(ChartBindingModel model, String channel) {
+      Map<String, AestheticInfo> out = new LinkedHashMap<>();
+
+      for(ChartAggregateRefModel aggregate : multiAggregates(model)) {
+         AestheticInfo field = aggregateFieldOf(aggregate, channel);
+
+         if(field != null && field.getDataInfo() != null) {
+            out.put(measureLabel(aggregate), field);
+         }
+      }
+
+      return out;
+   }
+
+   /** The measures of {@link #measureFields}, for a refusal message. */
+   static String describeMeasuresWithField(ChartBindingModel model, String channel) {
+      Set<String> measures = measureFields(model, channel).keySet();
+      return measures.isEmpty() ? "(none)" : String.join(", ", measures);
+   }
+
+   private static List<ChartAggregateRefModel> selectMeasures(
+      List<ChartAggregateRefModel> all, String channel, String measure)
+   {
+      if(measure == null || measure.isBlank()) {
+         throw new IllegalArgumentException(
+            "'measure' must name a measure of this chart, or be 'all'.");
+      }
+
+      if(all.isEmpty()) {
+         throw new IllegalArgumentException(
+            "This chart has no measure to bind the " + channel + " channel on. Bind a measure " +
+            "with set_chart_shelf first, or omit 'measure'.");
+      }
+
+      return isAllMeasures(measure)
+         ? new ArrayList<>(all) : List.of(requireTargetMeasure(all, channel, measure.trim()));
+   }
+
    /**
     * The measures a Gantt chart draws a field channel from (#78918): the start field (the bars)
     * and, when bound, the milestone field (the markers). {@code VSFrameVisitor.getAggregates()}
@@ -450,7 +766,9 @@ public final class ChartAestheticMutator {
 
          if(!targets.isEmpty()) {
             setMultiAestheticFrame(name, spec, relationChart, targets, measure,
-                                   GraphTypes.isGantt(model.getChartType()));
+                                   GraphTypes.isGantt(model.getChartType()),
+                                   model.getStartField() instanceof ChartAggregateRefModel start
+                                      ? start.getShapeField() : null);
             return;
          }
       }
@@ -507,7 +825,7 @@ public final class ChartAestheticMutator {
 
       if(!aggregates.isEmpty()) {
          requireStaticColorOnMeasures(name, frame);
-         requireStaticLineOrTextureOnMeasures(name, frame);
+         requireStaticLineOrTextureOnMeasures(name, frame, read(model, "shape"));
          requireStaticShapeOrSizeOnMeasures(name, frame);
 
          if(measure != null) {
@@ -569,6 +887,79 @@ public final class ChartAestheticMutator {
          case "node-color" -> model.setNodeColorFrame((ColorFrameModel) frame);
          case "node-size" -> model.setNodeSizeFrame((SizeFrameModel) frame);
          default -> throw new IllegalArgumentException("Unhandled frame channel '" + name + "'.");
+      }
+   }
+
+   /**
+    * Writes a waterfall's Total (summary) bar colour or texture: the per-aggregate
+    * {@code summaryColorFrame}/{@code summaryTextureFrame} the Composer's colour and shape panes
+    * edit as an extra frame editor. Only valid on a waterfall, only for {@code color} or
+    * {@code texture}, only with a static frame, and only while no colour (resp. shape) field is
+    * bound -- the panes hide the summary editors then. Refused, not half-written, on a
+    * multi-aesthetic chart.
+    *
+    * @param measure one measure to target, or null for every measure.
+    */
+   public static void setSummaryFrame(ChartBindingModel model, String channel,
+                                      Map<String, Object> spec, boolean relationChart,
+                                      String measure, boolean multiAesthetic)
+   {
+      String name = AestheticChannels.requireFrameChannel(channel, relationChart);
+
+      if(!"color".equals(name) && !"texture".equals(name)) {
+         throw new IllegalArgumentException(
+            "'summary' (a waterfall's Total bar) applies only to the color and texture " +
+            "channels, not '" + name + "'.");
+      }
+
+      if(!GraphTypes.isWaterfall(model.getChartType())) {
+         throw new IllegalArgumentException(
+            "'summary' sets a waterfall chart's Total bar, and this chart is not a waterfall.");
+      }
+
+      if(multiAesthetic) {
+         throw new IllegalArgumentException(
+            "'summary' is not supported on a chart that renders each measure from its own " +
+            "aesthetic fields (multi-aesthetic); there is no single Total bar frame to set.");
+      }
+
+      AestheticInfo bound = "color".equals(name) ? read(model, "color") : read(model, "shape");
+
+      if(bound != null) {
+         throw new IllegalArgumentException(
+            "'" + fieldNameOf(bound) + "' is bound to the " + ("color".equals(name) ? "color" :
+            "shape") + " channel, and the Composer shows the Total bar's " + name + " only while " +
+            "that channel is empty. Clear the field with clear_aesthetic_field first.");
+      }
+
+      VisualFrameModel frame = VisualFrameAliases.create(name, spec, relationChart);
+
+      if(!(frame instanceof StaticColorModel) && !(frame instanceof StaticTextureModel)) {
+         throw new IllegalArgumentException(
+            "The Total bar takes a static " + name + " frame, e.g. {type: \"static\", " + name +
+            ": ...}; a '" + spec.get("type") + "' frame cannot be used with 'summary'.");
+      }
+
+      List<ChartAggregateRefModel> targets = aggregates(model);
+
+      if(targets.isEmpty()) {
+         throw new IllegalArgumentException("This chart has no measure whose Total bar to set.");
+      }
+
+      if(measure != null) {
+         targets = List.of(requireTargetMeasure(targets, name, measure));
+      }
+
+      for(ChartAggregateRefModel aggregate : targets) {
+         VisualFrameModel copy = VisualFrameAliases.create(name, spec, relationChart);
+         copy.setSummary(true);
+
+         if("color".equals(name)) {
+            aggregate.setSummaryColorFrame((ColorFrameModel) copy);
+         }
+         else {
+            aggregate.setSummaryTextureFrame((TextureFrameModel) copy);
+         }
       }
    }
 
@@ -1352,7 +1743,9 @@ public final class ChartAestheticMutator {
     * cannot take a field of their own at all) and a different reason the value must be fixed (shape/
     * line/texture share one frame family; colour does not).
     */
-   private static void requireStaticLineOrTextureOnMeasures(String channel, VisualFrameModel frame) {
+   private static void requireStaticLineOrTextureOnMeasures(String channel, VisualFrameModel frame,
+                                                            AestheticInfo shapeField)
+   {
       boolean isLine = "line".equals(channel);
       boolean isTexture = "texture".equals(channel);
 
@@ -1364,6 +1757,13 @@ public final class ChartAestheticMutator {
          return;
       }
 
+      // Bug #79006: shape IS bound, but its frame belongs to the OTHER family (area/line charts
+      // carry a line frame in the shape slot, bar/pie a texture frame), so this channel has no
+      // field of its own to vary over. Telling the caller to bind shape first would be circular.
+      if(shapeField != null) {
+         throw boundShapeFieldRefusal(channel, shapeField);
+      }
+
       throw new IllegalArgumentException(
          "The " + channel + " channel has no field bound, so its frame is the one fixed " + channel +
          " value every measure is drawn in — only {type: \"static\", " + channel + ": ...} can go " +
@@ -1373,6 +1773,33 @@ public final class ChartAestheticMutator {
          "which drives shape, line and texture together, then set this frame. (Storing it here does " +
          "not merely go unrendered — on a chart that renders " + channel + " per measure this stops " +
          "the chart rendering at all.)");
+   }
+
+   /**
+    * Bug #79343: the refusal for a line/texture frame that varies by category when shape IS bound.
+    * Cause axis: which frame family the bound shape field holds (line, texture, or plain shape) —
+    * the line/texture channel has no field of its own, so telling the caller to bind shape first
+    * would be circular. Shared by the per-measure, multi-style and chart-level (radar) paths.
+    */
+   private static IllegalArgumentException boundShapeFieldRefusal(String channel,
+                                                                  AestheticInfo shapeField)
+   {
+      VisualFrameModel shapeFrame = shapeField.getFrame();
+      String thisPicker = "line".equals(channel) ? "line picker" : "texture picker";
+      String slotPicker = shapeFrame instanceof LineFrameModel ? "line picker"
+         : shapeFrame instanceof TextureFrameModel ? "texture picker" : "shape picker";
+      String other = shapeFrame instanceof LineFrameModel ? "line"
+         : shapeFrame instanceof TextureFrameModel ? "texture" : "shape";
+      String shapeSlot = "its shape field '" + fieldNameOf(shapeField) + "' is bound, but this " +
+         "chart type's shape slot uses the " + slotPicker + ", not the " + thisPicker + ", so " +
+         "the " + channel + " channel has no field of its own to vary over. ";
+
+      return new IllegalArgumentException(
+         "The " + channel + " channel cannot vary by category on this chart: " + shapeSlot +
+         "To vary by category, call set_visual_frame with channel: \"" + other + "\" and " +
+         "{type: \"categorical\"}; for one fixed " + channel + " value use {type: \"static\", " +
+         channel + ": ...}; or use set_chart_type to switch to a chart type whose shape slot uses " +
+         "the " + thisPicker + ".");
    }
 
    /**
@@ -1514,6 +1941,17 @@ public final class ChartAestheticMutator {
       return out;
    }
 
+   /** The first measure's text field that is bound, so a text binding on a later measure reads. */
+   private static AestheticInfo firstTextField(List<ChartAggregateRefModel> targets) {
+      for(ChartAggregateRefModel target : targets) {
+         if(target.getTextField() != null) {
+            return target.getTextField();
+         }
+      }
+
+      return null;
+   }
+
    /**
     * The field a measure carries for a frame channel: its own colour/shape/size field, or for
     * line/texture its shape field when that holds a frame of the family (the per-measure sibling
@@ -1542,11 +1980,15 @@ public final class ChartAestheticMutator {
     *
     * @param gantt whether the chart is a Gantt chart, which is multi-aesthetic whatever its
     *              multi-style setting, so the refusal must not offer turning multi-style off.
+    * @param ganttShape the Gantt chart's shape field. It lives on the start field only, so the
+    *                   question "is shape bound" is chart-level there, whichever measure is
+    *                   targeted; ignored on any other chart (shape is per measure there).
     */
    private static void setMultiAestheticFrame(String name, Map<String, Object> spec,
                                               boolean relationChart,
                                               List<ChartAggregateRefModel> targets,
-                                              String measure, boolean gantt)
+                                              String measure, boolean gantt,
+                                              AestheticInfo ganttShape)
    {
       List<ChartAggregateRefModel> selected = measure == null
          ? targets : List.of(requireTargetMeasure(targets, name, measure));
@@ -1558,18 +2000,27 @@ public final class ChartAestheticMutator {
          VisualFrameModel frame = VisualFrameAliases.create(name, spec, relationChart);
 
          if(field == null) {
+            AestheticInfo shapeField = gantt ? ganttShape : aggregate.getShapeField();
+
             try {
                requireStaticColorOnMeasures(name, frame);
-               requireStaticLineOrTextureOnMeasures(name, frame);
+               requireStaticLineOrTextureOnMeasures(name, frame, shapeField);
                requireStaticShapeOrSizeOnMeasures(name, frame);
             }
             catch(IllegalArgumentException e) {
                // Bug #78918: a Gantt chart is multi-aesthetic whatever its multi-style setting,
                // and set_aesthetic_field binds the field onto its measures directly.
-               throw new IllegalArgumentException(gantt
+               // Bug #80119: only the bound-shape refusal of the line/texture channels is circular
+               // advice (it already names the channel to use); a colour/size/shape refusal on a
+               // Gantt chart keeps its start/milestone guidance.
+               boolean boundShapeRefusal = shapeField != null &&
+                  ("line".equals(name) || "texture".equals(name));
+               throw new IllegalArgumentException(gantt && !boundShapeRefusal
                   ? e.getMessage() + " This is a Gantt chart: bind a field with " +
                     "set_aesthetic_field first (it goes onto the start and milestone measures), " +
                     "then set this frame. Measure: " + measureLabel(aggregate) + "."
+                  : gantt || aggregate.getShapeField() != null
+                  ? e.getMessage() + " Measure: " + measureLabel(aggregate) + "."
                   : e.getMessage() + " This chart is multi-style, where set_aesthetic_field is " +
                     "refused: turn multi-style off (set_chart_type multi:false), bind the field, " +
                     "then turn it back on. Measure: " + measureLabel(aggregate) + ".");
@@ -1624,6 +2075,11 @@ public final class ChartAestheticMutator {
       }
 
       boolean lineOrTexture = "line".equals(channel) || "texture".equals(channel);
+      AestheticInfo boundShape = lineOrTexture ? read(model, "shape") : null;
+
+      if(boundShape != null) {
+         throw boundShapeFieldRefusal(channel, boundShape);
+      }
 
       throw new IllegalArgumentException(
          "The " + channel + " channel has no field bound, so this chart type draws it as one " +
@@ -1743,6 +2199,29 @@ public final class ChartAestheticMutator {
    }
 
    /**
+    * A waterfall's Total bar frames, per measure, so what {@link #setSummaryFrame} writes can be
+    * read back. Null for any other chart type.
+    */
+   private static List<Map<String, Object>> describeSummary(ChartBindingModel model) {
+      if(!GraphTypes.isWaterfall(model.getChartType())) {
+         return null;
+      }
+
+      List<Map<String, Object>> out = new ArrayList<>();
+
+      for(ChartAggregateRefModel aggregate : aggregates(model)) {
+         Map<String, Object> entry = new LinkedHashMap<>();
+         entry.put("measure", measureLabel(aggregate));
+         entry.put("summaryColor", VisualFrameAliases.describe(aggregate.getSummaryColorFrame()));
+         entry.put("summaryTexture",
+                   VisualFrameAliases.describe(aggregate.getSummaryTextureFrame()));
+         out.add(entry);
+      }
+
+      return out;
+   }
+
+   /**
     * @param multiAesthetic see {@code setFrame}'s parameter of that name. The read must agree with
     *                       the write: in that mode the chart-level slot is a decoy the renderer
     *                       ignores, so {@code field}/{@code frame} come from the measures instead
@@ -1775,6 +2254,12 @@ public final class ChartAestheticMutator {
                                           sizeSupported, colorShapeSupported,
                                           shapeFamilySupported, multiAesthetic));
          }
+      }
+
+      List<Map<String, Object>> summary = describeSummary(model);
+
+      if(summary != null) {
+         out.put("summaryFrames", summary);
       }
 
       return out;
@@ -2003,8 +2488,12 @@ public final class ChartAestheticMutator {
       Map<String, Object> view = new LinkedHashMap<>();
       // Multi-aesthetic (#77024 P1): the renderer reads each measure's own field and never the
       // chart-level one, so the chart-level slot is ignored here even when it holds a leftover.
+      // Bug #80669: text has no frame, so it is never in perMeasureFrameChannels (which also
+      // drives write validation), yet a multi-style chart still keeps it on each measure (Gantt is read below).
+      boolean textPerMeasure = multiAesthetic && "text".equals(channel) &&
+         !GraphTypes.isGantt(model.getChartType());
       List<ChartAggregateRefModel> multiTargets =
-         multiAesthetic && perMeasureFrameChannels.contains(channel)
+         multiAesthetic && (perMeasureFrameChannels.contains(channel) || textPerMeasure)
             ? multiAggregates(model) : List.of();
       boolean multiView = !multiTargets.isEmpty();
       // Bug #78918: a Gantt chart's field channels are written to its measures
@@ -2018,7 +2507,8 @@ public final class ChartAestheticMutator {
       AestheticInfo info = ganttField
          ? (ganttTargets.isEmpty() ? null : aggregateFieldOf(ganttTargets.get(0), channel))
          : multiView
-         ? aggregateFieldFor(multiTargets.get(0), channel)
+         ? (textPerMeasure ? firstTextField(multiTargets)
+            : aggregateFieldFor(multiTargets.get(0), channel))
          : reportedField(model, channel, perMeasureFrameChannels);
       // The binding set_aesthetic_field can write back: the chart-level slot's, or on a Gantt
       // chart the measures' own, which is where that write puts it.
@@ -2033,13 +2523,40 @@ public final class ChartAestheticMutator {
       view.put("fieldRef", writableField == null || writableField.getDataInfo() == null
          ? null : FieldRefFactory.from(writableField.getDataInfo()));
       view.put("frame", VisualFrameAliases.describe(
-         multiView ? renderedAggregateFrameOf(multiTargets.get(0), channel)
+         multiView && !textPerMeasure ? renderedAggregateFrameOf(multiTargets.get(0), channel)
             : ganttField && info != null ? info.getFrame()
             : frameOf(model, channel, perMeasureFrameChannels)));
       view.put("acceptsField", acceptsFieldWrite(channel, sizeSupported, colorShapeSupported,
                                                  shapeFamilySupported, multiAesthetic,
                                                  ganttField, ganttTargets));
       view.put("acceptsFrame", acceptsFrame(channel, colorShapeSupported));
+
+      if(multiView) {
+         // Bug #79998: fieldRef is null here by design, which hid each measure's own field and
+         // the calculator it carries. Read-only; set_aesthetic_field stays refused in this mode.
+         Map<String, Object> refsByMeasure = new LinkedHashMap<>();
+
+         Map<String, Object> sortsByMeasure = new LinkedHashMap<>();
+
+         for(ChartAggregateRefModel aggregate : multiTargets) {
+            AestheticInfo field = aggregateFieldFor(aggregate, channel);
+
+            if(field != null && field.getDataInfo() != null) {
+               refsByMeasure.put(measureLabel(aggregate),
+                                 FieldRefFactory.from(field.getDataInfo()));
+
+               if(field.getDataInfo() instanceof BDimensionRefModel dimension) {
+                  sortsByMeasure.put(measureLabel(aggregate),
+                                     DimensionSortRanking.describe(dimension));
+               }
+            }
+         }
+
+         view.put("fieldRefsByMeasure", refsByMeasure);
+         // The order and ranking of each measure's dimension field: what set_chart_field_sort /
+         // set_chart_field_ranking write with forMeasure.
+         view.put("sortsByMeasure", sortsByMeasure);
+      }
 
       Map<String, Object> perMeasureFrame =
          divergentMeasureFrames(model, channel, chartLevelField, perMeasureFrameChannels,
@@ -2051,7 +2568,8 @@ public final class ChartAestheticMutator {
 
       Map<String, Object> perMeasureField = ganttField
          ? divergentFields(ganttTargets, channel)
-         : divergentMeasureFields(model, channel, chartLevelField, perMeasureFrameChannels,
+         : divergentMeasureFields(model, channel, chartLevelField,
+                                  textPerMeasure ? Set.of(channel) : perMeasureFrameChannels,
                                   multiTargets);
 
       if(perMeasureField != null) {

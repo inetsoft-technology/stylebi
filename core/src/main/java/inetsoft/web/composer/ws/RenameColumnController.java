@@ -1118,6 +1118,18 @@ public class RenameColumnController extends WorksheetController {
    }
 
    /**
+    * Carries a rename of one of {@code table}'s own columns through the table's own condition
+    * lists (pre, post, ranking and the MV lists), the same way {@link #renameColumn} does.
+    */
+   public static void renameOwnConditionLists(TableAssembly table, ColumnRef ocol,
+                                              ColumnRef ncol)
+   {
+      for(ConditionListWrapper conds : conditionLists(table)) {
+         renameConditionList(conds, ocol, ncol);
+      }
+   }
+
+   /**
     * Rename sort info.
     */
    private static void renameSortInfo(SortInfo sinfo, ColumnRef ocol, ColumnRef ncol) {

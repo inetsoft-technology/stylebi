@@ -98,4 +98,64 @@ class AerospikeRuntimeCatalogTest {
 
       assertTrue(ex.getMessage().contains("no namespace configured"));
    }
+
+   @Test
+   void testDataSource_nullNamespace_failsFastNamingMissingNamespace() {
+      AerospikeDataSource ds = new AerospikeDataSource();
+      ds.setName("as1");
+      ds.setHost(UNROUTABLE_HOST);
+      ds.setNamespace(null);
+      AerospikeRuntime runtime = new AerospikeRuntime();
+
+      Exception ex = assertTimeout(Duration.ofSeconds(2),
+         () -> assertThrows(Exception.class, () -> runtime.testDataSource(ds, null)));
+
+      assertTrue(ex.getMessage().contains("no namespace configured"));
+      assertFalse(ex.getMessage().contains("null"));
+   }
+
+   @Test
+   void testDataSource_blankNamespace_failsFastNamingMissingNamespace() {
+      AerospikeDataSource ds = new AerospikeDataSource();
+      ds.setName("as1");
+      ds.setHost(UNROUTABLE_HOST);
+      ds.setNamespace("  ");
+      AerospikeRuntime runtime = new AerospikeRuntime();
+
+      Exception ex = assertTimeout(Duration.ofSeconds(2),
+         () -> assertThrows(Exception.class, () -> runtime.testDataSource(ds, null)));
+
+      assertTrue(ex.getMessage().contains("no namespace configured"));
+      assertFalse(ex.getMessage().contains("null"));
+   }
+
+   @Test
+   void constructUrl_nullNamespace_doesNotRenderNull() throws Exception {
+      AerospikeDataSource ds = new AerospikeDataSource();
+      ds.setHost("h");
+      ds.setNamespace(null);
+      java.lang.reflect.Method m =
+         AerospikeRuntime.class.getDeclaredMethod("constructUrl", AerospikeDataSource.class);
+      m.setAccessible(true);
+
+      String url = (String) m.invoke(new AerospikeRuntime(), ds);
+
+      assertTrue(url.endsWith("/"));
+      assertFalse(url.contains("null"));
+   }
+
+   @Test
+   void testDataSource_namespaceSet_unreachableHost_surfacesDriverError() {
+      AerospikeDataSource ds = new AerospikeDataSource();
+      ds.setName("as1");
+      ds.setHost("127.0.0.1");
+      ds.setPort(1);
+      ds.setNamespace("test");
+      AerospikeRuntime runtime = new AerospikeRuntime();
+
+      Throwable ex = assertTimeout(Duration.ofSeconds(5),
+         () -> assertThrows(Throwable.class, () -> runtime.testDataSource(ds, null)));
+
+      assertFalse(String.valueOf(ex.getMessage()).contains("no namespace configured"));
+   }
 }

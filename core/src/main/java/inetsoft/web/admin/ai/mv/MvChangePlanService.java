@@ -64,8 +64,9 @@ public class MvChangePlanService {
     *                                 list, an unrecognized verb, a duplicate mv name across
     *                                 entries, a missing/blank required field, an mvName not present
     *                                 in the named analysisId's candidate list (create/set_cycle),
-    *                                 a non-empty cycle that is not an existing data cycle, or
-    *                                 an mvName that does not currently exist (delete).
+    *                                 a non-empty cycle that is not an existing data cycle, an
+    *                                 mvName that does not currently exist (delete), or an mvName
+    *                                 that has not been created yet (set_cycle).
     * @throws AnalysisExpiredException if a referenced analysisId is unknown or has expired.
     */
    public ResolvedPlan resolve(MvChangePlanRequest req, Principal user) throws Exception {
@@ -119,7 +120,8 @@ public class MvChangePlanService {
                                     Map<String, List<MVSupportService.MVStatus>> candidatesByAnalysisId,
                                     CycleNames cycleNames, Principal user) throws Exception
    {
-      requireCandidate(fc, candidatesByAnalysisId, user);
+      MVSupportService.MVStatus status = requireCandidate(fc, candidatesByAnalysisId, user);
+      requireSourcesExist(fc, status);
       requireKnownCycle(fc, cycleNames);
       boolean noData = fc.source.getNoData() == null || fc.source.getNoData();
       // Mirrors applyCreate's gating in MvChangesetApplyService so this preview string describes
@@ -138,10 +140,39 @@ public class MvChangePlanService {
    {
       MVSupportService.MVStatus status = requireCandidate(fc, candidatesByAnalysisId, user);
       requireKnownCycle(fc, cycleNames);
+
+      // Bug #82221: MVSupportService.setDataCycle(List, AnalysisResult, ...) persists the
+      // candidate's definition via mvManager.add and fires MV_CHANGE_EVENT, so on a candidate that
+      // does not exist yet it would register the mv (and a DataCycle task) at low risk. Use the
+      // live existence check; MVStatus.isExists() is only as fresh as the analysis.
+      if(!mvGateway.existsInOrg(fc.mvName, orgId)) {
+         throw new IllegalArgumentException(
+            fc.label + ".mvNames: materialized view \"" + fc.mvName + "\" has not been created " +
+            "yet; set_cycle only retargets an existing materialized view (applying it to an " +
+            "analysis candidate would register the view without a create). Use verb=\"create\" " +
+            "with cycle to create it on that cycle.");
+      }
+
       String currentCycle = status.getDefinition().getCycle();
       return new PlanChange(fc.mvName, orgId, currentCycle, fc.source.getCycle(),
                             AdminChangeRecord.RISK_LOW, AdminChangeRecord.SCOPE_STORAGE, true,
                             "set mv data cycle");
+   }
+
+   /** Refuses a create whose source viewsheet, worksheet or parent viewsheet was deleted after the
+    * analysis. The cached candidate would still build from its own worksheet copy, producing an MV
+    * whose source no longer exists. Create only: set_cycle targets an existing MV and never reads
+    * the source. */
+   private void requireSourcesExist(FlatChange fc, MVSupportService.MVStatus status)
+      throws Exception
+   {
+      List<String> missing = mvGateway.missingSources(status.getDefinition());
+
+      if(!missing.isEmpty()) {
+         throw new IllegalArgumentException(
+            fc.label + ".mvNames: the source of \"" + fc.mvName + "\" no longer exists (" +
+            String.join(", ", missing) + "); re-run analyze_mv to get the current candidates");
+      }
    }
 
    /** Refuses a non-empty {@code cycle} that is not the name of an existing data cycle -- the same

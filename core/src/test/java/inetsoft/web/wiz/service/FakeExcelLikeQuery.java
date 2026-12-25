@@ -80,6 +80,11 @@ public class FakeExcelLikeQuery extends TabularQuery {
       return sheetNames;
    }
 
+   /** Reached by name, like {@code OneDriveQuery}'s: why the filled query is ambiguous, or null. */
+   public String getAmbiguousSheetRefusal() {
+      return ambiguousSheetRefusal;
+   }
+
    // Test-only setup, not @Property -- never reachable through the query contract.
 
    public void setRootFolderForTest(String rootFolder) {
@@ -94,9 +99,14 @@ public class FakeExcelLikeQuery extends TabularQuery {
       this.sheetNames = sheetNames;
    }
 
+   public void setAmbiguousSheetRefusalForTest(String refusal) {
+      this.ambiguousSheetRefusal = refusal;
+   }
+
    private File fileFolder;
    private String excelSheet;
    private String rootFolder;
    private boolean excel;
    private String[] sheetNames = new String[0];
+   private String ambiguousSheetRefusal;
 }

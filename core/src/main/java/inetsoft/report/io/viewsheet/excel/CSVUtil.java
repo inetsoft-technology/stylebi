@@ -59,7 +59,13 @@ public class CSVUtil {
       if(box.isPresent()) {
          vs.updateCSSFormat("xlsx", null, box.get());
 
-         try {
+         // This read runs before the export. A table script that fails must be skipped here as
+         // in the export, or the failed read leaves a cached null table the export then reads
+         // (Bug #81796). The skip is not this export's mark: forget it unless one was already set.
+         ViewsheetSandbox sandbox = box.get();
+         boolean marked = sandbox.getExportSkippedScript() != null;
+
+         try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
             for(Assembly assembly : vs.getAssemblies()) {
                if(assembly instanceof TableDataVSAssembly) {
                   TableLens lens = box.get().getVSTableLens(assembly.getAbsoluteName(), false);
@@ -72,6 +78,11 @@ public class CSVUtil {
             }
          }
          catch(Exception ignore) {
+         }
+         finally {
+            if(!marked) {
+               sandbox.clearExportSkippedScript();
+            }
          }
       }
 
@@ -110,6 +121,9 @@ public class CSVUtil {
       TableDateComparisonFormat dcDatePartFormat = new TableDateComparisonFormat(null);
 
       for(int r = keepHeader ? 0 : table.getHeaderRowCount(); table.moreRows(r); r++) {
+         // true once a field has been written on this row (hidden columns are skipped)
+         boolean wrote = false;
+
          for(int c = 0; c < cols; c++) {
             Object obj;
             boolean specialType = false;
@@ -126,9 +140,11 @@ public class CSVUtil {
                obj = ExportUtil.getObject(table, r, c, fmt, false);
             }
 
-            if(c > 0) {
+            if(wrote) {
                writer.print(delim);
             }
+
+            wrote = true;
 
             if(obj instanceof DCMergeDatesCell) {
                obj = ((DCMergeDatesCell) obj).getFormatedOriginalDate();
@@ -182,7 +198,7 @@ public class CSVUtil {
          return false;
       }
 
-      return str.contains(delim) || str.contains("\"");
+      return str.contains(delim) || str.contains("\"") || str.contains("\r") || str.contains("\n");
    }
 
    public static boolean needExport(VSAssembly assembly) {

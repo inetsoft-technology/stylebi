@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.internal.binding.BaseField;
@@ -38,22 +39,36 @@ import inetsoft.util.TimedQueue;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.erm.XEntity;
+import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XEmbeddedTable;
+import inetsoft.uql.util.XUtil;
+import inetsoft.report.internal.table.TableFormat;
 import inetsoft.util.script.ScriptEnv;
 import inetsoft.util.script.ScriptEnvRepository;
 import java.awt.Point;
+import java.text.Format;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Enumeration;
+import inetsoft.web.composer.ws.PasteAssembliesResult;
+import inetsoft.web.composer.ws.PasteAssembliesServiceProxy;
 import inetsoft.web.composer.ws.RenameColumnController;
 import inetsoft.web.composer.ws.WorksheetControllerService;
 import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
 import inetsoft.web.composer.ws.dialog.ExpressionDialogService;
+import inetsoft.web.composer.ws.dialog.ExpressionNameSupport;
+import inetsoft.web.composer.ws.event.WSPasteAssembliesEvent;
 import inetsoft.web.composer.ws.joins.InnerJoinService;
 import inetsoft.web.composer.ws.joins.JoinUtil;
-import inetsoft.web.wiz.viewsheet.WizStrictValueParser;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
+import inetsoft.web.wiz.script.PaneScopeService;
 import inetsoft.web.wiz.pairing.*;
+import inetsoft.web.wiz.model.DatabaseTableMeta;
+import inetsoft.web.wiz.service.MetadataApiService;
 import inetsoft.web.wiz.service.RenderNotReadyException;
 import inetsoft.web.wiz.service.RenderWaitSupport;
 import inetsoft.web.wiz.service.RuntimeHeartbeatKeepAlive;
@@ -63,10 +78,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Session-resolved edit service for worksheets.
@@ -97,7 +120,6 @@ public class WorksheetEditService {
     *                                {@code ScriptEditService}'s optional-{@code CalcFieldService}
     *                                shape.
     */
-   @Autowired
    public WorksheetEditService(SheetSessionService sessions,
                                SheetRuntimeAccess runtimeAccess,
                                SheetAgentBroadcastService broadcast,
@@ -105,6 +127,64 @@ public class WorksheetEditService {
                                InnerJoinService innerJoinService,
                                ExpressionDialogService expressionDialogService)
    {
+      this(sessions, runtimeAccess, broadcast, securityEngine, innerJoinService,
+           expressionDialogService, null);
+   }
+
+   /**
+    * @param worksheetEngine reads a bound table's source columns so a new expression column
+    *                        cannot take the name of a source column that is merely not selected
+    *                        (Bug #81675); {@code null} skips that check.
+    */
+   public WorksheetEditService(SheetSessionService sessions,
+                               SheetRuntimeAccess runtimeAccess,
+                               SheetAgentBroadcastService broadcast,
+                               SecurityEngine securityEngine,
+                               InnerJoinService innerJoinService,
+                               ExpressionDialogService expressionDialogService,
+                               WorksheetService worksheetEngine)
+   {
+      this(sessions, runtimeAccess, broadcast, securityEngine, innerJoinService,
+           expressionDialogService, worksheetEngine, null);
+   }
+
+   /**
+    * @param metadataApiService reads the columns of a physical-table-bound table from the
+    *                           datasource metadata, which {@code worksheetEngine} cannot
+    *                           (Bug #81675); {@code null} skips the source-column check for
+    *                           such tables.
+    */
+   public WorksheetEditService(SheetSessionService sessions,
+                               SheetRuntimeAccess runtimeAccess,
+                               SheetAgentBroadcastService broadcast,
+                               SecurityEngine securityEngine,
+                               InnerJoinService innerJoinService,
+                               ExpressionDialogService expressionDialogService,
+                               WorksheetService worksheetEngine,
+                               MetadataApiService metadataApiService)
+   {
+      this(sessions, runtimeAccess, broadcast, securityEngine, innerJoinService,
+           expressionDialogService, worksheetEngine, metadataApiService, null);
+   }
+
+   /**
+    * @param pasteAssembliesService the Composer's worksheet paste, behind {@code paste_assemblies}
+    *                               ({@code null} only where that op is not exercised)
+    */
+   @Autowired
+   public WorksheetEditService(SheetSessionService sessions,
+                               SheetRuntimeAccess runtimeAccess,
+                               SheetAgentBroadcastService broadcast,
+                               SecurityEngine securityEngine,
+                               InnerJoinService innerJoinService,
+                               ExpressionDialogService expressionDialogService,
+                               WorksheetService worksheetEngine,
+                               MetadataApiService metadataApiService,
+                               PasteAssembliesServiceProxy pasteAssembliesService)
+   {
+      this.pasteAssembliesService = pasteAssembliesService;
+      this.metadataApiService = metadataApiService;
+      this.worksheetEngine = worksheetEngine;
       this.sessions = sessions;
       this.runtimeAccess = runtimeAccess;
       this.broadcast = broadcast;
@@ -129,7 +209,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -156,7 +236,8 @@ public class WorksheetEditService {
       };
 
       Editor editor = new Editor(rws.getWorksheet(), agent, securityEngine, innerJoinService,
-         expressionDialogService, scriptEnvSupplier);
+         expressionDialogService, scriptEnvSupplier,
+         t -> sourceColumnsOf(rws, t));
 
       // Bug #79074: a mutator can itself execute a live query synchronously (e.g.
       // convertToEmbedded's AssetEventUtil.convertEmbeddedTable -> box.getTableLens(...)), which
@@ -174,6 +255,7 @@ public class WorksheetEditService {
       // fully-synchronous case, and a mutator with its own background-surviving timeout keeps
       // itself protected via its own inner wrap regardless of what this outer one does.
       TimedQueue.TimedRunnable heartbeat = RuntimeHeartbeatKeepAlive.start(rws);
+      Set<Assembly> before = snapshotAssemblies(rws);
 
       try {
          mutation.accept(editor);
@@ -194,10 +276,14 @@ public class WorksheetEditService {
 
       // Checkpoint saved after the mutation so redo restores the post-edit state,
       // matching the @Undoable / makeUndoable pattern used by the standard WS controllers.
+      // Before the checkpoint, so undo then redo of the creating edit restores the columns too:
+      // redo does not run initNewAssemblies and its refreshAssemblies can be starved again.
+      initNewAssemblies(rws, before);
       rws.addCheckpoint(rws.getWorksheet().prepareCheckpoint());
-      refreshAssemblies(rws);
+      editor.unrevalidatedNote = unrevalidatedNote(refreshAssemblies(rws));
 
       broadcast.broadcastRefresh(rws, SheetType.WORKSHEET, session.runtimeId(), agent);
+      broadcast.focusSheet(rws, session.runtimeId());
    }
 
    /**
@@ -213,7 +299,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -238,7 +324,298 @@ public class WorksheetEditService {
       rws.addCheckpoint(rws.getWorksheet().prepareCheckpoint());
       refreshAssemblies(rws);
       broadcast.broadcastRefresh(rws, SheetType.WORKSHEET, session.runtimeId(), agent);
+      broadcast.focusSheet(rws, session.runtimeId());
       return result;
+   }
+
+   /**
+    * The Composer's worksheet paste: copy or cut several assemblies, in one step, inside this
+    * worksheet or from another worksheet this agent holds a session on.
+    *
+    * <p>The copy itself is {@code PasteAssembliesService#pasteAssemblies}, the service behind the
+    * Composer's Paste, so naming, dependency order and re-pointing a copied join/mirror at the
+    * copied sources are the Composer's. This method adds only what a browser-less caller needs:
+    * a validated, authorized source session, the old-to-new names, the skipped assemblies, and
+    * the source-side removal of a cross-worksheet cut (the Composer leaves that to the client).
+    *
+    * @param targetToken the session of the worksheet pasted into (the endpoint's path token)
+    * @param sourceToken the session of the worksheet copied from, or {@code null}/blank for this
+    *                    worksheet; a token only, never a runtime id
+    * @param cut         {@code true} to cut instead of copy
+    * @param names       the assemblies to copy or cut
+    * @param x           left of the pasted set, or {@code null} for the default
+    * @param y           top of the pasted set, or {@code null} for the default
+    * @param agent       the agent's principal
+    * @throws PairingException naming the offending field when the request is refused; nothing has
+    *                          been changed then
+    */
+   public PasteAssembliesOutcome pasteAssemblies(String targetToken, String sourceToken,
+                                                 boolean cut, List<String> names, Integer x,
+                                                 Integer y, Principal agent)
+      throws Exception
+   {
+      if(pasteAssembliesService == null) {
+         throw new PairingException(PairingException.Kind.INTERNAL,
+                                    "paste_assemblies is not available on this server");
+      }
+
+      List<String> requested = new ArrayList<>();
+
+      if(names != null) {
+         for(String name : names) {
+            if(name != null && !name.isBlank() && !requested.contains(name.strip())) {
+               requested.add(name.strip());
+            }
+         }
+      }
+
+      if(requested.isEmpty()) {
+         throw new PairingException(
+            "tables: name at least one assembly to " + (cut ? "cut" : "copy") + ".");
+      }
+
+      String agentKey = agentKey(agent);
+      JoinSession target = sessions.resolve(targetToken, agentKey);
+
+      if(target == null) {
+         throw SheetSessionService.notLive(sessions, targetToken,
+                                    "Invalid or expired session: " + targetToken);
+      }
+
+      // The source is resolved from a token, never a runtime id taken from the request: once the
+      // destination session is authorized, the engine hands any runtime id to a paired-agent
+      // principal, so the token is what proves this agent holds the source worksheet.
+      boolean same = sourceToken == null || sourceToken.isBlank();
+      JoinSession source = target;
+
+      if(!same) {
+         source = sessions.resolve(sourceToken, agentKey);
+
+         if(source == null) {
+            throw new PairingException(
+               "sourceSession: invalid, expired, or not held by this login. Pass the session token "
+               + "of a worksheet you have connected (connect_sheet), or omit it to paste inside "
+               + "this worksheet.");
+         }
+
+         if(source.sheetType() != SheetType.WORKSHEET) {
+            throw new PairingException(
+               "sourceSession: that session is not a worksheet. Only assemblies of another "
+               + "worksheet can be pasted.");
+         }
+
+         try {
+            PaneScopeService.requireWholeSheetSession(source);
+         }
+         catch(PairingException e) {
+            throw new PairingException("sourceSession: " + e.getMessage());
+         }
+
+         if(ViewerModePolicy.isViewer(source, runtimeAccess)) {
+            throw new PairingException(
+               "sourceSession: that session is a read-only viewer session; assemblies cannot be "
+               + "copied or cut from it.");
+         }
+
+         if(source.runtimeId().equals(target.runtimeId())) {
+            throw new PairingException(
+               "sourceSession: that is the session of the worksheet being pasted into. Omit "
+               + "sourceSession to " + (cut ? "cut" : "copy") + " inside this worksheet.");
+         }
+      }
+
+      RuntimeWorksheet trws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
+         SheetType.WORKSHEET, target.runtimeId(), agent);
+      RuntimeWorksheet srws = same ? trws : (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
+         SheetType.WORKSHEET, source.runtimeId(), agent);
+      Worksheet sws = srws.getWorksheet();
+      java.awt.Point topLeft = new java.awt.Point(Integer.MAX_VALUE, Integer.MAX_VALUE);
+
+      for(String name : requested) {
+         Assembly a = sws.getAssembly(name);
+
+         if(!(a instanceof WSAssembly wsa)) {
+            throw new PairingException(
+               "tables: no assembly named '" + name + "' in " +
+               (same ? "this worksheet" : "the source worksheet") + ".");
+         }
+
+         // A hidden copy backs a mirror; a mirror of another worksheet brings its own copies
+         // along when it is pasted (bug #78037), so the copy is never requested on its own.
+         if(wsa.isOuter()) {
+            throw new PairingException(
+               "tables: '" + name + "' is a hidden copy that backs a mirror and cannot be " +
+               (cut ? "cut" : "copied") + " on its own. Paste the mirror itself.");
+         }
+
+         java.awt.Point pos = wsa.getPixelOffset();
+
+         if(pos != null) {
+            topLeft.x = Math.min(topLeft.x, pos.x);
+            topLeft.y = Math.min(topLeft.y, pos.y);
+         }
+      }
+
+      if(topLeft.x == Integer.MAX_VALUE) {
+         topLeft.setLocation(0, 0);
+      }
+
+      WSPasteAssembliesEvent event = new WSPasteAssembliesEvent();
+      event.setAssemblies(requested.toArray(new String[0]));
+      event.setSourceRuntimeId(same ? target.runtimeId() : source.runtimeId());
+      event.setCut(cut);
+      // The Composer pastes at the pointer. Without one a same-worksheet copy lands offset from
+      // the original (as duplicate_assembly does); a cut or another worksheet keeps the position.
+      int offset = same && !cut ? 40 : 0;
+      event.setLeft(x != null ? x : topLeft.x + offset);
+      event.setTop(y != null ? y : topLeft.y + offset);
+
+      PasteAssembliesResult result = applyOnRuntime(
+         targetToken, agent, rws -> runPaste(rws, event, agent));
+      Map<String, String> oldToNew = new java.util.LinkedHashMap<>();
+      List<PasteAssembliesOutcome.NamePair> alsoCopied = new ArrayList<>();
+      List<PasteAssembliesOutcome.NamePair> pasted = new ArrayList<>();
+      List<String> moved = new ArrayList<>();
+
+      for(int i = 0; i < result.getOldNames().size(); i++) {
+         String from = result.getOldNames().get(i);
+         String to = result.getNewNames().get(i);
+
+         if(!requested.contains(from)) {
+            alsoCopied.add(new PasteAssembliesOutcome.NamePair(from, to));
+         }
+         else if(same && cut) {
+            moved.add(from);
+         }
+         else {
+            pasted.add(new PasteAssembliesOutcome.NamePair(from, to));
+         }
+
+         oldToNew.put(from, to);
+      }
+
+      List<PasteAssembliesOutcome.Skipped> skipped = new ArrayList<>();
+
+      for(String name : requested) {
+         if(!oldToNew.containsKey(name)) {
+            skipped.add(new PasteAssembliesOutcome.Skipped(
+               name, result.getSkipped().getOrDefault(
+                  name, "the Composer's paste rules do not support copying it")));
+         }
+      }
+
+      List<String> notRemoved = new ArrayList<>();
+
+      if(cut && !same) {
+         // Only what was actually pasted leaves the source. The Composer deletes every requested
+         // name from the client; that would also delete the assemblies the paste skipped, which
+         // were never copied anywhere.
+         LinkedHashSet<String> toRemove = new LinkedHashSet<>();
+
+         for(PasteAssembliesOutcome.NamePair pair : pasted) {
+            toRemove.add(pair.from());
+         }
+
+         notRemoved = removeFromSource(sourceToken, agent, toRemove);
+      }
+
+      return new PasteAssembliesOutcome(pasted, alsoCopied, moved, skipped, notRemoved);
+   }
+
+   /**
+    * Runs the Composer paste on {@code rws} and leaves the worksheet as it was if it fails. The
+    * native service reports an assembly it skips as an ERROR message AFTER the copies were
+    * added; letting the capturing dispatcher turn that into an exception would fail a call whose
+    * writes already happened, so those messages are consumed (the structured skipped list is the
+    * report), and only a real exception rolls back.
+    */
+   private PasteAssembliesResult runPaste(RuntimeWorksheet rws, WSPasteAssembliesEvent event,
+                                          Principal agent)
+      throws Exception
+   {
+      Worksheet ws = rws.getWorksheet();
+      Set<String> before = new LinkedHashSet<>();
+
+      for(Assembly a : ws.getAssemblies()) {
+         before.add(a.getName());
+      }
+
+      try {
+         return CapturingCommandDispatcher.withCapturingDispatcher(agent, dispatcher -> {
+            int mark = dispatcher.capturedCount();
+            PasteAssembliesResult result =
+               pasteAssembliesService.pasteAssemblies(rws.getID(), event, agent, dispatcher);
+
+            for(String message : dispatcher.consumeErrorsSince(mark)) {
+               LOG.info("paste_assemblies: Composer paste reported: {}", message);
+            }
+
+            return result;
+         });
+      }
+      catch(Exception e) {
+         Assembly[] now = ws.getAssemblies();
+
+         for(int i = now.length - 1; i >= 0; i--) {
+            if(!before.contains(now[i].getName())) {
+               ws.removeAssembly(now[i].getName());
+            }
+         }
+
+         throw e;
+      }
+   }
+
+   /**
+    * Removes the pasted assemblies from the source worksheet of a cross-worksheet cut, those
+    * nothing depends on first (a join before the tables under it). A name that is already gone
+    * counts as removed: deleting a pasted mirror removes its own hidden copies with it.
+    *
+    * @return the names that could not be removed (empty when the source is clean)
+    */
+   private List<String> removeFromSource(String sourceToken, Principal agent,
+                                         Set<String> names)
+      throws Exception
+   {
+      List<String> left = new ArrayList<>();
+
+      try {
+         apply(sourceToken, agent, editor -> {
+            LinkedHashSet<String> remaining = new LinkedHashSet<>(names);
+            boolean progress = true;
+
+            while(!remaining.isEmpty() && progress) {
+               progress = false;
+
+               for(java.util.Iterator<String> it = remaining.iterator(); it.hasNext();) {
+                  String name = it.next();
+                  Assembly a = editor.ws.getAssembly(name);
+
+                  if(a == null) {
+                     it.remove();
+                     progress = true;
+                  }
+                  else if(editor.dependentNames(a).isEmpty()) {
+                     editor.deleteTable(name);
+                     it.remove();
+                     progress = true;
+                  }
+               }
+            }
+
+            left.addAll(remaining);
+         });
+      }
+      catch(Exception e) {
+         // The paste already landed in the destination; say what is now in both worksheets
+         // rather than failing the whole call.
+         LOG.warn("paste_assemblies: cut could not remove the pasted assemblies from the source",
+                  e);
+         left.clear();
+         left.addAll(names);
+      }
+
+      return left;
    }
 
    @FunctionalInterface
@@ -258,7 +635,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -295,7 +672,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -310,7 +687,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -324,6 +701,105 @@ public class WorksheetEditService {
    // -------------------------------------------------------------------------
    // Identity key helpers
    // -------------------------------------------------------------------------
+
+   private static Set<Assembly> snapshotAssemblies(RuntimeWorksheet rws) {
+      Set<Assembly> set = Collections.newSetFromMap(new IdentityHashMap<>());
+      Worksheet ws = rws.getWorksheet();
+
+      if(ws != null) {
+         Collections.addAll(set, ws.getAssemblies());
+      }
+
+      return set;
+   }
+
+   /**
+    * Bug #81354: the editor creates a join/concatenation with an empty column selection, and the
+    * only thing that fills it is the shared, budgeted {@link #refreshAssemblies} loop, where a new
+    * assembly is always last and so is starved by an earlier slow table. Give each assembly this
+    * edit created (by object identity, so a delete-and-recreate of the same name counts) its
+    * columns up front, as the Composer's join flow does. Only assemblies still empty are touched.
+    *
+    * <p>Bug #81449: a new non-plain table (rotate/unpivot/crosstab) used to be skipped here
+    * because its refresh executes the new table's own query chain, so an earlier slow table
+    * starved it in the loop and it was left with no columns (the Composer fills them at
+    * creation). It is now initialised here too, through {@link InFlightTableRefresh} with
+    * {@code JOIN_SAME_DEFINITION}, so when this run outlives the budget the loop joins it instead
+    * of starting a second execution of the same query. Cost: an edit that creates a non-plain
+    * table over a slow source waits up to the budget below (about 1 s) longer. Caveat: the
+    * in-flight fingerprint includes the column selection, which the run fixes just before it
+    * ends, so a loop call landing in that instant sees a changed definition and restarts it.</p>
+    *
+    * <p>The refresh of a join walks its sources' column selections, which for a bound source can
+    * reach datasource metadata, so it is bounded like the loop's: its own
+    * {@link #INIT_NEW_ASSEMBLIES_BUDGET_MS} (not drawn from the shared loop budget), a heartbeat,
+    * and {@link RenderWaitSupport}. On timeout the work keeps running in the background and the
+    * assembly stays as empty as before this method existed; the edit never fails or waits longer.</p>
+    */
+   private void initNewAssemblies(RuntimeWorksheet rws, Set<Assembly> before) {
+      Worksheet ws = rws.getWorksheet();
+
+      if(ws == null) {
+         return;
+      }
+
+      long deadline = System.currentTimeMillis() + INIT_NEW_ASSEMBLIES_BUDGET_MS;
+
+      for(Assembly a : ws.getAssemblies()) {
+         if(!(a instanceof TableAssembly ta) || before.contains(a)) {
+            continue;
+         }
+
+         ColumnSelection cols = ta.getColumnSelection(false);
+
+         if(cols != null && cols.getAttributeCount() > 0) {
+            continue;
+         }
+
+         long remaining = deadline - System.currentTimeMillis();
+
+         if(remaining <= 0) {
+            LOG.warn("Skipping column initialization of new assembly {} - budget exhausted",
+                     ta.getName());
+            continue;
+         }
+
+         String name = ta.getName();
+         TimedQueue.TimedRunnable heartbeat = RuntimeHeartbeatKeepAlive.start(rws);
+
+         try {
+            Callable<Object> work = () -> {
+               try {
+                  WorksheetEventUtil.refreshColumnSelection(rws, name, false);
+               }
+               finally {
+                  RuntimeHeartbeatKeepAlive.stop(heartbeat);
+               }
+
+               return null;
+            };
+
+            if(ta.isPlain()) {
+               RenderWaitSupport.awaitOrRetry(work, remaining, 1,
+                                              RenderNotReadyException.Subject.TABLE);
+            }
+            else {
+               InFlightTableRefresh.awaitOrRetry(rws, name,
+                  InFlightTableRefresh.Policy.JOIN_SAME_DEFINITION, work, remaining, 1,
+                  RenderNotReadyException.Subject.TABLE,
+                  () -> RuntimeHeartbeatKeepAlive.stop(heartbeat));
+            }
+         }
+         catch(RenderNotReadyException ex) {
+            // still running in the background; it stops its own heartbeat when it finishes
+            LOG.warn("Column initialization of new assembly {} is still running", name);
+         }
+         catch(Exception ex) {
+            RuntimeHeartbeatKeepAlive.stop(heartbeat);
+            LOG.warn("Failed to initialize columns of new assembly: {}", name, ex);
+         }
+      }
+   }
 
    /**
     * Refresh column selections and reload table data for all assemblies in the worksheet.
@@ -355,14 +831,17 @@ public class WorksheetEditService {
     * skipped here is not warmed by this request, but still executes — and gets cached — on the
     * next real read that needs it.</p>
     */
-   private void refreshAssemblies(RuntimeWorksheet rws) {
+   private List<String> refreshAssemblies(RuntimeWorksheet rws) {
       Worksheet ws = rws.getWorksheet();
+      List<String> notRevalidated = new ArrayList<>();
 
       if(ws == null) {
-         return;
+         return notRevalidated;
       }
 
       long deadline = System.currentTimeMillis() + REFRESH_ASSEMBLIES_BUDGET_MS;
+      // Bug #81450: tables whose conditions were checked against a fresh selection this edit.
+      Set<String> validated = ConcurrentHashMap.newKeySet();
 
       for(Assembly a : ws.getAssemblies()) {
          if(a instanceof TableAssembly ta) {
@@ -388,7 +867,9 @@ public class WorksheetEditService {
             TimedQueue.TimedRunnable heartbeat = RuntimeHeartbeatKeepAlive.start(rws);
 
             try {
-               RenderWaitSupport.awaitOrRetry(() -> {
+               // Bug #81355: join/replace a refresh of this table that an earlier edit left running.
+               InFlightTableRefresh.awaitOrRetry(rws, name,
+                  InFlightTableRefresh.Policy.JOIN_SAME_DEFINITION, () -> {
                   try {
                      WorksheetEventUtil.refreshColumnSelection(rws, name, true);
                      // Drop conditions left pointing at columns the refresh just removed. An op that
@@ -405,13 +886,16 @@ public class WorksheetEditService {
                      // selection would make this delete conditions that are still live, and the
                      // retry wrapper only re-runs the whole block, so ordering inside it holds.
                      AssetUtil.validateConditions(ta.getColumnSelection(), ta);
+                     validated.add(name);
                      WorksheetEventUtil.loadTableData(rws, name, true, true);
                   }
                   finally {
                      RuntimeHeartbeatKeepAlive.stop(heartbeat);
                   }
                   return null;
-               }, remaining, (int) Math.max(1, remaining / 1000));
+               }, remaining, (int) Math.max(1, remaining / 1000),
+                  RenderNotReadyException.Subject.TABLE,
+                  () -> RuntimeHeartbeatKeepAlive.stop(heartbeat));
                WorksheetEventUtil.fixAssemblyInfo(rws, ta);
             }
             catch(RenderNotReadyException ex) {
@@ -436,6 +920,50 @@ public class WorksheetEditService {
             }
          }
       }
+
+      // Bug #81450: a table the loop did not reach (budget used up), whose refresh timed out or
+      // was joined to a running one, never had its conditions re-checked against the columns an
+      // earlier change removed. Nothing is deleted here (the selection of such a table may be
+      // stale, and validating against it would drop live conditions); the caller is told instead.
+      for(Assembly a : ws.getAssemblies()) {
+         if(a instanceof TableAssembly ta && !validated.contains(ta.getName()) &&
+            hasConditionsOrRanking(ta))
+         {
+            notRevalidated.add(ta.getName());
+         }
+      }
+
+      return notRevalidated;
+   }
+
+   private static boolean hasConditionsOrRanking(TableAssembly ta) {
+      for(ConditionListWrapper list : Arrays.asList(
+         ta.getPreConditionList(), ta.getPostConditionList(), ta.getRankingConditionList()))
+      {
+         if(list != null && list.getConditionSize() > 0) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Bug #81450: the disclosure for tables whose conditions were not re-checked after an edit, or
+    * null when there is nothing to report.
+    */
+   static String unrevalidatedNote(List<String> tables) {
+      if(tables == null || tables.isEmpty()) {
+         return null;
+      }
+
+      String names = String.join(", ", tables.stream().map(t -> "'" + t + "'").toList());
+      return "The condition/filter or ranking of table" + (tables.size() > 1 ? "s " : " ") + names +
+         " was not re-checked after this edit (the post-edit refresh ran out of time on an earlier" +
+         " slow table), so it may still refer to a column that an earlier change removed and may" +
+         " be stale. Call refresh_data on " + (tables.size() > 1 ? "each of them" : "it") +
+         " to re-check. This note appears whenever such a table exists while the refresh is" +
+         " starved, even if this edit removed no column.";
    }
 
    // Mirrors ViewsheetEditService.TABLE_WARM_MAX_ATTEMPTS/TABLE_WARM_RETRY_SLEEP_MS: the same
@@ -443,6 +971,7 @@ public class WorksheetEditService {
    // here as one shared budget across the whole refreshAssemblies loop rather than per-table.
    private static final int TABLE_WARM_MAX_ATTEMPTS = 4;
    private static final long TABLE_WARM_RETRY_SLEEP_MS = 500;
+   private static final long INIT_NEW_ASSEMBLIES_BUDGET_MS = 1000;
    private static final long REFRESH_ASSEMBLIES_BUDGET_MS =
       TABLE_WARM_MAX_ATTEMPTS * TABLE_WARM_RETRY_SLEEP_MS;
 
@@ -477,12 +1006,68 @@ public class WorksheetEditService {
    // Dependencies
    // -------------------------------------------------------------------------
 
+   /**
+    * The {@link SourceInfo} property holding the table path add_table was given: what the
+    * datasource metadata lookup resolves, which the source's qualified name is not always.
+    */
+   public static final String SOURCE_TABLE_PATH = "wizTablePath";
+
    private final SheetSessionService sessions;
    private final SheetRuntimeAccess runtimeAccess;
    private final SheetAgentBroadcastService broadcast;
    private final SecurityEngine securityEngine;
    private final InnerJoinService innerJoinService;
    private final ExpressionDialogService expressionDialogService;
+   private final WorksheetService worksheetEngine;
+   private final MetadataApiService metadataApiService;
+   private final PasteAssembliesServiceProxy pasteAssembliesService;
+   /**
+    * Bug #81675: the columns of {@code table}'s bound source. {@code
+    * ExpressionNameSupport.sourceColumns} reads only logical-model sources and returns an empty
+    * selection for a table bound to a physical database table, so those are read from the
+    * datasource metadata instead. An empty result for such a table means the read failed (a real
+    * table has columns); {@link Editor#addExpressionColumn} then refuses rather than skip the
+    * check. {@code null} means there is nothing to check against.
+    */
+   ColumnSelection sourceColumnsOf(RuntimeWorksheet rws, TableAssembly table) {
+      if(!isPhysicalTable(table)) {
+         return ExpressionNameSupport.sourceColumns(worksheetEngine, rws, table);
+      }
+
+      if(metadataApiService == null) {
+         return null;
+      }
+
+      SourceInfo info = ((BoundTableAssembly) table).getSourceInfo();
+      String path = info.getProperty(SOURCE_TABLE_PATH);
+
+      try {
+         DatabaseTableMeta meta = metadataApiService.getTableDetails(
+            info.getPrefix(), path != null ? path : info.getSource(),
+            info.getProperty(SourceInfo.CATALOG), info.getProperty(SourceInfo.SCHEMA),
+            rws.getUser());
+         ColumnSelection columns = new ColumnSelection();
+
+         for(DatabaseTableMeta.ColumnMeta column : meta.getColumns()) {
+            columns.addAttribute(new ColumnRef(new AttributeRef(null, column.getName())));
+         }
+
+         return columns;
+      }
+      catch(Exception ex) {
+         LOG.warn("Could not read the source columns of table {} for expression name check",
+                  table.getName(), ex);
+         return new ColumnSelection();
+      }
+   }
+
+   /** A table added from a database table (not from SQL), bound to it by a physical source. */
+   private static boolean isPhysicalTable(TableAssembly table) {
+      return table instanceof PhysicalBoundTableAssembly bound &&
+         bound.getSourceInfo() != null &&
+         bound.getSourceInfo().getType() == SourceInfo.PHYSICAL_TABLE;
+   }
+
    private static final Logger LOG = LoggerFactory.getLogger(WorksheetEditService.class);
 
    /**
@@ -526,9 +1111,35 @@ public class WorksheetEditService {
     */
    public static final class Editor {
 
+      /** Bug #81450: set by {@link #apply} after the post-edit refresh; null when nothing to report. */
+      public String unrevalidatedNote() {
+         return unrevalidatedNote;
+      }
+
+      /**
+       * The warning the last {@link #editVariable} produced (a string default starting with
+       * {@code =} stored as literal text), or {@code null}.
+       */
+      public String variableDefaultWarning() {
+         return variableDefaultWarning;
+      }
+
+      private String variableDefaultWarning;
+
+      private String unrevalidatedNote;
+
       Editor(Worksheet ws, Principal agent, SecurityEngine securityEngine,
              InnerJoinService innerJoinService, ExpressionDialogService expressionDialogService,
              Supplier<ScriptEnv> scriptEnvSupplier) {
+         this(ws, agent, securityEngine, innerJoinService, expressionDialogService,
+              scriptEnvSupplier, t -> null);
+      }
+
+      Editor(Worksheet ws, Principal agent, SecurityEngine securityEngine,
+             InnerJoinService innerJoinService, ExpressionDialogService expressionDialogService,
+             Supplier<ScriptEnv> scriptEnvSupplier,
+             Function<TableAssembly, ColumnSelection> sourceColumnsProvider) {
+         this.sourceColumnsProvider = sourceColumnsProvider;
          this.ws = ws;
          this.agent = agent;
          this.securityEngine = securityEngine;
@@ -611,6 +1222,36 @@ public class WorksheetEditService {
 
          WorksheetMutationSupport.assertSnapshotAllowsColumnRemove(t, table, col, toRemove);
 
+         // Bug #81442: native Composer (ws-details-table-data.component.ts leaveBaseColumns)
+         // refuses a delete that leaves an embedded, ungrouped table with no non-expression
+         // column in its private selection (hidden columns count; range columns are expression
+         // refs). Only the client enforced it, so the agent path could strip a table down to
+         // expression columns; evaluated on every removal, before anything mutates.
+         if(t instanceof EmbeddedTableAssembly && !t.isAggregate()) {
+            boolean keepsDataColumn = false;
+
+            for(int i = 0; i < cs.getAttributeCount(); i++) {
+               DataRef other = cs.getAttribute(i);
+
+               if(other.equals(toRemove)) {
+                  continue;
+               }
+
+               if(!(other instanceof ColumnRef otherRef && otherRef.isExpression())) {
+                  keepsDataColumn = true;
+                  break;
+               }
+            }
+
+            if(!keepsDataColumn) {
+               throw new PairingException(
+                  "Cannot remove column '" + col + "' from '" + table + "': an embedded " +
+                  "table must contain at least one non-expression column (hidden columns " +
+                  "count; date/numeric range columns are expression columns). Nothing was " +
+                  "changed.");
+            }
+         }
+
          // Bug #78895: same allowsDeletion refusal as before, but naming the dependent join.
          if(toRemove instanceof ColumnRef cr) {
             ColumnLossReport.requireNotJoinKey(
@@ -632,11 +1273,29 @@ public class WorksheetEditService {
             List<String> ownReferences = dedupe(
                WorksheetControllerService.findOwnColumnReferences(t, cr));
 
+            // Bug #81523: a variable's query picker (table + value/label column) reads the
+            // column too, but the downstream walker above skips every non-table dependent.
+            List<String> pickerVariables = findVariablePickersReading(ws, table, cr);
+
             if(!aggregateConflicts.isEmpty() || !referenceConflicts.isEmpty() ||
-               !ownReferences.isEmpty())
+               !ownReferences.isEmpty() || !pickerVariables.isEmpty())
             {
-               throw new PairingException(describeRemoveColumnConflicts(
-                  table, ownReferences, aggregateConflicts, referenceConflicts));
+               String message = describeRemoveColumnConflicts(
+                  table, ownReferences, aggregateConflicts, referenceConflicts);
+
+               if(!pickerVariables.isEmpty()) {
+                  message = "Removing column '" + col + "' from table '" + table + "' would " +
+                     "leave the choices picker of variable(s) " +
+                     String.join(", ", pickerVariables.stream()
+                        .map(v -> "'" + v + "'").toList()) +
+                     " pointing at a column that no longer exists. " +
+                     (aggregateConflicts.isEmpty() && referenceConflicts.isEmpty() &&
+                        ownReferences.isEmpty() ?
+                        "Confirm with the user before retrying with confirmed:true. Nothing was " +
+                           "changed." : message);
+               }
+
+               throw new PairingException(message);
             }
          }
 
@@ -664,6 +1323,41 @@ public class WorksheetEditService {
             WorksheetMutationSupport.renameSecondaryAggregateColumn(
                t, removed.getAttribute(), null);
          }
+      }
+
+      /**
+       * Names of the variables whose query-mode choices picker reads {@code ref} of
+       * {@code table} as its value or label column (Bug #81523).
+       */
+      private static List<String> findVariablePickersReading(Worksheet ws, String table,
+                                                             ColumnRef ref)
+      {
+         List<String> names = new ArrayList<>();
+
+         for(Assembly a : ws.getAssemblies()) {
+            if(!(a instanceof DefaultVariableAssembly va) || va.getVariable() == null) {
+               continue;
+            }
+
+            AssetVariable var = va.getVariable();
+
+            if(!table.equals(var.getTableName())) {
+               continue;
+            }
+
+            if(pickerAttributeMatches(var.getValueAttribute(), ref) ||
+               pickerAttributeMatches(var.getLabelAttribute(), ref))
+            {
+               names.add(va.getName());
+            }
+         }
+
+         return names;
+      }
+
+      private static boolean pickerAttributeMatches(DataRef attr, ColumnRef ref) {
+         return attr != null && attr.getAttribute() != null &&
+            attr.getAttribute().equals(ref.getAttribute());
       }
 
       private static List<String> dedupe(List<String> references) {
@@ -748,10 +1442,38 @@ public class WorksheetEditService {
             // Fail loud: adding anyway would create a second ColumnRef sharing the same
             // identity, making later lookups by name ambiguous — and a hidden column
             // stays in the selection, so "re-adding" it would silently duplicate it.
+            String hint = " If it is hidden, use set_column_visibility to show it instead.";
+
+            for(int i = 0; i < cs.getAttributeCount(); i++) {
+               if(cs.getAttribute(i) instanceof ColumnRef cr &&
+                  (name.equals(cr.getAttribute()) || name.equals(cr.getAlias())))
+               {
+                  if(cr.getDataRef() instanceof ExpressionRef) {
+                     hint = " It is an expression column; use edit_expression to change it, " +
+                        "or remove_column it first.";
+                  }
+                  else if(cr.isVisible()) {
+                     hint = "";
+                  }
+
+                  break;
+               }
+            }
+
             throw new PairingException(
-               "A column named '" + name + "' already exists on table '" + table +
-               "'. If it is hidden, use set_column_visibility to show it instead.");
+               "A column named '" + name + "' already exists on table '" + table + "'." + hint);
          }
+
+         // Bug #81498: before any write. Embedded tables also count the physical data columns,
+         // which the native InsertDataService checks.
+         int existing = cs.getAttributeCount();
+
+         if(t instanceof EmbeddedTableAssembly emb) {
+            existing = Math.max(existing, emb.getEmbeddedData().getColCount());
+         }
+
+         WorksheetMutationSupport.requireColumnCapacity(existing, table);
+         requireModelColumnRestore(table, name, t, cs);
 
          // For embedded tables, also insert the data column into XEmbeddedTable
          // (mirrors InsertDataService.insertData column path).
@@ -787,6 +1509,55 @@ public class WorksheetEditService {
          ref.setAlias(alias);
          cs.addAttribute(ref);
          t.setColumnSelection(cs);
+      }
+
+      /**
+       * A logical-model bound table's columns are model attributes, each addressed as
+       * {@code Entity.Attribute}. A bare name is not a model attribute, and an attribute of an
+       * entity the table does not hold cannot be added here (the new column would be listed but
+       * the query would produce no data for it), so only the restore of a removed column of an
+       * entity already in the table is accepted.
+       */
+      private void requireModelColumnRestore(String table, String name,
+                                             TableAssembly t, ColumnSelection cs)
+         throws PairingException
+      {
+         if(!(t instanceof BoundTableAssembly bound) || bound.getSourceInfo() == null ||
+            bound.getSourceInfo().getType() != SourceInfo.MODEL)
+         {
+            return;
+         }
+
+         XLogicalModel model = null;
+         boolean modelRead = false;
+
+         for(int i = 0; i < cs.getAttributeCount(); i++) {
+            String entity = cs.getAttribute(i).getEntity();
+
+            if(entity != null && !entity.isEmpty() && name.startsWith(entity + ".") &&
+               name.length() > entity.length() + 1)
+            {
+               // The name must also be an attribute of that entity: anything else would be
+               // listed by the table but produce no data. A model that cannot be read cannot
+               // vouch for the name, so it is refused as well.
+               if(!modelRead) {
+                  model = XUtil.getLogicModel(bound.getSourceInfo(), agent);
+                  modelRead = true;
+               }
+
+               XEntity xentity = model == null ? null : model.getEntity(entity);
+
+               if(xentity != null && xentity.getAttribute(name.substring(entity.length() + 1)) != null) {
+                  return;
+               }
+            }
+         }
+
+         throw new PairingException(
+            "add_column cannot add '" + name + "' to the logical-model table '" + table +
+            "': it only restores a removed column, named Entity.Attribute, of an entity the " +
+            "table already holds. To build a table from attributes of several entities use " +
+            "add_table with logicalModel and attributes.");
       }
 
       /**
@@ -856,9 +1627,22 @@ public class WorksheetEditService {
 
             if(failed) {
                ColumnRef conflict = RenameColumnController.findRenameConflict(t, cr, newName);
-               String message = conflict != null
-                  ? RenameColumnController.createColumnConflictErrorMessage(newName, conflict)
-                  : Catalog.getCatalog().getString("common.duplicateName");
+               String message;
+
+               if(conflict != null && !newName.equalsIgnoreCase(conflict.getAlias()) &&
+                  newName.equalsIgnoreCase(conflict.getAttribute()))
+               {
+                  // The name is only the hidden original name (attribute) of a column shown under
+                  // an alias. The catalog sentence names one such column and says nothing else, so
+                  // name the requested name and every column that holds it.
+                  message = createAttributeConflictMessage(t, cr, table, col, newName);
+               }
+               else {
+                  message = conflict != null
+                     ? RenameColumnController.createColumnConflictErrorMessage(newName, conflict)
+                     : Catalog.getCatalog().getString("common.duplicateName");
+               }
+
                throw new PairingException(message);
             }
 
@@ -872,6 +1656,70 @@ public class WorksheetEditService {
 
             refreshColumnSelectionFastLookup(ws);
          }
+      }
+
+      /**
+       * The refusal text for renaming {@code col} to {@code newName} when another column of
+       * {@code t} already answers to that name. A column answers to it when it is shown under it
+       * (no alias and that attribute, or that alias) or when it is shown under another alias but
+       * its original name (attribute) is {@code newName}: StyleBI keeps an original name reserved,
+       * so renaming that column's alias does not free it. Both kinds are named; the text says which
+       * is which. One line, because the caller relays it as is.
+       */
+      private static String createAttributeConflictMessage(TableAssembly t, ColumnRef self,
+                                                           String table, String col,
+                                                           String newName)
+      {
+         ColumnSelection columns = t.getColumnSelection(false);
+         List<String> shownAs = new ArrayList<>();
+         List<String> hidden = new ArrayList<>();
+
+         for(int i = 0; i < columns.getAttributeCount(); i++) {
+            ColumnRef other = (ColumnRef) columns.getAttribute(i);
+
+            if(other.equals(self)) {
+               continue;
+            }
+
+            String alias = other.getAlias();
+            boolean aliased = alias != null && !alias.isEmpty();
+
+            if(aliased && newName.equalsIgnoreCase(alias) ||
+               !aliased && newName.equalsIgnoreCase(other.getAttribute()))
+            {
+               shownAs.add(aliased ? alias : other.getAttribute());
+            }
+            else if(aliased && newName.equalsIgnoreCase(other.getAttribute()) &&
+                    !hidden.contains(alias))
+            {
+               hidden.add(alias);
+            }
+         }
+
+         StringBuilder message = new StringBuilder("Cannot rename column '").append(col)
+            .append("' of table '").append(table).append("' to '").append(newName).append("': ");
+
+         if(!shownAs.isEmpty()) {
+            message.append("the table already has a column named '").append(newName)
+               .append("' (any capitalization)");
+         }
+
+         if(!hidden.isEmpty()) {
+            String names = hidden.stream().map(h -> "'" + h + "'")
+               .collect(Collectors.joining(", "));
+            boolean one = hidden.size() == 1;
+
+            message.append(shownAs.isEmpty() ? "" : ", and ").append("'").append(newName)
+               .append("' is still the original name of ").append(one ? "column " : "columns ")
+               .append(names).append(" of this table, which ").append(one ? "is" : "are")
+               .append(" shown under ").append(one ? "another name" : "other names")
+               .append(" but ").append(one ? "keeps" : "keep").append(" the original name " +
+               "reserved, so renaming ").append(one ? "its" : "their")
+               .append(" alias does not free it");
+         }
+
+         return message.append(". Choose a different name").append(hidden.isEmpty() ? "" :
+            ", or rename the original column in its source table").append(".").toString();
       }
 
       /**
@@ -943,8 +1791,10 @@ public class WorksheetEditService {
       {
          TableAssembly t = requireTable(table);
          requireFilterable(t);
-         requireColumn(t, field);
-         WorksheetMutationSupport.addFilter(t, field, operation, values);
+         withSourceFields(t, List.of(field), () -> {
+            requireColumn(t, field);
+            WorksheetMutationSupport.addFilter(t, field, operation, values);
+         });
       }
 
       /**
@@ -1060,6 +1910,33 @@ public class WorksheetEditService {
                "'. Use edit_expression to modify an existing expression column.");
          }
 
+         // Bug #81675: the native Create Expression dialog also refuses a name held by a column
+         // of the bound source, selected or not; a removed source column would otherwise be
+         // shadowed by the computed one.
+         if(name != null && t instanceof BoundTableAssembly) {
+            ColumnSelection source = sourceColumnsProvider.apply(t);
+
+            if(source != null && source.getAttributeCount() == 0 && isPhysicalTable(t)) {
+               throw new PairingException(
+                  "Could not read the source columns of table '" + table + "' to check the " +
+                  "name '" + name + "' against them; nothing was changed. Retry, or check " +
+                  "that the datasource is reachable.");
+            }
+
+            ColumnRef conflict = source == null ? null :
+               AssetUtil.findColumnConflictingWithAlias(source, null, name, false);
+
+            if(conflict != null) {
+               throw new PairingException(
+                  RenameColumnController.createColumnConflictErrorMessage(name, conflict));
+            }
+         }
+
+         // The Composer's ExpressionDialogService refuses once the table already holds the
+         // organization maximum; without this the table grew past the limit (ok:true) and a later
+         // preview silently dropped the surplus columns.
+         requireColumnCapacity(t.getColumnSelection(false), table);
+
          validateExpressionSyntax(table, name, expression, sql);
          WorksheetMutationSupport.addExpressionColumn(t, name, expression, dtype, sql);
       }
@@ -1069,22 +1946,42 @@ public class WorksheetEditService {
       // -----------------------------------------------------------------------
 
       /**
-       * Sets (or replaces) the sort direction on a column of the named table.
+       * Sets (or replaces) the sort direction on a column of the named table, or removes the
+       * column's sort when {@code direction} is {@code "NONE"} / {@code "clear"}.
        *
        * @param table     the assembly name
        * @param field     the column name to sort on
-       * @param direction {@code "ASC"} or {@code "DESC"} (case-insensitive)
+       * @param direction {@code "ASC"}, {@code "DESC"} or {@code "NONE"} / {@code "clear"}
+       *                  (case-insensitive)
+       * @return {@code false} only when a removal found no sort on the column, so the call
+       *         changed nothing
        * @throws PairingException if no {@link TableAssembly} with {@code table} exists
        */
-      public void setSort(String table, String field, String direction) throws PairingException {
+      public boolean setSort(String table, String field, String direction)
+         throws PairingException
+      {
          TableAssembly t = requireTable(table);
          requireColumn(t, field, false);
-         WorksheetMutationSupport.setSort(t, field, direction);
+         return WorksheetMutationSupport.setSort(t, field, direction);
       }
 
       // -----------------------------------------------------------------------
       // Join mutators (low-level TableAssemblyOperator API)
       // -----------------------------------------------------------------------
+
+      /**
+       * Two-table {@code addJoin} whose keys are all equi conditions; see
+       * {@link #addJoin(String, String, String, String, String, String, List, List, List)}.
+       */
+      public void addJoin(String name, String leftTable, String leftKey,
+                          String rightTable, String rightKey,
+                          String joinType,
+                          List<String> leftKeys, List<String> rightKeys)
+         throws PairingException, SecurityException
+      {
+         addJoin(name, leftTable, leftKey, rightTable, rightKey, joinType, leftKeys, rightKeys,
+                 null);
+      }
 
       /**
        * Creates a new {@link RelationalJoinTableAssembly} joining {@code leftTable} and
@@ -1106,12 +2003,19 @@ public class WorksheetEditService {
        *                   {@code "MERGE"} delegates to {@link #addMergeJoin}.
        * @param leftKeys   optional multi-key list of left column names (overrides {@code leftKey})
        * @param rightKeys  optional multi-key list of right column names (overrides {@code rightKey})
+       * @param operators  optional comparison operator of each key condition, one entry per key
+       *                   (see {@link #parseJoinOperator}); {@code null}, an empty list, or a
+       *                   {@code null}/{@code "="} entry keeps that key an equi condition, which
+       *                   carries {@code joinType}. Non-equi keys are incompatible with
+       *                   {@code "CROSS"}/{@code "MERGE"} and with an outer {@code joinType} on a
+       *                   call whose keys are ALL non-equi.
        * @throws PairingException if either source assembly is not found
        */
       public void addJoin(String name, String leftTable, String leftKey,
                           String rightTable, String rightKey,
                           String joinType,
-                          List<String> leftKeys, List<String> rightKeys)
+                          List<String> leftKeys, List<String> rightKeys,
+                          List<String> operators)
          throws PairingException, SecurityException
       {
          if(name == null || name.isBlank()) {
@@ -1119,11 +2023,13 @@ public class WorksheetEditService {
          }
 
          if("CROSS".equalsIgnoreCase(joinType)) {
+            keyOperations(TableAssemblyOperator.CROSS_JOIN, operators, 1);
             addCrossJoin(name, leftTable, rightTable);
             return;
          }
 
          if("MERGE".equalsIgnoreCase(joinType)) {
+            keyOperations(TableAssemblyOperator.MERGE_JOIN, operators, 1);
             addMergeJoin(name, new String[]{ leftTable, rightTable });
             return;
          }
@@ -1132,6 +2038,10 @@ public class WorksheetEditService {
          TableAssembly right = requireTable(rightTable);
 
          int operation = parseJoinType(joinType);
+         int keyCount = leftKeys != null && rightKeys != null && !leftKeys.isEmpty() ?
+            leftKeys.size() : 1;
+         // one operation per key: the join type for an equi key, the operator for any other
+         int[] keyOps = keyOperations(operation, operators, keyCount);
 
          boolean leftIsJoin = left instanceof RelationalJoinTableAssembly;
          boolean rightIsJoin = right instanceof RelationalJoinTableAssembly;
@@ -1156,6 +2066,8 @@ public class WorksheetEditService {
                   existingJoin.getName() + "\". Joining it in again would create a " +
                   "recursive join.");
             }
+
+            refuseJoinCycle(existingJoin, newTable);
 
             // Seed with the existing join's OWN current operators (mirroring how
             // joinSourceAndTargetTables itself seeds noperator via getOperatorsOfJoinTable
@@ -1188,7 +2100,7 @@ public class WorksheetEditService {
                   op.setRightTable(anchorRight.getName());
                   op.setLeftAttribute(new AttributeRef(null, leftKeys.get(i)));
                   op.setRightAttribute(new AttributeRef(null, rightKeys.get(i)));
-                  op.setOperation(operation);
+                  op.setOperation(keyOps[i]);
                   // Validate only THIS new edge against its own anchor pair -- noperator was
                   // seeded above with the join's pre-existing operators, which may span other,
                   // unrelated member-table pairs; a whole-noperator check would be wrong for them.
@@ -1207,7 +2119,7 @@ public class WorksheetEditService {
                op.setRightTable(anchorRight.getName());
                op.setLeftAttribute(new AttributeRef(null, leftKey));
                op.setRightAttribute(new AttributeRef(null, rightKey));
-               op.setOperation(operation);
+               op.setOperation(keyOps[0]);
                requireCompatibleJoinKeyTypes(op, anchorLeft, anchorRight);
                noperator.addOperator(op);
             }
@@ -1260,7 +2172,7 @@ public class WorksheetEditService {
                op.setRightTable(rightTable);
                op.setLeftAttribute(new AttributeRef(null, leftKeys.get(i)));
                op.setRightAttribute(new AttributeRef(null, rightKeys.get(i)));
-               op.setOperation(operation);
+               op.setOperation(keyOps[i]);
                top.addOperator(op);
             }
          }
@@ -1271,7 +2183,7 @@ public class WorksheetEditService {
             op.setRightTable(rightTable);
             op.setLeftAttribute(new AttributeRef(null, leftKey));
             op.setRightAttribute(new AttributeRef(null, rightKey));
-            op.setOperation(operation);
+            op.setOperation(keyOps[0]);
             top.addOperator(op);
          }
 
@@ -1356,6 +2268,8 @@ public class WorksheetEditService {
 
             int operation = parseJoinType(path.joinType());
             crossJoin = crossJoin || operation == TableAssemblyOperator.CROSS_JOIN;
+            int condition = keyOperations(
+               operation, path.operator() == null ? null : List.of(path.operator()), 1)[0];
 
             TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
             op.setLeftTable(path.leftTable());
@@ -1370,7 +2284,7 @@ public class WorksheetEditService {
                requireCompatibleJoinKeyTypes(op, left, right);
             }
 
-            op.setOperation(operation);
+            op.setOperation(condition);
             noperator.addOperator(op);
          }
 
@@ -1405,17 +2319,23 @@ public class WorksheetEditService {
       }
 
       /**
-       * Removes an assembly (typically a join assembly) from the worksheet by name.
+       * Removes a join assembly (keyed or MERGE) from the worksheet by name.
        *
-       * @param name the assembly name to remove
-       * @throws PairingException if no assembly with {@code name} exists, or if another
-       *                          assembly is built on it
+       * @param name the join assembly name to remove
+       * @throws PairingException if no assembly with {@code name} exists, if it is not a join,
+       *                          or if another assembly is built on it
        */
       public void removeJoin(String name) throws PairingException {
          Assembly a = ws.getAssembly(name);
 
          if(a == null) {
             throw new PairingException("Join assembly not found in worksheet: " + name);
+         }
+
+         if(!(a instanceof AbstractJoinTableAssembly)) {
+            throw new PairingException(
+               "\"" + name + "\" is a " + kindOf(a) + ", not a join. remove_join only removes " +
+               "join assemblies; use delete_table to remove a table. Nothing was changed.");
          }
 
          List<String> dependents = dependentNames(a);
@@ -1444,9 +2364,23 @@ public class WorksheetEditService {
        * @throws PairingException if {@code name} is missing or blank
        */
       public void addTable(String name, String... columns) throws PairingException {
+         addTable(name, null, columns);
+      }
+
+      /**
+       * Same as {@link #addTable(String, String...)}, also storing the table's own row limit when
+       * {@code maxRows} is supplied (0 means no limit).
+       *
+       * @throws PairingException if {@code maxRows} is negative
+       */
+      public void addTable(String name, Integer maxRows, String... columns)
+         throws PairingException
+      {
          if(name == null || name.isBlank()) {
             throw new PairingException("Table requires a name.");
          }
+
+         requireNonNegativeMaxRows(maxRows);
 
          EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, name);
          // the default data is seeded with a "col1" header that refreshColumnSelection would
@@ -1460,6 +2394,11 @@ public class WorksheetEditService {
          }
 
          t.setColumnSelection(cs, false);
+
+         if(maxRows != null) {
+            applyAssemblyMaxRows(t, maxRows);
+         }
+
          placeAssembly(t);
       }
 
@@ -1483,8 +2422,10 @@ public class WorksheetEditService {
       {
          TableAssembly t = requireTable(table);
          requireFilterable(t);
-         requireConditionFields(t, nodes, false);
-         WorksheetMutationSupport.setConditions(t, nodes, false);
+         withSourceFields(t, conditionFields(nodes), () -> {
+            requireConditionFields(t, nodes, false);
+            WorksheetMutationSupport.setConditions(t, nodes, false);
+         });
       }
 
       /**
@@ -1523,12 +2464,16 @@ public class WorksheetEditService {
       {
          TableAssembly t = requireTable(table);
          requireFilterable(t);
-         requireConditionFields(t, updatePre, false);
-         requireConditionFields(t, updatePost, true);
-         requireConditionFields(t, deletePre, false);
-         requireConditionFields(t, deletePost, true);
-         WorksheetMutationSupport.setMVConditions(
-            t, updatePre, updatePost, deletePre, deletePost, forceAppendUpdates);
+         List<String> preFields = new ArrayList<>(conditionFields(updatePre));
+         preFields.addAll(conditionFields(deletePre));
+         withSourceFields(t, preFields, () -> {
+            requireConditionFields(t, updatePre, false);
+            requireConditionFields(t, updatePost, true);
+            requireConditionFields(t, deletePre, false);
+            requireConditionFields(t, deletePost, true);
+            WorksheetMutationSupport.setMVConditions(
+               t, updatePre, updatePost, deletePre, deletePost, forceAppendUpdates);
+         });
       }
 
       /**
@@ -1684,12 +2629,32 @@ public class WorksheetEditService {
        * @param table      the assembly name
        * @param column     the source numeric column name
        * @param boundaries the bucket boundary values (e.g. [0, 50, 100])
-       * @param labels     optional custom bucket labels, one more than {@code boundaries}
-       *                   (e.g. 2 boundaries -> 3 labels: below, between, above). {@code null}
+       * @param labels     optional custom bucket labels, one per bucket: the "Less Than Min"
+       *                   bucket (when on) + one per gap between boundaries + the "Greater Than
+       *                   Max" bucket (when on); see {@link #validateLabelCount}. {@code null}
        *                   or empty keeps the engine's default auto-generated range text.
        */
       public void addNumericRangeColumn(String table, String column, double[] boundaries,
                                          String[] labels)
+         throws PairingException
+      {
+         addNumericRangeColumn(table, column, boundaries, labels, null, null, null);
+      }
+
+      /**
+       * As {@link #addNumericRangeColumn(String, String, double[], String[])}, with the Numeric
+       * Range dialog's three checkboxes. A {@code null} flag is "not given": its setter is not
+       * called, so the {@link ValueRangeInfo} constructor default applies (less-than-min on,
+       * greater-than-max on, lower-inclusive) exactly as before these parameters existed.
+       *
+       * @param lessThanMin    show the bucket below the first boundary
+       * @param greaterThanMax show the bucket above the last boundary
+       * @param upperInclusive {@code true} = {@code InclusiveType.UPPER}, {@code false} =
+       *                       {@code InclusiveType.LOWER} (never {@code NONE})
+       */
+      public void addNumericRangeColumn(String table, String column, double[] boundaries,
+                                         String[] labels, Boolean lessThanMin,
+                                         Boolean greaterThanMax, Boolean upperInclusive)
          throws PairingException
       {
          if(boundaries == null || boundaries.length == 0) {
@@ -1697,7 +2662,10 @@ public class WorksheetEditService {
                "boundaries must be a non-empty array of numbers (e.g. [0, 50, 100]).");
          }
 
-         validateLabelCount(boundaries, labels);
+         ValueRangeInfo defaults = new ValueRangeInfo();
+         validateLabelCount(boundaries, labels,
+                            lessThanMin != null ? lessThanMin : defaults.isShowBottomValue(),
+                            greaterThanMax != null ? greaterThanMax : defaults.isShowTopValue());
 
          TableAssembly t = requireTable(table);
          ColumnSelection cs = t.getColumnSelection(false);
@@ -1713,6 +2681,7 @@ public class WorksheetEditService {
          ValueRangeInfo info = new ValueRangeInfo();
          info.setValues(boundaries);
          info.setLabels(labels);
+         applyRangeFlags(info, lessThanMin, greaterThanMax, upperInclusive);
          rangeRef.setValueRangeInfo(info);
 
          requireDerivedColumnFits(cs, column + "_range", table);
@@ -1740,11 +2709,7 @@ public class WorksheetEditService {
                                                     String table)
          throws PairingException
       {
-         if(cs.getAttributeCount() >= inetsoft.report.internal.Util.getOrganizationMaxColumn()) {
-            throw new PairingException(
-               "\"" + table + "\" already has " + cs.getAttributeCount() + " columns, the maximum " +
-               "this organization allows. Remove a column before deriving another.");
-         }
+         requireColumnCapacity(cs, table);
 
          if(AssetUtil.findColumnConflictingWithAlias(cs, null, columnName, true) != null) {
             throw new PairingException(
@@ -1755,28 +2720,70 @@ public class WorksheetEditService {
       }
 
       /**
-       * Validates that a caller-supplied label array, if present, has exactly one more entry
-       * than there are boundaries — the count {@link NumericRangeRef#getExpression} and
-       * {@link NumericRangeRef#getScriptExpression} index into (bottom bucket + one per gap +
-       * top bucket) given the engine's fixed defaults of showing both the bottom and top
-       * buckets. A shorter array is not just cosmetically wrong: those methods index straight
-       * into it with no bounds check, so a mismatch throws {@code ArrayIndexOutOfBoundsException}
-       * deep inside expression generation instead of failing here with a clear message.
+       * Refuses adding one more column to a table that already holds the organization's column
+       * maximum, naming the limit.
        */
-      private static void validateLabelCount(double[] boundaries, String[] labels)
+      private static void requireColumnCapacity(ColumnSelection cs, String table)
+         throws PairingException
+      {
+         WorksheetMutationSupport.requireColumnCapacity(cs.getAttributeCount(), table);
+      }
+
+      /**
+       * Sets only the range flags the caller gave; a {@code null} flag leaves the
+       * {@link ValueRangeInfo}'s current value (the constructor default on add, the column's
+       * existing value on edit) untouched.
+       */
+      private static void applyRangeFlags(ValueRangeInfo info, Boolean lessThanMin,
+                                          Boolean greaterThanMax, Boolean upperInclusive)
+      {
+         if(lessThanMin != null) {
+            info.setShowBottomValue(lessThanMin);
+         }
+
+         if(greaterThanMax != null) {
+            info.setShowTopValue(greaterThanMax);
+         }
+
+         if(upperInclusive != null) {
+            info.setInclusiveType(upperInclusive
+               ? InclusiveType.UPPER : InclusiveType.LOWER);
+         }
+      }
+
+      /**
+       * Validates that a caller-supplied label array, if present, has exactly the number of
+       * entries {@link NumericRangeRef#getExpression} and
+       * {@link NumericRangeRef#getScriptExpression} index into: one for the "Less Than Min"
+       * bucket when {@code lessThanMin}, one per gap between the {@code n} boundaries
+       * ({@code n - 1}), and one for the "Greater Than Max" bucket when {@code greaterThanMax}.
+       * With a single boundary and both flags off the engine builds one {@code BETWEEN v AND v}
+       * bucket and reads {@code labels[0]}, so that case expects exactly 1.
+       *
+       * <p>The count must be exact: the top label is read from the LAST array entry, so a
+       * too-long array silently mislabels a middle bucket, and a shorter one throws
+       * {@code ArrayIndexOutOfBoundsException} deep inside expression generation (those methods
+       * index with no bounds check) instead of failing here with a clear message.
+       */
+      private static void validateLabelCount(double[] boundaries, String[] labels,
+                                             boolean lessThanMin, boolean greaterThanMax)
          throws PairingException
       {
          if(labels == null || labels.length == 0) {
             return;
          }
 
-         int expected = boundaries.length + 1;
+         int n = boundaries.length;
+         int expected = n == 1 && !lessThanMin && !greaterThanMax
+            ? 1 : (lessThanMin ? 1 : 0) + (n - 1) + (greaterThanMax ? 1 : 0);
 
          if(labels.length != expected) {
             throw new PairingException(
-               "labels must have exactly " + expected + " entries for " + boundaries.length +
-               " boundaries (one below the first, one between each pair, one above the last) " +
-               "— got " + labels.length + ".");
+               "labels must have exactly " + expected + " entries for " + n + " boundaries with " +
+               "lessThanMin=" + lessThanMin + " and greaterThanMax=" + greaterThanMax +
+               " (one for the below-minimum bucket when lessThanMin, one between each pair of " +
+               "boundaries, one for the above-maximum bucket when greaterThanMax; a single " +
+               "boundary with both off has one bucket) -- got " + labels.length + ".");
          }
       }
 
@@ -1885,6 +2892,15 @@ public class WorksheetEditService {
             cr.setDataRef(dateRef);
          }
 
+         // The edited table's own group/aggregate/sort/condition references to this column
+         // must follow the rename BEFORE the selection is re-applied below:
+         // setColumnSelection regenerates the public selection from the table's AggregateInfo
+         // by name, so a group still holding the old name drops the renamed column from the
+         // output (and the table comes out ungrouped).
+         if(ref instanceof ColumnRef renamedRef && !newName.equals(currentName)) {
+            repointOwnReferences(t, renamedRef, dateRef, currentName, originalColumnRef);
+         }
+
          t.setColumnSelection(cs, false);
 
          // Cascade the rename into any downstream mirror's own column selection and
@@ -1896,6 +2912,63 @@ public class WorksheetEditService {
          if(originalColumnRef != null && !newName.equals(currentName) && ref instanceof ColumnRef newColumnRef) {
             RenameColumnController.renameTableColumn(ws, t, originalColumnRef, newColumnRef);
          }
+      }
+
+      /**
+       * Re-points the edited table's own AggregateInfo (groups, aggregate inputs and secondary
+       * columns), SortInfo and condition lists at the renamed range column. A reference
+       * written against the pre-rename column keeps its own cached name, so it is matched by
+       * the shared {@code dateRef}, by the selection's column itself, or by the old name, and
+       * re-pointed with {@code setDataRef}, which keeps the reference's own settings (order,
+       * time series, named group) and resets its cached name.
+       */
+      private void repointOwnReferences(TableAssembly t, ColumnRef renamed, DateRangeRef dateRef,
+                                        String oldName, ColumnRef originalColumnRef)
+      {
+         AggregateInfo ainfo = t.getAggregateInfo();
+
+         if(ainfo != null) {
+            for(GroupRef group : ainfo.getGroups()) {
+               if(refersToRange(group.getDataRef(), renamed, dateRef, oldName)) {
+                  group.setDataRef(renamed);
+               }
+            }
+
+            for(AggregateRef aggregate : ainfo.getAggregates()) {
+               if(refersToRange(aggregate.getDataRef(), renamed, dateRef, oldName)) {
+                  aggregate.setDataRef(renamed);
+               }
+
+               if(refersToRange(aggregate.getSecondaryColumn(), renamed, dateRef, oldName)) {
+                  aggregate.setSecondaryColumn(renamed);
+               }
+            }
+         }
+
+         SortInfo sinfo = t.getSortInfo();
+
+         if(sinfo != null) {
+            for(SortRef sort : sinfo.getSorts()) {
+               if(refersToRange(sort.getDataRef(), renamed, dateRef, oldName)) {
+                  sort.setDataRef(renamed);
+               }
+            }
+         }
+
+         if(originalColumnRef != null) {
+            RenameColumnController.renameOwnConditionLists(t, originalColumnRef, renamed);
+         }
+      }
+
+      private static boolean refersToRange(DataRef candidate, ColumnRef renamed,
+                                           DateRangeRef dateRef, String oldName)
+      {
+         if(!(candidate instanceof ColumnRef column)) {
+            return false;
+         }
+
+         return column == renamed || column.getDataRef() == dateRef ||
+            oldName.equals(column.getName());
       }
 
       /**
@@ -1911,18 +2984,30 @@ public class WorksheetEditService {
        *                   {@code null}/empty array clears any custom labels back to the
        *                   engine's default auto-generated range text — it does not preserve
        *                   whatever labels the column already had, since there is no partial
-       *                   "leave labels alone" signal distinguishable from "clear them."
+       *                   "leave labels alone" signal distinguishable from "clear them." Changing
+       *                   a flag without resupplying labels therefore clears custom labels too.
        */
       public void editNumericRangeColumn(String table, String column, double[] boundaries,
                                           String[] labels)
+         throws PairingException
+      {
+         editNumericRangeColumn(table, column, boundaries, labels, null, null, null);
+      }
+
+      /**
+       * As {@link #editNumericRangeColumn(String, String, double[], String[])}, with the Numeric
+       * Range dialog's three checkboxes. A {@code null} flag leaves the column's existing value
+       * untouched (and is what the label count is checked against).
+       */
+      public void editNumericRangeColumn(String table, String column, double[] boundaries,
+                                          String[] labels, Boolean lessThanMin,
+                                          Boolean greaterThanMax, Boolean upperInclusive)
          throws PairingException
       {
          if(boundaries == null || boundaries.length == 0) {
             throw new PairingException(
                "boundaries must be a non-empty array of numbers (e.g. [0, 50, 100]).");
          }
-
-         validateLabelCount(boundaries, labels);
 
          TableAssembly t = requireTable(table);
          ColumnSelection cs = t.getColumnSelection(false);
@@ -1953,7 +3038,14 @@ public class WorksheetEditService {
             info = new ValueRangeInfo();
          }
 
+         // After the column lookup, against the flags the column will have once this edit is
+         // applied (param ?? existing), and before anything is mutated so a refusal changes nothing.
+         validateLabelCount(boundaries, labels,
+                            lessThanMin != null ? lessThanMin : info.isShowBottomValue(),
+                            greaterThanMax != null ? greaterThanMax : info.isShowTopValue());
+
          info.setValues(boundaries);
+         applyRangeFlags(info, lessThanMin, greaterThanMax, upperInclusive);
          // Unconditional, even when labels is null/empty: the javadoc above promises omitting
          // labels clears any existing ones, and that contract must hold now that boundaries'
          // sibling settings survive the edit.
@@ -2372,7 +3464,9 @@ public class WorksheetEditService {
             throw new PairingException("Table not found in worksheet: " + oldName);
          }
 
+         refuseHiddenCopy(a, oldName);
          requireStorableName(newName, "A table name");
+         requireScriptQuotableName(newName, "A table name");
 
          if(!ws.renameAssembly(oldName, newName, true)) {
             throw new PairingException(
@@ -2444,6 +3538,18 @@ public class WorksheetEditService {
                "A hidden column leaves the table's output, so that join would lose its key. " +
                "Edit the join's keys first. Nothing was changed.");
 
+            // Bug #81440: same rule as SetColumnVisibleService.supportHideColumn -- an
+            // embedded or mirror table must keep one visible column. Not bypassed by
+            // confirmed; runs before any mutation.
+            if(t instanceof EmbeddedTableAssembly || t instanceof MirrorTableAssembly) {
+               ColumnSelection selection = t.getColumnSelection(false);
+
+               if(selection.getAttributeCount() - selection.getHiddenColumnCount() <= 1) {
+                  throw new PairingException(Catalog.getCatalog().getString(
+                     "composer.ws.embeddedTable.noVisibleColumn"));
+               }
+            }
+
             // Bug #77001 / WBS-088: allowsDeletion only catches a downstream JOIN key
             // conflict -- a table that merely aggregates or groups by this column is
             // invisible to it. Reuse the same corrected downstream-loss walker
@@ -2492,6 +3598,19 @@ public class WorksheetEditService {
       public void changeColumnType(String table, String col, String type, boolean force)
          throws Exception
       {
+         changeColumnType(table, col, type, force, null);
+      }
+
+      /**
+       * @param format the pattern used to parse the column's existing values into {@code type}
+       *               (e.g. {@code "MM/d/yyyy"} for a date), or {@code null}/blank for none. The
+       *               Composer's dialog sends this as {@code formatSpec}; see
+       *               {@link EditRequest#format()}. Only embedded tables parse their data with it.
+       */
+      public void changeColumnType(String table, String col, String type, boolean force,
+                                   String format)
+         throws Exception
+      {
          if(!XSchema.isPrimitiveType(type)) {
             throw new PairingException(
                "Invalid column type: \"" + type + "\". Valid types: " +
@@ -2499,7 +3618,56 @@ public class WorksheetEditService {
                "char, date, time, timeInstant.");
          }
 
+         String pattern = format == null || format.isBlank() ? null : format.trim();
          TableAssembly t = requireTable(table);
+
+         if(pattern != null && !(t instanceof EmbeddedTableAssembly)) {
+            throw new PairingException(
+               "A parse format can only be applied when changing the type of a column of an " +
+               "embedded table (e.g. an imported CSV/Excel table); table \"" + table +
+               "\" is not one. Omit format.");
+         }
+
+         // Mirrors the format-type choice in the Change Column Type dialog
+         // (ColumnTypeDialog#transformFormat): the target type picks the format class and the
+         // user's text is the pattern. The dialog offers a format only for these target types.
+         Format parseFormat = null;
+
+         if(pattern != null) {
+            String formatType;
+
+            if(XSchema.isNumericType(type)) {
+               formatType = XConstants.DECIMAL_FORMAT;
+            }
+            else if(XSchema.DATE.equals(type)) {
+               formatType = XConstants.DATE_FORMAT;
+            }
+            else if(XSchema.TIME.equals(type)) {
+               formatType = XConstants.TIME_FORMAT;
+            }
+            else if(XSchema.TIME_INSTANT.equals(type)) {
+               formatType = XConstants.TIMEINSTANT_FORMAT;
+            }
+            else {
+               throw new PairingException(
+                  "A parse format only applies when converting to a date, time, timeInstant or " +
+                  "numeric type; \"" + type + "\" has none. Omit format.");
+            }
+
+            try {
+               parseFormat = TableFormat.getFormat(formatType, pattern);
+            }
+            catch(RuntimeException ex) {
+               parseFormat = null;
+            }
+
+            if(parseFormat == null) {
+               throw new PairingException(
+                  "Invalid format pattern \"" + pattern + "\" for type \"" + type +
+                  "\". Nothing was changed. Use a Java date pattern such as \"MM/d/yyyy\" or " +
+                  "\"yyyy.MM.dd\" for date, or a decimal pattern such as \"#,##0.00\" for numbers.");
+            }
+         }
 
          // Use the public column selection (matching the UI's ColumnTypeDialogService
          // approach) so that AssetUtil.findColumn can match against the embedded data.
@@ -2551,6 +3719,19 @@ public class WorksheetEditService {
 
          requireNoJoinKeyTypeBreak(table, t, col, oldType, type, false);
 
+         // Resolved before the declared type is written so a refusal below changes nothing.
+         XEmbeddedTable data = t instanceof EmbeddedTableAssembly embedded ?
+            embedded.getEmbeddedData() : null;
+         int index = data != null ? AssetUtil.findColumn(data, cr2 != null ? cr2 : cr) : -1;
+
+         if(pattern != null && data != null && index < 0) {
+            throw new PairingException(
+               "format cannot be applied to \"" + col + "\" on table \"" + table +
+               "\": it is not a stored data column (an expression column's values are computed " +
+               "by its expression). Omit format, or make the expression produce the target type " +
+               "with edit_expression.");
+         }
+
          if(cr2 != null) {
             cr2.setDataType(type);
          }
@@ -2562,14 +3743,10 @@ public class WorksheetEditService {
          // Without this, refreshColumnSelection rebuilds the column selection from
          // the data and resets the type back to the original.
          if(t instanceof EmbeddedTableAssembly embedded) {
-            XEmbeddedTable data = embedded.getEmbeddedData();
-
             if(data != null) {
-               int index = AssetUtil.findColumn(data, cr2 != null ? cr2 : cr);
-
                if(index >= 0) {
                   try {
-                     data.setDataType(index, type, null, null, force);
+                     data.setDataType(index, type, parseFormat, null, force, pattern != null);
                   }
                   catch(Exception ex) {
                      // force=false means setDataType throws rather than nulling the values it
@@ -2587,8 +3764,12 @@ public class WorksheetEditService {
 
                      throw new PairingException(
                         "\"" + col + "\" has values that cannot be converted to " + type +
+                        (parseFormat != null ?
+                           " with format \"" + pattern + "\" (check the format matches the data)" :
+                           "") +
                         ". Nothing was changed. Pass confirmed=true to convert anyway, which " +
-                        "replaces every value that will not parse with null -- that discards " +
+                        "replaces every value that will not parse with null (false for " +
+                        "boolean, its first character for character) -- that discards " +
                         "data and cannot be undone by changing the type back.");
                   }
 
@@ -2623,7 +3804,24 @@ public class WorksheetEditService {
       {
          TableAssembly t = requireTable(table);
          requireFilterable(t);
-         WorksheetMutationSupport.replaceFilter(t, field, operation, values);
+         withSourceFields(t, List.of(field), () -> {
+            WorksheetMutationSupport.replaceFilter(t, field, operation, values);
+         });
+      }
+
+      /**
+       * Bug #81556: rewrites the expression text of the Expression value of the existing
+       * condition on {@code field}, keeping its type and operator. See
+       * {@link WorksheetMutationSupport#replaceFilterExpressionValue}.
+       */
+      public void editConditionExpression(String table, String field, String text)
+         throws PairingException
+      {
+         TableAssembly t = requireTable(table);
+         requireFilterable(t);
+         withSourceFields(t, List.of(field), () -> {
+            WorksheetMutationSupport.replaceFilterExpressionValue(t, field, text);
+         });
       }
 
       /**
@@ -2737,9 +3935,13 @@ public class WorksheetEditService {
             }
          }
          catch(Exception ex) {
+            // Plain error keys (the ones AssetQuery uses at execution time), not the expression
+            // dialog's confirm keys: the agent has no dialog to answer a "continue?" prompt.
+            String cause = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+            Catalog catalog = Catalog.getCatalog();
             String message = sql
-               ? Catalog.getCatalog().getString("viewer.viewsheet.sqlFailed", ex.getMessage())
-               : Catalog.getCatalog().getString("viewer.worksheet.scriptFailed", name, table);
+               ? catalog.getString("viewer.worksheet.sqlFailed", table, cause)
+               : catalog.getString("viewer.worksheet.scriptError", name, table, cause);
             throw new PairingException(message);
          }
       }
@@ -2773,26 +3975,80 @@ public class WorksheetEditService {
       }
 
       /**
-       * Replaces the key columns and join type of an existing two-table join assembly,
-       * keeping the same source tables.
+       * Edits ONE edge of an existing join assembly in place -- its join type, its key columns,
+       * or both -- without touching any other edge.
        *
-       * <p>Supports both single-key ({@code leftKey}/{@code rightKey}) and multi-key
-       * ({@code leftKeys}/{@code rightKeys}) joins. When the list parameters are provided
-       * they take precedence and fully replace all key pairs on the first operator.</p>
+       * <p>An <i>edge</i> is one stored (left table, right table) pair of the join. It is
+       * selected with {@code edgeLeft}/{@code edgeRight}, in either order: the pair is resolved
+       * by walking the STORED pairs, forward or reversed, and a reversed match mirrors LEFT and
+       * RIGHT so the caller's meaning is kept. The join is always read back in its stored
+       * orientation, so a caller's {@code (B, A) LEFT} reads back as {@code A RIGHT B}.</p>
+       *
+       * <p>Without a selector a one-edge join keeps its old behavior; a join with 2+ edges is
+       * refused (the edit used to land on whichever pair came first in hash order) and the
+       * candidate edges are listed.</p>
+       *
+       * <p>A join-type change sets {@code operation} only on the equi-type operators
+       * (INNER/LEFT/RIGHT/FULL) of that pair, exactly like the Composer's own
+       * {@code EquiJoinService.setEquiJoin}, so non-equi operators (&gt;, &lt;, !=) of the pair
+       * are preserved. A pair holding only non-equi operators is refused. New keys replace the
+       * WHOLE key list of the pair: {@code leftKey}/{@code rightKey} with a selector leave one
+       * key; {@code leftKeys}/{@code rightKeys} set the list (both given, same length; a
+       * half-supplied key is refused). A key change keeps the pair's non-equi operators that the
+       * new keys do not restate unless the overload with {@code operators} is used, which sets the
+       * pair's whole condition list. With a selector and no {@code joinType} the edge keeps its stored type; without a
+       * selector (one-edge join) a missing {@code joinType} means INNER. Other pairs are never
+       * rewritten. {@code joinType} MERGE is refused.</p>
+       *
+       * <p>A CROSS pair can only be re-keyed (new keys, which turn it into a keyed join);
+       * without keys it is refused, so this op never yields a key-less INNER. {@code CROSS} on a
+       * join with several edges is refused; use remove_join_edge or rebuild. With a selector, or
+       * on any multi-edge join, an edit that changes nothing (same stored type after mirroring
+       * and same keys in order) is refused instead of silently succeeding.</p>
        *
        * @param name      the join assembly name
        * @param leftKey   the new left-side key column (single-key fallback)
        * @param rightKey  the new right-side key column (single-key fallback)
-       * @param joinType  new join type — {@code "INNER"}, {@code "LEFT"}, {@code "RIGHT"},
+       * @param joinType  new join type -- {@code "INNER"}, {@code "LEFT"}, {@code "RIGHT"},
        *                  {@code "FULL"}, {@code "CROSS"} (case-insensitive; defaults to
        *                  {@code "INNER"}). {@code "CROSS"} requires the same CROSS_JOIN
        *                  permission as {@link #addCrossJoin}.
-       * @throws PairingException if the assembly is not found or has no operators
+       * @param leftKeys  multi-key left columns, take precedence over {@code leftKey}
+       * @param rightKeys multi-key right columns, take precedence over {@code rightKey}
+       * @param edgeLeft  left table of the edge to edit (optional, with {@code edgeRight})
+       * @param edgeRight right table of the edge to edit (optional, with {@code edgeLeft})
+       * @throws PairingException if the assembly is not found, has no operators, the edge is
+       *                          missing or ambiguous, or the edit is refused as described above
        * @throws SecurityException if changing to a cross join and the caller lacks
        *                           CROSS_JOIN permission
        */
       public void editJoin(String name, String leftKey, String rightKey, String joinType,
-                           List<String> leftKeys, List<String> rightKeys)
+                           List<String> leftKeys, List<String> rightKeys,
+                           String edgeLeft, String edgeRight)
+         throws PairingException, SecurityException
+      {
+         editJoin(name, leftKey, rightKey, joinType, leftKeys, rightKeys, edgeLeft, edgeRight,
+                  null);
+      }
+
+      /**
+       * {@link #editJoin(String, String, String, String, List, List, String, String)} with a
+       * comparison operator per new key.
+       *
+       * <p>{@code operators} (one entry per new key, {@code null}/{@code "="} for an equi key,
+       * see {@link #parseJoinOperator}) is the COMPLETE condition list of the pair: it replaces
+       * the pair's stored conditions, non-equi ones included, so a caller reshapes the edge by
+       * restating what it keeps (the operator names a read returns round-trip). Without
+       * {@code operators} every new key is an equi key, and the pair's stored non-equi
+       * conditions that the new keys do not restate are KEPT, as the Composer does when its
+       * equi key or type changes; a kept condition on the same column pair as a new key is
+       * refused. The operators are relative to {@code edgeLeft}/{@code edgeRight}, so a
+       * reversed selector mirrors them (&gt; becomes &lt;) like the join type. {@code operators}
+       * needs new keys.</p>
+       */
+      public void editJoin(String name, String leftKey, String rightKey, String joinType,
+                           List<String> leftKeys, List<String> rightKeys,
+                           String edgeLeft, String edgeRight, List<String> operators)
          throws PairingException, SecurityException
       {
          Assembly a = ws.getAssembly(name);
@@ -2808,85 +4064,637 @@ public class WorksheetEditService {
             throw new PairingException("Join assembly not found: " + name);
          }
 
-         @SuppressWarnings("unchecked")
-         Enumeration<TableAssemblyOperator> iter =
-            (Enumeration<TableAssemblyOperator>) join.getOperators();
+         List<String[]> pairs = storedJoinPairs(join);
 
-         if(!iter.hasMoreElements()) {
+         if(pairs.isEmpty()) {
             throw new PairingException("Join assembly has no operators: " + name);
          }
 
-         TableAssemblyOperator top = iter.nextElement();
+         // A half-supplied key must not be ignored, and mismatched lists must not store a pair
+         // with fewer keys (or none) than the caller meant; both end in a wrong row set.
+         boolean leftList = leftKeys != null && !leftKeys.isEmpty();
+         boolean rightList = rightKeys != null && !rightKeys.isEmpty();
 
-         if(top.getOperatorCount() == 0) {
+         if(leftList != rightList || (leftList && leftKeys.size() != rightKeys.size())) {
+            throw new PairingException(
+               "leftKeys and rightKeys must both be given, non-empty and the same length (got " +
+               (leftKeys == null ? 0 : leftKeys.size()) + " and " +
+               (rightKeys == null ? 0 : rightKeys.size()) + ").");
+         }
+
+         if(!leftList && (leftKey == null) != (rightKey == null)) {
+            throw new PairingException(
+               "Pass both leftKey and rightKey to set a key, or neither to keep the keys.");
+         }
+
+         boolean explicitOperators = operators != null && !operators.isEmpty();
+
+         if(explicitOperators && !leftList && leftKey == null) {
+            throw new PairingException(
+               "operators are the comparison of each new key: pass leftKey/rightKey or " +
+               "leftKeys/rightKeys with them.");
+         }
+
+         boolean selector = edgeLeft != null || edgeRight != null;
+         JoinEdge edge;
+
+         if(selector) {
+            edge = requireJoinEdge(join, pairs, edgeLeft, edgeRight);
+         }
+         else if(pairs.size() > 1) {
+            throw new PairingException(
+               "\"" + name + "\" has " + pairs.size() + " edges: " + describeJoinEdges(join, pairs) +
+               "; pass leftTable and rightTable to say which edge to edit.");
+         }
+         else {
+            edge = new JoinEdge(pairs.get(0)[0], pairs.get(0)[1],
+                                join.getOperator(pairs.get(0)[0], pairs.get(0)[1]), false);
+         }
+
+         TableAssemblyOperator stored = edge.top();
+
+         if(stored.getOperatorCount() == 0) {
             throw new PairingException("Join assembly has no key pairs: " + name);
          }
 
-         // Preserve the existing left/right table names.
-         TableAssemblyOperator.Operator existing = top.getOperator(0);
-         String leftTable  = existing.getLeftTable();
-         String rightTable = existing.getRightTable();
          int operation = parseJoinType(joinType);
+
+         if(selector && (joinType == null || joinType.isBlank())) {
+            // an edit of a named edge that does not mention the type keeps the stored one
+            // (stored orientation, so mirror it back into the caller's terms)
+            int keep = TableAssemblyOperator.INNER_JOIN;
+
+            for(TableAssemblyOperator.Operator op : stored.getOperators()) {
+               if(op.isEqualJoin()) {
+                  keep = op.getOperation();
+                  break;
+               }
+            }
+
+            operation = edge.reversed() ? InnerJoinService.mirrorOperation(keep) : keep;
+         }
+
+         boolean cross = operation == TableAssemblyOperator.CROSS_JOIN;
+         String label = edge.label();
+
+         if(operation == TableAssemblyOperator.MERGE_JOIN) {
+            throw new PairingException(
+               "edit_join does not support joinType \"MERGE\" -- rows are paired by position; " +
+               "use add_merge_join instead.");
+         }
+
+         if(cross && pairs.size() > 1) {
+            throw new PairingException(
+               "Cannot make edge " + label + " a CROSS join: \"" + name + "\" has " +
+               pairs.size() + " edges (" + describeJoinEdges(join, pairs) + ") and a cross join " +
+               "must be the only edge. Use remove_join_edge to drop the edge instead.");
+         }
 
          // Changing an existing join into a cross join is as sensitive as creating
          // one, so it must clear the same permission gate as addCrossJoin(); otherwise
          // a caller denied CROSS_JOIN could add an INNER join and then edit it to CROSS.
-         if(operation == TableAssemblyOperator.CROSS_JOIN) {
+         if(cross) {
             requirePermission(ResourceType.CROSS_JOIN);
          }
 
-         // Build a replacement operator with updated keys and join type.
-         TableAssemblyOperator newTop = new TableAssemblyOperator();
+         boolean storedCross = stored.getOperator(0).isCrossJoin();
+         boolean listKeys = leftList;
+         boolean newKeys = listKeys || (leftKey != null && rightKey != null);
 
-         if(leftKeys != null && rightKeys != null && !leftKeys.isEmpty()) {
-            int count = Math.min(leftKeys.size(), rightKeys.size());
+         // The pair is stored as (edge.left, edge.right); the caller's join type and key sides are
+         // relative to (edgeLeft, edgeRight), so a reversed match flips them.
+         int storedOp = edge.reversed() ? InnerJoinService.mirrorOperation(operation) : operation;
+
+         if(cross && storedCross) {
+            if(selector) {
+               throw new PairingException("edge " + label + " is already CROSS; nothing to change");
+            }
+
+            return;
+         }
+
+         if(storedCross && !newKeys) {
+            throw new PairingException(
+               "Edge " + label + " is a CROSS join with no keys; edit_join cannot turn it into a " +
+               "keyed join without new leftKey/rightKey. Pass the key columns, or remove_join and " +
+               "rebuild.");
+         }
+
+         if(cross) {
+            TableAssemblyOperator newTop = new TableAssemblyOperator();
+            TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
+            op.setLeftTable(edge.left());
+            op.setRightTable(edge.right());
+            op.setOperation(TableAssemblyOperator.CROSS_JOIN);
+            newTop.addOperator(op);
+            join.setOperator(edge.left(), edge.right(), newTop);
+            return;
+         }
+
+         if(newKeys) {
+            List<String> callerLeft = listKeys ? leftKeys : List.of(leftKey);
+            List<String> callerRight = listKeys ? rightKeys : List.of(rightKey);
+            int count = Math.min(callerLeft.size(), callerRight.size());
+            // operations are relative to the caller's (edgeLeft, edgeRight); a reversed selector
+            // mirrors each into the stored orientation, as it does the join type
+            int[] keyOps = keyOperations(operation, operators, count);
+            TableAssembly leftAssembly = requireTable(edge.left());
+            TableAssembly rightAssembly = requireTable(edge.right());
+            TableAssemblyOperator newTop = new TableAssemblyOperator();
 
             for(int i = 0; i < count; i++) {
+               String storedLeftKey = edge.reversed() ? callerRight.get(i) : callerLeft.get(i);
+               String storedRightKey = edge.reversed() ? callerLeft.get(i) : callerRight.get(i);
+
+               if(WorksheetMutationSupport.resolveJoinKey(leftAssembly, storedLeftKey) == null) {
+                  throw new PairingException(
+                     "Column \"" + storedLeftKey + "\" not found on table \"" + edge.left() + "\".");
+               }
+
+               if(WorksheetMutationSupport.resolveJoinKey(rightAssembly, storedRightKey) == null) {
+                  throw new PairingException(
+                     "Column \"" + storedRightKey + "\" not found on table \"" + edge.right() + "\".");
+               }
+
                TableAssemblyOperator.Operator newOp = new TableAssemblyOperator.Operator();
-               newOp.setLeftTable(leftTable);
-               newOp.setRightTable(rightTable);
-               newOp.setLeftAttribute(new AttributeRef(null, leftKeys.get(i)));
-               newOp.setRightAttribute(new AttributeRef(null, rightKeys.get(i)));
-               newOp.setOperation(operation);
+               newOp.setLeftTable(edge.left());
+               newOp.setRightTable(edge.right());
+               newOp.setLeftAttribute(new AttributeRef(null, storedLeftKey));
+               newOp.setRightAttribute(new AttributeRef(null, storedRightKey));
+               newOp.setOperation(edge.reversed() ? InnerJoinService.mirrorOperation(keyOps[i]) :
+                                     keyOps[i]);
                newTop.addOperator(newOp);
             }
+
+            if(!explicitOperators) {
+               keepStoredNonEquiOperators(stored, newTop, label);
+            }
+
+            requireCompatibleJoinKeyTypes(newTop, leftAssembly, rightAssembly);
+
+            if((selector || pairs.size() > 1) && sameJoinOperators(stored, newTop)) {
+               throw new PairingException(
+                  "edge " + label + " is already " + operationName(storedOp) +
+                  " on the same keys; nothing to change");
+            }
+
+            join.setOperator(edge.left(), edge.right(), newTop);
+            return;
          }
-         else if(leftKey != null && rightKey != null) {
-            TableAssemblyOperator.Operator newOp = new TableAssemblyOperator.Operator();
-            newOp.setLeftTable(leftTable);
-            newOp.setRightTable(rightTable);
-            newOp.setLeftAttribute(new AttributeRef(null, leftKey));
-            newOp.setRightAttribute(new AttributeRef(null, rightKey));
-            newOp.setOperation(operation);
-            newTop.addOperator(newOp);
-         }
-         else {
-            // No new keys provided — preserve existing key pairs, only update join type.
-            for(int i = 0; i < top.getOperatorCount(); i++) {
-               TableAssemblyOperator.Operator orig = top.getOperator(i);
-               TableAssemblyOperator.Operator newOp = new TableAssemblyOperator.Operator();
-               newOp.setLeftTable(orig.getLeftTable());
-               newOp.setRightTable(orig.getRightTable());
-               newOp.setLeftAttribute(orig.getLeftAttribute());
-               newOp.setRightAttribute(orig.getRightAttribute());
-               newOp.setOperation(operation);
-               newTop.addOperator(newOp);
+
+         // Type change only: in place on the equi-type operators of this pair, like the native
+         // EquiJoinService. Never go through join.getOperator(callerLeft, callerRight): for a
+         // reversed order it returns a reversed COPY, and mutating that is a silent no-op.
+         List<TableAssemblyOperator.Operator> toChange = new ArrayList<>();
+         List<String> nonEqui = new ArrayList<>();
+         int equiCount = 0;
+
+         for(TableAssemblyOperator.Operator op : stored.getOperators()) {
+            if(op.isEqualJoin()) {
+               equiCount++;
+
+               if(op.getOperation() != storedOp) {
+                  toChange.add(op);
+               }
+            }
+            else {
+               nonEqui.add(op.getName());
             }
          }
 
-         if(leftTable == null || rightTable == null) {
-            // Every join-creating path (addJoin/addCrossJoin/addMergeJoin) must set both
-            // table names on each operator it builds; a null here means that invariant broke
-            // upstream, and writing to (null, null) would silently discard this edit instead
-            // of applying it to the real join edge (see bug-76730-WBS-050).
+         if(equiCount == 0) {
             throw new PairingException(
-               "Join assembly \"" + name + "\" has an operator with no left/right table name " +
-               "recorded -- refusing to edit rather than silently discarding the change.");
+               "Edge " + label + " holds only non-equi operators (" + String.join(", ", nonEqui) +
+               "), which have no join type to change. Pass leftKeys/rightKeys with operators to " +
+               "replace them.");
          }
 
-         requireCompatibleJoinKeyTypes(newTop, requireTable(leftTable), requireTable(rightTable));
+         if(toChange.isEmpty()) {
+            if(selector) {
+               throw new PairingException(
+                  "edge " + label + " is already " + operationName(storedOp) +
+                  "; nothing to change");
+            }
 
-         join.setOperator(leftTable, rightTable, newTop);
+            return;
+         }
+
+         for(TableAssemblyOperator.Operator op : toChange) {
+            op.setOperation(storedOp);
+         }
+      }
+
+      /**
+       * Edits a join without an edge selector; see
+       * {@link #editJoin(String, String, String, String, List, List, String, String)}.
+       */
+      public void editJoin(String name, String leftKey, String rightKey, String joinType,
+                           List<String> leftKeys, List<String> rightKeys)
+         throws PairingException, SecurityException
+      {
+         editJoin(name, leftKey, rightKey, joinType, leftKeys, rightKeys, null, null);
+      }
+
+      /**
+       * Removes one edge of a join assembly IN PLACE (the join keeps its name and identity, so
+       * assemblies built on it stay attached) -- the per-edge counterpart of {@link #removeJoin},
+       * which refuses a join with dependents.
+       *
+       * <p>With {@code leftKey}/{@code rightKey} only that one key condition of the pair is
+       * dropped; removing a pair's last key removes the pair. The join is rebuilt through
+       * {@link InnerJoinService#editExistingJoinTable} from its STORED operators minus the
+       * removed one, with CROSS pairs left out of the list (the whole-list validity check
+       * rejects a CROSS mixed with keyed pairs; the rewrite restores them).</p>
+       *
+       * <p>The rewrite does not reject an edit that splits the join into disconnected parts, so
+       * the NON-CROSS pairs are checked first: the edit is refused when it would leave MORE
+       * connected components over the join's tables than it has now (a join that already holds a
+       * CROSS-attached table still allows an unrelated removal). Removing the only edge is
+       * refused; use remove_join. A CROSS pair or an unknown pair/key is refused, listing the
+       * candidates. The join reads back in stored orientation.</p>
+       *
+       * @param name       the join assembly name
+       * @param edgeLeft   left table of the edge, in either order
+       * @param edgeRight  right table of the edge
+       * @param leftKey    optional left key of the single condition to drop (with rightKey)
+       * @param rightKey   optional right key of the single condition to drop
+       * @throws PairingException if the join/edge/key is not found or the removal is refused
+       */
+      public void removeJoinEdge(String name, String edgeLeft, String edgeRight,
+                                 String leftKey, String rightKey)
+         throws PairingException
+      {
+         Assembly a = ws.getAssembly(name);
+
+         if(a instanceof MergeJoinTableAssembly) {
+            throw new PairingException(
+               "\"" + name + "\" is a MERGE join -- it has no keyed edges to remove. Remove it " +
+               "and rebuild with addMergeJoin instead.");
+         }
+
+         if(!(a instanceof RelationalJoinTableAssembly join)) {
+            throw new PairingException("Join assembly not found: " + name);
+         }
+
+         List<String[]> pairs = storedJoinPairs(join);
+         JoinEdge edge = requireJoinEdge(join, pairs, edgeLeft, edgeRight);
+
+         if((leftKey == null) != (rightKey == null)) {
+            throw new PairingException(
+               "Pass both leftKey and rightKey to drop one key condition, or neither to drop " +
+               "the whole edge.");
+         }
+
+         if(isCrossPair(edge.top())) {
+            throw new PairingException(
+               "Edge " + edge.label() + " is a CROSS join; remove_join_edge cannot remove it " +
+               "(candidates: " + describeJoinEdges(join, pairs) + "). Use remove_join and rebuild.");
+         }
+
+         List<TableAssemblyOperator.Operator> keep = new ArrayList<>();
+         List<String[]> before = new ArrayList<>();
+         List<String[]> after = new ArrayList<>();
+
+         for(String[] p : pairs) {
+            TableAssemblyOperator top = join.getOperator(p[0], p[1]);
+
+            if(isCrossPair(top)) {
+               continue;
+            }
+
+            before.add(p);
+            boolean target = p[0].equals(edge.left()) && p[1].equals(edge.right());
+            int kept = 0;
+            int dropped = 0;
+
+            for(TableAssemblyOperator.Operator op : top.getOperators()) {
+               if(target && (leftKey == null ||
+                  joinKeyMatches(op, edge.reversed() ? rightKey : leftKey,
+                                 edge.reversed() ? leftKey : rightKey)))
+               {
+                  dropped++;
+                  continue;
+               }
+
+               TableAssemblyOperator.Operator copy = (TableAssemblyOperator.Operator) op.clone();
+
+               if(copy.getLeftTable() == null || "null".equals(copy.getLeftTable())) {
+                  copy.setLeftTable(p[0]);
+               }
+
+               if(copy.getRightTable() == null || "null".equals(copy.getRightTable())) {
+                  copy.setRightTable(p[1]);
+               }
+
+               keep.add(copy);
+               kept++;
+            }
+
+            if(target && dropped == 0) {
+               throw new PairingException(
+                  "Edge " + edge.label() + " has no key condition " + leftKey + " = " + rightKey +
+                  "; its conditions are: " + describeJoinKeys(top) + ".");
+            }
+
+            if(kept > 0) {
+               after.add(p);
+            }
+         }
+
+         if(after.isEmpty()) {
+            throw new PairingException(
+               "Edge " + edge.label() + " is the only edge of \"" + name + "\"; removing it " +
+               "would leave a cartesian product. Use remove_join to delete the join instead.");
+         }
+
+         String[] tables = join.getTableNames();
+         List<List<String>> beforeGroups = joinComponents(tables, before);
+         List<List<String>> afterGroups = joinComponents(tables, after);
+
+         if(afterGroups.size() > beforeGroups.size()) {
+            throw new PairingException(
+               "Removing edge " + edge.label() + " would disconnect \"" + name + "\" into " +
+               afterGroups + ", leaving the parts with no join between them (a cartesian " +
+               "product). Remove the table with remove_join, or keep a path between them.");
+         }
+
+         TableAssemblyOperator top = new TableAssemblyOperator();
+         keep.forEach(top::addOperator);
+         List<Object[]> snapshot = new ArrayList<>();
+
+         for(String[] p : pairs) {
+            snapshot.add(new Object[] { p, join.getOperator(p[0], p[1]).clone() });
+         }
+
+         try {
+            innerJoinService.editExistingJoinTable(ws, join, top, false);
+            keepCrossPairsExactly(join, snapshot);
+         }
+         catch(Exception e) {
+            // editExistingJoinTable clears the pairs before it validates the last time; put the
+            // join back as it was so a refused edit leaves nothing half-written.
+            for(Object[] s : snapshot) {
+               String[] p = (String[]) s[0];
+               join.setOperator(p[0], p[1], (TableAssemblyOperator) s[1]);
+            }
+
+            for(String[] p : storedJoinPairs(join)) {
+               if(snapshot.stream().noneMatch(
+                  s -> ((String[]) s[0])[0].equals(p[0]) && ((String[]) s[0])[1].equals(p[1])))
+               {
+                  join.removeOperator(p[0], p[1]);
+               }
+            }
+
+            if(e instanceof PairingException pe) {
+               throw pe;
+            }
+
+            throw new PairingException(
+               "Failed to remove edge " + edge.label() + " from \"" + name + "\": " +
+               e.getMessage());
+         }
+      }
+
+      /**
+       * editExistingJoinTable clears every pair first, and AbstractJoinTableAssembly.removeOperator
+       * writes a CROSS operator at the pair that empties the join; nothing overwrites it when that
+       * pair is the one being removed, so which pair keeps a stray CROSS depends on hash order.
+       * Make the CROSS pairs exactly the ones the join had before the edit (same table pair, either
+       * order): drop a CROSS pair that is new, restore one that went missing.
+       */
+      private static void keepCrossPairsExactly(RelationalJoinTableAssembly join,
+                                                List<Object[]> snapshot)
+      {
+         List<String[]> oldCross = new ArrayList<>();
+
+         for(Object[] s : snapshot) {
+            if(isCrossPair((TableAssemblyOperator) s[1])) {
+               oldCross.add((String[]) s[0]);
+            }
+         }
+
+         for(String[] p : storedJoinPairs(join)) {
+            if(isCrossPair(join.getOperator(p[0], p[1])) &&
+               oldCross.stream().noneMatch(o -> sameTablePair(o, p)))
+            {
+               join.removeOperator(p[0], p[1]);
+            }
+         }
+
+         for(Object[] s : snapshot) {
+            String[] o = (String[]) s[0];
+
+            if(isCrossPair((TableAssemblyOperator) s[1]) &&
+               storedJoinPairs(join).stream().noneMatch(p -> sameTablePair(o, p)))
+            {
+               join.setOperator(o[0], o[1], (TableAssemblyOperator) s[1]);
+            }
+         }
+      }
+
+      private static boolean sameTablePair(String[] a, String[] b) {
+         return a[0].equals(b[0]) && a[1].equals(b[1]) || a[0].equals(b[1]) && a[1].equals(b[0]);
+      }
+
+      /** One stored (left, right) pair of a join and the caller's orientation relative to it. */
+      private record JoinEdge(String left, String right, TableAssemblyOperator top,
+                              boolean reversed)
+      {
+         String label() {
+            return left + "-" + right;
+         }
+      }
+
+      private static List<String[]> storedJoinPairs(RelationalJoinTableAssembly join) {
+         List<String[]> pairs = new ArrayList<>();
+
+         for(Enumeration<?> e = join.getOperatorTables(); e.hasMoreElements(); ) {
+            pairs.add((String[]) e.nextElement());
+         }
+
+         return pairs;
+      }
+
+      /**
+       * Resolves the edge by walking the STORED pairs, forward or reversed; never through
+       * {@code join.getOperator(l, r)}, whose reversed-order result is a copy.
+       */
+      private static JoinEdge requireJoinEdge(RelationalJoinTableAssembly join,
+                                              List<String[]> pairs, String l, String r)
+         throws PairingException
+      {
+         if(l == null || l.isBlank() || r == null || r.isBlank()) {
+            throw new PairingException(
+               "Name the edge with both leftTable and rightTable (candidates: " +
+               describeJoinEdges(join, pairs) + ").");
+         }
+
+         for(String[] p : pairs) {
+            if(p[0].equals(l) && p[1].equals(r)) {
+               return new JoinEdge(p[0], p[1], join.getOperator(p[0], p[1]), false);
+            }
+
+            if(p[0].equals(r) && p[1].equals(l)) {
+               return new JoinEdge(p[0], p[1], join.getOperator(p[0], p[1]), true);
+            }
+         }
+
+         throw new PairingException(
+            "\"" + join.getName() + "\" has no edge between \"" + l + "\" and \"" + r +
+            "\"; its edges are: " + describeJoinEdges(join, pairs) + ".");
+      }
+
+      private static String describeJoinEdges(RelationalJoinTableAssembly join,
+                                              List<String[]> pairs)
+      {
+         List<String> parts = new ArrayList<>();
+
+         for(String[] p : pairs) {
+            TableAssemblyOperator top = join.getOperator(p[0], p[1]);
+            parts.add(p[0] + "-" + p[1] + " (" + (top == null || top.getOperatorCount() == 0 ?
+               "no keys" : operationName(top.getOperator(0).getOperation())) + ")");
+         }
+
+         parts.sort(null);
+         return String.join(", ", parts);
+      }
+
+      private static String describeJoinKeys(TableAssemblyOperator top) {
+         List<String> keys = new ArrayList<>();
+
+         for(TableAssemblyOperator.Operator op : top.getOperators()) {
+            keys.add(op.getName());
+         }
+
+         return String.join(", ", keys);
+      }
+
+      private static String operationName(int operation) {
+         return switch(operation) {
+            case TableAssemblyOperator.INNER_JOIN -> "INNER";
+            case TableAssemblyOperator.LEFT_JOIN -> "LEFT";
+            case TableAssemblyOperator.RIGHT_JOIN -> "RIGHT";
+            case TableAssemblyOperator.FULL_JOIN -> "FULL";
+            case TableAssemblyOperator.CROSS_JOIN -> "CROSS";
+            case TableAssemblyOperator.MERGE_JOIN -> "MERGE";
+            default -> {
+               TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
+               op.setOperation(operation);
+               yield op.getName2();
+            }
+         };
+      }
+
+      /**
+       * Copies the non-equi conditions of {@code stored} that {@code newTop} does not already
+       * restate (same column pair) into {@code newTop}, so an edit of the equi keys does not
+       * silently drop a condition the caller never mentioned.
+       */
+      private static void keepStoredNonEquiOperators(TableAssemblyOperator stored,
+                                                     TableAssemblyOperator newTop, String label)
+         throws PairingException
+      {
+         for(TableAssemblyOperator.Operator op : stored.getOperators()) {
+            if(op.isEqualJoin() || op.isCrossJoin() || op.isMergeJoin()) {
+               continue;
+            }
+
+            String leftColumn = op.getLeftAttribute() == null ? null :
+               op.getLeftAttribute().getAttribute();
+            String rightColumn = op.getRightAttribute() == null ? null :
+               op.getRightAttribute().getAttribute();
+
+            for(TableAssemblyOperator.Operator key : newTop.getOperators()) {
+               if(joinKeyMatches(key, leftColumn, rightColumn)) {
+                  throw new PairingException(
+                     "Edge " + label + " already holds " + op.getName2() + " on " + leftColumn +
+                     " / " + rightColumn + ", and a pair of columns takes one condition. Pass " +
+                     "operators to restate the edge's whole condition list, or use other " +
+                     "columns for the new key.");
+               }
+            }
+
+            newTop.addOperator((TableAssemblyOperator.Operator) op.clone());
+         }
+      }
+
+      private static boolean isCrossPair(TableAssemblyOperator top) {
+         for(TableAssemblyOperator.Operator op : top.getOperators()) {
+            if(op.isCrossJoin() || op.isMergeJoin()) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+
+      private static boolean joinKeyMatches(TableAssemblyOperator.Operator op, String storedLeft,
+                                            String storedRight)
+      {
+         return refNamed(op.getLeftAttribute(), storedLeft) &&
+            refNamed(op.getRightAttribute(), storedRight);
+      }
+
+      private static boolean refNamed(DataRef ref, String key) {
+         return ref != null && key != null &&
+            (key.equals(ref.getAttribute()) || key.equals(ref.getName()));
+      }
+
+      /** Same operations and same key columns, in the same order. */
+      private static boolean sameJoinOperators(TableAssemblyOperator a, TableAssemblyOperator b) {
+         if(a.getOperatorCount() != b.getOperatorCount()) {
+            return false;
+         }
+
+         for(int i = 0; i < a.getOperatorCount(); i++) {
+            TableAssemblyOperator.Operator x = a.getOperator(i);
+            TableAssemblyOperator.Operator y = b.getOperator(i);
+
+            if(x.getOperation() != y.getOperation() ||
+               !joinKeyMatches(x, y.getLeftAttribute() == null ? null :
+                                  y.getLeftAttribute().getAttribute(),
+                               y.getRightAttribute() == null ? null :
+                                  y.getRightAttribute().getAttribute()))
+            {
+               return false;
+            }
+         }
+
+         return true;
+      }
+
+      /** Connected components of {@code tables} linked by {@code edges}, each sorted. */
+      private static List<List<String>> joinComponents(String[] tables, List<String[]> edges) {
+         Map<String, String> parent = new HashMap<>();
+
+         for(String t : tables) {
+            parent.put(t, t);
+         }
+
+         for(String[] e : edges) {
+            parent.putIfAbsent(e[0], e[0]);
+            parent.putIfAbsent(e[1], e[1]);
+            parent.put(rootOf(parent, e[0]), rootOf(parent, e[1]));
+         }
+
+         Map<String, List<String>> groups = new TreeMap<>();
+
+         for(String t : parent.keySet()) {
+            groups.computeIfAbsent(rootOf(parent, t), k -> new ArrayList<>()).add(t);
+         }
+
+         List<List<String>> result = new ArrayList<>(groups.values());
+         result.forEach(g -> g.sort(null));
+         return result;
+      }
+
+      private static String rootOf(Map<String, String> parent, String t) {
+         while(!parent.get(t).equals(t)) {
+            t = parent.get(t);
+         }
+
+         return t;
       }
 
       /**
@@ -2946,6 +4754,8 @@ public class WorksheetEditService {
             throw new PairingException(
                "\"" + newTable + "\" is already one of \"" + name + "\"'s own source tables.");
          }
+
+         refuseJoinCycle(join, newTableAssembly);
 
          TableAssembly existingTableAssembly = join.getTableAssembly(existingTable);
 
@@ -3215,10 +5025,10 @@ public class WorksheetEditService {
        * through {@code refreshAssembly}. This used to accept an {@code alias} argument and drop it
        * behind a comment, returning success while changing nothing.
        *
-       * <p><b>The rename runs first, so a failure leaves everything untouched.</b> Renaming can fail
-       * on a name already in use, and applying the other properties before finding that out would
-       * half-write the patch -- the outcome this service refuses everywhere else. The remaining
-       * setters cannot fail, so ordering it this way makes the whole call all-or-nothing.
+       * <p><b>Every refusal happens before the first write, so a failure leaves everything
+       * untouched.</b> A negative {@code maxRows} or {@code rowCount} is refused up front, and the
+       * rename -- which can fail on a name already in use -- runs ahead of the other setters. The
+       * setters themselves cannot fail, so the whole call is all-or-nothing.
        */
       public void setTableProperties(String table, String newName, String description,
                                       Integer maxRows, Boolean distinct, Boolean mergeable,
@@ -3241,8 +5051,18 @@ public class WorksheetEditService {
       {
          // Resolved before the rename so an unknown table is reported against the name the caller
          // passed, not against a name that does not exist yet.
-         requireTable(table);
+         TableAssembly target = requireTable(table);
+         refuseHiddenCopy(target, table);
          String name = table;
+
+         // Validated before any write: apply() has no rollback, so a refusal raised after the
+         // rename or description setter would leave those changes in the live worksheet.
+         requireNonNegativeMaxRows(maxRows);
+
+         if(rowCount != null && target instanceof EmbeddedTableAssembly && rowCount < 0) {
+            throw new PairingException(
+               "rowCount cannot be negative (got " + rowCount + ").");
+         }
 
          if(newName != null && !newName.equals(table)) {
             // Worksheet.renameAssembly checks only that the old name exists and the new one is
@@ -3251,7 +5071,7 @@ public class WorksheetEditService {
             // without it.
             if(newName.trim().isEmpty()) {
                throw new PairingException(
-                  "Cannot rename  + table +  to a blank name. Omit newName to leave the name " +
+                  "Cannot rename " + table + " to a blank name. Omit newName to leave the name " +
                   "alone; a blank one would be accepted and leave the table unaddressable.");
             }
 
@@ -3287,11 +5107,6 @@ public class WorksheetEditService {
          // drops a row. Skipped when the value already matches, matching the dialog, so a
          // set_table_properties call that only changes the description does not rewrite the data.
          if(rowCount != null && t instanceof EmbeddedTableAssembly etable) {
-            if(rowCount < 0) {
-               throw new PairingException(
-                  "rowCount cannot be negative (got " + rowCount + ").");
-            }
-
             XEmbeddedTable data = etable.getEmbeddedData();
 
             if(data != null) {
@@ -3912,6 +5727,16 @@ public class WorksheetEditService {
             throw new PairingException("Assembly not found: " + sourceName);
          }
 
+         // Bug #79176 (item 5): a hidden (outer) assembly is the copy that backs a mirror. A
+         // clone keeps the outer flag, so it would be a hidden assembly no mirror owns, which
+         // delete_table of the mirror never removes. Thrown outside the try so the message is
+         // not rewrapped as "Cannot duplicate assembly".
+         if(wsa.isOuter()) {
+            throw new PairingException(
+               "'" + sourceName + "' is a hidden copy that backs a mirror and cannot be " +
+               "duplicated. Duplicate the mirror itself instead.");
+         }
+
          if(ws.getAssembly(newName) != null) {
             throw new PairingException("Assembly already exists: " + newName);
          }
@@ -3921,6 +5746,13 @@ public class WorksheetEditService {
          try {
             WSAssembly clone = (WSAssembly) wsa.clone();
             clone.getWSAssemblyInfo().setName(newName);
+
+            // Bug #82155: clone() copies the source's old name, so the next in-place save reads
+            // (oldName -> newName) as a rename of the source and re-points saved dashboards to
+            // the copy. A duplicate is a new assembly; clear it as the native paste path does.
+            if(clone instanceof AbstractWSAssembly abs) {
+               abs.setOldName(null);
+            }
 
             // Offset the clone position slightly so it doesn't overlap
             java.awt.Point pos = clone.getPixelOffset();
@@ -3957,6 +5789,7 @@ public class WorksheetEditService {
             throw new PairingException("Assembly not found: " + table);
          }
 
+         refuseHiddenCopy(a, table);
          boolean changed = !table.equals(ws.getPrimaryAssemblyName());
 
          if(!ws.setPrimaryAssembly(table)) {
@@ -3997,6 +5830,25 @@ public class WorksheetEditService {
                                WorksheetMutationSupport.VariableChoicesSpec choices)
          throws PairingException
       {
+         editVariable(name, type, label, defaultValue, choices, null, null);
+      }
+
+      /**
+       * As {@link #editVariable(String, String, String, String,
+       * WorksheetMutationSupport.VariableChoicesSpec)}, with the Variable dialog's Value /
+       * Expression switch and None checkbox.
+       *
+       * @param defaultValueType {@code "value"} (or {@code null}) = literal, {@code "expression"}
+       *                         = {@code defaultValue} is JavaScript source
+       * @param none             {@code true} clears the default (the only way to clear one:
+       *                         {@code defaultValue == null} means leave unchanged)
+       */
+      public void editVariable(String name, String type, String label, String defaultValue,
+                               WorksheetMutationSupport.VariableChoicesSpec choices,
+                               String defaultValueType, Boolean none)
+         throws PairingException
+      {
+         variableDefaultWarning = null;
          Assembly a = ws.getAssembly(name);
          refuseMirrorOrHiddenCopy(a, name, MIRROR_EDIT_REMEDY);
 
@@ -4029,33 +5881,10 @@ public class WorksheetEditService {
             var.setTypeNode(requireValidType(type));
          }
 
-         if(defaultValue != null) {
-            // Use the variable's type to create the correct value node subclass
-            // (e.g. IntegerValue for "integer") so the default value survives
-            // serialization round-trips.
-            String effectiveType = type != null
-               ? type : (var.getTypeNode() != null ? var.getTypeNode().getType() : null);
-            inetsoft.uql.schema.XValueNode valueNode =
-               inetsoft.uql.schema.XValueNode.createValueNode(name, effectiveType);
-
-            if(valueNode != null) {
-               try {
-                  WizStrictValueParser.parse(defaultValue, effectiveType);
-                  valueNode.parse0(defaultValue);
-               }
-               catch(Exception e) {
-                  // L2-Group7: previously fell back to storing the raw, unparsed string
-                  // instead of failing loud -- the variable ended up with a default value
-                  // inconsistent with its own declared type, silently.
-                  throw new PairingException(
-                     "Default value '" + defaultValue + "' is not a valid " +
-                     (effectiveType != null ? effectiveType : "string") +
-                     " value for variable '" + name + "'.");
-               }
-
-               var.setValueNode(valueNode);
-            }
-         }
+         // After setTypeNode: none clears the node, and setTypeNode re-creates an empty one when
+         // the node is null.
+         variableDefaultWarning = WorksheetVariableDefault.apply(
+            var, name, type, defaultValue, defaultValueType, none);
 
          WorksheetMutationSupport.applyVariableChoices(ws, var, choices);
 
@@ -4081,6 +5910,7 @@ public class WorksheetEditService {
          }
 
          requireStorableName(newName, "A variable name");
+         requireScriptQuotableName(newName, "A variable name");
 
          if(!ws.renameAssembly(oldName, newName, true)) {
             throw new PairingException(
@@ -4166,13 +5996,14 @@ public class WorksheetEditService {
                   "char, date, time, timeInstant.");
             }
 
-            String conflictTable = WorksheetMutationSupport.findNamedGroupRetargetConflict(
-               ws, name, AttachedAssembly.DATA_TYPE_ATTACHED, null, type);
+            WorksheetMutationSupport.NamedGroupRetargetConflict conflict =
+               WorksheetMutationSupport.findNamedGroupRetargetConflict(
+                  ws, name, AttachedAssembly.DATA_TYPE_ATTACHED, null, null, type);
 
-            if(conflictTable != null) {
+            if(conflict != null) {
                throw new PairingException(
                   "Cannot retarget \"" + name + "\" to type \"" + type + "\": table \"" +
-                  conflictTable + "\" still groups by it via set_group_aggregate's namedGroup. " +
+                  conflict.table() + "\" still groups by it via set_group_aggregate's namedGroup. " +
                   "Retargeting would silently drop that grouping with no error. Remove or update " +
                   "that group-by first, or use delete_named_group if nothing should reference it " +
                   "after this change.");
@@ -4559,6 +6390,87 @@ public class WorksheetEditService {
          };
       }
 
+      /**
+       * Maps a key condition's comparison operator to its operation: {@code =} (also {@code ==}
+       * and the {@code INNER_JOIN}/{@code LEFT_JOIN}/{@code RIGHT_JOIN}/{@code FULL_JOIN} names a
+       * read reports for an equi key) is {@link TableAssemblyOperator#INNER_JOIN}, meaning "equi,
+       * the join type decides"; {@code >}, {@code <}, {@code >=}, {@code <=} and {@code <>}
+       * (or {@code !=}) are the matching non-equi operations, as are the {@code *_JOIN} names a
+       * read reports for them. Unlike {@link #parseJoinType} an unknown operator is refused,
+       * never defaulted: a comparison silently turned into equality returns the wrong rows.
+       */
+      static int parseJoinOperator(String operator) throws PairingException {
+         String key = operator == null ? "" : operator.trim().toUpperCase();
+
+         return switch(key) {
+            case "=", "==", "INNER_JOIN", "LEFT_JOIN", "RIGHT_JOIN", "FULL_JOIN" ->
+               TableAssemblyOperator.INNER_JOIN;
+            case ">", "GREATER_JOIN" -> TableAssemblyOperator.GREATER_JOIN;
+            case "<", "LESS_JOIN" -> TableAssemblyOperator.LESS_JOIN;
+            case ">=", "GREATER_EQUAL_JOIN" -> TableAssemblyOperator.GREATER_EQUAL_JOIN;
+            case "<=", "LESS_EQUAL_JOIN" -> TableAssemblyOperator.LESS_EQUAL_JOIN;
+            case "<>", "!=", "NOT_EQUAL_JOIN" -> TableAssemblyOperator.NOT_EQUAL_JOIN;
+            default -> throw new PairingException(
+               "operator must be one of =, >, <, >=, <=, <> (got \"" + operator + "\").");
+         };
+      }
+
+      /**
+       * The operation of each of {@code keyCount} key conditions: {@code operation} (the join
+       * type's) for an equi key, the parsed operator for any other. {@code operators} is
+       * {@code null}/empty (every key is equi) or has exactly one entry per key. A non-equi key
+       * cannot ride on a CROSS/MERGE join, and an outer join type needs at least one equi key to
+       * carry it, so both are refused here rather than stored as a join the caller did not ask
+       * for.
+       */
+      static int[] keyOperations(int operation, List<String> operators, int keyCount)
+         throws PairingException
+      {
+         boolean given = operators != null && !operators.isEmpty();
+
+         if(given && operators.size() != keyCount) {
+            throw new PairingException(
+               "operators must have one entry per key (" + keyCount + " key" +
+               (keyCount == 1 ? "" : "s") + "), got " + operators.size() + ".");
+         }
+
+         int[] ops = new int[keyCount];
+         int nonEqui = 0;
+
+         for(int i = 0; i < keyCount; i++) {
+            int parsed = given && operators.get(i) != null && !operators.get(i).isBlank() ?
+               parseJoinOperator(operators.get(i)) : TableAssemblyOperator.INNER_JOIN;
+            ops[i] = parsed == TableAssemblyOperator.INNER_JOIN ? operation : parsed;
+
+            if(parsed != TableAssemblyOperator.INNER_JOIN) {
+               nonEqui++;
+            }
+         }
+
+         if(nonEqui > 0) {
+            if(operation == TableAssemblyOperator.CROSS_JOIN ||
+               operation == TableAssemblyOperator.MERGE_JOIN)
+            {
+               throw new PairingException(
+                  "A CROSS or MERGE join has no key conditions, so it takes no operator other " +
+                  "than =; use an INNER join for a comparison such as > or <>.");
+            }
+
+            boolean outer = operation == TableAssemblyOperator.LEFT_JOIN ||
+               operation == TableAssemblyOperator.RIGHT_JOIN ||
+               operation == TableAssemblyOperator.FULL_JOIN;
+
+            if(outer && nonEqui == keyCount) {
+               throw new PairingException(
+                  "An outer join type (" + operationName(operation) + ") applies to '=' " +
+                  "keys, and none of these keys is '='. Add an '=' key, or use joinType INNER " +
+                  "for a comparison-only join.");
+            }
+         }
+
+         return ops;
+      }
+
       static int parseJoinType(String joinType) {
          if(joinType == null) {
             return TableAssemblyOperator.INNER_JOIN;
@@ -4687,6 +6599,96 @@ public class WorksheetEditService {
          }
       }
 
+      /**
+       * Bug #79340: a rename rewrites script references to the assembly as worksheet['New Name']
+       * (or worksheet["New Name"] when the name holds a single quote) when the new name is not an
+       * identifier. A name with both quote kinds, a backslash or a square bracket cannot be
+       * written inside that key without breaking the script, so such a rename is refused.
+       */
+      static void requireScriptQuotableName(String name, String what) throws PairingException {
+         if(name == null) {
+            return;
+         }
+
+         boolean bothQuotes = name.indexOf('\'') >= 0 && name.indexOf('"') >= 0;
+         StringBuilder bad = new StringBuilder();
+
+         for(char c : name.toCharArray()) {
+            boolean refused = "\\[]".indexOf(c) >= 0 || bothQuotes && (c == '\'' || c == '"');
+
+            if(refused && bad.indexOf(String.valueOf(c)) < 0) {
+               bad.append(c);
+            }
+         }
+
+         if(bad.length() > 0) {
+            throw new PairingException(
+               what + " cannot contain " + bad + " when renaming: scripts that read the old " +
+               "name are rewritten to worksheet['<name>'], which cannot hold both a single and " +
+               "a double quote, a backslash or a square bracket. Choose a name without them.");
+         }
+      }
+      /**
+       * Bug #79830: attaching {@code newTable} as a source of the existing {@code join} closes a
+       * cycle when {@code newTable} already depends on the join (a subquery condition, a mirror).
+       * The write would be committed and checkpointed before the downstream refresh trips over
+       * the cycle, so it has to be refused before anything is mutated.
+       */
+      private void refuseJoinCycle(RelationalJoinTableAssembly join, TableAssembly newTable)
+         throws PairingException
+      {
+         if(WorksheetEventUtil.checkCyclicalDependency(ws, join, newTable)) {
+            throw new PairingException(
+               "Adding \"" + newTable.getName() + "\" to the join \"" + join.getName() +
+               "\" would create a circular dependency: \"" + newTable.getName() +
+               "\" already depends on \"" + join.getName() + "\" (for example through a " +
+               "subquery condition or a mirror). Join a table that does not depend on it " +
+               "instead.");
+         }
+      }
+
+      /**
+       * Bug #79328: a hidden (outer) assembly is the copy that backs a mirror. The native UI
+       * cannot select it, so making it primary or editing its properties would leave a primary
+       * the user cannot see, or break the mirror's reference.
+       */
+      private void refuseHiddenCopy(Assembly a, String name) throws PairingException {
+         if(!(a instanceof WSAssembly wsa) || !wsa.isOuter()) {
+            return;
+         }
+
+         String mirror = "a mirror";
+
+         for(Assembly m : ws.getAssemblies()) {
+            if(m instanceof MirrorAssembly ma && ma.isOuterMirror() &&
+               !((WSAssembly) m).isOuter() &&
+               Arrays.asList(ws.getOuterCopies(ma)).contains(wsa))
+            {
+               mirror = "the mirror '" + m.getName() + "'";
+               break;
+            }
+         }
+
+         throw new PairingException(
+            "'" + name + "' is a hidden copy that backs " + mirror + " and cannot be changed " +
+            "directly. Change the mirror itself or the source worksheet instead.");
+      }
+
+      /**
+       * A clone of the named table for the warn-only trap check (Bug #80958), or {@code null}
+       * when there is no such table so the op's own error stays first. Mutates nothing.
+       */
+      TableAssembly trapSnapshot(String name) {
+         return ws.getAssembly(name) instanceof TableAssembly t ? (TableAssembly) t.clone() : null;
+      }
+
+      /**
+       * A clone of the named table's current state, for the warn-only trap check (Bug #80958).
+       */
+      TableAssembly trapTable(String name) {
+         return trapSnapshot(name);
+      }
+
       private TableAssembly requireTable(String name) throws PairingException {
          Assembly a = ws.getAssembly(name);
 
@@ -4704,6 +6706,9 @@ public class WorksheetEditService {
        * extend-in-place branch for why passing the composite's own name is actively dangerous,
        * not just imprecise).
        *
+       * A column matches by attribute name or visible name, since a mirror member's
+       * getName() is entity-qualified.
+       *
        * @throws PairingException if zero, or more than one, direct member has a column named
        *                          {@code columnName} -- fails loud rather than silently guessing.
        */
@@ -4718,7 +6723,7 @@ public class WorksheetEditService {
             while(attrs.hasMoreElements()) {
                DataRef ref = (DataRef) attrs.nextElement();
 
-               if(columnName.equals(ref.getName())) {
+               if(refNamed(ref, columnName)) {
                   if(match != null) {
                      throw new PairingException(
                         "Column \"" + columnName + "\" exists on more than one table already " +
@@ -4896,11 +6901,63 @@ public class WorksheetEditService {
          }
       }
 
+      /** A mutation run by {@link #withSourceFields}. */
+      @FunctionalInterface
+      private interface PairingAction {
+         void run() throws PairingException;
+      }
+
+      /**
+       * Bug #81446: runs {@code action} with the pre-aggregate condition {@code fields} that the
+       * table does not select but its logical-model source offers made resolvable (see
+       * {@link WorksheetMutationSupport#admitSourceFields}); when the action is refused the
+       * table's column selection is restored.
+       */
+      private void withSourceFields(TableAssembly t, Collection<String> fields,
+                                    PairingAction action)
+         throws PairingException
+      {
+         WorksheetMutationSupport.SourceAdmission admission;
+
+         try {
+            admission = WorksheetMutationSupport.admitSourceFields(t, agent, fields);
+         }
+         catch(IllegalArgumentException e) {
+            throw new PairingException(e.getMessage());
+         }
+
+         try {
+            action.run();
+         }
+         catch(Exception | Error e) {
+            admission.rollback();
+            throw e;
+         }
+      }
+
+      private static List<String> conditionFields(
+         List<WorksheetMutationSupport.ConditionNode> nodes)
+      {
+         List<String> fields = new ArrayList<>();
+
+         if(nodes != null) {
+            for(WorksheetMutationSupport.ConditionNode node : nodes) {
+               if(node.condition() != null) {
+                  fields.add(node.condition().field());
+               }
+            }
+         }
+
+         return fields;
+      }
+
       /**
        * Validates every condition node's field against the table before any of them are
        * applied, matching the native condition dialog's closed field picker: a human cannot
        * submit an unresolvable column, so neither should this path silently fall back to
-       * {@code resolveField}'s {@code new AttributeRef(null, field)} placeholder.
+       * {@code resolveField}'s {@code new AttributeRef(null, field)} placeholder. A pre-aggregate
+       * field on a source attribute the table does not select was made resolvable beforehand by
+       * {@link #withSourceFields}.
        *
        * <p>Also validates each FIELD-typed {@link WorksheetMutationSupport.ConditionValueSpec}
        * in {@code node.condition().valueSpecs()} -- a column-vs-column comparison condition's
@@ -4998,6 +7055,7 @@ public class WorksheetEditService {
       private final SecurityEngine securityEngine;
       private final InnerJoinService innerJoinService;
       private final ExpressionDialogService expressionDialogService;
+      private final Function<TableAssembly, ColumnSelection> sourceColumnsProvider;
       private final Supplier<ScriptEnv> scriptEnvSupplier;
    }
 }

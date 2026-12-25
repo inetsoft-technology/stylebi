@@ -30,7 +30,7 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
           </shape-general-pane>
         </ng-template>
       </ng-container>
@@ -40,7 +40,7 @@
           <rectangle-property-pane [model]="model.rectanglePropertyPaneModel"
             [variableValues]="variableValues"
             [form]="form.controls['rectanglePropertyForm']"
-            [vsId]="runtimeId"
+            [vsId]="runtimeId" [assemblyName]="assemblyName"
             [height]="model.shapeGeneralPaneModel.sizePositionPaneModel.height"
           [width]="model.shapeGeneralPaneModel.sizePositionPaneModel.width"></rectangle-property-pane></ng-template>
         </ng-container>

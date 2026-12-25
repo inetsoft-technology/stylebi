@@ -285,6 +285,8 @@ public class TabularUtil {
                            VarSQL.TemplateBackslash.PLAIN);
                         varsql.setBacktickIdentifiers(annotation.backtickIdentifiers());
                         varsql.setRawNumericStrings(true);
+                        varsql.setRawUuidStrings(annotation.rawUuidStrings());
+                        varsql.setQuotedDateLiterals(annotation.quotedDateLiterals());
                      }
 
                      VariableTable vars0 = style == VarSQL.LiteralEscapeStyle.JSON ?
@@ -541,6 +543,21 @@ public class TabularUtil {
    public static String compositeElementValue(Object element) {
       try {
          Object v = element.getClass().getMethod("getValue").invoke(element);
+         return v == null ? null : v.toString();
+      }
+      catch(Exception ex) {
+         return null;
+      }
+   }
+
+   /**
+    * A composite element's own placeholder, via its zero-arg {@code getPlaceholder()}
+    * ({@code RestParameter}). {@code null} when the element type has no such concept or on any
+    * reflection failure, never fatal here.
+    */
+   public static String compositeElementPlaceholder(Object element) {
+      try {
+         Object v = element.getClass().getMethod("getPlaceholder").invoke(element);
          return v == null ? null : v.toString();
       }
       catch(Exception ex) {

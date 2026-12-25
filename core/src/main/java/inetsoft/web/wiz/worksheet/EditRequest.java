@@ -47,10 +47,16 @@ import java.util.Map;
  *       the table silently reads back as a non-crosstab table on the next read, with no
  *       error from this call.</li>
  *   <li>{@code add_expression_column} — {@code table}, {@code name}, {@code expression}, {@code type}, {@code sql}</li>
- *   <li>{@code set_sort} — {@code table}, {@code field}, {@code direction} ("ASC" | "DESC")</li>
+ *   <li>{@code set_sort} — {@code table}, {@code field}, {@code direction} ("ASC" | "DESC" | "NONE" -- "NONE", or "clear", removes the column's sort)</li>
  *   <li>{@code add_join} — {@code name}, {@code leftTable}, {@code leftKey}, {@code rightTable}, {@code rightKey}, {@code joinType}; for multi-key joins use {@code leftKeys}/{@code rightKeys} instead of single key fields. For three or more tables joined in a single call, supply {@code joinPaths} instead (each a {leftTable, leftKey, rightTable, rightKey, joinType} edge) — {@code leftTable}/{@code leftKey}/{@code rightTable}/{@code rightKey}/{@code joinType}/{@code leftKeys}/{@code rightKeys} are ignored when {@code joinPaths} is present</li>
  *   <li>{@code remove_join} — {@code name}</li>
- *   <li>{@code add_table} — {@code table}, optional {@code datasource} (when provided, creates a bound table from the named datasource); optional {@code logicalModel} (when provided alongside datasource, {@code table} is an entity name within that logical model); optional {@code endpoint} (+ optional {@code parameters}/{@code lookup}/{@code lookupExpandArrays}/{@code lookupTopLevelOnly}) to bind a named REST/JSON connector's pre-built endpoint (and, optionally, one of its pre-built "Join With" lookup chains) instead of a physical table or logical model entity — {@code table} then names the NEW worksheet table rather than a physical path; optional {@code suffix} (+ optional {@code customLookups}) to bind a GENERIC/CUSTOM REST-JSON datasource's hand-authored URL suffix (and, optionally, up to 5 hand-authored custom lookup levels) instead — mutually exclusive with {@code endpoint}/{@code parameters}/{@code lookup}; or optional {@code queryParams} (a flat connector-property map) for a METADATA/FILE/Rest.XML datasource with no predefined endpoint catalogue and no simple URL-suffix shape — mutually exclusive with all of the above. {@code maxRows} (see its own doc below) also applies to all three forms above: when the resolved query paginates ({@code TabularEndpointBindingSupport.requireRowCapWhenPaged}), a positive {@code maxRows} is effectively required, since the call otherwise refuses to create the table.</li>
+ *   <li>{@code remove_join_edge} — removes ONE edge of an existing join in place (the join and its dependents stay): {@code name}, {@code leftTable}, {@code rightTable} (the edge, either order), optional {@code leftKey}+{@code rightKey} to drop just that one key condition instead of the whole edge. Refused when it would disconnect the join, for a CROSS edge, or for the only edge (use {@code remove_join}). The join reads back in stored orientation</li>
+ *   <li>{@code add_table} — {@code table}, optional {@code datasource} (when provided, creates a bound table from the named datasource); optional {@code logicalModel} (when provided alongside datasource, {@code table} is an entity name within that logical model); optional {@code endpoint} (+ optional {@code parameters}/{@code lookup}/{@code lookupExpandArrays}/{@code lookupTopLevelOnly}) to bind a named REST/JSON connector's pre-built endpoint (and, optionally, one of its pre-built "Join With" lookup chains) instead of a physical table or logical model entity — {@code table} then names the NEW worksheet table rather than a physical path; optional {@code suffix} (+ optional {@code customLookups}) to bind a GENERIC/CUSTOM REST-JSON datasource's hand-authored URL suffix (and, optionally, up to 5 hand-authored custom lookup levels) instead — mutually exclusive with {@code endpoint}/{@code parameters}/{@code lookup}; or optional {@code queryParams} (a flat connector-property map) for a METADATA/FILE/Rest.XML datasource with no predefined endpoint catalogue and no simple URL-suffix shape — mutually exclusive with all of the above. {@code maxRows} (see its own doc below) also applies to the physical-table and logical-model forms, and a negative value is refused; {@code schema}/{@code catalog} name a physical table and are refused together with {@code logicalModel}. For the three tabular forms above: when the resolved query paginates ({@code TabularEndpointBindingSupport.requireRowCapWhenPaged}), a positive {@code maxRows} is effectively required, since the call otherwise refuses to create the table.</li>
+ *   <li>{@code add_cube_table} — {@code datasource} (an XMLA data source), {@code cube},
+ *       {@code levels} ({@code [{dimension, hierarchy?, level}]}) and/or {@code measures} (names);
+ *       optional {@code table} (the new table's name, the cube's name otherwise). Builds a worksheet
+ *       table from the cube with the names {@code get_cube_details} reports; levels and measures
+ *       may be mixed in one table</li>
  *   <li>{@code edit_table} — {@code table} (the existing tabular/REST-JSON table to edit in
  *       place); exactly one of the same three source forms {@code add_table} accepts:
  *       {@code endpoint} (+ optional {@code parameters}/{@code lookup}/{@code lookupExpandArrays}/
@@ -65,7 +71,7 @@ import java.util.Map;
  *       on.</li>
  *   <li>{@code edit_condition} — {@code table}, {@code field}, {@code operation}, {@code values}</li>
  *   <li>{@code edit_expression} — {@code table}, {@code name}, {@code expression}, {@code type}, {@code sql}</li>
- *   <li>{@code edit_join} — {@code name}, {@code leftKey}, {@code rightKey}, {@code joinType}; for multi-key joins use {@code leftKeys}/{@code rightKeys}</li>
+ *   <li>{@code edit_join} — {@code name}, {@code leftKey}, {@code rightKey}, {@code joinType}; for multi-key joins use {@code leftKeys}/{@code rightKeys}. On a join with 2+ edges also pass {@code leftTable}/{@code rightTable} to pick the edge (either order; a caller's (B,A) LEFT reads back as A RIGHT B); only that edge changes. New keys replace that edge's whole key list (both sides required, same length) and also drop that edge's non-equi operators; with an edge named and no joinType the edge keeps its type. An edit that changes nothing is refused when an edge is named; a CROSS edge without new keys and joinType MERGE are refused</li>
  *   <li>{@code add_table_to_join} — extends an EXISTING keyed join assembly with one more table in place (same name/identity afterward), unlike {@code add_join} which always builds a new assembly. {@code name} is the existing join to extend; {@code leftTable}/{@code leftKey}(s) name one of {@code name}'s own current source tables (the side of the new edge that already belongs to the join, NOT a new table); {@code rightTable}/{@code rightKey}(s) name the table being added; {@code joinType} is INNER (default), LEFT, RIGHT, or FULL — CROSS and MERGE are refused</li>
  *   <li>{@code delete_table} — {@code table}</li>
  *   <li>{@code rename_table} — {@code table}, {@code newName}</li>
@@ -97,13 +103,17 @@ import java.util.Map;
  *   <li>{@code add_unpivot} — {@code name}, {@code source}, {@code headerColumns}</li>
  *   <li>{@code add_date_range_column} — {@code table}, {@code column}, {@code dateOption}</li>
  *   <li>{@code add_numeric_range_column} — {@code table}, {@code column}, {@code boundaries},
- *       optional {@code labels} (one more entry than {@code boundaries})</li>
+ *       optional {@code labels} (count = {@code lessThanMin} bucket + one per gap + {@code greaterThanMax}
+ *       bucket; see {@code validateLabelCount}), optional {@code lessThanMin}/{@code greaterThanMax}/
+ *       {@code upperInclusive} (omitted = engine defaults: on/on/lower-inclusive)</li>
  *   <li>{@code edit_date_range_column} — {@code table}, {@code column} (the existing range
  *       column's own name), {@code dateOption}; the column is renamed to match, since its name
  *       encodes its option (see {@code add_date_range_column})</li>
  *   <li>{@code edit_numeric_range_column} — {@code table}, {@code column} (the existing range
  *       column's own name), {@code boundaries}, optional {@code labels} (replaces any existing
- *       labels; omitted/empty clears them back to the default auto-generated range text)</li>
+ *       labels; omitted/empty clears them back to the default auto-generated range text),
+ *       optional {@code lessThanMin}/{@code greaterThanMax}/{@code upperInclusive} (omitted = the
+ *       column's existing value is kept)</li>
  *   <li>{@code edit_cell} — {@code table}, {@code row}, {@code col}, {@code value}</li>
  *   <li>{@code insert_row} — {@code table}, {@code index}</li>
  *   <li>{@code delete_row} — {@code table}, {@code index}</li>
@@ -139,7 +149,8 @@ import java.util.Map;
  *   <li>{@code edit_variable} — {@code name}, {@code type}, {@code label}, {@code defaultValue};
  *       optional {@code choices} (the enumerated "Values" picker — embedded list or query
  *       source, plus display style — matching the Composer's own Variable dialog; {@code null}
- *       leaves it unchanged, see {@link WorksheetMutationSupport.VariableChoicesSpec})</li>
+ *       leaves it unchanged, see {@link WorksheetMutationSupport.VariableChoicesSpec}); optional
+ *       {@code defaultValueType} ("value"|"expression") and {@code none} (see {@code add_variable})</li>
  *   <li>{@code rename_variable} — {@code name}, {@code newName}</li>
  *   <li>{@code delete_variable} — {@code name}</li>
  *   <li>{@code edit_named_group} — {@code name}, {@code groupMappings} (see {@code add_named_group}
@@ -161,6 +172,7 @@ import java.util.Map;
  *   <li>{@code edit_unpivot} — {@code table}, {@code headerColumns}</li>
  *   <li>{@code insert_column} — {@code table}, {@code index}, {@code insert} (true=before index, false=append after index)</li>
  *   <li>{@code reorder_concat_subtables} — {@code table} (parent composite assembly), {@code subtables} (new order)</li>
+ *   <li>{@code paste_assemblies} — {@code tables} (the assemblies), {@code cut} (optional), {@code sourceSession} (optional token of another worksheet's session), {@code x}/{@code y} (optional position)</li>
  *   <li>{@code auto_layout} — no required fields (lays out all assemblies)</li>
  *   <li>{@code refresh_data} — {@code table} (optional, if omitted refreshes all)</li>
  * </ul>
@@ -193,7 +205,10 @@ public record EditRequest(
    String operation,
    /** Literal values for add_filter / edit_condition. */
    List<String> values,
-   /** Sort direction — {@code "ASC"} or {@code "DESC"} — for set_sort. */
+   /**
+    * Sort direction for set_sort: {@code "ASC"} or {@code "DESC"}, or {@code "NONE"} (alias
+    * {@code "clear"}) to remove the column's sort.
+    */
    String direction,
    /**
     * Group-by column specs for set_group_aggregate. Each entry is either a bare column
@@ -266,9 +281,10 @@ public record EditRequest(
    String description,
    /**
     * Max rows for set_table_properties, and (0 or absent = unlimited, but see the {@code add_table}
-    * bullet above) the row cap applied to the query built by add_table's endpoint/suffix/queryParams
-    * forms. The same {@code XQuery} row limit either way -- {@code TabularQuery.setMaxRows} -- not
-    * two different settings that happen to share a name.
+    * bullet above) the row cap applied by add_table's physical-table and logical-model forms and to
+    * the query built by its endpoint/suffix/queryParams forms. The same {@code XQuery} row limit
+    * either way -- {@code TabularQuery.setMaxRows} -- not two different settings that happen to
+    * share a name.
     */
    Integer maxRows,
    /** Distinct flag for set_table_properties. */
@@ -532,10 +548,387 @@ public record EditRequest(
     * anything else (including omitted) for the global/enterprise repository. Only meaningful
     * together with {@code path}.
     */
-   String scope
+   String scope,
+   /**
+    * For change_column_type: the pattern used to parse the existing values when converting a
+    * column into a date, time, timeInstant or numeric type (e.g. {@code "MM/d/yyyy"} for
+    * {@code "03/7/2024"}, or {@code "#,##0.00"} for a number).
+    *
+    * <p>The Composer's Change Column Type dialog sends this as {@code formatSpec}
+    * ({@code WSColumnTypeEvent#formatSpec}) and {@code ColumnTypeDialogService#updateColumnType}
+    * hands the resulting {@link java.text.Format} to {@code XEmbeddedTable#setDataType}. Without
+    * it a text date that does not match the engine's default patterns becomes {@code null}
+    * (with {@code confirmed=true}) or is refused ({@code confirmed=false}). A value the pattern
+    * cannot parse follows {@link #confirmed()}. {@code null}/blank means no format, as before.
+    */
+   String format,
+   /**
+    * For {@code add_table} with {@code logicalModel}: the {@code entity.attribute} refs the new
+    * logical-model table is built from, in order. The entities may differ (all within the one
+    * {@code logicalModel}), matching the Composer's drop of a multi-entity selection onto a
+    * worksheet. {@code table} then names the NEW worksheet table and is optional.
+    * {@code null}/absent keeps the single-entity form, where {@code table} is an entity name and
+    * all of its attributes are taken.
+    */
+   List<WorksheetMutationSupport.ModelAttributeSpec> attributes,
+   /**
+    * For add_join / edit_join: the comparison operator of each key condition, parallel to
+    * {@code leftKeys}/{@code rightKeys} (or a single entry for {@code leftKey}/{@code rightKey}),
+    * one of {@code =}, {@code >}, {@code <}, {@code >=}, {@code <=}, {@code <>} or the matching
+    * {@code *_JOIN} name that read_worksheet_model reports. A null entry or {@code =} keeps the
+    * equi condition, which carries {@code joinType}. {@code null}/absent keeps every key an equi
+    * condition, as before; an edit_join key change without it keeps the edge's non-equi
+    * conditions that the new keys do not restate.
+    */
+   List<String> joinOperators,
+   /**
+    * For {@code paste_assemblies}: the session TOKEN of another worksheet the assemblies named in
+    * {@link #tables()} are copied (or cut) from; the session the request is sent on is the
+    * destination. {@code null}/blank pastes inside the destination worksheet itself. A token only:
+    * it is resolved against the caller's own sessions, never taken as a runtime id.
+    */
+   String sourceSession,
+   /** For {@code paste_assemblies}: {@code true} cuts instead of copies. */
+   Boolean cut,
+   /**
+    * For add_numeric_range_column / edit_numeric_range_column: whether the "Less Than Min"
+    * bucket (below the first boundary) is shown -- the Composer Numeric Range dialog's checkbox
+    * ({@link inetsoft.uql.asset.ValueRangeInfo#setShowBottomValue}). {@code null} = not given:
+    * add keeps the engine default (on), edit leaves the column's existing value untouched.
+    */
+   Boolean lessThanMin,
+   /**
+    * For add_numeric_range_column / edit_numeric_range_column: whether the "Greater Than Max"
+    * bucket is shown ({@link inetsoft.uql.asset.ValueRangeInfo#setShowTopValue}). {@code null} =
+    * not given, same as {@code lessThanMin}.
+    */
+   Boolean greaterThanMax,
+   /**
+    * For add_numeric_range_column / edit_numeric_range_column: {@code true} makes each bucket
+    * upper-inclusive ({@code InclusiveType.UPPER}), {@code false} lower-inclusive
+    * ({@code InclusiveType.LOWER}); never {@code NONE}. {@code null} = not given, same as
+    * {@code lessThanMin}.
+    */
+   Boolean upperInclusive,
+   /**
+    * For add_variable / edit_variable: how {@link #defaultValue()} is stored -- {@code "value"}
+    * (a literal, today's behaviour; also what {@code null} means) or {@code "expression"}
+    * (JavaScript source, stored as the Composer's own Expression default).
+    */
+   String defaultValueType,
+   /**
+    * For add_variable / edit_variable: {@code true} stores no default at all -- the Composer
+    * Variable dialog's "None" checkbox. Mutually exclusive with {@code defaultValue}.
+    */
+   Boolean none,
+   /**
+    * For {@code add_cube_table}: the cube of the XMLA data source named by {@code datasource}
+    * (see {@code list_cubes}).
+    */
+   String cube,
+   /**
+    * For {@code add_cube_table}: the dimension levels that become columns, each
+    * {@code {dimension, hierarchy?, level}} with the names {@code get_cube_details} reports.
+    */
+   List<WorksheetMutationSupport.CubeLevelSpec> levels,
+   /**
+    * For {@code add_cube_table}: the measure names that become columns. {@code levels} and
+    * {@code measures} may be given together; at least one is required.
+    */
+   List<String> measures
 ) {
    /**
-    * Compatibility constructor for callers built before {@code path}/{@code scope} were added —
+    * Compatibility constructor for callers built before {@code cube}, {@code levels} and
+    * {@code measures} (add_cube_table) were added -- defaults them to {@code null}.
+    */
+   public EditRequest(
+      String op, String table, String column, String name, String type, String newName,
+      String field, String operation, List<String> values, String direction,
+      List<WorksheetMutationSupport.GroupSpec> groups,
+      List<WorksheetMutationSupport.AggregateSpec> aggregates, String expression, boolean sql,
+      String leftTable, String leftKey, String rightTable, String rightKey, String joinType,
+      Boolean visible, List<String> tables, String source, String concatType,
+      List<WorksheetMutationSupport.ConditionNode> conditions,
+      WorksheetMutationSupport.RankingSpec ranking, Integer headerColumns, String dateOption,
+      double[] boundaries, String datasource, String schema, String catalog, String logicalModel,
+      List<String> leftKeys, List<String> rightKeys, Integer row, Integer col, String value,
+      Integer index, String alias, String description, Integer maxRows, Boolean distinct,
+      List<String> columnOrder, List<WorksheetMutationSupport.GroupMapping> groupMappings,
+      Boolean groupOthers, Map<String, Object> variableValues, Integer x, Integer y, String label,
+      String defaultValue, String mode, Boolean insert, List<String> subtables, String sourceTable,
+      String attribute, String endpoint, Map<String, String> parameters, List<String> lookup,
+      Boolean lookupExpandArrays, Boolean lookupTopLevelOnly, String suffix,
+      List<WorksheetMutationSupport.CustomLookupSpec> customLookups, Boolean crosstab,
+      List<String> labels, WorksheetMutationSupport.VariableChoicesSpec choices,
+      List<WorksheetMutationSupport.JoinPathSpec> joinPaths, Boolean mergeable,
+      Boolean visibleInViewsheet, Boolean confirmed, Integer rowCount, Boolean concatDistinct,
+      List<WorksheetMutationSupport.RankingSpec> rankings, Map<String, Object> queryParams,
+      Map<String, Object> extraProperties,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePostConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePostConditions,
+      Boolean mvForceAppendUpdates, String path, String scope, String format,
+      List<WorksheetMutationSupport.ModelAttributeSpec> attributes, List<String> joinOperators,
+      String sourceSession, Boolean cut, Boolean lessThanMin, Boolean greaterThanMax,
+      Boolean upperInclusive, String defaultValueType, Boolean none)
+   {
+      this(
+         op, table, column, name, type, newName, field, operation, values, direction, groups,
+         aggregates, expression, sql, leftTable, leftKey, rightTable, rightKey, joinType, visible,
+         tables, source, concatType, conditions, ranking, headerColumns, dateOption, boundaries,
+         datasource, schema, catalog, logicalModel, leftKeys, rightKeys, row, col, value, index,
+         alias, description, maxRows, distinct, columnOrder, groupMappings, groupOthers,
+         variableValues, x, y, label, defaultValue, mode, insert, subtables, sourceTable,
+         attribute, endpoint, parameters, lookup, lookupExpandArrays, lookupTopLevelOnly, suffix,
+         customLookups, crosstab, labels, choices, joinPaths, mergeable, visibleInViewsheet,
+         confirmed, rowCount, concatDistinct, rankings, queryParams, extraProperties,
+         mvUpdatePreConditions, mvUpdatePostConditions, mvDeletePreConditions,
+         mvDeletePostConditions, mvForceAppendUpdates, path, scope, format, attributes,
+         joinOperators, sourceSession, cut, lessThanMin, greaterThanMax, upperInclusive,
+         defaultValueType, none,
+         null, null, null);
+   }
+
+   /**
+    * Compatibility constructor for callers built before {@code lessThanMin}, {@code greaterThanMax},
+    * {@code upperInclusive}, {@code defaultValueType} and {@code none} were added -- defaults them
+    * to {@code null}.
+    */
+   public EditRequest(
+      String op, String table, String column, String name,
+      String type, String newName, String field, String operation,
+      List<String> values, String direction, List<WorksheetMutationSupport.GroupSpec> groups, List<WorksheetMutationSupport.AggregateSpec> aggregates,
+      String expression, boolean sql, String leftTable, String leftKey,
+      String rightTable, String rightKey, String joinType, Boolean visible,
+      List<String> tables, String source, String concatType, List<WorksheetMutationSupport.ConditionNode> conditions,
+      WorksheetMutationSupport.RankingSpec ranking, Integer headerColumns, String dateOption, double[] boundaries,
+      String datasource, String schema, String catalog, String logicalModel,
+      List<String> leftKeys, List<String> rightKeys, Integer row, Integer col,
+      String value, Integer index, String alias, String description,
+      Integer maxRows, Boolean distinct, List<String> columnOrder, List<WorksheetMutationSupport.GroupMapping> groupMappings,
+      Boolean groupOthers, Map<String, Object> variableValues, Integer x, Integer y,
+      String label, String defaultValue, String mode, Boolean insert,
+      List<String> subtables, String sourceTable, String attribute, String endpoint,
+      Map<String, String> parameters, List<String> lookup, Boolean lookupExpandArrays, Boolean lookupTopLevelOnly,
+      String suffix, List<WorksheetMutationSupport.CustomLookupSpec> customLookups, Boolean crosstab, List<String> labels,
+      WorksheetMutationSupport.VariableChoicesSpec choices, List<WorksheetMutationSupport.JoinPathSpec> joinPaths, Boolean mergeable, Boolean visibleInViewsheet,
+      Boolean confirmed, Integer rowCount, Boolean concatDistinct, List<WorksheetMutationSupport.RankingSpec> rankings,
+      Map<String, Object> queryParams, Map<String, Object> extraProperties, List<WorksheetMutationSupport.ConditionNode> mvUpdatePreConditions, List<WorksheetMutationSupport.ConditionNode> mvUpdatePostConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePreConditions, List<WorksheetMutationSupport.ConditionNode> mvDeletePostConditions, Boolean mvForceAppendUpdates, String path,
+      String scope, String format, List<WorksheetMutationSupport.ModelAttributeSpec> attributes, List<String> joinOperators,
+      String sourceSession, Boolean cut)
+   {
+      this(op, table, column, name, type, newName,
+           field, operation, values, direction, groups, aggregates,
+           expression, sql, leftTable, leftKey, rightTable, rightKey,
+           joinType, visible, tables, source, concatType, conditions,
+           ranking, headerColumns, dateOption, boundaries, datasource, schema,
+           catalog, logicalModel, leftKeys, rightKeys, row, col,
+           value, index, alias, description, maxRows, distinct,
+           columnOrder, groupMappings, groupOthers, variableValues, x, y,
+           label, defaultValue, mode, insert, subtables, sourceTable,
+           attribute, endpoint, parameters, lookup, lookupExpandArrays, lookupTopLevelOnly,
+           suffix, customLookups, crosstab, labels, choices, joinPaths,
+           mergeable, visibleInViewsheet, confirmed, rowCount, concatDistinct, rankings,
+           queryParams, extraProperties, mvUpdatePreConditions, mvUpdatePostConditions, mvDeletePreConditions, mvDeletePostConditions,
+           mvForceAppendUpdates, path, scope, format, attributes, joinOperators,
+           sourceSession, cut,
+           null, null, null, null, null);
+   }
+
+   /**
+    * Compatibility constructor for callers built before {@code joinOperators}, {@code sourceSession} and
+    * {@code cut} were added -- defaults them to {@code null}.
+    */
+   public EditRequest(
+      String op, String table, String column, String name, String type, String newName,
+      String field, String operation, List<String> values, String direction,
+      List<WorksheetMutationSupport.GroupSpec> groups,
+      List<WorksheetMutationSupport.AggregateSpec> aggregates, String expression, boolean sql,
+      String leftTable, String leftKey, String rightTable, String rightKey, String joinType,
+      Boolean visible, List<String> tables, String source, String concatType,
+      List<WorksheetMutationSupport.ConditionNode> conditions,
+      WorksheetMutationSupport.RankingSpec ranking, Integer headerColumns, String dateOption,
+      double[] boundaries, String datasource, String schema, String catalog, String logicalModel,
+      List<String> leftKeys, List<String> rightKeys, Integer row, Integer col, String value,
+      Integer index, String alias, String description, Integer maxRows, Boolean distinct,
+      List<String> columnOrder, List<WorksheetMutationSupport.GroupMapping> groupMappings,
+      Boolean groupOthers, Map<String, Object> variableValues, Integer x, Integer y, String label,
+      String defaultValue, String mode, Boolean insert, List<String> subtables,
+      String sourceTable, String attribute, String endpoint, Map<String, String> parameters,
+      List<String> lookup, Boolean lookupExpandArrays, Boolean lookupTopLevelOnly, String suffix,
+      List<WorksheetMutationSupport.CustomLookupSpec> customLookups, Boolean crosstab,
+      List<String> labels, WorksheetMutationSupport.VariableChoicesSpec choices,
+      List<WorksheetMutationSupport.JoinPathSpec> joinPaths, Boolean mergeable,
+      Boolean visibleInViewsheet, Boolean confirmed, Integer rowCount, Boolean concatDistinct,
+      List<WorksheetMutationSupport.RankingSpec> rankings, Map<String, Object> queryParams,
+      Map<String, Object> extraProperties,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePostConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePostConditions,
+      Boolean mvForceAppendUpdates, String path, String scope, String format,
+      List<WorksheetMutationSupport.ModelAttributeSpec> attributes)
+   {
+      this(op, table, column, name, type, newName, field, operation, values, direction, groups,
+           aggregates, expression, sql, leftTable, leftKey, rightTable, rightKey, joinType,
+           visible, tables, source, concatType, conditions, ranking, headerColumns, dateOption,
+           boundaries, datasource, schema, catalog, logicalModel, leftKeys, rightKeys, row,
+           col, value, index, alias, description, maxRows, distinct, columnOrder,
+           groupMappings, groupOthers, variableValues, x, y, label, defaultValue, mode, insert,
+           subtables, sourceTable, attribute, endpoint, parameters, lookup, lookupExpandArrays,
+           lookupTopLevelOnly, suffix, customLookups, crosstab, labels, choices, joinPaths,
+           mergeable, visibleInViewsheet, confirmed, rowCount, concatDistinct, rankings,
+           queryParams, extraProperties, mvUpdatePreConditions, mvUpdatePostConditions,
+           mvDeletePreConditions, mvDeletePostConditions, mvForceAppendUpdates, path, scope,
+           format, attributes, null, null, null);
+   }
+
+   /**
+    * Compatibility constructor for callers built before {@code sourceSession} and {@code cut} were
+    * added -- defaults both to {@code null}.
+    */
+   public EditRequest(
+      String op, String table, String column, String name, String type, String newName,
+      String field, String operation, List<String> values, String direction,
+      List<WorksheetMutationSupport.GroupSpec> groups,
+      List<WorksheetMutationSupport.AggregateSpec> aggregates, String expression, boolean sql,
+      String leftTable, String leftKey, String rightTable, String rightKey, String joinType,
+      Boolean visible, List<String> tables, String source, String concatType,
+      List<WorksheetMutationSupport.ConditionNode> conditions,
+      WorksheetMutationSupport.RankingSpec ranking, Integer headerColumns, String dateOption,
+      double[] boundaries, String datasource, String schema, String catalog, String logicalModel,
+      List<String> leftKeys, List<String> rightKeys, Integer row, Integer col, String value,
+      Integer index, String alias, String description, Integer maxRows, Boolean distinct,
+      List<String> columnOrder, List<WorksheetMutationSupport.GroupMapping> groupMappings,
+      Boolean groupOthers, Map<String, Object> variableValues, Integer x, Integer y, String label,
+      String defaultValue, String mode, Boolean insert, List<String> subtables,
+      String sourceTable, String attribute, String endpoint, Map<String, String> parameters,
+      List<String> lookup, Boolean lookupExpandArrays, Boolean lookupTopLevelOnly, String suffix,
+      List<WorksheetMutationSupport.CustomLookupSpec> customLookups, Boolean crosstab,
+      List<String> labels, WorksheetMutationSupport.VariableChoicesSpec choices,
+      List<WorksheetMutationSupport.JoinPathSpec> joinPaths, Boolean mergeable,
+      Boolean visibleInViewsheet, Boolean confirmed, Integer rowCount, Boolean concatDistinct,
+      List<WorksheetMutationSupport.RankingSpec> rankings, Map<String, Object> queryParams,
+      Map<String, Object> extraProperties,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePostConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePostConditions,
+      Boolean mvForceAppendUpdates, String path, String scope, String format,
+      List<WorksheetMutationSupport.ModelAttributeSpec> attributes, List<String> joinOperators)
+   {
+      this(op, table, column, name, type, newName, field, operation, values, direction, groups,
+           aggregates, expression, sql, leftTable, leftKey, rightTable, rightKey, joinType,
+           visible, tables, source, concatType, conditions, ranking, headerColumns, dateOption,
+           boundaries, datasource, schema, catalog, logicalModel, leftKeys, rightKeys, row,
+           col, value, index, alias, description, maxRows, distinct, columnOrder,
+           groupMappings, groupOthers, variableValues, x, y, label, defaultValue, mode, insert,
+           subtables, sourceTable, attribute, endpoint, parameters, lookup, lookupExpandArrays,
+           lookupTopLevelOnly, suffix, customLookups, crosstab, labels, choices, joinPaths,
+           mergeable, visibleInViewsheet, confirmed, rowCount, concatDistinct, rankings,
+           queryParams, extraProperties, mvUpdatePreConditions, mvUpdatePostConditions,
+           mvDeletePreConditions, mvDeletePostConditions, mvForceAppendUpdates, path, scope,
+           format, attributes, joinOperators, null, null);
+   }
+
+   /**
+    * Compatibility constructor for callers built before {@code attributes} was added -- defaults it
+    * to {@code null}.
+    */
+   public EditRequest(
+      String op, String table, String column, String name, String type, String newName,
+      String field, String operation, List<String> values, String direction,
+      List<WorksheetMutationSupport.GroupSpec> groups,
+      List<WorksheetMutationSupport.AggregateSpec> aggregates, String expression, boolean sql,
+      String leftTable, String leftKey, String rightTable, String rightKey, String joinType,
+      Boolean visible, List<String> tables, String source, String concatType,
+      List<WorksheetMutationSupport.ConditionNode> conditions,
+      WorksheetMutationSupport.RankingSpec ranking, Integer headerColumns, String dateOption,
+      double[] boundaries, String datasource, String schema, String catalog, String logicalModel,
+      List<String> leftKeys, List<String> rightKeys, Integer row, Integer col, String value,
+      Integer index, String alias, String description, Integer maxRows, Boolean distinct,
+      List<String> columnOrder, List<WorksheetMutationSupport.GroupMapping> groupMappings,
+      Boolean groupOthers, Map<String, Object> variableValues, Integer x, Integer y, String label,
+      String defaultValue, String mode, Boolean insert, List<String> subtables,
+      String sourceTable, String attribute, String endpoint, Map<String, String> parameters,
+      List<String> lookup, Boolean lookupExpandArrays, Boolean lookupTopLevelOnly, String suffix,
+      List<WorksheetMutationSupport.CustomLookupSpec> customLookups, Boolean crosstab,
+      List<String> labels, WorksheetMutationSupport.VariableChoicesSpec choices,
+      List<WorksheetMutationSupport.JoinPathSpec> joinPaths, Boolean mergeable,
+      Boolean visibleInViewsheet, Boolean confirmed, Integer rowCount, Boolean concatDistinct,
+      List<WorksheetMutationSupport.RankingSpec> rankings, Map<String, Object> queryParams,
+      Map<String, Object> extraProperties,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePostConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePostConditions,
+      Boolean mvForceAppendUpdates, String path, String scope, String format)
+   {
+      this(op, table, column, name, type, newName, field, operation, values, direction, groups,
+           aggregates, expression, sql, leftTable, leftKey, rightTable, rightKey, joinType,
+           visible, tables, source, concatType, conditions, ranking, headerColumns, dateOption,
+           boundaries, datasource, schema, catalog, logicalModel, leftKeys, rightKeys, row, col,
+           value, index, alias, description, maxRows, distinct, columnOrder, groupMappings,
+           groupOthers, variableValues, x, y, label, defaultValue, mode, insert, subtables,
+           sourceTable, attribute, endpoint, parameters, lookup, lookupExpandArrays,
+           lookupTopLevelOnly, suffix, customLookups, crosstab, labels, choices, joinPaths,
+           mergeable, visibleInViewsheet, confirmed, rowCount, concatDistinct, rankings,
+           queryParams, extraProperties, mvUpdatePreConditions, mvUpdatePostConditions,
+           mvDeletePreConditions, mvDeletePostConditions, mvForceAppendUpdates, path, scope,
+           format, null);
+   }
+
+   /**
+    * Compatibility constructor for callers built before {@code format} was added -- defaults it
+    * to {@code null}.
+    */
+   public EditRequest(
+      String op, String table, String column, String name, String type, String newName,
+      String field, String operation, List<String> values, String direction,
+      List<WorksheetMutationSupport.GroupSpec> groups,
+      List<WorksheetMutationSupport.AggregateSpec> aggregates, String expression, boolean sql,
+      String leftTable, String leftKey, String rightTable, String rightKey, String joinType,
+      Boolean visible, List<String> tables, String source, String concatType,
+      List<WorksheetMutationSupport.ConditionNode> conditions,
+      WorksheetMutationSupport.RankingSpec ranking, Integer headerColumns, String dateOption,
+      double[] boundaries, String datasource, String schema, String catalog, String logicalModel,
+      List<String> leftKeys, List<String> rightKeys, Integer row, Integer col, String value,
+      Integer index, String alias, String description, Integer maxRows, Boolean distinct,
+      List<String> columnOrder, List<WorksheetMutationSupport.GroupMapping> groupMappings,
+      Boolean groupOthers, Map<String, Object> variableValues, Integer x, Integer y, String label,
+      String defaultValue, String mode, Boolean insert, List<String> subtables,
+      String sourceTable, String attribute, String endpoint, Map<String, String> parameters,
+      List<String> lookup, Boolean lookupExpandArrays, Boolean lookupTopLevelOnly, String suffix,
+      List<WorksheetMutationSupport.CustomLookupSpec> customLookups, Boolean crosstab,
+      List<String> labels, WorksheetMutationSupport.VariableChoicesSpec choices,
+      List<WorksheetMutationSupport.JoinPathSpec> joinPaths, Boolean mergeable,
+      Boolean visibleInViewsheet, Boolean confirmed, Integer rowCount, Boolean concatDistinct,
+      List<WorksheetMutationSupport.RankingSpec> rankings, Map<String, Object> queryParams,
+      Map<String, Object> extraProperties,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvUpdatePostConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePreConditions,
+      List<WorksheetMutationSupport.ConditionNode> mvDeletePostConditions,
+      Boolean mvForceAppendUpdates, String path, String scope)
+   {
+      this(op, table, column, name, type, newName, field, operation, values, direction, groups,
+           aggregates, expression, sql, leftTable, leftKey, rightTable, rightKey, joinType,
+           visible, tables, source, concatType, conditions, ranking, headerColumns, dateOption,
+           boundaries, datasource, schema, catalog, logicalModel, leftKeys, rightKeys, row, col,
+           value, index, alias, description, maxRows, distinct, columnOrder, groupMappings,
+           groupOthers, variableValues, x, y, label, defaultValue, mode, insert, subtables,
+           sourceTable, attribute, endpoint, parameters, lookup, lookupExpandArrays,
+           lookupTopLevelOnly, suffix, customLookups, crosstab, labels, choices, joinPaths,
+           mergeable, visibleInViewsheet, confirmed, rowCount, concatDistinct, rankings,
+           queryParams, extraProperties, mvUpdatePreConditions, mvUpdatePostConditions,
+           mvDeletePreConditions, mvDeletePostConditions, mvForceAppendUpdates, path, scope,
+           null);
+   }
+
+   /**
+    * Compatibility constructor for callers built before {@code path}/{@code scope} were added—
     * defaults both to {@code null}.
     */
    public EditRequest(

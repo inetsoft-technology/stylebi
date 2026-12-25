@@ -18,13 +18,21 @@
 package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.VSAQuery;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.CheckBoxVSAssembly;
+import inetsoft.uql.viewsheet.ComboBoxVSAssembly;
 import inetsoft.uql.viewsheet.CylinderVSAssembly;
 import inetsoft.uql.viewsheet.ImageVSAssembly;
+import inetsoft.uql.viewsheet.RadioButtonVSAssembly;
+import inetsoft.uql.viewsheet.SliderVSAssembly;
+import inetsoft.uql.viewsheet.SpinnerVSAssembly;
 import inetsoft.uql.viewsheet.SubmitVSAssembly;
+import inetsoft.uql.viewsheet.TextInputVSAssembly;
+import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.asset.AggregateFormula;
@@ -33,9 +41,16 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.CheckBoxVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.ComboBoxVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.CylinderVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ImageVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RadioButtonVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.SliderVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.SpinnerVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SubmitVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextInputVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.model.vs.HighlightDialogModel;
@@ -51,6 +66,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -164,6 +180,123 @@ class AssemblyHighlightServiceTest {
                     "the replaced one is the rebuilt highlight, in its original position");
    }
 
+   private static HighlightModel existingRow(String name) {
+      HighlightModel highlight = existing(name);
+      highlight.setApplyRow(true);
+      return highlight;
+   }
+
+   private static String[] names(HighlightDialogModel posted) {
+      return Arrays.stream(posted.getHighlights()).map(HighlightModel::getName)
+         .toArray(String[]::new);
+   }
+
+   /** Bug #82309: rename keeps the slot, the lookup is by the old name. */
+   @Test
+   void renamesInPlaceKeepingTheSlot() throws Exception {
+      Harness h = harness(model(existing("A"), existing("B"), existing("C")));
+
+      AssemblyHighlightService.SetResult result = h.service.set(
+         "tok", principal(), "Table1", null, highlight("B"), true, "", "B2", null);
+
+      assertArrayEquals(new String[]{ "A", "B2", "C" }, names(capture(h.highlights)));
+      assertEquals("B2", result.appliedName());
+      assertNull(result.appliedPosition());
+   }
+
+   @Test
+   void movesToTheFrontAndTheEnd() throws Exception {
+      Harness h = harness(model(existing("A"), existing("B"), existing("C")));
+
+      AssemblyHighlightService.SetResult first = h.service.set(
+         "tok", principal(), "Table1", null, highlight("C"), true, "", null, 0);
+      assertArrayEquals(new String[]{ "C", "A", "B" }, names(capture(h.highlights)));
+      assertEquals(0, first.appliedPosition());
+      assertNull(first.appliedName());
+
+      Harness h2 = harness(model(existing("A"), existing("B"), existing("C")));
+      AssemblyHighlightService.SetResult last = h2.service.set(
+         "tok", principal(), "Table1", null, highlight("A"), true, "", null,
+         AssemblyHighlightService.LAST);
+      assertArrayEquals(new String[]{ "B", "C", "A" }, names(capture(h2.highlights)));
+      assertEquals(2, last.appliedPosition());
+   }
+
+   @Test
+   void renamesAndMovesInOneWrite() throws Exception {
+      Harness h = harness(model(existing("A"), existing("B")));
+
+      h.service.set("tok", principal(), "Table1", null, highlight("A"), true, "", "A2", 1);
+
+      assertArrayEquals(new String[]{ "B", "A2" }, names(capture(h.highlights)));
+      verify(h.highlights, times(1)).setHighlightDialogModel(
+         anyString(), anyString(), any(), anyString(), any(Principal.class), any());
+   }
+
+   /** Position counts within the highlight's own kind; the other kind's entries stay put. */
+   @Test
+   void positionIsAnIndexAmongTheSameKind() throws Exception {
+      HighlightDialogModel rowModel = model(existing("A"), existing("B"), existingRow("R1"),
+                                            existingRow("R2"));
+      rowModel.setShowRow(true);
+      Harness h = harness(rowModel);
+
+      h.service.set("tok", principal(), "Table1", null, highlightApplyRow("R2"), true, "", null,
+                    0);
+
+      assertArrayEquals(new String[]{ "A", "B", "R2", "R1" }, names(capture(h.highlights)));
+   }
+
+   @Test
+   void refusesAPositionPastTheEndOfItsKind() {
+      Harness h = harness(model(existing("A"), existing("B"), existingRow("R1")));
+
+      Exception thrown = assertThrows(
+         Exception.class,
+         () -> h.service.set("tok", principal(), "Table1", null, highlight("A"), true, "", null,
+                             2));
+
+      assertTrue(thrown.getMessage().contains("0..1"), thrown.getMessage());
+   }
+
+   @Test
+   void refusesARenameOntoAnotherHighlightsNameAcrossKindsIgnoringCase() {
+      Harness h = harness(model(existing("A"), existingRow("Row")));
+
+      Exception thrown = assertThrows(
+         Exception.class,
+         () -> h.service.set("tok", principal(), "Table1", null, highlight("A"), true, "", "row",
+                             null));
+
+      assertTrue(thrown.getMessage().contains("'row'"), thrown.getMessage());
+   }
+
+   @Test
+   void allowsACaseOnlyRenameOfItself() throws Exception {
+      Harness h = harness(model(existing("High")));
+
+      h.service.set("tok", principal(), "Table1", null, highlight("High"), true, "", "HIGH", null);
+
+      assertArrayEquals(new String[]{ "HIGH" }, names(capture(h.highlights)));
+   }
+
+   @Test
+   void refusesNewNameOrPositionWithoutReplace() {
+      Harness h = harness(model(existing("A")));
+
+      Exception rename = assertThrows(
+         Exception.class,
+         () -> h.service.set("tok", principal(), "Table1", null, highlight("A"), false, "", "B",
+                             null));
+      Exception move = assertThrows(
+         Exception.class,
+         () -> h.service.set("tok", principal(), "Table1", null, highlight("A"), false, "", null,
+                             0));
+
+      assertTrue(rename.getMessage().contains("newName"), rename.getMessage());
+      assertTrue(move.getMessage().contains("position"), move.getMessage());
+   }
+
    /**
     * replace:true on a name that matches nothing used to append a new highlight -- leaving the
     * intended one unchanged, stacking a second next to it, and reporting "Updated".
@@ -223,6 +356,103 @@ class AssemblyHighlightServiceTest {
       verify(h.highlights, never()).setHighlightDialogModel(anyString(), anyString(), any(),
                                                              anyString(), any(Principal.class),
                                                              any());
+   }
+
+   private static final List<Class<? extends VSAssembly>> NON_HIGHLIGHTABLE = List.of(
+      inetsoft.uql.viewsheet.LineVSAssembly.class, inetsoft.uql.viewsheet.RectangleVSAssembly.class,
+      inetsoft.uql.viewsheet.OvalVSAssembly.class, inetsoft.uql.viewsheet.CalendarVSAssembly.class,
+      inetsoft.uql.viewsheet.SelectionListVSAssembly.class,
+      inetsoft.uql.viewsheet.SelectionTreeVSAssembly.class,
+      inetsoft.uql.viewsheet.TimeSliderVSAssembly.class, inetsoft.uql.viewsheet.TabVSAssembly.class,
+      inetsoft.uql.viewsheet.GroupContainerVSAssembly.class,
+      inetsoft.uql.viewsheet.CurrentSelectionVSAssembly.class, SliderVSAssembly.class,
+      CylinderVSAssembly.class, SubmitVSAssembly.class);
+
+   /**
+    * Bug #79324: every assembly that is not a Table/Crosstab/CalcTable, Chart, Text or Image is
+    * refused by type -- with no info at all on the mock, as an allow-list on the assembly class
+    * must -- and the refusal opens no undo checkpoint, because it runs before {@code mutate}.
+    */
+   @Test
+   void refusesAHighlightOnAnyAssemblyThatCannotRenderOneBeforeMutating() throws Exception {
+      for(Class<? extends VSAssembly> type : NON_HIGHLIGHTABLE) {
+         Harness h = harness(model());
+         when(h.rvs.getViewsheet().getAssembly("Ctl1")).thenReturn(mock(type));
+
+         Exception thrown = assertThrows(
+            IllegalArgumentException.class,
+            () -> h.service.set("tok", principal(), "Ctl1", null, highlight("X"), false, ""),
+            type.getSimpleName());
+
+         assertTrue(thrown.getMessage().contains("'Ctl1' is a "), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("does not render highlights"),
+                    thrown.getMessage());
+         assertFalse(thrown.getMessage().contains("DATA cell"), thrown.getMessage());
+         verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+         verify(h.highlights, never()).setHighlightDialogModel(anyString(), anyString(), any(),
+                                                                anyString(), any(Principal.class),
+                                                                any());
+      }
+   }
+
+   /** The carriers are still accepted, and the write goes through {@code mutate}. */
+   @Test
+   void stillAcceptsAHighlightOnATextImageTableAndChart() throws Exception {
+      for(Class<? extends VSAssembly> type : List.of(
+         TextVSAssembly.class, ImageVSAssembly.class, inetsoft.uql.viewsheet.TableVSAssembly.class,
+         inetsoft.uql.viewsheet.CrosstabVSAssembly.class,
+         inetsoft.uql.viewsheet.CalcTableVSAssembly.class, ChartVSAssembly.class))
+      {
+         Harness h = harness(model());
+         when(h.rvs.getViewsheet().getAssembly("Ctl1")).thenReturn(mock(type));
+
+         try {
+            h.service.set("tok", principal(), "Ctl1", null, highlight("X"), false, "");
+         }
+         catch(Exception ex) {
+            // later steps of the mocked write may refuse; only the type gate matters here
+            assertFalse(String.valueOf(ex.getMessage()).contains("does not render highlights"),
+                        type.getSimpleName() + ": " + ex.getMessage());
+         }
+
+         verify(h.sessions, times(1)).mutate(anyString(), any(Principal.class), any());
+      }
+   }
+
+   /** Bug #79246: a Form input is told its type renders no highlight, not to pick a DATA cell. */
+   @Test
+   void refusesAHighlightOnAFormInputByType() throws Exception {
+      Map<Class<? extends VSAssembly>, Class<? extends VSAssemblyInfo>> inputs =
+         new LinkedHashMap<>();
+      inputs.put(SliderVSAssembly.class, SliderVSAssemblyInfo.class);
+      inputs.put(SpinnerVSAssembly.class, SpinnerVSAssemblyInfo.class);
+      inputs.put(TextInputVSAssembly.class, TextInputVSAssemblyInfo.class);
+      inputs.put(CheckBoxVSAssembly.class, CheckBoxVSAssemblyInfo.class);
+      inputs.put(RadioButtonVSAssembly.class, RadioButtonVSAssemblyInfo.class);
+      inputs.put(ComboBoxVSAssembly.class, ComboBoxVSAssemblyInfo.class);
+
+      for(Map.Entry<Class<? extends VSAssembly>, Class<? extends VSAssemblyInfo>> e :
+         inputs.entrySet())
+      {
+         Harness h = harness(model());
+         VSAssembly input = mock(e.getKey());
+         when(input.getVSAssemblyInfo()).thenReturn(mock(e.getValue()));
+         when(h.rvs.getViewsheet().getAssembly("Input1")).thenReturn(input);
+
+         Exception thrown = assertThrows(
+            Exception.class,
+            () -> h.service.set("tok", principal(), "Input1", null, highlight("X"), false, ""),
+            e.getKey().getSimpleName());
+
+         assertTrue(thrown.getMessage().contains("'Input1' is a " +
+                    e.getKey().getSimpleName().replace("VSAssembly", "")), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("does not render highlights"),
+                    thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("for this type"), thrown.getMessage());
+         assertFalse(thrown.getMessage().contains("DATA cell"), thrown.getMessage());
+         verify(h.highlights, never()).setHighlightDialogModel(
+            anyString(), anyString(), any(), anyString(), any(Principal.class), any());
+      }
    }
 
    @Test
@@ -622,6 +852,27 @@ class AssemblyHighlightServiceTest {
                              false, ""));
 
       assertTrue(thrown.getMessage().contains("Profit"));
+   }
+
+   @Test
+   void refusesADateInConditionOnANonDateField() throws Exception {
+      Harness h = harness(model());
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> h.service.set("tok", principal(), "Table1", null,
+                             new AssemblyHighlightService.Highlight(
+                                "Bad", null, "#fff", null,
+                                List.of(new ConditionVocabulary.Clause("Revenue", "date_in",
+                                                                       List.of("This Year"), null,
+                                                                       false, false, 0)),
+                                false),
+                             false, ""));
+
+      assertTrue(thrown.getMessage().contains("date_in"), thrown.getMessage());
+      verify(h.highlights, never()).setHighlightDialogModel(anyString(), anyString(), any(),
+                                                             anyString(), any(Principal.class),
+                                                             any());
    }
 
    @Test
@@ -1348,7 +1599,7 @@ class AssemblyHighlightServiceTest {
    @Test
    void aThrowingExpressionIsCommittedWithAWarning() throws Exception {
       Harness h = harness(model());
-      AssemblyHighlightService service = withChecker(h, (exp, sql, box) -> "boom is not defined");
+      AssemblyHighlightService service = withChecker(h, (exp, sql, box) -> new VSAQuery.ExpressionResult("boom is not defined", null));
 
       AssemblyHighlightService.SetResult result =
          service.set("tok", principal(), "Table1", null, expressionHighlight("js", "boom()"),
@@ -1358,6 +1609,46 @@ class AssemblyHighlightServiceTest {
       assertTrue(result.warnings().get(0).contains("boom()"));
       assertTrue(result.warnings().get(0).contains("boom is not defined"));
       assertEquals(1, capture(h.highlights).getHighlights().length, "still committed");
+   }
+
+   private static AssemblyHighlightService.Highlight operatorHighlight(String operator)
+   {
+      return new AssemblyHighlightService.Highlight(
+         "Expr", null, "#ff0000", null,
+         List.of(new ConditionVocabulary.Clause(
+            "Revenue", operator,
+            List.of(Map.of("type", "expression", "expression", "['CA','NY']", "language", "js")),
+            null, false, false, 0)),
+         false);
+   }
+
+   @Test
+   void aListExpressionUnderASingleValuedOperatorIsRefusedAndNothingIsWritten() throws Exception {
+      Harness h = harness(model());
+      AssemblyHighlightService service = withChecker(
+         h, (exp, sql, box) -> new VSAQuery.ExpressionResult(null, new Object[] { "CA", "NY" }));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         service.set("tok", principal(), "Table1", null, operatorHighlight("="), false, ""));
+
+      assertTrue(e.getMessage().contains("one_of"), e.getMessage());
+      assertTrue(e.getMessage().contains("Revenue"), e.getMessage());
+      assertTrue(e.getMessage().contains("Nothing was changed"), e.getMessage());
+      verify(h.highlights(), never()).setHighlightDialogModel(any(), any(), any(), any(), any(),
+                                                              any());
+   }
+
+   @Test
+   void aListExpressionUnderOneOfIsCommitted() throws Exception {
+      Harness h = harness(model());
+      AssemblyHighlightService service = withChecker(
+         h, (exp, sql, box) -> new VSAQuery.ExpressionResult(null, new Object[] { "CA", "NY" }));
+
+      AssemblyHighlightService.SetResult result =
+         service.set("tok", principal(), "Table1", null, operatorHighlight("one_of"), false, "");
+
+      assertTrue(result.warnings().isEmpty());
+      assertEquals(1, capture(h.highlights).getHighlights().length);
    }
 
    @Test
@@ -1382,7 +1673,7 @@ class AssemblyHighlightServiceTest {
       Harness h = harness(model());
       AssemblyHighlightService service = withChecker(h, (exp, sql, box) -> {
          assertTrue(sql, "the language is passed through so the check can rewrite $(var)");
-         return null;
+         return new VSAQuery.ExpressionResult(null, null);
       });
 
       AssemblyHighlightService.SetResult result =
@@ -1568,7 +1859,10 @@ class AssemblyHighlightServiceTest {
    }
    private static Harness harness(HighlightDialogModel model) {
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
-      when(rvs.getViewsheet()).thenReturn(mock(Viewsheet.class));
+      Viewsheet viewsheet = mock(Viewsheet.class);
+      // Default existing assembly (passes requireHighlightRenderable); per-test stubs registered later win.
+      when(viewsheet.getAssembly(anyString())).thenReturn(mock(TextVSAssembly.class));
+      when(rvs.getViewsheet()).thenReturn(viewsheet);
       when(rvs.getID()).thenReturn("rt1");
 
       ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
@@ -1601,5 +1895,82 @@ class AssemblyHighlightServiceTest {
 
    private static Principal principal() {
       return () -> "admin";
+   }
+
+   // ── font-only highlight (Bug #82159) ──────────────────────────────────────
+
+   private static AssemblyHighlightService.Highlight fontOnly(String name, String family) {
+      inetsoft.web.adhoc.model.FontInfo font = new inetsoft.web.adhoc.model.FontInfo();
+      font.setFontFamily(family);
+      return new AssemblyHighlightService.Highlight(
+         name, null, null, font,
+         List.of(new ConditionVocabulary.Clause("Revenue", ">", List.of(1000), null, false, false, 0)),
+         false);
+   }
+
+   @Test
+   void acceptsAFontOnlyHighlightOnATable() throws Exception {
+      Harness h = harness(model());
+
+      h.service.set("tok", principal(), "Table1", null, fontOnly("Bold", "Arial"), false, "");
+
+      assertEquals(1, capture(h.highlights).getHighlights().length);
+   }
+
+   @Test
+   void acceptsAFontOnlyHighlightOnAText() throws Exception {
+      Harness h = harness(model());
+      TextVSAssembly text = mock(TextVSAssembly.class);
+      when(text.getVSAssemblyInfo()).thenReturn(mock(TextVSAssemblyInfo.class));
+      when(h.rvs.getViewsheet().getAssembly("Text1")).thenReturn(text);
+
+      h.service.set("tok", principal(), "Text1", null, fontOnly("Bold", "Arial"), false, "");
+
+      assertEquals(1, capture(h.highlights).getHighlights().length);
+   }
+
+   @Test
+   void refusesAFontOnlyHighlightWithoutAFontFamily() {
+      Harness h = harness(model());
+
+      for(String family : new String[]{ null, "", "  " }) {
+         Exception thrown = assertThrows(
+            Exception.class,
+            () -> h.service.set("tok", principal(), "Table1", null, fontOnly("Bold", family),
+                                false, ""));
+         assertTrue(thrown.getMessage().contains("colour"), thrown.getMessage());
+      }
+   }
+
+   @Test
+   void refusesAFontOnlyHighlightOnAnImage() {
+      Harness h = harness(model());
+      ImageVSAssembly image = mock(ImageVSAssembly.class);
+      when(image.getVSAssemblyInfo()).thenReturn(mock(ImageVSAssemblyInfo.class));
+      when(h.rvs.getViewsheet().getAssembly("Image1")).thenReturn(image);
+
+      Exception thrown = assertThrows(
+         Exception.class,
+         () -> h.service.set("tok", principal(), "Image1", null, fontOnly("Bold", "Arial"),
+                             false, ""));
+
+      assertTrue(thrown.getMessage().contains("foreground tint or a background"),
+                 thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("font alone paints nothing"), thrown.getMessage());
+   }
+
+   @Test
+   void refusesAFontOnlyHighlightOnAChartMarkButAcceptsItOnTheLabelRegions() throws Exception {
+      Harness h = chartHarness();
+
+      Exception thrown = assertThrows(
+         Exception.class,
+         () -> h.service.set("tok", principal(), "Chart1", null, fontOnly("Bold", "Arial"), false,
+                             ""));
+      assertTrue(thrown.getMessage().contains("mark"), thrown.getMessage());
+
+      h.service.set("tok", principal(), "Chart1", axis("Region"), fontOnly("Bold", "Arial"),
+                    false, "");
+      assertEquals(1, capture(h.highlights).getHighlights().length);
    }
 }

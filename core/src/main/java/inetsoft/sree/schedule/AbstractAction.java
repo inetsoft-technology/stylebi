@@ -48,6 +48,22 @@ public abstract class AbstractAction implements Cloneable, EmailSupport,
    }
 
    /**
+    * Copies the action with its own email settings: a copy that shared them would change the
+    * original's recipients, subject and password when its own were set.
+    */
+   @Override
+   public Object clone() {
+      try {
+         AbstractAction copy = (AbstractAction) super.clone();
+         copy.emailInfo = (EmailInfo) emailInfo.clone();
+         return copy;
+      }
+      catch(CloneNotSupportedException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   /**
     * Set the emails to send the report notification.
     * @param emails comma separated email list.
     */

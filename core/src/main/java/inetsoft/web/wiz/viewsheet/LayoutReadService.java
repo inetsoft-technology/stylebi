@@ -20,6 +20,9 @@ package inetsoft.web.wiz.viewsheet;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.ImageVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.PageBreakVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.Catalog;
 import inetsoft.web.composer.model.vs.VSPrintLayoutDialogModel;
@@ -27,12 +30,14 @@ import inetsoft.web.composer.vs.controller.VSLayoutService;
 import inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService;
 import inetsoft.web.wiz.viewsheet.model.DeviceCatalogEntry;
 import inetsoft.web.wiz.viewsheet.model.LayoutModel;
+import inetsoft.web.wiz.viewsheet.model.LayoutImageModel;
 import inetsoft.web.wiz.viewsheet.model.LayoutObjectModel;
 import inetsoft.web.wiz.viewsheet.model.PrintLayoutSettingsModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.awt.Dimension;
+import java.awt.Insets;
 import java.awt.Point;
 import java.security.Principal;
 import java.util.*;
@@ -142,6 +147,17 @@ public class LayoutReadService {
          .stream()
          .map(assemblyLayout -> toObjectModel(masterVs, assemblyLayout, printPageSize))
          .collect(Collectors.toList());
+      // The header/footer bands have no pages of their own, so no pageIndex.
+      List<LayoutObjectModel> headerObjects = !print ? null : vsLayoutService
+         .getVSAssemblyLayouts(layout, VSLayoutService.HEADER)
+         .stream()
+         .map(assemblyLayout -> toObjectModel(masterVs, assemblyLayout, null))
+         .collect(Collectors.toList());
+      List<LayoutObjectModel> footerObjects = !print ? null : vsLayoutService
+         .getVSAssemblyLayouts(layout, VSLayoutService.FOOTER)
+         .stream()
+         .map(assemblyLayout -> toObjectModel(masterVs, assemblyLayout, null))
+         .collect(Collectors.toList());
 
       Boolean mobileOnly = print ? null : ((ViewsheetLayout) layout).isMobileOnly();
       List<String> selectedDevices = print ? null
@@ -151,7 +167,7 @@ public class LayoutReadService {
          : null;
 
       return new LayoutModel(layoutName, print ? "print" : "device", mobileOnly, selectedDevices,
-                              printSettings, objects);
+                              printSettings, objects, headerObjects, footerObjects);
    }
 
    /**
@@ -220,7 +236,68 @@ public class LayoutReadService {
          vsSize == null ? 0 : vsSize.height,
          vsLayoutService.supportTableLayout(assembly),
          assemblyLayout.getTableLayout(),
-         pageIndex);
+         pageIndex,
+         layoutOnlyText(assemblyLayout),
+         objectType(assemblyLayout),
+         layoutOnlyImage(assemblyLayout));
+   }
+
+   /** {@code "assembly"} for a placed viewsheet assembly, else the kind of layout-only object. */
+   private static String objectType(VSAssemblyLayout assemblyLayout) {
+      if(!(assemblyLayout instanceof VSEditableAssemblyLayout editable)) {
+         return "assembly";
+      }
+
+      if(editable.getInfo() instanceof TextVSAssemblyInfo) {
+         return "text";
+      }
+
+      if(editable.getInfo() instanceof ImageVSAssemblyInfo) {
+         return "image";
+      }
+
+      return editable.getInfo() instanceof PageBreakVSAssemblyInfo ? "pagebreak" : "other";
+   }
+
+   /** The picture and options of a layout-only image object, {@code null} for any other object. */
+   private static LayoutImageModel layoutOnlyImage(VSAssemblyLayout assemblyLayout) {
+      if(!(assemblyLayout instanceof VSEditableAssemblyLayout editable) ||
+         !(editable.getInfo() instanceof ImageVSAssemblyInfo image))
+      {
+         return null;
+      }
+
+      int alpha;
+
+      try {
+         alpha = Integer.parseInt(image.getImageAlphaValue());
+      }
+      catch(Exception e) {
+         alpha = 100;
+      }
+
+      Insets insets = image.getScale9Value() == null ? new Insets(0, 0, 0, 0) :
+         image.getScale9Value();
+      Map<String, Integer> sides = new LinkedHashMap<>();
+      sides.put("top", insets.top);
+      sides.put("left", insets.left);
+      sides.put("bottom", insets.bottom);
+      sides.put("right", insets.right);
+
+      return new LayoutImageModel(image.getImageValue(), alpha, image.isScaleImageValue(),
+                                  image.isMaintainAspectRatioValue(), image.isTileValue(), sides);
+   }
+
+   /** The text of a layout-only text object, {@code null} for any other object. */
+   private static String layoutOnlyText(VSAssemblyLayout assemblyLayout) {
+      if(assemblyLayout instanceof VSEditableAssemblyLayout editable &&
+         editable.getInfo() instanceof TextVSAssemblyInfo text)
+      {
+         String value = text.getTextValue();
+         return value == null ? "" : value;
+      }
+
+      return null;
    }
 
    private Map<String, Object> summarize(String name, String type, Boolean mobileOnly,

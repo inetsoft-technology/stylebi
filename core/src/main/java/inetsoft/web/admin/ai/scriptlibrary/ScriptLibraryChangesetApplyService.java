@@ -21,6 +21,7 @@ import inetsoft.report.LibManager;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.sree.security.Permission;
 import inetsoft.sree.security.ResourceType;
+import inetsoft.uql.asset.AbstractAssetEngine;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.DependencyHandler;
@@ -53,10 +54,10 @@ import java.util.stream.Collectors;
  * already establishes for this plugin. {@code delete} is still always classified {@code RISK_HIGH}
  * (see {@code ScriptLibraryChangePlanService}'s own javadoc for why) and always requires
  * {@code acknowledgeIrreversibleDelete: true}, even though its own content is fully recoverable.
- * A permission GRANT on a deleted script (if any) is left as a dangling, harmless entry rather
- * than removed and reconstructed -- consistent with this area not touching permissions at all on
- * {@code delete}, only on {@code rename} (which must, since a grant is keyed by the resource's own
- * name and would otherwise silently apply to nothing).
+ * A permission GRANT on a deleted script is removed with it (best-effort, as the Enterprise Manager
+ * and Composer deletes do) and captured in the undo so a rolled-back delete restores script and
+ * grant together; otherwise a later script created under the same name would silently inherit it
+ * (Bug #79920). {@code rename} moves the grant likewise.
  */
 @Component
 public class ScriptLibraryChangesetApplyService {
@@ -218,17 +219,33 @@ public class ScriptLibraryChangesetApplyService {
 
       String description = original.getDescription() == null ? "" : original.getDescription();
       String text = original.getText() == null ? "" : original.getText();
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_CREATE, ScriptLibraryAudit.functionObject(name));
       mutationEntered.set(true);
-      lib.setScript(name, text);
-      DependencyHandler.getInstance().updateScriptDependencies(null, text, scriptEntry(name));
+      boolean verified;
 
-      if(!description.isEmpty()) {
-         lib.setScriptComment(name, description);
+      try {
+         verified = lib.runAtomically(() -> {
+            lib.setScript(name, text);
+
+            if(!description.isEmpty()) {
+               lib.setScriptComment(name, description);
+            }
+
+            lib.save();
+            return lib.getScript(name) != null;
+         });
+         DependencyHandler.getInstance().updateScriptDependencies(null, text, scriptEntry(name));
+         finishAudit(record, verified, "", "script library entry not found after create");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
       }
 
-      lib.save();
-
-      boolean verified = scriptLibraryService.exists(name, user);
       String after = verified ? ScriptLibraryChangePlanService.project(name, description, text) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ScriptLibraryApplyOutcome(key, null, after, status,
@@ -260,20 +277,49 @@ public class ScriptLibraryChangesetApplyService {
 
       String before = ScriptLibraryChangePlanService.project(entry);
       Permission permission = scriptLibraryService.securityEngine.getPermission(ResourceType.SCRIPT, name);
+      // Bug #80189: grants are keyed by name and outlive the script, so a grant left at the target
+      // would be inherited by the renamed function; kept so a rollback can restore it
+      Permission displaced = permission == null ?
+         scriptLibraryService.securityEngine.getPermission(ResourceType.SCRIPT, newName) : null;
       String oldText = lib.getScript(name);
       String newText = ScriptLibraryChangePlanService.renamedText(name, newName, oldText);
       boolean rewritten = !Objects.equals(oldText, newText);
+      // named from the old name, captured before the rename runs
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_RENAME, ScriptLibraryAudit.scriptObject(name));
       mutationEntered.set(true);
-      lib.renameScript(name, newName);
-      lib.save();
+      boolean verified;
 
-      if(permission != null) {
-         scriptLibraryService.securityEngine.removePermission(ResourceType.SCRIPT, name);
-         scriptLibraryService.securityEngine.setPermission(ResourceType.SCRIPT, newName, permission);
+      try {
+         lib.runAtomically(() -> {
+            lib.renameScript(name, newName);
+            lib.save();
+            return null;
+         });
+
+         if(permission != null) {
+            scriptLibraryService.securityEngine.removePermission(ResourceType.SCRIPT, name);
+            scriptLibraryService.securityEngine.setPermission(
+               ResourceType.SCRIPT, newName, permission);
+         }
+         else if(displaced != null) {
+            AbstractAssetEngine.removePermissionBestEffort(
+               scriptLibraryService.securityEngine, ResourceType.SCRIPT, newName);
+         }
+
+         verified = !scriptLibraryService.exists(name, user) &&
+            scriptLibraryService.exists(newName, user);
+         finishAudit(record, verified, "Target Entry: " + ScriptLibraryAudit.scriptObject(newName),
+                     "script library entry not found under the new name after rename");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
       }
 
-      boolean verified = !scriptLibraryService.exists(name, user) &&
-         scriptLibraryService.exists(newName, user);
       String after = verified ?
          ScriptLibraryChangePlanService.project(newName, entry.description(), newText) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
@@ -283,7 +329,7 @@ public class ScriptLibraryChangesetApplyService {
                 before, after, status, backupRef, reviewOutcome, user);
 
       if(verified) {
-         undoable.add(Undo.rename(key, newName, name, permission, rewritten ? oldText : null));
+         undoable.add(Undo.rename(key, newName, name, permission, rewritten ? oldText : null, displaced));
       }
    }
 
@@ -298,11 +344,27 @@ public class ScriptLibraryChangesetApplyService {
       String name = original.getName();
       ScriptLibraryEntryDetail entry = scriptLibraryService.requireEntry(name, user);
       String before = ScriptLibraryChangePlanService.project(entry);
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_EDIT, ScriptLibraryAudit.functionObject(name));
       mutationEntered.set(true);
-      lib.setScriptComment(name, original.getDescription());
-      lib.save();
+      boolean verified;
 
-      boolean verified = Tool.equals(lib.getScriptComment(name), original.getDescription());
+      try {
+         verified = lib.runAtomically(() -> {
+            lib.setScriptComment(name, original.getDescription());
+            lib.save();
+            return Tool.equals(lib.getScriptComment(name), original.getDescription());
+         });
+         finishAudit(record, verified, "", "description did not change after update");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
+      }
+
       String after = verified ?
          ScriptLibraryChangePlanService.project(name, original.getDescription(), entry.text()) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
@@ -336,25 +398,55 @@ public class ScriptLibraryChangesetApplyService {
       }
 
       String before = ScriptLibraryChangePlanService.project(entry);
+      // captured before any mutation, so a failure here leaves nothing changed
+      Permission permission = scriptLibraryService.securityEngine.getPermission(ResourceType.SCRIPT, name);
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_DELETE, ScriptLibraryAudit.scriptObject(name));
       mutationEntered.set(true);
-      // drop the function's edges to its callees so they are not refused as "used by" a deleted one
-      DependencyHandler.getInstance().updateScriptDependencies(entry.text(), null, scriptEntry(name));
-      lib.removeScript(name);
-      lib.save();
+      boolean verified;
 
-      boolean verified = !scriptLibraryService.exists(name, user);
+      try {
+         // drop the function's edges to its callees so they are not refused as "used by" a deleted one
+         DependencyHandler.getInstance().updateScriptDependencies(
+            entry.text(), null, scriptEntry(name));
+         verified = lib.runAtomically(() -> {
+            lib.removeScript(name);
+            lib.save();
+            return lib.getScript(name) == null;
+         });
+         finishAudit(record, verified, "", "script library entry still present after delete");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
+      }
+
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       String advisory = dependents.isEmpty() ? null :
          "still used by: " + String.join(", ", dependents) + " -- those will break while this " +
          "deletion stands";
+
+      if(verified) {
+         // registered before the grant removal and the audit write, so a rollback can always
+         // restore script and grant together
+         undoable.add(Undo.delete(key, entry, permission));
+
+         if(permission != null && !AbstractAssetEngine.removePermissionBestEffort(
+            scriptLibraryService.securityEngine, ResourceType.SCRIPT, name))
+         {
+            String note = "the script's permission grants could not be removed and may still be " +
+               "stored; a script created later under the name \"" + name + "\" would inherit them";
+            advisory = advisory == null ? note : advisory + "; " + note;
+         }
+      }
+
       results.add(new ScriptLibraryApplyOutcome(key, before, null, status,
          verified ? null : "script library entry still present after delete", advisory));
       writeAudit(txId, task, key, AdminChangeRecord.RISK_HIGH, AdminChangeRecord.ACTION_APPLY,
                 before, null, status, backupRef, reviewOutcome, user);
-
-      if(verified) {
-         undoable.add(Undo.delete(key, entry));
-      }
    }
 
    // ---------------------------------------------------------------- rollback
@@ -389,43 +481,59 @@ public class ScriptLibraryChangesetApplyService {
          case CREATE -> {
             DependencyHandler.getInstance().updateScriptDependencies(
                lib.getScript(undo.name), null, scriptEntry(undo.name));
-            lib.removeScript(undo.name);
-            lib.save();
-            verified = lib.getScript(undo.name) == null;
+            verified = lib.runAtomically(() -> {
+               lib.removeScript(undo.name);
+               lib.save();
+               return lib.getScript(undo.name) == null;
+            });
          }
          case RENAME -> {
-            lib.renameScript(undo.newName, undo.name);
+            verified = lib.runAtomically(() -> {
+               lib.renameScript(undo.newName, undo.name);
 
-            if(undo.text != null) {
-               lib.setScript(undo.name, undo.text);
-            }
+               if(undo.text != null) {
+                  lib.setScript(undo.name, undo.text);
+               }
 
-            lib.save();
+               lib.save();
+               return lib.getScript(undo.name) != null && lib.getScript(undo.newName) == null;
+            });
 
             if(undo.permission != null) {
                scriptLibraryService.securityEngine.removePermission(ResourceType.SCRIPT, undo.newName);
                scriptLibraryService.securityEngine.setPermission(ResourceType.SCRIPT, undo.name,
                   undo.permission);
             }
-
-            verified = lib.getScript(undo.name) != null && lib.getScript(undo.newName) == null;
+            else if(undo.displacedPermission != null) {
+               scriptLibraryService.securityEngine.setPermission(ResourceType.SCRIPT, undo.newName,
+                  undo.displacedPermission);
+            }
          }
          case UPDATE -> {
-            lib.setScriptComment(undo.name, undo.description);
-            lib.save();
-            verified = Tool.equals(lib.getScriptComment(undo.name), undo.description);
+            verified = lib.runAtomically(() -> {
+               lib.setScriptComment(undo.name, undo.description);
+               lib.save();
+               return Tool.equals(lib.getScriptComment(undo.name), undo.description);
+            });
          }
          default -> {
-            lib.setScript(undo.name, undo.text);
             DependencyHandler.getInstance().updateScriptDependencies(
                null, undo.text, scriptEntry(undo.name));
+            verified = lib.runAtomically(() -> {
+               lib.setScript(undo.name, undo.text);
 
-            if(undo.description != null && !undo.description.isEmpty()) {
-               lib.setScriptComment(undo.name, undo.description);
+               if(undo.description != null && !undo.description.isEmpty()) {
+                  lib.setScriptComment(undo.name, undo.description);
+               }
+
+               lib.save();
+               return lib.getScript(undo.name) != null;
+            });
+
+            if(undo.permission != null) {
+               scriptLibraryService.securityEngine.setPermission(ResourceType.SCRIPT, undo.name,
+                  undo.permission);
             }
-
-            lib.save();
-            verified = lib.getScript(undo.name) != null;
          }
       }
 
@@ -468,6 +576,17 @@ public class ScriptLibraryChangesetApplyService {
       }
    }
 
+   private static void finishAudit(ActionRecord record, boolean verified, String target,
+                                   String failure)
+   {
+      if(verified) {
+         ScriptLibraryAudit.succeed(record, target);
+      }
+      else {
+         ScriptLibraryAudit.fail(record, new IllegalStateException(failure));
+      }
+   }
+
    private static String lastStatus(List<ScriptLibraryApplyOutcome> results) {
       return results.isEmpty() ? null : results.get(results.size() - 1).status();
    }
@@ -494,18 +613,20 @@ public class ScriptLibraryChangesetApplyService {
 
       /** {@code priorText} is the text to restore, or null when the rename did not rewrite it. */
       static Undo rename(String key, String newName, String name, Permission permission,
-                         String priorText)
+                         String priorText, Permission displacedPermission)
       {
-         return new Undo(UndoKind.RENAME, key, name, newName, null, priorText, permission);
+         Undo undo = new Undo(UndoKind.RENAME, key, name, newName, null, priorText, permission);
+         undo.displacedPermission = displacedPermission;
+         return undo;
       }
 
       static Undo update(String key, String name, String priorDescription) {
          return new Undo(UndoKind.UPDATE, key, name, null, priorDescription, null, null);
       }
 
-      static Undo delete(String key, ScriptLibraryEntryDetail entry) {
+      static Undo delete(String key, ScriptLibraryEntryDetail entry, Permission permission) {
          return new Undo(UndoKind.DELETE, key, entry.name(), null, entry.description(),
-                         entry.text(), null);
+                         entry.text(), permission);
       }
 
       private Undo(UndoKind kind, String key, String name, String newName, String description,
@@ -527,6 +648,8 @@ public class ScriptLibraryChangesetApplyService {
       final String description;
       final String text;
       final Permission permission;
+      /** A grant at the rename target that the rename cleared, restored on rollback. */
+      Permission displacedPermission;
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(ScriptLibraryChangesetApplyService.class);

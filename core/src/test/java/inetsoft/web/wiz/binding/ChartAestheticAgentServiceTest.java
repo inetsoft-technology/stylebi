@@ -339,7 +339,7 @@ class ChartAestheticAgentServiceTest {
          mock(ChangeChartAestheticService.class));
       assertThrows(Exception.class,
                    () -> contour.setFrame("tok", principal(), "Chart1", "shape",
-                                          spec("type", "static", "shape", "star"), ""));
+                                          spec("type", "static", "shape", "904"), ""));
       contour.setFrame("tok", principal(), "Chart1", "color",
                        spec("type", "static", "color", "#4e79a7"), "");
 
@@ -347,7 +347,7 @@ class ChartAestheticAgentServiceTest {
          sessionsFor(chartOfType(GraphTypes.CHART_STOCK)), new ChartBindingModel(),
          mock(ChangeChartAestheticService.class));
       stock.setFrame("tok", principal(), "Chart1", "shape",
-                     spec("type", "static", "shape", "star"), "");
+                     spec("type", "static", "shape", "904"), "");
    }
 
    @Test
@@ -796,7 +796,96 @@ class ChartAestheticAgentServiceTest {
       return chart;
    }
 
+   // ── a "=script" colour column that fails is a refusal, not a 500 (bug #79503) ─────────────
+
+   @Test
+   void setFieldWithAScriptColumnThatFailsIsRefusedAndRolledBack() throws Exception {
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssembly(anyString())).thenReturn(mock(ChartVSAssembly.class));
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.restoreCurrentCheckpoint()).thenReturn(true);
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      doAnswer(invocation -> {
+         ((ViewsheetSessionService.Mutation) invocation.getArgument(2)).run(rvs, "rt1", null);
+         return null;
+      }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      when(sessions.resolve(anyString(), any(Principal.class))).thenReturn(rvs);
+      ChangeChartAestheticService aesthetics = mock(ChangeChartAestheticService.class);
+      doThrow(new inetsoft.util.script.ScriptException("Syntax error in line 1"))
+         .when(aesthetics).changeChartAesthetic(any(), any(), any(), any(), any());
+      ChartAestheticAgentService service =
+         serviceWith(sessions, new ChartBindingModel(), aesthetics);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.setField("tok", principal(), "Chart1", "color",
+                                new FieldRef("=bad syntax(", "dimension", null, null, null),
+                                null, ""));
+
+      verify(rvs).restoreCurrentCheckpoint();
+      assertTrue(e.getMessage().contains("'=bad syntax('") &&
+                 e.getMessage().contains("Syntax error in line 1") &&
+                 e.getMessage().contains("Nothing was changed"), e.getMessage());
+   }
+
    // ── harness ───────────────────────────────────────────────────────────────
+
+   private static inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo resetCalc(String agg) {
+      inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo calc =
+         new inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo();
+      calc.setAggregate(agg);
+      return calc;
+   }
+
+   private static FieldRef withResetCalc(String column, String agg) {
+      return new FieldRef(column, "measure", agg, null, null, null, null, null, resetCalc(agg));
+   }
+
+   private static List<String> resetNotes(List<String> returned) {
+      return returned.stream().filter(n -> n.startsWith("Binding reset: ")).toList();
+   }
+
+   @Test
+   void setFieldReturnsTheResetNoteWhenAFormulaChangeDropsTheColorCalculator() throws Exception {
+      ChartBindingModel existing = new ChartBindingModel();
+      ChartAestheticMutator.setField(existing, "color", withResetCalc("Revenue", "Sum"));
+      ChartBindingMutator.drainNotes();
+
+      List<String> returned = harness(existing, mock(ChangeChartAestheticService.class))
+         .setField("tok", principal(), "Chart1", "color",
+                   new FieldRef("Revenue", "measure", "Average", null, null), null, "");
+
+      List<String> notes = resetNotes(returned);
+      assertEquals(1, notes.size(), returned.toString());
+      assertTrue(notes.get(0).contains("'Revenue'") && notes.get(0).contains("RUNNINGTOTAL") &&
+                 notes.get(0).contains("Sum to Average"), notes.get(0));
+   }
+
+   @Test
+   void setFieldReturnsNoResetNoteForASameFormulaResendOrAClear() throws Exception {
+      ChartBindingModel existing = new ChartBindingModel();
+      ChartAestheticMutator.setField(existing, "color", withResetCalc("Revenue", "Sum"));
+      ChartBindingMutator.drainNotes();
+      ChartAestheticAgentService service = harness(existing, mock(ChangeChartAestheticService.class));
+
+      assertTrue(resetNotes(service.setField("tok", principal(), "Chart1", "color",
+         new FieldRef("Revenue", "measure", "Sum", null, null), null, "")).isEmpty());
+      assertTrue(resetNotes(service.setField("tok", principal(), "Chart1", "color",
+         withResetCalc("Revenue", "Average"), null, "")).isEmpty(),
+         "a calculator the write names is not dropped");
+   }
+
+   @Test
+   void setFieldDoesNotLeakANoteIntoTheNextCall() throws Exception {
+      ChartBindingModel existing = new ChartBindingModel();
+      ChartAestheticMutator.setField(existing, "color", withResetCalc("Revenue", "Sum"));
+      ChartAestheticAgentService service = harness(existing, mock(ChangeChartAestheticService.class));
+      service.setField("tok", principal(), "Chart1", "color",
+                       new FieldRef("Revenue", "measure", "Average", null, null), null, "");
+
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty(),
+                 "the service must drain what the mutator noted");
+   }
 
    private static ChangeChartRefEvent captureEvent(ChangeChartAestheticService aesthetics)
       throws Exception
@@ -927,5 +1016,47 @@ class ChartAestheticAgentServiceTest {
          new String[]{"#FF0000", "#00AA00"},
          ((inetsoft.web.binding.model.graph.aesthetic.CategoricalColorModel)
             measure.getColorField().getFrame()).getColors());
+   }
+
+   // -- categorical palettes (bug 80335 gap 1) --------------------------------
+
+   @Test
+   @SuppressWarnings("unchecked")
+   void optionsPublishesCategoricalPalettesAsNameAndColorsForADefaultOrgCaller() {
+      ChartAestheticAgentService service = serviceWith(
+         sessionsFor(mock(ChartVSAssembly.class)), new ChartBindingModel(),
+         mock(ChangeChartAestheticService.class));
+
+      Map<String, Object> options = service.options(null);
+
+      List<Map<String, Object>> palettes =
+         (List<Map<String, Object>>) options.get("categoricalPalettes");
+      assertNotNull(palettes);
+
+      for(Map<String, Object> palette : palettes) {
+         assertTrue(palette.get("name") instanceof String);
+
+         for(Object color : (List<?>) palette.get("colors")) {
+            assertTrue(((String) color).matches("#[0-9A-F]{6}"));
+         }
+      }
+
+      assertTrue(options.containsKey("palettes"), "the measure ramps stay under palettes");
+   }
+
+   @Test
+   void optionsForANonDefaultOrgPrincipalNeverThrowsAndLeavesTheThreadPrincipalAlone() {
+      ChartAestheticAgentService service = serviceWith(
+         sessionsFor(mock(ChartVSAssembly.class)), new ChartBindingModel(),
+         mock(ChangeChartAestheticService.class));
+      inetsoft.uql.XPrincipal principal = mock(inetsoft.uql.XPrincipal.class);
+      org.mockito.Mockito.when(principal.getCurrentOrgId()).thenReturn("org2");
+      java.security.Principal before = inetsoft.util.ThreadContext.getContextPrincipal();
+
+      Map<String, Object> options = assertDoesNotThrow(() -> service.options(principal));
+
+      assertTrue(options.get("categoricalPalettes") instanceof List,
+                 "an org with no palette map yields an empty list, not an NPE");
+      assertSame(before, inetsoft.util.ThreadContext.getContextPrincipal());
    }
 }

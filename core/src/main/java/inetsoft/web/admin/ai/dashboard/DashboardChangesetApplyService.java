@@ -111,7 +111,7 @@ public class DashboardChangesetApplyService {
          // the throw -- only that case is a genuine partial-mutation risk that must force
          // STATUS_ROLLBACK_FAILED on its own; a throw that fires strictly before the mutating call
          // means the item was never touched, so it must not by itself override an otherwise
-         // fully-verified rollback (bug 76856, mirroring bug 76808's DataSourceChangesetApplyService
+         // fully-verified rollback (bug 76856, mirroring bug 76808's former DataSourceChangesetApplyService
          // fix).
          boolean unknownStateMutationEntered = false;
          List<DashboardChangeRequest> originals = req.getChanges();
@@ -341,9 +341,18 @@ public class DashboardChangesetApplyService {
          oname, current.description(), current.viewsheet(), current.enable());
 
       mutationEntered.set(true);
-      repositoryDashboardService.delete(registryName, owner, user);
+
+      try {
+         repositoryDashboardService.delete(registryName, owner, user);
+      }
+      catch(Exception e) {
+         DashboardAudit.delete(user, registryName, owner, false, messageOf(e));
+         throw e;
+      }
 
       boolean verified = registry.getDashboard(registryName) == null;
+      DashboardAudit.delete(user, registryName, owner, verified,
+                            "dashboard still present after delete");
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new DashboardApplyOutcome(key, beforeProjection, null, status,
          verified ? null : "dashboard still present after delete"));
@@ -443,9 +452,19 @@ public class DashboardChangesetApplyService {
                                         List<RollbackFailure> failures) throws Exception
    {
       String registryName = DashboardChangePlanService.fixDashboardName(undo.name, undo.owner);
-      repositoryDashboardService.delete(registryName, undo.owner, user);
+
+      try {
+         repositoryDashboardService.delete(registryName, undo.owner, user);
+      }
+      catch(Exception e) {
+         DashboardAudit.delete(user, registryName, undo.owner, false, messageOf(e));
+         throw e;
+      }
+
       DashboardRegistry registry = planService.registryFor(undo.owner);
       boolean verified = registry.getDashboard(registryName) == null;
+      DashboardAudit.delete(user, registryName, undo.owner, verified,
+                            "rollback of create did not remove the dashboard");
       writeAudit(txId, task, undo.key, AdminChangeRecord.RISK_LOW, AdminChangeRecord.ACTION_ROLLBACK,
                 null, null, verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                 backupRef, reviewOutcome, user);

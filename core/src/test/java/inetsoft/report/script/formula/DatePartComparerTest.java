@@ -28,9 +28,14 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import inetsoft.util.script.CalcDateTime;
+
 import java.util.Calendar;
+import java.util.GregorianCalendar;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SpringExtension.class)
@@ -61,5 +66,39 @@ public class DatePartComparerTest {
       assertTrue(weekdayNameComparer.compare(Calendar.SUNDAY, Calendar.MONDAY) < 0);
       assertTrue(weekdayNameComparer.compare(Calendar.SATURDAY, Calendar.FRIDAY) > 0);
       assertEquals(0, weekdayNameComparer.compare(Calendar.WEDNESDAY, Calendar.WEDNESDAY));
+   }
+
+   // Bug #82545: the name maps are built from the current date. On the 29th-31st,
+   // setting the month to a shorter month rolled the date into the next month,
+   // so February (and the 30-day months on the 31st) were missing from the map.
+   @Test
+   void testMonthMapHasEveryMonthWhenBuiltAtMonthEnd() {
+      for(int day = 28; day <= 31; day++) {
+         Calendar cal = new GregorianCalendar(2021, Calendar.JANUARY, day);
+         Map<String, Integer> map = DatePartComparer.createMonthMap(cal);
+
+         for(int month = Calendar.JANUARY; month <= Calendar.DECEMBER; month++) {
+            String name = CalcDateTime.monthname(
+               new GregorianCalendar(2021, month, 1).getTime());
+            Integer seq = map.get(name);
+
+            assertNotNull(seq, name + " missing when built on January " + day);
+            assertEquals(month, seq.intValue(), name + " built on January " + day);
+         }
+      }
+   }
+
+   @Test
+   void testWeekdayMapHasEveryWeekdayWhenBuiltAtMonthEnd() {
+      Calendar cal = new GregorianCalendar(2021, Calendar.JANUARY, 31);
+      Map<String, Integer> map = DatePartComparer.createWeekdayMap(cal);
+
+      // 2021-03-14 is a Sunday
+      for(int i = 0; i < 7; i++) {
+         String name = CalcDateTime.weekdayname(
+            new GregorianCalendar(2021, Calendar.MARCH, 14 + i).getTime());
+
+         assertEquals(Integer.valueOf(i), map.get(name), name);
+      }
    }
 }

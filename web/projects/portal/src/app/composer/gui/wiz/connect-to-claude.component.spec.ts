@@ -20,6 +20,7 @@ import { ComponentFixture, TestBed, waitForAsync } from "@angular/core/testing";
 import { NEVER, of, ReplaySubject, Subject } from "rxjs";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { ConnectToClaudeComponent } from "./connect-to-claude.component";
+import { FollowFocusService } from "./services/follow-focus.service";
 
 describe("ConnectToClaudeComponent", () => {
    let fixture: ComponentFixture<ConnectToClaudeComponent>;
@@ -881,6 +882,85 @@ describe("ConnectToClaudeComponent", () => {
       });
    });
 
+   describe("pane status target label (bug 81056)", () => {
+      let joinedHandler: ((msg: any) => void) | null = null;
+
+      function notice(body: any): any {
+         return { frame: { body: JSON.stringify(body) } };
+      }
+
+      function pair(ctx: any): string {
+         let mintHandler: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation(
+            (dest: string, h: (msg: any) => void) => {
+               if(dest === "/user/commands/wiz/pairing/mint") {
+                  mintHandler = h;
+               }
+               else if(dest === "/user/commands/wiz/pairing/joined") {
+                  joinedHandler = h;
+               }
+
+               return { unsubscribe: vi.fn() };
+            });
+
+         component.ngOnInit();
+
+         if(ctx) {
+            component.editorContext = ctx;
+         }
+
+         component.requestCode();
+         mintHandler!(notice({ code: "ABC123" }));
+         joinedHandler!(notice({ runtimeId: "rt-1", sheetType: "WORKSHEET",
+                                 editorContext: ctx ?? null }));
+         fixture.detectChanges();
+         return fixture.nativeElement.querySelector(".wiz-connect-target").textContent;
+      }
+
+      it("toolbar instance reads Whole sheet", () => {
+         expect(pair(null)).toContain("Whole sheet");
+      });
+
+      it("expression-column pane names its column", () => {
+         const text = pair({ kind: "worksheetExpression", assembly: "Orders", name: "Col1" });
+         expect(text).not.toMatch(/whole sheet/i);
+         expect(text).toContain("Col1");
+      });
+
+      it("Create Expression pane (pending) names its column", () => {
+         const text = pair({ kind: "worksheetExpression", assembly: "Orders",
+                             name: "Expression1", pending: true });
+         expect(text).not.toMatch(/whole sheet/i);
+         expect(text).toContain("Expression1");
+      });
+
+      it("script pane names its target", () => {
+         const text = pair({ kind: "viewsheetOnInit" });
+         expect(text).not.toMatch(/whole sheet/i);
+         expect(text).toContain("viewsheetOnInit");
+      });
+
+      it("calc-field pane names its field", () => {
+         const text = pair({ kind: "calcField", assembly: "Query1", name: "Margin" });
+         expect(text).not.toMatch(/whole sheet/i);
+         expect(text).toContain("Margin");
+      });
+
+      // Bug #80459: the grant's wire name ("highlight:<name>") is not what a user should read.
+      it("viewsheet filter condition pane reads as a filter condition value", () => {
+         const text = pair({ kind: "vsConditionValue", assembly: "Table1", name: "filter" });
+         expect(text).toContain("Table1 → filter condition value");
+         expect(text).not.toContain("vsConditionValue");
+      });
+
+      it("viewsheet highlight condition pane names its highlight", () => {
+         const text = pair({ kind: "vsConditionValue", assembly: "Chart1",
+                             name: "highlight:High Sales" });
+         expect(text).toContain("Chart1 → highlight 'High Sales' condition value");
+         expect(text).not.toContain("vsConditionValue");
+      });
+   });
+
    describe("Follow Focus toggle + live target indicator (Phase 3)", () => {
       function notice(body: any): any {
          return { frame: { body: JSON.stringify(body) } };
@@ -971,6 +1051,19 @@ describe("ConnectToClaudeComponent", () => {
             JSON.stringify({ runtimeId: "rt-1", enabled: true }));
       });
 
+      // Bug #80379: one checkbox, Composer-wide for tab following, so it reads the same on
+      // whichever sheet is focused after the agent's edit switches the tab
+      it("shows the checkbox ticked on another sheet once it was ticked on a different one", () => {
+         connectAsToolbar();
+         const followFocus = TestBed.inject(FollowFocusService);
+         followFocus.setEnabled("rt-other", mockSocketConnection, true);
+
+         expect(component.runtimeId).toBe("rt-1");
+         expect(component.followFocusEnabled).toBe(true);
+         fixture.detectChanges();
+         expect(fixture.nativeElement.querySelector("#wiz-follow-focus-toggle")).toBeTruthy();
+      });
+
       it("defaults the live target to Whole sheet on join", () => {
          connectAsToolbar();
 
@@ -988,6 +1081,43 @@ describe("ConnectToClaudeComponent", () => {
          expect(component.currentTarget).toEqual(
             { kind: "onClick", assembly: "Chart1", name: null, table: null });
          expect(component.currentTargetLabel).toBe("Chart1 → onClick");
+      });
+
+      it("labels a dynamic value target as assembly and property, bare or namespaced", () => {
+         connectAsToolbar();
+
+         handlerFor("/user/commands/wiz/pairing/joined")(
+            notice({ runtimeId: "rt-1", sheetType: "VIEWSHEET", focusChanged: true,
+                     editorContext: { kind: "dynamicValue", assembly: "Text1", name: "visible" } }));
+         expect(component.currentTargetLabel).toBe("Text1 → visible");
+
+         handlerFor("/user/commands/wiz/pairing/joined")(
+            notice({ runtimeId: "rt-1", sheetType: "VIEWSHEET", focusChanged: true,
+                     editorContext: { kind: "dynamicValue", assembly: "Chart1",
+                                      name: "dateComparison:periodsBack" } }));
+         expect(component.currentTargetLabel).toBe("Chart1 → dateComparison periodsBack");
+      });
+
+      it("labels the draft-only targets by what they edit, never as kind: name", () => {
+         connectAsToolbar();
+         const labelOf = (editorContext: any) => {
+            handlerFor("/user/commands/wiz/pairing/joined")(
+               notice({ runtimeId: "rt-1", sheetType: "VIEWSHEET", focusChanged: true,
+                        editorContext }));
+            return component.currentTargetLabel;
+         };
+
+         expect(labelOf({ kind: "worksheetVariableDefault", assembly: "Var1", pending: false }))
+            .toBe("Var1 → default value");
+         expect(labelOf({ kind: "worksheetVariableDefault", assembly: "Var1", pending: true }))
+            .toBe("Var1 → default value (new variable)");
+         expect(labelOf({ kind: "vsHyperlinkExpression", assembly: "Table1", name: "cell[2,1]" }))
+            .toBe("Table1 → hyperlink: cell row 2, col 1");
+         expect(labelOf({ kind: "vsHyperlinkExpression", assembly: "Chart1",
+                          name: "field[Total Sales]" }))
+            .toBe("Chart1 → hyperlink: field 'Total Sales'");
+         expect(labelOf({ kind: "worksheetSqlQuery", assembly: "SQL Query1", pending: true }))
+            .toBe("SQL Query1 → SQL (new query)");
       });
 
       it("returns the live target to Whole sheet from a focusChanged pop notice", () => {
@@ -1053,4 +1183,686 @@ describe("ConnectToClaudeComponent", () => {
       });
    });
 
+
+   // Bug #80372: the whole-sheet (toolbar) instance follows Sheet.agentConnected -- the same source
+   // as the tab icon -- instead of the one-shot join notice.
+   describe("sheet-level agent state", () => {
+      it("shows connected when the sheet says an agent is attached, with no join notice", () => {
+         component.sheetAgentConnected = true;
+         expect(component.isConnected).toBe(true);
+      });
+
+      it("clears when the sheet's agent goes away, even after a join notice set connected", () => {
+         component.sheetAgentConnected = true;
+         component.connected = true;
+         component.sheetAgentConnected = false;
+         expect(component.isConnected).toBe(false);
+      });
+
+      it("keeps following the sheet across a runtimeId change", () => {
+         component.sheetAgentConnected = true;
+         component.runtimeId = "rt-2";
+         component.ngOnChanges(
+            { runtimeId: { currentValue: "rt-2", previousValue: "rt-1",
+                           firstChange: false, isFirstChange: () => false } } as any);
+         expect(component.isConnected).toBe(true);
+      });
+
+      it("does not light a pane-scoped instance on a whole-sheet flag", () => {
+         component.editorContext = { kind: "onClick", assembly: "Chart1", name: null, table: null } as any;
+         component.sheetAgentConnected = true;
+         expect(component.isConnected).toBe(false);
+      });
+
+      it("renders the connected status from the sheet flag and removes it on detach", () => {
+         const status = () => fixture.nativeElement.querySelector(".wiz-connect-connected");
+
+         component.sheetAgentConnected = true;
+         fixture.detectChanges();
+         expect(status()).not.toBeNull();
+
+         component.sheetAgentConnected = false;
+         fixture.detectChanges();
+         expect(status()).toBeNull();
+      });
+
+      it("falls back to the one-shot connected when no sheet state is passed", () => {
+         component.connected = true;
+         expect(component.isConnected).toBe(true);
+      });
+   });
+
+   /*
+    * Bug #81541: the formula dialog's SQL/Script switch can be flipped after the code was minted,
+    * so the component reports it, for the context the code was minted with, on every change and
+    * on every fresh mint.
+    */
+   describe("pane state (bug #81541)", () => {
+      const calcField = { kind: "calcField", assembly: "Orders", name: "Margin", pending: true };
+
+      function mint(context: any, sqlMode?: boolean): void {
+         let handler: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation(
+            (_dest: string, h: (msg: any) => void) => {
+               handler = h;
+               return { unsubscribe: vi.fn() };
+            });
+
+         component.runtimeId = "vs-1";
+         component.sheetType = "VIEWSHEET";
+         component.editorContext = context;
+         component.sqlMode = sqlMode;
+         component.requestCode();
+         handler!({ frame: { body: JSON.stringify({ code: "ABC123" }) } });
+      }
+
+      function paneStates(): any[] {
+         return mockStompConnection.send.mock.calls
+            .filter((c: any[]) => c[0] === "/events/wiz/pairing/pane-state")
+            .map((c: any[]) => JSON.parse(c[2]));
+      }
+
+      function flip(sqlMode: boolean): void {
+         component.sqlMode = sqlMode;
+         component.ngOnChanges(
+            { sqlMode: { currentValue: sqlMode, previousValue: !sqlMode,
+                         firstChange: false, isFirstChange: () => false } } as any);
+      }
+
+      it("reports the current switch right after the code is minted", () => {
+         mint(calcField, true);
+
+         expect(paneStates()).toEqual(
+            [{ runtimeId: "vs-1", editorContext: calcField, sql: true, aggregate: false }]);
+      });
+
+      it("reports every flip after the mint, in order, and can flip back", () => {
+         mint(calcField, false);
+         flip(true);
+         flip(false);
+
+         expect(paneStates().map((s) => s.sql)).toEqual([false, true, false]);
+      });
+
+      it("names the minted context, not the one the host derives now", () => {
+         mint(calcField, false);
+
+         component.editorContext = { ...calcField, name: "Renamed" };
+         flip(true);
+
+         expect(paneStates().pop().editorContext).toEqual(calcField);
+      });
+
+      it("reports the Detail/Aggregate choice with the switch, and every flip of it (bug #81628)", () => {
+         mint(calcField, false);
+
+         component.aggregateMode = true;
+         component.ngOnChanges(
+            { aggregateMode: { currentValue: true, previousValue: false,
+                               firstChange: false, isFirstChange: () => false } } as any);
+         component.aggregateMode = false;
+         component.ngOnChanges(
+            { aggregateMode: { currentValue: false, previousValue: true,
+                               firstChange: false, isFirstChange: () => false } } as any);
+
+         expect(paneStates().map((s) => s.aggregate)).toEqual([false, true, false]);
+      });
+
+      it("reports nothing before a code exists, so a flip alone sends no message", () => {
+         component.editorContext = calcField as any;
+         flip(true);
+
+         expect(paneStates()).toEqual([]);
+      });
+
+      it("reports nothing for a host with no SQL/Script switch", () => {
+         mint({ kind: "assemblyMain", assembly: "Chart1" }, undefined);
+         component.ngOnChanges(
+            { sqlMode: { currentValue: undefined, previousValue: true,
+                         firstChange: false, isFirstChange: () => false } } as any);
+
+         expect(paneStates()).toEqual([]);
+      });
+
+      it("ignores the first binding of the input", () => {
+         mint(calcField, false);
+         mockStompConnection.send.mockClear();
+
+         component.ngOnChanges(
+            { sqlMode: { currentValue: true, previousValue: undefined,
+                         firstChange: true, isFirstChange: () => true } } as any);
+
+         expect(paneStates()).toEqual([]);
+      });
+
+      it("reports nothing for a whole-sheet toolbar mint", () => {
+         mint(undefined, true);
+
+         expect(paneStates()).toEqual([]);
+      });
+   });
+
+   /*
+    * Bug #81676: the dialog hosts two scripts behind a radio and its editorContext getter follows
+    * it, but the agent's session was bound to the location a code was minted for. A flip after an
+    * agent joined must move the session; before a join there is no session to move.
+    */
+   describe("follows the dialog radio (Bug #81676)", () => {
+      const script = { kind: "assemblyMain", assembly: "Submit1" };
+      const onClick = { kind: "assemblyOnClick", assembly: "Submit1" };
+
+      function notice(body: any): any {
+         return { frame: { body: JSON.stringify(body) } };
+      }
+
+      function mintAt(context: any): void {
+         let mintHandler: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation(
+            (dest: string, h: (msg: any) => void) => {
+               if(dest === "/user/commands/wiz/pairing/mint") { mintHandler = h; }
+               return { unsubscribe: vi.fn() };
+            });
+         component.runtimeId = "vs-1";
+         component.sheetType = "VIEWSHEET";
+         component.editorContext = context;
+         component.requestCode();
+         mintHandler!(notice({ code: "ABC123" }));
+      }
+
+      function agentJoins(context: any): void {
+         const call = mockStompConnection.subscribe.mock.calls
+            .filter((c: any[]) => c[0] === "/user/commands/wiz/pairing/joined").pop();
+         call[1](notice({ runtimeId: "vs-1", sheetType: "VIEWSHEET", editorContext: context }));
+      }
+
+      function flipTo(context: any): void {
+         component.editorContext = context;
+         component.ngOnChanges({ editorContext: { currentValue: context, firstChange: false,
+                                                  isFirstChange: () => false } } as any);
+      }
+
+      function switches(): any[] {
+         return mockStompConnection.send.mock.calls
+            .filter((c: any[]) => c[0] === "/events/wiz/pairing/pane-switch")
+            .map((c: any[]) => JSON.parse(c[2]));
+      }
+
+      it("sends a pane-switch from the bound location to the new radio position", () => {
+         mintAt(script);
+         agentJoins(script);
+
+         flipTo({ ...onClick });
+
+         expect(switches()).toEqual([{ runtimeId: "vs-1", from: script, to: onClick }]);
+      });
+
+      it("does not resend while the getter keeps handing out the same location", () => {
+         mintAt(script);
+         agentJoins(script);
+
+         flipTo({ ...script });
+         flipTo({ ...script });
+
+         expect(switches()).toEqual([]);
+      });
+
+      it("a second flip moves from where the first one went", () => {
+         mintAt(script);
+         agentJoins(script);
+
+         flipTo({ ...onClick });
+         flipTo({ ...script });
+
+         expect(switches()).toEqual([
+            { runtimeId: "vs-1", from: script, to: onClick },
+            { runtimeId: "vs-1", from: onClick, to: script }]);
+      });
+
+      it("sends nothing before an agent has joined, then moves the session when it joins", () => {
+         mintAt(script);
+
+         flipTo({ ...onClick });
+         expect(switches()).toEqual([]);
+
+         agentJoins(script);
+
+         expect(switches()).toEqual([{ runtimeId: "vs-1", from: script, to: onClick }]);
+      });
+
+      it("covers the viewsheet Script dialog's onInit/onRefresh radio too", () => {
+         mintAt({ kind: "viewsheetOnInit" });
+         agentJoins({ kind: "viewsheetOnInit" });
+
+         flipTo({ kind: "viewsheetOnLoad" });
+
+         expect(switches()).toEqual([{ runtimeId: "vs-1", from: { kind: "viewsheetOnInit" },
+                                      to: { kind: "viewsheetOnLoad" } }]);
+      });
+
+      it("never sends for anything but the two scripts of one dialog", () => {
+         mintAt({ kind: "calcField", assembly: "Query1", name: "Margin" });
+         agentJoins({ kind: "calcField", assembly: "Query1", name: "Margin" });
+
+         flipTo({ kind: "calcField", assembly: "Query1", name: "Renamed" });
+         flipTo({ kind: "assemblyOnClick", assembly: "Query1" });
+
+         expect(switches()).toEqual([]);
+      });
+
+      it("never sends for a whole-sheet (toolbar) instance", () => {
+         component.runtimeId = "vs-1";
+         component.sheetType = "VIEWSHEET";
+         component.requestCode();
+         flipTo({ ...onClick });
+
+         expect(switches()).toEqual([]);
+      });
+
+      it("still detaches with the context the code was minted with", () => {
+         mintAt(script);
+         agentJoins(script);
+         flipTo({ ...onClick });
+
+         component.detach();
+
+         const detach = mockStompConnection.send.mock.calls
+            .filter((c: any[]) => c[0] === "/events/wiz/pairing/detach").pop();
+         expect(JSON.parse(detach[2]).editorContext).toEqual(script);
+      });
+   });
+
+   /*
+    * Feature #80547: the portal Viewer hosts this component with viewerMode. A1 / C1 (client half)
+    * / A7 / C6. Composer hosts leave viewerMode at its default and must behave exactly as before.
+    */
+   describe("viewer host (Feature #80547)", () => {
+      const DETACH = "/events/wiz/pairing/viewer-detach";
+
+      const detachCalls = () =>
+         mockStompConnection.send.mock.calls.filter((c: any[]) => c[0] === DETACH);
+
+      const mintCalls = () =>
+         mockStompConnection.send.mock.calls.filter((c: any[]) => c[0] === "/events/wiz/pairing/mint");
+
+      const asViewer = (viewer: boolean) => {
+         component.runtimeId = "rt-viewer-1";
+         component.sheetType = "VIEWSHEET";
+         component.viewerMode = viewer;
+         fixture.detectChanges();
+      };
+
+      /** Completes the mint round trip so the instance holds a code of its own. */
+      const mintCode = () => {
+         let handler: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation((dest: string, h: (msg: any) => void) => {
+            if(dest === "/user/commands/wiz/pairing/mint") {
+               handler = h;
+            }
+
+            return { unsubscribe: vi.fn() };
+         });
+         component.requestCode();
+         handler!({ frame: { body: JSON.stringify({ code: "VIEW-123" }) } });
+      };
+
+      const changeRuntime = (previous: string, current: string) => {
+         component.runtimeId = current;
+         component.ngOnChanges(
+            { runtimeId: { currentValue: current, previousValue: previous,
+                           firstChange: false, isFirstChange: () => false } } as any);
+      };
+
+      it("[C1/A1] mints with exactly {runtimeId, sheetType:VIEWSHEET}: no mode, no editorContext", () => {
+         asViewer(true);
+         component.requestCode();
+
+         expect(mintCalls().length).toBe(1);
+         expect(mintCalls()[0][2]).toBe(
+            JSON.stringify({ runtimeId: "rt-viewer-1", sheetType: "VIEWSHEET" }));
+         expect(Object.keys(JSON.parse(mintCalls()[0][2])).sort()).toEqual(["runtimeId", "sheetType"]);
+      });
+
+      it("shows the read-only note and no Follow Focus for a viewer host", () => {
+         asViewer(true);
+
+         expect(component.followFocusToggleVisible).toBe(false);
+         expect(fixture.nativeElement.querySelector("#wiz-follow-focus-toggle")).toBeNull();
+         expect(fixture.nativeElement.querySelector(".wiz-viewer-note")).toBeTruthy();
+      });
+
+      it("[C6] a Composer host (viewerMode default false) keeps Follow Focus and has no note", () => {
+         component.runtimeId = "vs-1";
+         component.sheetType = "VIEWSHEET";
+         fixture.detectChanges();
+
+         expect(component.viewerMode).toBe(false);
+         expect(component.followFocusToggleVisible).toBe(true);
+         expect(fixture.nativeElement.querySelector("#wiz-follow-focus-toggle")).toBeTruthy();
+         expect(fixture.nativeElement.querySelector(".wiz-viewer-note")).toBeNull();
+      });
+
+      it("[A7] a runtime change after a mint detaches the PREVIOUS runtime", () => {
+         asViewer(true);
+         mintCode();
+         expect(component.code).toBe("VIEW-123");
+
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+
+         expect(detachCalls().length).toBe(1);
+         expect(detachCalls()[0][1]).toEqual({});
+         expect(detachCalls()[0][2]).toBe(JSON.stringify({ runtimeId: "rt-viewer-1" }));
+         // and the existing reset still happens
+         expect(component.code).toBeNull();
+         expect(component.connected).toBe(false);
+      });
+
+      it("[A7] detaches even after the agent joined (the code is consumed, the session is live)", () => {
+         asViewer(true);
+         mintCode();
+         const joined = mockStompConnection.subscribe.mock.calls
+            .find((c: any[]) => c[0] === "/user/commands/wiz/pairing/joined")[1];
+         joined({ frame: { body: JSON.stringify(
+            { runtimeId: "rt-viewer-1", sheetType: "VIEWSHEET", editorContext: null }) } });
+         expect(component.connected).toBe(true);
+
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+
+         expect(detachCalls().length).toBe(1);
+         expect(JSON.parse(detachCalls()[0][2]).runtimeId).toBe("rt-viewer-1");
+      });
+
+      // Rule changed (review r1 F1): a viewer host detaches whenever there is a previous runtime id,
+      // not only when this instance holds a minted code. The server ignores a detach with no
+      // matching session, and a failed or in-flight re-mint must not leave a live one behind.
+      it("[A7] a viewer host detaches the previous runtime even when nothing was minted (server ignores it)", () => {
+         asViewer(true);
+
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+
+         expect(detachCalls().length).toBe(1);
+         expect(JSON.parse(detachCalls()[0][2]).runtimeId).toBe("rt-viewer-1");
+      });
+
+      it("[A7] F1: mint, then a re-mint that fails, then a runtime change: exactly one detach for the previous id", () => {
+         asViewer(true);
+         let handler: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation((dest: string, h: (msg: any) => void) => {
+            if(dest === "/user/commands/wiz/pairing/mint") {
+               handler = h;
+            }
+
+            return { unsubscribe: vi.fn() };
+         });
+         component.requestCode();
+         handler!({ frame: { body: JSON.stringify({ code: "VIEW-123" }) } });
+         component.requestCode();
+         handler!({ frame: { body: JSON.stringify({ error: "Feature disabled" }) } });
+         expect(component.error).toBe("Feature disabled");
+
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+
+         expect(detachCalls().length).toBe(1);
+         expect(JSON.parse(detachCalls()[0][2]).runtimeId).toBe("rt-viewer-1");
+      });
+
+      it("[A7] F1: re-mint still in flight (no reply) when the runtime changes: one detach", () => {
+         asViewer(true);
+         mintCode();
+         component.requestCode();
+         expect(component.loading).toBe(true);
+
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+
+         expect(detachCalls().length).toBe(1);
+         expect(JSON.parse(detachCalls()[0][2]).runtimeId).toBe("rt-viewer-1");
+      });
+
+      it("[A7] each runtime change detaches the id it leaves, one detach per change", () => {
+         asViewer(true);
+         mintCode();
+
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+         changeRuntime("rt-viewer-2", "rt-viewer-3");
+
+         expect(detachCalls().map((c: any[]) => JSON.parse(c[2]).runtimeId))
+            .toEqual(["rt-viewer-1", "rt-viewer-2"]);
+      });
+
+      it("[A7] a mint for the new runtime is detached on the next change, with the new id", () => {
+         asViewer(true);
+         mintCode();
+         changeRuntime("rt-viewer-1", "rt-viewer-2");
+         mintCode();
+         changeRuntime("rt-viewer-2", "rt-viewer-3");
+
+         expect(detachCalls().map((c: any[]) => JSON.parse(c[2]).runtimeId))
+            .toEqual(["rt-viewer-1", "rt-viewer-2"]);
+      });
+
+      it("[A7] ignores the first binding of runtimeId", () => {
+         asViewer(true);
+         mintCode();
+
+         component.ngOnChanges(
+            { runtimeId: { currentValue: "rt-viewer-1", previousValue: undefined,
+                           firstChange: true, isFirstChange: () => true } } as any);
+
+         expect(detachCalls().length).toBe(0);
+      });
+
+      it("[C6] never sends viewer-detach from a Composer host, even after a mint and a runtime change", () => {
+         component.runtimeId = "vs-1";
+         component.sheetType = "VIEWSHEET";
+         fixture.detectChanges();
+         mintCode();
+
+         changeRuntime("vs-1", "vs-2");
+
+         expect(detachCalls().length).toBe(0);
+         // no other destination was added for a whole-sheet Composer mint either
+         const destinations = mockStompConnection.send.mock.calls.map((c: any[]) => c[0]);
+         expect(destinations).toEqual(["/events/wiz/pairing/mint"]);
+      });
+
+      it("[C6] a Composer worksheet host mint payload is unchanged", () => {
+         component.runtimeId = "ws-1";
+         component.sheetType = "WORKSHEET";
+         fixture.detectChanges();
+         component.requestCode();
+
+         expect(mintCalls()[0][2]).toBe(JSON.stringify({ runtimeId: "ws-1", sheetType: "WORKSHEET" }));
+      });
+
+      it("sends nothing and does not throw when there is no previous runtime id", () => {
+         asViewer(true);
+         mintCode();
+
+         changeRuntime(undefined as any, "rt-viewer-2");
+
+         expect(detachCalls().length).toBe(0);
+      });
+   });
+   describe("Composer-scope pairing (Bug #82242)", () => {
+      let composerConn: { subscribe: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn> };
+      let composerClient: any;
+      let handlers: Map<string, (msg: any) => void>;
+
+      function composerComponent(focusedRuntimeId: string | null = null) {
+         const f = TestBed.createComponent(ConnectToClaudeComponent);
+         const c = f.componentInstance;
+         c.composerScope = true;
+         c.composerClient = composerClient;
+         c.focusedRuntimeId = focusedRuntimeId;
+         f.detectChanges();
+         return { f, c };
+      }
+
+      const reply = (dest: string, body: any) =>
+         handlers.get(dest)!({ frame: { body: JSON.stringify(body) } });
+
+      beforeEach(() => {
+         handlers = new Map();
+         composerConn = {
+            subscribe: vi.fn((dest: string, handler: (msg: any) => void) => {
+               handlers.set(dest, handler);
+               return { unsubscribe: vi.fn() };
+            }),
+            send: vi.fn()
+         };
+         composerClient = {
+            tabId: "tab-1",
+            whenConnected: vi.fn(() => of(composerConn)),
+            connectionError: vi.fn(() => new Subject<string>().asObservable()),
+            disconnectAgent: vi.fn()
+         };
+      });
+
+      it("mints on the Composer connection with sheet type COMPOSER and no runtime", () => {
+         const { c } = composerComponent();
+         c.requestCode();
+
+         expect(composerConn.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/mint", {},
+            JSON.stringify({ sheetType: "COMPOSER", tabId: "tab-1", focusedRuntimeId: null }));
+         expect(mockStompConnection.send).not.toHaveBeenCalled();
+      });
+
+      it("sends the focused sheet as a hint", () => {
+         const { c } = composerComponent("rt-focus");
+         c.requestCode();
+
+         const payload = JSON.parse(composerConn.send.mock.calls[0][2]);
+         expect(payload.focusedRuntimeId).toBe("rt-focus");
+         expect(payload.runtimeId).toBeUndefined();
+      });
+
+      it("keeps the code when the focused sheet changes", () => {
+         const { f, c } = composerComponent("rt-a");
+         c.requestCode();
+         reply("/user/commands/wiz/pairing/mint", { code: "ABC" });
+         c.runtimeId = "rt-b";
+         c.ngOnChanges({ runtimeId: { previousValue: "rt-a", currentValue: "rt-b",
+                                      firstChange: false, isFirstChange: () => false } } as any);
+         f.detectChanges();
+
+         expect(c.code).toBe("ABC");
+      });
+
+      it("shows connected on the Composer's join notice and ignores sheet notices", () => {
+         const { c } = composerComponent();
+         c.requestCode();
+         reply("/user/commands/wiz/pairing/mint", { code: "ABC" });
+
+         reply("/user/commands/wiz/pairing/joined", { runtimeId: "rt-x", sheetType: "VIEWSHEET" });
+         expect(c.isConnected).toBe(false);
+
+         reply("/user/commands/wiz/pairing/joined",
+               { runtimeId: "composer:s1", sheetType: "COMPOSER" });
+         expect(c.isConnected).toBe(true);
+         expect(c.code).toBeNull();
+      });
+
+      it("reads the Composer-level state when the host passes it", () => {
+         const { c } = composerComponent();
+         c.composerAgentConnected = true;
+         expect(c.isConnected).toBe(true);
+         c.composerAgentConnected = false;
+         expect(c.isConnected).toBe(false);
+         expect(c.currentTargetLabel).toBe("This Composer tab");
+      });
+
+      describe("Disconnect (Bug #83790)", () => {
+         const button = (f: any): HTMLButtonElement | null =>
+            f.nativeElement.querySelector(".wiz-disconnect");
+
+         it("shows only while the server says an agent is connected", () => {
+            const { f, c } = composerComponent();
+            c.composerAgentConnected = false;
+            f.detectChanges();
+            expect(button(f)).toBeNull();
+
+            c.composerAgentConnected = true;
+            f.detectChanges();
+            expect(button(f)).not.toBeNull();
+            expect(button(f)!.textContent).toContain("Disconnect");
+         });
+
+         it("asks the Composer client to disconnect and does not flip the state itself", () => {
+            const { f, c } = composerComponent();
+            c.composerAgentConnected = true;
+            f.detectChanges();
+
+            button(f)!.click();
+            f.detectChanges();
+
+            expect(composerClient.disconnectAgent).toHaveBeenCalledTimes(1);
+            // still shown as connected until the server's composerAgentActive command arrives
+            expect(c.isConnected).toBe(true);
+            expect(button(f)).not.toBeNull();
+
+            c.composerAgentConnected = false;
+            f.detectChanges();
+            expect(button(f)).toBeNull();
+            expect(f.nativeElement.querySelector(".wiz-connect-connected")).toBeNull();
+         });
+
+         it("clears a stale code and lets the user mint a new one without a reload", () => {
+            const { f, c } = composerComponent();
+            c.requestCode();
+            reply("/user/commands/wiz/pairing/mint", { code: "ABC" });
+            c.composerAgentConnected = true;
+            f.detectChanges();
+
+            c.disconnectAgent();
+            c.composerAgentConnected = false;
+            composerConn.send.mockClear();
+            c.requestCode();
+
+            expect(c.code).toBeNull();
+            expect(composerConn.send).toHaveBeenCalledWith(
+               "/events/wiz/pairing/mint", {}, expect.stringContaining('"tabId":"tab-1"'));
+         });
+
+         it("is never shown by a pane-scoped, sheet-scoped or viewer host", () => {
+            const f = TestBed.createComponent(ConnectToClaudeComponent);
+            const c = f.componentInstance;
+            c.runtimeId = "rt-1";
+            c.sheetType = "WORKSHEET";
+            c.socketConnection = mockSocketConnection;
+            c.sheetAgentConnected = true;
+            f.detectChanges();
+            expect(c.isConnected).toBe(true);
+            expect(button(f)).toBeNull();
+
+            const v = TestBed.createComponent(ConnectToClaudeComponent);
+            v.componentInstance.composerScope = true;
+            v.componentInstance.viewerMode = true;
+            v.componentInstance.composerClient = composerClient;
+            v.componentInstance.composerAgentConnected = true;
+            v.detectChanges();
+            expect(button(v)).toBeNull();
+         });
+      });
+
+      it("a sheet-scope instance ignores a Composer join notice", () => {
+         let joined: ((msg: any) => void) | null = null;
+         let mint: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation((dest: string, h: (msg: any) => void) => {
+            if(dest === "/user/commands/wiz/pairing/joined") { joined = h; }
+            if(dest === "/user/commands/wiz/pairing/mint") { mint = h; }
+            return { unsubscribe: vi.fn() };
+         });
+         const f = TestBed.createComponent(ConnectToClaudeComponent);
+         const c = f.componentInstance;
+         c.runtimeId = "rt-1";
+         c.sheetType = "WORKSHEET";
+         c.socketConnection = mockSocketConnection;
+         f.detectChanges();
+         c.requestCode();
+         mint!({ frame: { body: JSON.stringify({ code: "XYZ" }) } });
+
+         joined!({ frame: { body: JSON.stringify({ runtimeId: "rt-1", sheetType: "COMPOSER" }) } });
+         expect(c.connected).toBe(false);
+      });
+   });
 });

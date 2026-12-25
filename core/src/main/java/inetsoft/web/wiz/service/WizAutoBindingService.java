@@ -20,6 +20,10 @@ package inetsoft.web.wiz.service;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -27,6 +31,8 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.ColorPalettes;
@@ -52,6 +58,7 @@ import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.vswizard.service.VSWizardTemporaryInfoService;
 import inetsoft.uql.viewsheet.graph.Calculator;
 import inetsoft.web.binding.model.graph.CalculateInfo;
+import inetsoft.web.wiz.binding.ChartBindingService;
 import inetsoft.web.wiz.BindingFieldSettings;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.model.*;
@@ -253,6 +260,15 @@ public class WizAutoBindingService {
                }
             }
             catch(Exception e) {
+               // a refusal is not a worksheet that failed to load: saying so is what the caller
+               // needs, and an empty recommendation would hide it
+               inetsoft.web.wiz.WizPermissionDeniedException denied =
+                  inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+               if(denied != null) {
+                  throw denied;
+               }
+
                LOG.warn("Failed to load worksheet '{}': {}", worksheetId, e.getMessage());
             }
          }
@@ -271,8 +287,7 @@ public class WizAutoBindingService {
             .map(col -> buildEntryFromColumn(col, worksheetId, tableNameFinal, configMap))
             .toArray(AssetEntry[]::new);
 
-         bindingHandler.updateTemporaryFields(rvs, entries, tempInfo);
-         tempInfo.getTempChart().setSourceInfo(bindingHandler.getCurrentSource(entries, tableName));
+         bindTempFields(rvs, entries, tempInfo, tableName);
 
          VSChartInfo tempChartInfo = tempInfo.getTempChart().getVSChartInfo();
          applyFieldConfigs(tempChartInfo, configMap);
@@ -339,6 +354,7 @@ public class WizAutoBindingService {
                   }
 
                   applyFieldConfigs(chartAsm.getVSChartInfo(), configMap);
+                  ChartBindingService.requireCalculatorShiftsLand(chartAsm.getVSChartInfo());
                   applyAxisTitlesFromFieldConfigs(chartAsm, configMap);
                   // Strictly after both passes above: each looks its config up by the ref's current
                   // column value, which this rewrites back to the "$(ComponentName)" literal so the
@@ -559,6 +575,21 @@ public class WizAutoBindingService {
 
    // ── Apply fieldConfigs to generated ChartRefs ────────────────────────────────
 
+   /**
+    * Point the temp chart at the source table, then build its fields. The source has to be set
+    * first: updateTemporaryFields stamps each date entry's auto date level ("interval") with a
+    * query against the temp chart's source, which finds nothing while the source is still empty,
+    * so the recommender would judge every date at the Year default instead of the level the
+    * wizard uses (#83127).
+    */
+   void bindTempFields(RuntimeViewsheet rvs, AssetEntry[] entries, VSTemporaryInfo tempInfo,
+                       String tableName)
+      throws Exception
+   {
+      tempInfo.getTempChart().setSourceInfo(bindingHandler.getCurrentSource(entries, tableName));
+      bindingHandler.updateTemporaryFields(rvs, entries, tempInfo);
+   }
+
    private void applyFieldConfigs(VSChartInfo chartInfo, Map<String, SimpleFieldInfo> configMap) {
       int chartType = chartInfo.getChartType();
 
@@ -736,6 +767,61 @@ public class WizAutoBindingService {
 
       return resolveDynamicFieldConfigs(target, configs);
    }
+
+   /**
+    * {@link #deriveFieldConfigs} minus the wizard's generated refs, for a rebuild whose list is handed
+    * to {@link #selectBindColumns} as authoritative.
+    *
+    * <p>The recommender pads some charts with refs that are not worksheet columns: a histogram's
+    * {@code Range@<measure>} x dimension (a calc field on the rendered chart) and a donut's
+    * {@code Total@<measure>} aggregate. Both are rebuilt by the recommender for the types that want
+    * them, and {@code selectBindColumns} rejects them as unknown columns. A {@code Range@} dimension
+    * is dropped; a {@code Total@} measure duplicates the real measure it totals (same formula), so
+    * it is dropped when that measure is bound too and otherwise folded into it. Every other field,
+    * including the real measure's own aggregate formula, is kept as derived.
+    */
+   List<SimpleFieldInfo> deriveRebuildFieldConfigs(VSAssembly target) {
+      List<SimpleFieldInfo> derived = deriveFieldConfigs(target);
+      Set<String> measureColumns = new HashSet<>();
+
+      for(SimpleFieldInfo fc : derived) {
+         if(fc instanceof MeasureFieldInfo && fc.getField() != null &&
+            !fc.getField().startsWith(TOTAL_PREFIX))
+         {
+            measureColumns.add(fc.getField());
+         }
+      }
+
+      List<SimpleFieldInfo> configs = new ArrayList<>();
+
+      for(SimpleFieldInfo fc : derived) {
+         String field = fc == null ? null : fc.getField();
+
+         if(field == null) {
+            configs.add(fc);
+         }
+         else if(fc instanceof DimensionFieldInfo && field.startsWith(RANGE_PREFIX)) {
+            continue;
+         }
+         else if(fc instanceof MeasureFieldInfo mea && field.startsWith(TOTAL_PREFIX)) {
+            String base = field.substring(TOTAL_PREFIX.length());
+
+            if(measureColumns.add(base)) {
+               mea.setField(base);
+               configs.add(mea);
+            }
+         }
+         else {
+            configs.add(fc);
+         }
+      }
+
+      return configs;
+   }
+
+   // Wizard-generated ref prefixes (see HistogramChartFilter / DonutChartFilter): not worksheet columns.
+   private static final String RANGE_PREFIX = "Range@";
+   private static final String TOTAL_PREFIX = "Total@";
 
    /**
     * Rewrites any "$(ComponentName)" field name in {@code configs} to the worksheet column that
@@ -1102,18 +1188,17 @@ public class WizAutoBindingService {
    }
 
    /**
-    * Carries highlight rules from the chart being switched away from (source) onto the freshly-bound
-    * chart for the new type (target) — a chart-only operation, a no-op for any other assembly type.
-    * Table/crosstab/gauge/text recommendations DO reach changeType's fast path too (see
-    * {@link #findRecByType}) — they key their highlight differently (see
-    * {@code WizVsService#applyTableHighlight}) and are simply not handled here yet, so a highlight is
-    * still silently dropped switching a chart to/from one of those. Only the chart-to-chart case
-    * reported in bug #76025 is fixed by this method.
+    * Carries highlight rules from the assembly being switched away from (source) onto the freshly-bound
+    * CHART for the new type (target). Chart to chart goes through {@code SyncChartHandler#syncHighlight}
+    * (bug #76025); a table or crosstab source is translated by {@link HighlightTypeCarry}, which re-keys
+    * each rule from its cell path to the chart refs of the same fields. A table or crosstab TARGET needs
+    * its executed lens to find the cells, so it is handled by {@link #carryHighlightToTable} instead;
+    * any other target (gauge, text) is a no-op.
     *
     * <p>Needed because changeType()'s createViewsheetSkipExecution() call never runs
     * {@code SyncInfoHandler#syncConfigs} — that only fires on the /viewsheet/autoBinding
     * (skipExecution=false) path — so without this, a highlight applied via /viewsheet/highlight was
-    * silently dropped on every chart-type switch (the GUI's "change chart style" action).
+    * silently dropped on every type switch (the GUI's "change chart style" action).
     *
     * <p>Package-private so the dispatch itself can be unit-tested directly against a service instance
     * with mocked assemblies, mirroring {@link #applyResolvedFormulaOverrides(VSAssembly, Map)}.
@@ -1122,6 +1207,51 @@ public class WizAutoBindingService {
       if(source instanceof ChartVSAssembly fromChart && target instanceof ChartVSAssembly toChart) {
          syncChartHandler.syncHighlight(fromChart, toChart);
       }
+      else if(target instanceof ChartVSAssembly toChart && isTableOrCrosstab(source)) {
+         HighlightTypeCarry.applyToChart(
+            HighlightTypeCarry.extract(source), toChart.getVSChartInfo(), wizVsService);
+      }
+   }
+
+   /**
+    * Carries the source's highlight rules onto a TABLE or CROSSTAB target, keyed to cell paths found in
+    * the target's executed lens (see {@link HighlightTypeCarry#applyToTable}). The cached table data was
+    * built before the highlight existed, so it is reset when anything was attached.
+    *
+    * @return whether any highlight was attached.
+    */
+   boolean carryHighlightToTable(VSAssembly source, VSAssembly target, ViewsheetSandbox box) throws Exception {
+      if(!isTableOrCrosstab(target) || box == null ||
+         !(target.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info))
+      {
+         return false;
+      }
+
+      List<HighlightTypeCarry.CarriedHighlight> carried = HighlightTypeCarry.extract(source);
+
+      if(carried.isEmpty()) {
+         return false;
+      }
+
+      VSTableLens lens = box.getVSTableLens(target.getAbsoluteName(), false);
+      boolean crosstab = target instanceof CrosstabVSAssembly;
+      // A crosstab evaluates a condition against the headers available at the cell; a plain table
+      // against its base columns (the same columns WizVsService.applyHighlight hands applyTableHighlight).
+      ColumnSelection baseColumns = crosstab ? null : VSUtil.getBaseColumns(target, true);
+      int applied = HighlightTypeCarry.applyToTable(
+         carried, info, lens, crosstab,
+         path -> crosstab ? WizVsService.buildCrosstabConditionColumns(lens, path) : baseColumns,
+         wizVsService);
+
+      if(applied > 0) {
+         box.resetDataMap(target.getName());
+      }
+
+      return applied > 0;
+   }
+
+   private static boolean isTableOrCrosstab(VSAssembly assembly) {
+      return assembly instanceof TableVSAssembly || assembly instanceof CrosstabVSAssembly;
    }
 
    /**
@@ -1166,6 +1296,12 @@ public class WizAutoBindingService {
             viewsheetService, runtimeId, viewsheetIdentifier, user);
          VSAssembly target = rvs == null ? null :
             (VSAssembly) rvs.getViewsheet().getAssembly(assemblyName);
+
+         if(isTableOrCrosstab(target)) {
+            carryHighlightToTable(source, target, rvs.getViewsheetSandbox().orElse(null));
+            return;
+         }
+
          syncHighlightOnTypeChange(source, target);
 
          if(rvs != null) {
@@ -1180,9 +1316,10 @@ public class WizAutoBindingService {
    /**
     * Whether {@code source} carries any highlight worth the lookup + graph-clear in {@link
     * #syncHighlightOnTypeChange(VSAssembly, String, String, String, Principal)} — checked upfront so
-    * the common no-highlight changeType call doesn't pay for either. Mirrors exactly what {@link
-    * SyncChartHandler#syncHighlight} would look for: a per-ref highlight/text-highlight group on any
-    * design ref, or (for a merged chart) the chart-level group.
+    * the common no-highlight changeType call doesn't pay for either. For a chart it mirrors exactly what
+    * {@link SyncChartHandler#syncHighlight} would look for: a per-ref highlight/text-highlight group on
+    * any design ref, or (for a merged chart) the chart-level group. For a table or crosstab it is any
+    * non-empty group in its {@code TableHighlightAttr}, which {@link HighlightTypeCarry} carries.
     *
     * <p>Package-private (not {@code private}) so this short-circuit can be unit-tested directly,
     * mirroring {@link #syncHighlightOnTypeChange(VSAssembly, VSAssembly)} — a filter that silently
@@ -1190,6 +1327,10 @@ public class WizAutoBindingService {
     * reintroduce the exact "highlight silently dropped" bug this class of fix exists for.
     */
    static boolean hasHighlightToCarry(VSAssembly source) {
+      if(isTableOrCrosstab(source)) {
+         return HighlightTypeCarry.hasHighlight(source);
+      }
+
       if(!(source instanceof ChartVSAssembly chartAsm) || chartAsm.getVSChartInfo() == null) {
          return false;
       }
@@ -2257,8 +2398,8 @@ public class WizAutoBindingService {
     * Returns the first non-filter recommendation, applying {@code intentCategory} scoring
     * when the top recommendation is a chart.
     */
-   private VSObjectRecommendation selectTopRecommendation(List<VSObjectRecommendation> recs,
-                                                           String intentCategory)
+   static VSObjectRecommendation selectTopRecommendation(List<VSObjectRecommendation> recs,
+                                                         String intentCategory)
    {
       for(VSObjectRecommendation rec : recs) {
          if(rec instanceof VSChartRecommendation vcr) {
@@ -2273,7 +2414,17 @@ public class WizAutoBindingService {
             List<ChartInfo> chartInfos = vcr.getChartInfos();
 
             if(chartInfos != null && !chartInfos.isEmpty()) {
-               vcr.setSelectedIndex(0);
+               // No pins means no prefInfos, so the intent has to steer the (best-first) chartInfos.
+               ChartInfo intentInfo = prefInfos == null || prefInfos.isEmpty()
+                  ? selectFirstChartInfoForIntent(chartInfos, intentCategory) : null;
+
+               if(intentInfo != null) {
+                  setChartSelectedIndex(vcr, intentInfo);
+               }
+               else {
+                  vcr.setSelectedIndex(0);
+               }
+
                return vcr;
             }
 
@@ -2407,6 +2558,26 @@ public class WizAutoBindingService {
             }
          }
       }
+   }
+
+   /**
+    * Returns the first entry of the best-first {@code chartInfos} whose chart type belongs to
+    * {@code intentCategory}, or null when the intent is absent/unknown or no entry matches.
+    */
+   private static ChartInfo selectFirstChartInfoForIntent(List<ChartInfo> chartInfos,
+                                                          String intentCategory)
+   {
+      Set<Integer> categoryTypes = intentCategory != null
+         ? INTENT_CATEGORY_CHART_TYPES.get(intentCategory) : null;
+
+      if(categoryTypes == null || categoryTypes.isEmpty()) {
+         return null;
+      }
+
+      return chartInfos.stream()
+         .filter(info -> categoryTypes.contains(info.getChartType()))
+         .findFirst()
+         .orElse(null);
    }
 
    /** Returns the best {@link ChartInfo} from {@code prefInfos}, filtered by {@code intentCategory}. */
@@ -3100,7 +3271,7 @@ public class WizAutoBindingService {
       // worksheet's columns, so passing one with no worksheet to read turns what used to be an empty
       // result into "Unknown field(s) in fieldConfigs … Available worksheet columns: []".
       List<SimpleFieldInfo> targetFieldConfigs = Tool.isEmptyString(worksheetId)
-         ? Collections.emptyList() : deriveFieldConfigs(targetAssembly);
+         ? Collections.emptyList() : deriveRebuildFieldConfigs(targetAssembly);
       boolean staleForTarget = !targetFieldConfigs.isEmpty()
          && !tempChartDescribes(autoBindingTempInfo, targetAssembly);
 
@@ -3202,6 +3373,11 @@ public class WizAutoBindingService {
                LOG.debug("changeType fallback: fetch assembly data stack trace", e);
             }
          }
+
+         // In its own try, AFTER the catch above and AFTER syncHighlightOnTypeChange, so the state
+         // describes the rebuilt chart with its carried highlight and can never fail the switch.
+         fillChangeTypeAssemblyState(
+            result, !Tool.isEmptyString(result.getRuntimeId()) ? result.getRuntimeId() : wizRuntimeId, user);
 
          return result;
       }
@@ -3310,30 +3486,63 @@ public class WizAutoBindingService {
             substitutedType + " chart was used instead.");
       }
 
-      // Populate headers/rows so the caller can generate data insight.
-      // createViewsheetSkipExecution omits row data for speed; fetch it here separately.
-      if(result.getAssemblyName() != null) {
-         try {
-            CreateViewsheetResult dataResult = wizVsService.fetchAssemblyData(
-               result.getRuntimeId(), result.getAssemblyName(), user);
-            result.setHeaders(dataResult.getHeaders());
-            result.setRows(dataResult.getRows());
-            result.setHasData(dataResult.getHasData());
-            result.setTruncated(dataResult.getTruncated());
+      attachChangeTypeData(result, targetAssembly, viewsheetIdentifier, user);
+      return result;
+   }
 
-            // Carry the highlight from the chart being switched away from onto the rebuilt chart,
-            // then invalidate the graph fetchAssemblyData (above) already cached from before the
-            // highlight was attached — see syncHighlightOnTypeChange's javadoc.
-            syncHighlightOnTypeChange(
-               targetAssembly, result.getRuntimeId(), viewsheetIdentifier, result.getAssemblyName(), user);
-         }
-         catch(Exception e) {
-            LOG.warn("changeType: failed to fetch assembly data for insight (non-critical): {}", e.getMessage());
-            LOG.debug("changeType: fetch assembly data stack trace", e);
-         }
+   /**
+    * The tail of changeType's fast path: rows for data insight, the highlight carried from the chart
+    * being switched away from, then {@code assemblyState}. The state is filled in its own try AFTER
+    * the fetch's catch and AFTER the highlight carry, so it describes the chart the caller receives
+    * (carried highlight included) and is filled even when the fetch failed. Package-private so that
+    * order is unit-testable without a full changeType.
+    */
+   void attachChangeTypeData(CreateViewsheetResult result, VSAssembly source,
+                             String viewsheetIdentifier, Principal user)
+   {
+      if(result.getAssemblyName() == null) {
+         return;
       }
 
-      return result;
+      // Populate headers/rows so the caller can generate data insight.
+      // createViewsheetSkipExecution omits row data for speed; fetch it here separately.
+      try {
+         CreateViewsheetResult dataResult = wizVsService.fetchAssemblyData(
+            result.getRuntimeId(), result.getAssemblyName(), user);
+         result.setHeaders(dataResult.getHeaders());
+         result.setRows(dataResult.getRows());
+         result.setHasData(dataResult.getHasData());
+         result.setTruncated(dataResult.getTruncated());
+
+         // Carry the highlight from the chart being switched away from onto the rebuilt chart,
+         // then invalidate the graph fetchAssemblyData (above) already cached from before the
+         // highlight was attached — see syncHighlightOnTypeChange's javadoc.
+         syncHighlightOnTypeChange(
+            source, result.getRuntimeId(), viewsheetIdentifier, result.getAssemblyName(), user);
+      }
+      catch(Exception e) {
+         LOG.warn("changeType: failed to fetch assembly data for insight (non-critical): {}", e.getMessage());
+         LOG.debug("changeType: fetch assembly data stack trace", e);
+      }
+
+      fillChangeTypeAssemblyState(result, result.getRuntimeId(), user);
+   }
+
+   /**
+    * Fills {@code result.assemblyState} for a changeType result from the live assembly. Best-effort:
+    * a failure is logged at debug and never fails the type switch that already succeeded.
+    */
+   void fillChangeTypeAssemblyState(CreateViewsheetResult result, String runtimeId, Principal user) {
+      if(result == null || result.getAssemblyName() == null) {
+         return;
+      }
+
+      try {
+         wizVsService.fillAssemblyState(runtimeId, result.getAssemblyName(), user, result);
+      }
+      catch(Exception e) {
+         LOG.debug("changeType: could not fill the assembly state of '{}'", result.getAssemblyName(), e);
+      }
    }
 
    /**
@@ -3371,6 +3580,10 @@ public class WizAutoBindingService {
       if(!(assembly instanceof ChartVSAssembly chart)) {
          throw new IllegalArgumentException("Chart assembly not found: " + request.getAssemblyName());
       }
+
+      // Refuse an impossible axis scale BEFORE anything is mutated (the copy below, the titles, the
+      // axis block): a rejected request must leave the chart exactly as it was.
+      requireValidAxisScale(request, chart.getChartInfo().getVSChartInfo());
 
       String copyNote = null;
       // Options this request asked for that end up not taking effect. Collected as the options are
@@ -3437,25 +3650,24 @@ public class WizAutoBindingService {
             }
          }
 
-         // Y-axis scale — applied to each bound measure's axis descriptor.
+         // Y-axis scale — applied to the descriptor the RENDERER reads for each measure axis (see
+         // scaleAxisDescriptors), not to whichever descriptor the ref happens to carry.
          boolean scaleChange = request.getYAxisMin() != null || request.getYAxisMax() != null ||
             request.getYAxisIncrement() != null || request.getYAxisLogarithmic() != null;
+         // Set when a write below targets a descriptor the renderer also holds a runtime copy of, so
+         // the copy must be rebuilt before the re-render (bug #83836).
+         boolean axisRuntimeStale = false;
 
-         // Counted rather than inferred from an else branch, because the two ways this silently does
-         // nothing are both INSIDE the success path: getYFields() can return an empty array (the outer
-         // condition holds and the loop runs zero times), or every ref can lack an AxisDescriptor and
-         // continue past. A pie chart asked to set a Y-axis maximum takes the first of those and
-         // returns a perfectly ordinary 200 with a chart that did not change.
+         // Counted rather than inferred from an else branch, because the ways this silently does
+         // nothing are inside the success path: a pie has no measure on an axis shelf at all, and a
+         // horizontal chart's Y shelf holds only the dimension (its descriptor is non-null, so a count
+         // of "descriptors written" would call that an applied axis). Only a measure axis counts.
          int appliedAxes = 0;
 
-         if(scaleChange && vsChartInfo != null && vsChartInfo.getYFields() != null) {
-            for(ChartRef yref : vsChartInfo.getYFields()) {
-               if(yref == null || yref.getAxisDescriptor() == null) {
-                  continue;
-               }
+         if(scaleChange) {
+            List<AxisDescriptor> targets = scaleAxisDescriptors(vsChartInfo);
 
-               AxisDescriptor ax = yref.getAxisDescriptor();
-
+            for(AxisDescriptor ax : targets) {
                if(request.getYAxisMin() != null) {
                   ax.setMinimum(request.getYAxisMin());
                }
@@ -3474,11 +3686,14 @@ public class WizAutoBindingService {
 
                appliedAxes++;
             }
+
+            axisRuntimeStale = appliedAxes > 0;
          }
 
          if(scaleChange && appliedAxes == 0) {
             warnings.add(new ApplyWarning("yAxisScale",
-               "This chart has no Y axis, so the axis scale settings were not applied."));
+               "This chart has no Y axis measure (a pie, donut, radar or map has no linear value " +
+               "axis), so the axis scale settings were not applied."));
          }
 
          // Axis color — the axis's OWN line and label color, distinct from the chart's DATA/series
@@ -3487,7 +3702,8 @@ public class WizAutoBindingService {
          if(request.getXAxisColor() != null) {
             Color color = parseColor(request.getXAxisColor());
             int appliedXAxes = vsChartInfo != null
-               ? applyAxisColor(vsChartInfo.getXFields(), color) : 0;
+               ? applyAxisColor(vsChartInfo, vsChartInfo.getXFields(), color) : 0;
+            axisRuntimeStale |= appliedXAxes > 0;
 
             if(appliedXAxes == 0) {
                warnings.add(new ApplyWarning("xAxisColor",
@@ -3498,7 +3714,8 @@ public class WizAutoBindingService {
          if(request.getYAxisColor() != null) {
             Color color = parseColor(request.getYAxisColor());
             int appliedYAxes = vsChartInfo != null
-               ? applyAxisColor(vsChartInfo.getYFields(), color) : 0;
+               ? applyAxisColor(vsChartInfo, vsChartInfo.getYFields(), color) : 0;
+            axisRuntimeStale |= appliedYAxes > 0;
 
             if(appliedYAxes == 0) {
                warnings.add(new ApplyWarning("yAxisColor",
@@ -3586,12 +3803,38 @@ public class WizAutoBindingService {
          // Invalidate the cached runtime descriptor so the change regenerates on re-execute.
          info.setRTChartDescriptor(null);
 
+         // An axis scale / axis color edit is only picked up by the renderer after the runtime copies
+         // of the axis descriptors are rebuilt: once a chart has rendered, each runtime ref holds its
+         // own clone of the design descriptor and the renderer prefers it. This is the same sequence
+         // the Composer's axis dialog (RegionPropertyDialogService.setAxisPropertyDialogModel) and
+         // ChartRegionPropertyService run after an axis write. Nulling the RT descriptors is NOT
+         // enough for a separated chart; VSChartInfo.clearRuntime() is what rebuilds the runtime refs.
+         final boolean rebuildAxisRuntime = axisRuntimeStale;
+
+         if(rebuildAxisRuntime) {
+            if(chart.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo chartAssemblyInfo) {
+               chartAssemblyInfo.resetRuntimeValues();
+            }
+
+            if(vsChartInfo != null) {
+               vsChartInfo.clearRuntime();
+            }
+         }
+
          // The cached VGraphPair holds a reference to this same VSChartInfo, so the sandbox's
          // staleness check (equalsContent against itself) can never detect the in-place mutation
          // above. Clear the cached graph explicitly — mirroring VSChartDataHandler — or every
          // subsequent render (including brand-new embed connections) serves the stale graph.
          final String assemblyNameForGraphClear = targetAssemblyName;
-         rvs.getViewsheetSandbox().ifPresent(box -> box.clearGraph(assemblyNameForGraphClear));
+         ViewsheetSandbox sandbox = rvs.getViewsheetSandbox().orElse(null);
+
+         if(sandbox != null) {
+            if(rebuildAxisRuntime) {
+               sandbox.updateAssembly(assemblyNameForGraphClear);
+            }
+
+            sandbox.clearGraph(assemblyNameForGraphClear);
+         }
 
          // Fetch BEFORE persisting: fetchAssemblyData only reads the live runtime sandbox (already
          // mutated above), so its result doesn't depend on persist order, and keeping persistViewsheet
@@ -3628,6 +3871,10 @@ public class WizAutoBindingService {
       if(result == null) {
          result = new CreateViewsheetResult();
       }
+
+      // After the last change, the fetch and the persist, outside the rollback try and not inside
+      // fetchAssemblyData (which also serves /viewsheet/assembly-data). Best-effort, never throws.
+      wizVsService.fillAssemblyState(rvs, chart, user, result);
 
       result.setRuntimeId(effRuntimeId);
       result.setAssemblyName(targetAssemblyName);
@@ -3675,9 +3922,10 @@ public class WizAutoBindingService {
     * Converts the wire model into the VSFormat the wizard's format machinery consumes, applying the
     * same normalizations VSWizardFormatService.updateFormat does so both entry points behave alike:
     * duration pad-zeros folded into the type, CommaFormat rewritten to DecimalFormat + "#,##0", and a
-    * non-Custom dateSpec used as the pattern. It then goes one step further than that method and
-    * supplies a default pattern for a numeric type given without one — see DEFAULT_FORMAT_SPECS for
-    * why this API diverges there.
+    * non-Custom dateSpec used as the pattern. It then goes further than that method in two places:
+    * a DateFormat with a formatSpec but no dateSpec is read as Custom (the Format pane always sends a
+    * dateSpec, an API caller often names only the pattern), and a numeric type given without a
+    * pattern gets a default one — see DEFAULT_FORMAT_SPECS for why this API diverges there.
     *
     * <p>A null/blank type clears the field's user-defined format. An unrecognized one throws rather
     * than being dropped — silently ignoring it would render the chart unchanged with no indication
@@ -3707,8 +3955,19 @@ public class WizAutoBindingService {
          formatValue = XConstants.DECIMAL_FORMAT;
          formatSpec = "#,##0";
       }
-      else if(XConstants.DATE_FORMAT.equals(formatValue) && !"Custom".equals(dateSpec)) {
-         formatSpec = dateSpec;
+      else if(XConstants.DATE_FORMAT.equals(formatValue)) {
+         String namedSpec = dateSpec == null ? "" : dateSpec.trim();
+
+         // A named dateSpec (FULL, LONG, ...) is itself the pattern. "Custom" keeps formatSpec, and so
+         // does no dateSpec at all: that is what a caller sends when it only knows the SimpleDateFormat
+         // pattern, and letting the missing dateSpec replace it would drop the pattern the caller
+         // asked for and render the default instead (bug #76130).
+         if(!namedSpec.isEmpty() && !"Custom".equalsIgnoreCase(namedSpec)) {
+            formatSpec = namedSpec;
+         }
+         else if(formatSpec != null && formatSpec.isBlank()) {
+            formatSpec = null;
+         }
       }
       else if(formatSpec == null || formatSpec.isEmpty()) {
          formatSpec = DEFAULT_FORMAT_SPECS.get(formatValue);
@@ -3877,6 +4136,9 @@ public class WizAutoBindingService {
       VSChartInfo vsChartInfo = info.getVSChartInfo();
       AestheticRef colorField = vsChartInfo == null ? null : vsChartInfo.getColorField();
       CreateViewsheetResult result;
+      // What the caller must be told about a dimension-colour request that still applied (pinned values
+      // that kept their colour, keys that matched nothing, charts that follow the change).
+      List<ApplyWarning> colorWarnings = new ArrayList<>();
 
       // The copy (when one was made) has already been added to rvs.getViewsheet() and marked primary —
       // demotedOriginal/rollbackCopy stay non-null only in that case. Nothing through persistViewsheet
@@ -3904,7 +4166,14 @@ public class WizAutoBindingService {
             applyGradient(colorField, request);
          }
          else {
-            applyCategoricalColors(colorField, request);
+            // A dimension on color. Viewsheet.sharedFrames caches the frame the FIRST render of this
+            // column produced and VSFrameVisitor.createVisualFrame swaps it back in (and writes it over the
+            // design frame), so without this clear the new frame is discarded on the next render. Pure
+            // cache invalidation, as every other colour-channel writer does, so the copy rollback below
+            // does not undo it. Bug #83880.
+            rvs.getViewsheet().clearSharedFrames();
+            applyCategoricalColors(
+               rvs.getViewsheet(), chart, colorField, request, rollbackCopy != null, colorWarnings);
          }
 
          info.setRTChartDescriptor(null);
@@ -3951,6 +4220,19 @@ public class WizAutoBindingService {
       if(result == null) {
          result = new CreateViewsheetResult();
       }
+
+      colorWarnings.forEach(result::addWarning);
+
+      if(request.getCategoryColors() != null && !request.getCategoryColors().isEmpty() &&
+         colorField != null && colorField.getDataRef() != null &&
+         !(colorField.getDataRef() instanceof VSChartAggregateRef))
+      {
+         warnUnknownCategoryKeys(rvs, targetAssemblyName, colorField, request, result);
+      }
+
+      // After the last change, the fetch and the persist, outside the rollback try and not inside
+      // fetchAssemblyData (which also serves /viewsheet/assembly-data). Best-effort, never throws.
+      wizVsService.fillAssemblyState(rvs, chart, user, result);
 
       result.setRuntimeId(effRuntimeId);
       result.setAssemblyName(targetAssemblyName);
@@ -4026,6 +4308,168 @@ public class WizAutoBindingService {
 
       return model;
    }
+
+   /**
+    * Reads back the STORED format of a chart: the title, axis titles, legend, y scale, time-gap flags
+    * and per-field caption / display format that {@link #setChartFormat} writes. Pure read.
+    *
+    * Every value comes from the object setChartFormat writes it to (the assembly info's title, the
+    * TitlesDescriptor, the LegendsDescriptor, the renderer's measure AxisDescriptor, the PlotDescriptor,
+    * and each ref's caption and user-defined text format), so a caller sees what was applied rather
+    * than what it asked for. A value never set is null; defaults are not reported as set.
+    */
+   public ChartFormatModel getChartFormatModel(ChartAestheticModelRequest request, Principal user)
+      throws Exception
+   {
+      if(!securityEngine.checkPermission(user, ResourceType.VIEWSHEET, "*", ResourceAction.ACCESS)) {
+         throw new SecurityException(Catalog.getCatalog().getString(
+            "composer.authorization.permissionDenied"));
+      }
+
+      RuntimeViewsheet rvs = WizUtil.getViewsheetOrRestore(
+         viewsheetService, request.getWizRuntimeId(), request.getViewsheetIdentifier(), user);
+
+      if(rvs == null || rvs.getViewsheet() == null) {
+         throw new IllegalArgumentException("Chart runtime not found: " + request.getWizRuntimeId());
+      }
+
+      VSAssembly assembly = rvs.getViewsheet().getAssembly(request.getAssemblyName());
+
+      if(!(assembly instanceof ChartVSAssembly chart)) {
+         throw new IllegalArgumentException("Chart assembly not found: " + request.getAssemblyName());
+      }
+
+      ChartFormatModel model = new ChartFormatModel();
+      model.setRuntimeId(rvs.getID());
+      model.setAssemblyName(request.getAssemblyName());
+
+      if(chart.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo cinfo) {
+         String title = cinfo.getTitleValue();
+         model.setChartTitle(Tool.isEmptyString(title) ? null : title);
+         model.setChartTitleVisible(cinfo.isTitleVisible());
+      }
+
+      var info = chart.getChartInfo();
+      ChartDescriptor desc = info == null ? null : info.getChartDescriptor();
+      VSChartInfo vsChartInfo = info == null ? null : info.getVSChartInfo();
+
+      if(desc != null) {
+         TitlesDescriptor titles = desc.getTitlesDescriptor();
+
+         if(titles != null) {
+            model.setXAxisTitle(storedTitle(titles.getXTitleDescriptor()));
+            model.setYAxisTitle(storedTitle(titles.getYTitleDescriptor()));
+         }
+
+         LegendsDescriptor legends = desc.getLegendsDescriptor();
+
+         if(legends != null) {
+            model.setLegendPosition(legendPosition(legends.getLayout()));
+         }
+
+         PlotDescriptor plot = desc.getPlotDescriptor();
+
+         if(plot != null) {
+            model.setFillTimeGap(plot.isFillTimeGap());
+            model.setFillZero(plot.isFillZero());
+            model.setFillGapWithDash(plot.isFillGapWithDash());
+         }
+      }
+
+      List<AxisDescriptor> axes = scaleAxisDescriptors(vsChartInfo);
+
+      if(!axes.isEmpty()) {
+         AxisDescriptor axis = axes.get(0);
+         model.setYAxisMin(axis.getMinimum() == null ? null : axis.getMinimum().doubleValue());
+         model.setYAxisMax(axis.getMaximum() == null ? null : axis.getMaximum().doubleValue());
+         model.setYAxisIncrement(
+            axis.getIncrement() == null ? null : axis.getIncrement().doubleValue());
+         model.setYAxisLogarithmic(axis.isLogarithmicScale() ? Boolean.TRUE : null);
+      }
+
+      model.setFields(collectFieldFormats(vsChartInfo));
+      return model;
+   }
+
+   private static String storedTitle(TitleDescriptor descriptor) {
+      String title = descriptor == null ? null : descriptor.getTitleValue();
+      return Tool.isEmptyString(title) ? null : title;
+   }
+
+   /** Inverse of {@link #legendLayout}; null for a layout constant that has no position name. */
+   static String legendPosition(int layout) {
+      return switch(layout) {
+         case LegendsDescriptor.NO_LEGEND -> "none";
+         case LegendsDescriptor.TOP -> "top";
+         case LegendsDescriptor.RIGHT -> "right";
+         case LegendsDescriptor.BOTTOM -> "bottom";
+         case LegendsDescriptor.LEFT -> "left";
+         case LegendsDescriptor.IN_PLACE -> "in_place";
+         default -> null;
+      };
+   }
+
+   /**
+    * Each formattable ref once, by full name, with the caption and user-defined format that
+    * applyTitleAndFormat / VSWizardBindingHandler.applyFieldFormats write to the ref.
+    */
+   private static List<ChartFormatModel.FieldFormat> collectFieldFormats(VSChartInfo vsChartInfo) {
+      List<ChartFormatModel.FieldFormat> fields = new ArrayList<>();
+      Set<String> seen = new HashSet<>();
+
+      for(ChartRef ref : VSWizardBindingHandler.collectFormattableRefs(vsChartInfo)) {
+         String fullName = ref.getFullName();
+
+         if(Tool.isEmptyString(fullName) || !seen.add(fullName)) {
+            continue;
+         }
+
+         String caption = null;
+
+         if(ref instanceof VSDimensionRef dim) {
+            caption = dim.getCaption();
+         }
+         else if(ref instanceof VSAggregateRef agg) {
+            caption = agg.getCaption();
+         }
+
+         fields.add(new ChartFormatModel.FieldFormat(
+            fullName, ref instanceof ChartAggregateRef ? "measure" : "dimension",
+            Tool.isEmptyString(caption) ? null : caption, storedFieldFormat(ref)));
+      }
+
+      return fields;
+   }
+
+   private static ChartFormatModel.Format storedFieldFormat(ChartRef ref) {
+      CompositeTextFormat textFormat = ref.getTextFormat();
+      var userFormat = textFormat == null || textFormat.getUserDefinedFormat() == null
+         ? null : textFormat.getUserDefinedFormat().getFormat();
+
+      if(userFormat == null || Tool.isEmptyString(userFormat.getFormat())) {
+         return null;
+      }
+
+      String type = userFormat.getFormat();
+      String spec = userFormat.getFormatSpec();
+      Boolean padZeros = null;
+
+      if(XConstants.DURATION_FORMAT.equals(type)) {
+         padZeros = Boolean.TRUE;
+      }
+      else if(XConstants.DURATION_FORMAT_PAD_NON.equals(type)) {
+         type = XConstants.DURATION_FORMAT;
+         padZeros = Boolean.FALSE;
+      }
+
+      String dateSpec = XConstants.DATE_FORMAT.equals(type) && spec != null &&
+         NAMED_DATE_STYLES.contains(spec.toUpperCase()) ? spec.toUpperCase() : null;
+
+      return new ChartFormatModel.Format(type, Tool.isEmptyString(spec) ? null : spec, dateSpec,
+                                         padZeros);
+   }
+
+   private static final Set<String> NAMED_DATE_STYLES = Set.of("FULL", "LONG", "MEDIUM", "SHORT");
 
    /**
     * The measures that can carry a color / marker aesthetic, runtime refs preferred.
@@ -4285,9 +4729,34 @@ public class WizAutoBindingService {
    /**
     * Applies categorical colors to a dimension that is bound to the color aesthetic. Every fit check ran
     * in validateColorRequest before any mutation, so this only has to apply.
+    *
+    * Semantics (Bug #83880), for a chart that may already have rendered:
+    *  - paletteName / colorList REPLACE the earlier per-value colours of the frame (the palette clone
+    *    starts empty; for a list the frame's static assignments are dropped first, because the render
+    *    writes every assigned colour back into the design frame and getColor prefers them to the list);
+    *  - categoryColors alone MERGES into the existing colours; combined with a palette or list it is
+    *    applied on top of them;
+    *  - the previous frame's shareColors / useGlobal flags survive (a colour call must not silently change
+    *    sharing; a palette clone would otherwise reset both to true);
+    *  - viewsheet-level pins (Viewsheet.dimensionColors, the Composer's "fixed mapping") are re-imposed by
+    *    the renderer over the frame while useGlobal, so a named pinned value is updated in the pin set
+    *    (in place only) and a palette / list reports the pinned values that kept their colour;
+    *  - a copy is never allowed to share colours with the original (shareColors=false) and never writes
+    *    the viewsheet-level pins, or the original chart would adopt the copy's colours.
     */
-   private void applyCategoricalColors(AestheticRef colorField, ChartColorsRequest request) {
-      if(request.getPaletteName() != null) {
+   private void applyCategoricalColors(Viewsheet vs, ChartVSAssembly target, AestheticRef colorField,
+                                       ChartColorsRequest request, boolean copy,
+                                       List<ApplyWarning> warnings)
+   {
+      boolean hasPalette = request.getPaletteName() != null;
+      boolean hasList = request.getColorList() != null && !request.getColorList().isEmpty();
+      boolean hasCategories = request.getCategoryColors() != null &&
+         !request.getCategoryColors().isEmpty();
+      CategoricalColorFrame prev = colorField.getVisualFrame() instanceof CategoricalColorFrame cat ?
+         cat : null;
+      CategoricalColorFrame frame;
+
+      if(hasPalette) {
          CategoricalColorFrame palette = ColorPalettes.getPalette(request.getPaletteName());
 
          if(palette == null) {
@@ -4297,33 +4766,170 @@ public class WizAutoBindingService {
          }
 
          // Clone: getPalette() returns the shared singleton frame; never set/mutate it directly.
-         colorField.setVisualFrame((CategoricalColorFrame) palette.clone());
+         frame = (CategoricalColorFrame) palette.clone();
+
+         if(prev != null) {
+            frame.setShareColors(prev.isShareColors());
+            frame.setUseGlobal(prev.isUseGlobal());
+         }
+      }
+      else {
+         frame = prev != null ? prev : new CategoricalColorFrame();
       }
 
-      if(request.getColorList() != null && !request.getColorList().isEmpty()) {
-         CategoricalColorFrame frame = asCategoricalFrame(colorField);
+      if(hasList) {
          Color[] colors = request.getColorList().stream()
             .map(WizAutoBindingService::parseColor)
             .toArray(Color[]::new);
+         frame.clearStatic();
          frame.setDefaultColors(colors);
-         colorField.setVisualFrame(frame);
       }
 
-      if(request.getCategoryColors() != null && !request.getCategoryColors().isEmpty()) {
-         CategoricalColorFrame frame = asCategoricalFrame(colorField);
-
+      if(hasCategories) {
          for(Map.Entry<String, String> e : request.getCategoryColors().entrySet()) {
             frame.setColor(Tool.getData(colorField.getDataType(), e.getKey()), parseColor(e.getValue()));
          }
+      }
 
-         colorField.setVisualFrame(frame);
+      if(copy) {
+         // With shareColors the copy's frame becomes the column's shared frame and the ORIGINAL chart
+         // adopts its colours on its next render (and writes them into its own design frame).
+         frame.setShareColors(false);
+      }
+
+      String column = colorField.getFullName();
+      Map<String, Color> pins = frame.isUseGlobal() ? vs.getDimensionColors(column) : Map.of();
+
+      if(!pins.isEmpty()) {
+         Set<String> keptPinned = new TreeSet<>(pins.keySet());
+         Set<String> conflict = new TreeSet<>();
+
+         if(hasCategories) {
+            conflict.addAll(request.getCategoryColors().keySet());
+            conflict.retainAll(pins.keySet());
+         }
+
+         if(!conflict.isEmpty() && copy) {
+            // A pin write is viewsheet-wide, so it would recolour the original. Detach the copy from the
+            // pins instead; its pinned values then follow the palette / list / named colours.
+            frame.setUseGlobal(false);
+            keptPinned.clear();
+            warnings.add(new ApplyWarning("categoryColors", "Value(s) " + quote(conflict) +
+               " are pinned for '" + column + "' at viewsheet level. The copy no longer follows the " +
+               "pinned colours (useGlobal=false) so the requested colours show; the original chart and " +
+               "the pins are unchanged."));
+         }
+         else if(!conflict.isEmpty()) {
+            Map<String, Color> merged = new HashMap<>(pins);
+
+            for(String key : conflict) {
+               merged.put(key, parseColor(request.getCategoryColors().get(key)));
+            }
+
+            vs.setDimensionColors(column, merged);
+            keptPinned.removeAll(conflict);
+            warnings.add(new ApplyWarning("categoryColors", "Value(s) " + quote(conflict) +
+               " are pinned for '" + column + "' at viewsheet level, so the pin was updated to the " +
+               "requested colour. Other charts coloured by '" + column + "' now show it too."));
+         }
+
+         if(!keptPinned.isEmpty() && (hasPalette || hasList)) {
+            warnings.add(new ApplyWarning(hasPalette ? "paletteName" : "colorList",
+               "Value(s) " + quote(keptPinned) + " are pinned for '" + column + "' at viewsheet level " +
+               "and kept their pinned colour; the " + (hasPalette ? "palette" : "list") +
+               " applies to the other values. Name a pinned value in categoryColors to change it."));
+         }
+      }
+
+      colorField.setVisualFrame(frame);
+
+      if(!copy && frame.isShareColors()) {
+         List<String> followers = new ArrayList<>();
+
+         for(Assembly other : vs.getAssemblies()) {
+            if(other != target && other instanceof ChartVSAssembly oc &&
+               oc.getVSChartInfo() != null && oc.getVSChartInfo().getColorField() != null)
+            {
+               AestheticRef of = oc.getVSChartInfo().getColorField();
+
+               if(of.getVisualFrame() instanceof CategoricalColorFrame ocf && ocf.isShareColors() &&
+                  column.equals(of.getFullName()))
+               {
+                  followers.add(oc.getName());
+               }
+            }
+         }
+
+         if(!followers.isEmpty()) {
+            warnings.add(new ApplyWarning("sharedColors", "Chart(s) " + quote(followers) +
+               " colour '" + column + "' with shared colours and follow this change on their next render."));
+         }
+      }
+
+      if(target.getVSChartInfo() != null && target.getVSChartInfo().isMultiAesthetic()) {
+         warnings.add(new ApplyWarning("multiStyle", "This chart colours each measure separately " +
+            "(multi-style); the colour was set on its chart-level colour field and may not change " +
+            "the rendered marks."));
       }
    }
 
-   /** Returns the color field's current CategoricalColorFrame, or a fresh one if it isn't categorical. */
-   private CategoricalColorFrame asCategoricalFrame(AestheticRef colorField) {
-      VisualFrame frame = colorField.getVisualFrame();
-      return frame instanceof CategoricalColorFrame cat ? cat : new CategoricalColorFrame();
+   private static String quote(Collection<String> values) {
+      return values.stream().map(v -> "'" + v + "'").collect(Collectors.joining(", "));
+   }
+
+   /**
+    * A categoryColors key that equals no value of the colour field is otherwise a silent no-op (the
+    * frame just keeps an assignment for a value that never occurs). Reads the values the chart actually
+    * rendered with, so it runs after fetchAssemblyData. Best effort: never throws, adds nothing when the
+    * rendered frame cannot be read.
+    */
+   private void warnUnknownCategoryKeys(RuntimeViewsheet rvs, String assemblyName,
+                                        AestheticRef colorField, ChartColorsRequest request,
+                                        CreateViewsheetResult result)
+   {
+      try {
+         ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+         if(box == null) {
+            return;
+         }
+
+         VGraphPair pair = box.getVGraphPair(assemblyName, true, null);
+
+         if(pair == null || pair.getEGraph() == null || pair.getEGraph().getElementCount() == 0) {
+            return;
+         }
+
+         ColorFrame rendered = pair.getEGraph().getElement(0).getColorFrame();
+
+         if(!(rendered instanceof CategoricalColorFrame cat) || cat.getScale() == null) {
+            return;
+         }
+
+         Set<String> values = new LinkedHashSet<>();
+
+         for(Object v : cat.getScale().getValues()) {
+            values.add(Tool.getDataString(v));
+         }
+
+         if(values.isEmpty()) {
+            return;
+         }
+
+         List<String> unknown = request.getCategoryColors().keySet().stream()
+            .filter(k -> !values.contains(k)).sorted().collect(Collectors.toList());
+
+         if(!unknown.isEmpty()) {
+            result.addWarning("categoryColors", "Key(s) " + quote(unknown) + " match no value of '" +
+               colorField.getFullName() + "' on this chart (matching is exact, case-sensitive), so " +
+               "nothing was coloured for them. Values: " +
+               values.stream().limit(20).map(v -> "'" + v + "'").collect(Collectors.joining(", ")) +
+               (values.size() > 20 ? ", ..." : ""));
+         }
+      }
+      catch(Exception ex) {
+         LOG.debug("setChartColors: could not check categoryColors keys against the rendered values", ex);
+      }
    }
 
    /**
@@ -4358,16 +4964,17 @@ public class WizAutoBindingService {
     * appliedAxes counting, for the same reason: a chart with no matching axis still returns 200 and
     * nothing else marks that as a no-op).
     */
-   private static int applyAxisColor(ChartRef[] refs, Color color) {
+   private static int applyAxisColor(VSChartInfo info, ChartRef[] refs, Color color) {
       int applied = 0;
 
       if(refs != null) {
          for(ChartRef ref : refs) {
-            if(ref == null || ref.getAxisDescriptor() == null) {
+            AxisDescriptor axis = rendererAxisDescriptor(info, ref);
+
+            if(axis == null) {
                continue;
             }
 
-            AxisDescriptor axis = ref.getAxisDescriptor();
             axis.setLineColor(color);
             axis.getAxisLabelTextFormat().setColor(color);
             applied++;
@@ -4375,6 +4982,116 @@ public class WizAutoBindingService {
       }
 
       return applied;
+   }
+
+   /**
+    * The descriptor the renderer reads for {@code ref}'s axis: the ref's own when the graph is
+    * separated (or the ref is a dimension), the chart's shared primary descriptor for a measure of a
+    * shared graph, and the shared secondary descriptor for a secondary-Y measure. This is the choice
+    * the Composer's axis dialog makes ({@code ChartRegionHandler.getAxisDescriptor}); writing the
+    * ref's own descriptor of a shared graph is invisible (bug #83836). Falls back to the ref's own
+    * descriptor when the chart has no shared one.
+    */
+   private static AxisDescriptor rendererAxisDescriptor(VSChartInfo info, ChartRef ref) {
+      if(ref == null) {
+         return null;
+      }
+
+      AxisDescriptor axis = info == null ? null : GraphUtil.getAxisDescriptor(info, ref);
+      return axis != null ? axis : ref.getAxisDescriptor();
+   }
+
+   /**
+    * The distinct renderer-side descriptors of the chart's value (measure) axes. The value axis is
+    * the Y shelf's measures, or the X shelf's when the Y shelf holds none (a horizontal bar). A
+    * dimension ref never counts: its descriptor is a category axis with no scale, and counting it
+    * would report an applied axis for a chart that did not change. Empty for a pie, donut, radar or
+    * map, which have no measure on an axis shelf.
+    */
+   private static List<AxisDescriptor> scaleAxisDescriptors(VSChartInfo info) {
+      List<AxisDescriptor> result = new ArrayList<>();
+
+      if(info == null) {
+         return result;
+      }
+
+      List<ChartRef> measures = measureRefs(info.getYFields());
+
+      if(measures.isEmpty()) {
+         measures = measureRefs(info.getXFields());
+      }
+
+      for(ChartRef ref : measures) {
+         AxisDescriptor axis = rendererAxisDescriptor(info, ref);
+
+         // A shared descriptor serves every measure of its side: write (and count) it once.
+         if(axis != null && result.stream().noneMatch(a -> a == axis)) {
+            result.add(axis);
+         }
+      }
+
+      return result;
+   }
+
+   private static List<ChartRef> measureRefs(ChartRef[] refs) {
+      List<ChartRef> measures = new ArrayList<>();
+
+      if(refs != null) {
+         for(ChartRef ref : refs) {
+            if(ref instanceof ChartAggregateRef) {
+               measures.add(ref);
+            }
+         }
+      }
+
+      return measures;
+   }
+
+   /**
+    * Rejects an axis scale the renderer cannot draw, naming the request field. Mirrors the rules the
+    * Composer's axis dialog enforces (and ChartRegionPropertyService.requireConsistentAxisScale):
+    * the increment must be positive and the minimum below the maximum, where a lone minimum or
+    * maximum is judged against the value already stored on the axis. Also refuses NaN / infinity.
+    * Throws IllegalArgumentException (the controller maps it to 400 with the message). A log scale
+    * has no extra rule here: the native path has none either.
+    */
+   static void requireValidAxisScale(ChartFormatRequest request, VSChartInfo info) {
+      Double reqMin = request.getYAxisMin();
+      Double reqMax = request.getYAxisMax();
+      Double reqInc = request.getYAxisIncrement();
+
+      for(Object[] field : new Object[][] { { "yAxisMin", reqMin }, { "yAxisMax", reqMax },
+                                            { "yAxisIncrement", reqInc } })
+      {
+         Double value = (Double) field[1];
+
+         if(value != null && (value.isNaN() || value.isInfinite())) {
+            throw new IllegalArgumentException(
+               field[0] + " must be a finite number; '" + value + "' is not. Nothing was changed.");
+         }
+      }
+
+      if(reqInc != null && reqInc <= 0) {
+         throw new IllegalArgumentException(
+            "yAxisIncrement must be greater than 0; '" + reqInc + "' is not. Nothing was changed.");
+      }
+
+      if(reqMin == null && reqMax == null) {
+         return;
+      }
+
+      // The side the caller did not send is judged against what the axis holds now.
+      List<AxisDescriptor> current = scaleAxisDescriptors(info);
+      Number storedMin = current.isEmpty() ? null : current.get(0).getMinimum();
+      Number storedMax = current.isEmpty() ? null : current.get(0).getMaximum();
+      Double min = reqMin != null ? reqMin : storedMin == null ? null : storedMin.doubleValue();
+      Double max = reqMax != null ? reqMax : storedMax == null ? null : storedMax.doubleValue();
+
+      if(min != null && max != null && min >= max) {
+         throw new IllegalArgumentException(
+            "yAxisMin must be less than yAxisMax (resulting range " + min + " to " + max +
+            "; a value you did not send is the one already set on the axis). Nothing was changed.");
+      }
    }
 
    /** Parses a #RRGGBB hex string into a Color; throws on a malformed value. */

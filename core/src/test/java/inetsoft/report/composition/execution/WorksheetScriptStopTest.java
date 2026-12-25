@@ -17,6 +17,22 @@
  */
 package inetsoft.report.composition.execution;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.composition.event.AssetEventUtil;
+import inetsoft.web.binding.VSScriptableController;
+import inetsoft.web.composer.model.ws.ExpressionDialogModel;
+import inetsoft.web.composer.ws.dialog.ExpressionDialogService;
+
+import inetsoft.web.composer.ws.WSLoadTableDataService;
+import inetsoft.web.composer.ws.assembly.*;
+import inetsoft.web.composer.ws.command.WSLoadTableDataCommand;
+
+import inetsoft.web.composer.ws.event.*;
+import inetsoft.web.viewsheet.command.ViewsheetCommand;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
+import org.mockito.ArgumentCaptor;
 import inetsoft.mv.MVManager;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.WorksheetService;
@@ -29,6 +45,8 @@ import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XEmbeddedTable;
+import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.util.script.ExpressionFailedException;
 import inetsoft.util.script.graal.ScriptStopTestSupport;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import inetsoft.util.script.graal.pool.PoolConfig;
@@ -50,7 +68,9 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -123,6 +143,68 @@ class WorksheetScriptStopTest {
       ScriptStopTestSupport.setTimeout("10");
       assertEquals(ids(20), col(box.getTableLens("S", mode), "out"), "the same sandbox");
       assertEquals(ids(20), col(box(ws).getTableLens("S", mode), "out"), "a new sandbox");
+   }
+
+   /**
+    * Bug #78379: the stop names its column and table like an expression error does, and stays
+    * the stopped expression failure that the caches and filters rethrow. Its editor finds the
+    * column without the table, at the index of the lens (hidden columns shift it).
+    */
+   @ParameterizedTest
+   @ValueSource(ints = { AssetQuerySandbox.RUNTIME_MODE, AssetQuerySandbox.LIVE_MODE })
+   void stopNamesItsColumnAndTable(int mode) throws Exception {
+      Worksheet ws = ws(20, 12, true, false, false);
+      AssetQuerySandbox box = box(ws);
+      ExpressionFailedException stop = assertThrows(
+         ExpressionFailedException.class, () -> box.getTableLens("S", mode));
+      assertTrue(stop.isStopped(), "the stop flag");
+      assertTrue(ScriptTimeoutGuard.isStop(stop), "isStop");
+      assertEquals("out", stop.getColName());
+      assertEquals("S", stop.getTableName());
+      assertTrue(stop.getMessage().contains("out") && stop.getMessage().contains("S"),
+                 stop.getMessage());
+      assertTrue(ScriptTimeoutGuard.copyStop(stop) instanceof ExpressionFailedException,
+                 "copyStop keeps the type");
+
+      // no stopped table is kept
+      ScriptStopTestSupport.setTimeout("10");
+      TableAssembly table = (TableAssembly) ws.getAssembly("S");
+      XTable data = box.getTableLens("S", mode);
+      int index = 0;
+      ColumnRef expected = AssetUtil.findColumn(data, index, table.getColumnSelection());
+      assertEquals("out", expected.getName());
+      assertEquals(expected, ExpressionDialogService.findColumnWithoutData(
+         table, mode, index, table.getColumnSelection()), "the column of the lens index");
+   }
+
+   /**
+    * Bug #78379: the expression dialog of a stopped expression column opens, with the column
+    * (its old name and expression) found at the lens index, which hidden columns shift. The
+    * table read of the dialog still fails with the stop, so the dialog took the 500 before.
+    */
+   @Test
+   void expressionDialogOpensForStoppedColumn() throws Exception {
+      Worksheet ws = ws(20, 12, true, false, false);
+      TableAssembly table = (TableAssembly) ws.getAssembly("S");
+      table.getTableInfo().setLiveData(true);
+      AssetQuerySandbox box = box(ws);
+      assertEquals(AssetQuerySandbox.LIVE_MODE, AssetEventUtil.getMode(table));
+      assertThrows(ExpressionFailedException.class, () -> box.getTableLens("S", AssetQuerySandbox.LIVE_MODE));
+
+      ViewsheetService engine = mock(ViewsheetService.class);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(engine.getWorksheet("rid", null)).thenReturn(rws);
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      VSScriptableController script = mock(VSScriptableController.class);
+      when(script.getScriptDefinition(rws, table, null)).thenReturn(JsonNodeFactory.instance.objectNode());
+      ExpressionDialogService service =
+         new ExpressionDialogService(engine, script, mock(DataSourceRegistry.class));
+
+      // lens index 0 is the expression column: id, a and b are hidden
+      ExpressionDialogModel model = service.getExpressionModel("rid", "S", "0", false, null);
+      assertEquals("out", model.oldName());
+      assertTrue(model.expression().contains("1500"), model.expression());
    }
 
    /**
@@ -323,6 +405,97 @@ class WorksheetScriptStopTest {
       }
 
       return ws;
+   }
+
+   /**
+    * Bug #78379: the model of the table in the worksheet keeps the columns of a stopped table,
+    * so that its headers and the editor of its expression column are there, and does not read
+    * the table again. The columns of a table with an expression error are those of its data.
+    * The axis: stop or ordinary error, in the table model, load and count commands.
+    */
+   @Test
+   void stoppedTableModelKeepsItsColumns() throws Exception {
+      Worksheet ws = ws(20, 12, true, false, false);
+      TableAssembly table = (TableAssembly) ws.getAssembly("S");
+      table.getTableInfo().setLiveData(true);
+      TableAssemblyModel model = TableAssemblyModelFactory.createModelFrom(
+         (AbstractTableAssembly) table, rws(ws, box(ws)), null);
+
+      assertEquals(1, model.getColInfos().size(), "the visible column of the table");
+      assertEquals("out", model.getColInfos().get(0).getName());
+      assertEquals("out", model.getColInfos().get(0).getHeader());
+      assertEquals(0, model.getTotalRows());
+
+      // the stop is not kept: the same sandbox reads the data with a larger timeout
+      ScriptStopTestSupport.setTimeout("10");
+      TableAssemblyModel after = TableAssemblyModelFactory.createModelFrom(
+         (AbstractTableAssembly) table, rws(ws, box(ws)), null);
+      assertEquals(1, after.getColInfos().size());
+      assertEquals(20, after.getTotalRows());
+   }
+
+   @Test
+   void tableModelOfExpressionErrorIsUnchanged() throws Exception {
+      Worksheet ws = ws(20, 12, false, false, false);
+      EmbeddedTableAssembly s = (EmbeddedTableAssembly) ws.getAssembly("S");
+      ColumnRef out = (ColumnRef) s.getColumnSelection(false).getAttribute("out");
+      ((ExpressionRef) out.getDataRef()).setExpression(
+         "if(field['id'] == 12) { throw new Error('bad row'); } field['id']");
+      s.getTableInfo().setLiveData(true);
+      TableAssemblyModel model = TableAssemblyModelFactory.createModelFrom(
+         s, rws(ws, box(ws)), null);
+
+      // the design table: every column, from the lens
+      assertEquals(4, model.getColInfos().size());
+      assertEquals(List.of("id", "a", "b", "out"),
+                   model.getColInfos().stream().map(ColumnInfoModel::getName).toList());
+   }
+
+   /**
+    * Bug #78379: the load and the count of the stopped table answer, so that the table does not
+    * wait for them, and still fail with the stop.
+    */
+   @Test
+   void loadAndCountOfStoppedTableAnswerThenFail() throws Exception {
+      Worksheet ws = ws(20, 12, true, false, false);
+      TableAssembly table = (TableAssembly) ws.getAssembly("S");
+      table.getTableInfo().setLiveData(true);
+      AssetQuerySandbox box = box(ws);
+      ViewsheetService engine = mock(ViewsheetService.class);
+      RuntimeWorksheet rws = rws(ws, box);
+      when(engine.getWorksheet("rid", null)).thenReturn(rws);
+      WSLoadTableDataService service = new WSLoadTableDataService(engine, mock(DataSourceRegistry.class));
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      WSAssemblyEvent assemblyEvent = mock(WSAssemblyEvent.class);
+      when(assemblyEvent.getAssemblyName()).thenReturn("S");
+
+      WSLoadTableDataEvent event = ImmutableWSLoadTableDataEvent.builder()
+         .start(0).blockSize(100).continuation(false).firstChange(false).requestId(7).build();
+      ExpressionFailedException stop = assertThrows(
+         ExpressionFailedException.class,
+         () -> service.loadWSTableData("rid", "S", event, null, dispatcher));
+      assertTrue(ScriptTimeoutGuard.isStop(stop));
+      ArgumentCaptor<WSLoadTableDataCommand> load = ArgumentCaptor.forClass(WSLoadTableDataCommand.class);
+      verify(dispatcher).sendCommand(eq("S"), load.capture());
+      assertEquals(7, load.getValue().getRequestId());
+      assertTrue(load.getValue().getTableData().completed());
+      assertEquals(0, load.getValue().getTableData().loadedRows().length);
+
+      CommandDispatcher countDispatcher = mock(CommandDispatcher.class);
+      assertThrows(ExpressionFailedException.class,
+                   () -> service.loadTableDataCount("rid", assemblyEvent, null, countDispatcher));
+      ArgumentCaptor<ViewsheetCommand> count = ArgumentCaptor.forClass(ViewsheetCommand.class);
+      verify(countDispatcher).sendCommand(count.capture());
+      String countCommand = count.getValue().toString();
+      assertTrue(countCommand.contains("count=0"), countCommand);
+      assertTrue(countCommand.contains("completed=true"), countCommand);
+   }
+
+   private static RuntimeWorksheet rws(Worksheet ws, AssetQuerySandbox box) {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      return rws;
    }
 
    private static List<Object> ids(int rows) {

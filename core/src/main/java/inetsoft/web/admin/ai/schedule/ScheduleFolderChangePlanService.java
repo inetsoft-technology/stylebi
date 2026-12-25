@@ -21,6 +21,7 @@ import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
+import inetsoft.web.admin.ai.StorageBackupPolicy;
 import inetsoft.web.admin.ai.TaskAuditToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.Principal;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * Resolves a requested list of schedule-task FOLDER changes into a {@link ResolvedPlan} and hashes
@@ -77,26 +79,103 @@ public class ScheduleFolderChangePlanService {
 
       List<PlanChange> changes = new ArrayList<>();
       Set<String> seenPaths = new HashSet<>();
+      Decisions decisions = new Decisions();
       int index = 0;
 
       for(ScheduleFolderChangeRequest change : req.getChanges()) {
          String label = "changes[" + index++ + "]";
-         changes.add(resolveOne(label, change, user, seenPaths));
+         changes.add(resolveOne(label, change, user, seenPaths, decisions));
       }
 
-      String planHash = hash(changes);
+      keepDeletesWithInPlanChildren(req.getChanges(), decisions);
+      String planHash = hash(changes, decisions.hidden);
       String task = req.getTask().trim();
-      // requiresStorageBackup: unconditionally true, every verb here mutates the schedule-task
-      // folder tree. requiresAgentSignoff: unconditionally true (design §4) -- this area has no
+      // requiresStorageBackup: false only when every change has an exact undo (Bug #80650, #81072,
+      // see StorageBackupPolicy). A create refuses an existing path and its undo removes the new
+      // leaf folder. A delete of a folder with no child entry of any kind, no explicit folder
+      // grant and an owner inherited from its parent is undone exactly by recreating the leaf
+      // (addFolder copies the parent owner and writes no grant); those inputs are hashed. Every
+      // other delete, rename, move and moveTask keeps it (they rewrite contained tasks and
+      // dependents, or lose a grant or owner the rollback cannot restore).
+      // requiresAgentSignoff: unconditionally true (design §4) -- this area has no
       // task-facing low-risk "update" verb the way Viewsheets does, and a non-empty delete is
       // unconditionally catastrophic, so collapsing to "always signoff" is the simpler, safer
       // default for this first cut.
-      return new ResolvedPlan(task, Collections.unmodifiableList(changes), true, true, planHash,
-                              TaskAuditToken.issue(planHash, task));
+      boolean requiresBackup =
+         StorageBackupPolicy.requiresBackup(decisions.exactUndo, Boolean::booleanValue);
+      return new ResolvedPlan(task, Collections.unmodifiableList(changes), requiresBackup, true,
+                              planHash, TaskAuditToken.issue(planHash, task));
+   }
+
+   /** Per change, in plan order: whether its rollback is an exact undo, and the live-state inputs
+    * of that decision that the displayed values do not carry (folded into the plan hash). */
+   private static final class Decisions {
+      final List<Boolean> exactUndo = new ArrayList<>();
+      final List<String> hidden = new ArrayList<>();
+      /** Ids of tasks destroyed by an earlier folder delete in this plan. */
+      final Set<String> deletedTaskIds = new HashSet<>();
+
+      void add(boolean exact, String hiddenInputs) {
+         exactUndo.add(exact);
+         hidden.add(hiddenInputs);
+      }
+   }
+
+   /**
+    * A delete is classified from the pre-state, but a plan that also creates, renames or moves
+    * something at or under the deleted folder changes what the recursive delete removes, and the
+    * rollback recreates only the leaf. Any other entry touching a path under a deleted folder
+    * therefore keeps the snapshot (the decision then depends on the plan, which is hashed anyway).
+    */
+   private static void keepDeletesWithInPlanChildren(List<ScheduleFolderChangeRequest> requests,
+                                                     Decisions decisions)
+   {
+      for(int i = 0; i < requests.size(); i++) {
+         ScheduleFolderChangeRequest del = requests.get(i);
+
+         if(!ScheduleFolderChangeRequest.VERB_DELETE.equals(del.getVerb()) || del.getPath() == null) {
+            continue;
+         }
+
+         String path = AdminScheduleFolderGateway.normalizePath(del.getPath());
+
+         for(int j = 0; j < requests.size(); j++) {
+            if(j == i) {
+               continue;
+            }
+
+            ScheduleFolderChangeRequest other = requests.get(j);
+            List<String> touched = new ArrayList<>();
+            touched.add(other.getPath());
+            touched.add(other.getNewPath());
+            touched.add(other.getTargetPath());
+
+            if(other.getFolderName() != null && !other.getFolderName().isBlank()) {
+               touched.add(AdminScheduleFolderGateway.joinPath(
+                  AdminScheduleFolderGateway.normalizePath(other.getParentPath()),
+                  other.getFolderName().trim()));
+            }
+            else {
+               touched.add(other.getParentPath());
+            }
+
+            for(String t : touched) {
+               if(t == null || t.isBlank()) {
+                  continue;
+               }
+
+               String n = AdminScheduleFolderGateway.normalizePath(t);
+
+               if(n.equals(path) || n.startsWith(path + "/")) {
+                  decisions.exactUndo.set(i, false);
+               }
+            }
+         }
+      }
    }
 
    private PlanChange resolveOne(String label, ScheduleFolderChangeRequest change, Principal user,
-                                 Set<String> seenPaths)
+                                 Set<String> seenPaths, Decisions decisions)
       throws Exception
    {
       if(change == null) {
@@ -107,15 +186,21 @@ public class ScheduleFolderChangePlanService {
 
       switch(verb) {
       case ScheduleFolderChangeRequest.VERB_CREATE:
+         decisions.add(true, "");
          return resolveCreate(label, change, seenPaths);
       case ScheduleFolderChangeRequest.VERB_RENAME:
+         decisions.add(false, "");
          return resolveRename(label, change, seenPaths);
       case ScheduleFolderChangeRequest.VERB_MOVE:
+         decisions.add(false, "");
          return resolveMove(label, change, seenPaths);
       case ScheduleFolderChangeRequest.VERB_MOVE_TASK:
+         // Stays keep: setScheduleTask resets the task permission to the owner-only default, which
+         // the rollback never restores (see the bug notes; not part of this change).
+         decisions.add(false, "");
          return resolveMoveTask(label, change, seenPaths);
       default:
-         return resolveDelete(label, change, seenPaths);
+         return resolveDelete(label, change, seenPaths, decisions);
       }
    }
 
@@ -157,6 +242,8 @@ public class ScheduleFolderChangePlanService {
             "\") -- use parentPath for the containing folder");
       }
 
+      requireValidFolderName(label + ".folderName", change.getFolderName().trim());
+
       String parentPath = AdminScheduleFolderGateway.normalizePath(change.getParentPath());
       String fullPath = AdminScheduleFolderGateway.joinPath(parentPath, change.getFolderName().trim());
 
@@ -195,6 +282,7 @@ public class ScheduleFolderChangePlanService {
       // §6.2: a rename's newPath resolving to root is refused too -- a folder cannot rename
       // itself into becoming root.
       requireNotRoot(label, "newPath", newPath);
+      requireValidFolderName(label + ".newPath", AdminScheduleFolderGateway.leafOf(newPath));
       requireUnseen(label, oldPath, seenPaths);
 
       AssetFolder folder = folderGateway.findFolder(oldPath);
@@ -202,6 +290,10 @@ public class ScheduleFolderChangePlanService {
       if(folder == null) {
          throw new IllegalArgumentException(
             label + ".path: no schedule-task folder exists at \"" + oldPath + "\"");
+      }
+
+      if(!newPath.equals(oldPath)) {
+         requireUnseen(label + ".newPath", newPath, seenPaths);
       }
 
       if(!newPath.equals(oldPath) && folderGateway.folderExists(newPath)) {
@@ -251,6 +343,10 @@ public class ScheduleFolderChangePlanService {
       requireNotSelfOrDescendantMove(label, path, targetPath);
 
       String resultingPath = AdminScheduleFolderGateway.joinPath(targetPath, AdminScheduleFolderGateway.leafOf(path));
+
+      if(!resultingPath.equals(path)) {
+         requireUnseen(label + ".targetPath", resultingPath, seenPaths);
+      }
 
       if(!resultingPath.equals(path) && folderGateway.folderExists(resultingPath)) {
          throw new IllegalArgumentException(
@@ -332,7 +428,7 @@ public class ScheduleFolderChangePlanService {
    }
 
    private PlanChange resolveDelete(String label, ScheduleFolderChangeRequest change,
-                                    Set<String> seenPaths)
+                                    Set<String> seenPaths, Decisions decisions)
       throws Exception
    {
       requireUnused(label, "parentPath", change.getParentPath(), "delete");
@@ -362,6 +458,35 @@ public class ScheduleFolderChangePlanService {
             containedTaskCount + " schedule task(s), recursively; deleting it PERMANENTLY deletes " +
             "every one of them too, with no recycle bin and no undo");
       }
+
+      // Bug #82556: like the task delete, refuse when a task outside this folder waits on a task
+      // inside it. A waiter inside the folder, or in a folder deleted earlier in this plan, goes
+      // away too and does not block.
+      List<String> containedIds = folderGateway.listContainedTaskIds(path);
+
+      if(containedIds != null && !containedIds.isEmpty()) {
+         AdminScheduleFolderGateway.WaitingTask waiting =
+            folderGateway.findWaitingTask(containedIds, decisions.deletedTaskIds);
+
+         if(waiting != null) {
+            throw new IllegalArgumentException(
+               label + ".path: another task (\"" + waiting.getWaiter() + "\") has a completion " +
+               "condition that waits on \"" + waiting.getAwaited() + "\", which is inside folder \"" +
+               path + "\"; update or delete that task first");
+         }
+
+         decisions.deletedTaskIds.addAll(containedIds);
+      }
+
+      // Bug #81072: the four conditions under which recreating the leaf folder is an exact undo.
+      // containedTaskCount == 0 does not imply no child entry (an empty subfolder is removed by the
+      // recursive delete and not recreated), so the child entries are counted separately.
+      int childEntries = folderGateway.countChildEntries(path);
+      boolean folderGrant = folderGateway.hasExplicitFolderPermission(path);
+      boolean ownerInherited = folderGateway.isOwnerInherited(path);
+      decisions.add(containedTaskCount == 0 && childEntries == 0 && !folderGrant && ownerInherited,
+                    "childEntries=" + childEntries + ",folderGrant=" + folderGrant +
+                    ",ownerInherited=" + ownerInherited);
 
       String current = ScheduleFolderXmlProjection.project(path, folder);
       String risk = containedTaskCount == 0 ? AdminChangeRecord.RISK_LOW : AdminChangeRecord.RISK_HIGH;
@@ -394,6 +519,20 @@ public class ScheduleFolderChangePlanService {
          throw new IllegalArgumentException(
             label + "." + field + ": cannot target the root schedule-task folder (\"/\") -- " +
             "rename/delete/move only apply to a folder below the root");
+      }
+   }
+
+   /**
+    * Bug #79427: the Enterprise Manager folder dialog only accepts letters, digits, space and
+    * {@code $&?#!*`;>|~={}()@+_:.,'-[]}; any other name (backslash, double quote, percent, ...) is
+    * refused here too so a plan cannot create a folder the EM UI would never allow. Only the leaf
+    * name is checked; the ancestors already exist.
+    */
+   private static void requireValidFolderName(String field, String name) {
+      if(!FOLDER_NAME_ALLOWED.matcher(name).matches()) {
+         throw new IllegalArgumentException(
+            field + ": folder name \"" + name + "\" contains characters that are not allowed -- " +
+            "use only letters, digits, spaces and $&?#!*`;>|~={}()@+_:.,'-[]");
       }
    }
 
@@ -431,8 +570,9 @@ public class ScheduleFolderChangePlanService {
     * ScheduleChangePlanService#hash} -- changing it invalidates every outstanding preview, which is
     * safe (apply is refused with 409) but forces re-review.
     */
-   private static String hash(List<PlanChange> changes) {
+   private static String hash(List<PlanChange> changes, List<String> hiddenInputs) {
       StringBuilder canonical = new StringBuilder();
+      int index = 0;
 
       for(PlanChange change : changes) {
          canonical.append(change.property()).append(SEP)
@@ -440,6 +580,13 @@ public class ScheduleFolderChangePlanService {
             .append(canonical(change.proposedValue())).append(SEP)
             .append(change.risk()).append(SEP)
             .append(change.snapshotScope()).append(SEP);
+         String hidden = hiddenInputs.get(index++);
+
+         // Inputs of the snapshot decision that the displayed values do not carry, so a change
+         // between preview and apply is a 409 instead of a silent disagreement (Bug #81072).
+         if(!hidden.isEmpty()) {
+            canonical.append(hidden).append(SEP);
+         }
       }
 
       try {
@@ -462,7 +609,9 @@ public class ScheduleFolderChangePlanService {
       return value == null ? NULL_MARKER : value;
    }
 
-   private static final char SEP = (char) 0x1f;
+   private static final Pattern FOLDER_NAME_ALLOWED =
+      Pattern.compile("[\\p{L}\\p{N} $&?#!*`;>|~={}()@+_:.,'\\-\\[\\]]+");
+   private static final char SEP =(char) 0x1f;
    private static final String NULL_MARKER = String.valueOf((char) 0x01);
    private final AdminScheduleFolderGateway folderGateway;
 }

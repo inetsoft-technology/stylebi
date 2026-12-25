@@ -19,7 +19,10 @@ package inetsoft.web.admin.ai.schedule;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.report.internal.Util;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.schedule.FTPUtil;
 import inetsoft.sree.schedule.TimeRange;
+import inetsoft.sree.security.IdentityID;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.PlanChange;
@@ -30,6 +33,8 @@ import inetsoft.web.admin.schedule.SchedulerConfigurationService;
 import inetsoft.web.admin.schedule.model.ScheduleConfigurationModel;
 import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
+import inetsoft.web.admin.security.ResourcePermissionModel;
+import inetsoft.web.admin.security.ResourcePermissionTableModel;
 import inetsoft.web.viewsheet.model.dialog.schedule.TimeRangeModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -167,7 +172,8 @@ public class ScheduleConfigChangePlanService {
                hiddenInputs, changes.size()));
          }
          else if(ScheduleConfigChangeRequest.UNIT_TIME_RANGE.equals(unitType)) {
-            TimeRangeResolution r = resolveTimeRangeChange(label, change, ranges, seenRangeKeys);
+            TimeRangeResolution r = resolveTimeRangeChange(
+               label, change, ranges, seenRangeKeys, hiddenInputs, changes.size());
             changes.add(r.planChange);
 
             if(r.dependencyCheckRangeName != null) {
@@ -183,7 +189,7 @@ public class ScheduleConfigChangePlanService {
                String.valueOf(unitType));
          }
 
-         entries.add(new EntryInfo(unitType, verb, deriveAfterKey(unitType, verb, change), null));
+         entries.add(new EntryInfo(unitType, verb, deriveAfterKey(label, unitType, verb, change), null));
          index++;
       }
 
@@ -227,17 +233,24 @@ public class ScheduleConfigChangePlanService {
       return new Resolution(plan, before, after, Collections.unmodifiableList(entries));
    }
 
-   /** The entry's key AFTER this change -- {@code null} for a delete. Read directly off the raw
-    * {@code spec} map (already validated non-blank by {@code convertServerLocation}/{@code
-    * convertTimeRange} for every non-delete verb by the time this is called). */
-   private static String deriveAfterKey(String unitType, String verb, ScheduleConfigChangeRequest change) {
+   /** The entry's key AFTER this change -- {@code null} for a delete. A server location's key is
+    * the converted (credential-split) path, i.e. the path the write stores and the re-read
+    * returns; a time range's is read off the raw {@code spec} map. Both are already validated
+    * non-blank by {@code convertServerLocation}/{@code convertTimeRange} for every non-delete
+    * verb by the time this is called. */
+   private static String deriveAfterKey(
+      String label, String unitType, String verb, ScheduleConfigChangeRequest change)
+   {
       if(ScheduleConfigChangeRequest.VERB_DELETE.equals(verb)) {
          return null;
       }
 
+      if(ScheduleConfigChangeRequest.UNIT_SERVER_LOCATION.equals(unitType)) {
+         return convertServerLocation(label, change.getSpec()).path();
+      }
+
       Map<String, Object> spec = change.getSpec();
-      String field = ScheduleConfigChangeRequest.UNIT_SERVER_LOCATION.equals(unitType) ? "path" : "name";
-      Object v = spec == null ? null : spec.get(field);
+      Object v = spec == null ? null : spec.get("name");
       return v == null ? null : String.valueOf(v);
    }
 
@@ -267,7 +280,8 @@ public class ScheduleConfigChangePlanService {
                                "create server location" + written.noteSuffix());
       }
 
-      String key = requireKey(label, change.getKey());
+      // a key that carries a password names the stored (split) path, and is never echoed with it
+      String key = splitKeyPassword(requireKey(label, change.getKey()));
       requireUnseen(label, key, seen);
       int existingIndex = findServerLocationIndex(locations, key);
 
@@ -396,7 +410,8 @@ public class ScheduleConfigChangePlanService {
    }
 
    private TimeRangeResolution resolveTimeRangeChange(
-      String label, ScheduleConfigChangeRequest change, List<TimeRangeModel> ranges, Set<String> seen)
+      String label, ScheduleConfigChangeRequest change, List<TimeRangeModel> ranges, Set<String> seen,
+      Map<String, String> hiddenInputs, int changeIndex)
    {
       String verb = requireVerb(label, change.getVerb());
 
@@ -415,9 +430,11 @@ public class ScheduleConfigChangePlanService {
 
          ranges.add(spec);
          requireNoDuplicateNamesOrDefaults(label, ranges);
+         addPermissionHashInputs(hiddenInputs, changeIndex, spec);
          return new TimeRangeResolution(
             new PlanChange(spec.name(), null, null, projectTimeRange(spec), AdminChangeRecord.RISK_HIGH,
-                           AdminChangeRecord.SCOPE_VALUE, true, "create time range"),
+                           AdminChangeRecord.SCOPE_VALUE, true,
+                           "create time range" + permissionNote(spec)),
             null);
       }
 
@@ -446,8 +463,11 @@ public class ScheduleConfigChangePlanService {
             clearOtherDefaults(ranges, existingIndex);
          }
 
-         ranges.set(existingIndex, spec);
+         // hash the spec that is actually stored: a rename may carry permissions into it
+         TimeRangeModel stored = carryPermissionsOnRename(existing, spec);
+         ranges.set(existingIndex, stored);
          requireNoDuplicateNamesOrDefaults(label, ranges);
+         addPermissionHashInputs(hiddenInputs, changeIndex, stored);
 
          boolean identityChanged = !existing.name().equals(spec.name()) ||
             !LocalTime.parse(existing.startTime()).equals(LocalTime.parse(spec.startTime())) ||
@@ -456,11 +476,35 @@ public class ScheduleConfigChangePlanService {
          return new TimeRangeResolution(
             new PlanChange(key, null, projectTimeRange(existing), projectTimeRange(spec),
                            AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_VALUE, true,
-                           "update time range"),
+                           "update time range" + permissionNote(stored)),
             identityChanged ? existing.name() : null);
       }
 
       throw unknownVerb(label, verb);
+   }
+
+   /**
+    * Bug #79545: time range permissions are stored under the range's name, and
+    * {@code SchedulerConfigurationService} only writes them when {@code modified} is non-null. A
+    * rename that resupplies a read-back record ({@code modified == null}) would therefore write
+    * the new name with no grant. When the name changes and the caller did not say whether the
+    * permissions were modified, mark them modified and carry the caller's permissions, falling
+    * back to the stored ones. Never marks modified without permissions: a null permissions model
+    * is not a clear, it is a silent no-op in {@code ResourcePermissionService} (Bug #80355).
+    */
+   static TimeRangeModel carryPermissionsOnRename(TimeRangeModel existing, TimeRangeModel spec) {
+      if(existing.name().equals(spec.name()) || spec.modified() != null) {
+         return spec;
+      }
+
+      ResourcePermissionModel permissions =
+         spec.permissions() != null ? spec.permissions() : existing.permissions();
+
+      if(permissions == null) {
+         return spec;
+      }
+
+      return TimeRangeModel.builder().from(spec).modified(true).permissions(permissions).build();
    }
 
    private static void clearOtherDefaults(List<TimeRangeModel> ranges, int exceptIndex) {
@@ -596,7 +640,9 @@ public class ScheduleConfigChangePlanService {
             "password is only ever persisted alongside a username");
       }
 
-      return canonicalizeServerLocation(location);
+      // split AFTER canonicalizing, on the canonical model, with the exact arguments the write
+      // uses, so the plan names and shows what the write stores (Bug #79546)
+      return SchedulerConfigurationService.splitPathPassword(canonicalizeServerLocation(location));
    }
 
    /**
@@ -669,6 +715,16 @@ public class ScheduleConfigChangePlanService {
          throw new IllegalArgumentException(label + ".spec.name: required non-blank string");
       }
 
+      // Bug #80355: apply writes the grant only through a non-null permission model
+      // (ResourcePermissionService#setResourcePermissions0 returns on null), so modified=true
+      // without permissions writes nothing -- it neither sets nor clears the grant.
+      if(Boolean.TRUE.equals(range.modified()) && range.permissions() == null) {
+         throw new IllegalArgumentException(
+            label + ".spec.permissions: required when spec.modified is true (modified makes apply " +
+            "write the time range's grant, and without a permissions model nothing is written; " +
+            "send permissions -- an empty permissions list clears the grant -- or omit modified)");
+      }
+
       return TimeRangeModel.builder()
          .from(range)
          .startTime(requireLocalTime(label + ".spec.startTime", range.startTime()))
@@ -725,6 +781,13 @@ public class ScheduleConfigChangePlanService {
 
    private static IllegalArgumentException unknownVerb(String label, String verb) {
       return new IllegalArgumentException(label + ".verb: unrecognized verb \"" + verb + "\"");
+   }
+
+   /** The key without a password embedded in it; gated like the write, so only an ftp path is
+    * split. */
+   private static String splitKeyPassword(String key) {
+      FTPUtil.PathPassword split = SUtil.splitServerLocationPassword(key, false, null, null);
+      return split == null ? key : split.path();
    }
 
    private static String requireKey(String label, String key) {
@@ -831,6 +894,80 @@ public class ScheduleConfigChangePlanService {
          ";password=" + (info == null || info.password() == null ? "(none)" : "(set)");
    }
 
+   /**
+    * Bug #79544: the apply side writes a time range's permission grant whenever {@code modified}
+    * is non-null (see {@code SchedulerConfigurationService#setTimeRanges}), but the projection
+    * carries neither field and apply's read-back check compares only the projection. So a
+    * grant added or changed between preview and apply rode through the reviewed planHash. A digest
+    * of {@code modified} and the canonical, order-independent permissions goes into the plan hash
+    * only (the projection stays as the read-back shape); preview and apply must then carry the
+    * same grant. {@code permissions} is ignored when {@code modified} is null, because nothing is
+    * written then (a read record echoed back carries permissions but no {@code modified}).
+    */
+   private static void addPermissionHashInputs(Map<String, String> hiddenInputs, int changeIndex,
+                                               TimeRangeModel range)
+   {
+      if(range.modified() == null) {
+         return;
+      }
+
+      PlanHashInputs.addHidden(
+         hiddenInputs, String.valueOf(changeIndex), "perm",
+         PlanHashInputs.digest(PERMISSION_DIGEST_DOMAIN, canonicalPermissions(range)));
+   }
+
+   /** One-line reviewer-visible note; not part of the hashed or verified projection. */
+   private static String permissionNote(TimeRangeModel range) {
+      if(range.modified() == null) {
+         return "";
+      }
+
+      ResourcePermissionModel perm = range.permissions();
+
+      if(perm == null) {
+         // modified=false without permissions: apply's writer returns on a null model
+         return "";
+      }
+
+      int entries = perm.permissions() == null ? 0 : perm.permissions().size();
+      return " -- ALSO WRITES this time range's permissions (modified=" + range.modified() + ", " +
+         entries + " grant entries; bound into the plan hash, not shown in the projection)";
+   }
+
+   static String canonicalPermissions(TimeRangeModel range) {
+      StringBuilder out = new StringBuilder("modified=").append(range.modified());
+      ResourcePermissionModel perm = range.permissions();
+
+      if(perm == null) {
+         return out.append(";permissions=null").toString();
+      }
+
+      out.append(";securityEnabled=").append(perm.securityEnabled())
+         .append(";requiresBoth=").append(perm.requiresBoth())
+         .append(";grantReadToAll=").append(perm.grantReadToAll())
+         .append(";hasOrgEdited=").append(perm.hasOrgEdited())
+         .append(";changed=").append(perm.changed());
+
+      if(perm.permissions() == null) {
+         return out.append(";entries=null").toString();
+      }
+
+      List<String> entries = new ArrayList<>();
+
+      for(ResourcePermissionTableModel entry : perm.permissions()) {
+         List<String> actions = new ArrayList<>();
+         entry.actions().forEach(a -> actions.add(a.name()));
+         Collections.sort(actions);
+         IdentityID id = entry.identityID();
+         entries.add("id=" + PlanHashInputs.escape(id == null ? null : id.getName()) + "|" +
+                     PlanHashInputs.escape(id == null ? null : id.getOrgID()) +
+                     ";type=" + entry.type() + ";actions=" + String.join(",", actions));
+      }
+
+      Collections.sort(entries);
+      return out.append(";entries=[").append(String.join("],[", entries)).append("]").toString();
+   }
+
    static String projectTimeRange(TimeRangeModel range) {
       return "name=" + PlanHashInputs.escape(range.name()) + ";startTime=" + range.startTime() + ";endTime=" +
          range.endTime() + ";defaultRange=" + range.defaultRange();
@@ -882,6 +1019,8 @@ public class ScheduleConfigChangePlanService {
    private static final char SEP = (char) 0x1f;
    private static final String PASSWORD_DIGEST_DOMAIN =
       "inetsoft.admin.ai.schedule.serverLocation.password\u0000";
+   private static final String PERMISSION_DIGEST_DOMAIN =
+      "inetsoft.admin.ai.schedule.timeRange.permissions ";
    private static final String SECRET_ID_DIGEST_DOMAIN =
       "inetsoft.admin.ai.schedule.serverLocation.secretId\u0000";
    private static final String NULL_MARKER = String.valueOf((char) 0x01);

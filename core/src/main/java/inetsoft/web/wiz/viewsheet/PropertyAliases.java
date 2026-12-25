@@ -122,6 +122,15 @@ public final class PropertyAliases {
       return Collections.unmodifiableSet(set);
    }
 
+   private static final String EDITABLE = "basicGeneralPaneModel.editable";
+   private static final List<String> DATE_FORMAT_DEAD = List.of(
+      "dataInputPaneModel.queryDateFormat", "dataInputPaneModel.dateFormatPattern");
+   private static final List<String> CALENDAR_EDITOR_DEAD = List.of(
+      "comboBoxEditorModel.calendar", "comboBoxEditorModel.serverTZ",
+      "comboBoxEditorModel.minDate", "comboBoxEditorModel.maxDate",
+      "comboBoxEditorModel.defaultValue");
+   private static final String SELECT_FIRST_ITEM = "listValuesPaneModel.selectFirstItem";
+
    /**
     * Table and crosstab fields with a getter/setter pair, populated on every GET, that the
     * matching set*PropertyModel apply method never reads back. Confirmed by reading
@@ -143,10 +152,15 @@ public final class PropertyAliases {
     * {@link #calcTable}: {@code CalcTableVSAssemblyInfo} has no such concept to land on either,
     * and {@code CalcTablePropertyDialogService}'s apply method never reads either field back.
     */
-   private static final Map<String, Set<String>> DEAD_FIELDS = Map.of(
+   private static final Map<String, Set<String>> DEAD_FIELDS = withFormOutputDeadFields(Map.of(
       "table", Set.of("shadow", "editable", "shrinkEnabled", "formVisible"),
+      // maxRows (bug #80397): CrosstabPropertyDialogService and CalcTablePropertyDialogService
+      // only call setShowMaxRows(false) and never read getMaxRows back (the Composer dialog hides
+      // the field), so a write was stored on the pane model and discarded.
       "crosstab", Set.of("shadow", "editable", "crosstabInfoNull",
-                         "sortOthersLastEnabled", "dateComparisonSupport"),
+                         "sortOthersLastEnabled", "dateComparisonSupport",
+                         "tableViewGeneralPaneModel.maxRows"),
+      "calctable", Set.of("tableViewGeneralPaneModel.maxRows"),
       // groupcontainer (bug #77028): `enabled` here resolves to
       // groupContainerGeneralPane.generalPropPane.enabled (GeneralPropPaneModel.enabled) -- live
       // for most dataGeneral()/outputGeneral() types, but GroupContainerPropertyDialogService's
@@ -157,7 +171,17 @@ public final class PropertyAliases {
       // width/height (bug #78901): the same apply method reads only left/top of its
       // sizePositionPaneModel, and layout re-derives the size as the bounding box of the members
       // (GroupContainerVSAssembly.updateGridSize); the Composer dialog hides both fields.
-      "groupcontainer", Set.of("enabled", "width", "height"),
+      // The same apply method also never reads back the dialog's capability flags and the
+      // Editable/Shadow leftovers (bug #81420), listed as the selection types list them. Its
+      // general pane accessor has no "Model" suffix, so the generalPropPane entries are its own.
+      "groupcontainer", deadSet("enabled", "width", "height",
+                                "generalPropPane.popLocation", "generalPropPane.showEnabledGroup",
+                                "generalPropPane.showSubmitCheckbox",
+                                "generalPropPane.submitOnChange"),
+      // Tab (bug #81420): setTabPropertyDialogModel reads enabled, primary, visible, name, the two
+      // tab lists, bottomTabs, script, size and position -- nothing else of the dialog. The
+      // submit/pop/editable capability flags on the shared general panes are never read back.
+      "tab", deadSet("generalPropPaneModel.submitOnChange"),
       // Selection list/tree, range slider and plain slider (bug #78566). An entry here is a
       // path suffix (see deadFieldWriteRefusal), because the short alias vocabulary expresses
       // "dead" only by omission and a raw dotted path reaches the same field regardless. Each
@@ -185,7 +209,86 @@ public final class PropertyAliases {
          "dataInputPaneModel.dateFormatPattern",
          "dataInputPaneModel.defaultValue",
          "dataInputPaneModel.queryDateFormat",
-         "dataInputPaneModel.tableLabel"));
+         "dataInputPaneModel.tableLabel"),
+      // Embedded viewsheet assembly (bug #80150). The model has no prefix, so these are whole
+      // paths (deadFieldWriteRefusal matches `equals || endsWith("." + entry)`). Read off
+      // ViewsheetObjectPropertyDialogService.setViewsheetPropertyModel, which applies only name,
+      // visible, primary, script, size and position: the Enabled control is hidden in the dialog
+      // (showEnabledGroup false) and never read back, so are submitOnChange, locked (a Viewsheet
+      // is not a LockableVSAssembly) and titleHeight. width/height ARE written by the setter but
+      // the embedded size is re-derived from the child dashboard on every layout
+      // (Viewsheet.layout), see deadFieldWriteRefusal for the message.
+      "viewsheet", deadSet(
+         "generalPropPaneModel.enabled",
+         "generalPropPaneModel.submitOnChange",
+         "sizePositionPaneModel.width",
+         "sizePositionPaneModel.height",
+         "sizePositionPaneModel.locked",
+         "sizePositionPaneModel.titleHeight")));
+
+   /**
+    * Which of the {@link #DEAD_FIELDS} entries carry the "the Composer shows it for X only"
+    * sentence in the refusal, keyed by entry. Only entries whose only live type is known and
+    * unambiguous are listed, so the hint is always true of every type that refuses the entry.
+    */
+   private static final Map<String, String> DEAD_FIELD_HINTS;
+
+   static {
+      Map<String, String> hints = new LinkedHashMap<>();
+
+      for(String entry : DATE_FORMAT_DEAD) {
+         hints.put(entry, "Format Date Values Sent to Query is applied for a ComboBox only.");
+      }
+
+      for(String entry : CALENDAR_EDITOR_DEAD) {
+         hints.put(entry, "The calendar, time zone, date bound and default value settings are " +
+                   "applied for a ComboBox only.");
+      }
+
+      hints.put(EDITABLE, "Editable is applied for a ComboBox only.");
+      hints.put(SELECT_FIRST_ITEM, "Select First Item on Dashboard Load is applied for a " +
+                "CheckBox only.");
+      DEAD_FIELD_HINTS = Collections.unmodifiableMap(hints);
+   }
+
+   /**
+    * Adds the fields the Form/Output dialogs show for one input type but whose apply methods
+    * ignore on the others (bug #80464). Each was read off {@code VSInputService}: Editable,
+    * Format Date Values Sent to Query and its pattern are ComboBox-only reads; the
+    * calendar/server time zone/min/max date/default value editor fields are ComboBox-only
+    * writes (the CheckBox and RadioButton {@code setListValues} never call them); Select First
+    * Item is a CheckBox-only write. Slider already has its set above.
+    */
+   private static Map<String, Set<String>> withFormOutputDeadFields(
+      Map<String, Set<String>> base)
+   {
+      Map<String, Set<String>> map = new LinkedHashMap<>(base);
+
+      for(String type : List.of("gauge", "text", "image")) {
+         map.put(type, Set.of(EDITABLE));
+      }
+
+      for(String type : List.of("spinner", "textinput")) {
+         Set<String> dead = new LinkedHashSet<>(List.of(EDITABLE));
+         dead.addAll(DATE_FORMAT_DEAD);
+         map.put(type, Collections.unmodifiableSet(dead));
+      }
+
+      for(String type : List.of("checkbox", "radiobutton")) {
+         Set<String> dead = new LinkedHashSet<>(List.of(EDITABLE));
+         dead.addAll(DATE_FORMAT_DEAD);
+         dead.addAll(CALENDAR_EDITOR_DEAD);
+
+         if("radiobutton".equals(type)) {
+            dead.add(SELECT_FIRST_ITEM);
+         }
+
+         map.put(type, Collections.unmodifiableSet(dead));
+      }
+
+      map.put("combobox", Set.of(SELECT_FIRST_ITEM));
+      return Collections.unmodifiableMap(map);
+   }
 
    /**
     * Per-field liveness of the shared {@code SizePositionPaneModel} (bugs #76871, #76883, #76895,
@@ -197,6 +300,13 @@ public final class PropertyAliases {
     */
    private static final Map<String, Set<String>> SIZE_POSITION_LIVE_TYPES = Map.of(
       "scaleVertical", Set.of("text"),
+      // Read back by the apply methods of exactly these types (bug #80464): CalcTable, Calendar,
+      // Chart (outside the viewer), Crosstab, SelectionContainer/List/Tree, Table,
+      // CheckBox/RadioButton (VSInputService) and RangeSlider (only when > 0). Gauge, text,
+      // image, combobox, spinner, textinput, tab, group container, shapes and submit ignore it.
+      "titleHeight", Set.of("calctable", "calendar", "chart", "crosstab", "selectioncontainer",
+                            "selectionlist", "selectiontree", "table", "timeslider", "checkbox",
+                            "radiobutton"),
       "cellHeight", Set.of("selectionlist", "selectiontree", "checkbox", "radiobutton"),
       "container", Set.of());
 
@@ -255,7 +365,7 @@ public final class PropertyAliases {
    private static final Set<String> REFRESH_DEAD_TYPES =
       Set.of("table", "crosstab", "text", "selectionlist", "chart", "gauge", "image",
              "selectiontree", "timeslider", "calendar", "tab", "calctable", "groupcontainer",
-             "selectioncontainer");
+             "selectioncontainer", "viewsheet");
 
    /**
     * Human-readable captions for the handful of aliases whose own name carries no lexical
@@ -269,22 +379,244 @@ public final class PropertyAliases {
     * no better caption than its own name; this is deliberately not exhaustive across the file's
     * 15+ alias tables -- see the class comment for the scope this covers.
     */
-   private static final Map<String, String> LABELS = Map.of(
-      // BasicGeneralPaneModel.primary / VSAssemblyInfo.isPrimary()/setPrimary(). StyleBI's own,
-      // unlocalized Composer caption for this checkbox --
-      // web/projects/portal/src/app/vsobjects/dialog/basic-general-pane.component.html's
-      // `_#(Visible in External Viewsheets)` label. This registry is a static field initializer
-      // with no catalog/Principal in scope to localize through, so this is the plain English
-      // source string, not a resolved-at-read-time translation; a deployment's own
-      // srinter.properties may still rebrand what its own Composer UI renders (this deployment's
-      // rebrands it to "Visible in External Dashboards"), but the underlying English key is the
-      // best static source of truth this class can offer.
-      "primary", "Visible in External Viewsheets",
+   private static final Map<String, String> LABELS = withChartGridLabels(Map.of(
+      // BasicGeneralPaneModel.primary / VSAssemblyInfo.isPrimary()/setPrimary(). The Composer
+      // checkbox is captioned "Visible in External Dashboards" (the portal's srinter.properties
+      // rebrands the source key "Visible in External Viewsheets"; bug #81681 reporter's UI shows
+      // the rebranded caption, which is what a caller searching by UI words will use).
+      "primary", "Visible in External Dashboards",
       // TextPaneModel.url / TextVSAssemblyInfo.isUrl()/setUrl() (bug #76929). Its own name has no
       // lexical connection to the Composer's own caption for the checkbox --
       // text-pane.component.html's `_#(Embed content from URL)` -- the same category of gap
       // "primary" fixed above.
-      "embedUrl", "Embed content from URL");
+      "embedUrl", "Embed content from URL",
+      // DataOutputPaneModel.num: the N of Nth*/the P of PthPercentile, captioned "N/P" in
+      // data-output-pane (bug #80464). Not lexically related to "num".
+      "nthOperand", "N or P (N for an Nth formula, P for PthPercentile)",
+      // dataInputPaneModel.table: the write-back "Target" tree of data-input-pane, as opposed to
+      // the list's own "table" query (bug #80464).
+      "writeBackTable", "Target",
+      // textinput-column-option-pane's text-editor caption, shared by Text and Password
+      // (bug #80464).
+      "textPattern", "Pattern Check",
+      "passwordPattern", "Pattern Check"));
+
+   /**
+    * Chart Line tab X/Y grid lines (bug #80397). ChartLinePaneModel.updatePlotXYGird writes the
+    * x* values to the plot's Y axis (and vice versa) when the chart is inverted, so the caption
+    * names the screen lines each draws (x: vertical, y: horizontal), not the rotated plot axis.
+    * Added here because {@code Map.of} in {@link #LABELS} would pass the 10-pair limit.
+    */
+   private static Map<String, String> withChartGridLabels(Map<String, String> base) {
+      Map<String, String> labels = new LinkedHashMap<>(base);
+      // Bug #81544: Selection List/Tree General pane captions (selection-general-pane).
+      labels.put("quickSwitchAllowed", "Allow toggle between single and multi-selection");
+      labels.put("selectFirstItem", "Select First Item on Dashboard Load");
+      // Bug #81681: Table/Crosstab/CalcTable Advanced tab captions (table-, crosstab- and
+      // calc-table-advanced-pane.component.html). Names that are not the caption.
+      labels.put("calculateTotal", "Compute Trend and Comparison for Totals");
+      labels.put("enableAdhoc", "Enable Ad Hoc Editing");
+      labels.put("fillBlankWithZero", "Fill Blank Cell With Zero");
+      labels.put("summarySideBySide", "Summary Cells Side By Side");
+      labels.put("shrink", "Shrink To Fit");
+      labels.put("mergeSpan", "Merge Expanded Cells");
+      labels.put("sortOthersLast", "Sort Others Last");
+      labels.put("form", "Enable Table Editing");
+      labels.put("writeBack", "Write Back to Storage");
+      labels.put("insert", "Add Rows");
+      labels.put("del", "Delete Rows");
+      labels.put("edit", "Edit Rows");
+      labels.put("headerRowCount", "Header Rows");
+      labels.put("headerColCount", "Header Columns");
+      labels.put("trailerRowCount", "Trailer Rows");
+      labels.put("trailerColCount", "Trailer Columns");
+      labels.put("tipOnClick", "On Click Only");
+      // Bug #81681 (feedback): the rest of the Data Tip View group of the shared tip-pane
+      // (tip-pane.component.html). tipView/tipOption/flyOverViews/flyOnClick name one control
+      // each on every assembly that aliases them; "alpha" is path-labelled, see PATH_LABELS.
+      labels.put("tipOption", "Data Tip View (checked: show a data tip view instead of the tooltip)");
+      labels.put("tipView", "Data Tip View (the component shown as the data tip; None for no view)");
+      labels.put("tipAlpha", "Alpha (of the Data Tip View popup)");
+      labels.put("flyOverViews", "Flyover (the listed components are filtered to the hovered mark of this assembly; to the clicked mark when On Click Only is set)");
+      labels.put("flyOnClick", "On Click Only (Flyover)");
+      labels.put("xGridLineStyle", "X Grid Line Style (the vertical grid lines, on any chart orientation)");
+      labels.put("xGridLineColor", "X Grid Line Color (the vertical grid lines, on any chart orientation)");
+      labels.put("yGridLineStyle", "Y Grid Line Style (the horizontal grid lines, on any chart orientation)");
+      labels.put("yGridLineColor", "Y Grid Line Color (the horizontal grid lines, on any chart orientation)");
+      // Bug #81419: names that are not the dialog captions.
+      labels.put("drillEnabled", "Enable Drilling");
+      labels.put("dateComparisonEnabled", "Enable Date Comparison");
+      labels.put("combinedTip", "Combine tooltip (line chart, default tooltip mode)");
+      labels.put("staticImage", "Select an Image (the static image)");
+      labels.put("staticImageAlpha", "Static image alpha (not the popup's alpha)");
+      // Bug #81537: List Values > Query > Edit dialog of the three list inputs.
+      labels.put("valueColumn", "Value column (the column submitted; column is the Label column)");
+      // Bug #81553: Range Slider Properties > Advanced > Options captions (range-slider-size-pane).
+      labels.put("length", "Slider Size");
+      labels.put("rangeSize", "Minimum Increment");
+      labels.put("maxRangeSize", "Maximum Increment");
+      labels.put("applySelectionDisabled",
+                 "Apply Selection is UNCHECKED when true (inverse of the Apply Selection checkbox)");
+      // Bug #83617: Selection List/Tree, Calendar and Range Slider captions that were still null.
+      // Each alias below names one control with one caption on every type that aliases it
+      // (selection-general-pane, selection-measure-pane, calendar-advanced-pane,
+      // range-slider-size-pane, slider-label-pane).
+      labels.put("showType", "Show as (list or dropdown)");
+      labels.put("listHeight", "Height (rows shown in the open dropdown; only when Show as is Dropdown)");
+      labels.put("singleSelection", "Single Selection");
+      labels.put("daySelection", "Day Selection");
+      labels.put("submitOnChange", "Submit on Change");
+      labels.put("suppressBlank", "Suppress Blank");
+      labels.put("measure", "Measure");
+      labels.put("formula", "Aggregate (the measure's aggregate formula)");
+      labels.put("showText", "Text (Measure: show the measure value as text)");
+      labels.put("showBar", "Bar (Measure: show the measure value as a bar)");
+      labels.put("logScale", "Logarithmic Scale");
+      labels.put("upperInclusive", "Upper Bound Inclusive");
+      labels.put("tick", "Tick (Show Labels)");
+      labels.put("currentValue", "Current Value (Show Labels)");
+      labels.put("showMin", "Minimum (Show Labels)");
+      labels.put("showMax", "Maximum (Show Labels)");
+      // Bug #83617 (feedback): General / Data / Advanced captions for every assembly type, taken
+      // from the Composer dialogs' own _#() strings. Where one alias has two captions (a table
+      // under Data Input is "Target", min/max on a slider vs a calendar) PATH_LABELS overrides.
+      labels.put("name", "Name");
+      labels.put("visible", "Visible");
+      labels.put("enabled", "Enabled");
+      labels.put("refresh", "Refresh Viewsheet after Submit");
+      labels.put("editable", "Editable");
+      labels.put("title", "Title");
+      labels.put("titleVisible", "Title Visible");
+      labels.put("titleHeight", "Title Height");
+      labels.put("top", "Top");
+      labels.put("left", "Left");
+      labels.put("width", "Width");
+      labels.put("height", "Height");
+      labels.put("cellHeight", "Cell Height");
+      labels.put("scaleVertical", "Scale vertically when scaling to screen");
+      labels.put("paddingTop", "Padding Top");
+      labels.put("paddingLeft", "Padding Left");
+      labels.put("paddingBottom", "Padding Bottom");
+      labels.put("paddingRight", "Padding Right");
+      labels.put("shadow", "Shadow");
+      labels.put("shadowApply", "Shadow Apply");
+      labels.put("shadowColor", "Shadow Color");
+      labels.put("shadowAlpha", "Shadow Opacity");
+      labels.put("shadowDirection", "Shadow Direction");
+      labels.put("shadowDistance", "Shadow Distance");
+      labels.put("shadowBlur", "Shadow Blur");
+      labels.put("tooltip", "Tooltip (Customize: the custom tooltip text)");
+      labels.put("tooltipVisible", "Tooltip");
+      labels.put("tooltipMode", "Tooltip (Customize: default or custom tooltip)");
+      labels.put("popComponent", "Pop Component");
+      labels.put("popLocation", "Pop Location");
+      labels.put("table", "Table");
+      labels.put("column", "Column");
+      labels.put("aggregate", "Aggregate");
+      labels.put("with", "With");
+      labels.put("columnValue", "Column");
+      labels.put("rowValue", "Row");
+      labels.put("writeBackColumn", "Column");
+      labels.put("writeBackRow", "Row");
+      labels.put("writeBackDirectly", "Write Back to Storage");
+      labels.put("increment", "Increment");
+      labels.put("snap", "Snap to Increment");
+      labels.put("sortType", "Sort");
+      labels.put("viewMode", "View Mode");
+      labels.put("alpha", "Alpha (element opacity, not the Data Tip View popup's alpha)");
+      labels.put("autoSize", "Auto Size");
+      labels.put("text", "Text");
+      labels.put("scaleImage", "Scale Image");
+      labels.put("maintainAspectRatio", "Maintain Aspect Ratio");
+      labels.put("tile", "Tile");
+      labels.put("cellGridTop", "Scale Cell Grid: Top");
+      labels.put("cellGridLeft", "Scale Cell Grid: Left");
+      labels.put("cellGridBottom", "Scale Cell Grid: Bottom");
+      labels.put("cellGridRight", "Scale Cell Grid: Right");
+      labels.put("dynamicImage", "Dynamic Image");
+      labels.put("showValues", "Show Values");
+      labels.put("stackValues", "Stack Value");
+      labels.put("explodedPie", "Explode Pie");
+      labels.put("pieRatio", "Pie Ratio");
+      labels.put("showReferenceLine", "Show Reference Line");
+      labels.put("keepElementInPlot", "Keep Element in Plot");
+      labels.put("polygonColor", "Always Show Color in Map");
+      labels.put("oneLine", "As One Line");
+      labels.put("includeParentLabels", "Include Parent Labels");
+      labels.put("applyAestheticsToSource", "Apply Aesthetics to Source Nodes");
+      labels.put("fillGapWithDash", "Fill Missing Data with Dash Line");
+      labels.put("wordCloudFontScale", "Font Scale");
+      labels.put("barCornerRadius", "Bar Corner Radius");
+      labels.put("barRoundAllCorners", "Round All Corners");
+      labels.put("contourLevels", "Levels (Density Contour)");
+      labels.put("contourBandwidth", "Bandwidth (Density Contour)");
+      labels.put("contourEdgeAlpha", "Edge Alpha (Density Contour)");
+      labels.put("contourCellSize", "Cell Size (Density Contour)");
+      labels.put("fillTimeGap", "Fill Time-Series Gaps With (Null or Zero)");
+      labels.put("fillZero", "Fill Time-Series Gaps With (checked: Zero, unchecked: Null)");
+      labels.put("webMap", "Use Web Map as Background");
+      labels.put("backgroundColor", "Background (plot)");
+      labels.put("mapEmptyColor", "Map Default Color");
+      labels.put("borderColor", "Border Color");
+      labels.put("paretoLineColor", "Pareto Line Color");
+      labels.put("bandingXColor", "Banding X Color");
+      labels.put("bandingXSize", "Banding X Size");
+      labels.put("bandingYColor", "Banding Y Color");
+      labels.put("bandingYSize", "Banding Y Size");
+      labels.put("glossyEffect", "Glossy Effect");
+      labels.put("sparkline", "Sparkline");
+      labels.put("enableAdhocEditing", "Enable Ad Hoc Editing");
+      labels.put("trendLineVisible", "Trend Line");
+      labels.put("trendLineType", "Trend Line (type)");
+      labels.put("trendLineStyle", "Trend Line Style");
+      labels.put("trendLineMeasures", "For Measures");
+      labels.put("projectForward", "Project Forward");
+      labels.put("trendPerColor", "One Per Color");
+      return Collections.unmodifiableMap(labels);
+   }
+
+   /**
+    * Static captions keyed by property path, for an alias whose name is shared by controls with
+    * different captions, so {@link #LABELS} (keyed by alias name alone) would mislabel one of
+    * them (bug #81681): {@code alpha} is the Data Tip View popup's alpha on a table, crosstab
+    * and calc table but the element opacity on a chart, text or image; {@code label} on a slider
+    * is Advanced > Show Labels > Label, not the Label tab's {@code showLabel}; {@code tipOption} on
+    * a text is the tooltip-only tip pane's Tooltip checkbox, not a Data Tip View choice.
+    */
+   private static final Map<String, String> PATH_LABELS = Map.ofEntries(
+      Map.entry("tableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)"),
+      Map.entry("crosstabAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)"),
+      Map.entry("calcTableAdvancedPaneModel.tipPaneModel.alpha", "Alpha (of the Data Tip View popup)"),
+      Map.entry("sliderAdvancedPaneModel.sliderLabelPaneModel.label", "Label (Advanced > Show Labels > Label: label the tick marks; not the Label tab's showLabel)"),
+      Map.entry("inputLabelPaneModel.showLabel", "Show Label (Label tab: show the label beside the input; not Advanced > Show Labels > Label)"),
+      Map.entry("calendarAdvancedPaneModel.min", "Min (earliest selectable date)"),
+      Map.entry("calendarAdvancedPaneModel.max", "Max (latest selectable date)"),
+      Map.entry("textGeneralPaneModel.tipPaneModel.tipOption", "Tooltip (checked: show a tooltip; the text's tip pane is tooltip-only, no Data Tip View)"),
+      Map.entry("dataInputPaneModel.table", "Target"),
+      Map.entry("sliderGeneralPaneModel.numericRangePaneModel.minimum", "Minimum"),
+      Map.entry("sliderGeneralPaneModel.numericRangePaneModel.maximum", "Maximum"),
+      Map.entry("spinnerGeneralPaneModel.numericRangePaneModel.minimum", "Minimum"),
+      Map.entry("spinnerGeneralPaneModel.numericRangePaneModel.maximum", "Maximum"));
+
+   /**
+    * Where a property's caption is itself model state rather than a fixed string, keyed by the
+    * property's path. The caption varies with the model (bug #79727: the plot-options pane
+    * captions the same {@code showPoints} checkbox "Show Lines" on a point chart and "Show
+    * Points" on a line or radar chart), so {@link #LABELS}, keyed by alias name alone, cannot
+    * carry it.
+    */
+   private static final Map<String, ModelCaption> MODEL_CAPTIONS = Map.of(
+      "chartAdvancedPaneModel.chartPlotOptionsPaneModel.showPoints",
+      new ModelCaption("chartAdvancedPaneModel.chartPlotOptionsPaneModel.showPointsLabel",
+                       "chartAdvancedPaneModel.chartPlotOptionsPaneModel.showPointsVisible"));
+
+   /**
+    * The model properties that hold a property's own caption: {@code captionPath} is the sibling
+    * string the Composer UI renders, and {@code visiblePath} is the flag that says whether the
+    * UI shows the control at all (the caption of a hidden control is meaningless).
+    */
+   public record ModelCaption(String captionPath, String visiblePath) {
+   }
 
    private static final Map<String, TypeAliases> REGISTRY = registry();
 
@@ -341,6 +673,23 @@ public final class PropertyAliases {
    }
 
    /**
+    * The caption of the property at {@code path} under {@code alias}: the path's own caption
+    * ({@link #PATH_LABELS}) when it has one, else {@link #labelFor(String)}.
+    */
+   public static String labelFor(String alias, String path) {
+      String byPath = path == null ? null : PATH_LABELS.get(path);
+      return byPath != null ? byPath : LABELS.get(alias);
+   }
+
+   /**
+    * The model-held caption for the property at {@code path}, if its caption is model state --
+    * see {@link #MODEL_CAPTIONS}. {@code null} when the caption is static.
+    */
+   public static ModelCaption modelCaptionFor(String path) {
+      return MODEL_CAPTIONS.get(path);
+   }
+
+   /**
     * Resolves a key for a <b>write</b>, on top of {@link #resolve}.
     *
     * <p>The viewsheet's own vocabulary has properties that are readable — they come back from
@@ -356,7 +705,41 @@ public final class PropertyAliases {
     * {@code vsScriptPane.onInit} is refused exactly like {@code vsScriptPane} is.
     */
    public static String resolveForWrite(String assemblyType, String key) {
+      return resolveForWrite(assemblyType, key, null, null);
+   }
+
+   /**
+    * {@link #resolveForWrite(String, String)} that first proves a raw dotted key exists on the
+    * dialog model (bug 81050). The refusals below match on the key's suffix/leaf, so without
+    * this a typo'd pane prefix ({@code bogusPaneModel.sizePositionPaneModel.cellHeight}) was
+    * refused as a real read-only field instead of reported as an unknown property. Aliases are
+    * not checked (the registry test already proves them).
+    *
+    * @param modelClass the dialog model's class, or null to skip the existence check.
+    * @param model      the live model instance, or null; when given the walk follows runtime
+    *                   classes (what {@link PropertyPath#get}/{@code set} follow) rather than
+    *                   declared getter types, which can be a supertype of the runtime class.
+    */
+   public static String resolveForWrite(String assemblyType, String key, Class<?> modelClass,
+                                        Object model)
+   {
       String normalizedType = normalize(assemblyType);
+
+      if(modelClass != null && key != null && key.contains(".") &&
+         !forType(assemblyType).aliases().containsKey(key))
+      {
+         // The hierarchy refusal is prefix-anchored, so it cannot misfire on a typo'd pane
+         // prefix (81050), and it must win over "does not exist" for indexed spellings such as
+         // dimensions0.members (81919), which the walk cannot resolve but the tools replace.
+         String hierarchyRefusal = hierarchyDimensionsWriteRefusal(normalizedType, key);
+
+         if(hierarchyRefusal != null) {
+            throw new IllegalArgumentException(hierarchyRefusal);
+         }
+
+         PropertyPath.requireExists(modelClass, model, resolve(assemblyType, key));
+      }
+
       String refusal = writeRefusal(normalizedType, key);
 
       if(refusal != null) {
@@ -385,11 +768,19 @@ public final class PropertyAliases {
    public static Map<String, String> resolvePatchForWrite(String assemblyType,
                                                           Collection<String> keys)
    {
+      return resolvePatchForWrite(assemblyType, keys, null, null);
+   }
+
+   /** {@link #resolvePatchForWrite(String, Collection)} with the model existence check. */
+   public static Map<String, String> resolvePatchForWrite(String assemblyType,
+                                                          Collection<String> keys,
+                                                          Class<?> modelClass, Object model)
+   {
       Map<String, String> resolved = new LinkedHashMap<>();
       Map<String, String> keyByPath = new HashMap<>();
 
       for(String key : keys) {
-         String path = resolveForWrite(assemblyType, key);
+         String path = resolveForWrite(assemblyType, key, modelClass, model);
          String first = keyByPath.putIfAbsent(path, key);
 
          if(first != null) {
@@ -433,7 +824,17 @@ public final class PropertyAliases {
    private static boolean registersSizePosition(String normalizedType) {
       TypeAliases aliases = REGISTRY.get(normalizedType);
       return aliases != null &&
-         aliases.aliases().values().stream().anyMatch(p -> p.endsWith(".sizePositionPaneModel.top"));
+         aliases.aliases().values().stream().anyMatch(p -> isSizePositionPath(p, "top"));
+   }
+
+   /**
+    * Whether {@code path} addresses {@code field} of a {@code SizePositionPaneModel}, whether the
+    * pane sits under a prefix ({@code xGeneralPaneModel.sizePositionPaneModel.top}) or is a root
+    * field of the dialog model (embedded viewsheet: {@code sizePositionPaneModel.top}).
+    */
+   static boolean isSizePositionPath(String path, String field) {
+      String pane = "sizePositionPaneModel." + field;
+      return path.equals(pane) || path.endsWith("." + pane);
    }
 
    private static String deadFieldWriteRefusal(String normalizedType, String pathOrKey) {
@@ -448,19 +849,30 @@ public final class PropertyAliases {
          .findFirst().orElse(null);
 
       if(deadEntry != null) {
+         if("viewsheet".equals(normalizedType) && ("width".equals(leaf) || "height".equals(leaf))) {
+            // The setter does apply a size, so the generic "never reads it back" text is false.
+            return "'" + leaf + "' is read-only on an embedded viewsheet. Its size is derived " +
+               "from the embedded dashboard's own contents every time the sheet is laid out, so " +
+               "a write would be accepted and then discarded. Resize the components inside the " +
+               "child dashboard instead, or move this one with left/top (or edit op:move).";
+         }
+
          String named = deadEntry.contains(".") ? pathOrKey : leaf;
+         String hint = DEAD_FIELD_HINTS.get(deadEntry);
 
          return "'" + named + "' is read-only on " + normalizedType + ". It has a getter/setter " +
             "pair on the dialog model, populated on every read, but this type's apply method " +
             "never reads it back -- a write would report success and change nothing." +
-            ("groupcontainer".equals(normalizedType) && !"enabled".equals(deadEntry)
+            (hint == null ? "" : " " + hint) +
+            ("groupcontainer".equals(normalizedType) &&
+             ("width".equals(deadEntry) || "height".equals(deadEntry))
                ? " A group's size is always the bounding box of its members: resize the " +
                  "members instead (the group re-fits to them), or set left/top to move the group."
                : "");
       }
 
       String sizeField = SIZE_POSITION_LIVE_TYPES.keySet().stream()
-         .filter(f -> pathOrKey.endsWith(".sizePositionPaneModel." + f))
+         .filter(f -> isSizePositionPath(pathOrKey, f))
          .findFirst().orElse(null);
 
       if(sizeField != null && registersSizePosition(normalizedType) &&
@@ -546,7 +958,8 @@ public final class PropertyAliases {
          "PropertyPath builds arrays of primitives, String and enums and nothing else -- and " +
          "hand-writing one is how a column ends up silently double-booked as a measure, or the " +
          "write throws outright, depending on whether the column happens to be found in the " +
-         "pane's own column list. Use add_hierarchy_dimension / remove_hierarchy_dimension, " +
+         "pane's own column list. Use add_hierarchy_dimension / update_hierarchy_dimension / " +
+         "remove_hierarchy_dimension, " +
          "which build the dimension from the pane's own column catalog. Reading is fine -- call " +
          "get_assembly_properties with raw=true, or list_hierarchy_dimensions.";
    }
@@ -575,7 +988,9 @@ public final class PropertyAliases {
             "you get a target that saves, lists back, and never draws: a tabFlag outside 0/1/2 " +
             "is a total no-op, a null measure or colour NPEs inside the commit, a non-numeric " +
             "value produces a line with no boundaries, and an index the descriptor does not " +
-            "have is silently dropped. Use add_chart_target_line / remove_chart_target_line, " +
+            "have is silently dropped. Use add_chart_target_line (fixed value) / add_chart_target " +
+            "(formula, band, statistics) / edit_chart_target (change an existing " +
+            "one in place) / remove_chart_target_line, " +
             "which build the target from the model's own newTargetInfo template. Reading is " +
             "fine -- call get_assembly_properties with raw=true, or list_chart_target_lines.";
       }
@@ -625,12 +1040,29 @@ public final class PropertyAliases {
             "column(s)) is set with set_selection_source, not set_assembly_properties.");
       }
 
+      // View state that lives outside the property dialog model is not reachable by a raw path
+      // either, so the hint names the tool that does carry it (Redmine #80451).
+      if(key != null && SELECTION_LAYOUT_WORDS.getOrDefault(entry.assemblyType(), Map.of())
+         .containsKey(key.toLowerCase(Locale.ROOT)))
+      {
+         throw new IllegalArgumentException(
+            "'" + key + "' is not a property of " + entry.assemblyType() + ": " +
+            SELECTION_LAYOUT_WORDS.get(entry.assemblyType()).get(key.toLowerCase(Locale.ROOT)) +
+            ", set with set_selection_layout, not set_assembly_properties.");
+      }
+
       throw new IllegalArgumentException(
          "'" + key + "' is not a property of " + entry.assemblyType() + "." +
          nearest(key, entry.aliases().keySet()) +
          " Known names: " + String.join(", ", new TreeSet<>(entry.aliases().keySet())) +
          ". A raw model path (containing a '.') is also accepted.");
    }
+
+   /** Assembly type -> lower-cased layout view-state name -> what it is (#80451). */
+   private static final Map<String, Map<String, String>> SELECTION_LAYOUT_WORDS = Map.of(
+      "selectiontree", Map.of("expandall", "it is the tree's expand-all view state"),
+      "selectioncontainer", Map.of(
+         "titleratio", "it is the Selection Container's title / selected-text width ratio"));
 
    private static final Set<String> SELECTION_SOURCE_TYPES =
       Set.of("selectionlist", "selectiontree", "timeslider", "calendar");
@@ -647,7 +1079,7 @@ public final class PropertyAliases {
     * guard one canonical spelling of a raw path (bugs #77027 item 3, #78393); only the first
     * character is touched, as the remaining characters are matched exactly by PropertyPath.
     */
-   static String lowerSegmentInitials(String key) {
+   public static String lowerSegmentInitials(String key) {
       if(key == null || key.indexOf('.') < 0) {
          return key;
       }
@@ -661,6 +1093,10 @@ public final class PropertyAliases {
 
       return String.join(".", segments);
    }
+
+   /** The only two paths under the Filters / Localization tabs that a write may name. */
+   public static final String FILTERS_SHARED_PATH = "filtersPane.sharedFilters";
+   public static final String LOCALIZED_PATH = "localizationPane.localized";
 
    /**
     * The viewsheet-level write refusals. Checked against both the input key (so
@@ -681,16 +1117,20 @@ public final class PropertyAliases {
             "instead. Reading it is fine — call get_viewsheet_properties with raw=true.";
       }
 
-      if(isOrUnder(pathOrKey, "filtersPane")) {
-         return "'filtersPane' is read-only through set_viewsheet_properties in this version. " +
-            "Its filter-id assignments are relational to the sheet's own selection assemblies, " +
-            "not a simple scalar write.";
+      if(isOrUnder(pathOrKey, "filtersPane") && !FILTERS_SHARED_PATH.equals(pathOrKey)) {
+         return "'filtersPane' is only settable through set_viewsheet_properties as one list (" +
+            "'" + pathOrKey + "' is not). The Filters tab is written as: set '" + FILTERS_SHARED_PATH + "' to the " +
+            "complete array of {column, filterId} assignments (column is the selection/input " +
+            "assembly's name; filterId defaults to that name). 'filtersPane.filters' is only " +
+            "the list of assemblies that are not shared, so writing it would un-share them.";
       }
 
-      if(isOrUnder(pathOrKey, "localizationPane")) {
-         return "'localizationPane' is read-only through set_viewsheet_properties in this " +
-            "version. Its entries are keyed to the sheet's own component tree, not a simple " +
-            "scalar write.";
+      if(isOrUnder(pathOrKey, "localizationPane") && !LOCALIZED_PATH.equals(pathOrKey)) {
+         return "'localizationPane' is only settable through set_viewsheet_properties as one " +
+            "list ('" + pathOrKey + "' is not). The Localization tab is written as: set '" + LOCALIZED_PATH + "' to the " +
+            "complete array of {name, textId} entries (name is a component key from " +
+            "get_viewsheet_properties raw=true, localizationPane.components, such as " +
+            "B5Chart^_^Title). 'localizationPane.components' is the read-only component tree.";
       }
 
       // Lowercased as a whole: PropertyPath accepts a capitalized first letter on any segment
@@ -707,14 +1147,32 @@ public final class PropertyAliases {
             "get_viewsheet_properties with raw=true.";
       }
 
-      if(isOrUnder(pathOrKey, "screensPane")) {
-         return "'screensPane' is not settable through set_viewsheet_properties. Device " +
-            "layouts, print layout and screen sizing are their own capability, not a corner of " +
-            "a properties patch.";
+      // Canonicalised first: PropertyPath accepts a capitalised initial on any segment, so a
+      // leaf spelled "screensPane.ScaleToScreen" must be recognised as the allowed scalar.
+      String canonical = lowerSegmentInitials(pathOrKey);
+
+      if(isOrUnder(canonical, "screensPane")) {
+         if(SCREEN_SIZING_PATHS.contains(canonical)) {
+            return null;
+         }
+
+         return "'screensPane' is not settable through set_viewsheet_properties, except its " +
+            "screen-sizing scalars (targetScreen, templateWidth, templateHeight, scaleToScreen, " +
+            "fitToWidth, balancePadding). Device layouts are managed with manage_device_layout " +
+            "and the print layout with set_print_layout.";
       }
 
       return null;
    }
+
+   /**
+    * The Layout tab's Target Screen / Scale to Screen block: the only {@code screensPane} fields
+    * that are plain main-layout scalars. The rest (device layouts, print layout, the device
+    * catalogue) stay refused.
+    */
+   private static final Set<String> SCREEN_SIZING_PATHS = Set.of(
+      "screensPane.targetScreen", "screensPane.templateWidth", "screensPane.templateHeight",
+      "screensPane.scaleToScreen", "screensPane.fitToWidth", "screensPane.balancePadding");
 
    /** The Options dialog's Data Source sub-model; see {@link #viewsheetWriteRefusal}. */
    private static final String DATA_SOURCE_DIALOG = "vsOptionsPane.selectDataSourceDialogModel";
@@ -781,6 +1239,81 @@ public final class PropertyAliases {
       return previous[b.length()];
    }
 
+   // Assembly classes whose name does not strip to their registry key. The Composer calls
+   // CurrentSelectionVSAssembly a "Selection Container", and the registry and bindings key it that
+   // way; stripping VSAssembly would yield "currentselection", which nothing registers.
+   // EmbeddedTableVSAssembly extends TableVSAssembly and is edited through the same Table
+   // property dialog, so it shares the Table vocabulary and bindings; stripping VSAssembly would
+   // yield "embeddedtable", which PropertyAliases does not cover.
+   private static final Map<String, String> TYPE_OVERRIDES =
+      Map.of("CurrentSelectionVSAssembly", "SelectionContainer",
+             "EmbeddedTableVSAssembly", "Table");
+
+   /**
+    * The registry key of a viewsheet assembly's concrete type ({@code "text"}, {@code "chart"},
+    * {@code "selectiontree"}, ...), or {@code null} for no assembly. Derived from the class name,
+    * so it does not say whether the registry covers the type -- see {@link #covers}.
+    */
+   public static String typeKeyOf(Object vsAssembly) {
+      String type = typeNameOf(vsAssembly);
+
+      return type == null ? null : type.toLowerCase();
+   }
+
+   /** {@link #typeKeyOf} before lower-casing: the name the Composer shows in messages. */
+   static String typeNameOf(Object vsAssembly) {
+      if(vsAssembly == null) {
+         return null;
+      }
+
+      String simple = vsAssembly.getClass().getSimpleName();
+
+      return TYPE_OVERRIDES.containsKey(simple) ? TYPE_OVERRIDES.get(simple)
+         : simple.endsWith("VSAssembly")
+         ? simple.substring(0, simple.length() - "VSAssembly".length()) : simple;
+   }
+
+   /**
+    * The alias {@code assemblyType} has for the raw model path {@code rawPath}, or {@code null}
+    * when it has none (or does not cover the type). The reverse of {@link #resolve}: a raw path
+    * several types share can be an alias on one and not on another ({@code
+    * dataInputPaneModel.columnValue} is {@code columnValue} on a slider, {@code writeBackColumn}
+    * on a combo box). If more than one alias names the path, the shortest wins, then the
+    * alphabetically first, so the answer is stable.
+    */
+   public static String aliasFor(String assemblyType, String rawPath) {
+      if(rawPath == null || !covers(assemblyType)) {
+         return null;
+      }
+
+      String canonical;
+
+      try {
+         canonical = lowerSegmentInitials(rawPath);
+      }
+      catch(IllegalArgumentException ex) {
+         return null;
+      }
+
+      String best = null;
+
+      for(Map.Entry<String, String> e : forType(assemblyType).aliases().entrySet()) {
+         if(!canonical.equals(lowerSegmentInitials(e.getValue()))) {
+            continue;
+         }
+
+         String alias = e.getKey();
+
+         if(best == null || alias.length() < best.length() ||
+            (alias.length() == best.length() && alias.compareTo(best) < 0))
+         {
+            best = alias;
+         }
+      }
+
+      return best;
+   }
+
    private static String normalize(String assemblyType) {
       return assemblyType == null ? "" : assemblyType.trim().toLowerCase();
    }
@@ -807,11 +1340,12 @@ public final class PropertyAliases {
       // Phase 3 batch a — the input assemblies, all on VSInputService, plus range slider,
       // calendar and tab.
       register(registry, "checkbox", CheckboxPropertyDialogModel.class,
-               listInput("checkboxGeneralPaneModel", true, false));
+               listInput("checkboxGeneralPaneModel", true, false, true));
       register(registry, "combobox", ComboboxPropertyDialogModel.class,
-               listInput("comboboxGeneralPaneModel", false, true));
+               comboBoxOnly(listInput("comboboxGeneralPaneModel", false, true, false),
+                            "comboboxGeneralPaneModel"));
       register(registry, "radiobutton", RadioButtonPropertyDialogModel.class,
-               listInput("radioButtonGeneralPaneModel", true, false));
+               listInput("radioButtonGeneralPaneModel", true, false, false));
       register(registry, "slider", SliderPropertyDialogModel.class, slider());
       register(registry, "spinner", SpinnerPropertyDialogModel.class, spinner());
       register(registry, "textinput", TextInputPropertyDialogModel.class, textInput());
@@ -832,13 +1366,18 @@ public final class PropertyAliases {
 
       // The viewsheet's own properties -- the assembly-less target.
       //
-      // Keyed "sheet", not "viewsheet", because "viewsheet" is already an ASSEMBLY type name:
+      // Keyed "sheet", not "viewsheet", because "viewsheet" is the ASSEMBLY type name:
       // Viewsheet implements VSAssembly, so AssemblyPropertyService.typeOf derives "viewsheet"
       // from the class of an embedded-viewsheet assembly. Registering the sheet's own vocabulary
-      // under that name made covers("viewsheet") true and replaced the clear "'X' is a Viewsheet,
-      // whose properties are not covered yet" with "No property service wired for assembly type
-      // 'viewsheet'" -- which reads as an internal wiring bug rather than an unsupported assembly.
+      // under that name would have made an embedded viewsheet resolve to the sheet's properties.
       register(registry, SHEET, ViewsheetPropertyDialogModel.class, viewsheet());
+
+      // An embedded viewsheet ASSEMBLY (bug #80150), registered together with its binding in
+      // AssemblyPropertyService: registering it without one would give "No property service
+      // wired for assembly type 'viewsheet'". Distinct from SHEET above, the sheet's own
+      // vocabulary.
+      register(registry, "viewsheet", ViewsheetObjectPropertyDialogModel.class,
+               embeddedViewsheet());
       return Collections.unmodifiableMap(registry);
    }
 
@@ -947,6 +1486,33 @@ public final class PropertyAliases {
    }
 
    /**
+    * The Padding pane of the text, chart and gauge dialogs (bugs #76929, #81419): the four insets
+    * every one of them applies through {@code setPadding(new Insets(...))}. One helper, so the
+    * three types cannot diverge. AssemblyPropertyService refuses a negative inset, which the
+    * dialog's own field also refuses.
+    */
+   private static void padding(Map<String, String> aliases, String prefix) {
+      String padding = prefix + ".paddingPaneModel";
+      aliases.put("paddingTop", padding + ".top");
+      aliases.put("paddingLeft", padding + ".left");
+      aliases.put("paddingBottom", padding + ".bottom");
+      aliases.put("paddingRight", padding + ".right");
+   }
+
+   /**
+    * The static-image controls of the image dialog (bug #81419), named as a group container's
+    * (#81420) background image is: {@code animateGIF}. {@code staticImageAlpha} is not {@code alpha}:
+    * on an image {@code alpha} is already the popup's opacity.
+    *
+    * @param preview the path of the {@code ImagePreviewPaneModel}.
+    */
+   private static void staticImage(Map<String, String> aliases, String preview) {
+      aliases.put("staticImage", preview + ".selectedImage");
+      aliases.put("animateGIF", preview + ".animateGifImage");
+      aliases.put("staticImageAlpha", preview + ".alpha");
+   }
+
+   /**
     * The measure sub-pane shared by selection list and tree: {@code formula}, {@code showText},
     * {@code showBar} (Redmine #79233; selection list already had them, selection tree did not).
     * {@code measure} is added only for the list, whose alias predates this helper.
@@ -964,11 +1530,34 @@ public final class PropertyAliases {
     * ImagePropertyDialogService} set it from and read it into {@code AggregateFormula} the same
     * way {@code GaugePropertyDialogService} does), so it is safe to alias for all three rather
     * than risking the shadow/projectForwardEnabled "exposes but does nothing" trap.
+    *
+    * <p>{@code with} (the second column of a two-column formula), {@code nthOperand} (the N/P
+    * of an Nth/Pth formula; the pane field is called {@code num}) and {@code magnitude} (the
+    * As Is / Thousands / Millions / Billions scale) are read back by all three services as well
+    * (Redmine #80464); they were writable only through the raw {@code dataOutputPaneModel.*}
+    * path.
     */
    private static void dataOutput(Map<String, String> aliases) {
       aliases.put("table", "dataOutputPaneModel.table");
       aliases.put("column", "dataOutputPaneModel.column");
       aliases.put("aggregate", "dataOutputPaneModel.aggregate");
+      aliases.put("with", "dataOutputPaneModel.with");
+      aliases.put("nthOperand", "dataOutputPaneModel.num");
+      aliases.put("magnitude", "dataOutputPaneModel.magnitude");
+   }
+
+   /**
+    * The input label pane shared by the four input assemblies that host one -- combobox, slider,
+    * spinner and text input (checkbox and radio button show a title bar instead and have no
+    * {@code inputLabelPaneModel}). {@code labelPosition} and {@code labelGap} are applied by
+    * {@code VSInputService} for all four (Redmine #80464); the position alias must be exactly
+    * {@code labelPosition} because the plugin pre-validates that key.
+    */
+   private static void inputLabel(Map<String, String> aliases) {
+      aliases.put("showLabel", "inputLabelPaneModel.showLabel");
+      aliases.put("labelText", "inputLabelPaneModel.labelText");
+      aliases.put("labelPosition", "inputLabelPaneModel.labelPosition");
+      aliases.put("labelGap", "inputLabelPaneModel.labelGap");
    }
 
    /**
@@ -985,13 +1574,17 @@ public final class PropertyAliases {
       aliases.put("table", "dataInputPaneModel.table");
       aliases.put("columnValue", "dataInputPaneModel.columnValue");
       aliases.put("rowValue", "dataInputPaneModel.rowValue");
+      // "Write Back to Storage": applied by the slider, spinner and text input setters in
+      // VSInputService (Redmine #80464).
+      aliases.put("writeBackDirectly", "dataInputPaneModel.writeBackDirectly");
    }
 
    private static Map<String, String> gauge() {
       Map<String, String> aliases = new LinkedHashMap<>();
       outputGeneral(aliases, "gaugeGeneralPaneModel");
       sizePosition(aliases, "gaugeGeneralPaneModel");
-      aliases.put("min", "gaugeGeneralPaneModel.numberRangePaneModel.min");
+      padding(aliases, "gaugeGeneralPaneModel");
+      aliases.put("min","gaugeGeneralPaneModel.numberRangePaneModel.min");
       aliases.put("max", "gaugeGeneralPaneModel.numberRangePaneModel.max");
       aliases.put("majorIncrement", "gaugeGeneralPaneModel.numberRangePaneModel.majorIncrement");
       aliases.put("minorIncrement", "gaugeGeneralPaneModel.numberRangePaneModel.minorIncrement");
@@ -1045,11 +1638,7 @@ public final class PropertyAliases {
       aliases.put("popLocation", "textGeneralPaneModel.popLocation");
       // Bug #76929: the Padding pane, applied by TextPropertyDialogService via
       // textAssemblyInfo.getPadding().{top,left,bottom,right}.
-      String padding = "textGeneralPaneModel.paddingPaneModel";
-      aliases.put("paddingTop", padding + ".top");
-      aliases.put("paddingLeft", padding + ".left");
-      aliases.put("paddingBottom", padding + ".bottom");
-      aliases.put("paddingRight", padding + ".right");
+      padding(aliases, "textGeneralPaneModel");
       // Same shape as gauge()/image() (see gauge()'s comment) -- "tipOption" here predates this
       // ticket and stays as-is for compatibility; "tooltip"/"tooltipMode" are the missing half of
       // the same feature, added now.
@@ -1070,15 +1659,40 @@ public final class PropertyAliases {
       outputGeneral(aliases, "imageGeneralPaneModel");
       sizePosition(aliases, "imageGeneralPaneModel");
 
+      // Static image pane and dynamic image (bug #81419). The static controls are applied by
+      // setImagePropertyDialogModel (:282-290); the dynamic value only when it is switched on
+      // (:346-354), which PatchGuards checks.
+      staticImage(aliases, "imageGeneralPaneModel.staticImagePaneModel.imagePreviewPaneModel");
+      String dynamic = "imageAdvancedPaneModel.dynamicImagePaneModel";
+      aliases.put("dynamicImage", dynamic + ".dynamicImageSelected");
+      aliases.put("dynamicImageValue", dynamic + ".dynamicImageValue");
+
       // Tip pane (Redmine #76516 item 1 follow-up). Same shape as gauge()/text() -- a plain
       // visibility flag plus optional custom text, no Data Tip View/tipView radio option (that
       // would be a different pane entirely: image's own separate "Pop Component" feature,
       // ImageAdvancedPaneModel.popComponent/popOption/popLocation, applied unconditionally by
-      // setImagePropertyDialogModel with no gating relation to tipOption at all -- deliberately
-      // NOT aliased here, out of scope for this ticket).
+      // setImagePropertyDialogModel with no gating relation to tipOption at all -- aliased
+      // separately below, see "Pop pane").
       aliases.put("tooltipVisible", "imageGeneralPaneModel.tipPaneModel.tipOption");
       aliases.put("tooltip", "imageGeneralPaneModel.tipPaneModel.tipCustomizeDialogModel.customTip");
       aliases.put("tooltipMode", "imageGeneralPaneModel.tipPaneModel.tipCustomizeDialogModel.customRB");
+
+      // Pop pane (Redmine #80464). The same three controls the Composer shows for Text, applied
+      // unconditionally by ImagePropertyDialogService.setImagePropertyDialogModel.
+      aliases.put("popComponent", "imageAdvancedPaneModel.popComponent");
+      aliases.put("popLocation", "imageAdvancedPaneModel.popLocation");
+      aliases.put("alpha", "imageAdvancedPaneModel.alpha");
+
+      // Scale pane (Redmine #80464 PR3). Each control is applied by setImagePropertyDialogModel
+      // (:360-370); PatchGuards refuses the combinations the Composer disables.
+      String scale = "imageAdvancedPaneModel.imageScalePaneModel";
+      aliases.put("scaleImage", scale + ".scaleImageChecked");
+      aliases.put("maintainAspectRatio", scale + ".maintainAspectRatio");
+      aliases.put("tile", scale + ".tile");
+      aliases.put("cellGridTop", scale + ".top");
+      aliases.put("cellGridLeft", scale + ".left");
+      aliases.put("cellGridBottom", scale + ".bottom");
+      aliases.put("cellGridRight", scale + ".right");
       dataOutput(aliases);
       return aliases;
    }
@@ -1088,6 +1702,14 @@ public final class PropertyAliases {
       dataGeneral(aliases, "chartGeneralPaneModel");
       sizePosition(aliases, "chartGeneralPaneModel");
       title(aliases, "chartGeneralPaneModel");
+      // Bug #81419: Title Height and Padding (General tab), Enable Drilling and Enable Date
+      // Comparison (Advanced tab). Writing dateComparisonEnabled=false also discards the stored
+      // date comparison (ChartAdvancedPaneModel.updateChartAdvancedPaneModel); the write
+      // reports that. drillEnabled is crosstab's name for the same dialog checkbox.
+      titleHeight(aliases, "chartGeneralPaneModel");
+      padding(aliases, "chartGeneralPaneModel");
+      aliases.put("drillEnabled", "chartAdvancedPaneModel.enableDrilling");
+      aliases.put("dateComparisonEnabled", "chartAdvancedPaneModel.dateComparisonEnabled");
       aliases.put("enableAdhocEditing", "chartAdvancedPaneModel.enableAdhocEditing");
       aliases.put("glossyEffect", "chartAdvancedPaneModel.glossyEffect");
       aliases.put("sparkline", "chartAdvancedPaneModel.sparkline");
@@ -1148,6 +1770,11 @@ public final class PropertyAliases {
       aliases.put("trendLineStyle", "chartLinePaneModel.trendLineStyle");
       aliases.put("trendLineColor", "chartLinePaneModel.trendLineColor");
       aliases.put("trendLineVisible", "chartLinePaneModel.trendLineVisible");
+      // Bug #81419: the measures the trend line is drawn for. updatePlotTrendLineGrid stores the
+      // complement of this list (against the model's own measures) as the excluded measures, so
+      // a name that is not one of the chart's measures would be dropped without a word;
+      // AssemblyPropertyService refuses it.
+      aliases.put("trendLineMeasures", "chartLinePaneModel.trendLineMeasures");
       aliases.put("trendPerColor", "chartLinePaneModel.trendPerColor");
       aliases.put("projectForward", "chartLinePaneModel.projectForward");
       aliases.put("facetGrid", "chartLinePaneModel.facetGrid");
@@ -1157,6 +1784,15 @@ public final class PropertyAliases {
       aliases.put("diagonalLineColor", "chartLinePaneModel.diagonalLineColor");
       aliases.put("quadrantGridLineStyle", "chartLinePaneModel.quadrantGridLineStyle");
       aliases.put("quadrantGridLineColor", "chartLinePaneModel.quadrantGridLineColor");
+      // Bug #80397: X/Y grid line style and colour. The names follow the Line tab's dialog
+      // labels, not the plot axis: ChartLinePaneModel.updatePlotXYGird swaps them when the chart
+      // is inverted (cinfo.isInvertedGraph()), so on an inverted chart xGridLine* styles the
+      // grid of the plot's Y axis. The style paths are validated by INT_ENUM_DOMAINS; like the
+      // other chart line colours, the colour strings are not validated at alias level.
+      aliases.put("xGridLineStyle", "chartLinePaneModel.xGridLineStyle");
+      aliases.put("xGridLineColor", "chartLinePaneModel.xGridLineColor");
+      aliases.put("yGridLineStyle", "chartLinePaneModel.yGridLineStyle");
+      aliases.put("yGridLineColor", "chartLinePaneModel.yGridLineColor");
       // Readable so a caller can see WHY projectForward reads back as 0: getPlotComsEnable()
       // zeroes it on read whenever the chart cannot project forward. Exposing the setting without
       // its gate left that looking like a dropped write. Refused for write, with the flags below.
@@ -1176,6 +1812,10 @@ public final class PropertyAliases {
       // instead so the two do not collide.
       aliases.put("tooltip", "chartGeneralPaneModel.tipPaneModel.tipCustomizeDialogModel.customTip");
       aliases.put("tooltipMode", "chartGeneralPaneModel.tipPaneModel.tipCustomizeDialogModel.customRB");
+      // Bug #81419: "Combine tooltip" of a line chart, applied only in the default tooltip mode
+      // (ChartPropertyDialogService); the plugin's combinedTipWarning already covers this name.
+      aliases.put("combinedTip",
+                  "chartGeneralPaneModel.tipPaneModel.tipCustomizeDialogModel.combinedTip");
       aliases.put("tipOption", "chartGeneralPaneModel.tipPaneModel.tipOption");
       aliases.put("tipView", "chartGeneralPaneModel.tipPaneModel.tipView");
       aliases.put("tipAlpha", "chartGeneralPaneModel.tipPaneModel.alpha");
@@ -1189,6 +1829,7 @@ public final class PropertyAliases {
       Map<String, String> aliases = new LinkedHashMap<>();
       dataGeneral(aliases, "tableViewGeneralPaneModel");
       sizePosition(aliases, "tableViewGeneralPaneModel");
+      titleHeight(aliases, "tableViewGeneralPaneModel");
       title(aliases, "tableViewGeneralPaneModel");
       aliases.put("maxRows", "tableViewGeneralPaneModel.maxRows");
       aliases.put("submitOnChange", "tableViewGeneralPaneModel.submitOnChange");
@@ -1220,9 +1861,12 @@ public final class PropertyAliases {
       Map<String, String> aliases = new LinkedHashMap<>();
       dataGeneral(aliases, "tableViewGeneralPaneModel");
       sizePosition(aliases, "tableViewGeneralPaneModel");
+      titleHeight(aliases, "tableViewGeneralPaneModel");
       title(aliases, "tableViewGeneralPaneModel");
-      aliases.put("maxRows", "tableViewGeneralPaneModel.maxRows");
       aliases.put("tableStyle", "tableViewGeneralPaneModel.tableStylePaneModel.tableStyle");
+      // Bug #81419. Writing false discards the stored date comparison, and the dialog's own
+      // "unsupported crosstab" notice on enabling is not raised by this path.
+      aliases.put("dateComparisonEnabled", "crosstabAdvancedPaneModel.dateComparisonEnabled");
       aliases.put("fillBlankWithZero", "crosstabAdvancedPaneModel.fillBlankWithZero");
       aliases.put("summarySideBySide", "crosstabAdvancedPaneModel.summarySideBySide");
       aliases.put("mergeSpan", "crosstabAdvancedPaneModel.mergeSpan");
@@ -1262,7 +1906,11 @@ public final class PropertyAliases {
       selectionGeneral(aliases);
       aliases.put("cellHeight", "selectionGeneralPaneModel.sizePositionPaneModel.cellHeight");
       titleHeight(aliases, "selectionGeneralPaneModel");
-      selectionMeasure(aliases, "selectionTreePaneModel.selectionMeasurePaneModel");
+      String treeMeasure = "selectionTreePaneModel.selectionMeasurePaneModel";
+      // Bug #81544: a Selection List already lists its measure column; the tree's was reachable
+      // only by the raw path.
+      aliases.put("measure", treeMeasure + ".measure");
+      selectionMeasure(aliases, treeMeasure);
       aliases.put("selectChildren", "selectionTreePaneModel.selectChildren");
       aliases.put("mode", "selectionTreePaneModel.mode");
       // Not in selectionGeneral(): SelectionListPropertyDialogService never reads or writes
@@ -1291,16 +1939,23 @@ public final class PropertyAliases {
     * Check box, combo box and radio button share a list-values general pane. This is the
     * dropdown/list's own choices query — {@code selectionListEditorModel.table}/{@code .column}
     * — distinct from combobox's separate top-level {@code dataInputPaneModel} (row/column
-    * write-back target), which is deliberately not aliased here or via {@link #dataInput}; see
-    * that method's doc for why the two must not collide under the same alias name.
+    * write-back target), which is not routed via {@link #dataInput} and is aliased below under
+    * the distinct {@code writeBack*} names; see that method's doc for why the two must not
+    * collide under the same alias name.
     *
     * <p>{@code hasInputLabel} covers combobox's own top-level {@code inputLabelPaneModel}
     * (the optional label shown next to the dropdown). Checkbox and radiobutton have no such
     * field on their dialog model at all -- they show their own title bar instead -- so this is
     * declared per caller rather than assumed from the shape the other two parameters share.
+    *
+    * <p>{@code checkBox} marks the one list type whose Composer dialog differs on the Data pane
+    * and the list-values pane (Redmine #80464): it has no write-back Column, Row or Write Back to
+    * Storage (the {@code dataInputPaneModel} column/row/writeBackDirectly fields are refused for
+    * it, bug #78579), its Target is variables-only (so {@code writeBackTable} is registered but
+    * refused unless it names a variable), and it is the only one with Select First Item.
     */
    private static Map<String, String> listInput(String prefix, boolean hasTitle,
-                                                 boolean hasInputLabel)
+                                                 boolean hasInputLabel, boolean checkBox)
    {
       Map<String, String> aliases = new LinkedHashMap<>();
       dataGeneral(aliases, prefix);
@@ -1309,27 +1964,96 @@ public final class PropertyAliases {
 
       if(hasTitle) {
          title(aliases, prefix);
+         // The Title Height / Cell Height controls the size pane shows for exactly the two
+         // titled list inputs; VSInputService reads both back for checkbox and radio button.
+         titleHeight(aliases, prefix);
+         aliases.put("cellHeight", prefix + ".sizePositionPaneModel.cellHeight");
       }
 
       if(hasInputLabel) {
-         aliases.put("showLabel", "inputLabelPaneModel.showLabel");
-         aliases.put("labelText", "inputLabelPaneModel.labelText");
+         inputLabel(aliases);
       }
 
-      // "embedded"/"query" gate whether the static labels/values below (still raw-path-only --
-      // VariableListDialogModel.labels/.values are not aliased here) are ever read at
-      // render/bind time: VSInputService's setListValues derives sourceType from these two
-      // flags alone, defaulting to NONE_SOURCE (labels/values stored but never used) when
-      // neither is set. Without a short name, the only way to discover/set "embedded" was
-      // get_assembly_properties(raw: true) (Redmine #76699/VFO-016).
+      // Sort / List Embedded Items Last, shown and applied for all three list types.
+      String listValues = prefix + ".listValuesPaneModel";
+      aliases.put("sortType", listValues + ".sortType");
+      aliases.put("embeddedDataDown", listValues + ".embeddedDataDown");
+
+      if(checkBox) {
+         // list-values-pane shows Select First Item only for the check box, and only the check
+         // box setter calls setSelectFirstItemValue.
+         aliases.put("selectFirstItem", listValues + ".selectFirstItem");
+      }
+
+      // Write-back target. Named writeBack* because the plain "table"/"column" aliases below
+      // are the list's own query. The check box offers only the Target (its tree is
+      // variables-only, VSInputService passes onlyVars=true; AssemblyPropertyService refuses a
+      // non-variable table for it), never Column, Row or Write Back (bug #78579).
+      aliases.put("writeBackTable", "dataInputPaneModel.table");
+
+      if(!checkBox) {
+         aliases.put("writeBackColumn", "dataInputPaneModel.columnValue");
+         aliases.put("writeBackRow", "dataInputPaneModel.rowValue");
+         aliases.put("writeBackDirectly", "dataInputPaneModel.writeBackDirectly");
+      }
+
+      // "embedded"/"query" gate whether the static labels/values (staticLabels/staticValues
+      // below) are ever read at render/bind time: VSInputService's setListValues derives
+      // sourceType from these two flags alone, defaulting to NONE_SOURCE (labels/values stored
+      // but never used) when neither is set. Without a short name, the only way to discover/set
+      // "embedded" was get_assembly_properties(raw: true) (Redmine #76699/VFO-016).
       String comboBoxEditor = prefix + ".listValuesPaneModel.comboBoxEditorModel";
       aliases.put("embedded", comboBoxEditor + ".embedded");
       aliases.put("query", comboBoxEditor + ".query");
+      // Data type select: shown for all three list types, applied by all three setters.
+      aliases.put("dataType", comboBoxEditor + ".dataType");
+      // The "Embedded List Values" items (Redmine #80464): parallel String arrays, one entry per
+      // item. Not named labels/values, which differ by one letter from the plugin's "value" key
+      // (and from the combo box's list-source "column"). Judged by the list guards on the
+      // resolved path, and a write implies embedded:true (deriveEmbeddedFromStaticList).
+      aliases.put("staticLabels", comboBoxEditor + ".variableListDialogModel.labels");
+      aliases.put("staticValues", comboBoxEditor + ".variableListDialogModel.values");
 
       String editor = comboBoxEditor + ".selectionListDialogModel.selectionListEditorModel";
       aliases.put("table", editor + ".table");
       aliases.put("column", editor + ".column");
+      // The query's Value column and its Apply Selection checkbox (Redmine #81537), both shown by
+      // the Composer's List Values > Query > Edit dialog and applied by VSInputService for all
+      // three list types. "valueColumn" is the column whose values are submitted ("column", the
+      // Label column, is the one shown); the write path validates it like "column". The model
+      // field is `form`, the inverse of the Apply Selection checkbox
+      // (selection-list-editor.component.ts: localForm = !model.form), so the alias is named for
+      // the field's own sense (true = Apply Selection UNCHECKED), never "applySelection".
+      aliases.put("valueColumn", editor + ".value");
+      aliases.put("applySelectionDisabled", editor + ".form");
 
+      return aliases;
+   }
+
+   /**
+    * The ComboBox-only controls (Redmine #80464). The Composer shows each of them for a combo box
+    * alone -- Editable on {@code basic-general-pane} (the model flag {@code showEditableCheckbox}
+    * is set by the ComboBox read only), Calendar / Server Time Zone / Minimum and Maximum Date /
+    * Default Value under {@code combo-box-editor}'s {@code showCalendar}, and Format Date Values
+    * Sent to Query under {@code comboBox && isDateType} -- and {@code VSInputService} reads them
+    * back in the ComboBox setters only. The CheckBox and RadioButton setters never do, so the
+    * same raw paths are refused there through {@link #DEAD_FIELDS}.
+    *
+    * <p>{@code editable} resolves to {@code basicGeneralPaneModel.editable}, <b>not</b> the
+    * neighbouring {@code basicGeneralPaneModel.enabled} (see {@link #basicGeneral}): the latter
+    * is the misnamed leftover nothing reads. {@code noDefault} is deliberately not aliased: the
+    * server never reads it (the Composer just clears the default value).
+    */
+   private static Map<String, String> comboBoxOnly(Map<String, String> aliases, String prefix) {
+      aliases.put("editable", prefix + ".generalPropPaneModel.basicGeneralPaneModel.editable");
+      aliases.put("queryDateFormat", "dataInputPaneModel.queryDateFormat");
+      aliases.put("dateFormatPattern", "dataInputPaneModel.dateFormatPattern");
+      String editor = prefix + ".listValuesPaneModel.comboBoxEditorModel";
+      aliases.put("calendar", editor + ".calendar");
+      aliases.put("serverTZ", editor + ".serverTZ");
+      aliases.put("minDate", editor + ".minDate");
+      aliases.put("maxDate", editor + ".maxDate");
+      aliases.put("defaultValue", editor + ".defaultValue");
       return aliases;
    }
 
@@ -1353,8 +2077,7 @@ public final class PropertyAliases {
       aliases.put("label", sliderLabel + ".label");
       aliases.put("showMin", sliderLabel + ".minimum");
       aliases.put("showMax", sliderLabel + ".maximum");
-      aliases.put("showLabel", "inputLabelPaneModel.showLabel");
-      aliases.put("labelText", "inputLabelPaneModel.labelText");
+      inputLabel(aliases);
       dataInput(aliases);
       return aliases;
    }
@@ -1365,8 +2088,7 @@ public final class PropertyAliases {
       submitOnChange(aliases, "spinnerGeneralPaneModel");
       sizePosition(aliases, "spinnerGeneralPaneModel");
       numericRange(aliases, "spinnerGeneralPaneModel");
-      aliases.put("showLabel", "inputLabelPaneModel.showLabel");
-      aliases.put("labelText", "inputLabelPaneModel.labelText");
+      inputLabel(aliases);
       dataInput(aliases);
       return aliases;
    }
@@ -1376,8 +2098,34 @@ public final class PropertyAliases {
       dataGeneral(aliases, "textInputGeneralPaneModel");
       submitOnChange(aliases, "textInputGeneralPaneModel");
       sizePosition(aliases, "textInputGeneralPaneModel");
-      aliases.put("showLabel", "inputLabelPaneModel.showLabel");
-      aliases.put("labelText", "inputLabelPaneModel.labelText");
+      inputLabel(aliases);
+      // General pane (Redmine #80464). "Placeholder Text" is bound to the model's toolTip and
+      // "Default Text" to defaultText (textinput-general-pane). multiLine is live only for the
+      // Text input control type (the Composer disables it otherwise; PatchGuards refuses it),
+      // inputControl is the Input Control type select, normalized by AssemblyPropertyService.
+      aliases.put("placeholderText", "textInputGeneralPaneModel.toolTip");
+      aliases.put("defaultText", "textInputGeneralPaneModel.defaultText");
+      aliases.put("insetStyle", "textInputGeneralPaneModel.insetStyle");
+      aliases.put("multiLine", "textInputGeneralPaneModel.multiLine");
+      aliases.put("inputControl", "textInputColumnOptionPaneModel.type");
+      // Input Control editor. Each type has its own sub-editor, shown, applied and read back
+      // only while that type is selected, so the names carry the type; PatchGuards refuses a
+      // write to the editor of a type that is not selected (it would be dropped).
+      String option = "textInputColumnOptionPaneModel.";
+      for(String[] editor : new String[][] {
+         { "text", "textEditorModel" }, { "password", "passwordEditorModel" } })
+      {
+         aliases.put(editor[0] + "Pattern", option + editor[1] + ".pattern");
+         aliases.put(editor[0] + "ErrorMessage", option + editor[1] + ".errorMessage");
+      }
+      for(String[] editor : new String[][] {
+         { "date", "dateEditorModel" }, { "integer", "integerEditorModel" },
+         { "float", "floatEditorModel" } })
+      {
+         aliases.put(editor[0] + "Minimum", option + editor[1] + ".minimum");
+         aliases.put(editor[0] + "Maximum", option + editor[1] + ".maximum");
+         aliases.put(editor[0] + "ErrorMessage", option + editor[1] + ".errorMessage");
+      }
       dataInput(aliases);
       return aliases;
    }
@@ -1386,6 +2134,10 @@ public final class PropertyAliases {
       Map<String, String> aliases = new LinkedHashMap<>();
       dataGeneral(aliases, "rangeSliderGeneralPaneModel");
       sizePosition(aliases, "rangeSliderGeneralPaneModel");
+      // Bug #81419. The Composer enables this field only for a range slider inside a selection
+      // container, and the title it sizes shows only there; the plugin warns that a write
+      // outside one has no effect (#79154).
+      titleHeight(aliases, "rangeSliderGeneralPaneModel");
       title(aliases, "rangeSliderGeneralPaneModel");
       // Not submitOnChange(aliases, ...) -- a range slider keeps the same setting on its own
       // RangeSliderSizePaneModel instead of the shared GeneralPropPaneModel, and it is the
@@ -1445,6 +2197,11 @@ public final class PropertyAliases {
       Map<String, String> aliases = new LinkedHashMap<>();
       dataGeneral(aliases, "tabGeneralPaneModel");
       sizePosition(aliases, "tabGeneralPaneModel");
+      // The tab list dialog (Redmine #81420). labels is paired with assemblies by position and
+      // PatchGuards refuses a write that would break the pairing; the order itself is not an
+      // alias because it moves both lists at once: edit(op:'reorder_container_children').
+      aliases.put("tabLabels", "tabGeneralPaneModel.tabListPaneModel.labels");
+      aliases.put("bottomTabs", "tabGeneralPaneModel.bottomTabs");
       return aliases;
    }
 
@@ -1462,6 +2219,7 @@ public final class PropertyAliases {
       Map<String, String> aliases = new LinkedHashMap<>();
       dataGeneral(aliases, "tableViewGeneralPaneModel");
       sizePosition(aliases, "tableViewGeneralPaneModel");
+      titleHeight(aliases, "tableViewGeneralPaneModel");
       title(aliases, "tableViewGeneralPaneModel");
       aliases.put("tableStyle", "tableViewGeneralPaneModel.tableStylePaneModel.tableStyle");
       aliases.put("shrink", "calcTableAdvancedPaneModel.shrink");
@@ -1469,6 +2227,11 @@ public final class PropertyAliases {
       aliases.put("sortOthersLast", "calcTableAdvancedPaneModel.sortOthersLast");
       aliases.put("headerRowCount", "calcTableAdvancedPaneModel.headerRowCount");
       aliases.put("headerColCount", "calcTableAdvancedPaneModel.headerColCount");
+      // Bug #81419: like the header counts, applying a trailer count re-types the existing
+      // cells (CalcTablePropertyDialogService derives each cell's old row type from the old
+      // header and trailer counts).
+      aliases.put("trailerRowCount", "calcTableAdvancedPaneModel.trailerRowCount");
+      aliases.put("trailerColCount", "calcTableAdvancedPaneModel.trailerColCount");
 
       // General > Tip pane (Redmine #76516 item 1 follow-up) -- same TipPaneModel as chart()/
       // crosstab()/table() above, applied by setCalcTablePropertyModel exactly the same way. No
@@ -1488,6 +2251,27 @@ public final class PropertyAliases {
       // other type. Another reason these paths are declared rather than derived.
       basicGeneral(aliases, "groupContainerGeneralPane.generalPropPane");
       sizePosition(aliases, "groupContainerGeneralPane");
+
+      // Background image and scale panes (Redmine #81420). Same names as image(), applied by
+      // setGroupContainerPropertyDialogModel and refused by PatchGuards in the same combinations
+      // the shared image-scale-pane disables. Note imageScalePane is a top-level pane of the
+      // dialog model, not under groupContainerGeneralPane. The picked image stays a raw path, as
+      // on image(), because its value must name a node of the dialog's image tree.
+      String image = "groupContainerGeneralPane.staticImagePane.imagePreviewPaneModel";
+      aliases.put("alpha", image + ".alpha");
+      aliases.put("animateGIF", image + ".animateGifImage");
+      // Bug #81419: the picked image, which #81420 left as a raw path. PatchGuards'
+      // selected-image check (AssemblyPropertyService.requireKnownSelectedImage) keys on the
+      // path suffix, so the name reaches it too.
+      aliases.put("staticImage", image + ".selectedImage");
+      String scale = "imageScalePane";
+      aliases.put("scaleImage", scale + ".scaleImageChecked");
+      aliases.put("maintainAspectRatio", scale + ".maintainAspectRatio");
+      aliases.put("tile", scale + ".tile");
+      aliases.put("cellGridTop", scale + ".top");
+      aliases.put("cellGridLeft", scale + ".left");
+      aliases.put("cellGridBottom", scale + ".bottom");
+      aliases.put("cellGridRight", scale + ".right");
       return aliases;
    }
 
@@ -1584,15 +2368,37 @@ public final class PropertyAliases {
       return aliases;
    }
 
+   /**
+    * An embedded viewsheet assembly, mirroring the native "Viewsheet Properties" dialog
+    * (bug #80150): Name, Visible, Visible in External Viewsheets, and Top/Left. The model has no
+    * wrapper pane, so the paths are written out rather than built with {@link #basicGeneral}
+    * (which adds {@code enabled}/{@code refresh}, neither of which this dialog has). width/height
+    * are listed so a read shows the effective size, but are write-refused, see
+    * {@link #DEAD_FIELDS}. The Script tab stays with update_script, and the asset path is
+    * read-only (read_viewsheet_model embeddedPath/embeddedScope).
+    */
+   private static Map<String, String> embeddedViewsheet() {
+      Map<String, String> aliases = new LinkedHashMap<>();
+      String basic = "generalPropPaneModel.basicGeneralPaneModel";
+      aliases.put("name", basic + ".name");
+      aliases.put("visible", basic + ".visible");
+      aliases.put("primary", basic + ".primary");
+      aliases.put("top", "sizePositionPaneModel.top");
+      aliases.put("left", "sizePositionPaneModel.left");
+      aliases.put("width", "sizePositionPaneModel.width");
+      aliases.put("height", "sizePositionPaneModel.height");
+      return aliases;
+   }
+
    // ── the viewsheet's own properties ────────────────────────────────────────
 
    /**
     * {@code VSOptionsPaneModel} has no name field of its own — {@code alias} is the viewsheet
     * asset's display name, writable here exactly as {@code set_worksheet_properties} already
-    * exposes it for the sibling worksheet type. {@code screensPane} is excluded entirely: it
-    * reaches device layouts, print layout and screen sizing through {@code refLayoutName}, which
-    * is its own capability, not a corner of this one. {@code vsScriptPane} is excluded from the
-    * vocabulary the same way — see {@link #resolveForWrite} for why both write-refuse, and why
+    * exposes it for the sibling worksheet type. Of {@code screensPane} only the six screen-sizing
+    * scalars are aliased; device layouts and the print layout are their own capability
+    * ({@code manage_device_layout}, {@code set_print_layout}), not a corner of this one.
+    * {@code vsScriptPane} is excluded from the vocabulary the same way — see {@link #resolveForWrite} for why both write-refuse, and why
     * {@code filtersPane}/{@code localizationPane} are listed here (readable) but still refuse a
     * write.
     */
@@ -1611,6 +2417,12 @@ public final class PropertyAliases {
       aliases.put("maxRowsWarning", "vsOptionsPane.maxRowsWarning");
       aliases.put("hideNotifications", "vsOptionsPane.hideNotifications");
       aliases.put("listOnPortalTree", "vsOptionsPane.listOnPortalTree");
+      aliases.put("targetScreen", "screensPane.targetScreen");
+      aliases.put("templateWidth", "screensPane.templateWidth");
+      aliases.put("templateHeight", "screensPane.templateHeight");
+      aliases.put("scaleToScreen", "screensPane.scaleToScreen");
+      aliases.put("fitToWidth", "screensPane.fitToWidth");
+      aliases.put("balancePadding", "screensPane.balancePadding");
       // The "Customize" button under Prompt for Parameters (Redmine #76739) — a plain
       // String[]/String[] pair on ViewsheetParametersDialogModel, genuinely applied by
       // setViewsheetInfo via ViewsheetSettingsService.setViewsheetParameterInfo. Unlike
@@ -1623,12 +2435,12 @@ public final class PropertyAliases {
                   "vsOptionsPane.viewsheetParametersDialogModel.disabledParameters");
       // filtersPane and localizationPane are deliberately NOT aliased.
       //
-      // They are read-only, and they are whole object graphs rather than properties: aliasing them
-      // made every list/get response carry the entire localization component tree -- ~350 lines on
-      // a small sheet, and it grows with assembly count. That is a curated vocabulary paying a
-      // large cost for something it cannot even write. Reading them is still possible, and is what
-      // `raw: true` is for; resolveForWrite still refuses them by name, since it matches on the
-      // path rather than on membership in this map.
+      // They are whole object graphs rather than properties: aliasing them made every list/get
+      // response carry the entire localization component tree -- ~350 lines on a small sheet, and
+      // it grows with assembly count. Reading them is what `raw: true` is for; their two writable
+      // lists (FILTERS_SHARED_PATH, LOCALIZED_PATH) are written by raw path through
+      // SheetPaneListWriter; resolveForWrite refuses every other path under the panes, since it
+      // matches on the path rather than on membership in this map.
       // width/height/preview are deliberately absent. They are not sheet state: getViewsheetInfo
       // never populates them, so they read back as the Immutables defaults 0/0/false, and
       // setViewsheetInfo reads them only to size a one-off refresh. Writing one reported success

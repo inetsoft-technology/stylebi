@@ -515,6 +515,115 @@ public class VarSQLTest {
    }
 
    @Test
+   void rawUuidStrings_onlyExactUuidsAreUnquoted() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setRawUuidStrings(true);
+
+      for(String uuid : new String[] { "11111111-2222-3333-4444-555555555555", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                                       "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+                                       "1b4e28ba-2fa1-11d2-883f-0016d3cca427" })
+      {
+         assertEquals("WHERE id =  " + uuid + " ",
+                      varSql.replaceVariables("WHERE id = $(p)", vars("p", uuid)));
+      }
+
+      for(String text : new String[] { "11111111-2222-3333-4444-555555555555 OR 1=1", "11111111-2222-3333-4444-555555555555\n", "11111111-2222-3333-4444-555555555555 ", " 11111111-2222-3333-4444-555555555555",
+                                       "11111111-2222-3333-4444-555555555555'--", "{11111111-2222-3333-4444-555555555555}", "urn:uuid:11111111-2222-3333-4444-555555555555",
+                                       "11111111-2222-3333-4444-5555555555550", "1111111-2222-3333-4444-555555555555", "gggggggg-2222-3333-4444-555555555555",
+                                       "\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661-2222-3333-4444-555555555555", "" })
+      {
+         assertEquals("WHERE id =  '" + text.replace("'", "''") + "' ",
+                      varSql.replaceVariables("WHERE id = $(p)", vars("p", text)), text);
+      }
+   }
+
+   @Test
+   void quotedDateLiterals_unquotedTimestampDateTime() {
+      java.util.TimeZone saved = java.util.TimeZone.getDefault();
+
+      try {
+         VarSQL varSql = new VarSQL();
+         varSql.setSQLType(VarSQL.SQLType.STRING);
+         varSql.setQuotedDateLiterals(true);
+
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+         java.sql.Timestamp ts = java.sql.Timestamp.valueOf("2026-10-01 05:00:00");
+         assertEquals("WHERE ts >  '2026-10-01 05:00:00.000+0000' ",
+                      varSql.replaceVariables("WHERE ts > $(p)", vars("p", ts)));
+         assertEquals("WHERE d =  '2026-10-15' ",
+                      varSql.replaceVariables("WHERE d = $(p)",
+                                              vars("p", java.sql.Date.valueOf("2026-10-15"))));
+         assertEquals("WHERE t =  '08:30:15' ",
+                      varSql.replaceVariables("WHERE t = $(p)",
+                                              vars("p", java.sql.Time.valueOf("08:30:15"))));
+
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+         ts = java.sql.Timestamp.valueOf("2026-10-01 05:00:00");
+         assertEquals("WHERE ts >  '2026-10-01 05:00:00.000-0400' ",
+                      varSql.replaceVariables("WHERE ts > $(p)", vars("p", ts)));
+
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"));
+         ts = java.sql.Timestamp.valueOf("2026-10-01 05:00:00");
+         assertEquals("WHERE ts >  '2026-10-01 05:00:00.000+0530' ",
+                      varSql.replaceVariables("WHERE ts > $(p)", vars("p", ts)));
+      }
+      finally {
+         java.util.TimeZone.setDefault(saved);
+      }
+   }
+
+   @Test
+   void quotedDateLiterals_inList() {
+      java.util.TimeZone saved = java.util.TimeZone.getDefault();
+
+      try {
+         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+         VarSQL varSql = new VarSQL();
+         varSql.setSQLType(VarSQL.SQLType.STRING);
+         varSql.setQuotedDateLiterals(true);
+
+         assertEquals("WHERE d IN ( '2026-10-15' , '2026-10-16' )",
+                      varSql.replaceVariables("WHERE d IN ($(p))", vars("p", new java.sql.Date[] {
+                         java.sql.Date.valueOf("2026-10-15"), java.sql.Date.valueOf("2026-10-16") })));
+      }
+      finally {
+         java.util.TimeZone.setDefault(saved);
+      }
+   }
+
+   @Test
+   void quotedDateLiterals_quotedPositionUnchanged() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      java.sql.Date d = java.sql.Date.valueOf("2026-10-15");
+      String off = varSql.replaceVariables("WHERE d = '$(p)'", vars("p", d));
+      varSql.setQuotedDateLiterals(true);
+      assertEquals(off, varSql.replaceVariables("WHERE d = '$(p)'", vars("p", d)));
+      assertEquals("WHERE d = '2026-10-15'", off);
+   }
+
+   @Test
+   void quotedDateLiterals_offByDefault() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+
+      assertEquals("WHERE ts >  {ts '2026-10-01 05:00:00'} ",
+                   varSql.replaceVariables("WHERE ts > $(p)",
+                      vars("p", java.sql.Timestamp.valueOf("2026-10-01 05:00:00"))));
+   }
+
+   @Test
+   void rawUuidStrings_offByDefault() {
+      VarSQL varSql = new VarSQL();
+      varSql.setSQLType(VarSQL.SQLType.STRING);
+      varSql.setRawNumericStrings(true);
+
+      assertEquals("WHERE id =  '11111111-2222-3333-4444-555555555555' ",
+                   varSql.replaceVariables("WHERE id = $(p)", vars("p", "11111111-2222-3333-4444-555555555555")));
+      assertEquals("WHERE id =  5 ", varSql.replaceVariables("WHERE id = $(p)", vars("p", "5")));
+   }
+   @Test
    void backtickIdentifiers_trackedAndValueCannotEndIdentifier() {
       VarSQL varSql = new VarSQL();
       varSql.setSQLType(VarSQL.SQLType.STRING);

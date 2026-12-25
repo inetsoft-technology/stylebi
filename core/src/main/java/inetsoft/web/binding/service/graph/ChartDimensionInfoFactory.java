@@ -107,6 +107,11 @@ public abstract class ChartDimensionInfoFactory<M extends ChartDimensionRef>
             throw new RuntimeException(e);
          }
       }
+      else if(model.getNamedGroupInfo() == null) {
+         // Bug #82539: a model that reuses an existing ref (original descriptor) but carries no
+         // group means the caller dropped the group; clear it instead of keeping the old one.
+         ref.setNamedGroupInfo(null);
+      }
    }
 
    private final DataRefModelFactoryService refModelService;

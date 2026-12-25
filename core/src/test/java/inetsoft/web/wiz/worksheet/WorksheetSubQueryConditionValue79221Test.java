@@ -53,9 +53,10 @@ class WorksheetSubQueryConditionValue79221Test {
 
    private void fixture(String... otherTables) {
       ws = new Worksheet();
-      t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "STATE", "N", "D");
+      t = TestWorksheets.nonEmbeddedTableWithColumns(ws, "T", "STATE", "N", "D", "B");
       ((ColumnRef) t.getColumnSelection(false).getAttribute("N")).setDataType(XSchema.INTEGER);
       ((ColumnRef) t.getColumnSelection(false).getAttribute("D")).setDataType(XSchema.DATE);
+      ((ColumnRef) t.getColumnSelection(false).getAttribute("B")).setDataType(XSchema.BOOLEAN);
       ws.addAssembly(t);
 
       for(String name : otherTables) {
@@ -109,9 +110,18 @@ class WorksheetSubQueryConditionValue79221Test {
       return assertThrows(IllegalArgumentException.class, call::run).getMessage();
    }
 
-   private static void assertSubQueryRefusal(String message, String field, String table) {
+   private static void assertSubQueryRefusal(String message, String field, String table,
+                                             boolean specsAvailable)
+   {
+      String spec = "valueSpecs entry {index: ";
+      String remedy = specsAvailable
+         ? "carry it as a " + spec
+         : "take literal values only -- use set_conditions with a " + spec;
+
       assertTrue(message.contains("\"" + field + "\"") && message.contains("sub query value") &&
-                 message.contains("\"" + table + "\"") && message.contains("recreate"),
+                 message.contains("\"" + table + "\"") && message.contains(remedy) &&
+                 message.contains("valueType: \"subquery\", subQueryName: \"" + table + "\"") &&
+                 !message.contains("recreate") && !message.contains("cannot be created"),
                  message);
    }
 
@@ -183,7 +193,7 @@ class WorksheetSubQueryConditionValue79221Test {
 
       for(String field : List.of("STATE", "N", "D")) {
          assertSubQueryRefusal(
-            refusal(() -> set(field, List.of("Query[SUP]"))), field, "SUP");
+            refusal(() -> set(field, List.of("Query[SUP]"))), field, "SUP", true);
       }
 
       assertTrue(t.getPreConditionList() == null || t.getPreConditionList().isEmpty());
@@ -194,7 +204,7 @@ class WorksheetSubQueryConditionValue79221Test {
       fixture("SUP");
 
       assertSubQueryRefusal(
-         refusal(() -> set("STATE", List.of("CA", "Query[SUP]"))), "STATE", "SUP");
+         refusal(() -> set("STATE", List.of("CA", "Query[SUP]"))), "STATE", "SUP", true);
    }
 
    @Test
@@ -204,10 +214,10 @@ class WorksheetSubQueryConditionValue79221Test {
       for(String field : List.of("STATE", "N", "D")) {
          assertSubQueryRefusal(
             refusal(() -> WorksheetMutationSupport.addFilter(t, field, "=", "Query[SUP]")),
-            field, "SUP");
+            field, "SUP", false);
          assertSubQueryRefusal(
             refusal(() -> WorksheetMutationSupport.replaceFilter(t, field, "=", "Query[SUP]")),
-            field, "SUP");
+            field, "SUP", false);
       }
    }
 
@@ -216,7 +226,7 @@ class WorksheetSubQueryConditionValue79221Test {
       fixture("S[1]");
 
       assertSubQueryRefusal(
-         refusal(() -> set("STATE", List.of("Query[S[1]]"))), "STATE", "S[1]");
+         refusal(() -> set("STATE", List.of("Query[S[1]]"))), "STATE", "S[1]", true);
    }
 
    @Test
@@ -238,22 +248,72 @@ class WorksheetSubQueryConditionValue79221Test {
       set("STATE", List.of("my Query[SUP]"));
    }
 
-   // ----- write side: a resubmitted subquery valueSpec
+   // ----- boolean column: the strict true/false parse must not pre-empt the sub query handling
 
    @Test
-   void subqueryValueSpecResubmitIsRefusedAsReadOnlyOnStringAndIntegerColumns() {
+   void booleanColumnAcceptsSubQueryReadbackWithItsValueSpec() {
+      fixture("SUP");
+      ConditionValueSpec spec = new ConditionValueSpec(
+         "subquery", null, null, null, "SUP", "STATE", null, 0);
+
+      set("B", List.of("Query[SUP]"), spec);
+
+      Condition c = (Condition) ((ConditionItem)
+         ((ConditionList) t.getPreConditionList()).getItem(0)).getXCondition();
+      assertEquals(1, c.getValueCount());
+      assertInstanceOf(SubQueryValue.class, c.getValue(0));
+      assertEquals("SUP", ((SubQueryValue) c.getValue(0)).getQuery());
+   }
+
+   @Test
+   void booleanColumnRefusesBareSubQueryTextWithSubQueryGuidance() {
+      fixture("SUP");
+
+      assertSubQueryRefusal(refusal(() -> set("B", List.of("Query[SUP]"))), "B", "SUP", true);
+      assertSubQueryRefusal(
+         refusal(() -> WorksheetMutationSupport.addFilter(t, "B", "=", "Query[SUP]")),
+         "B", "SUP", false);
+      assertSubQueryRefusal(
+         refusal(() -> WorksheetMutationSupport.replaceFilter(t, "B", "=", "Query[SUP]")),
+         "B", "SUP", false);
+   }
+
+   @Test
+   void booleanColumnStillRefusesNonBooleanText() {
+      fixture("SUP");
+
+      for(String value : List.of("yes", "Query[NoSuchTable]")) {
+         assertTrue(refusal(() -> set("B", List.of(value))).contains("is not a boolean value"));
+         assertTrue(refusal(() -> WorksheetMutationSupport.addFilter(t, "B", "=", value))
+                       .contains("is not a boolean value"));
+      }
+   }
+
+   // ----- write side: a resubmitted subquery valueSpec
+
+   // Bug #79224 upgraded "subquery" from a read-only marker to a real, writable valueSpec (see
+   // WorksheetEditServiceMutatorsTest's own "Bug #79224" section for the full write-side coverage
+   // -- construction, correlation, alias resolution, and the sv.update(ws)-dependent evaluation
+   // test in WorksheetMutationSupportSubqueryEvaluationTest). The two tests below, originally
+   // written for the pre-#79224 read-only design, are kept here (not deleted) because they still
+   // exercise a real, still-correct boundary: an INCOMPLETE "subquery" valueSpec (missing the
+   // table/column identity #79224 actually requires) is refused, just with a different, more
+   // specific message than the old blanket "read-only marker" refusal.
+
+   @Test
+   void incompleteSubqueryValueSpecMissingSubQueryNameIsRefused() {
       fixture("SUP");
       ConditionValueSpec spec = new ConditionValueSpec("subquery", null, null, null, 0);
 
       for(String field : List.of("STATE", "N")) {
          String message = refusal(() -> set(field, List.of("Query[SUP]"), spec));
-         assertTrue(message.contains("'subquery' valueSpec is a read-only marker") &&
-                    message.contains("Composer"), message);
+         assertTrue(message.contains("'subquery' valueSpec needs a non-blank subQueryName"),
+                    message);
       }
    }
 
    @Test
-   void conditionValueSpecDeserializationIgnoresSubQueryIdentityFields() throws Exception {
+   void conditionValueSpecDeserializationCapturesSubQueryIdentityFields() throws Exception {
       ConditionValueSpec spec = new ObjectMapper().readValue(
          "{\"index\":0,\"valueType\":\"subquery\",\"subQueryName\":\"SUP\"," +
          "\"inSubQueryColumn\":\"STATE\",\"where\":{\"subQueryColumn\":\"CODE\"}}",
@@ -261,5 +321,12 @@ class WorksheetSubQueryConditionValue79221Test {
 
       assertEquals("subquery", spec.valueType());
       assertEquals(0, spec.index());
+      // Bug #79224: these identity fields used to be ignored (@JsonIgnoreProperties) because the
+      // write side only ever refused "subquery" outright; now that it actually resolves and
+      // constructs a SubQueryValue from them, they must deserialize for real.
+      assertEquals("SUP", spec.subQueryName());
+      assertEquals("STATE", spec.inSubQueryColumn());
+      assertEquals("CODE", spec.where().subQueryColumn());
+      assertNull(spec.where().currentTableColumn());
    }
 }

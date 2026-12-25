@@ -235,7 +235,10 @@ class FormTableInsertRowModeEndToEnd78395Test {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           rows,
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -248,6 +251,6 @@ class FormTableInsertRowModeEndToEnd78395Test {
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class),
                                           mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(ViewsheetPropertyDialogService.class));
+                                          mock(ViewsheetPropertyDialogService.class), null, null);
    }
 }
