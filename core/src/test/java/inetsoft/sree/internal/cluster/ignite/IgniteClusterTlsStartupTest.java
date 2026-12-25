@@ -21,10 +21,21 @@ import inetsoft.test.*;
 import inetsoft.util.ConfigurationContext;
 import inetsoft.util.LocalPasswordEncryptionFactory;
 import inetsoft.util.PasswordEncryption;
+import inetsoft.util.Tool;
 import inetsoft.util.config.ClusterConfig;
 import inetsoft.util.config.InetsoftConfig;
 import inetsoft.util.config.SecretsConfig;
+import org.apache.ignite.Ignite;
+import org.apache.ignite.Ignition;
+import org.apache.ignite.client.ClientRetryNonePolicy;
+import org.apache.ignite.client.IgniteClient;
+import org.apache.ignite.client.SslMode;
+import org.apache.ignite.configuration.ClientConfiguration;
+import org.apache.ignite.configuration.ClientConnectorConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
+import org.apache.ignite.spi.communication.tcp.TcpCommunicationSpi;
+import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
+import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
@@ -49,13 +60,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.*;
 import java.security.cert.X509Certificate;
+import java.util.Collections;
 import java.util.Date;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Bug #85244: a production node must not start without TLS when TLS is required, also when the CA
  * settings are present but cannot be used.
+ * <p>
+ * Bug #85236: the thin-client connector must require a certificate of the cluster CA, and the node
+ * attributes, which any peer or thin client receives, must not hold the system properties.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class,
@@ -83,6 +99,16 @@ class IgniteClusterTlsStartupTest {
 
    @BeforeAll
    static void createCertificateAuthority() throws Exception {
+      ClusterConfig config = new ClusterConfig();
+      setCertificateAuthority(config);
+      caCertificate = config.getCaCertificate();
+      caKey = config.getCaKey();
+   }
+
+   /**
+    * Sets a new certificate authority on a cluster configuration.
+    */
+   static void setCertificateAuthority(ClusterConfig config) throws Exception {
       if(Security.getProvider("BCFIPS") == null) {
          Security.addProvider(new BouncyCastleFipsProvider());
       }
@@ -106,8 +132,9 @@ class IgniteClusterTlsStartupTest {
             .setPassword(PASSWORD.toCharArray())
             .build();
 
-      caCertificate = toPem(certificate);
-      caKey = toPem(new JcaPKCS8Generator(pair.getPrivate(), encryptor));
+      config.setCaCertificate(toPem(certificate));
+      config.setCaKey(toPem(new JcaPKCS8Generator(pair.getPrivate(), encryptor)));
+      config.setCaKeyPassword(PASSWORD);
    }
 
    @BeforeEach
@@ -178,13 +205,118 @@ class IgniteClusterTlsStartupTest {
       assertNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
    }
 
+   @Test
+   void serverThinClientConnectorRequiresClusterCertificate() {
+      IgniteConfiguration config = IgniteCluster.getStartupConfig(tempDir);
+      ClientConnectorConfiguration connector = config.getClientConnectorConfiguration();
+      assertTrue(connector.isSslEnabled());
+      assertTrue(connector.isSslClientAuth());
+      assertTrue(connector.isUseIgniteSslContextFactory());
+      assertNull(config.getConnectorConfiguration());
+      assertArrayEquals(new String[0], config.getIncludeProperties());
+   }
+
+   @Test
+   void clientNodeHasNoConnectorsAndKeepsItsAddressAttribute() {
+      clusterConfig.setClientMode(true);
+      IgniteConfiguration config = IgniteCluster.getStartupConfig(tempDir);
+      assertNull(config.getClientConnectorConfiguration());
+      assertNull(config.getConnectorConfiguration());
+      assertArrayEquals(new String[0], config.getIncludeProperties());
+      // member names are built from it
+      assertEquals(Tool.getIP(), config.getUserAttributes().get("local.ip.addr"));
+   }
+
+   @Test
+   void withoutCertificateAuthorityTheThinClientPortStaysPlaintext() {
+      clusterConfig.setCaCertificate(null);
+      clusterConfig.setCaKey(null);
+      clusterConfig.setCaKeyPassword(null);
+      clusterConfig.setTlsDisabled(true);
+      IgniteConfiguration config = IgniteCluster.getStartupConfig(tempDir);
+      assertFalse(config.getClientConnectorConfiguration().isSslEnabled());
+      assertNull(config.getConnectorConfiguration());
+      assertArrayEquals(new String[0], config.getIncludeProperties());
+   }
+
+   @Test
+   void singleNodeWithCertificateAuthorityKeepsTheConnectorsOff() {
+      clusterConfig.setSingleNode(true);
+      IgniteConfiguration config = IgniteCluster.getStartupConfig(tempDir);
+      assertNotNull(config.getSslContextFactory());
+      assertNull(config.getClientConnectorConfiguration());
+      assertNull(config.getConnectorConfiguration());
+   }
+
+   /**
+    * A real node with the certificates the product generates.
+    */
+   @Test
+   void thinClientNeedsClusterCertificateAndSeesNoSystemProperties() throws Exception {
+      int[] ports = IgniteClusterTestUtils.freePorts(3);
+      TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
+      ipFinder.setAddresses(Collections.singletonList("127.0.0.1:" + ports[0]));
+      TcpDiscoverySpi discovery = new TcpDiscoverySpi();
+      discovery.setLocalAddress("127.0.0.1");
+      discovery.setLocalPort(ports[0]);
+      discovery.setLocalPortRange(0);
+      discovery.setIpFinder(ipFinder);
+      TcpCommunicationSpi communication = new TcpCommunicationSpi();
+      communication.setLocalAddress("127.0.0.1");
+      communication.setLocalPort(ports[1]);
+      communication.setLocalPortRange(0);
+
+      System.setProperty(SECRET_PROPERTY, "secret");
+
+      try {
+         IgniteConfiguration config = IgniteCluster.getStartupConfig(tempDir);
+         config.setIgniteInstanceName("bug85236-" + UUID.randomUUID());
+         config.setLocalHost("127.0.0.1");
+         config.setDiscoverySpi(discovery);
+         config.setCommunicationSpi(communication);
+         // the TLS settings of the connector are the ones under test
+         config.getClientConnectorConfiguration().setHost("127.0.0.1").setPort(ports[2])
+            .setPortRange(0);
+
+         try(Ignite node = Ignition.start(config)) {
+            assertNull(node.cluster().localNode().attribute(SECRET_PROPERTY));
+            String address = "127.0.0.1:" + ports[2];
+
+            assertThrows(Exception.class, () -> {
+               try(IgniteClient ignored = Ignition.startClient(clientConfiguration(address))) {
+                  fail("a plaintext thin client connected");
+               }
+            });
+
+            ClientConfiguration secured = clientConfiguration(address)
+               .setSslMode(SslMode.REQUIRED)
+               .setSslContextFactory(config.getSslContextFactory());
+
+            try(IgniteClient client = Ignition.startClient(secured)) {
+               assertEquals(1, client.cluster().forServers().nodes().size());
+            }
+         }
+      }
+      finally {
+         System.clearProperty(SECRET_PROPERTY);
+      }
+   }
+
+   private static ClientConfiguration clientConfiguration(String address) {
+      return new ClientConfiguration()
+         .setAddresses(address)
+         .setPartitionAwarenessEnabled(false)
+         .setClusterDiscoveryEnabled(false)
+         .setRetryPolicy(new ClientRetryNonePolicy());
+   }
+
    private void assertStartupRefused() {
       IllegalStateException ex = assertThrows(
          IllegalStateException.class, () -> IgniteCluster.getStartupConfig(tempDir));
       assertTrue(ex.getMessage().contains("TLS could not be set up"), ex.getMessage());
    }
 
-   private static void deleteKeyStores() throws IOException {
+   static void deleteKeyStores() throws IOException {
       Path home = Path.of(ConfigurationContext.getContext().getHome());
       Files.deleteIfExists(home.resolve("node.jks"));
       Files.deleteIfExists(home.resolve("trust.jks"));
@@ -200,6 +332,7 @@ class IgniteClusterTlsStartupTest {
       return buffer.toString();
    }
 
+   private static final String SECRET_PROPERTY = "inetsoft.test.bug85236";
    private static final String PASSWORD = "Test-Ca-Password-85244";
    // the FIPS provider rejects a password shorter than 14 characters before it tries it
    private static final String WRONG_PASSWORD = "Wrong-Ca-Password-85244";

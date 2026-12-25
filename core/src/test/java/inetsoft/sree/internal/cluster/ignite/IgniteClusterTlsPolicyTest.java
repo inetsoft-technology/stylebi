@@ -99,6 +99,7 @@ class IgniteClusterTlsPolicyTest {
       assertEquals(Level.WARN, event.getLevel());
       assertTrue(event.getFormattedMessage().contains("cluster.tlsDisabled"));
       assertTrue(event.getFormattedMessage().contains("any node that can reach"));
+      assertTrue(event.getFormattedMessage().contains("thin-client port"));
    }
 
    @Test

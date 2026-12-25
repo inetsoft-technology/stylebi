@@ -118,8 +118,11 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       if(clusterConfig.isTlsDisabled()) {
          LOG.warn("Cluster TLS is turned off by cluster.tlsDisabled. Nothing authenticates the " +
                   "nodes that join the cluster: any node that can reach the discovery port " +
-                  "can join it. Configure cluster.caCertificate, cluster.caKey and " +
-                  "cluster.caKeyPassword and remove cluster.tlsDisabled to secure the cluster.");
+                  "can join it. If the CA settings are not complete, the thin-client port " +
+                  "(10800 and up) is also unauthenticated, so anyone who can reach it can read " +
+                  "cluster data and node attributes. Configure cluster.caCertificate, " +
+                  "cluster.caKey and cluster.caKeyPassword and remove cluster.tlsDisabled to " +
+                  "secure the cluster.");
          return;
       }
 
@@ -344,6 +347,11 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
       boolean clientMode = clusterConfig.isClientMode();
       config.setClientMode(clientMode);
+      // Bug #85236: node attributes are sent to every peer and thin client, so they must not
+      // hold the environment variables and system properties
+      config.setIncludeProperties(new String[0]);
+      // the binary REST protocol is not used
+      config.setConnectorConfiguration(null);
 
       if(workDir == null) {
          String workDirProp = System.getProperty("inetsoftClusterDir");
@@ -390,6 +398,12 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          TcpCommunicationSpi communicationSpi = new TcpCommunicationSpi();
          communicationSpi.setForceClientToServerConnections(true);
          config.setCommunicationSpi(communicationSpi);
+         // no thin client connects to a client node
+         config.setClientConnectorConfiguration(null);
+         // member names are built from this, and system properties are not node attributes
+         Map<String, Object> attributes = new HashMap<>();
+         attributes.put("local.ip.addr", Tool.getIP());
+         config.setUserAttributes(attributes);
       }
       else {
          int[] includedEvents = new int[]{
@@ -462,6 +476,14 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
          if(sslContextFactory != null) {
             config.setSslContextFactory(sslContextFactory);
+
+            // the thin-client connector does not follow the node's TLS settings by itself
+            if(!clusterConfig.isSingleNode()) {
+               config.setClientConnectorConfiguration(new ClientConnectorConfiguration()
+                  .setSslEnabled(true)
+                  .setUseIgniteSslContextFactory(true)
+                  .setSslClientAuth(true));
+            }
          }
 
 //         config.setMetricExporterSpi(new LogExporterSpi());
