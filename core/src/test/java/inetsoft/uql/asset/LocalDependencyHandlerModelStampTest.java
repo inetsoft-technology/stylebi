@@ -20,10 +20,13 @@ package inetsoft.uql.asset;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.service.DataSourceRegistry;
+import inetsoft.uql.viewsheet.TableVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.gui.ObjectInfo;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +42,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -111,6 +115,10 @@ class LocalDependencyHandlerModelStampTest {
       XLogicalModel model = new XLogicalModel(LM);
       model.setPartition("view");
       model.setLastModified(STAMP);
+      XEntity entity = new XEntity("e");
+      entity.addAttribute(new XAttribute("a", "t", "c"));
+      entity.addAttribute(new XAttribute("b", "t", "d"));
+      model.addEntity(entity);
       stored.put("L:" + DS + "/" + LM, model);
    }
 
@@ -120,6 +128,7 @@ class LocalDependencyHandlerModelStampTest {
       Worksheet ws = new Worksheet();
       BoundTableAssembly table = new BoundTableAssembly(ws, "t");
       table.setSourceInfo(new SourceInfo(SourceInfo.MODEL, DS, LM));
+      table.setColumnSelection(columns("a"));
       ws.addAssembly(table);
       AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
                                         "/ws", null);
@@ -140,6 +149,9 @@ class LocalDependencyHandlerModelStampTest {
       base.setProperty("source", LM);
       base.setProperty("mainType", ObjectInfo.LOGICAL_MODEL);
       vs.setBaseEntry(base);
+      TableVSAssembly table = new TableVSAssembly(vs, "t");
+      table.setColumnSelection(columns("a"));
+      vs.addAssembly(table);
       AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
                                         "/vs", null);
 
@@ -173,6 +185,57 @@ class LocalDependencyHandlerModelStampTest {
       base.addLogicalModel(child, false);
 
       assertNotEquals(STAMP, base.getLogicalModel(EXT).getLastModified());
+   }
+
+   // Bug #85472: a save that changes nothing in the lists doesn't write the model
+   @Test
+   void unchangedResave_doesNotWriteTheModel() throws Exception {
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                        "/ws", null);
+      handler.updateSheetDependencies(worksheet("a", "b"), null, sheet, false);
+      clearInvocations(repository);
+
+      handler.updateSheetDependencies(worksheet("a", "b"), worksheet("a", "b"), sheet, false);
+
+      verify(repository, never()).updateDataModel(any());
+   }
+
+   // Bug #85472: the model still lists the sheet, only one attribute stops listing it
+   @Test
+   void droppedColumn_writesTheModelOnce() throws Exception {
+      AssetEntry sheet = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                        "/ws", null);
+      handler.updateSheetDependencies(worksheet("a", "b"), null, sheet, false);
+      clearInvocations(repository);
+
+      handler.updateSheetDependencies(worksheet("a"), worksheet("a", "b"), sheet, false);
+
+      verify(repository).updateDataModel(any());
+      XLogicalModel model = dataModel.getLogicalModel(LM);
+      assertArrayEquals(new Object[] { sheet }, model.getOuterDependencies());
+      assertArrayEquals(new Object[] { sheet },
+                        model.getEntity("e").getAttribute("a").getOuterDependencies());
+      assertArrayEquals(new Object[0],
+                        model.getEntity("e").getAttribute("b").getOuterDependencies());
+   }
+
+   private static Worksheet worksheet(String... attributes) {
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly table = new BoundTableAssembly(ws, "t");
+      table.setSourceInfo(new SourceInfo(SourceInfo.MODEL, DS, LM));
+      table.setColumnSelection(columns(attributes));
+      ws.addAssembly(table);
+      return ws;
+   }
+
+   private static ColumnSelection columns(String... attributes) {
+      ColumnSelection columns = new ColumnSelection();
+
+      for(String attribute : attributes) {
+         columns.addAttribute(new ColumnRef(new AttributeRef("e", attribute)));
+      }
+
+      return columns;
    }
 
    private static String key(Object entry) {

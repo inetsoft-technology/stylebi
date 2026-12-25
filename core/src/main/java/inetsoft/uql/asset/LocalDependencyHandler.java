@@ -280,40 +280,19 @@ public class LocalDependencyHandler implements DependencyHandler {
     */
    private void updateAttributesDependency(ColumnSelection columns,
                                                   String dxname, String logicalName,
-                                                  Object entry, boolean add, boolean cache)
+                                                  Object entry, boolean add, boolean cache,
+                                                  OuterChanges changes)
       throws Exception
    {
       if(columns == null || dxname == null || logicalName == null || entry == null) {
          return;
       }
 
-      XRepository xrep = getXRepository();
-      DependencyStorageService.Batch batch = DependencyStorageService.currentBatch();
+      ModelWork work = findModelWork(changes, getXRepository(), dxname, logicalName, logicalName);
 
-      if(batch != null) {
-         ModelWork work = getModelWork(batch, xrep, dxname, logicalName, logicalName);
-
-         if(work != null) {
-            updateAttributesDependency(work.working, columns, entry, add, cache);
-            work.saved = true;
-         }
-
-         return;
-      }
-
-      XDataModel xdm = xrep.getDataModel(dxname);
-
-      if(xdm == null) {
-         return;
-      }
-
-      XLogicalModel logical = xdm.getLogicalModel(logicalName);
-
-      if(logical != null) {
-         updateAttributesDependency(logical, columns, entry, add, cache);
-         // dependency bookkeeping, the model itself is not modified
-         xdm.addLogicalModel(logical, false);
-         xrep.updateDataModel(xdm.clone());
+      if(work != null) {
+         updateAttributesDependency(work.working, columns, entry, add, cache);
+         work.saved = true;
       }
    }
 
@@ -355,14 +334,52 @@ public class LocalDependencyHandler implements DependencyHandler {
    }
 
    /**
+    * Writes the data sources whose outer dependencies were collected in the changes, once each,
+    * applying only the changed entries to the data source as it is stored now. A data source
+    * whose list already matches is not written.
+    */
+   private void flushDataSourceChanges(Map<String, Map<Object, Boolean>> dataSources) {
+      for(Map.Entry<String, Map<Object, Boolean>> source : dataSources.entrySet()) {
+         try {
+            XDataSource dataSource = getXRepository().getDataSource(source.getKey());
+
+            if(dataSource == null) {
+               continue;
+            }
+
+            boolean changed = false;
+
+            for(Map.Entry<Object, Boolean> e : source.getValue().entrySet()) {
+               changed |= e.getValue() ? dataSource.addOuterDependency(e.getKey()) :
+                  dataSource.removeOuterDependency(e.getKey());
+            }
+
+            if(changed) {
+               // Use registry directly to avoid expensive query re-processing in
+               // XEngine.updateDataSource() which causes severe lock contention when many
+               // worksheets are processed in parallel
+               DataSourceRegistry.getRegistry()
+                  .setDataSource(dataSource, null, false, false, false, true);
+            }
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to update the outer dependencies of data source: {}",
+                     source.getKey(), ex);
+         }
+      }
+   }
+
+   /**
     * Update direct data source dependency.
     *
-    * @param dsName the query name.
-    * @param entry  the AssetEntry which using this query as source.
-    * @param add    if true add dependency, else remove.
+    * @param dsName  the query name.
+    * @param entry   the AssetEntry which using this query as source.
+    * @param add     if true add dependency, else remove.
+    * @param changes collects the changes of the data sources' outer dependencies.
     */
    private void updateDataSourceDependency(String dsName, String tname, Object entry,
-                                                  boolean add, boolean cache)
+                                                  boolean add, boolean cache,
+                                                  OuterChanges changes)
       throws Exception
    {
       if(dsName == null || entry == null) {
@@ -386,7 +403,6 @@ public class LocalDependencyHandler implements DependencyHandler {
       String id = DependencyHandler.getUniqueSource(dsName, tname);
 
       if(add) {
-         dataSource.addOuterDependency(entry);
          addDependencyToFile(getAssetId(id, AssetEntry.Type.DATA_SOURCE),
             (AssetObject) entry, cache);
 
@@ -397,14 +413,23 @@ public class LocalDependencyHandler implements DependencyHandler {
          }
       }
       else {
-         dataSource.removeOuterDependency(entry);
          removeDependencyFromFile(getAssetId(id, AssetEntry.Type.DATA_SOURCE),
                  (AssetObject) entry);
+
+         if(batch != null) {
+            // not collected, the additions deferred by the import must come after the removal
+            if(dataSource.removeOuterDependency(entry)) {
+               DataSourceRegistry.getRegistry()
+                  .setDataSource(dataSource, null, false, false, false, true);
+            }
+
+            return;
+         }
       }
 
-      // Use registry directly to avoid expensive query re-processing in XEngine.updateDataSource()
-      // which causes severe lock contention when many worksheets are processed in parallel
-      DataSourceRegistry.getRegistry().setDataSource(dataSource, null, false, false, false, true);
+      // Bug #85472, written once after the whole sheet, and only if the list really changes. Each
+      // write queues behind a running storage export.
+      changes.dataSources.computeIfAbsent(dsName, k -> new LinkedHashMap<>()).put(entry, add);
    }
 
    /**
@@ -903,12 +928,18 @@ public class LocalDependencyHandler implements DependencyHandler {
    public void updateSheetDependencies(AbstractSheet sheet, AbstractSheet osheet,
                                               AssetEntry entry, boolean cache)
    {
+      // collect both passes, so that what is removed and added again is not written at all
+      OuterChanges changes = new OuterChanges();
+
       try {
-         updateSheetDependencies(osheet, entry, false, cache);
-         updateSheetDependencies(sheet, entry, true, cache);
+         updateSheetDependencies(osheet, entry, false, cache, changes);
+         updateSheetDependencies(sheet, entry, true, cache, changes);
       }
       catch(Exception ex) {
          LOG.warn("Failed to update the dependencies for the sheet: " + entry.getName(), ex);
+      }
+      finally {
+         flushOuterChanges(changes);
       }
    }
 
@@ -935,15 +966,38 @@ public class LocalDependencyHandler implements DependencyHandler {
                                               boolean cache)
       throws Exception
    {
+      OuterChanges changes = new OuterChanges();
+
+      try {
+         updateSheetDependencies(sheet, entry, add, cache, changes);
+      }
+      finally {
+         flushOuterChanges(changes);
+      }
+   }
+
+   private void updateSheetDependencies(AbstractSheet sheet, AssetEntry entry, boolean add,
+                                        boolean cache, OuterChanges changes)
+      throws Exception
+   {
       if(sheet == null || entry == null) {
          return;
       }
 
       if(entry.isWorksheet()) {
-         updateWorksheetDependencies((Worksheet) sheet, entry, add, cache);
+         updateWorksheetDependencies((Worksheet) sheet, entry, add, cache, changes);
       }
       else if(entry.isViewsheet() && sheet instanceof Viewsheet) {
-         updateViewsheetDependencies((Viewsheet) sheet, entry, add, cache);
+         updateViewsheetDependencies((Viewsheet) sheet, entry, add, cache, changes);
+      }
+   }
+
+   private void flushOuterChanges(OuterChanges changes) {
+      flushDataSourceChanges(changes.dataSources);
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
+
+      for(String prefix : changes.models.prefixes) {
+         flushModels(repository, orgId, prefix, changes.models.works.values());
       }
    }
 
@@ -1149,7 +1203,7 @@ public class LocalDependencyHandler implements DependencyHandler {
     * @param add   if true add dependency, else remove.
     */
    private void updateWorksheetDependencies(Worksheet ws, AssetEntry entry, boolean add,
-                                                   boolean cache)
+                                                   boolean cache, OuterChanges changes)
       throws Exception
    {
       Assembly[] arr = ws.getAssemblies();
@@ -1210,15 +1264,15 @@ public class LocalDependencyHandler implements DependencyHandler {
          // update dependencies for the xattributes of the logial model.
          if(source.getType() == XSourceInfo.MODEL) {
             updateAttributesDependency(columnSelection, source.getPrefix(),
-                                       source.getSource(), entry, add, cache);
+                                       source.getSource(), entry, add, cache, changes);
             updateModelDependency(DependencyHandler.getUniqueSource(source.getPrefix(), source.getSource()),
                                   entry, add, cache);
          }
          else if(source.getType() == XSourceInfo.PHYSICAL_TABLE) {
-            updateDataSourceDependency(source.getPrefix(), null, entry, add, cache);
+            updateDataSourceDependency(source.getPrefix(), null, entry, add, cache, changes);
          }
          else if(source.getType() == XSourceInfo.CUBE) {
-            updateDataSourceDependency(source.getPrefix(), null, entry, add, cache);
+            updateDataSourceDependency(source.getPrefix(), null, entry, add, cache, changes);
          }
          // fix tabular source's dependency.
          else if(source.getType() == XSourceInfo.DATASOURCE) {
@@ -1324,7 +1378,7 @@ public class LocalDependencyHandler implements DependencyHandler {
     * @param add   if true add dependency, else remove.
     */
    private void updateViewsheetDependencies(Viewsheet vs, AssetEntry entry, boolean add,
-                                                   boolean cache)
+                                                   boolean cache, OuterChanges changes)
       throws Exception
    {
       AssetEntry base = vs.getBaseEntry();
@@ -1380,7 +1434,7 @@ public class LocalDependencyHandler implements DependencyHandler {
             return;
          }
 
-         updateDataSourceDependency(base.getProperty("prefix"), null, entry, add, cache);
+         updateDataSourceDependency(base.getProperty("prefix"), null, entry, add, cache, changes);
          return;
       }
 
@@ -1398,73 +1452,21 @@ public class LocalDependencyHandler implements DependencyHandler {
          return;
       }
 
-      XRepository xrep = getXRepository();
-      DependencyStorageService.Batch batch = DependencyStorageService.currentBatch();
-
-      if(batch != null) {
-         updateLogicalModelsDeferred(batch, xrep, vs, base, entry, add, cache);
-         return;
-      }
-
-      XDataModel xdm = xrep.getDataModel(base.getProperty("prefix"));
-
-      if(xdm != null) {
-         List<XLogicalModel> logicalModels = new ArrayList<>();
-         XLogicalModel logicalModel = xdm.getLogicalModel(base.getProperty("source"));
-         logicalModels.add(logicalModel);
-
-         if(logicalModel != null) {
-            String[] extendModelNames = logicalModel.getLogicalModelNames();
-
-             for(String extendModelName : extendModelNames) {
-                 logicalModels.add(logicalModel.getLogicalModel(extendModelName));
-             }
-         }
-
-         updateModelDependency(
-            DependencyHandler.getUniqueSource(base.getProperty("prefix"), base.getProperty("source")),
-            entry, add, cache);
-
-         for(XLogicalModel logical : logicalModels) {
-            if(logical == null) {
-               continue;
-            }
-
-            Assembly[] arr = vs.getAssemblies();
-
-            for(Assembly assembly : arr) {
-               if(assembly != null) {
-                  updateAttributesDependency((VSAssembly) assembly, entry, logical, add, cache);
-               }
-            }
-
-            if(logical.getConnection() != null || logical.getBaseModel() != null) {
-                assert logicalModel != null;
-                logicalModel.addLogicalModel(logical, false, false);
-            }
-            else {
-               // dependency bookkeeping, the model itself is not modified
-               xdm.addLogicalModel(logical, false);
-            }
-
-            xrep.updateDataModel(xdm.clone());
-         }
-      }
+      updateLogicalModels(changes, getXRepository(), vs, base, entry, add, cache);
    }
 
    /**
-    * The logical model part of {@link #updateViewsheetDependencies} while an import batch is open:
-    * the outer dependencies are changed on in-memory copies of the models, which are written once
-    * per model when the batch is flushed.
+    * The logical model part of {@link #updateViewsheetDependencies}: the outer dependencies are
+    * changed on in-memory copies of the models, which are written once per model when the sheet,
+    * or the open import batch, is flushed.
     */
-   private void updateLogicalModelsDeferred(DependencyStorageService.Batch batch,
-                                            XRepository xrep, Viewsheet vs, AssetEntry base,
-                                            AssetEntry entry, boolean add, boolean cache)
+   private void updateLogicalModels(OuterChanges changes, XRepository xrep, Viewsheet vs,
+                                    AssetEntry base, AssetEntry entry, boolean add, boolean cache)
       throws Exception
    {
       String prefix = base.getProperty("prefix");
       String source = base.getProperty("source");
-      ModelWork top = getModelWork(batch, xrep, prefix, source, source);
+      ModelWork top = findModelWork(changes, xrep, prefix, source, source);
 
       if(top == null && xrep.getDataModel(prefix) == null) {
          return;
@@ -1475,7 +1477,7 @@ public class LocalDependencyHandler implements DependencyHandler {
 
       if(top != null) {
          for(String extendName : top.working.getLogicalModelNames()) {
-            works.add(getModelWork(batch, xrep, prefix, source, extendName));
+            works.add(findModelWork(changes, xrep, prefix, source, extendName));
          }
       }
 
@@ -1497,6 +1499,19 @@ public class LocalDependencyHandler implements DependencyHandler {
    }
 
    /**
+    * Gets the copy of a model to change: the one of the open import batch, or else the one of the
+    * current sheet update.
+    */
+   private ModelWork findModelWork(OuterChanges changes, XRepository xrep, String prefix,
+                                   String source, String name)
+      throws Exception
+   {
+      DependencyStorageService.Batch batch = DependencyStorageService.currentBatch();
+      return batch != null ? getModelWork(batch, xrep, prefix, source, name) :
+         getModelWork(changes.models, xrep, prefix, source, name);
+   }
+
+   /**
     * Gets the in-memory copy of a logical model (or of a model that extends it) that the open
     * batch keeps for the import, reading it from the data model the first time.
     *
@@ -1509,6 +1524,21 @@ public class LocalDependencyHandler implements DependencyHandler {
       String orgId = OrganizationManager.getInstance().getCurrentOrgID();
       DeferredModels deferred =
          batch.attachment(Arrays.asList(this, "logicalModels", orgId), DeferredModels::new);
+      boolean flushed = deferred.prefixes.contains(prefix);
+      ModelWork work = getModelWork(deferred, xrep, prefix, source, name);
+
+      if(work != null && !flushed) {
+         batch.addFlushAction(
+            () -> flushModels(xrep, orgId, prefix, deferred.works.values()));
+      }
+
+      return work;
+   }
+
+   private ModelWork getModelWork(DeferredModels deferred, XRepository xrep,
+                                  String prefix, String source, String name)
+      throws Exception
+   {
       List<String> key = Arrays.asList(prefix, source, name);
       ModelWork work = deferred.works.get(key);
 
@@ -1524,12 +1554,7 @@ public class LocalDependencyHandler implements DependencyHandler {
 
       work = new ModelWork(prefix, source, name, read.model, snapshotOuters(read.model));
       deferred.works.put(key, work);
-
-      if(deferred.prefixes.add(prefix)) {
-         batch.addFlushAction(
-            () -> flushModels(xrep, orgId, prefix, deferred.works.values()));
-      }
-
+      deferred.prefixes.add(prefix);
       return work;
    }
 
@@ -1555,8 +1580,9 @@ public class LocalDependencyHandler implements DependencyHandler {
    }
 
    /**
-    * Writes the logical models changed during an import, once each, applying only the outer
-    * dependencies the import added or removed to the model as it is stored now.
+    * Writes the logical models changed by a sheet update or an import, once each, applying only
+    * the outer dependencies it added or removed to the model as it is stored now. A model whose
+    * lists did not change is not written.
     */
    private void flushModels(XRepository xrep, String orgId, String prefix,
                             Collection<ModelWork> allWorks)
@@ -1579,14 +1605,21 @@ public class LocalDependencyHandler implements DependencyHandler {
             }
 
             for(ModelWork work : works) {
-               XModelRead read = readModel(xrep, prefix, work.source, work.name);
+               Map<String, Set<Object>> outers = snapshotOuters(work.working);
 
-               if(read == null ||
-                  !applyOuterChanges(read.model, work.base, snapshotOuters(work.working)))
-               {
+               if(outers.equals(work.base)) {
                   continue;
                }
 
+               XModelRead read = readModel(xrep, prefix, work.source, work.name);
+
+               if(read == null) {
+                  continue;
+               }
+
+               // the attributes of a copy read from the registry share their lists with the cached
+               // one, so applying the changes can't tell whether the stored model changes
+               applyOuterChanges(read.model, work.base, outers);
                XLogicalModel logical = read.model;
 
                if(logical.getConnection() != null || logical.getBaseModel() != null) {
@@ -1618,9 +1651,9 @@ public class LocalDependencyHandler implements DependencyHandler {
    /**
     * Copies the outer dependencies of a model and of its attributes, by path.
     */
-   private static Map<String, List<Object>> snapshotOuters(XLogicalModel model) {
-      Map<String, List<Object>> map = new HashMap<>();
-      map.put(MODEL_PATH, new ArrayList<>(Arrays.asList(model.getOuterDependencies())));
+   private static Map<String, Set<Object>> snapshotOuters(XLogicalModel model) {
+      Map<String, Set<Object>> map = new HashMap<>();
+      map.put(MODEL_PATH, new HashSet<>(Arrays.asList(model.getOuterDependencies())));
       Enumeration<XEntity> entities = model.getEntities();
 
       while(entities.hasMoreElements()) {
@@ -1630,7 +1663,7 @@ public class LocalDependencyHandler implements DependencyHandler {
          while(attributes.hasMoreElements()) {
             XAttribute attribute = attributes.nextElement();
             map.put(entity.getName() + "\u0000" + attribute.getName(),
-                    new ArrayList<>(Arrays.asList(attribute.getOuterDependencies())));
+                    new HashSet<>(Arrays.asList(attribute.getOuterDependencies())));
          }
       }
 
@@ -1639,21 +1672,16 @@ public class LocalDependencyHandler implements DependencyHandler {
 
    /**
     * Applies the difference between two snapshots to a model.
-    *
-    * @return true if the model changed.
     */
-   private static boolean applyOuterChanges(XLogicalModel target, Map<String, List<Object>> base,
-                                            Map<String, List<Object>> changed)
+   private static void applyOuterChanges(XLogicalModel target, Map<String, Set<Object>> base,
+                                         Map<String, Set<Object>> changed)
    {
-      boolean result = false;
       Set<String> paths = new LinkedHashSet<>(changed.keySet());
       paths.addAll(base.keySet());
 
       for(String path : paths) {
-         List<Object> before = base.getOrDefault(path, Collections.emptyList());
-         List<Object> after = changed.getOrDefault(path, Collections.emptyList());
-         Set<Object> beforeSet = new HashSet<>(before);
-         Set<Object> afterSet = new HashSet<>(after);
+         Set<Object> before = base.getOrDefault(path, Collections.emptySet());
+         Set<Object> after = changed.getOrDefault(path, Collections.emptySet());
          XAttribute attribute = null;
 
          if(!MODEL_PATH.equals(path)) {
@@ -1667,21 +1695,27 @@ public class LocalDependencyHandler implements DependencyHandler {
          }
 
          for(Object o : after) {
-            if(!beforeSet.contains(o)) {
-               result |= attribute == null ? target.addOuterDependency(o) :
+            if(!before.contains(o)) {
+               if(attribute == null) {
+                  target.addOuterDependency(o);
+               }
+               else {
                   attribute.addOuterDependency(o);
+               }
             }
          }
 
          for(Object o : before) {
-            if(!afterSet.contains(o)) {
-               result |= attribute == null ? target.removeOuterDependency(o) :
+            if(!after.contains(o)) {
+               if(attribute == null) {
+                  target.removeOuterDependency(o);
+               }
+               else {
                   attribute.removeOuterDependency(o);
+               }
             }
          }
       }
-
-      return result;
    }
 
    private static final class DeferredModels {
@@ -1689,9 +1723,19 @@ public class LocalDependencyHandler implements DependencyHandler {
       final Set<String> prefixes = new HashSet<>();
    }
 
+   /**
+    * The outer dependency changes of one sheet update, written after both of its passes.
+    */
+   private static final class OuterChanges {
+      // data source name -> entry -> true to list it, false to unlist it, the last one wins
+      final Map<String, Map<Object, Boolean>> dataSources = new LinkedHashMap<>();
+      // not used while an import batch is open, which keeps its own
+      final DeferredModels models = new DeferredModels();
+   }
+
    static final class ModelWork {
       ModelWork(String prefix, String source, String name, XLogicalModel working,
-                Map<String, List<Object>> base)
+                Map<String, Set<Object>> base)
       {
          this.prefix = prefix;
          this.source = source;
@@ -1704,7 +1748,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       final String source;
       final String name;
       final XLogicalModel working;
-      final Map<String, List<Object>> base;
+      final Map<String, Set<Object>> base;
       boolean saved;
    }
 
