@@ -156,11 +156,14 @@ public class IgniteClusterCacheModeConsistencyTest {
       discovery.setIpFinder(ipFinder);
       discovery.setLocalAddress("127.0.0.1");
       discovery.setLocalPort(ports[0]);
+      // the default range of 100 makes Ignite reject a free port above 65435
+      discovery.setLocalPortRange(0);
       config.setDiscoverySpi(discovery);
 
       TcpCommunicationSpi communication = new TcpCommunicationSpi();
       communication.setLocalAddress("127.0.0.1");
       communication.setLocalPort(ports[1]);
+      communication.setLocalPortRange(0);
       config.setCommunicationSpi(communication);
       return config;
    }
