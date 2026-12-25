@@ -1741,6 +1741,23 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
    }*/
 
    /**
+    * Whether the rows take the enlarged-on-mobile heights (VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT
+    * and MOBILE_MAX_HEADER_ROW_HEIGHT) in place of the density and author heights. Only the live
+    * model asks for it, so an export of the same table keeps its own heights. The lens is cached,
+    * so a change of state drops the computed rows and the next initTableGrid recomputes them.
+    */
+   public void setMobileMaxRows(boolean mobileMaxRows) {
+      if(this.mobileMaxRows != mobileMaxRows) {
+         this.mobileMaxRows = mobileMaxRows;
+         this.rows = new int[0];
+      }
+   }
+
+   public boolean isMobileMaxRows() {
+      return mobileMaxRows;
+   }
+
+   /**
     * Initializes the table row height and column width arrays
     * @param info the table assembly to initialize from
     */
@@ -1846,6 +1863,15 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
 
          int height = i < headerRowCount ? headerHeight : dataRowHeight;
          rows[i] = (Double.isNaN(row) || row < 0) ? height : (int) row;
+
+         // enlarged on a mobile device: a finger needs the touch height, whatever the author
+         // or the density chose. The stored height leaves the cell padding out (render adds it
+         // back through getRowPadding), and a hidden row (0, as in date comparison) stays hidden.
+         if(mobileMaxRows && rows[i] > 0) {
+            int target = i < headerRowCount ? VSDensityDefaults.MOBILE_MAX_HEADER_ROW_HEIGHT :
+               VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT;
+            rows[i] = Math.max(1, target - getRowPadding(i, tinfo));
+         }
       }
    }
 
@@ -2466,6 +2492,8 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
 
    private double[] colWidths = {};
    private int[] rows = {};
+   // true while a mobile device shows this table enlarged: the rows take the touch heights
+   private boolean mobileMaxRows = false;
    private int maxCols = 0;
    // VSFormat -> index
    private final transient Map<VSFormat, Integer> fmtmap = new HashMap<>();
