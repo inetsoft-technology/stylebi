@@ -237,6 +237,36 @@ class FollowRestampTest {
       assertNull(markOf(rvs.getViewsheet(), "Classic"), "a classic assembly stays classic");
    }
 
+   // review I1 through the call the viewer's Undo and Redo make (UndoRedoService), with the
+   // checkpoints a selection leaves, and on the runtime as the cache hands it back after a swap
+   @ParameterizedTest
+   @ValueSource(strings = { "live", "swapped", "unknown" })
+   void undoAndRedoShowTheCurrentAppearance(String kind) throws Exception {
+      RuntimeViewsheet rvs = follow(VizMark.MODERN_DARK);
+      rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
+      rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
+
+      assertTrue(rvs.stampFollow(VizMark.MODERN_LIGHT) > 0);
+
+      if("unknown".equals(kind)) {
+         // the runtime of the viewer's session does not know what it was stamped with; the sheet
+         // it shows does
+         rvs.setFollowMark(null);
+      }
+
+      if("swapped".equals(kind)) {
+         try(MockedStatic<FollowPortal> portal = userShows(VizMark.MODERN_LIGHT)) {
+            rvs = restore(rvs);
+         }
+      }
+
+      assertTrue(rvs.undo(new ChangedAssemblyList()));
+      assertEquals(VizMark.MODERN_LIGHT, markOf(rvs.getViewsheet(), "Text1"), "undo");
+      assertTrue(rvs.redo(new ChangedAssemblyList()));
+      assertEquals(VizMark.MODERN_LIGHT, markOf(rvs.getViewsheet(), "Text1"), "redo");
+      assertNull(markOf(rvs.getViewsheet(), "Classic"), "a classic assembly stays classic");
+   }
+
    // ---- criterion 5g: the embed rule survives a restore ----
 
    @ParameterizedTest
