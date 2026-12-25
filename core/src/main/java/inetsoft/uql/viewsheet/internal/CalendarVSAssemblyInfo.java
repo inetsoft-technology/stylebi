@@ -470,6 +470,15 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       String min;
       String max;
 
+      // a Date field takes the author's Min and Max as its limits, whatever the dates of the
+      // data are: the data range only fills a side the author left empty (Bug #85437). The
+      // Classic calendar keeps intersecting the two.
+      if(rendersAsDateField()) {
+         min = userDefinedMin != null ? userDefinedMin : omin;
+         max = userDefinedMax != null ? userDefinedMax : omax;
+         return min == null && max == null ? null : new String[] {min, max};
+      }
+
       if(userDefinedMin == null) {
          min = omin;
       }

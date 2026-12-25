@@ -295,7 +295,9 @@ public class VSCalendarService {
          calendarInfo.setDates(event.getDates());
       }
 
-      calendarInfo.setCurrentDate1(event.getCurrentDate1());
+      if(event.getCurrentDate1() != null) {
+         calendarInfo.setCurrentDate1(event.getCurrentDate1());
+      }
 
       if(event.getCurrentDate2() != null) {
          calendarInfo.setCurrentDate2(event.getCurrentDate2());

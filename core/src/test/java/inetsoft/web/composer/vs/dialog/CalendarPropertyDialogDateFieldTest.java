@@ -283,6 +283,34 @@ class CalendarPropertyDialogDateFieldTest {
       assertEquals(CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE, saved.getShowTypeValue());
    }
 
+   /**
+    * A1d: a Date field of Date range mode and Show as Calendar (what the Composer creates) keeps its
+    * 300 x 26 box when the author switches Control to Classic calendar, also on a second Apply of
+    * the same dialog and with the 9-row height the Classic dialog would suggest.
+    */
+   @Test
+   void a1dControlSwitchToClassicKeepsTheCreatedBox() throws Exception {
+      info.setDateControlValue("field");
+      info.setShowTypeValue(CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE);
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setPixelSize(new Dimension(300, 26));
+
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("classic");
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertFalse(saved.isDateField());
+      assertEquals(new Dimension(300, 26), saved.getPixelSize());
+      assertEquals(new Dimension(300, 26), calendar.getPixelSize());
+
+      // Apply keeps the dialog open: the second save is a plain Classic save of the same size
+      model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("classic");
+      saved = save(model);
+      assertEquals(new Dimension(300, 26), saved.getPixelSize());
+      assertEquals(new Dimension(300, 26), calendar.getPixelSize());
+   }
+
    @Test
    void g4HeightTypedInTheDialogIsRaisedToTheClosedFieldHeight() throws Exception {
       info.setDateControlValue("field");

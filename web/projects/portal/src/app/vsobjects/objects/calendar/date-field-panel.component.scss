@@ -298,6 +298,11 @@
   }
 }
 
+:host(.dfp-coarse) .dfp-qr--chips .dfp-qr-item {
+  height: var(--dfp-ctl-h);
+  line-height: calc(var(--dfp-ctl-h) - 2px);
+}
+
 .dfp-qr--chips {
   width: auto;
   justify-self: stretch;
@@ -318,9 +323,10 @@
   }
 
   .dfp-qr-item {
-    height: var(--dfp-ctl-h);
+    // 24px chips in every density (R17); a coarse pointer makes them touch-high
+    height: 24px;
     min-height: 24px;
-    line-height: calc(var(--dfp-ctl-h) - 2px);
+    line-height: 22px;
     padding: 0 8px;
     border: 1px solid var(--dfp-field-border);
     border-radius: var(--inet-radius-lg, 4px);

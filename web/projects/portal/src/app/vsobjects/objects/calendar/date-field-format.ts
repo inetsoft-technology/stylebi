@@ -416,8 +416,13 @@ export function quickRangeLabel(id: string): string {
    }
 }
 
+/**
+ * Fill the numbered placeholders of a message. The catalog hands a "{0}" placeholder to the
+ * client as "%s$0" (as it does for every "_#(js:...)" text), so both forms are filled.
+ */
 export function formatMessage(template: string, ...args: string[]): string {
-   return template.replace(/\{(\d+)\}/g, (all, i) => args[+i] != null ? args[+i] : all);
+   return template.replace(/\{(\d+)\}|%s\$(\d+)/g,
+      (all, i, j) => args[+(i ?? j)] != null ? args[+(i ?? j)] : all);
 }
 
 export type DateRole = "start" | "end" | "single";

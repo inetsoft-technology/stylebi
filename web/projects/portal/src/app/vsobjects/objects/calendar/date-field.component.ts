@@ -93,7 +93,12 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
    }
 
    @HostBinding("style.--df-surface") get authorSurface(): string {
-      return this.model?.objectFormat?.background || null;
+      const background = this.model?.objectFormat?.background || null;
+
+      // the modern default tier's translucent card tint (VSObjectChromeDefaults.CARD_TINT_*) is
+      // not an author colour: the box keeps its opaque surface token, white or dark
+      return background && /^rgba\(\s*170\s*,\s*170\s*,\s*170\s*,\s*0?\.150*\s*\)$/i.test(background) ?
+         null : background;
    }
 
    @HostBinding("style.--df-muted") get authorTitle(): string {

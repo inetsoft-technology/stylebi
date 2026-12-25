@@ -34,6 +34,11 @@ import javax.annotation.Nullable;
 @JsonSerialize(as = ImmutableCalendarSelectionEvent.class)
 @JsonDeserialize(as = ImmutableCalendarSelectionEvent.class)
 public abstract class CalendarSelectionEvent {
+   /**
+    * The first calendar's position. Null from a Date field, which has no month position of its
+    * own: the stored position is then left as it is (Bug #85437).
+    */
+   @Nullable
    public abstract String getCurrentDate1();
 
    @Nullable

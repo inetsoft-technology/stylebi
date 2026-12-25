@@ -99,6 +99,32 @@ describe("date field days and formats", () => {
       expect(formatMessage("{0} and {1}", "a")).toBe("a and {1}");
    });
 
+   it("C15/F4a the catalog form %s$0 is filled like {0}, and no message keeps a placeholder", () => {
+      // the catalog hands every "{0}" of a _#(js:...) text to the client as "%s$0"
+      expect(formatMessage("Quick ranges after %s$0 are outside the allowed dates.", "Aug 31, 2024"))
+         .toBe("Quick ranges after Aug 31, 2024 are outside the allowed dates.");
+      expect(formatMessage("%s$0, outside the allowed dates", "Tuesday, September 3, 2024"))
+         .toBe("Tuesday, September 3, 2024, outside the allowed dates");
+      expect(formatMessage("%s$0 and %s$1 and {0}", "a", "b")).toBe("a and b and a");
+      expect(formatMessage("%s$1", "a")).toBe("%s$1");
+
+      const ranges = [{id: "last7days", from: "2024-09-10", to: "2024-09-16"}];
+      const limits = {min: "2024-09-12", max: "2024-09-15"};
+      const messages = [
+         invalidDateMessage("start", "Sep 9, 2024"), invalidDateMessage("end", "Sep 9, 2024"),
+         invalidDateMessage("single", "Sep 9, 2024"),
+         limitsNote(ranges, {min: null, max: "2024-08-31"}),
+         limitsNote(ranges, {min: "2024-09-12", max: null}),
+         normalizeSelection({start: "2024-09-10", end: "2024-09-20"}, limits, false).message,
+         normalizeSelection({start: "2024-09-01", end: "2024-09-14"}, limits, false).message,
+      ];
+
+      for(const m of messages) {
+         expect(m).toBeTruthy();
+         expect(m).not.toMatch(/\{\d+\}|%s\$\d+/);
+      }
+   });
+
    it("D1 quick range labels are the English catalog keys", () => {
       expect(["today", "yesterday", "last7days", "last28days", "last30days", "thisMonth",
               "lastMonth", "thisYear"].map(id => plain(quickRangeLabel(id)))).toEqual(

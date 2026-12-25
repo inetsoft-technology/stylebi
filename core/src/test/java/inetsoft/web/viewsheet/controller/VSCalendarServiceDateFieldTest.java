@@ -104,8 +104,8 @@ class VSCalendarServiceDateFieldTest {
    }
 
    private void apply(String quickRange, String... dates) throws Exception {
+      // the Date field has no month position and sends none
       ImmutableCalendarSelectionEvent.Builder builder = ImmutableCalendarSelectionEvent.builder()
-         .currentDate1("2024-8")
          .dates(dates);
 
       if(quickRange != null) {

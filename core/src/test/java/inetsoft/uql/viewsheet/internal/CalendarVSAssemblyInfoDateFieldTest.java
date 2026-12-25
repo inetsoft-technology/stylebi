@@ -529,6 +529,35 @@ class CalendarVSAssemblyInfoDateFieldTest {
       assertArrayEquals(new String[] { "d2024-8-3", "d2024-8-9" }, info(target).getDates());
    }
 
+   // H4/C14: the author's Min and Max are the limits of a Date field, not cut by the data range
+
+   @Test
+   void h4AuthorMinMaxAreTheLimitsOfADateFieldWhateverTheDataRangeIs() {
+      CalendarVSAssemblyInfo info = limited(RANGE);
+      info.setMinValue("2026-01-01");
+      info.setMaxValue("2027-12-31");
+      // the data only reaches from 2026-03-04 to 2026-12-24 (range strings: zero-based month)
+      info.setRange(new String[] { "2026-2-4", "2026-11-24" });
+      assertArrayEquals(new String[] { "2026-0-1", "2027-11-31" }, info.getRange());
+
+      // a side the author left empty comes from the data
+      info.setMinValue(null);
+      assertArrayEquals(new String[] { "2026-2-4", "2027-11-31" }, info.getRange());
+      info.setMinValue("2026-01-01");
+      info.setMaxValue(null);
+      assertArrayEquals(new String[] { "2026-0-1", "2026-11-24" }, info.getRange());
+   }
+
+   @Test
+   void h4ClassicCalendarStillIntersectsMinMaxWithTheDataRange() {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssemblyInfo info = info(new CalendarVSAssembly(vs, "Classic1"));
+      info.setMinValue("2026-01-01");
+      info.setMaxValue("2027-12-31");
+      info.setRange(new String[] { "2026-2-4", "2026-11-24" });
+      assertArrayEquals(new String[] { "2026-2-4", "2026-11-24" }, info.getRange());
+   }
+
    // the clamping setter
 
    private static CalendarVSAssemblyInfo limited(int mode) {

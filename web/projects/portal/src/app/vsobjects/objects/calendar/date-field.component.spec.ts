@@ -698,4 +698,15 @@ describe("DateFieldComponent", () => {
       await settle();
       expect(panel()).toBeNull();
    });
+
+   it("B3a the dark default card tint is not the box fill; an author colour is", async () => {
+      await create({vizDark: true, objectFormat: {width: 300, height: 26, background: "rgba(170,170,170,0.15)"}});
+      expect(component.authorSurface).toBeNull();
+      component.model.objectFormat.background = "rgba(170, 170, 170, 0.15)";
+      expect(component.authorSurface).toBeNull();
+      component.model.objectFormat.background = "rgba(10,20,30,1)";
+      expect(component.authorSurface).toBe("rgba(10,20,30,1)");
+      component.model.objectFormat.background = null;
+      expect(component.authorSurface).toBeNull();
+   });
 });
