@@ -515,6 +515,17 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
       this.actualTableWidth = this.dataTableWidth;
    }
 
+   /**
+    * On a phone the 24 px sort icon is too small for a finger, so a short tap anywhere on a
+    * sortable header cell sorts the column (the cell passes the touch event on a short press only).
+    * A tap on the icon itself keeps the icon's own click, so it is left alone here.
+    */
+   private isTouchHeaderSort(event: any): boolean {
+      return this.mobileDevice && this.viewer && event?.type === "touchstart" &&
+         this.isHeaderSortEnabled() && !this.vsWizard &&
+         !event.target?.closest?.(".sort-button");
+   }
+
    sortColumn(mouseEvent: MouseEvent, cell: BaseTableCellModel): void {
       mouseEvent.stopPropagation();
       const multi = mouseEvent.ctrlKey || mouseEvent.shiftKey || mouseEvent.metaKey;
@@ -611,6 +622,11 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
       }
 
       if(this.viewer && !this.model.enabled) {
+         return;
+      }
+
+      if(header && this.isTouchHeaderSort(event)) {
+         this.sortColumn(event, cell);
          return;
       }
 
