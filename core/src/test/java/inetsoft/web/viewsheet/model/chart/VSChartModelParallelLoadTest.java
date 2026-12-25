@@ -102,6 +102,111 @@ class VSChartModelParallelLoadTest {
       assertFalse(isParallelLoad(chart));
    }
 
+   // size and text fields have no shared frame
+   @Test
+   void chartsSharingASizeOrTextColumnAreParallel() {
+      ChartVSAssembly chart1 = chart("Chart1");
+      ChartVSAssembly chart2 = chart("Chart2");
+      chart1.getVSChartInfo().setSizeField(dimension("Region"));
+      chart1.getVSChartInfo().setTextField(dimension("Product"));
+      chart2.getVSChartInfo().setSizeField(dimension("Region"));
+      chart2.getVSChartInfo().setTextField(dimension("Product"));
+      ChartVSAssembly colored = chart("Chart3");
+      colored.getVSChartInfo().setColorField(dimension("Region"));
+
+      assertTrue(isParallelLoad(chart1));
+      assertTrue(isParallelLoad(chart2));
+      assertTrue(isParallelLoad(colored));
+   }
+
+   @Test
+   void chartsSharingTheColorColumnOfOneAggregateAreOrdered() {
+      ChartVSAssembly chart1 = chart("Chart1");
+      ChartVSAssembly chart2 = chart("Chart2");
+      VSChartInfo info = chart1.getVSChartInfo();
+      VSChartAggregateRef aggregate = new VSChartAggregateRef();
+      aggregate.setColumnValue("Sales");
+      aggregate.setFormulaValue("Sum");
+      aggregate.setDataRef(new AttributeRef("Sales"));
+      aggregate.setColorField(dimension("Region"));
+      info.setMultiStyles(true);
+      info.addYField(aggregate);
+      chart2.getVSChartInfo().setColorField(dimension("Region"));
+
+      assertFalse(isParallelLoad(chart1));
+      assertFalse(isParallelLoad(chart2));
+   }
+
+   @Test
+   void chartsSharingARelationNodeColorColumnAreOrdered() {
+      ChartVSAssembly chart1 = chart("Chart1");
+      ChartVSAssembly chart2 = chart("Chart2");
+      RelationVSChartInfo relation = new RelationVSChartInfo();
+      relation.setNodeColorField(dimension("Region"));
+      chart1.setVSChartInfo(relation);
+      chart2.getVSChartInfo().setColorField(dimension("Region"));
+
+      assertFalse(isParallelLoad(chart1));
+      assertFalse(isParallelLoad(chart2));
+   }
+
+   // the column of a logical model is named with its entity
+   @Test
+   void chartsColoredByOneLogicalModelAttributeAreOrdered() {
+      ChartVSAssembly chart1 = chart("Chart1");
+      ChartVSAssembly chart2 = chart("Chart2");
+      chart1.getVSChartInfo().setColorField(dimension("Customer:Region"));
+      chart2.getVSChartInfo().setColorField(dimension("Region"));
+
+      assertFalse(isParallelLoad(chart1));
+      assertFalse(isParallelLoad(chart2));
+   }
+
+   @Test
+   void aChartWithADynamicColorIsOrdered() {
+      ChartVSAssembly variable = chart("Chart1");
+      ChartVSAssembly expression = chart("Chart2");
+      variable.getVSChartInfo().setColorField(dimension("$(field)"));
+      expression.getVSChartInfo().setShapeField(dimension("='Region'"));
+
+      ChartVSAssembly aggregate = chart("Chart3");
+      AestheticRef measure = discrete("Sum");
+      ((VSChartAggregateRef) measure.getDataRef()).setColumnValue("$(measure)");
+      aggregate.getVSChartInfo().setColorField(measure);
+      ChartVSAssembly node = chart("Chart4");
+      RelationVSChartInfo relation = new RelationVSChartInfo();
+      relation.setNodeColorField(dimension("$(node)"));
+      node.setVSChartInfo(relation);
+
+      assertFalse(isParallelLoad(variable));
+      assertFalse(isParallelLoad(expression));
+      assertFalse(isParallelLoad(aggregate));
+      assertFalse(isParallelLoad(node));
+   }
+
+   @Test
+   void aChartWithDateComparisonIsOrdered() {
+      ChartVSAssembly chart = chart("Chart1");
+      chart.getVSChartInfo().setRuntimeDateComparisonRefs(
+         new ChartRef[] { new VSChartDimensionRef(new AttributeRef("Date")) });
+
+      assertFalse(isParallelLoad(chart));
+   }
+
+   // an embedded viewsheet has its own shared frames
+   @Test
+   void chartsOfDifferentViewsheetsDoNotShare() {
+      ChartVSAssembly chart1 = chart("Chart1");
+      chart1.getVSChartInfo().setColorField(dimension("Region"));
+      Viewsheet other = new Viewsheet();
+      ChartVSAssembly chart2 = new ChartVSAssembly(other, "Chart1");
+      other.addAssembly(chart2);
+      chart2.getVSChartInfo().setColorField(dimension("Region"));
+
+      assertTrue(isParallelLoad(chart1));
+      assertTrue(isParallelLoad(chart2));
+   }
+
    private ChartVSAssembly chart(String name) {
       ChartVSAssembly chart = new ChartVSAssembly(vs, name);
       vs.addAssembly(chart);
