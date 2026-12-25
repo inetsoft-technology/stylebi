@@ -1238,7 +1238,12 @@ public class ConditionListHandler {
       // compareAsDouble is set only for a column that is a worksheet expression, whether the
       // field is the expression text or a qualified field of a table derived from it, and for
       // the output of a mirrored aggregate (Bug #83922)
-      if(field == null || !field.isCompareAsDouble() || !isCastToDoubleDatabase() ||
+      // Bug #85425: a free SQL query column typed double is cast only for a Double of 16 or more
+      // significant digits, see XExpression#isCompareLongDoubleAsDouble
+      boolean longOnly = field != null && !field.isCompareAsDouble() &&
+         field.isCompareLongDoubleAsDouble();
+
+      if(field == null || !(field.isCompareAsDouble() || longOnly) || !isCastToDoubleDatabase() ||
          field.isSqlTypeSet() ||
          XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
       {
@@ -1266,6 +1271,7 @@ public class ConditionListHandler {
       }
 
       boolean hasDouble = false;
+      boolean hasLongDouble = false;
       // Bug #83922: a Double of 2^53 or more on an aggregate output is the rounded double of a
       // fractional decimal (a whole decimal of that size is kept exact as a BigDecimal), so it
       // is compared in double space too, see toBindValue
@@ -1281,6 +1287,7 @@ public class ConditionListHandler {
                }
                else if(item instanceof Double) {
                   hasDouble = true;
+                  hasLongDouble = hasLongDouble || isLongDouble(item);
                }
                else if(item != null) {
                   return field;
@@ -1294,6 +1301,7 @@ public class ConditionListHandler {
          }
          else if(val instanceof Double) {
             hasDouble = true;
+            hasLongDouble = hasLongDouble || isLongDouble(val);
          }
          else if(val != null) {
             // one value that is not a Double (a BigDecimal, a Float, a String...) keeps the
@@ -1302,7 +1310,7 @@ public class ConditionListHandler {
          }
       }
 
-      if(!hasDouble) {
+      if(!hasDouble || longOnly && !hasLongDouble) {
          return field;
       }
 
@@ -1457,6 +1465,19 @@ public class ConditionListHandler {
       }
 
       return toExactBigValue(condValue, maxAbs);
+   }
+
+   /**
+    * Check if a value is a finite Double of 16 or more significant digits (Bug #85425), the
+    * rounded rendition of a longer decimal (1/3). A Double of 15 digits or fewer is the decimal
+    * itself, which the plain comparison matches.
+    */
+   private static boolean isLongDouble(Object value) {
+      if(!(value instanceof Double d) || d.isInfinite() || d.isNaN()) {
+         return false;
+      }
+
+      return new BigDecimal(d.toString()).stripTrailingZeros().precision() >= 16;
    }
 
    private static boolean isExactBigDouble(Object value) {
