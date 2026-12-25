@@ -245,6 +245,15 @@ export class TreeNodeComponent implements OnInit, OnDestroy, OnChanges {
       // In mobile, when touch one node, should select the node and clear original node.
       if(isTouch) {
          event.stopPropagation();
+
+         // The tap is handled here, on touchend. Cancel the mouse events the browser would
+         // still send right after it: opening the node usually replaces the tree, and the
+         // late click would then land on whatever is under the finger (Pinboard, Schedule...).
+         // The actions icon keeps its own click, so it is left alone.
+         if(event.cancelable && !event.target?.closest?.(".menu-trigger")) {
+            event.preventDefault();
+         }
+
          this.tree.selectNode(this.node, event, true);
          this.tree.clickNode(this.node);
          return;
