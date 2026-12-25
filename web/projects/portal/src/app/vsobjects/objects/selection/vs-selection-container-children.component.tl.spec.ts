@@ -242,6 +242,7 @@ async function renderComponent(opts: {
       actionFactory,
       trapService,
       placeholderDragElementModel,
+      containerRef,
    };
 }
 
@@ -368,6 +369,24 @@ describe("VSSelectionContainerChildren - drag helpers", () => {
          isCurrentSelection: true,
          isContainerChild: true,
       }));
+   });
+
+   it("should add the pane scroll offset to the placeholder position (Bug #85422)", async () => {
+      const model = makeVsObject({
+         outerSelections: [makeOuterSelection("Current Selection A")],
+      });
+      const { comp, placeholderDragElementModel, containerRef } = await renderComponent({ model });
+      (containerRef as any).scrollTop = 276;
+      (containerRef as any).scrollLeft = 30;
+      const dataTransfer = { getData: vi.fn(() => ""), setData: vi.fn() };
+
+      comp.onDragStart({ pageX: 140, pageY: 90, dataTransfer } as any, 0, true);
+
+      // same as the unscrolled case (76, 116) plus the scroll offset
+      expect(placeholderDragElementModel.top).toBe(76 + 276);
+      expect(placeholderDragElementModel.left).toBe(116 + 30);
+      expect(comp.childDragModel.originalY).toBe(76 + 276);
+      expect(comp.childDragModel.originalX).toBe(116 + 30);
    });
 
    it("should write transfer data and child placeholder state for child drag starts", async () => {

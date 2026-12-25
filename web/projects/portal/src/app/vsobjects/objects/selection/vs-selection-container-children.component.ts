@@ -261,8 +261,12 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
 
       const paneRect: ClientRect = this.containerRef.getBoundingClientRect();
 
-      this.placeholderDragElementModel.top = event.pageY + 1 - paneRect.top;
-      this.placeholderDragElementModel.left = event.pageX + 1 - paneRect.left;
+      // the placeholder is positioned inside the scrolled content, so add the pane's scroll offset
+      const scrollTop = this.containerRef.scrollTop || 0;
+      const scrollLeft = this.containerRef.scrollLeft || 0;
+
+      this.placeholderDragElementModel.top = event.pageY + 1 - paneRect.top + scrollTop;
+      this.placeholderDragElementModel.left = event.pageX + 1 - paneRect.left + scrollLeft;
       this.placeholderDragElementModel.width =
          GuiTool.measureText(this.placeholderDragElementModel.text, this.vsObject.objectFormat.font);
       this.placeholderDragElementModel.font = this.vsObject.objectFormat.font;
