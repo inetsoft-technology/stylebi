@@ -23,6 +23,7 @@
   --dfp-surface: var(--inet-shell-surface-default, #FFFFFF);
   --dfp-text: var(--inet-text-color, #202020);
   --dfp-muted: var(--inet-text-muted-color, #6A685F);
+  --dfp-nav-icon: var(--dfp-muted);
   --dfp-hairline: var(--inet-default-border-color, #D9D5CC);
   --dfp-field-border: var(--inet-input-border-color, #D9D5CC);
   --dfp-hover-border: var(--inet-shell-border-control, #888379);
@@ -53,6 +54,7 @@
   --dfp-surface: var(--inet-viz-surface-dark, #252428);
   --dfp-text: var(--inet-viz-text-emphasis-dark, #E6E0E9);
   --dfp-muted: var(--inet-text-muted-color, #ADA8B4);
+  --dfp-nav-icon: var(--inet-viz-text-subtle-dark, #938F99);
   --dfp-hairline: var(--inet-viz-hairline-dark, #3A383D);
   --dfp-field-border: var(--inet-viz-hairline-dark, #3A383D);
   --dfp-hover-border: var(--inet-viz-text-subtle-dark, #938F99);
@@ -86,13 +88,15 @@
 // One focus ring for every control of the panel: 2px primary, 2px offset, and the 2px gap painted
 // in the surface colour, so the ring is read against the surface and not against a tint or fill (D1).
 @mixin dfp-ring {
-  outline: 2px solid var(--inet-primary-color, #D97A1A);
+  // !important: the AI-assistant bundle injects rule `button:focus-visible` with outline none !important,
+  // so the ring is also painted as a shadow layer that nothing resets
+  outline: 2px solid var(--inet-primary-color, #D97A1A) !important;
   outline-offset: 2px;
-  box-shadow: 0 0 0 2px var(--dfp-surface);
+  box-shadow: 0 0 0 2px var(--dfp-surface), 0 0 0 4px var(--inet-primary-color, #D97A1A);
 }
 
 @mixin dfp-ring-forced {
-  outline: 2px solid CanvasText;
+  outline: 2px solid CanvasText !important;
   outline-offset: 2px;
   box-shadow: none;
 }
@@ -196,7 +200,7 @@
   border: 0;
   border-radius: var(--inet-radius-lg, 4px);
   background: transparent;
-  color: var(--dfp-muted);
+  color: var(--dfp-nav-icon);
   cursor: pointer;
 
   &--prev {

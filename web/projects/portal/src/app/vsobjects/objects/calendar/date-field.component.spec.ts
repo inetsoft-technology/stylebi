@@ -337,6 +337,10 @@ describe("DateFieldComponent", () => {
       key(end, "Escape");
       await settle();
       expect(end.value).toBe("Sep 16, 2024");
+      // B7d the quick range selection and its note come back with the text
+      expect(q("[data-quick=last7days]").getAttribute("aria-selected")).toBe("true");
+      expect(q("[data-quick=custom]").getAttribute("aria-selected")).not.toBe("true");
+      expect(q(".dfp-live-note")).not.toBeNull();
       expect(panel()).not.toBeNull();
       key(end, "Escape");
       await settle();

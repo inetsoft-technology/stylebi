@@ -150,7 +150,10 @@ describe("Date field contrast, dark mark (C6, B3, B7, C12)", () => {
       near(ratio(dark.surface, dark.cap), 11.91);
    });
 
-   it("C6 the nav icon 4.87 on the dark surface (non-text 3:1)", () => {
+   it("C6 the nav icon 4.87 on the dark surface (non-text 3:1), drawn in --inet-viz-text-subtle-dark", () => {
+      expect(read("app/vsobjects/objects/calendar/date-field-panel.component.scss"))
+         .toContain("--dfp-nav-icon: var(--inet-viz-text-subtle-dark, #938F99)");
+      expect(dark.subtle).toBe("#938F99");
       near(ratio(dark.subtle, dark.surface), 4.87);
       expect(ratio(dark.subtle, dark.surface)).toBeGreaterThanOrEqual(3);
    });
@@ -171,7 +174,7 @@ describe("Date field contrast, dark mark (C6, B3, B7, C12)", () => {
 
 describe("Date field stylesheets (C10, N-17)", () => {
    const field = read("app/vsobjects/objects/calendar/date-field.component.scss");
-   const panel = read("app/vsobjects/objects/calendar/date-field-panel.component.scss");
+   const panel = read("app/vsobjects/objects/calendar/date-field-panel.component.scss").replace(/\r\n/g, "\n");
    const code = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
    it("C10 Apply is the primary token pair and the disabled state is a grey fill, never an opacity", () => {
@@ -199,10 +202,28 @@ describe("Date field stylesheets (C10, N-17)", () => {
    });
 
    it("D1 every panel focus ring is the primary ring with a 2px surface gap, and forced colours get CanvasText", () => {
-      expect(panel).toMatch(/@mixin dfp-ring \{[^}]*outline: 2px solid var\(--inet-primary-color[^}]*outline-offset: 2px[^}]*box-shadow: 0 0 0 2px var\(--dfp-surface\)/);
-      expect(panel).toContain("outline: 2px solid CanvasText");
+      expect(panel).toMatch(/@mixin dfp-ring \{[^}]*outline: 2px solid var\(--inet-primary-color[^}]*outline-offset: 2px[^}]*box-shadow: 0 0 0 2px var\(--dfp-surface\), 0 0 0 4px var\(--inet-primary-color/);
+      expect(panel).toContain("outline: 2px solid CanvasText !important");
       expect(panel).toContain("background-color: Highlight");
       expect(panel).toContain("color: HighlightText");
+   });
+
+   it("F1 Clear, Today, Cancel, Apply and the inputs take the ring on :focus-visible and it survives the global outline reset", () => {
+      const ring = /&:focus-visible \{\s*@include dfp-ring;/;
+
+      for(const sel of [".dfp-clear,\n.dfp-today,\n.dfp-cancel", ".dfp-apply", ".dfp-input"]) {
+         const start = panel.indexOf("\n" + sel + " {");
+         expect(start).toBeGreaterThan(-1);
+         const end = panel.indexOf("\n}\n", start);
+         expect(panel.substring(start, end)).toMatch(ring);
+      }
+
+      // the bundle's `button:focus-visible { outline: none !important }` is beaten by !important
+      expect(panel).toMatch(/@mixin dfp-ring \{[^}]*outline: 2px solid var\(--inet-primary-color[^;]*!important;/);
+      for(const sel of [".dfp-clear:focus-visible", ".dfp-today:focus-visible", ".dfp-cancel:focus-visible",
+                        ".dfp-apply:focus-visible"]) {
+         expect(panel).toContain(sel);
+      }
    });
 
    it("B4 the box ring is 2px with a 1px offset and CanvasText in forced colours", () => {

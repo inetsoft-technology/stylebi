@@ -386,6 +386,7 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       }
 
       this.clearMessages();
+      this.editToken = null;
       this.quickFocus = item.id;
 
       if(item.id === "custom") {
@@ -468,6 +469,8 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
                       role === "end" ? false : this.invalid.end);
 
       if(this.pending.token) {
+         // kept so that abandoning the edit (Escape) restores the quick range and its note
+         this.editToken = this.pending.token;
          this.pending = {...this.pending, token: null};
       }
 
@@ -507,6 +510,7 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       }
 
       this.errorMessage = null;
+      this.editToken = null;
       let next: DateValue = {
          start: role === "start" ? day : this.pending.start,
          end: this.singleDate ? null : role === "end" ? day : this.pending.end,
@@ -569,6 +573,9 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       this.setInvalid(false, false);
    }
 
+   /** The quick range token a text edit replaced with Custom range, until the edit ends. */
+   private editToken: string | null = null;
+
    /** The text in an input differs from the last valid value (Escape restores it first). */
    private inputDirty(el: HTMLInputElement): "start" | "end" | null {
       const role = el.getAttribute("data-role") as "start" | "end";
@@ -601,6 +608,16 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
             this.errorMessage = null;
             this.setInvalid(dirty === "start" ? false : this.invalid.start,
                             dirty === "end" ? false : this.invalid.end);
+
+            // no pending edit left: the quick range selection and its note come back
+            const other = this.host.nativeElement.querySelector<HTMLInputElement>("input:not([data-role=\"" + dirty + "\"])");
+
+            if(this.editToken && !this.pending.token && !(other && this.inputDirty(other))) {
+               this.pending = {...this.pending, token: this.editToken};
+               this.quickFocus = this.editToken;
+            }
+
+            this.editToken = null;
             this.rebuild();
             this.cdr.detectChanges();
          }
