@@ -169,7 +169,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    public String[] getUsers() {
       validateListeners();
-      return getNames(userDns);
+      return getNames("userNames", userDns);
    }
 
    public String[] getSubIdentities(String group, int type) {
@@ -200,12 +200,12 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    public String[] getRoles() {
       validateListeners();
-      return getNames(roleDns);
+      return getNames("roleNames", roleDns);
    }
 
    public String[] getGroups() {
       validateListeners();
-      return getNames(groupDns);
+      return getNames("groupNames", groupDns);
    }
 
    /**
@@ -213,8 +213,8 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
     * done once per {@link PermissionRequestScope}. An empty list is not remembered, since it may
     * only mean that the directory has not been loaded.
     */
-   private String[] getNames(DistributedMap<String, String> map) {
-      String[] result = PermissionRequestScope.memoIfPresent(this, "getNames", map, () -> {
+   private String[] getNames(String operation, DistributedMap<String, String> map) {
+      String[] result = PermissionRequestScope.memoIfPresent(this, operation, null, () -> {
          String[] names = map.keySet().toArray(new String[0]);
          return names.length == 0 ? null : names;
       });

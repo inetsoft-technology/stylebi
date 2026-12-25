@@ -183,6 +183,20 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
       return checked(dao.getUsers());
    }
 
+   /**
+    * @return the index of the cached user list, or {@code null} if there is none.
+    */
+   AuthenticationDAO.IdentityIndex getCachedUserIndex() {
+      return getCache().getUserIndex();
+   }
+
+   /**
+    * @return the time of the last cache load, or 0 if there has been none.
+    */
+   long getCacheLoadTime() {
+      return getCache().getLoadTime();
+   }
+
    @Override
    public User getUser(IdentityID userIdentity) {
       IdentityID userName = getStoredUserID(userIdentity);

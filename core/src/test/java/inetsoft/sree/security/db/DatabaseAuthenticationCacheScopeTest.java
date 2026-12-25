@@ -59,9 +59,10 @@ class DatabaseAuthenticationCacheScopeTest {
                       "INSERT INTO GU VALUES ('group" + i + "', 'user" + i + "')");
       }
 
+      String name = "scope85433-" + (counter++);
       AuthenticationChain chain =
-         support.initEngine(List.of(support.provider(NAME, ALL_USERS)));
-      provider = find(chain, NAME);
+         support.initEngine(List.of(support.provider(name, ALL_USERS)));
+      provider = find(chain, name);
       assertTrue(await(() -> provider.getUsers().length == USERS + 2 &&
                           provider.getGroups().length == GROUPS + 1 &&
                           !provider.isLoading(), 30_000));
@@ -134,6 +135,46 @@ class DatabaseAuthenticationCacheScopeTest {
       }
    }
 
+   @Test
+   void theUserListIsIndexedOnceForTheRolesAndEmailsOfAllUsers() throws Exception {
+      userRoles().clear();
+      AuthenticationDAO dao = spyOnDao();
+
+      for(int i = 0; i < USERS; i++) {
+         support.exec("INSERT INTO UR VALUES ('user" + i + "', 'r" + i + "')",
+                      "INSERT INTO UE VALUES ('user" + i + "', 'user" + i + "@x')");
+      }
+
+      for(int i = 0; i < USERS; i++) {
+         IdentityID user = new IdentityID("user" + i, Organization.getDefaultOrganizationID());
+         assertEquals(1, provider.getRoles(user).length);
+         assertEquals(1, provider.getEmails(user).length);
+      }
+
+      verify(dao, times(1)).indexIdentities(any());
+   }
+
+   @Test
+   void aUserAddedBeforeTheNextLoadIsStillFoundAsMerged() throws Exception {
+      userRoles().clear();
+      assertEquals(1, provider.getRoles(ALICE).length);
+
+      // the same roles for a similar name mean that the database merges the two names
+      support.exec("INSERT INTO U VALUES ('ALICE', 'pw')",
+                   "INSERT INTO UR VALUES ('ALICE', 'r-alice')");
+      provider.clearCache();
+      assertTrue(await(() -> provider.getUsers().length == USERS + 3 && !provider.isLoading() &&
+                          provider.getRoles(ALICE).length == 0, 30_000));
+   }
+
+   private AuthenticationDAO spyOnDao() throws Exception {
+      Field field = DatabaseAuthenticationProvider.class.getDeclaredField("dao");
+      field.setAccessible(true);
+      AuthenticationDAO dao = spy(provider.getDao());
+      field.set(provider, dao);
+      return dao;
+   }
+
    private List<User> lookUpUsers() {
       List<User> users = new ArrayList<>();
 
@@ -162,7 +203,8 @@ class DatabaseAuthenticationCacheScopeTest {
       return spy;
    }
 
-   private static final String NAME = "scope85433";
+   // one name per test: the replicated cache maps of a name outlive the test that filled them
+   private static int counter;
    private static final int USERS = 30;
    private static final int GROUPS = 10;
    private DatabaseCacheTestSupport support;

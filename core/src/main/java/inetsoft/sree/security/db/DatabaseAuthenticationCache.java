@@ -19,6 +19,7 @@
 package inetsoft.sree.security.db;
 
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.DistributedLong;
 import inetsoft.sree.internal.cluster.DistributedMap;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.PermissionRequestScope;
@@ -67,6 +68,7 @@ class DatabaseAuthenticationCache implements AutoCloseable {
                this.groupUsers = cluster.getReplicatedMap(prefix + ".groupUsers");
                this.userRoles = cluster.getReplicatedMap(prefix + ".userRoles");
                this.userEmails = cluster.getReplicatedMap(prefix + ".userEmails");
+               this.lastLoadTime = cluster.getLong(prefix + ".lastLoadTime");
                // Set service last to avoid race condition - other threads check service != null
                // as a fast-path to skip initialization, so all fields must be set before service
                this.service = cluster.getSingletonService(
@@ -168,6 +170,40 @@ class DatabaseAuthenticationCache implements AutoCloseable {
 
    public IdentityID[] getUsers() {
       return getIdentityList(USER_LIST);
+   }
+
+   public long getLoadTime() {
+      return initialize() ? lastLoadTime.get() : 0L;
+   }
+
+   /**
+    * Gets the cached user list indexed for the merged user check, which is made for every user
+    * whose roles or emails are loaded. The index is kept until the cache is loaded again.
+    *
+    * @return the index, or {@code null} if there is no cached user list.
+    */
+   @SuppressWarnings("unchecked")
+   AuthenticationDAO.IdentityIndex getUserIndex() {
+      if(!initialize()) {
+         return null;
+      }
+
+      // read before the list, so that a load in between only makes the index be built again
+      long loadTime = lastLoadTime.get();
+      UserIndex current = userIndex;
+
+      if(current == null || current.loadTime() != loadTime) {
+         Set<IdentityID> users = lists.get(USER_LIST);
+
+         if(users == null || users.isEmpty()) {
+            return null;
+         }
+
+         current = new UserIndex(loadTime, provider.getDao().indexIdentities(users));
+         userIndex = current;
+      }
+
+      return current.index();
    }
 
    @SuppressWarnings("unchecked")
@@ -386,6 +422,8 @@ class DatabaseAuthenticationCache implements AutoCloseable {
          groupUsers = null;
          userRoles = null;
          userEmails = null;
+         lastLoadTime = null;
+         userIndex = null;
          // Reset backoff so the next access retries immediately
          currentRetryDelayMs = INITIAL_RETRY_DELAY_MS;
          nextRetryTime = 0L;
@@ -394,6 +432,8 @@ class DatabaseAuthenticationCache implements AutoCloseable {
          serviceLock.unlock();
       }
    }
+
+   private record UserIndex(long loadTime, AuthenticationDAO.IdentityIndex index) {}
 
    private final DatabaseAuthenticationProvider provider;
    private volatile DatabaseAuthenticationCacheService service;
@@ -406,6 +446,8 @@ class DatabaseAuthenticationCache implements AutoCloseable {
    private DistributedMap<IdentityID, IdentityArray> groupUsers;
    private DistributedMap<IdentityID, IdentityArray> userRoles;
    private DistributedMap<IdentityID, String[]> userEmails;
+   private DistributedLong lastLoadTime;
+   private volatile UserIndex userIndex;
 
    // Exponential backoff state for initialize() failures
    private volatile long nextRetryTime = 0L;
