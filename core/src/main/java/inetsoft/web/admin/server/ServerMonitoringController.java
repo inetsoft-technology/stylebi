@@ -122,8 +122,7 @@ public class ServerMonitoringController {
          Map<String, String> serverUpTimeMap = new HashMap<>();
          Map<String, String> serverDateTimeMap = new HashMap<>();
          Map<String, String> schedulerUpTimeMap = new HashMap<>();
-         final SimpleDateFormat format = Tool.createGregorianDateFormat(
-            SreeEnv.getProperty("format.date.time"));
+         final SimpleDateFormat format = Tool.getDateTimeFormat();
          final long timestamp = System.currentTimeMillis();
          Set<String> clusterNodes = getServerClusterNodes();
          boolean clusterEnabled = "server_cluster".equals(SreeEnv.getProperty("server.type"));

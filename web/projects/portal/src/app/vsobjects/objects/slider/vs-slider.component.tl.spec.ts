@@ -181,21 +181,41 @@ describe("VSSlider", () => {
    // geometry reserves room above the handle for the label instead.
 
    describe("Bug #84524 – value label placement", () => {
-      const withHeight = (height: number, vizModern = false) => createVSSlider({
+      const withHeight = (height: number, font: string = "12px Arial", vizModern = false) => createVSSlider({
          vizModern,
-         objectFormat: { ...makeVSSliderModel().objectFormat, height },
+         objectFormat: { ...makeVSSliderModel().objectFormat, height, font },
       } as any).comp;
 
-      it.each([36, 60, 89])("should place the label beside the handle at height %i", (h) => {
+      it.each([36, 53, 59])("should place the label beside the handle at height %i", (h) => {
          expect(withHeight(h).labelBeside).toBe(true);
       });
 
-      it.each([96, 100, 120])("should keep the label above the handle at height %i", (h) => {
+      it.each([61, 80, 120])("should keep the label above the handle at height %i", (h) => {
          expect(withHeight(h).labelBeside).toBe(false);
       });
 
+      // the cut-over follows the font size: 11px => verticalCenter < 23.92, 12px => < 24.64
+      it.each([["11px Arial", 59, 60], ["12px Arial", 60, 61]])(
+         "should cut over between the two heights for %s", (font, beside, above) =>
+      {
+         expect(withHeight(beside, font).labelBeside).toBe(true);
+         expect(withHeight(above, font).labelBeside).toBe(false);
+      });
+
+      // 24px => verticalCenter < 33.28
+      it("should move a large label beside the handle on a taller slider", () => {
+         const font = "bold 24px Roboto, arial";
+         expect(withHeight(69, font).labelBeside).toBe(true);
+         expect(withHeight(70, font).labelBeside).toBe(false);
+      });
+
+      it("should assume an 11px label when the font has no size", () => {
+         expect(withHeight(59, "").labelBeside).toBe(true);
+         expect(withHeight(60, "").labelBeside).toBe(false);
+      });
+
       it.each([36, 60, 89])("should keep the label above the handle at height %i when vizModern is on", (h) => {
-         expect(withHeight(h, true).labelBeside).toBe(false);
+         expect(withHeight(h, "12px Arial", true).labelBeside).toBe(false);
       });
 
       it("should keep the label on the right of the handle in the left half", () => {
@@ -544,6 +564,8 @@ describe("VSSlider", () => {
          let slider = fixture.nativeElement.querySelector("div.wrapper");
          // currentVisible=true (default): verticalCenter = max(33, min(ceil(89/2)=45, 89-27=62)) = 45
          expect(slider.style["top"]).toBe("45px");
+         // Bug #84524, the label clamp needs the same value
+         expect(slider.style.getPropertyValue("--slider-wrapper-top")).toBe("45px");
       });
    });
 

@@ -124,6 +124,20 @@ public interface Calculator extends XMLSerializable, Serializable, Cloneable {
    String toView();
 
    /**
+    * Get the part of an aggregate's full name that follows a percent calculator's prefix,
+    * e.g. {@code "Sum(Sales)"} for {@code "% of total by row: Sum(Sales)"}. A name without
+    * such a prefix is returned unchanged.
+    */
+   static String stripPercentPrefix(String name) {
+      if(name == null || !name.startsWith("% of ")) {
+         return name;
+      }
+
+      int end = name.indexOf(": ");
+      return end < 0 ? name : name.substring(end + 2);
+   }
+
+   /**
     * Whether support the sort by value.
     * @return
     */

@@ -17,12 +17,16 @@
  */
 package inetsoft.uql.jdbc;
 
+import inetsoft.report.internal.XNodeMetaTable;
+import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.storage.BlobStorageManager;
 import inetsoft.test.*;
 import inetsoft.uql.*;
 import inetsoft.uql.util.*;
 import inetsoft.util.CancelledException;
+import inetsoft.util.MessageException;
 import inetsoft.util.Plugins;
 import inetsoft.util.credential.CredentialService;
 import org.apache.derby.jdbc.EmbeddedDataSource;
@@ -64,6 +68,11 @@ class JDBCHandlerCancelConnectionTest {
    private static final String CANCEL_IN_EXECUTE = "select T.A from T where 1 = 1";
    // the cancel lands after the result set is returned, while the node reads its metadata
    private static final String CANCEL_IN_NODE = "select T.A from T where 2 = 2";
+
+   // the statement runs past its time limit and is stopped by the database
+   private static final String RUN_PAST_LIMIT = "select T.A from T where 3 = 3";
+   // the statement is cancelled by the database before its time limit
+   private static final String FAIL_BEFORE_LIMIT = "select T.A from T where 4 = 4";
 
    @Configuration
    static class JdbcConfig {
@@ -155,7 +164,43 @@ class JDBCHandlerCancelConnectionTest {
       assertEquals(0, open.get(), "closing the node returns the connection");
    }
 
+   // Bug #85469. A query stopped by the time limit is marked as such, the driver only reports
+   // a cancelled statement
+   @Test
+   void queryPastTheTimeLimitIsReportedAsTimedOut() {
+      MessageException ex = assertThrows(MessageException.class,
+                                         () -> execute(RUN_PAST_LIMIT, 1));
+      assertEquals(MessageException.class, ex.getClass());
+      assertTrue(ex.getMessage().startsWith("Query timeout"), ex.getMessage());
+      QueryTimeLimitException limit =
+         assertInstanceOf(QueryTimeLimitException.class, ex.getCause());
+      assertEquals(1, limit.getLimitSeconds());
+      assertEquals("57014", limit.getSQLState());
+      assertEquals("canceling statement due to user request", limit.getCause().getMessage());
+
+      // what the caller of a degraded (live mode) query is told
+      String cause = FailedQueryInspector.describeFailure(ex, () -> 0, false);
+      assertEquals("Query timed out after 1 seconds (Query Design Time Timeout)", cause);
+      DefaultTableLens lens = new DefaultTableLens(1, 1);
+      lens.setProperty(XNodeMetaTable.FAILED_QUERY_PROPERTY, cause);
+      String error = assertThrows(IllegalArgumentException.class,
+         () -> FailedQueryInspector.checkFailedQuery(lens, true)).getMessage();
+      assertTrue(error.startsWith("Worksheet query failed — the query timed out."), error);
+   }
+
+   // control: the same database error before the limit is not a timeout
+   @Test
+   void cancelBeforeTheTimeLimitIsNotReportedAsTimedOut() {
+      Exception ex = assertThrows(Exception.class, () -> execute(FAIL_BEFORE_LIMIT, 60));
+      assertEquals("canceling statement due to user request",
+                   FailedQueryInspector.describeFailure(ex, () -> 0, false));
+   }
+
    private static XNode execute(String sql) throws Exception {
+      return execute(sql, 0);
+   }
+
+   private static XNode execute(String sql, int timeout) throws Exception {
       UniformSQL usql = new UniformSQL();
       usql.setDataSource(dataSource());
       usql.setParseSQL(false);
@@ -164,6 +209,7 @@ class JDBCHandlerCancelConnectionTest {
       query.setName("bug82529");
       query.setDataSource(dataSource());
       query.setSQLDefinition(usql);
+      query.setTimeout(timeout);
       QueryManager qmgr = new QueryManager();
       query.setProperty("queryManager", qmgr);
       VariableTable vars = new VariableTable();
@@ -240,6 +286,16 @@ class JDBCHandlerCancelConnectionTest {
                // the statement is cancelled while it runs and fails like PostgreSQL's
                queryManager.get().cancel();
                cancelled = true;
+               throw new SQLException("canceling statement due to user request", "57014");
+            }
+
+            if("execute".equals(name) && args != null &&
+               (RUN_PAST_LIMIT.equals(args[0]) || FAIL_BEFORE_LIMIT.equals(args[0])))
+            {
+               if(RUN_PAST_LIMIT.equals(args[0])) {
+                  Thread.sleep(1200);
+               }
+
                throw new SQLException("canceling statement due to user request", "57014");
             }
 

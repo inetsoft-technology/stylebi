@@ -49,3 +49,26 @@ describe("VSCrosstab column widths", () => {
       expect(comp.getCellWidth(comp.ltTable[0][0], 0)).toBe(191);
    });
 });
+
+describe("VSCrosstab column widths after the model's cells are replaced", () => {
+   it("should reset the cached widths of the body table even when model.cells is another array", () => {
+      const { comp } = createCrosstabComponent();
+      const wrapper = () => ({
+         nativeElement: { scrollTop: 0, scrollLeft: 0, style: {}, firstElementChild: { style: {} } }
+      });
+      (comp as any).verticalScrollWrapper = wrapper();
+      (comp as any).horizontalScrollWrapper = wrapper();
+      (comp as any).cells = { changes: { subscribe: vi.fn() } };
+
+      (comp as any).processLoadTableDataCommand0(
+         makeLoadTableDataCommand({ colWidths: [147, 150, 290] }));
+      expect(comp.getCellWidth(comp.table[0][1], 1)).toBe(150);
+
+      // a refreshed model carries a copy of the cells, not the rendered table
+      comp.model.cells = [];
+      comp.model.colWidths = [281, 282, 290];
+      comp.updateDisplayColumnWidth();
+
+      expect(comp.getCellWidth(comp.table[0][1], 1)).toBe(282);
+   });
+});

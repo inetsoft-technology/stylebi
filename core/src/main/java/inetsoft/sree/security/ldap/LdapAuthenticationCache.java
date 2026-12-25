@@ -36,6 +36,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.UnaryOperator;
 
 class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener, ObjectChangeListener {
    public LdapAuthenticationCache(LdapAuthenticationProvider provider) {
@@ -56,6 +57,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       this.rolesMap = cluster.getReplicatedMap(prefix + ".rolesMap");
       this.identityMap = cluster.getReplicatedMap(prefix + ".identityMap");
       this.identityRoleMap = cluster.getReplicatedMap(prefix + ".identityRoleMap");
+      this.commonNames = cluster.getReplicatedMap(prefix + ".commonNames");
    }
 
    @Override
@@ -151,6 +153,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
             rolesMap.removeAll(new HashSet<>(rolesMap.keySet()));
             identityMap.removeAll(new HashSet<>(identityMap.keySet()));
             identityRoleMap.removeAll(new HashSet<>(identityRoleMap.keySet()));
+            commonNames.removeAll(new HashSet<>(commonNames.keySet()));
 
             tx.commit();
             lastLoad.set(System.currentTimeMillis());
@@ -166,14 +169,16 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    public String[] getUsers() {
       validateListeners();
-      return userDns.keySet().toArray(new String[0]);
+      return getNames("userNames", userDns);
    }
 
    public String[] getSubIdentities(String group, int type) {
       validateListeners();
       IdentityKey key = new IdentityKey(group, type);
-      return identityMap.computeIfAbsent(
-         key, k -> provider.getClient().searchSubIdentities(group, getGroupDn(group), type).toArray(new String[0]));
+      return PermissionRequestScope.memo(this, "getSubIdentities", key, () ->
+         identityMap.computeIfAbsent(
+            key, k -> provider.getClient().searchSubIdentities(group, getGroupDn(group), type)
+               .toArray(new String[0]))).clone();
    }
 
    public String[] getEmails(String user) {
@@ -195,12 +200,48 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    public String[] getRoles() {
       validateListeners();
-      return roleDns.keySet().toArray(new String[0]);
+      return getNames("roleNames", roleDns);
    }
 
    public String[] getGroups() {
       validateListeners();
-      return groupDns.keySet().toArray(new String[0]);
+      return getNames("groupNames", groupDns);
+   }
+
+   /**
+    * Lists the names in a directory map. Listing reads the whole map out of the cluster, so it is
+    * done once per {@link PermissionRequestScope}. An empty list is not remembered, since it may
+    * only mean that the directory has not been loaded.
+    */
+   private String[] getNames(String operation, DistributedMap<String, String> map) {
+      String[] result = PermissionRequestScope.memoIfPresent(this, operation, null, () -> {
+         String[] names = map.keySet().toArray(new String[0]);
+         return names.length == 0 ? null : names;
+      });
+
+      return result == null ? new String[0] : result.clone();
+   }
+
+   /**
+    * Gets the common name of a user, which is cached until the next load of the directory.
+    *
+    * @param name   the login name of the user.
+    * @param lookup searches the directory for the common name, and returns null if the search
+    *               failed, which is not cached.
+    */
+   public String getCommonName(String name, UnaryOperator<String> lookup) {
+      validateListeners();
+      String commonName = commonNames.get(name);
+
+      if(commonName == null) {
+         commonName = lookup.apply(name);
+
+         if(commonName != null) {
+            commonNames.put(name, commonName);
+         }
+      }
+
+      return commonName;
    }
 
    public String getUserDn(String user) {
@@ -429,6 +470,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    private final DistributedMap<String, Role> rolesMap;
    private final DistributedMap<IdentityKey, String[]> identityMap;
    private final DistributedMap<IdentityKey, String[]> identityRoleMap;
+   private final DistributedMap<String, String> commonNames;
    private boolean listenersAdded = false;
    private LdapContext dirContext;
    private EventDirContext eventContext;

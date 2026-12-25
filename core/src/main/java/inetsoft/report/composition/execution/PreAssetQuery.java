@@ -5394,7 +5394,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          if(!isPlan()) {
-            return super.getExpression(val, vars, forCondition);
+            // not the 3-argument overload, which would skip the check of a fractional value
+            // on an integral column (Bug #84665)
+            return super.getExpression(cond, val, vars, forCondition);
          }
 
          if(val instanceof DataRef) {
@@ -5653,6 +5655,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          else if(item.getAttribute() instanceof ColumnRef columnRef && columnRef.isSqlTypeSet()) {
             int sqlType = ((ColumnRef) item.getAttribute()).getSqlType();
             field.setSqlType(sqlType);
+         }
+         // Bug #85425: a column of a free SQL query has no sql type. When it is typed double it
+         // can be a high-scale decimal on the database (DECIMAL(12,4) / 3), which the Double of
+         // a long fraction (0.3333333333333333) never equals in decimal space.
+         else if(item.getAttribute() != null &&
+            XSchema.DOUBLE.equals(item.getAttribute().getDataType()))
+         {
+            field.setCompareLongDoubleAsDouble(true);
          }
 
          // the hook, not createCondNode, so an Oracle blank pair is honoured (#83180)

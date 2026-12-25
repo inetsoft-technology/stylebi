@@ -80,13 +80,19 @@ class TimeSliderExactMinMaxTest {
          }
 
          stmt.executeUpdate("create table t82941 (k varchar(5), v bigint, d decimal(19,0), " +
-                               "f double)");
+                               "f double, h decimal(21,1), g decimal(21,1))");
          long[] vals = { P, P, P + 1, P + 2, P + 3, P - 1 };
          String[] ks = { "K1", "K2", "K3", "K4", "K5", "K11" };
 
+         String[] hs = { "9007199254740991.5", "9007199254740992.0", "9007199254740992.5",
+                         "9007199254740993.0", "9007199254740994.5", "9007199254740992.0" };
+         String[] gs = { "9007199254740991.5", "9007199254740992.0", "9007199254740992.5",
+                         "9007199254740992.0", "9007199254740992.0", "9007199254740992.0" };
+
          for(int i = 0; i < vals.length; i++) {
             stmt.executeUpdate("insert into t82941 values ('" + ks[i] + "', " + vals[i] + ", " +
-                                  vals[i] + ", " + (F + 4L * (i % 5)) + ")");
+                                  vals[i] + ", " + (F + 4L * (i % 5)) + ", " +
+                                  hs[i] + ", " + gs[i] + ")");
          }
       }
    }
@@ -125,7 +131,48 @@ class TimeSliderExactMinMaxTest {
       }
    }
 
+   // bug #85402: DECIMAL(21,1) values around 2^53 with fractions a double can't hold
+   @Test
+   void fractionsAroundTheDoubleLimitGetWholeTicks() throws Exception {
+      for(boolean mirror : new boolean[] { false, true }) {
+         assertEquals(EXACT_TICKS, ticks(mirror, "h"), "mirror " + mirror);
+      }
+   }
+
+   // min and max round to the same double
+   @Test
+   void fractionsThatRoundTogetherGetWholeTicks() throws Exception {
+      for(boolean mirror : new boolean[] { false, true }) {
+         assertEquals(EXACT_TICKS.subList(0, 3), ticks(mirror, "g"), "mirror " + mirror);
+      }
+   }
+
+   // with no saved selection the range starts at the first tick, so the minimum row is in it
+   @Test
+   void defaultFractionSelectionStartsAtTheMinimum() throws Exception {
+      for(boolean mirror : new boolean[] { false, true }) {
+         for(String col : new String[] { "h", "g" }) {
+            TimeSliderVSAssembly slider = slider(mirror, col);
+            SelectionList selected = slider.getStateSelectionList();
+            assertNotNull(selected);
+            assertEquals(EXACT_TICKS.get(0), selected.getSelectionValue(0).getValue(),
+                         col + " mirror " + mirror);
+         }
+      }
+   }
+
    private List<String> ticks(boolean mirror, String col) throws Exception {
+      SelectionList list = slider(mirror, col).getSelectionList();
+      List<String> ticks = new ArrayList<>();
+
+      for(int i = 0; list != null && i < list.getSelectionValueCount(); i++) {
+         ticks.add(list.getSelectionValue(i).getValue());
+      }
+
+      return ticks;
+   }
+
+   private TimeSliderVSAssembly slider(boolean mirror, String col) throws Exception {
       AssetDataCache.getCache().clearCache();
       Worksheet ws = new Worksheet();
       SQLBoundTableAssembly t1 = sqlTable(ws);
@@ -149,7 +196,11 @@ class TimeSliderExactMinMaxTest {
       ref.setDataType(XSchema.DOUBLE);
       tinfo.setDataRef(ref);
       tinfo.setRangeTypeValue(TimeInfo.NUMBER);
-      tinfo.setRangeSizeValue(1);
+      // the fraction columns keep the default increment
+      if(!"h".equals(col) && !"g".equals(col)) {
+         tinfo.setRangeSizeValue(1);
+      }
+
       slider.setTimeInfo(tinfo);
       slider.setUpperInclusiveValue(true);
       slider.setTableName(tname);
@@ -166,18 +217,12 @@ class TimeSliderExactMinMaxTest {
 
       TimeSliderVSAQuery query = new TimeSliderVSAQuery(vbox, "S1");
       query.refreshSelectionValue(query.getData());
-      SelectionList list = slider.getSelectionList();
-      List<String> ticks = new ArrayList<>();
-
-      for(int i = 0; list != null && i < list.getSelectionValueCount(); i++) {
-         ticks.add(list.getSelectionValue(i).getValue());
-      }
-
-      return ticks;
+      return slider;
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {
-      String text = "select t82941.k, t82941.v, t82941.d, t82941.f from t82941";
+      String text = "select t82941.k, t82941.v, t82941.d, t82941.f, t82941.h, t82941.g " +
+         "from t82941";
       UniformSQL usql = new UniformSQL();
       Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class,
                                                         long.class);
@@ -203,7 +248,8 @@ class TimeSliderExactMinMaxTest {
       ColumnSelection columns = new ColumnSelection();
       // the BIGINT column v is declared double, as a worksheet column can be
       String[][] defs = { { "k", XSchema.STRING }, { "v", XSchema.DOUBLE },
-                          { "d", XSchema.DOUBLE }, { "f", XSchema.DOUBLE } };
+                          { "d", XSchema.DOUBLE }, { "f", XSchema.DOUBLE },
+                          { "h", XSchema.DOUBLE }, { "g", XSchema.DOUBLE } };
 
       for(String[] def : defs) {
          ColumnRef ref = new ColumnRef(new AttributeRef(def[0]));

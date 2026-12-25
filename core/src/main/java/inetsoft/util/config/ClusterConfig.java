@@ -127,6 +127,20 @@ public class ClusterConfig implements Serializable {
    }
 
    /**
+    * A flag that turns off the TLS requirement of cluster mode. When {@code singleNode} is false
+    * the CA certificate, CA key and CA key password must be configured, otherwise the node does
+    * not start. Setting this flag lets a cluster run without TLS, in which case any node that can
+    * reach the discovery port can join. It is false (TLS required) unless set on purpose.
+    */
+   public boolean isTlsDisabled() {
+      return tlsDisabled;
+   }
+
+   public void setTlsDisabled(boolean tlsDisabled) {
+      this.tlsDisabled = tlsDisabled;
+   }
+
+   /**
     * The hostnames or IP addresses and port of the TCP discovery members.
     *
     * @return the member addresses.
@@ -225,6 +239,9 @@ public class ClusterConfig implements Serializable {
 
    /**
     * The minimum number of nodes the cluster will scale down to
+    * <p>
+    * Each server node derives the Ignite cache mode and backup count from this value at startup,
+    * so a change that alters either one requires restarting every node in the cluster.
     *
     * @return the minimum number of nodes
     */
@@ -333,6 +350,7 @@ public class ClusterConfig implements Serializable {
    private IpFinderConfig ipFinder;
    private boolean tcpEnabled = false;
    private boolean singleNode = false;
+   private boolean tlsDisabled = false;
    private String[] tcpMembers;
    private boolean clientMode = false;
    private String caKeyFile = null;

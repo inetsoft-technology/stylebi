@@ -87,7 +87,8 @@
               @if (action.visible()) {
                 <a role="menuitem" class="dropdown-item"
                   [class.disable-link]="!action.enabled()"
-                  (click)="action.action($event); mobileSandwichRef.close(); sandwichMenuOpen=false"
+                  [attr.aria-disabled]="!action.enabled() ? 'true' : null"
+                  (click)="action.enabled() && action.action($event); mobileSandwichRef.close(); sandwichMenuOpen=false"
                 [innerHTML]="action.label()"></a>
               }
             }

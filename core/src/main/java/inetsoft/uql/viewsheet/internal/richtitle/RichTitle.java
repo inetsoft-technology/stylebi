@@ -261,7 +261,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
             rename(oname, nname, ((SymbolRun) run).getTooltip(), vs);
          }
 
-         VSUtil.renameHighlightDependeds(oname, nname, run.getHighlightGroup());
+         VSUtil.renameHighlightDependeds(oname, nname, run.getHighlightGroup(), vs);
       }
 
       for(TitleCell cell : cells) {
@@ -269,7 +269,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
          if(box != null) {
             rename(oname, nname, box.getDriver(), vs);
-            VSUtil.renameHighlightDependeds(oname, nname, box.getHighlightGroup());
+            VSUtil.renameHighlightDependeds(oname, nname, box.getHighlightGroup(), vs);
          }
       }
 

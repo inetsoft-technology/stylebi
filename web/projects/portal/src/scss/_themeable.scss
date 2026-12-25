@@ -238,6 +238,12 @@ body:has(ai-assistant) {
   background-color: var(--inet-shell-surface-canvas, #{$inet-offwhite2});
 }
 
+// The AI assistant title bar follows the theme's side panel colour: .bg-white2 is a build-time
+// literal that stays white under a dark theme. The default value is the same $inet-offwhite2.
+ai-assistant-panel .panel-header.bg-white2 {
+  background-color: var(--inet-portal-side-panel-bg-color);
+}
+
 .bg-white3 {
   background-color: var(--inet-shell-surface-subtle, #{$inet-offwhite3});
 }

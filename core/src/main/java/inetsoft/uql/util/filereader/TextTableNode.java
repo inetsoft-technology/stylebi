@@ -23,8 +23,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.util.Arrays;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 
 /**
  * Table node implementation that handles reading a flat text file.
@@ -344,13 +346,18 @@ abstract class TextTableNode extends XTableNode {
             ncol = Math.min(ncol, lines.length);
 
             for(int i = 0; i < ncol; i++) {
-               String trimmed = lines[i].trim();
-               trimmed = trimmed.replaceAll("\n", "\\\\n");
-               row[i] = trimmed.startsWith("\"") && trimmed.endsWith("\"") && isCSV()
+               String cell = TextUtil.removeEscape(lines[i], '\\');
+               String trimmed = cell.trim();
+
+               if(trimmed.startsWith("\"") && trimmed.endsWith("\"") && isCSV()) {
                   // space ignored if values are quoted
-                  ? (removeQuote ? TextUtil.stripOffQuote(trimmed) : trimmed)
+                  trimmed = readQuotedValue(lines[i]);
+                  row[i] = removeQuote ? TextUtil.stripOffQuote(trimmed) : trimmed;
+               }
+               else {
                   // space preserved if values are not quoted
-                  : TextUtil.cleanUpString(lines[i]);
+                  row[i] = TextUtil.cleanUpString(cell);
+               }
             }
 
             break;
@@ -368,13 +375,30 @@ abstract class TextTableNode extends XTableNode {
    }
 
    /**
+    * Unescapes a quoted CSV value. A typed <tt>\n</tt> is kept as text, while a real line break
+    * inside the quotes stays a line feed.
+    *
+    * @param value the value with its quotes, before the escape characters are removed.
+    */
+   private String readQuotedValue(String value) {
+      String quoted = value.substring(value.indexOf('"'), value.lastIndexOf('"') + 1);
+
+      // unescape each line on its own, so the line feeds that come from a typed \n can be told
+      // apart from the real ones
+      return Arrays.stream(quoted.split("\n", -1))
+         .map(part -> TextUtil.removeEscape(part, '\\').replace("\n", "\\n"))
+         .collect(Collectors.joining("\n"));
+   }
+
+   /**
     * Split the line.
     * @param line the specified String.
     * @param delim the delimiter.
     * @return the name of the asset event.
     */
    private String[] splitLine(String line, String delim) {
-      return TextUtil.split(line, delim, true, false, true);
+      // escapes are removed per value by the caller
+      return TextUtil.split(line, delim, false, false, true);
    }
 
    /**

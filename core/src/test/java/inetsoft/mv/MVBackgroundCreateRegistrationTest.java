@@ -21,6 +21,7 @@ import inetsoft.mv.MVDef.MVContainer;
 import inetsoft.mv.data.*;
 import inetsoft.report.composition.WorksheetWrapper;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.DistributedMap;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.*;
 import inetsoft.storage.BlobStorageManager;
@@ -43,6 +44,7 @@ import java.security.Principal;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 
 /**
@@ -132,6 +134,38 @@ class MVBackgroundCreateRegistrationTest {
       assertTrue(mgr.get(def.getName()).isSuccess());
    }
 
+   /** Bug #85328: nothing runs to remove "Pending" when the tasks could not be scheduled. */
+   @Test
+   void aBackgroundCreateWhichCannotBeScheduledLeavesNoPendingStatus() throws Exception {
+      MVDef def = newDef("UNSCHEDULED", "UNSCHEDULED");
+      Map<Object, Object> statusMap = new HashMap<>();
+      Cluster cluster = mock(Cluster.class);
+      when(cluster.isSchedulerRunning()).thenReturn(true);
+      DistributedMap<Object, Object> distributed =
+         mock(DistributedMap.class, delegatesTo(statusMap));
+      doReturn(distributed).when(cluster).getMap("inetsoft.mv.status.map");
+      ScheduleManager scheduleManager = mock(ScheduleManager.class);
+      doThrow(new IllegalStateException("no scheduler")).when(scheduleManager)
+         .setScheduleTask(anyString(), any(), any());
+      MVSupportService service = new MVSupportService(
+         MVManager.getManager(), mock(SecurityEngine.class), scheduleManager, cluster);
+      Principal principal = new SRPrincipal(new IdentityID("tester", "host-org"));
+      MVStatus status = newStatus(def);
+
+      assertThrows(IllegalStateException.class, () -> service.createMV(
+         List.of(def.getName()), new ArrayList<>(List.of(status)), true, false, principal));
+
+      assertTrue(statusMap.isEmpty(), statusMap.toString());
+   }
+
+   private MVStatus newStatus(MVDef def) throws Exception {
+      Constructor<MVStatus> constructor =
+         MVStatus.class.getDeclaredConstructor(MVDef.class, String.class);
+      constructor.setAccessible(true);
+      names.add(def.getName());
+      return constructor.newInstance(def, "");
+   }
+
    /**
     * Run the registration of a background create that goes to a scheduler, as MVSupportService
     * does after createMV0 found a scheduler node (Cluster.isSchedulerRunning()).
@@ -145,11 +179,7 @@ class MVBackgroundCreateRegistrationTest {
       MVSupportService service = new MVSupportService(MVManager.getManager(), security,
                                                       scheduleManager, cluster);
 
-      Constructor<MVStatus> constructor =
-         MVStatus.class.getDeclaredConstructor(MVDef.class, String.class);
-      constructor.setAccessible(true);
-      MVStatus status = constructor.newInstance(def, "");
-      names.add(def.getName());
+      MVStatus status = newStatus(def);
 
       Method method = MVSupportService.class.getDeclaredMethod(
          "createMVBackground0", List.class, Principal.class);

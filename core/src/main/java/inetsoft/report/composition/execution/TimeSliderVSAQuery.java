@@ -48,6 +48,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.sql.Time;
 import java.text.*;
 import java.util.*;
@@ -1363,6 +1364,24 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             }
          }
 
+         Object[] exactRange = getExactRange(min, max, data[0], data[1]);
+
+         // bug #85402: the double bounds of neighbouring exact values (9007199254740991.5 ..
+         // 9007199254740992.5) round together, so no increment comes out of them
+         if(rangecol == null && maxd - mind < 2 && isUnresolvedByDouble(exactRange) &&
+            (!rsizeDefined || rsize0 >= 1 && rsize0 == Math.rint(rsize0)))
+         {
+            long span = (Long) exactRange[1] - (Long) exactRange[0];
+            rsize0 = rsizeDefined && rsize0 <= span ? rsize0 : 1;
+
+            if(init) {
+               tinfo.setRangeSizeValue(rsize0);
+            }
+            else {
+               tinfo.setRangeSize(rsize0);
+            }
+         }
+
          // defaults to select 20% of the range
          if(init) {
             length = (int) ((maxd - mind) * 0.2 / (rsize0));
@@ -1391,7 +1410,6 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
 
          // bug #82645: a long column with a whole increment gets exact long ticks (a double
          // can't hold every long above 2^53, so the double grid repeats and skips values)
-         Object[] exactRange = getExactRange(min, max, data[0], data[1]);
          long[] lticks = rangecol == null ?
             getExactLongTicks(exactRange[0], exactRange[1], mind, maxd, rsize0, excludeRight) :
             null;
@@ -1399,7 +1417,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
          if(lticks != null) {
             sliderSelection.setIncrement(rsize0);
             sliderSelection.setLabelFormat(fmt);
-            pos = addLongTicks(slist, lticks, (long) rsize0, minObj == null ? min : minObj, fmt,
+            pos = addLongTicks(slist, lticks, (long) rsize0, minObj == null ? exactRange[0] : minObj, fmt,
                                assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY);
          }
          else {
@@ -1854,6 +1872,15 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       Long minL = toWholeLong(rawMin);
       Long maxL = toWholeLong(rawMax);
 
+      // bug #85402: data that holds a number a double can't hold, with a fraction at an end
+      // (9007199254740991.5 .. 9007199254740994.5), is covered by the outer whole numbers
+      if((minL == null || maxL == null) && (SelectionSet.isExactLargeIntegral(rawMin) ||
+         SelectionSet.isExactLargeIntegral(rawMax)))
+      {
+         minL = toOuterLong(rawMin, RoundingMode.FLOOR);
+         maxL = toOuterLong(rawMax, RoundingMode.CEILING);
+      }
+
       if(minL != null && maxL != null && (Math.abs((double) minL) >= MAX_EXACT_DOUBLE ||
          Math.abs((double) maxL) >= MAX_EXACT_DOUBLE))
       {
@@ -1861,6 +1888,33 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       }
 
       return new Object[] { min, max };
+   }
+
+   /**
+    * Round a number to the whole number outside the data range, or null if it isn't a finite
+    * number inside the long range.
+    */
+   private static Long toOuterLong(Object val, RoundingMode mode) {
+      try {
+         BigDecimal dec = val instanceof BigDecimal ? (BigDecimal) val :
+            val instanceof Double || val instanceof Float ?
+            new BigDecimal(((Number) val).doubleValue()) :
+            val instanceof Number ? new BigDecimal(val.toString()) : null;
+         return dec == null ? null : dec.setScale(0, mode).longValueExact();
+      }
+      catch(ArithmeticException | NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   /**
+    * Check if the range is an exact long range of 2^53 or more with distinct ends.
+    */
+   private static boolean isUnresolvedByDouble(Object[] range) {
+      return range[0] instanceof Long && range[1] instanceof Long &&
+         (Long) range[1] > (Long) range[0] &&
+         (Math.abs((double) (Long) range[0]) >= MAX_EXACT_DOUBLE ||
+         Math.abs((double) (Long) range[1]) >= MAX_EXACT_DOUBLE);
    }
 
    /**

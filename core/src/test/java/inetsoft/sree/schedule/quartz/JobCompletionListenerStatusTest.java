@@ -17,6 +17,9 @@
  */
 package inetsoft.sree.schedule.quartz;
 
+import inetsoft.mv.MVDef;
+import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.DistributedMap;
 import inetsoft.sree.schedule.*;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.XPrincipal;
@@ -37,10 +40,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -257,6 +263,51 @@ class JobCompletionListenerStatusTest {
       assertFalse(harness.getQuartz().checkExists(key(stage2)),
                   "stage 2 can never run once stage 1 was stopped");
       assertFalse(harness.getQuartz().checkExists(key(stage1)));
+   }
+
+   /** Bug #85328: the MVs of a stopped task are not built, so they must not stay "Pending". */
+   @Test
+   void stoppedBackgroundMVStageOneRemovesThePendingStatusOfItsMVs() throws Exception {
+      Map<Object, Object> statusMap = new ConcurrentHashMap<>(Map.of("mv1", "Pending"));
+      DistributedMap<Object, Object> distributed =
+         mock(DistributedMap.class, delegatesTo(statusMap));
+      Cluster cluster = Cluster.getInstance();
+      doReturn(distributed).when(cluster).getMap("inetsoft.mv.status.map");
+      ScheduleTask stage1 = mvTask("mv-stop-pending");
+      stage1.addAction(mvAction("mv1"));
+      harness.registerTask(stage1);
+
+      JobDataMap data = jobData(stage1);
+      data.put("inetsoft.cancelled", Boolean.TRUE);
+      listener.jobWasExecuted(context(stage1, data, new JobDataMap(), new Date(), 10L), null);
+
+      assertEquals(Map.of(), statusMap);
+   }
+
+   @Test
+   void stoppedBackgroundMVStageOneIsRemovedWhenTheStatusCannotBeCleared() throws Exception {
+      Cluster cluster = Cluster.getInstance();
+      doThrow(new IllegalStateException("no cluster"))
+         .when(cluster).getMap("inetsoft.mv.status.map");
+      ScheduleTask stage1 = mvTask("mv-stop-nomap1");
+      stage1.addAction(mvAction("mv1"));
+      ScheduleTask stage2 = mvTask("mv-stop-nomap2");
+      stage2.addCondition(new CompletionCondition(stage1.getTaskId()));
+      harness.registerTask(stage1);
+      harness.registerTask(stage2);
+
+      JobDataMap data = jobData(stage1);
+      data.put("inetsoft.cancelled", Boolean.TRUE);
+      listener.jobWasExecuted(context(stage1, data, new JobDataMap(), new Date(), 10L), null);
+
+      assertFalse(harness.getQuartz().checkExists(key(stage2)));
+      assertFalse(harness.getQuartz().checkExists(key(stage1)));
+   }
+
+   private static MVAction mvAction(String name) {
+      MVDef def = new MVDef();
+      def.setMVName(name);
+      return new MVAction(def);
    }
 
    @Test

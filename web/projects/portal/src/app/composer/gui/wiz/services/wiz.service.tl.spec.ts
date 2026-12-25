@@ -18,7 +18,8 @@
 
 /**
  * WizService and WizAvailabilityService (wiz migration D34): the pairing feature request goes out
- * only after the server said it has the wiz service, once, and never on a community server.
+ * only after the server said it has the wiz service, once, and never on a community server. Its
+ * answer is what offers Connect to Claude (bug #85240).
  *
  * HTTP: MSW. Every request that reaches the network is recorded, so "no request" is asserted on
  * the wire, not on a spy.
@@ -113,6 +114,7 @@ describe("WizService — pairing feature request [server with the wiz service]",
       const service = TestBed.inject(WizService);
 
       await waitFor(() => expect(service.sheetAgentPairingEnabled).toBe(true));
+      expect(TestBed.inject(WizAvailabilityService).pairingOffered).toBe(true);
       expect(wizRequests()).toEqual(["/api/wiz/pairing/feature"]);
    });
 
@@ -140,6 +142,7 @@ describe("WizService — pairing feature request [server with the wiz service]",
       await waitFor(() => expect(wizRequests()).toEqual(["/api/wiz/pairing/feature"]));
       await settle();
       expect(service.sheetAgentPairingEnabled).toBe(false);
+      expect(TestBed.inject(WizAvailabilityService).pairingOffered).toBe(false);
    });
 
    it("treats a failed request as off", async () => {
@@ -151,5 +154,6 @@ describe("WizService — pairing feature request [server with the wiz service]",
       await waitFor(() => expect(wizRequests()).toEqual(["/api/wiz/pairing/feature"]));
       await settle();
       expect(service.sheetAgentPairingEnabled).toBe(false);
+      expect(TestBed.inject(WizAvailabilityService).pairingOffered).toBe(false);
    });
 });

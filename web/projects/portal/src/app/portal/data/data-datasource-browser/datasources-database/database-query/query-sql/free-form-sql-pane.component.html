@@ -38,7 +38,7 @@
       @let statusString = getStatusString();
       <label class="parse-status-label">{{statusString}}</label>
     </div>
-    @if (wizAvailable && agentPairing && agentPush; as push) {
+    @if (pairingOffered && agentPairing && agentPush; as push) {
       <div class="d-flex justify-content-end pb-2">
         <wiz-connect-to-claude
           [runtimeId]="agentPairing.runtimeId" sheetType="WORKSHEET"

@@ -71,6 +71,8 @@ public final class JsonRowSampler {
    /** Stands in for a subtree that the depth cap cut off. Never a value from the response. */
    public static final String OMITTED_DEPTH = "<omitted: depth>";
 
+   private static final Set<String> WRAPPERS = Set.of("data", "result", "results", "response");
+
    private JsonRowSampler() {
    }
 
@@ -112,15 +114,31 @@ public final class JsonRowSampler {
    }
 
    /**
+    * As {@link #sample(Object, int)}, but with {@code unwrap} false an envelope whose records sit
+    * one level below a wrapper object (see {@code wrappedRecordArrays}) yields no rows. For a
+    * caller that has a better way to sample when this one finds nothing.
+    */
+   public static Result sample(Object selectedData, int maxRows, boolean unwrap) {
+      return sample(selectedData, maxRows, DEFAULT_MAX_NODES, DEFAULT_MAX_DEPTH, DEFAULT_MAX_STRING,
+                    unwrap);
+   }
+
+   /**
     * @param selectedData what the row path selected — a list of rows to sample from, or an
     *                     envelope object whose records sit in a nested array (see
-    *                     {@code recordArrays}), the same rows the table is built from. Anything
+    *                     {@code recordArrays} and {@code wrappedRecordArrays}). Anything
     *                     else (a single record, a scalar, null) yields no rows, which is not an
     *                     error: it is a response this sample has nothing to say about.
     * @param maxRows      rows to keep; zero or less yields no rows.
     */
    public static Result sample(Object selectedData, int maxRows, int maxNodes, int maxDepth,
                                int maxString)
+   {
+      return sample(selectedData, maxRows, maxNodes, maxDepth, maxString, true);
+   }
+
+   private static Result sample(Object selectedData, int maxRows, int maxNodes, int maxDepth,
+                                int maxString, boolean unwrap)
    {
       if(maxRows <= 0) {
          return new Result(List.of(), false);
@@ -133,6 +151,10 @@ public final class JsonRowSampler {
          // An envelope: {"invoices": [...], "per_page": 100, "links": {...}}. The table expands the
          // nested records into rows (ExpandedJsonTable), so sample those same records.
          List<List<?>> arrays = recordArrays((Map<?, ?>) selectedData);
+
+         if(arrays.isEmpty() && unwrap) {
+            arrays = wrappedRecordArrays((Map<?, ?>) selectedData);
+         }
 
          if(arrays.isEmpty()) {
             return new Result(List.of(), false);
@@ -187,6 +209,31 @@ public final class JsonRowSampler {
             if(element instanceof Map) {
                arrays.add((List<?>) value);
                break;
+            }
+         }
+      }
+
+      return arrays;
+   }
+
+   /**
+    * The record arrays one level down, under a wrapper field such as
+    * {@code {"data": {"items": [...]}}}. Only a conventionally named wrapper that holds nothing but
+    * objects and arrays is looked into: a wrapper with a scalar of its own is a single record whose
+    * arrays are its sub-lists, and other field names (meta, links, included) are not the rows.
+    */
+   private static List<List<?>> wrappedRecordArrays(Map<?, ?> envelope) {
+      List<List<?>> arrays = new ArrayList<>();
+
+      for(Map.Entry<?, ?> entry : envelope.entrySet()) {
+         if(entry.getKey() instanceof String &&
+            WRAPPERS.contains(((String) entry.getKey()).toLowerCase(Locale.ROOT)) &&
+            entry.getValue() instanceof Map)
+         {
+            Map<?, ?> wrapper = (Map<?, ?>) entry.getValue();
+
+            if(wrapper.values().stream().allMatch(v -> v instanceof Map || v instanceof List)) {
+               arrays.addAll(recordArrays(wrapper));
             }
          }
       }

@@ -28,6 +28,8 @@
  *                       not pin a z-index, or the menu sits below the paging control
  *   Group 3 [Risk 1] — allowedActionsNum: defaultButtons increments by 1 when hasMenuAction
  *                       is true; arithmetic error shows too many or too few toolbar actions
+ *   Group 4 [Risk 2] — disabled sandwich menu items (Bug #85042): aria-disabled, click does not
+ *                       run the action, and the menu button still opens the menu afterwards
  *
  * Confirmed bugs: pinned zIndex 1000 put the menu below the mobile paging control (fixed)
  *
@@ -255,5 +257,102 @@ describe("ViewerMobileToolbarComponent — allowedActionsNum row cap", () => {
       } finally {
          vi.unstubAllGlobals();
       }
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 4: disabled sandwich menu items (Bug #85042), real FixedDropdownService
+// ---------------------------------------------------------------------------
+
+describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => {
+   let comp: ViewerMobileToolbarComponent;
+
+   // FixedDropdownComponent registers its document listeners in a setTimeout(0)
+   const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+
+   function menuItems(): HTMLElement[] {
+      return Array.from(document.body.querySelectorAll<HTMLElement>(
+         ".fixed-dropdown a[role='menuitem']"));
+   }
+
+   async function renderMenu(enabled: boolean) {
+      const action = vi.fn();
+      const group = new AssemblyActionGroup([{
+         id: () => "id",
+         label: () => "label",
+         icon: () => "icon",
+         visible: () => true,
+         enabled: () => enabled,
+         action
+      }]);
+      const { fixture } = await render(ViewerMobileToolbarComponent, {
+         componentInputs: { actions: makeActions([group]) as AbstractVSActions<any> },
+      });
+      comp = fixture.componentInstance;
+
+      const click = async (element: HTMLElement) => {
+         element.click();
+         fixture.detectChanges();
+         await tick();
+         fixture.detectChanges();
+      };
+      const menuButton = (fixture.nativeElement as HTMLElement)
+         .querySelector(".menu-sandwich-icon").closest("button");
+      await click(menuButton);
+      expect(menuItems()).toHaveLength(1);
+
+      return { action, click, menuButton };
+   }
+
+   afterEach(() => {
+      // the dropdown is attached to the body, not to the fixture
+      if(comp?.sandwichMenuOpen) {
+         comp.mobileSandwichRef.close();
+      }
+
+      comp = null;
+   });
+
+   it("should mark a disabled item as aria-disabled and keep its role", async () => {
+      await renderMenu(false);
+      expect(menuItems()[0].getAttribute("aria-disabled")).toBe("true");
+      expect(menuItems()[0].getAttribute("role")).toBe("menuitem");
+   });
+
+   it("should not put aria-disabled on an enabled item", async () => {
+      await renderMenu(true);
+      expect(menuItems()[0].hasAttribute("aria-disabled")).toBe(false);
+   });
+
+   it("should not run the action when a disabled item is clicked", async () => {
+      const { action, click } = await renderMenu(false);
+      await click(menuItems()[0]);
+      expect(action).not.toHaveBeenCalled();
+   });
+
+   // the item is greyed for any falsy enabled(), so the click must be ignored for the same values
+   it("should not run the action when enabled() returns undefined", async () => {
+      const { action, click } = await renderMenu(undefined);
+      expect(menuItems()[0].getAttribute("aria-disabled")).toBe("true");
+      await click(menuItems()[0]);
+      expect(action).not.toHaveBeenCalled();
+   });
+
+   it("should run the action when an enabled item is clicked", async () => {
+      const { action, click } = await renderMenu(true);
+      await click(menuItems()[0]);
+      expect(action).toHaveBeenCalledTimes(1);
+      expect(menuItems()).toHaveLength(0);
+   });
+
+   // The dropdown closes itself on any click, so sandwichMenuOpen must be reset for a disabled
+   // item too. Otherwise the next tap on the menu button only clears the stale flag.
+   it("should open the menu again after a click on a disabled item", async () => {
+      const { click, menuButton } = await renderMenu(false);
+      await click(menuItems()[0]);
+      expect(menuItems()).toHaveLength(0);
+      expect(comp.sandwichMenuOpen).toBe(false);
+      await click(menuButton);
+      expect(menuItems()).toHaveLength(1);
    });
 });
