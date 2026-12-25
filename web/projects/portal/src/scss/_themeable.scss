@@ -2746,6 +2746,8 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 // leave it undefined and keep the 33px fallback.
 #{$hb-gate} #{$hb-decl-host} {
   --inet-viewer-toolbar-height: 40px;
+  // the phone band (the dashboard bar and the component bar): 52px here, 66px where undefined
+  --inet-viewer-toolbar-height-mobile: 52px;
 }
 
 // Strips: 34px, the shell surface, the hairline on the side facing the dashboard as an inset shadow
@@ -2983,7 +2985,7 @@ $hb-tb: ":is(.viewer-view-container, .composer-body) .viewer-toolbar:not(.mobile
 }
 
 // Toolbar of standalone /viewer and the Composer preview and link view (Bug #84834): the Portal rules
-// above, repeated for the non-mobile toolbar. The mobile toolbar keeps today's look.
+// above, repeated for the non-mobile toolbar. The phone toolbar is restyled at the end of this file.
 #{$hb-gate} #{$hb-tb} {
   --inet-vs-toolbar-bg-color: var(--inet-shell-surface-toolbar);
   border-bottom-width: 0;
@@ -3612,3 +3614,67 @@ wizard-main {
   border-radius: 50%;
 }
 
+// Phone viewer toolbars (the dashboard bar and the component bar shown when an object is tapped) take
+// the look of the desktop viewer toolbar's buttons: 44px rounded buttons, glyphs in the text colour,
+// a pressed state, the same focus ring, and a short fade-and-slide in place of the scale(2) + blur
+// entrance. The band is 52px (--inet-viewer-toolbar-height-mobile above; two TypeScript sites place
+// the drill tabs under it) and keeps its surface and bottom border. Classic and custom themes keep
+// today's look.
+@keyframes inet-mobile-toolbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+#{$hb-gate} .viewer-toolbar.mobile {
+  align-items: center;
+
+  :is(.d-flex, .btn-group, .btn-toolbar) {
+    align-items: center;
+  }
+
+  > .btn-toolbar {
+    padding-right: 4px;
+  }
+
+  :is(.viewer-toolbar-btn, .toolbar-button) {
+    width: 44px;
+    height: 44px;
+    flex: 0 1 44px;
+    min-width: 0;
+    margin: 0 1px;
+    border-radius: var(--inet-radius-lg);
+
+    &:not([disabled]) i:not(.icon-disabled) {
+      color: var(--inet-text-color);
+    }
+
+    // touch has no hover: the pressed state is the overlay chip fill, drawn as an image so the
+    // button keeps its own background colour
+    &:not([disabled]):active {
+      background-image: linear-gradient(var(--inet-overlay-hover-bg-color), var(--inet-overlay-hover-bg-color));
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--inet-band-focus-ring-color) !important;
+      outline-offset: -2px !important;
+      box-shadow: none !important;
+    }
+  }
+
+  .mobile-toolbar.btn-toolbar {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    gap: 2px;
+    align-items: center;
+    animation: inet-mobile-toolbar-in 160ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #{$hb-gate} .viewer-toolbar.mobile .mobile-toolbar.btn-toolbar {
+    animation: none;
+  }
+}

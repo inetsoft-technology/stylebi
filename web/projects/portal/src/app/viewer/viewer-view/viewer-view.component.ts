@@ -358,8 +358,9 @@ export class ViewerViewComponent implements OnInit, OnDestroy, CanComponentDeact
          if(this.toolbarVisible) {
             // a Portal viewer in the modern look declares --inet-viewer-toolbar-height (40px);
             // elsewhere it is undefined and the fallback is today's 33
+            // the phone band is 52px in the modern look (--inet-viewer-toolbar-height-mobile), 66 otherwise
             this.drillTabsTopPx = this.isMobile
-               ? ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX + "px"
+               ? "var(--inet-viewer-toolbar-height-mobile, " + ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX + "px)"
                : "var(--inet-viewer-toolbar-height, " + ViewConstants.TOOLBAR_HEIGHT_PX + "px)";
          } else {
             this.drillTabsTopPx = "0px";
