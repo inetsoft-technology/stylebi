@@ -102,6 +102,34 @@ public final class PermissionRequestScope {
    }
 
    /**
+    * Like {@link #memo}, but a null answer is returned and not remembered, so that a supplier can
+    * return null for an answer that failed or is not available yet and be asked again.
+    */
+   @SuppressWarnings("unchecked")
+   public static <T> T memoIfPresent(Object owner, String operation, Object arg,
+                                     Supplier<T> supplier)
+   {
+      Scope scope = CURRENT.get();
+
+      if(scope == null) {
+         return supplier.get();
+      }
+
+      Key key = new Key(owner, operation, arg);
+      T value = (T) scope.values.get(key);
+
+      if(value == null) {
+         value = supplier.get();
+
+         if(value != null) {
+            scope.values.put(key, value);
+         }
+      }
+
+      return value;
+   }
+
+   /**
     * Forgets everything memoized for {@code owner} in the open scope, if any.
     */
    public static void invalidate(Object owner) {

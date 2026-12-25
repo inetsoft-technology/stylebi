@@ -21,6 +21,7 @@ package inetsoft.sree.security.db;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.internal.cluster.DistributedMap;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.PermissionRequestScope;
 import org.apache.ignite.IgniteException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -165,34 +166,33 @@ class DatabaseAuthenticationCache implements AutoCloseable {
       }
    }
 
-   @SuppressWarnings("unchecked")
    public IdentityID[] getUsers() {
-      if(!initialize()) {
-         return new IdentityID[0];
-      }
-
-      Set<IdentityID> users = lists.get(USER_LIST);
-
-      if(users == null) {
-         return new IdentityID[0];
-      }
-
-      return users.toArray(new IdentityID[0]);
+      return getIdentityList(USER_LIST);
    }
 
    @SuppressWarnings("unchecked")
    public String[] getOrganizations() {
-      if(!initialize()) {
-         return new String[0];
-      }
+      String[] result = PermissionRequestScope.memoIfPresent(this, "getList", ORG_LIST, () -> {
+         Set<String> organizations = initialize() ? lists.get(ORG_LIST) : null;
+         return organizations == null ? null : organizations.toArray(new String[0]);
+      });
 
-      Set<String> organizations = lists.get(ORG_LIST);
+      return result == null ? new String[0] : result.clone();
+   }
 
-      if(organizations == null) {
-         return new String[0];
-      }
+   /**
+    * Reads one of the cached identity lists. Each read copies the whole list out of the cluster,
+    * so it is done once per {@link PermissionRequestScope}. A list that is not available is not
+    * remembered.
+    */
+   @SuppressWarnings("unchecked")
+   private IdentityID[] getIdentityList(String listName) {
+      IdentityID[] result = PermissionRequestScope.memoIfPresent(this, "getList", listName, () -> {
+         Set<IdentityID> identities = initialize() ? lists.get(listName) : null;
+         return identities == null ? null : identities.toArray(new IdentityID[0]);
+      });
 
-      return organizations.toArray(new String[0]);
+      return result == null ? new IdentityID[0] : result.clone();
    }
 
    public String getOrganizationName(String orgID) {
@@ -216,23 +216,13 @@ class DatabaseAuthenticationCache implements AutoCloseable {
          return new IdentityID[0];
       }
 
-      return groupUsers.computeIfAbsent(groupIdentity, k ->
-         new IdentityArray(provider.getDao().getUsers(k).result())).getValue();
+      return PermissionRequestScope.memo(
+         this, "getGroupUsers", groupIdentity, () -> groupUsers.computeIfAbsent(groupIdentity, k ->
+            new IdentityArray(provider.getDao().getUsers(k).result())).getValue()).clone();
    }
 
-   @SuppressWarnings("unchecked")
    public IdentityID[] getRoles() {
-      if(!initialize()) {
-         return new IdentityID[0];
-      }
-
-      Set<IdentityID> roles = lists.get(ROLE_LIST);
-
-      if(roles == null) {
-         return new IdentityID[0];
-      }
-
-      return roles.toArray(new IdentityID[0]);
+      return getIdentityList(ROLE_LIST);
    }
 
    public IdentityID[] getRoles(IdentityID userId) {
@@ -240,6 +230,14 @@ class DatabaseAuthenticationCache implements AutoCloseable {
          return new IdentityID[0];
       }
 
+      IdentityID[] roles = PermissionRequestScope.memoIfPresent(
+         this, "getUserRoles", userId, () -> loadRoles(userId));
+
+      // null is a failed lookup, which has no roles
+      return roles == null ? new IdentityID[0] : roles.clone();
+   }
+
+   private IdentityID[] loadRoles(IdentityID userId) {
       IdentityArray roles = userRoles.get(userId);
 
       if(roles != null) {
@@ -251,7 +249,7 @@ class DatabaseAuthenticationCache implements AutoCloseable {
       // a failed lookup returns no roles and is not cached, so a transient database error does
       // not hide the roles until the cache is cleared
       if(result.failed()) {
-         return result.result();
+         return null;
       }
 
       roles = userRoles.putIfAbsent(userId, new IdentityArray(result.result()));
@@ -272,19 +270,8 @@ class DatabaseAuthenticationCache implements AutoCloseable {
       return result;
    }
 
-   @SuppressWarnings("unchecked")
    public IdentityID[] getGroups() {
-      if(!initialize()) {
-         return new IdentityID[0];
-      }
-
-      Set<IdentityID> groups = lists.get(GROUP_LIST);
-
-      if(groups == null) {
-         return new IdentityID[0];
-      }
-
-      return groups.toArray(new IdentityID[0]);
+      return getIdentityList(GROUP_LIST);
    }
 
    public String[] getEmails(IdentityID userIdentity) {

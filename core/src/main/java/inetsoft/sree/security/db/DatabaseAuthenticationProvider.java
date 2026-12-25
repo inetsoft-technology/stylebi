@@ -990,11 +990,20 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          cacheLock.unlock();
       }
 
-      if(initialize && result != null && !result.isLoading() && !result.isInitialized()) {
+      if(initialize && result != null && !isInitialized(result) && !result.isLoading()) {
          result.load();
       }
 
       return result;
+   }
+
+   /**
+    * Asking the cache service whether it is initialized can be a remote call, so a positive
+    * answer is remembered for the rest of a {@link PermissionRequestScope}.
+    */
+   private static boolean isInitialized(DatabaseAuthenticationCache cache) {
+      return PermissionRequestScope.memoIfPresent(
+         cache, "isInitialized", null, () -> cache.isInitialized() ? Boolean.TRUE : null) != null;
    }
 
    private void closeCache() {
