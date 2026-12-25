@@ -365,10 +365,10 @@ public class MirrorQuery extends AssetQuery {
          return false;
       }
 
-      ConditionList conds = toBaseConditions(getConditionsToPush());
+      ConditionList conds = getConditionsToPush(null);
 
       // nothing to push, the answer stays that of the source
-      if(conds == null || conds.isEmpty() || !query.canAbsorbConditions(conds)) {
+      if(conds == null) {
          return false;
       }
 
@@ -378,19 +378,90 @@ public class MirrorQuery extends AssetQuery {
    }
 
    /**
-    * Get the conditions that this mirror pushes to its base, on the columns of this mirror: the
-    * conditions taken from the mirrors above, and its own conditions unless they hold memory
-    * only conditions (the mirror of a worksheet table gets a copy of the runtime conditions of
-    * its base, which is applied by the base).
+    * Get the conditions that this mirror pushes to its base, on the columns of the base, and
+    * that the base accepts: the conditions taken from the mirrors above, the conditions passed
+    * in, and the own conditions that can be pushed (see {@link #getPushableOwnConditions}).
+    * The own conditions are optional: if the base does not accept them together with the other
+    * conditions, only the other conditions are pushed, as when the mirror holds a memory only
+    * condition and has no pushable own condition (bug #84130). The mirror applies its own
+    * conditions again in memory after the push, so leaving some out only costs the case
+    * consistency of the database.
+    *
+    * @param above conditions of the mirrors above this mirror that are passed in, on the
+    *              columns of this mirror, may be <tt>null</tt>.
+    *
+    * @return the conditions, <tt>null</tt> if there is nothing that the base accepts.
     */
-   private ConditionList getConditionsToPush() {
-      ConditionList own = getPreConditionList();
-      List<ConditionList> lists = new ArrayList<>();
-      lists.add(own == null || own.isEmpty() || hasMemoryOnlyCondition(own) ? null : own.clone());
-      lists.add(absorbed == null ? null : absorbed.clone());
-      ConditionList conds = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
+   private ConditionList getConditionsToPush(ConditionList above) throws Exception {
+      List<ConditionList> others = new ArrayList<>();
+      others.add(absorbed == null ? null : absorbed.clone());
+      others.add(above == null ? null : above.clone());
+      ConditionList otherConds = ConditionUtil.mergeConditionList(others, JunctionOperator.AND);
+      ConditionList own = getPushableOwnConditions();
 
-      return conds == null ? new ConditionList() : conds;
+      if(own != null) {
+         List<ConditionList> lists = new ArrayList<>();
+         lists.add(own);
+         lists.add(otherConds == null ? null : otherConds.clone());
+         ConditionList conds = toBaseConditions(
+            ConditionUtil.mergeConditionList(lists, JunctionOperator.AND));
+
+         if(conds != null && !conds.isEmpty() && query.canAbsorbConditions(conds)) {
+            return conds;
+         }
+      }
+
+      ConditionList conds = otherConds == null ? null : toBaseConditions(otherConds);
+      return conds != null && !conds.isEmpty() && query.canAbsorbConditions(conds) ? conds : null;
+   }
+
+   /**
+    * Get a copy of the own conditions of this mirror (the designer list and the runtime list)
+    * without the top level AND groups that cannot be pushed to the base: a group that holds a
+    * memory only condition (the mirror of a worksheet table gets a copy of the runtime
+    * conditions of its base, e.g. the range of a string slider, which is applied by the base),
+    * or a group that cannot be moved to the columns of the base (see {@link #toBaseConditions}).
+    * A list that cannot be separated (OR on the top level) is kept or left out as a whole.
+    *
+    * @return the copy, <tt>null</tt> if nothing is left.
+    */
+   private ConditionList getPushableOwnConditions() {
+      ConditionList own = getPreConditionList();
+
+      if(own == null || own.isEmpty()) {
+         return null;
+      }
+
+      List<int[]> groups = getTopLevelGroups(own);
+
+      if(groups == null) {
+         groups = List.of(new int[] { 0, own.getSize() - 1 });
+      }
+
+      ConditionList copy = own.clone();
+      ConditionList result = new ConditionList();
+
+      for(int[] group : groups) {
+         ConditionList part = new ConditionList();
+
+         for(int i = group[0]; i <= group[1]; i++) {
+            part.append(copy.getItem(i));
+         }
+
+         if(hasMemoryOnlyCondition(part) || toBaseConditions(part) == null) {
+            continue;
+         }
+
+         if(result.getSize() > 0) {
+            result.append(new JunctionOperator(JunctionOperator.AND, 0));
+         }
+
+         for(int i = 0; i < part.getSize(); i++) {
+            result.append(part.getItem(i));
+         }
+      }
+
+      return result.isEmpty() ? null : result;
    }
 
    /**
@@ -415,13 +486,7 @@ public class MirrorQuery extends AssetQuery {
          return false;
       }
 
-      List<ConditionList> lists = new ArrayList<>();
-      lists.add(getConditionsToPush());
-      lists.add(conds.clone());
-      ConditionList all = ConditionUtil.mergeConditionList(lists, JunctionOperator.AND);
-      all = all == null ? new ConditionList() : toBaseConditions(all);
-
-      return all != null && query.canAbsorbConditions(all);
+      return getConditionsToPush(conds) != null;
    }
 
    @Override
@@ -441,14 +506,17 @@ public class MirrorQuery extends AssetQuery {
 
    private static boolean hasMemoryOnlyCondition(ConditionList conds) {
       for(int i = 0; conds != null && i < conds.getSize(); i += 2) {
-         XCondition xcond = conds.getConditionItem(i).getXCondition();
-
-         if(xcond instanceof Condition && ((Condition) xcond).isMemoryOnly()) {
+         if(isMemoryOnly(conds.getConditionItem(i))) {
             return true;
          }
       }
 
       return false;
+   }
+
+   private static boolean isMemoryOnly(ConditionItem item) {
+      XCondition xcond = item.getXCondition();
+      return xcond instanceof Condition && ((Condition) xcond).isMemoryOnly();
    }
 
    /**
