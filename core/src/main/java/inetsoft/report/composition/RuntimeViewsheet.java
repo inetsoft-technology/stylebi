@@ -765,10 +765,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       Viewsheet ovs;
       // the sheet being replaced is the user's own, not an export's copy of it
-      boolean replacingLive;
-
       synchronized(sheetLock) {
-         replacingLive = vs != null && exportOriginal == null;
          vs = vs == null ? exportOriginal : vs;
 
          if(vs == null) {
@@ -794,15 +791,6 @@ public class RuntimeViewsheet extends RuntimeSheet {
       // Bug #85409: and the appearance an interactive open stamped, so that an undo or a redo to a
       // checkpoint of the other appearance shows the current one
       VizMark follow = followMark;
-
-      if(follow == null && replacingLive && !exportCopy && ovs != null && ovs != vs &&
-         FollowPortal.isFollow(ovs))
-      {
-         // the runtime does not know what it was stamped with (its saved state or its open did
-         // not say): the sheet that is replaced shows the current appearance, a checkpoint of the
-         // other one must show it too
-         follow = ovs.getVSAssemblyInfo().getVizMark();
-      }
 
       if(follow != null && !embed && (viewer || preview) && !exportCopy) {
          FollowPortal.stamp(vs, follow);

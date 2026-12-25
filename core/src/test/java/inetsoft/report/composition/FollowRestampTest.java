@@ -198,6 +198,7 @@ class FollowRestampTest {
       Principal user = rvs.getUser();
       Principal other = new inetsoft.sree.security.SRPrincipal(
          new inetsoft.sree.security.IdentityID("other", "other-org"));
+      Principal previous = inetsoft.util.ThreadContext.getContextPrincipal();
       inetsoft.util.ThreadContext.setContextPrincipal(other);
       List<Principal> seen = new ArrayList<>();
 
@@ -209,7 +210,33 @@ class FollowRestampTest {
          FollowPortal.effectiveMarkOfUser(user);
       }
       finally {
-         inetsoft.util.ThreadContext.setContextPrincipal(null);
+         inetsoft.util.ThreadContext.setContextPrincipal(previous);
+      }
+
+      assertEquals(List.of(user), seen);
+   }
+
+   // review F2 of #85409 (#85434): the restore itself resolves the appearance as the user, in the
+   // user's organization, whatever thread runs it
+   @Test
+   void aRestoreResolvesTheAppearanceAsTheUser() throws Exception {
+      RuntimeViewsheet rvs = follow(VizMark.MODERN_LIGHT);
+      Principal user = rvs.getUser();
+      Principal other = new inetsoft.sree.security.SRPrincipal(
+         new inetsoft.sree.security.IdentityID("other", "other-org"));
+      Principal previous = inetsoft.util.ThreadContext.getContextPrincipal();
+      inetsoft.util.ThreadContext.setContextPrincipal(other);
+      List<Principal> seen = new ArrayList<>();
+
+      try(MockedStatic<FollowPortal> portal = mockStatic(FollowPortal.class, CALLS_REAL_METHODS)) {
+         portal.when(() -> FollowPortal.effectiveMark(any(Principal.class))).thenAnswer(inv -> {
+            seen.add(inetsoft.util.ThreadContext.getContextPrincipal());
+            return VizMark.MODERN_LIGHT;
+         });
+         restore(rvs);
+      }
+      finally {
+         inetsoft.util.ThreadContext.setContextPrincipal(previous);
       }
 
       assertEquals(List.of(user), seen);
@@ -237,22 +264,16 @@ class FollowRestampTest {
       assertNull(markOf(rvs.getViewsheet(), "Classic"), "a classic assembly stays classic");
    }
 
-   // review I1 through the call the viewer's Undo and Redo make (UndoRedoService), with the
+   // review I1 through RuntimeViewsheet.undo and redo, the calls UndoRedoService makes, with the
    // checkpoints a selection leaves, and on the runtime as the cache hands it back after a swap
    @ParameterizedTest
-   @ValueSource(strings = { "live", "swapped", "unknown" })
+   @ValueSource(strings = { "live", "swapped" })
    void undoAndRedoShowTheCurrentAppearance(String kind) throws Exception {
       RuntimeViewsheet rvs = follow(VizMark.MODERN_DARK);
       rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
       rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
 
       assertTrue(rvs.stampFollow(VizMark.MODERN_LIGHT) > 0);
-
-      if("unknown".equals(kind)) {
-         // the runtime of the viewer's session does not know what it was stamped with; the sheet
-         // it shows does
-         rvs.setFollowMark(null);
-      }
 
       if("swapped".equals(kind)) {
          try(MockedStatic<FollowPortal> portal = userShows(VizMark.MODERN_LIGHT)) {
