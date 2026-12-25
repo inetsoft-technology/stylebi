@@ -21,6 +21,7 @@ import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
+import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.web.portal.ShellDarkMode;
@@ -83,6 +84,28 @@ public final class FollowPortal {
          // the canonical light state is always safe to show
          LOG.debug("Could not resolve the shell appearance, using light", e);
          return VizMark.MODERN_LIGHT;
+      }
+   }
+
+   /**
+    * As {@link #effectiveMark(Principal)}, resolved in the user's own organization and not in that
+    * of the thread, which a restore can run on (another node, a globally visible dashboard opened
+    * under the default organization). The thread's principal is the user's while it is resolved.
+    */
+   public static VizMark effectiveMarkOfUser(Principal user) {
+      Principal previous = ThreadContext.getContextPrincipal();
+
+      if(user == null || previous == user) {
+         return effectiveMark(user);
+      }
+
+      ThreadContext.setContextPrincipal(user);
+
+      try {
+         return effectiveMark(user);
+      }
+      finally {
+         ThreadContext.setContextPrincipal(previous);
       }
    }
 
@@ -151,6 +174,34 @@ public final class FollowPortal {
       }
 
       return VizModernizeUtil.applyMarkToMarked(vs, mark);
+   }
+
+   /**
+    * Whether a Follow dashboard is showing a look other than the canonical light one, so that an
+    * export, print or email of it must be drawn from {@link #toCanonicalLight}. False for any
+    * other dashboard: an Always dark one exports dark, an Always light one light.
+    */
+   public static boolean needsCanonicalLight(Viewsheet vs) {
+      return isFollow(vs) && VizModernizeUtil.hasMarkedOtherThan(vs, VizMark.MODERN_LIGHT);
+   }
+
+   /**
+    * Bring a private copy of a Follow dashboard (an export's, never a live sheet) to the canonical
+    * light state, as a scheduled run draws it. Does nothing to any other dashboard. Returns how
+    * many infos moved.
+    */
+   public static int toCanonicalLight(Viewsheet copy) {
+      if(!isFollow(copy)) {
+         return 0;
+      }
+
+      int moved = VizModernizeUtil.applyMarkToMarked(copy, VizMark.MODERN_LIGHT);
+      VizModernizeUtil.restoreStoredLight(copy);
+      // a view run under the dark mark left formats in the items of a selection list or tree (and
+      // of an input list) that the mark move does not rewrite: only their dark ink goes, so fonts
+      // and everything else stay as the stored file has them (Bug #85409)
+      VizModernizeUtil.lightenItemInk(copy);
+      return moved;
    }
 
    /**

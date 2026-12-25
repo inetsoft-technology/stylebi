@@ -206,6 +206,22 @@ class RuntimeViewsheetState extends RuntimeSheetState {
       this.wizardViewsheet = wizardViewsheet;
    }
 
+   public String getEmbedTheme() {
+      return embedTheme;
+   }
+
+   public void setEmbedTheme(String embedTheme) {
+      this.embedTheme = embedTheme;
+   }
+
+   public String getFollowMark() {
+      return followMark;
+   }
+
+   public void setFollowMark(String followMark) {
+      this.followMark = followMark;
+   }
+
    public String getEmbedAssemblyInfo() {
       return embedAssemblyInfo;
    }
@@ -255,6 +271,8 @@ class RuntimeViewsheetState extends RuntimeSheetState {
          Objects.equals(rvsLayout, that.rvsLayout) &&
          Objects.equals(layoutPoints, that.layoutPoints) &&
          Objects.equals(embedAssemblyInfo, that.embedAssemblyInfo) &&
+         Objects.equals(embedTheme, that.embedTheme) &&
+         Objects.equals(followMark, that.followMark) &&
          Objects.equals(temporaryInfo, that.temporaryInfo) &&
          Objects.equals(hashImage, that.hashImage) &&
          Objects.equals(originalId, that.originalId);
@@ -266,7 +284,7 @@ class RuntimeViewsheetState extends RuntimeSheetState {
          super.hashCode(), bindingId, vs, originalVs, vars, viewer, preview, needsRefresh, maxMode,
          mode, execSessionId, touchts, tipviews, popcomponents,
          openedBookmark, lastReset, dateCreated, rvsLayout, layoutPoints, layoutPoint,
-         wizardViewsheet, embedAssemblyInfo, temporaryInfo, hashImage, originalId);
+         wizardViewsheet, embedAssemblyInfo, embedTheme, followMark, temporaryInfo, hashImage, originalId);
       result = 31 * result + Arrays.hashCode(vsDelta);
       return result;
    }
@@ -327,5 +345,12 @@ class RuntimeViewsheetState extends RuntimeSheetState {
    private int layoutPoint;
    private boolean wizardViewsheet;
    private String embedAssemblyInfo;
+   // null for a runtime that is not an embed open, else the host's theme: "light", "dark" or "" when
+   // the host gave none that is valid
+   private String embedTheme;
+   // Bug #85409: null unless an interactive open stamped a Follow dashboard, else "light" or "dark",
+   // the mark it was shown in. Only such a runtime is stamped again when it is restored. A state
+   // saved before this field existed has none, so it is not stamped again.
+   private String followMark;
    private String temporaryInfo;
 }

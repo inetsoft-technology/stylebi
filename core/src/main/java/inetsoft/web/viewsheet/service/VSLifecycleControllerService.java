@@ -24,7 +24,9 @@ import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.viewsheet.internal.FollowPortal;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.util.Tool;
 import inetsoft.web.viewsheet.command.*;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
@@ -97,7 +99,8 @@ public class VSLifecycleControllerService {
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public Void openReturnedViewsheet(@ClusterProxyKey String rid, Principal principal, String linkUri,
-                                      OpenViewsheetEvent event, CommandDispatcher dispatcher)
+                                      OpenViewsheetEvent event, CommandDispatcher dispatcher,
+                                      String followMark)
       throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(rid, principal);
@@ -110,6 +113,22 @@ public class VSLifecycleControllerService {
 
       rvs.setSocketSessionId(dispatcher.getSessionId());
       rvs.setSocketUserName(dispatcher.getUserName());
+
+      // Bug #85409: a runtime that is given back (a parked tab) shows the user's appearance as of
+      // now. The open resolved it in the user's own organization; null for an embed, which the
+      // host decides, and for any open that is not the user's own. Before the bookmark is applied,
+      // which is rebuilt from this sheet.
+      if(followMark != null && !event.isEmbed()) {
+         VizMark mark = FollowPortal.OPEN_DARK.equals(followMark) ? VizMark.MODERN_DARK :
+            FollowPortal.OPEN_LIGHT.equals(followMark) ? VizMark.MODERN_LIGHT : null;
+
+         // a shared runtime can be exported from another tab: the export lock, then the monitor
+         synchronized(RuntimeViewsheet.getExportLock(rvs)) {
+            synchronized(rvs) {
+               rvs.stampFollow(mark);
+            }
+         }
+      }
 
       dispatcher.sendCommand(null, new SetRuntimeIdCommand(rid));
       coreLifecycleService.setExportType(rvs, dispatcher);

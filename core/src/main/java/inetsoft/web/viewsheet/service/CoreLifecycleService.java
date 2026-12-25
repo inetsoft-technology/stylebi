@@ -1848,6 +1848,9 @@ public class CoreLifecycleService {
          return false;
       }
 
+      // Bug #85409: the host decides the look of this runtime for good, so no later re-stamp for
+      // the viewing user (a parked return, a restore) moves it
+      rvs.setEmbed(true);
       VizMark mark = VizModernizeUtil.markForTheme(event.getEmbedTheme());
       Viewsheet vs = rvs.getViewsheet();
 

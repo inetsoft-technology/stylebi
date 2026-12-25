@@ -169,6 +169,14 @@ public class ViewsheetEngine extends WorksheetEngine implements ViewsheetService
                                                      engine, this, null, false);
          rvs.setRuntimeVSLayout(vsLayout);
 
+         // Bug #85409: what the interactive open stamped, for undo and for a restore
+         if(followOpen != null && FollowPortal.isFollow(viewsheet)) {
+            VizMark stamped = FollowPortal.OPEN_DARK.equals(followOpen) ? VizMark.MODERN_DARK :
+               FollowPortal.OPEN_LIGHT.equals(followOpen) ? VizMark.MODERN_LIGHT :
+               "true".equals(followOpen) ? FollowPortal.effectiveMark(user) : null;
+            rvs.setFollowMark(stamped);
+         }
+
          return rvs;
       }
 
