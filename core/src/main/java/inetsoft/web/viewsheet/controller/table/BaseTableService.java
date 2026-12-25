@@ -189,8 +189,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
             //ignore, not expecting any exception here.
          }
 
-         VSTableLens lens = box.get().getVSTableLens(oname, detail);
          final boolean mobileMax = isMobileMax(rvs);
+         VSTableLens lens = box.get().getVSTableLens(oname, detail, Float.NaN, mobileMax);
 
          if(vsassembly instanceof CalcTableVSAssembly) {
             CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) vsassembly.getVSAssemblyInfo();
@@ -198,7 +198,7 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
 
             if(info.getHeaderColCount() != properColCount) {
                info.setHeaderColCount(properColCount);
-               lens = box.get().getVSTableLens(oname, detail);
+               lens = box.get().getVSTableLens(oname, detail, Float.NaN, mobileMax);
             }
          }
 
@@ -357,7 +357,6 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                .runtimeDataRowCount(tableRowCount - runtimeRowHeaderCount)
                .tableHeaderCells(tableHeaderCells)
                .rowHyperlinks(rowHyperlinks);
-            lens.setMobileMaxRows(mobileMax);
             double[] colWidths = setLayout((TableDataVSAssembly) vsassembly, lens, command,
                                            mobileMax);
 
@@ -1359,7 +1358,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          return;
       }
 
-      VSTableLens lens = box.get().getVSTableLens(assembly.getAbsoluteName(), false);
+      VSTableLens lens = box.get().getVSTableLens(
+         assembly.getAbsoluteName(), false, Float.NaN, isMobileMax(rvs));
       TableDataVSAssemblyInfo tinfo = (TableDataVSAssemblyInfo) assembly.getVSAssemblyInfo();
 
       if(lens != null && tinfo != null) {
