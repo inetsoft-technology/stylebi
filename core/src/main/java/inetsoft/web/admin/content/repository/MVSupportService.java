@@ -335,25 +335,35 @@ public class MVSupportService {
       }
 
       if(background) {
-         if(cluster.isSchedulerRunning()) {
-            createMVBackground(views, principal);
+         try {
+            if(cluster.isSchedulerRunning()) {
+               createMVBackground(views, principal);
+            }
+            else {
+               // Bug #80511, register the definitions before handing off to the pool so a caller
+               // that reads back right after this method returns already sees them; otherwise
+               // the registration races with that read when no scheduler is running
+               for(MVStatus status : views) {
+                  registerDefinition(status, noData);
+               }
+
+               remoteCreatePool.submit(() -> {
+                  try {
+                     createMVForeground(views, noData, principal);
+                  }
+                  catch(Throwable ex) {
+                     LOG.error("Failed to create MVs: " + views, ex);
+                  }
+               });
+            }
          }
-         else {
-            // Bug #80511, register the definitions before handing off to the pool so a caller
-            // that reads back right after this method returns already sees them; otherwise the
-            // registration races with that read when no scheduler is running
+         catch(Throwable ex) {
+            // nothing was dispatched, so no action will run to remove the status
             for(MVStatus status : views) {
-               registerDefinition(status, noData);
+               statusMap.remove(status.getDefinition().getName());
             }
 
-            remoteCreatePool.submit(() -> {
-               try {
-                  createMVForeground(views, noData, principal);
-               }
-               catch(Throwable ex) {
-                  LOG.error("Failed to create MVs: " + views, ex);
-               }
-            });
+            throw ex;
          }
       }
       else {

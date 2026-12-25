@@ -186,8 +186,11 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
          String info;
          String mvname = mv.getName();
 
-         if(reason == null) {
+         if(reason == null && mv.isSuccess()) {
             info = "create " + mvname + " successfully.\n";
+         }
+         else if(reason == null) {
+            info = "create " + mvname + " failed, check the log for details\n";
          }
          else {
             info = "create " + mvname + " failed, " + reason + "\n";
@@ -223,6 +226,13 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
          // mv deleted while generating
          mgr.remove(mv);
          LOG.debug("MV {} deleted", name);
+         return;
+      }
+
+      // nothing was built, keep the last update time of the data and don't replace other MVs
+      if(!mv.isSuccess()) {
+         mgr.add(mv);
+         sendChangeMessage(mv.handleUpdatingOrgID());
          return;
       }
 
@@ -276,12 +286,15 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
                   message = mvFuture.get();
                }
 
-               if(message != null) {
-                  throw new RuntimeException(message);
-               }
-               else {
+               if(message == null) {
                   thisMv.setSuccess(true);
                   thisMv.setUpdated(exists);
+               }
+               else if(CANCELLED.equals(message)) {
+                  throw new CancelledException();
+               }
+               else if(!NOT_CREATED.equals(message)) {
+                  throw new RuntimeException(message);
                }
             }
             catch(TimeoutException ex) {
@@ -296,13 +309,15 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
          else {
             FSService.refresh();
 
-            if(createMV0(mv)) {
+            CreateResult result = createMV0(mv);
+
+            if(result == CreateResult.CREATED) {
                thisMv.setSuccess(true);
                thisMv.setUpdated(exists);
-
-               if(thisMv.isSuccess()) {
-                  ClusterUtil.setUp();
-               }
+               ClusterUtil.setUp();
+            }
+            else if(result == CreateResult.CANCELLED) {
+               throw new CancelledException();
             }
          }
       }
@@ -310,9 +325,9 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
 
    /**
     * Create MV in this JVM.
-    * @return true if created successfully.
+    * @return whether the MV was built.
     */
-   private static boolean createMV0(MVDef mv) throws Exception {
+   private static CreateResult createMV0(MVDef mv) throws Exception {
       MVManager mgr = MVManager.getManager();
 
       // fill a cloned mv, so that the cloned mv could be gc-ed in time
@@ -321,7 +336,7 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
       }
 
       String vs = mv.getVsId();
-      boolean success;
+      CreateResult result;
 
       try {
          lock.lock();
@@ -340,8 +355,17 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
       try {
          MVCreator creator = MVTool.newMVCreator(mv);
          runningCreators.put(mv.getName(), creator);
-         creator.create();
-         success = true;
+
+         // false means nothing was built: cancelled, or the sheet or its MV worksheet is gone
+         if(creator.create()) {
+            result = CreateResult.CREATED;
+         }
+         else if(creator.isCancelled() || Thread.currentThread().isInterrupted()) {
+            result = CreateResult.CANCELLED;
+         }
+         else {
+            result = CreateResult.NOT_CREATED;
+         }
       }
       catch(CancelledException ex) {
          // if association mv cancelled (due to hidden column in vpm), don't
@@ -370,7 +394,7 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
          }
       }
 
-      return success;
+      return result;
    }
 
    @Override
@@ -463,7 +487,7 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
    /**
     * Gets the name of the mv without loading it.
     */
-   private synchronized String getMVName() {
+   public synchronized String getMVName() {
       return mv != null ? mv.getName() : mvname;
    }
 
@@ -474,6 +498,8 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
       mvname = (String) in.readObject();
       reloadMv = true;
    }
+
+   private enum CreateResult { CREATED, NOT_CREATED, CANCELLED }
 
    // executor to create a MV
    private static class MVCallable implements Callable<String>, Serializable {
@@ -519,17 +545,17 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
             // make sure MV created in on-demand is loaded
             FSService.refresh();
 
-            if(createMV0(mv)) {
+            CreateResult result = createMV0(mv);
+
+            if(result == CreateResult.CREATED) {
                if(mv.isSuccess()) {
                   ClusterUtil.setUp();
                }
 
                return null;
             }
-            else {
-               return "MV Creation failed: " + mv.getName() +
-                  ", check log for details";
-            }
+
+            return result == CreateResult.CANCELLED ? CANCELLED : NOT_CREATED;
          }
          catch(InterruptedException | IgniteInterruptedException ex) {
             return "MV Creation cancelled: " + mv.getName();
@@ -551,6 +577,9 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
       private Principal principal;
    }
 
+   // what MVCallable returns when nothing was built and nothing failed
+   static final String NOT_CREATED = "MV not created";
+   static final String CANCELLED = "MV creation cancelled before the build";
    private static final Set<String> set = new HashSet<>();
    private static final Lock lock = new ReentrantLock(); // wait lock
    private static final Condition lockcnd = lock.newCondition(); // lock condition
