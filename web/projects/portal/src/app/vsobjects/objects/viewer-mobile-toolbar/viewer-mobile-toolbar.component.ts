@@ -34,6 +34,10 @@ import { FixedDropdownDirective } from "../../../widget/fixed-dropdown/fixed-dro
     imports: [FixedDropdownDirective]
 })
 export class ViewerMobileToolbarComponent {
+   /** Up to this many visible actions all stay in the row. */
+   private static readonly ROW_LIMIT = 4;
+   private static readonly PRIMARY = /(^| )(open-max-mode|clear-brush|clear-zoom)$/;
+
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
    @ViewChild("mobileSandwichButton") mobileSandwichElement: ElementRef;
@@ -96,11 +100,43 @@ export class ViewerMobileToolbarComponent {
          defaultButtons++;
       }
 
-      return Math.floor(window.innerWidth / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - defaultButtons;
+      const byWidth = Math.floor(window.innerWidth / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) -
+         defaultButtons;
+      const groups = this.rowActions();
+
+      if(groups === this.actions?.toolbarActions) {
+         return byWidth;
+      }
+
+      const primary = groups[0].actions.filter(a => a.visible() &&
+         ViewerMobileToolbarComponent.PRIMARY.test(a.id())).length;
+
+      // one more slot is the "..." button itself
+      return Math.min(byWidth, primary + 1);
+   }
+
+   /**
+    * A few actions all stay in the row. A long list is put in one group with the enlarge button and
+    * the clear brush / clear zoom buttons first, so only those stay in the row while they apply and
+    * the rest go in the "..." text menu: no icon has to be recognised to be found.
+    */
+   private rowActions(): AssemblyActionGroup[] {
+      const all = this.actions?.toolbarActions;
+      const visible = ToolbarActionsHandler.getVisibleToolbarActions(all)
+         .reduce((list, group) => list.concat(group.actions), []);
+
+      if(visible.length <= ViewerMobileToolbarComponent.ROW_LIMIT) {
+         return all;
+      }
+
+      const primary = visible.filter(a => ViewerMobileToolbarComponent.PRIMARY.test(a.id()));
+      const rest = visible.filter(a => !ViewerMobileToolbarComponent.PRIMARY.test(a.id()));
+
+      return [new AssemblyActionGroup(primary.concat(rest))];
    }
 
    get showingActions(): AssemblyActionGroup[] {
-      const actions = ToolbarActionsHandler.getShowingActions(this.actions.toolbarActions,
+      const actions = ToolbarActionsHandler.getShowingActions(this.rowActions(),
          this.allowedActionsNum());
       ToolbarActionsHandler.copyActions(actions, this.showing);
       this.hasToolbarActions = actions.some(group =>
@@ -110,7 +146,7 @@ export class ViewerMobileToolbarComponent {
    }
 
    get moreActions(): AssemblyActionGroup[] {
-      const actions = ToolbarActionsHandler.getMoreActions(this.actions.toolbarActions,
+      const actions = ToolbarActionsHandler.getMoreActions(this.rowActions(),
          this.allowedActionsNum());
       ToolbarActionsHandler.copyActions(actions, this.more);
 

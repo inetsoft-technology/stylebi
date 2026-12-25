@@ -5014,6 +5014,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return this.preview ? "calc(100% - 70px)" : null;
    }
 
+   /** The actions kept in the phone toolbar row, in order. Everything else goes in the "..." menu. */
+   private static readonly MOBILE_PRIMARY_ACTIONS = [
+      "mobile previous page)", "mobile clear all", "mobile next page", "mobile refresh viewsheet"
+   ];
+
    setMobileToolbarActions(): void {
       if(!this.mobileDevice) {
          return;
@@ -5154,7 +5159,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          width = Math.min(viewerRect.width, this.screenSize.width);
       }
 
-      return Math.floor(width / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - defaultButtons;
+      const byWidth = Math.floor(width / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - defaultButtons;
+
+      // On a phone the row holds only the primary actions that are visible now, and the "..." text
+      // menu holds the rest, so the row looks the same at every width and no icon has to be
+      // recognised to be found. One more slot is the "..." button itself.
+      const primary = this.mobileToolbarActions
+         .reduce((n, g) => n + g.actions.filter(a => a.visible() &&
+            ViewerAppComponent.MOBILE_PRIMARY_ACTIONS.includes(a.id())).length, 0);
+
+      return Math.min(byWidth, primary + 1);
    }
 
    isPageControlVisible(): boolean {

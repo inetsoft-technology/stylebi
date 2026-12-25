@@ -218,3 +218,42 @@ describe("ViewerMobileToolbarComponent — allowedActionsNum", () => {
       }
    });
 });
+
+describe("ViewerMobileToolbarComponent — allowedActionsNum row cap", () => {
+   function act(id: string): any {
+      return { id: () => id, visible: () => true, enabled: () => true, label: () => id,
+               icon: () => "x-icon", action: () => null };
+   }
+
+   function withActions(ids: string[]) {
+      return { ...makeActions(), toolbarActions: [new AssemblyActionGroup(ids.map(act))] };
+   }
+
+   it("should keep a short list entirely in the row", async () => {
+      vi.stubGlobal("innerWidth", 460);
+      try {
+         const { comp } = await renderComp(withActions(["chart brush", "chart zoom", "chart refresh"]));
+         expect(comp.allowedActionsNum()).toBe(
+            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 1);
+      } finally {
+         vi.unstubAllGlobals();
+      }
+   });
+
+   it("should keep only enlarge, clear brush and clear zoom in the row of a long list", async () => {
+      vi.stubGlobal("innerWidth", 460);
+      try {
+         const { comp } = await renderComp(withActions(["chart drill-down", "chart drill-up",
+            "chart brush", "chart zoom", "chart open-max-mode", "chart clear-brush"]));
+         // two primary actions + the "..." button
+         expect(comp.allowedActionsNum()).toBe(3);
+         const showing = comp.showingActions.reduce((l, g) => l.concat(g.actions), []);
+         expect(showing.map(a => a.id())).toEqual(["chart open-max-mode", "chart clear-brush"]);
+         const more = comp.moreActions.reduce((l, g) => l.concat(g.actions), []);
+         expect(more.map(a => a.id())).toEqual(["chart drill-down", "chart drill-up",
+            "chart brush", "chart zoom"]);
+      } finally {
+         vi.unstubAllGlobals();
+      }
+   });
+});
