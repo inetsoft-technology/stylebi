@@ -76,7 +76,74 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
     * Creates a new instance of <tt>Cluster</tt>.
     */
    public IgniteCluster() {
-      this(getDefaultConfig(null));
+      this(getStartupConfig(null));
+   }
+
+   /**
+    * Gets the configuration that a production node starts with, refusing one that would start
+    * without TLS when TLS is required.
+    */
+   static IgniteConfiguration getStartupConfig(Path workDir) {
+      ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
+      checkTlsPolicy(clusterConfig);
+      IgniteConfiguration config = getDefaultConfig(workDir);
+
+      // the settings can be present but unusable (wrong password, bad PEM, unreadable file, key
+      // store that cannot be written), which only shows when the SSL context factory is built
+      if(!clusterConfig.isSingleNode() && !clusterConfig.isTlsDisabled() &&
+         config.getSslContextFactory() == null)
+      {
+         throw new IllegalStateException(
+            "Cluster mode requires TLS, but TLS could not be set up from the configured CA " +
+            "settings; see the errors logged above. Check cluster.caKeyPassword, " +
+            "cluster.caCertificate or cluster.caCertificateFile, cluster.caKey or " +
+            "cluster.caKeyFile, and that the home directory is writable.");
+      }
+
+      return config;
+   }
+
+   /**
+    * Checks that a node that is not in single node mode has the cluster TLS settings, or that TLS
+    * has been turned off on purpose with {@code cluster.tlsDisabled}. Without TLS nothing
+    * authenticates a node that joins the cluster.
+    *
+    * @throws IllegalStateException if TLS is required but not completely configured.
+    */
+   static void checkTlsPolicy(ClusterConfig clusterConfig) {
+      if(clusterConfig.isSingleNode()) {
+         return;
+      }
+
+      if(clusterConfig.isTlsDisabled()) {
+         LOG.warn("Cluster TLS is turned off by cluster.tlsDisabled. Nothing authenticates the " +
+                  "nodes that join the cluster: any node that can reach the discovery port " +
+                  "can join it. Configure cluster.caCertificate, cluster.caKey and " +
+                  "cluster.caKeyPassword and remove cluster.tlsDisabled to secure the cluster.");
+         return;
+      }
+
+      List<String> missing = new ArrayList<>();
+
+      if(clusterConfig.getCaCertificate() == null && clusterConfig.getCaCertificateFile() == null) {
+         missing.add("cluster.caCertificate or cluster.caCertificateFile");
+      }
+
+      if(clusterConfig.getCaKey() == null && clusterConfig.getCaKeyFile() == null) {
+         missing.add("cluster.caKey or cluster.caKeyFile");
+      }
+
+      if(clusterConfig.getCaKeyPassword() == null) {
+         missing.add("cluster.caKeyPassword");
+      }
+
+      if(!missing.isEmpty()) {
+         throw new IllegalStateException(
+            "Cluster mode requires TLS, but these settings are missing: " +
+            String.join(", ", missing) + ". Configure them, or set cluster.singleNode to true " +
+            "for a single node, or set cluster.tlsDisabled to true to run the cluster without " +
+            "TLS (any node that can reach the discovery port can then join).");
+      }
    }
 
    IgniteCluster(IgniteConfiguration config) {
@@ -315,10 +382,9 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          }
 
          if(sslContextFactory != null) {
-            ClientConnectorConfiguration clientConnectorConfig = new ClientConnectorConfiguration();
-            clientConnectorConfig.setSslEnabled(true);
-            clientConnectorConfig.setUseIgniteSslContextFactory(false);
-            clientConnectorConfig.setSslContextFactory(sslContextFactory);
+            // a client node joins the discovery ring and talks to the servers, so it needs the
+            // node certificate on its own Ignite configuration like a server node does
+            config.setSslContextFactory(sslContextFactory);
          }
 
          TcpCommunicationSpi communicationSpi = new TcpCommunicationSpi();
@@ -509,7 +575,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          .getAbsoluteFile();
 
       if(privateKey != null && certificate != null &&
-         (!keyStoreFile.exists() || !trustStoreFile.exists()))
+         (!isKeyStore(keyStoreFile) || !isKeyStore(trustStoreFile)))
       {
          char[] password = clusterConfig.getCaKeyPassword().toCharArray();
          SSLCertificateHelper.CertificateAndKey nodeCertificate = null;
@@ -530,6 +596,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
             }
             catch(Exception e) {
                LOG.error("Failed to save node key store", e);
+               deletePartialStore(keyStoreFile);
             }
 
             try {
@@ -537,12 +604,13 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
             }
             catch(Exception e) {
                LOG.error("Failed to save trust store", e);
+               deletePartialStore(trustStoreFile);
             }
          }
       }
 
       if(privateKey != null && certificate != null &&
-         keyStoreFile.exists() && trustStoreFile.exists())
+         isKeyStore(keyStoreFile) && isKeyStore(trustStoreFile))
       {
          SslContextFactory factory = new SslContextFactory();
          char[] password = clusterConfig.getCaKeyPassword().toCharArray();
@@ -555,6 +623,23 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
 
       return null;
+   }
+
+   /**
+    * An empty file is left behind by a failed save and is not a key store.
+    */
+   private static boolean isKeyStore(File file) {
+      return file.isFile() && file.length() > 0;
+   }
+
+   /**
+    * Deletes a key store that could not be written completely, so that it is not taken for a
+    * usable one now or on the next start.
+    */
+   private static void deletePartialStore(File file) {
+      if(file.isFile() && !file.delete()) {
+         LOG.error("Failed to delete the incomplete key store {}", file);
+      }
    }
 
    private static PrivateKey getCAPrivateKey(ClusterConfig clusterConfig,

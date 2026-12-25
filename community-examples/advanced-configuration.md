@@ -72,8 +72,12 @@ Property | Description | Required | Default Value
 `caKeyPassword` | The password for the root CA private key. If this property is specifed using an environment variable, it will be encrypted using the master password PBKDF2 key if saved to disk. | No | None
 `caCertificateFile` | The path to the root CA certificate file. This is used to generate SSL certificates for the cluster nodes and clients. | No | None
 `caCertificate` | The contents of the root CA certificate file. This may be used instead of the `caKeyFile` property. | No | None
+`singleNode` | Run a single node that listens only on the loopback address, so no TLS is needed. All services must run on the same host and share the installation. | No | `false`
+`tlsDisabled` | Run a cluster without TLS. Nothing then authenticates the nodes that join, so any node that can reach the discovery port can join. A warning is logged on every start. This removes the requirement only: if the CA settings are complete, TLS is still used. | No | `false`
 
-To enable SSL in the Ignite cluster, the root CA private key, private key password, and certificate must be supplied to all containers. If not specified, SSL will not be used.
+A cluster (`singleNode` is `false`) requires TLS. The root CA private key, private key password, and certificate must be supplied to all containers. A node does not start if they are missing or cannot be used, unless `tlsDisabled` is `true`.
+
+**Upgrading:** an existing installation with more than one node, or with a default `inetsoft.yaml` (which is cluster mode), and no CA settings no longer starts. Before upgrading, configure the CA settings, set `singleNode` to `true` for a single node, or set `tlsDisabled` to `true` (environment variable `INETSOFTCONFIG_CLUSTER_TLSDISABLED`). Nodes with TLS and nodes without it cannot join the same cluster, so stop all nodes when turning TLS on.
 
 #### Key-Value Store Properties
 
