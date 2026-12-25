@@ -524,6 +524,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private closedByUser = false;
    redoEnabled: boolean = false;
    maxMode: boolean = false;
+   // true while the history entry that the enlarged view added is still on top
+   private maxModeHistoryEntry = false;
    // the viewer zoom to restore when the enlarged object is restored
    private scaleBeforeMaxMode: number = null;
    /** Toolbar Dialog/Models */
@@ -1207,6 +1209,21 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          (!!this.vsObjects && this.vsObjects.length > 0))
       {
          this.onViewerRootResize();
+      }
+   }
+
+   /**
+    * On a phone the browser Back button or gesture closes the enlarged view instead of leaving
+    * the dashboard: entering the enlarged view adds a history entry, and Back removes it.
+    */
+   @HostListener("window:popstate")
+   onPopState(): void {
+      if(this.maxModeHistoryEntry) {
+         this.maxModeHistoryEntry = false;
+
+         if(this.maxMode) {
+            this.exitMaxMode();
+         }
       }
    }
 
@@ -4462,6 +4479,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       // an enlarged object is sized and centered in unscaled viewer pixels, so the viewer zoom
       // (fit width, fit to screen or manual) would shift and resize it and leave blank space
       // at the left. Show it at 100% while enlarged and restore the zoom afterwards.
+      if(this.mobileDevice) {
+         if(this.maxMode && !wasMaxMode) {
+            history.pushState({...history.state, maxMode: true}, "", location.href);
+            this.maxModeHistoryEntry = true;
+         }
+         else if(!this.maxMode && wasMaxMode && this.maxModeHistoryEntry) {
+            // closed from the screen, so drop the entry; the popstate this causes is ignored
+            this.maxModeHistoryEntry = false;
+            history.back();
+         }
+      }
+
       if(this.maxMode && !wasMaxMode) {
          this.scaleBeforeMaxMode = this.scale;
 
