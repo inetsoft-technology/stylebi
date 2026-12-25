@@ -528,8 +528,7 @@
 }
 
 .dfp-clear,
-.dfp-today,
-.dfp-cancel {
+.dfp-today {
   box-sizing: border-box;
   height: var(--dfp-ctl-h);
   padding: 0 8px;
@@ -559,9 +558,23 @@
   color: var(--dfp-text);
 }
 
-.dfp-cancel {
+// Cancel and Apply are the shared .btn.btn-secondary and .btn.btn-primary: colours, edge and tint come from
+// the shell and follow Classic, Modern, dark and custom themes; only the size is the panel's own.
+.dfp-footer .btn.dfp-cancel,
+.dfp-footer .btn.dfp-apply {
+  box-sizing: border-box;
+  height: var(--dfp-ctl-h);
+  min-height: var(--dfp-ctl-h);
+  padding: 0 14px;
+  border-radius: var(--inet-radius-lg, 4px);
+  font-size: 12px;
   font-weight: 600;
-  color: var(--dfp-text);
+  line-height: 1;
+  cursor: pointer;
+
+  &:focus-visible {
+    @include dfp-ring;
+  }
 }
 
 .dfp-input {
@@ -595,32 +608,12 @@
   font-size: 14px;
 }
 
-.dfp-apply {
-  box-sizing: border-box;
-  height: var(--dfp-ctl-h);
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--inet-radius-lg, 4px);
-  background-color: var(--inet-button-primary-bg-color, #D97A1A);
-  color: var(--inet-button-primary-text-color, #202020);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-
-  &:hover:not(:disabled) {
-    background-color: var(--inet-button-primary-hover-bg-color, var(--inet-button-primary-bg-color, #D97A1A));
-  }
-
-  // neutral grey, never an opacity
-  &:disabled {
-    background-color: var(--dfp-disabled-bg);
-    color: var(--dfp-disabled-text);
-    cursor: default;
-  }
-
-  &:focus-visible {
-    @include dfp-ring;
-  }
+// neutral grey, never an opacity
+.dfp-footer .btn.dfp-apply:disabled {
+  border-color: var(--dfp-disabled-bg);
+  background-color: var(--dfp-disabled-bg);
+  color: var(--dfp-disabled-text);
+  cursor: default;
 }
 
 // the reserved message line: its height is fixed, so the panel never changes height

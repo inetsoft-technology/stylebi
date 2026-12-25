@@ -177,9 +177,11 @@ describe("Date field stylesheets (C10, N-17)", () => {
    const panel = read("app/vsobjects/objects/calendar/date-field-panel.component.scss").replace(/\r\n/g, "\n");
    const code = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-   it("C10 Apply is the primary token pair and the disabled state is a grey fill, never an opacity", () => {
-      expect(panel).toContain("var(--inet-button-primary-bg-color");
-      expect(panel).toContain("var(--inet-button-primary-text-color, #202020)");
+   it("C10 Apply and Cancel are the shared primary and secondary buttons, the disabled state is a grey fill, never an opacity", () => {
+      const html = read("app/vsobjects/objects/calendar/date-field-panel.component.html");
+      expect(html).toContain('class="btn btn-primary dfp-apply"');
+      expect(html).toContain('class="btn btn-secondary dfp-cancel"');
+      expect(panel).not.toContain("--inet-button-primary-bg-color");
       expect(code(field)).not.toMatch(/opacity\s*:/);
       expect(code(panel)).not.toMatch(/opacity\s*:/);
       near(ratio("#202020", light.primary), 5.24);
@@ -211,7 +213,7 @@ describe("Date field stylesheets (C10, N-17)", () => {
    it("F1 Clear, Today, Cancel, Apply and the inputs take the ring on :focus-visible and it survives the global outline reset", () => {
       const ring = /&:focus-visible \{\s*@include dfp-ring;/;
 
-      for(const sel of [".dfp-clear,\n.dfp-today,\n.dfp-cancel", ".dfp-apply", ".dfp-input"]) {
+      for(const sel of [".dfp-clear,\n.dfp-today", ".dfp-footer .btn.dfp-cancel,\n.dfp-footer .btn.dfp-apply", ".dfp-input"]) {
          const start = panel.indexOf("\n" + sel + " {");
          expect(start).toBeGreaterThan(-1);
          const end = panel.indexOf("\n}\n", start);

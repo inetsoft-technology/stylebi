@@ -118,15 +118,15 @@
         <button type="button" class="dfp-today" (click)="onToday()">_#(Today)</button>
       }
       @if (hasButtons && !buttonsWrapped) {
-        <button type="button" class="dfp-cancel" (click)="onCancel()">_#(Cancel)</button>
-        <button type="button" class="dfp-apply" [disabled]="!applyEnabled"
+        <button type="button" class="btn btn-secondary dfp-cancel" (click)="onCancel()">_#(Cancel)</button>
+        <button type="button" class="btn btn-primary dfp-apply" [disabled]="!applyEnabled"
                 (click)="onApply()">_#(Apply)</button>
       }
     </div>
     @if (hasButtons && buttonsWrapped) {
       <div class="dfp-row dfp-row--buttons">
-        <button type="button" class="dfp-cancel" (click)="onCancel()">_#(Cancel)</button>
-        <button type="button" class="dfp-apply" [disabled]="!applyEnabled"
+        <button type="button" class="btn btn-secondary dfp-cancel" (click)="onCancel()">_#(Cancel)</button>
+        <button type="button" class="btn btn-primary dfp-apply" [disabled]="!applyEnabled"
                 (click)="onApply()">_#(Apply)</button>
       </div>
     }
