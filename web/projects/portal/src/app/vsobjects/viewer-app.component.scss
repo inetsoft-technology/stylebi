@@ -237,9 +237,19 @@ main {
   top: 66px !important;
 }
 
+// On a 375px phone the 8 buttons (8 x 46px) plus the toolbar padding are wider than the screen, and
+// the right-aligned row then overflows to the left, clipping Undo. Let the buttons give way instead.
+.viewer-toolbar.mobile > .d-flex,
+.viewer-toolbar.mobile > .btn-group {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
 .mobile .viewer-toolbar-btn {
   height: 66px;
   width: 46px;
+  flex: 0 1 46px;
+  min-width: 0;
 
   i {
     font-size: 24px;

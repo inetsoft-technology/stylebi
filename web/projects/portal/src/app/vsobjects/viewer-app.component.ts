@@ -1898,7 +1898,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          return;
       }
 
-      const scale = this.clampZoom(Number(fit.toFixed(2)));
+      // round down: rounding to the nearest 0.01 can leave the fitted content up to 0.005 of its
+      // width too wide (about 9px on a 1740px dashboard), so a phone can pan sideways past the edge
+      const scale = this.clampZoom(Math.floor(fit * 100 + 1e-9) / 100);
 
       if(scale !== this.scale) {
          this.scale = scale;
