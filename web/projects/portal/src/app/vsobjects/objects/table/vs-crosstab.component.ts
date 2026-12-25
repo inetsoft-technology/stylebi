@@ -693,6 +693,16 @@ export class VSCrosstab extends BaseTable<VSCrosstabModel> implements OnInit, On
          return;
       }
 
+      // On a phone the 24 px sort icon is too small for a finger: a short tap anywhere on a
+      // sortable header cell sorts it. A tap on the icon keeps the icon's own click.
+      if(header && sortable && this.mobileDevice && this.viewer &&
+         (<any> event)?.type === "touchstart" && this.sortEnable(cell) && this.model.sortOnHeader &&
+         !this.vsWizard && !(<any> event).target?.closest?.(".sort-button"))
+      {
+         this.sortColumn(cell, event);
+         return;
+      }
+
       const sortValue: number = this.model.sortTypeMap[cell.field];
 
       if(sortable && sortValue != null) {

@@ -664,3 +664,73 @@ describe("VSTable — Pass 1: Interaction", () => {
       });
    });
 });
+
+// ---------------------------------------------------------------------------
+// Phone: a short tap anywhere on a sortable header cell sorts the column
+// ---------------------------------------------------------------------------
+
+describe("VSTable — header tap sorts on a phone", () => {
+   const tap = (target: any = {}) => ({ type: "touchstart", button: 0, target,
+      stopPropagation: vi.fn() } as any);
+
+   function make(mobile = true, sortEnabled = true) {
+      const result = createTableComponent();
+      result.comp.mobileDevice = mobile;
+      vi.spyOn(result.comp, "isHeaderSortEnabled").mockReturnValue(sortEnabled);
+      return result;
+   }
+
+   it("should sort the column on a touch tap on a header cell", () => {
+      const { comp, viewsheetClient } = make();
+      const cell = makeTableCell({ row: 0, col: 2, field: "Region" } as any);
+
+      comp.selectCell(tap(), cell, true);
+
+      expect(viewsheetClient.sendEvent).toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+   });
+
+   it("should not select the header cell when it sorts", () => {
+      const { comp } = make();
+      comp.selectCell(tap(), makeTableCell({ row: 0, col: 1 }), true);
+
+      expect(comp.model.selectedHeaders?.size ?? 0).toBe(0);
+   });
+
+   it("should leave a tap on the sort icon to the icon's own click", () => {
+      const { comp, viewsheetClient } = make();
+      const icon = { closest: (sel: string) => sel === ".sort-button" ? {} : null };
+
+      comp.selectCell(tap(icon), makeTableCell({ row: 0, col: 1 }), true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+   });
+
+   it("should not sort on a desktop", () => {
+      const { comp, viewsheetClient } = make(false);
+
+      comp.selectCell({ ...tap(), type: "click" }, makeTableCell({ row: 0, col: 1 }), true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+   });
+
+   it("should not sort a data cell", () => {
+      const { comp, viewsheetClient } = make();
+
+      comp.selectCell(tap(), makeTableCell({ row: 3, col: 1 }), false);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+   });
+
+   it("should not sort when header sorting is off", () => {
+      const { comp, viewsheetClient } = make(true, false);
+
+      comp.selectCell(tap(), makeTableCell({ row: 0, col: 1 }), true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+   });
+});

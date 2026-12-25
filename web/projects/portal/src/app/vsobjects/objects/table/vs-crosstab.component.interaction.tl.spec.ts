@@ -486,3 +486,61 @@ describe("VSCrosstab — Pass 1: Interaction", () => {
       });
    });
 });
+
+// ---------------------------------------------------------------------------
+// Phone: a short tap anywhere on a sortable header cell sorts the column
+// ---------------------------------------------------------------------------
+
+describe("VSCrosstab — header tap sorts on a phone", () => {
+   const tap = (target: any = {}) => ({ type: "touchstart", button: 0, target,
+      stopPropagation: vi.fn() } as any);
+
+   function make(mobile = true) {
+      const result = createCrosstabComponent();
+      result.comp.mobileDevice = mobile;
+      (result.comp.model as any).sortOnHeader = true;
+      vi.spyOn(result.comp, "sortEnable").mockReturnValue(true);
+      return result;
+   }
+
+   it("should sort the column on a touch tap on a sortable header cell", () => {
+      const { comp, viewsheetClient } = make();
+
+      comp.selectCell(tap(), makeTableCell({ row: 0, col: 1, field: "Region" } as any),
+                      true, 0, 1, true);
+
+      expect(viewsheetClient.sendEvent).toHaveBeenCalledWith(
+         "/events/crosstab/sort-column", expect.anything());
+   });
+
+   it("should leave a tap on the sort icon to the icon's own click", () => {
+      const { comp, viewsheetClient } = make();
+      const icon = { closest: (sel: string) => sel === ".sort-button" ? {} : null };
+
+      comp.selectCell(tap(icon), makeTableCell({ row: 0, col: 1, field: "Region" } as any),
+                      true, 0, 1, true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/crosstab/sort-column", expect.anything());
+   });
+
+   it("should not sort a header the template does not mark sortable", () => {
+      const { comp, viewsheetClient } = make();
+
+      comp.selectCell(tap(), makeTableCell({ row: 0, col: 1, field: "Region" } as any),
+                      true, 0, 1, false);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/crosstab/sort-column", expect.anything());
+   });
+
+   it("should not sort on a desktop", () => {
+      const { comp, viewsheetClient } = make(false);
+
+      comp.selectCell({ ...tap(), type: "click" },
+                      makeTableCell({ row: 0, col: 1, field: "Region" } as any), true, 0, 1, true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/crosstab/sort-column", expect.anything());
+   });
+});
