@@ -919,20 +919,11 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
       this.moveModels0(items, target.name);
    }
 
-   private getAssetLabel(info: AssetItem): string {
+   private getAssetLabel(info: AssetItem): HTMLElement {
       let textLabel = info.name;
       let entryIconFn = this.getEntryIcon.bind(this);
 
-      return `
-      <div>
-      <span>
-        <span class="${entryIconFn(info)}">
-        </span>
-        <label>
-        ${textLabel}
-        </label>
-      </span>
-      </div>`;
+      return GuiTool.createDragLabel(entryIconFn(info), textLabel);
    }
 
    private getEntryIcon(asset: AssetItem): string {

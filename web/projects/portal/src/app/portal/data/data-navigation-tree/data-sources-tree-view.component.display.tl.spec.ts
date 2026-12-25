@@ -174,7 +174,7 @@ describe("DataSourcesTreeViewComponent — getEntryLabel [Group 3, Display]", ()
          organization: "org",
       } as AssetEntry;
 
-      const label = (comp as any).getEntryLabel(asset);
+      const label = (comp as any).getEntryLabel(asset).outerHTML;
 
       expect(label).toContain("tabular-data-icon");
    });
@@ -193,7 +193,7 @@ describe("DataSourcesTreeViewComponent — getEntryLabel [Group 3, Display]", ()
          organization: "org",
       } as AssetEntry;
 
-      const label = (comp as any).getEntryLabel(asset);
+      const label = (comp as any).getEntryLabel(asset).outerHTML;
 
       expect(label).toContain("MyDS");
    });
@@ -212,7 +212,7 @@ describe("DataSourcesTreeViewComponent — getEntryLabel [Group 3, Display]", ()
          organization: "org",
       } as AssetEntry;
 
-      const label = (comp as any).getEntryLabel(asset);
+      const label = (comp as any).getEntryLabel(asset).outerHTML;
 
       expect(label).toContain("database-icon");
    });

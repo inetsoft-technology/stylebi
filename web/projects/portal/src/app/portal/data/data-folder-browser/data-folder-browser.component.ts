@@ -1110,20 +1110,11 @@ export class DataFolderBrowserComponent extends CommandProcessor implements OnIn
       GuiTool.setDragImage(data.event, elem, this.zone, this.domService);
    }
 
-   private getEntryLabel(info: WorksheetBrowserInfo): string {
+   private getEntryLabel(info: WorksheetBrowserInfo): HTMLElement {
       let textLabel = info.name;
       let entryIconFn = this.getEntryIcon.bind(this);
 
-      return `
-      <div>
-      <span>
-        <span class="${entryIconFn(info.type)}">
-        </span>
-        <label>
-        ${textLabel}
-        </label>
-      </span>
-      </div>`;
+      return GuiTool.createDragLabel(entryIconFn(info.type), textLabel);
    }
 
    private getEntryIcon(classType: string): string {

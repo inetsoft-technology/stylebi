@@ -361,7 +361,7 @@ describe("Group 7 — getEntryLabel", () => {
    it("should return HTML containing the icon CSS class and the entry label", async () => {
       const { comp } = await renderRepositoryTree();
       const entry = { label: "My Dashboard", classType: "ViewsheetEntry" };
-      const html = comp.getEntryLabel(entry);
+      const html = comp.getEntryLabel(entry).outerHTML;
       expect(html).toContain("viewsheet-icon");
       expect(html).toContain("My Dashboard");
    });

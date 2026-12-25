@@ -34,6 +34,19 @@ describe("GuiTool.createDragImage", () => {
       expect(elem.textContent).toBe("a<img src=x onerror=alert(1)>b");
    });
 
+   it("should render a createDragLabel node as an icon and a text name", () => {
+      vi.spyOn(GuiTool, "isSafari").mockReturnValue(false);
+      const elem = GuiTool.createDragImage([
+         GuiTool.createDragLabel("worksheet-icon", "<b>My</b> Ws"),
+         GuiTool.createDragLabel("folder-icon", "F")]);
+
+      expect(elem.querySelectorAll("span.worksheet-icon").length).toBe(1);
+      expect(elem.querySelectorAll("span.folder-icon").length).toBe(1);
+      expect(elem.querySelector("label").textContent).toBe("<b>My</b> Ws");
+      expect(elem.querySelector("b")).toBeNull();
+      expect(elem.textContent).toBe("<b>My</b> WsF");
+   });
+
    it("should replace previous content when the drag image element is reused", () => {
       vi.spyOn(GuiTool, "isSafari").mockReturnValue(false);
       GuiTool.createDragImage(["one", "two"]);
