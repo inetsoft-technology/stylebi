@@ -816,9 +816,27 @@ export class GuiTool {
    }
 
    /**
-    * Create a div as a drag image, one line per label.
+    * Create the label for one entry in a drag image: an icon followed by the name. The name is
+    * set as text, so a user-controlled name can never inject markup.
     */
-   static createDragImage(labels: string[], dragNames: string[] = [],
+   static createDragLabel(iconClass: string, name: string): HTMLElement {
+      const div = document.createElement("div");
+      const span = document.createElement("span");
+      const icon = document.createElement("span");
+      const label = document.createElement("label");
+      icon.className = iconClass ?? "";
+      label.textContent = name ?? "";
+      span.appendChild(icon);
+      span.appendChild(label);
+      div.appendChild(span);
+      return div;
+   }
+
+   /**
+    * Create a div as a drag image, one line per label. A label is a name, shown as text, or a
+    * node such as the one made by createDragLabel().
+    */
+   static createDragImage(labels: (string | Node)[], dragNames: string[] = [],
                           cols: number = 1, alignLeft: boolean = false): Element
    {
       if(GuiTool.isSafari()) {
@@ -879,7 +897,8 @@ export class GuiTool {
             elem.appendChild(document.createElement("br"));
          }
 
-         elem.appendChild(document.createTextNode(label ?? ""));
+         elem.appendChild(typeof label == "object" && label != null ? label :
+                          document.createTextNode((label as string) ?? ""));
       });
 
       return elem;

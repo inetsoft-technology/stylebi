@@ -317,20 +317,11 @@ export class RepositoryTreeComponent extends RepositoryBaseComponent implements 
       }
    }
 
-   getEntryLabel(entry: any): string {
+   getEntryLabel(entry: any): HTMLElement {
       let textLabel = entry.label;
       let entryIconFn = this.getEntryIcon.bind(this);
 
-      return `
-      <div>
-      <span>
-        <span class="${entryIconFn(entry.classType)}">
-        </span>
-        <label>
-        ${textLabel}
-        </label>
-      </span>
-      </div>`;
+      return GuiTool.createDragLabel(entryIconFn(entry.classType), textLabel);
    }
 
    nodeDrag(event: any): void {

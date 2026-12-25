@@ -823,20 +823,11 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
       GuiTool.setDragImage(event, elem, this.zone, this.domService);
    }
 
-   private getEntryLabel(info: DataSourceInfo): string {
+   private getEntryLabel(info: DataSourceInfo): HTMLElement {
       let textLabel = info.name;
       let entryIconFn = this.getDatasourceIcon.bind(this);
 
-      return `
-      <div>
-      <span>
-        <span class="${entryIconFn(info)}">
-        </span>
-        <label>
-        ${textLabel}
-        </label>
-      </span>
-      </div>`;
+      return GuiTool.createDragLabel(entryIconFn(info), textLabel);
    }
 
    dropAssets(event: DragEvent, datasource: DataSourceInfo) {
