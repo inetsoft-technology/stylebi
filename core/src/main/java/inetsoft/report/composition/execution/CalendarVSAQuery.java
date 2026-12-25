@@ -267,24 +267,13 @@ public class CalendarVSAQuery extends AbstractSelectionVSAQuery {
       // the column, so the rows cut by the max rows of the source must not hide an earlier or
       // later date (Bug #85437). The Classic calendar keeps its limits.
       if(isFullRangeRequired((CalendarVSAssembly) getAssembly())) {
-         VariableTable vars = box.getVariableTable();
-         Object old = vars.get(XQuery.HINT_IGNORE_MAX_ROWS);
-         vars.put(XQuery.HINT_IGNORE_MAX_ROWS, "true");
+         // the intent rides on this calendar's own bound table, never on the sandbox's shared
+         // variable table that the queries of other assemblies read at the same time
+         tassembly.setProperty(XQuery.HINT_IGNORE_MAX_ROWS, "true");
+         table = getTableLens(tassembly);
 
-         try {
-            table = getTableLens(tassembly);
-
-            if(table != null) {
-               table.moreRows(Integer.MAX_VALUE);
-            }
-         }
-         finally {
-            if(old == null) {
-               vars.remove(XQuery.HINT_IGNORE_MAX_ROWS);
-            }
-            else {
-               vars.put(XQuery.HINT_IGNORE_MAX_ROWS, old);
-            }
+         if(table != null) {
+            table.moreRows(Integer.MAX_VALUE);
          }
       }
       else {

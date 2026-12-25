@@ -20,6 +20,7 @@ package inetsoft.report.composition.execution;
 import inetsoft.mv.MVManager;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.test.*;
+import inetsoft.uql.XQuery;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
@@ -192,6 +193,24 @@ class CalendarVSAQueryDateFieldRangeTest {
       // the max rows cut the data of the classic query: the earliest date, only in row 1,400,
       // is not among the first 1,000 rows
       assertNotEquals(limit(EARLIEST), range[0], "the Classic calendar read the full data range");
+   }
+
+   /**
+    * The full-data override belongs to the Date field's own query: the sandbox's shared variable
+    * table, which every other query of the viewsheet reads, never carries it, and a Classic
+    * calendar of the same sandbox keeps its max rows cut while the Date field reads all rows.
+    */
+   @Test
+   void h4OverrideIsNotSharedWithOtherQueriesOfTheSandbox() throws Exception {
+      CalendarVSAssembly classic = calendar("Classic1", false);
+      CalendarVSAssembly field = calendar("Field1", true);
+      open();
+
+      assertNull(box.getVariableTable().get(XQuery.HINT_IGNORE_MAX_ROWS),
+                 "the override leaked into the shared variable table");
+      assertEquals(limit(EARLIEST), field.getRange()[0]);
+      assertNotEquals(limit(EARLIEST), classic.getRange()[0],
+                      "the Classic calendar of the same sandbox lost its max rows cut");
    }
 
    /**

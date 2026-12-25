@@ -536,6 +536,10 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    }
 
    onInputEnter(role: "start" | "end", event: Event): void {
+      if((<KeyboardEvent> event).isComposing) {
+         return;
+      }
+
       event.preventDefault();
 
       if(!this.parseInput(role)) {
@@ -590,6 +594,11 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    // ---------------------------------------------------------------- keyboard
 
    onRootKeydown(event: KeyboardEvent): void {
+      // Escape and Enter belong to the input method while a composition is open
+      if(event.isComposing || event.keyCode === 229) {
+         return;
+      }
+
       if(event.key === "Escape" || event.key === "Esc") {
          const el = event.target as HTMLInputElement;
          const dirty = el && el.tagName === "INPUT" ? this.inputDirty(el) : null;

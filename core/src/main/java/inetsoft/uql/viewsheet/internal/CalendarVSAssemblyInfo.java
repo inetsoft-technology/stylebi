@@ -2281,8 +2281,14 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       }
 
       // not forced: the dates are limited by the Min/Max of this calendar
+      boolean script = scriptValue;
       setDates(ndates);
       quickRangeToken = token;
+
+      // a Classic target did not touch the script flag when the dates were the same
+      if(!isDateField() && Tool.equals(odates, getDates())) {
+         scriptValue = script;
+      }
 
       return !Tool.equals(odates, getDates()) || !Tool.equals(otoken, quickRangeToken);
    }

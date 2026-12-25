@@ -863,7 +863,9 @@ public class PPTVSExporter extends AbstractVSExporter {
     */
    @Override
    protected void writeCalendar(CalendarVSAssembly assembly) {
-      if(assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
+      if(isDateFieldText(assembly) ||
+         assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE)
+      {
          writeCalendarTitle(assembly);
          return;
       }
@@ -892,12 +894,13 @@ public class PPTVSExporter extends AbstractVSExporter {
       try {
          CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo)
             assembly.getVSAssemblyInfo();
-         String txt = info.getDisplayValue();
 
          if(info == null) {
             return;
          }
 
+         String txt = info.rendersAsDateField() ? getDateFieldText(info) :
+            info.getDisplayValue();
          VSCompositeFormat format = getCalendarTitleFormat(info);
          Dimension size = info.getPixelSize();
 
