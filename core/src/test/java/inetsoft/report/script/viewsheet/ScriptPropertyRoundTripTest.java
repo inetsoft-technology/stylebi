@@ -100,6 +100,12 @@ class ScriptPropertyRoundTripTest {
       KNOWN.put("Cylinder.ranges", "read as the range list of the gauge, not the written array");
       KNOWN.put("Gauge.ranges", "read as the range list of the gauge, not the written array");
       KNOWN.put("Calendar.selectedObjects", "only dates are accepted");
+      // Date field properties (Bug #85437): ignored unless the calendar is a Date field; the valid round trips
+      // are covered by CalendarVSAScriptableDateFieldTest
+      KNOWN.put("Calendar.dateControl", "a control kind from a fixed set, ignored by the classic calendar");
+      KNOWN.put("Calendar.quickRange", "an unknown quick range is ignored, and only a Date field takes one");
+      KNOWN.put("Calendar.defaultQuickRange", "an unknown quick range is ignored, and only a Date field takes one");
+      KNOWN.put("Calendar.quickRanges", "ignored by the classic calendar, and read back as a new array");
       KNOWN.put("SelectionList.selectedObjects", "only values of the list can be selected");
       KNOWN.put("SelectionTree.selectedObjects", "only values of the tree can be selected");
    }
