@@ -3655,6 +3655,31 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * Check if the calendar is exported as the Date field's text (Bug #85437). A Date field is
+    * never written as a picture, whatever its stored Show as value is.
+    */
+   protected boolean isDateFieldText(CalendarVSAssembly assembly) {
+      return ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).rendersAsDateField();
+   }
+
+   /**
+    * Get the text a Date field is exported as: the resolved dates in the control's own date
+    * format, "start - end" joined with an en dash for a range, the one date alone for Single
+    * date or a begin-only range. Never only the quick range token. When nothing is selected
+    * the title is written (as the dropdown calendar does) when it is visible, else nothing.
+    */
+   protected String getDateFieldText(CalendarVSAssemblyInfo info) {
+      String text = info.getSelectedText();
+
+      if(text != null && !text.isEmpty()) {
+         return text;
+      }
+
+      String title = info.isTitleVisible() ? info.getTitle() : null;
+      return title == null ? "" : title;
+   }
+
+   /**
     * Get the calendar title format.
     */
    protected VSCompositeFormat getCalendarTitleFormat(CalendarVSAssemblyInfo info) {

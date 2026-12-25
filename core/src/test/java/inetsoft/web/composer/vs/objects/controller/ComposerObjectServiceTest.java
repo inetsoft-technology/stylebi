@@ -21,6 +21,7 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ImageVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
@@ -730,6 +731,49 @@ class ComposerObjectServiceTest {
 
    private void resize(Viewsheet vs, String name, int width, int height) throws Exception {
       resize(vs, name, 0, 0, width, height);
+   }
+
+   // Bug #85437 (G4): the Composer never resizes a Date field below its closed field height (26
+   // at compact) or the minimum width 120; a Classic calendar has no such floor
+   @Test
+   void aDateFieldIsNotResizedBelowItsClosedFieldHeightAndMinimumWidth() throws Exception {
+      Viewsheet vs = tierViewsheet("compact");
+      CalendarVSAssembly calendar = new CalendarVSAssembly(vs, "Calendar1");
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      info.setDateControlValue("field");
+      info.setPixelSize(new Dimension(300, 26));
+      vs.addAssembly(calendar);
+
+      resize(vs, "Calendar1", 0, 0, 80, 10);
+
+      assertEquals(new Dimension(120, 26), info.getPixelSize());
+   }
+
+   @Test
+   void aDateFieldWithASmallerStoredHeightKeepsItWhenOnlyTheWidthIsResized() throws Exception {
+      Viewsheet vs = tierViewsheet("compact");
+      CalendarVSAssembly calendar = new CalendarVSAssembly(vs, "Calendar1");
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      info.setDateControlValue("field");
+      info.setPixelSize(new Dimension(300, 18));
+      vs.addAssembly(calendar);
+
+      resize(vs, "Calendar1", 0, 0, 340, 18);
+
+      assertEquals(new Dimension(340, 18), info.getPixelSize());
+   }
+
+   @Test
+   void aClassicCalendarHasNoDateFieldFloor() throws Exception {
+      Viewsheet vs = tierViewsheet("compact");
+      CalendarVSAssembly calendar = new CalendarVSAssembly(vs, "Calendar1");
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      info.setPixelSize(new Dimension(300, 300));
+      vs.addAssembly(calendar);
+
+      resize(vs, "Calendar1", 0, 0, 80, 10);
+
+      assertEquals(new Dimension(80, 10), info.getPixelSize());
    }
 
    private void resize(Viewsheet vs, String name, int x, int y, int width, int height)

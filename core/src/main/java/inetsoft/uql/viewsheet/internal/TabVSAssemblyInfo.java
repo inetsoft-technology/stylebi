@@ -462,7 +462,8 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
 
          VSAssemblyInfo childInfo = child.getVSAssemblyInfo();
          Point childPos = child.getPixelOffset();
-         int childHeight = getBottomTabChildHeight(child.getVSAssemblyInfo(), child.getPixelSize());
+         int childHeight = getBottomTabChildHeight(child.getVSAssemblyInfo(), child.getPixelSize(),
+            densityOf(vs));
 
          if(childPos == null || childHeight == 0) {
             continue;
@@ -553,7 +554,7 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
             continue;
          }
 
-         int childHeight = getBottomTabChildHeight(childInfo, childScaledSize);
+         int childHeight = getBottomTabChildHeight(childInfo, childScaledSize, densityOf(vs));
 
          if(childHeight == 0) {
             continue;
@@ -567,6 +568,17 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
             childInfo.setScaledPosition(new Point(childScaledPos.x, newChildY));
          }
       }
+   }
+
+   /**
+    * The density of the dashboard that holds the assemblies: its own value, or the org's. An
+    * embedded asset takes the outermost page's density, as {@link VizContext#of} does.
+    */
+   private static String densityOf(Viewsheet vs) {
+      for(Viewsheet parent; vs != null && (parent = vs.getViewsheet()) != null; vs = parent) {
+      }
+
+      return VSDensityDefaults.mode(vs == null ? null : vs.getViewsheetInfo());
    }
 
    /**
@@ -603,7 +615,7 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
             continue;
          }
 
-         int height = getBottomTabChildHeight(child.getVSAssemblyInfo(), size);
+         int height = getBottomTabChildHeight(child.getVSAssemblyInfo(), size, densityOf(vs));
 
          if(height == 0) {
             continue;
@@ -665,7 +677,26 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
     * ({@link inetsoft.report.script.viewsheet.TabVSAScriptable}).</p>
     */
    public static int getBottomTabChildHeight(VSAssemblyInfo info, Dimension objectSize) {
+      return getBottomTabChildHeight(info, objectSize, null);
+   }
+
+   /**
+    * Get the effective height for positioning a child in bottom tabs.
+    *
+    * @param density the density of the dashboard that holds the child ("compact", "comfortable"
+    *                or "dense"), or null to read it from the child's own dashboard. A Date field
+    *                calendar (Bug #85437) returns its closed field height, 26 / 30 / 20,
+    *                instead of the title height whatever its Show as value is.
+    */
+   public static int getBottomTabChildHeight(VSAssemblyInfo info, Dimension objectSize,
+                                             String density)
+   {
       if(info instanceof CalendarVSAssemblyInfo calInfo) {
+         if(calInfo.rendersAsDateField()) {
+            return density == null ? VSDensityDefaults.dateFieldHeight(info) :
+               VSDensityDefaults.dateFieldHeight(density);
+         }
+
          if(calInfo.getShowTypeValue() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
             return calInfo.getTitleHeight();
          }

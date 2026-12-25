@@ -1,0 +1,331 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.composer.vs.dialog;
+
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.viewsheet.CalendarVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
+import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
+import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
+import inetsoft.web.composer.model.vs.CalendarAdvancedPaneModel;
+import inetsoft.web.composer.model.vs.CalendarPropertyDialogModel;
+import inetsoft.web.composer.model.vs.DynamicValueModel;
+import inetsoft.web.composer.model.vs.SizePositionPaneModel;
+import inetsoft.web.composer.model.vs.VSAssemblyScriptPaneModel;
+import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
+import inetsoft.web.composer.vs.objects.controller.VSTrapService;
+import inetsoft.web.portal.controller.database.QueryManagerService;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.VSDialogService;
+import inetsoft.web.viewsheet.service.VSOutputService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.Dimension;
+import java.awt.Point;
+import java.security.Principal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Bug #85437: the property dialog stores and loads the Date field settings: control kind, mode,
+ * the quick ranges that are on and the Default quick range (A1, D3, G4), and a Mode change or a
+ * Control switch never changes the size.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = BaseTestConfiguration.class,
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class CalendarPropertyDialogDateFieldTest {
+   @BeforeEach
+   void setUp() throws Exception {
+      CalendarQuickRange.setClockForTesting(Clock.fixed(
+         LocalDate.of(2024, 9, 17).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant(),
+         ZoneId.systemDefault()));
+      viewsheet = new Viewsheet();
+      calendar = new CalendarVSAssembly(viewsheet, "Calendar1");
+      viewsheet.addAssembly(calendar);
+      info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      info.setPixelOffset(new Point(10, 20));
+      info.setPixelSize(new Dimension(300, 306));
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(viewsheet);
+      ViewsheetService engine = mock(ViewsheetService.class);
+      when(engine.getViewsheet(anyString(), nullable(Principal.class))).thenReturn(rvs);
+      VSDialogService dialogService = mock(VSDialogService.class);
+      doCallRealMethod().when(dialogService)
+         .setAssemblySize(any(), any(SizePositionPaneModel.class));
+      doCallRealMethod().when(dialogService).setAssemblySize(any(), anyInt(), anyInt());
+      doCallRealMethod().when(dialogService)
+         .setAssemblyPosition(any(), any(SizePositionPaneModel.class));
+      lenient().when(dialogService.getAssemblySize(any(), any()))
+         .thenAnswer(inv -> ((CalendarVSAssemblyInfo) inv.getArgument(0)).getPixelSize());
+      lenient().when(dialogService.getAssemblyPosition(any(), any()))
+         .thenAnswer(inv -> ((CalendarVSAssemblyInfo) inv.getArgument(0)).getPixelOffset());
+      propertyService = mock(VSObjectPropertyService.class);
+      service = new CalendarPropertyDialogService(
+         propertyService, mock(VSOutputService.class), dialogService, engine,
+         mock(VSTrapService.class), mock(VSAssemblyInfoHandler.class),
+         mock(QueryManagerService.class));
+   }
+
+   @AfterEach
+   void tearDown() {
+      CalendarQuickRange.setClockForTesting(null);
+   }
+
+   /**
+    * The model the dialog sends back after the author changed what the callbacks set.
+    */
+   private CalendarPropertyDialogModel model() {
+      CalendarPropertyDialogModel model = new CalendarPropertyDialogModel();
+      model.setVsAssemblyScriptPaneModel(
+         VSAssemblyScriptPaneModel.builder().scriptEnabled(false).expression("").build());
+      model.getCalendarGeneralPaneModel().getGeneralPropPaneModel()
+         .getBasicGeneralPaneModel().setName("Calendar1");
+      SizePositionPaneModel size = model.getCalendarGeneralPaneModel().getSizePositionPaneModel();
+      size.setPositions(info.getPixelOffset(), info.getPixelSize());
+      size.setTitleHeight(info.getTitleHeightValue());
+      CalendarAdvancedPaneModel advanced = model.getCalendarAdvancedPaneModel();
+      advanced.setShowType(info.getShowTypeValue());
+      advanced.setViewMode(info.getViewModeValue());
+      advanced.setMin(new DynamicValueModel(""));
+      advanced.setMax(new DynamicValueModel(""));
+      return model;
+   }
+
+   private CalendarVSAssemblyInfo save(CalendarPropertyDialogModel model) throws Exception {
+      service.setCalendarPropertyModel("rt", "Calendar1", model, "", null,
+                                       mock(CommandDispatcher.class));
+      ArgumentCaptor<CalendarVSAssemblyInfo> captor =
+         ArgumentCaptor.forClass(CalendarVSAssemblyInfo.class);
+      verify(propertyService).editObjectProperty(
+         any(RuntimeViewsheet.class), captor.capture(), anyString(), anyString(), anyString(),
+         nullable(Principal.class), any(CommandDispatcher.class), eq(true),
+         nullable(Integer.class));
+      clearInvocations(propertyService);
+      CalendarVSAssemblyInfo saved = captor.getValue();
+      // the property service stores the saved info on the assembly
+      calendar.setVSAssemblyInfo(saved);
+      info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      return saved;
+   }
+
+   private static List<String> all() {
+      return new ArrayList<>(CalendarQuickRange.BUILT_INS);
+   }
+
+   @Test
+   void a1ControlModeAndQuickRangesRoundTrip() throws Exception {
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setViewMode(
+         CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(
+         List.of("today", "last7days", "thisYear"));
+      model.getCalendarAdvancedPaneModel().setDefaultQuickRange("last7days");
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertTrue(saved.isDateField());
+      assertEquals(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE, saved.getViewModeValue());
+      assertEquals(List.of("today", "last7days", "thisYear"), saved.getQuickRangeBuiltIns());
+      // the Default quick range is the token plus the dates it resolves to
+      assertEquals("last7days", saved.getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-8-10", "d2024-8-16" }, saved.getDates());
+
+      CalendarAdvancedPaneModel loaded =
+         service.getCalendarPropertyModel("rt", "Calendar1", null)
+            .getCalendarAdvancedPaneModel();
+      assertEquals("field", loaded.getDateControl());
+      assertEquals(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE, loaded.getViewMode());
+      assertEquals(List.of("today", "last7days", "thisYear"), loaded.getQuickRangeBuiltIns());
+      assertEquals("last7days", loaded.getDefaultQuickRange());
+   }
+
+   @Test
+   void a2AllEightBuiltInsAreStoredAsAbsentSoNothingNewIsWritten() throws Exception {
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("classic");
+      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(all());
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertNull(saved.getQuickRangeBuiltInsValue());
+      assertFalse(saved.isDateField());
+      assertNull(saved.getQuickRangeToken());
+   }
+
+   @Test
+   void d3EmptyListMeansQuickRangesOffAndIsStored() throws Exception {
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setViewMode(
+         CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(List.of());
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertEquals(List.of(), saved.getQuickRangeBuiltInsValue());
+      assertFalse(saved.isQuickRangesOn());
+   }
+
+   @Test
+   void defaultQuickRangeNoneOrSwitchedOffClearsTokenAndDates() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setQuickRange("today", null);
+      assertEquals("today", info.getQuickRangeToken());
+
+      // none
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(all());
+      model.getCalendarAdvancedPaneModel().setDefaultQuickRange(null);
+      CalendarVSAssemblyInfo saved = save(model);
+      assertNull(saved.getQuickRangeToken());
+      assertEquals(0, saved.getDates().length);
+
+      // a default whose built-in is switched off
+      model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(List.of("yesterday"));
+      model.getCalendarAdvancedPaneModel().setDefaultQuickRange("today");
+      saved = save(model);
+      assertNull(saved.getQuickRangeToken());
+      assertEquals(0, saved.getDates().length);
+   }
+
+   @Test
+   void g4ModeChangeNeverChangesTheSizeAndClearsDatesAndToken() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setPixelSize(new Dimension(300, 26));
+      info.setQuickRange("today", null);
+
+      // the client resends the width doubled or halved as the Classic dialog does: ignored
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setViewMode(
+         CalendarVSAssemblyInfo.SINGLE_CALENDAR_MODE);
+      model.getCalendarGeneralPaneModel().getSizePositionPaneModel().setWidth(150);
+      model.getCalendarGeneralPaneModel().getSizePositionPaneModel().setHeight(40);
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertEquals(CalendarVSAssemblyInfo.SINGLE_CALENDAR_MODE, saved.getViewModeValue());
+      assertEquals(new Dimension(300, 26), saved.getPixelSize());
+      assertNull(saved.getQuickRangeToken());
+      assertEquals(0, saved.getDates().length);
+
+      // and back to Date range: the width is the same as single mode
+      model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setViewMode(
+         CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      model.getCalendarGeneralPaneModel().getSizePositionPaneModel().setWidth(600);
+      saved = save(model);
+      assertEquals(new Dimension(300, 26), saved.getPixelSize());
+   }
+
+   @Test
+   void a1ControlSwitchKeepsTheSizeAndTheStoredShowAs() throws Exception {
+      info.setShowTypeValue(CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
+      info.setPixelSize(new Dimension(280, 40));
+
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarGeneralPaneModel().getSizePositionPaneModel().setWidth(500);
+      model.getCalendarGeneralPaneModel().getSizePositionPaneModel().setHeight(500);
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertTrue(saved.isDateField());
+      assertEquals(new Dimension(280, 40), saved.getPixelSize());
+      assertEquals(CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE, saved.getShowTypeValue());
+
+      // and back to the Classic calendar: still the same size and Show as
+      model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("classic");
+      saved = save(model);
+      assertFalse(saved.isDateField());
+      assertEquals(new Dimension(280, 40), saved.getPixelSize());
+      assertEquals(CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE, saved.getShowTypeValue());
+   }
+
+   @Test
+   void g4HeightTypedInTheDialogIsRaisedToTheClosedFieldHeight() throws Exception {
+      info.setDateControlValue("field");
+      info.setPixelSize(new Dimension(300, 30));
+
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarGeneralPaneModel().getSizePositionPaneModel().setHeight(10);
+      CalendarVSAssemblyInfo saved = save(model);
+
+      // compact: 26
+      assertEquals(new Dimension(300, 26), saved.getPixelSize());
+   }
+
+   @Test
+   void g4SmallerStoredHeightIsNotChangedByAnUnrelatedSave() throws Exception {
+      info.setDateControlValue("field");
+      info.setPixelSize(new Dimension(300, 18));
+
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertEquals(new Dimension(300, 18), saved.getPixelSize());
+   }
+
+   @Test
+   void olderClientWithoutAKindLeavesTheDateFieldSettingsAlone() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setQuickRangeBuiltInsValue(List.of("today"));
+      info.setQuickRange("today", null);
+
+      CalendarVSAssemblyInfo saved = save(model());
+
+      assertTrue(saved.isDateField());
+      assertEquals(List.of("today"), saved.getQuickRangeBuiltInsValue());
+      assertEquals("today", saved.getQuickRangeToken());
+   }
+
+   private Viewsheet viewsheet;
+   private CalendarVSAssembly calendar;
+   private CalendarVSAssemblyInfo info;
+   private VSObjectPropertyService propertyService;
+   private CalendarPropertyDialogService service;
+}

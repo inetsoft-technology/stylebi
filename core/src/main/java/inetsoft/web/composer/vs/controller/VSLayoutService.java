@@ -196,8 +196,10 @@ public class VSLayoutService {
       }
       else {
          layout = new VSAssemblyLayout(name, position, size);
+         // a Date field range is as wide as a single date: a device layout never doubles it
          boolean doubleCalendar = (assembly instanceof CalendarVSAssembly)
-            && ((CalendarVSAssembly) assembly).getViewMode() == DOUBLE_CALENDAR_MODE;
+            && ((CalendarVSAssembly) assembly).getViewMode() == DOUBLE_CALENDAR_MODE
+            && !((CalendarVSAssembly) assembly).isDateField();
          layout.setDoubleCalendar(doubleCalendar);
       }
 

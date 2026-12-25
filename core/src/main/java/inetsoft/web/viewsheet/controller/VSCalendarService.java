@@ -29,6 +29,7 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
+import inetsoft.web.viewsheet.command.CalendarSelectionResultCommand;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.event.calendar.*;
 import inetsoft.web.viewsheet.model.calendar.CalendarDateFormatModel;
@@ -63,6 +64,12 @@ public class VSCalendarService {
       Viewsheet viewsheet = rvs.getViewsheet();
       CalendarVSAssembly calendarAssembly = (CalendarVSAssembly) viewsheet.getAssembly(assemblyName);
       CalendarVSAssemblyInfo calendarInfo = (CalendarVSAssemblyInfo) Tool.clone(calendarAssembly.getVSAssemblyInfo());
+
+      // the Date field has no comparison toggle (Bug #85437)
+      if(calendarInfo.rendersAsDateField()) {
+         return null;
+      }
+
       calendarInfo.setPeriod(event.period());
       calendarInfo.setDates(event.getDates(), true);
       calendarInfo.setCurrentDate1(event.getCurrentDate1());
@@ -87,6 +94,12 @@ public class VSCalendarService {
          viewsheet.getAssembly(assemblyName);
       CalendarVSAssemblyInfo calendarInfo = (CalendarVSAssemblyInfo)
          Tool.clone(calendarAssembly.getVSAssemblyInfo());
+
+      // the Date field is monthly only (Bug #85437)
+      if(calendarInfo.rendersAsDateField()) {
+         return null;
+      }
+
       calendarInfo.setYearViewValue(event.yearView());
       // dates are reset when toggling year view
       calendarInfo.setDates(new String[0]);
@@ -158,10 +171,23 @@ public class VSCalendarService {
       Viewsheet viewsheet = rvs.getViewsheet();
       CalendarVSAssembly calendarAssembly = (CalendarVSAssembly) viewsheet.getAssembly(assemblyName);
       CalendarVSAssemblyInfo calendarInfo = (CalendarVSAssemblyInfo) Tool.clone(calendarAssembly.getVSAssemblyInfo());
-      // dates are reset when toggling double calendar
+      // dates and token are reset when toggling double calendar
       calendarInfo.setDates(new String[0]);
       calendarInfo.setCurrentDate1(event.getCurrentDate1());
       calendarInfo.setCurrentDate2(event.getCurrentDate2());
+
+      if(calendarInfo.isDateField()) {
+         // a mode change of the Date field never changes the width or the height, never
+         // forces Submit on Change off and never doubles the box (Bug #85437)
+         calendarInfo.setViewModeValue(event.doubleCalendar() ?
+            CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE :
+            CalendarVSAssemblyInfo.SINGLE_CALENDAR_MODE);
+         this.vsObjectPropertyService.editObjectProperty(
+            rvs, calendarInfo, assemblyName, assemblyName, linkUri, principal, dispatcher);
+
+         return null;
+      }
+
       Dimension size =
          calendarInfo.getLayoutSize() != null && !viewsheet.getViewsheetInfo().isScaleToScreen() ?
             calendarInfo.getLayoutSize() : rvs.getViewsheet().getPixelSize(calendarInfo);
@@ -254,7 +280,21 @@ public class VSCalendarService {
       }
 
       CalendarVSAssemblyInfo calendarInfo = (CalendarVSAssemblyInfo) (Tool.clone(calendarAssembly.getVSAssemblyInfo()));
-      calendarInfo.setDates(event.getDates());
+
+      if(calendarInfo.rendersAsDateField()) {
+         // a pick, a quick range, Today or a typed value of the Date field: the clamping
+         // setter stores token and dates together, a hand pick or typed value clears the token
+         CalendarSelectionResult result = calendarInfo.setDateFieldSelection(
+            event.getDates(), event.getQuickRange(), CalendarQuickRange.current());
+
+         if(result.isChanged()) {
+            dispatcher.sendCommand(createResultCommand(assemblyName, calendarInfo, result));
+         }
+      }
+      else {
+         calendarInfo.setDates(event.getDates());
+      }
+
       calendarInfo.setCurrentDate1(event.getCurrentDate1());
 
       if(event.getCurrentDate2() != null) {
@@ -265,6 +305,48 @@ public class VSCalendarService {
                         event.getEventSource());
 
       return null;
+   }
+
+   /**
+    * Build the message line data of a clamped or swapped Date field selection. The end message
+    * has priority over the start message, which has priority over the swap message.
+    */
+   static CalendarSelectionResultCommand createResultCommand(String assemblyName,
+                                                             CalendarVSAssemblyInfo info,
+                                                             CalendarSelectionResult result)
+   {
+      Catalog catalog = Catalog.getCatalog();
+      String format = info.getDateFieldFormat();
+      CalendarSelectionResultCommand command = new CalendarSelectionResultCommand();
+      command.setAssemblyName(assemblyName);
+      command.setSwapped(result.swapped());
+
+      if(result.beginLimitedTo() != null) {
+         command.setBeginLimitedTo(result.beginLimitedTo().toString());
+      }
+
+      if(result.endLimitedTo() != null) {
+         command.setEndLimitedTo(result.endLimitedTo().toString());
+      }
+
+      if(result.endLimitedTo() != null && result.endLimitedTo().equals(result.lastAllowed())) {
+         command.setMessage(catalog.getString(
+            "End date limited to {0}, the last allowed date.",
+            CalendarUtil.formatDay(result.endLimitedTo(), format)));
+      }
+      else if(result.beginLimitedTo() != null &&
+         result.beginLimitedTo().equals(result.firstAllowed()))
+      {
+         command.setMessage(catalog.getString(
+            "Start date limited to {0}, the first allowed date.",
+            CalendarUtil.formatDay(result.beginLimitedTo(), format)));
+      }
+      else if(result.swapped()) {
+         command.setMessage(catalog.getString(
+            "The end was before the start, so the dates were swapped."));
+      }
+
+      return command;
    }
 
    /**

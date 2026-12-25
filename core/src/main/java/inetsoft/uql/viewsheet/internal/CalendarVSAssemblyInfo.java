@@ -75,6 +75,10 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     */
    public static final String DATE_CONTROL_CLASSIC = "classic";
 
+   /**
+    * The minimum width of a Date field in pixels.
+    */
+   public static final int DATE_FIELD_MIN_WIDTH = 120;
    public static final int DEFAULT_CALENDAR_ROW_HEIGHT = 18;
    public static final int DEFAULT_CALENDAR_ROWS = 9;
    public static final int DEFAULT_CALENDAR_HEIGHT =
@@ -130,8 +134,34 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    @Override
    protected void seedDensitySize(VizContext ctx) {
       if(ctx.modern && followsDensitySize()) {
-         setPixelSize(VSDensityDefaults.calendarSize(ctx));
+         if(isDateField()) {
+            // the Date field keeps its width and follows the closed field height (Bug #85437)
+            Dimension size = getPixelSize();
+            setPixelSize(new Dimension(size.width, VSDensityDefaults.dateFieldHeight(ctx.density)));
+         }
+         else {
+            setPixelSize(VSDensityDefaults.calendarSize(ctx));
+         }
       }
+   }
+
+   /**
+    * Make this a new calendar of a modern-marked dashboard: a Date field in Date range mode
+    * with day selection, no token, and the closed field height as its object height. A
+    * calendar of a legacy (unmarked) dashboard is not touched, it stays the Classic calendar
+    * (Bug #85437).
+    */
+   public void applyDateFieldCreationDefaults() {
+      if(getVizMark() == null) {
+         return;
+      }
+
+      setDateControlValue(DATE_CONTROL_FIELD);
+      setViewModeValue(DOUBLE_CALENDAR_MODE);
+      setDaySelectionValue(true);
+      setPeriod(false);
+      setPixelSize(new Dimension(VSDensityDefaults.calendarSize(VizContext.of(this)).width,
+                                 VSDensityDefaults.dateFieldHeight(this)));
    }
 
    @Override
@@ -141,6 +171,12 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
    @Override
    public boolean followsDensitySize() {
+      if(isDateField()) {
+         Dimension size = getPixelSize();
+         return !isUserSize() && size != null &&
+            VSDensityDefaults.isDateFieldHeight(size.height);
+      }
+
       return !isUserSize() && VSDensityDefaults.isSeededCalendarSize(getPixelSize());
    }
 
@@ -1322,7 +1358,9 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          setDates(null);
       }
       // a mode change clears the dates and the quick range, nothing else (Bug #85437)
-      else if(mchanged && isDateField()) {
+      // unless the info that is copied in says its selection is meant for the new mode (the
+      // property dialog stores a Mode change and a Default quick range in one save)
+      else if(mchanged && isDateField() && !sinfo.selectionForNewMode) {
          setDates(null);
       }
       // switching the built-in of the stored quick range off clears it and the dates
@@ -2380,6 +2418,32 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    }
 
    /**
+    * Mark the selection of this info as the one meant for its own mode, so that copying it
+    * into a calendar whose mode differs keeps the dates and the quick range token instead of
+    * clearing them. Only the property dialog sets this, for a Mode change saved together with a
+    * Default quick range; it is not copied, cloned or stored.
+    */
+   public void setSelectionForNewMode(boolean selectionForNewMode) {
+      this.selectionForNewMode = selectionForNewMode;
+   }
+
+   /**
+    * Get the date format a Date field shows its dates in: the control's own selected date
+    * format, or the MEDIUM style when none is set or the format is not usable.
+    */
+   public String getDateFieldFormat() {
+      String format = CalendarUtil.getCalendarSelectedDateFormat(this);
+
+      if(format == null || !CalendarUtil.isSepecificalFormats(format) &&
+         CalendarUtil.invalidCalendarFormat(format))
+      {
+         format = "MEDIUM";
+      }
+
+      return format;
+   }
+
+   /**
     * Get the selection as the Date field's summary text: the dates in the control's own date
     * format, joined with " \u2013 " (space, en dash, space) for a range, the one date alone
     * when only one is set, and an empty string when nothing is selected. The quick range name
@@ -2393,14 +2457,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          return "";
       }
 
-      String format = CalendarUtil.getCalendarSelectedDateFormat(this);
-
-      if(format == null || !CalendarUtil.isSepecificalFormats(format) &&
-         CalendarUtil.invalidCalendarFormat(format))
-      {
-         format = "MEDIUM";
-      }
-
+      String format = getDateFieldFormat();
       String text = CalendarUtil.formatDay(start, format);
 
       // Single date has its one date alone; a range joins the two ends, a begin-only range
@@ -2412,6 +2469,8 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       return text;
    }
 
+   // transient intent of the property dialog, see setSelectionForNewMode
+   private transient boolean selectionForNewMode;
    // view
    private DynamicValue2 typeValue = new DynamicValue2(CALENDAR_SHOW_TYPE + "", XSchema.INTEGER);
    private DynamicValue2 modeValue = new DynamicValue2(SINGLE_CALENDAR_MODE + "", XSchema.INTEGER);

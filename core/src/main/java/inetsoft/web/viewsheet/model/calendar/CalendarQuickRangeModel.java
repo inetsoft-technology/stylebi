@@ -1,0 +1,66 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.viewsheet.model.calendar;
+
+/**
+ * One built-in quick range of a Date field as the server resolves it today (Bug #85437).
+ */
+public class CalendarQuickRangeModel {
+   public CalendarQuickRangeModel() {
+   }
+
+   public CalendarQuickRangeModel(String id, String label, String from, String to) {
+      this.id = id;
+      this.label = label;
+      this.from = from;
+      this.to = to;
+   }
+
+   /**
+    * The built-in id, for example "last7days".
+    */
+   public String getId() {
+      return id;
+   }
+
+   /**
+    * The English label, which is also the catalog key the client translates.
+    */
+   public String getLabel() {
+      return label;
+   }
+
+   /**
+    * The first day the range resolves to on the server's today, ISO "yyyy-MM-dd".
+    */
+   public String getFrom() {
+      return from;
+   }
+
+   /**
+    * The last day the range resolves to on the server's today, ISO "yyyy-MM-dd".
+    */
+   public String getTo() {
+      return to;
+   }
+
+   private String id;
+   private String label;
+   private String from;
+   private String to;
+}

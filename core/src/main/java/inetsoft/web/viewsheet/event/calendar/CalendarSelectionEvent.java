@@ -44,5 +44,13 @@ public abstract class CalendarSelectionEvent {
 
    @Nullable
    public abstract String getEventSource();
+
+   /**
+    * The built-in id of the quick range the viewer picked in a Date field (for example
+    * "last7days"), or null for a hand pick or a typed value. The server resolves it on its own
+    * today and ignores the dates sent with it (Bug #85437).
+    */
+   @Nullable
+   public abstract String getQuickRange();
 }
 
