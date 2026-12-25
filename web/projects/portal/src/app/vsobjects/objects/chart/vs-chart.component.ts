@@ -256,12 +256,18 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          }
 
          this.showChartLoading(true);
-         this.viewsheetClient.sendEvent(CHART_AREAS_URI, event);
+         this.sendChartAreasEvent(event);
       }
    }
 
    get model(): VSChartModel {
       return this._model;
+   }
+
+   private sendChartAreasEvent(event: VSChartEvent): void {
+      // lets the server load this chart together with others
+      event.parallelLoad = this.model.parallelLoad;
+      this.viewsheetClient.sendEvent(CHART_AREAS_URI, event);
    }
 
    private openWizardEnabled(): boolean {
@@ -792,7 +798,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       this.tipRefreshPending = true;
       this.tipRefreshCount++;
       const event = new VSChartEvent(this.model, this.model.maxMode, this.container);
-      this.viewsheetClient.sendEvent(CHART_AREAS_URI, event);
+      this.sendChartAreasEvent(event);
    }
 
    addAnnotation(content: string, event: MouseEvent): void {
@@ -1452,7 +1458,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
                if(this.chartLoading) {
                   const event = new VSChartEvent(this.model, this.model.maxMode, this.container);
-                  this.viewsheetClient.sendEvent(CHART_AREAS_URI, event);
+                  this.sendChartAreasEvent(event);
                }
             }, 1000);
          }

@@ -37,9 +37,11 @@ import java.util.concurrent.atomic.*;
  * client inbound channel's thread pool one at a time, in the order they were received. The next
  * event of the sheet is released only after every subscriber has finished handling the previous
  * one. The exception is the chart areas events: a dashboard asks for the areas of every chart at
- * once, so up to {@value #MAX_PARALLEL_READS} of them with different payloads that are next to each
- * other in the receive order are handled at the same time (Bug #85335). No other event of the sheet
- * overlaps them or overtakes a held event. Events for other sheets, frames without a sheet runtime
+ * once, so up to {@value #MAX_PARALLEL_READS} of them for different charts that are next to each
+ * other in the receive order are handled at the same time (Bug #85335). Only the events of charts
+ * that can be built in any order take part, see
+ * {@code VSChartModel.VSChartModelFactory.isParallelLoad()}. No other event of the sheet overlaps
+ * them or overtakes a held event. Events for other sheets, frames without a sheet runtime
  * id (subscriptions, heartbeats), the cancel events and the flyover events are not held, so a
  * cancel can still reach the query
  * it is meant to stop and a newer flyover can still cancel an older one (Bug #77155).
@@ -106,7 +108,8 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
          return message;
       }
 
-      Ticket ticket = new Ticket(nextId.incrementAndGet(), key, message);
+      Ticket ticket = new Ticket(nextId.incrementAndGet(), key, message,
+                                 getParallelChart(destination, message));
       ticket.subscriberCount = subscriberCount;
       // set before the ticket is queued, sendNext() may send the message as soon as it is
       accessor.setHeader(TICKET_HEADER, ticket.id);
@@ -208,24 +211,24 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    }
 
    /**
-    * Check if the event can be handled while the running ones are. Only events that read the sheet
-    * run together, at most {@value #MAX_PARALLEL_READS} of them, as each holds a thread of the
-    * inbound pool that all users share for as long as its query runs.
+    * Check if the event can be handled while the running ones are. Only the areas events of
+    * different charts run together, at most {@value #MAX_PARALLEL_READS} of them, as each holds a
+    * thread of the inbound pool that all users share for as long as its query runs. Building a
+    * graph writes runtime state of the chart and the shared color frames of the sheet, so only
+    * the charts that the server marked as independent of the order take part.
     */
    private static boolean canRun(Set<Ticket> running, Ticket ticket) {
       if(running.isEmpty()) {
          return true;
       }
 
-      if(running.size() >= MAX_PARALLEL_READS || !isParallelRead(ticket)) {
+      if(running.size() >= MAX_PARALLEL_READS || ticket.parallelChart == null) {
          return false;
       }
 
       for(Ticket other : running) {
          // an event for the same chart is handled after the one before it
-         if(!isParallelRead(other) ||
-            Objects.deepEquals(other.message.getPayload(), ticket.message.getPayload()))
-         {
+         if(other.parallelChart == null || other.parallelChart.equals(ticket.parallelChart)) {
             return false;
          }
       }
@@ -233,9 +236,39 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       return true;
    }
 
-   private static boolean isParallelRead(Ticket ticket) {
-      return PARALLEL_READ_DESTINATIONS.contains(
-         SimpMessageHeaderAccessor.getDestination(ticket.message.getHeaders()));
+   /**
+    * Get the chart of a chart areas event that may run together with the areas events of other
+    * charts. The payload also holds the size of the chart, so two events of one chart can differ
+    * and only the chart name identifies it. A payload that cannot be parsed is treated as ordered.
+    *
+    * @return the chart name, or <tt>null</tt> if the event must run alone.
+    */
+   private String getParallelChart(String destination, Message<?> message) {
+      if(!CHART_AREAS_DESTINATION.equals(destination)) {
+         return null;
+      }
+
+      JsonNode event = readEvent(message);
+
+      if(event == null || !event.path("parallelLoad").asBoolean(false)) {
+         return null;
+      }
+
+      return event.path("chartName").asText(null);
+   }
+
+   private JsonNode readEvent(Message<?> message) {
+      if(!(message.getPayload() instanceof byte[] payload)) {
+         return null;
+      }
+
+      try {
+         JsonNode event = objectMapper.readTree(payload);
+         return event != null && event.isObject() ? event : null;
+      }
+      catch(IOException e) {
+         return null;
+      }
    }
 
    /**
@@ -244,20 +277,13 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
     * A payload that cannot be parsed is treated as ordered.
     */
    private boolean isKeepAlive(String destination, Message<?> message) {
-      if(!TOUCH_ASSET_DESTINATION.equals(destination) ||
-         !(message.getPayload() instanceof byte[] payload))
-      {
+      if(!TOUCH_ASSET_DESTINATION.equals(destination)) {
          return false;
       }
 
-      try {
-         JsonNode event = objectMapper.readTree(payload);
-         return event != null && event.isObject() && !event.path("changed").asBoolean(false) &&
-            !event.path("update").asBoolean(false);
-      }
-      catch(IOException e) {
-         return false;
-      }
+      JsonNode event = readEvent(message);
+      return event != null && !event.path("changed").asBoolean(false) &&
+         !event.path("update").asBoolean(false);
    }
 
    private Ticket getTicket(Message<?> message) {
@@ -396,10 +422,11 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
    }
 
    private static final class Ticket {
-      Ticket(long id, Key key, Message<?> message) {
+      Ticket(long id, Key key, Message<?> message, String parallelChart) {
          this.id = id;
          this.key = key;
          this.message = message;
+         this.parallelChart = parallelChart;
       }
 
       @Override
@@ -410,6 +437,8 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       private final long id;
       private final Key key;
       private final Message<?> message;
+      // the chart of an areas event that may run with others, see getParallelChart()
+      private final String parallelChart;
       // the subscribers the event was dispatched to, set when it is sent
       private volatile int subscriberCount;
       private final AtomicInteger handled = new AtomicInteger(0);
@@ -438,8 +467,7 @@ public class SheetEventOrderInterceptor implements ExecutorChannelInterceptor {
       "/events/composer/viewsheet/close",
       "/events/ws/close",
       "/events/close");
-   // events that only read the sheet, see canRun()
-   private static final Set<String> PARALLEL_READ_DESTINATIONS = Set.of("/events/vschart/areas");
+   private static final String CHART_AREAS_DESTINATION = "/events/vschart/areas";
    private static final int MAX_PARALLEL_READS = 4;
    private static final String TOUCH_ASSET_DESTINATION = "/events/composer/touch-asset";
    // periodic events, a copy of one that is already held is dropped

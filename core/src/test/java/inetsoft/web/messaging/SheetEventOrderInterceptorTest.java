@@ -49,7 +49,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link ImmutableMessageChannelInterceptor} last, as Spring adds it.
  *
  * <p>Bug #85335: the chart areas events are the exception, a bounded number of them runs at the
- * same time. Axis: <b>up to vs. over the limit</b> &times; <b>same vs. different payload</b>
+ * same time. Axis: <b>up to vs. over the limit</b> &times; <b>same vs. different chart</b>
+ * &times; <b>parallel vs. ordered chart</b>
  * &times; <b>followed by another event or a close</b> &times; <b>handled, throwing, rejected or
  * disconnected</b>.
  */
@@ -160,10 +161,9 @@ class SheetEventOrderInterceptorTest {
       awaitNoPendingSheet();
    }
 
-   // Two areas events with the same payload are for the same chart, so the second one waits, and
-   // so does the event after it.
+   // Two areas events for the same chart are handled in order, and so is the event after them.
    @Test
-   void chartAreasEventsWithTheSamePayloadAreHandledInOrder() throws Exception {
+   void chartAreasEventsOfTheSameChartAreHandledInOrder() throws Exception {
       GatedHandler handler = new GatedHandler();
       ExecutorSubscribableChannel channel = channel(handler);
 
@@ -178,6 +178,76 @@ class SheetEventOrderInterceptorTest {
       handler.awaitStarted("a1", "a2");
 
       handler.release("a1", "a2");
+      awaitNoPendingSheet();
+   }
+
+   // The payload also holds the size of the chart, which changes on a resize. It is still the
+   // same chart, so the event with the new size waits.
+   @Test
+   void chartAreasEventsOfTheSameChartWithDifferentViewportsAreHandledInOrder() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(areaPayload(0, "a0", "{\"chartName\":\"Chart1\",\"parallelLoad\":true}"));
+      channel.send(areaPayload(1, "a1", "{\"chartName\":\"Chart1\",\"parallelLoad\":true," +
+         "\"viewportWidth\":800,\"maxSize\":{\"width\":800,\"height\":600}}"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1");
+
+      handler.release("a0");
+      handler.awaitStarted("a1");
+
+      handler.release("a1");
+      awaitNoPendingSheet();
+   }
+
+   // A chart that shares colors with another one is not marked for parallel loading. Its areas
+   // event runs alone, so the shared colors are assigned in receive order.
+   @Test
+   void chartAreasEventsOfOrderedChartsRunAlone() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(areaPayload(1, "a1", "{\"chartName\":\"shared1\",\"parallelLoad\":false}"));
+      channel.send(areaPayload(2, "a2", "{\"chartName\":\"shared2\"}"));
+      channel.send(area(3, "a3", "chart3"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1", "a2", "a3");
+
+      handler.release("a0");
+      handler.awaitStarted("a1");
+      handler.assertNotStarted("a2", "a3");
+
+      handler.release("a1");
+      handler.awaitStarted("a2");
+      handler.assertNotStarted("a3");
+
+      handler.release("a2");
+      handler.awaitStarted("a3");
+
+      handler.release("a3");
+      awaitNoPendingSheet();
+   }
+
+   // An areas event whose payload cannot be parsed runs alone.
+   @Test
+   void anUnparseableChartAreasEventRunsAlone() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(areaPayload(1, "a1", "not json"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1");
+
+      handler.release("a0");
+      handler.awaitStarted("a1");
+
+      handler.release("a1");
       awaitNoPendingSheet();
    }
 
@@ -874,7 +944,11 @@ class SheetEventOrderInterceptorTest {
    }
 
    private static Message<byte[]> area(int seq, String id, String chart) {
-      return event("s1", "vs1", "/events/vschart/areas", seq, id, chart);
+      return areaPayload(seq, id, "{\"chartName\":\"" + chart + "\",\"parallelLoad\":true}");
+   }
+
+   private static Message<byte[]> areaPayload(int seq, String id, String payload) {
+      return event("s1", "vs1", "/events/vschart/areas", seq, id, payload);
    }
 
    private ExecutorSubscribableChannel channel(MessageHandler handler) {

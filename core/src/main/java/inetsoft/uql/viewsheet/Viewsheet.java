@@ -155,7 +155,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       this.childrenIds = new ArrayList<>();
       this.addActionListener(listener);
       dimensionColors = new HashMap<>();
-      sharedFrames = new HashMap<>();
+      // the graphs of different charts are built at the same time (Bug #85335)
+      sharedFrames = new ConcurrentHashMap<>();
    }
 
    /**
@@ -1687,7 +1688,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             // deep clone sharedFrames
             Field field = Viewsheet.class.getDeclaredField("sharedFrames");
             field.setAccessible(true);
-            Map<SharedFrameParameters, VisualFrame> clonedSharedFrames = new HashMap<>();
+            Map<SharedFrameParameters, VisualFrame> clonedSharedFrames = new ConcurrentHashMap<>();
 
             for(Map.Entry<SharedFrameParameters, VisualFrame> entry : this.sharedFrames.entrySet()) {
                SharedFrameParameters key = entry.getKey();
