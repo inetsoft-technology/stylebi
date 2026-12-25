@@ -1,0 +1,150 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="dfp" role="dialog" [attr.aria-label]="label" [id]="panelId"
+     [class.dfp--narrow]="layout.chips" [class.dfp--single]="singleDate"
+     [class.dfp--wrapped]="buttonsWrapped"
+     (keydown)="onRootKeydown($event)">
+  <div class="dfp-body" [class.dfp-body--column]="layout.column">
+    <div class="dfp-nav" [class.dfp-nav--two]="layout.months === 2">
+      <button type="button" class="dfp-arrow dfp-arrow--prev" [disabled]="arrows.prevDisabled"
+              aria-label="_#(Previous month)" (click)="moveMonth(-1)">
+        <svg class="dfp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>
+      </button>
+      <button type="button" class="dfp-arrow dfp-arrow--next" [disabled]="arrows.nextDisabled"
+              aria-label="_#(Next month)" (click)="moveMonth(1)">
+        <svg class="dfp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>
+      </button>
+      @for (month of months; track $index) {
+        <span class="dfp-title">{{month.heading}}</span>
+      }
+    </div>
+    @if (layout.column || layout.chips) {
+      <div class="dfp-qr" [class.dfp-qr--chips]="layout.chips">
+        <div class="dfp-qr-heading">_#(Quick ranges)</div>
+        <div class="dfp-qr-list" role="listbox" [attr.aria-label]="'_#(Quick ranges)'"
+             [attr.aria-orientation]="layout.chips ? 'horizontal' : 'vertical'"
+             (keydown)="onQuickKeydown($event)">
+          @for (item of quickItems; track item.id) {
+            <div class="dfp-qr-item" role="option" [attr.data-quick]="item.id"
+                 [class.dfp-qr-item--selected]="item.selected"
+                 [class.dfp-qr-item--custom]="item.id === 'custom'"
+                 [class.dfp-qr-item--disabled]="item.disabled"
+                 [attr.aria-selected]="item.selected"
+                 [attr.aria-disabled]="item.disabled ? true : null"
+                 [attr.title]="item.disabled ? '_#(Outside the allowed dates)' : null"
+                 [attr.aria-description]="item.disabled ? '_#(Outside the allowed dates)' : null"
+                 [attr.tabindex]="item.focus && !item.disabled ? 0 : -1"
+                 (click)="pickQuickRange(item)">{{item.label}}</div>
+          }
+        </div>
+      </div>
+    }
+    <div class="dfp-months">
+      @for (month of months; track $index) {
+        <div class="dfp-month" role="grid" [attr.aria-label]="month.heading"
+             (keydown)="onGridKeydown($event)">
+          <div class="dfp-weekdays" role="row">
+            @for (wd of weekdays; track $index) {
+              <div class="dfp-wd" role="columnheader">{{wd}}</div>
+            }
+          </div>
+          @for (week of month.weeks; track $index) {
+            <div class="dfp-week" role="row">
+              @for (cell of week; track cell.iso) {
+                <div class="dfp-cell" role="gridcell" [attr.data-day]="cell.iso"
+                     [class.dfp-cell--outside]="cell.outsideMonth"
+                     [class.dfp-cell--today]="cell.today"
+                     [class.dfp-cell--cap]="cell.cap"
+                     [class.dfp-cell--band]="cell.band"
+                     [class.dfp-cell--band-start]="cell.bandStart"
+                     [class.dfp-cell--band-end]="cell.bandEnd"
+                     [class.dfp-cell--preview]="cell.preview"
+                     [class.dfp-cell--preview-end]="cell.previewEnd"
+                     [class.dfp-cell--limited]="cell.limited"
+                     [attr.aria-label]="cell.label"
+                     [attr.aria-selected]="cell.selected"
+                     [attr.aria-current]="cell.today ? 'date' : null"
+                     [attr.aria-disabled]="cell.limited ? true : null"
+                     [attr.tabindex]="cell.focus && !cell.outsideMonth ? 0 : -1"
+                     (click)="onDayClick(cell)" (mouseenter)="onHover(cell.iso)"
+                     (mouseleave)="onHover(null)"><span class="dfp-num">{{cell.n}}</span></div>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+  @if (showLiveNote) {
+    <div class="dfp-live-note">{{liveNote}}</div>
+  }
+  <div class="dfp-footer">
+    <div class="dfp-row">
+      <button type="button" class="dfp-clear" (click)="onClear()">_#(Clear)</button>
+      <input type="text" class="dfp-input" data-role="start" autocomplete="off" spellcheck="false"
+             [class.dfp-input--invalid]="invalid.start"
+             [attr.aria-label]="singleDate ? '_#(Date)' : '_#(Start date)'"
+             [attr.aria-invalid]="invalid.start ? true : null"
+             [attr.aria-describedby]="invalid.start ? messageId : null"
+             [value]="startText" (input)="onInput('start', $event)"
+             (keydown.enter)="onInputEnter('start', $event)" (blur)="onInputBlur('start')">
+      @if (!singleDate) {
+        <span class="dfp-arrow-between" aria-hidden="true">&#8594;</span>
+        <input type="text" class="dfp-input" data-role="end" autocomplete="off" spellcheck="false"
+               [class.dfp-input--invalid]="invalid.end"
+               aria-label="_#(End date)"
+               [attr.aria-invalid]="invalid.end ? true : null"
+               [attr.aria-describedby]="invalid.end ? messageId : null"
+               [value]="endText" (input)="onInput('end', $event)"
+               (keydown.enter)="onInputEnter('end', $event)" (blur)="onInputBlur('end')">
+      }
+      <span class="dfp-spacer"></span>
+      @if (singleDate) {
+        <button type="button" class="dfp-today" (click)="onToday()">_#(Today)</button>
+      }
+      @if (hasButtons && !buttonsWrapped) {
+        <button type="button" class="dfp-cancel" (click)="onCancel()">_#(Cancel)</button>
+        <button type="button" class="dfp-apply" [disabled]="!applyEnabled"
+                (click)="onApply()">_#(Apply)</button>
+      }
+    </div>
+    @if (hasButtons && buttonsWrapped) {
+      <div class="dfp-row dfp-row--buttons">
+        <button type="button" class="dfp-cancel" (click)="onCancel()">_#(Cancel)</button>
+        <button type="button" class="dfp-apply" [disabled]="!applyEnabled"
+                (click)="onApply()">_#(Apply)</button>
+      </div>
+    }
+    <div class="dfp-msg" [id]="messageId" aria-live="polite"
+         [attr.role]="messageKind === 'error' ? 'alert' : null"
+         [class.dfp-msg--error]="messageKind === 'error'"
+         [class.dfp-msg--note]="messageKind === 'clamp' || messageKind === 'note'"
+         [attr.title]="message">
+      @if (message) {
+        @if (messageKind === 'error') {
+          <svg class="dfp-ico dfp-msg-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+        }
+        @else {
+          <svg class="dfp-ico dfp-msg-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01"/><path d="M11 12h1v4h1"/></svg>
+        }
+        <span class="dfp-msg-text">{{message}}</span>
+      }
+    </div>
+  </div>
+  <div class="dfp-sr" aria-live="polite">{{monthAnnouncement}}</div>
+</div>

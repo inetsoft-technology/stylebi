@@ -15,6 +15,25 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
+@if (model.dateField) {
+  <div class="vs-calendar vs-object vs-calendar--date-field"
+    [style.display]="getVisible() ? null : 'none'"
+    [class.fade-assembly]="!viewer && !model.visible"
+    [style.top.px]="topPosition"
+    [style.left.px]="viewer || embeddedVS ? model.objectFormat.left : null"
+    [style.position]="viewer || embeddedVS ? 'absolute' : 'relative'"
+    [style.width.px]="model.objectFormat.width"
+    [style.height.px]="height"
+    [style.z-index]="viewer ? model.objectFormat.zIndex : null"
+    VSDataTip [dataTipName]="model.absoluteName"
+    VSPopComponent [popComponentName]="getAssemblyName()" [popContainerName]="model.container"
+    [popZIndex]="model.objectFormat.zIndex">
+    <date-field [model]="model" [interactive]="dateFieldInteractive"
+      [serverMessage]="dateFieldMessage"
+      (commit)="onDateFieldCommit($event)" (clear)="onDateFieldClear()"></date-field>
+  </div>
+}
+@else {
 <div [class.mobile]="mobileDevice"
   [style.display]="getVisible() ? null : 'none'"
   [class.fade-assembly]="!viewer && !model.visible"
@@ -231,3 +250,4 @@
   (click)="this.applyCalendar0()"></i>
 }
 </div>
+}

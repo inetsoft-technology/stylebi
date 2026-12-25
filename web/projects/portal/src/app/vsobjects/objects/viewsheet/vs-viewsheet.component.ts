@@ -418,7 +418,9 @@ export class VSViewsheet extends NavigationComponent<VSViewsheetModel> implement
          if(obj.objectType === "VSCalendar") {
             const cal = obj as VSCalendarModel;
 
-            if(!cal.dropdownCalendar || !cal.calendarsShown) {
+            // a Date field's panel is appended under the page body, so the classic dropdown body shift
+            // does not apply to it (Bug #85437)
+            if(!cal.dropdownCalendar || !cal.calendarsShown || cal.dateField) {
                return false;
             }
 

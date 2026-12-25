@@ -1,0 +1,683 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The Date field panel (Bug #85437). Tokens only; the hex values are the issue's own fallbacks.
+// The host also carries .dropdown-datepicker, so the content values resolve here as they do for the
+// other body-attached calendar popups (_variables.scss $content-popup, _shell-dark.scss).
+:host {
+  --dfp-surface: var(--inet-shell-surface-default, #FFFFFF);
+  --dfp-text: var(--inet-text-color, #202020);
+  --dfp-muted: var(--inet-text-muted-color, #6A685F);
+  --dfp-hairline: var(--inet-default-border-color, #D9D5CC);
+  --dfp-field-border: var(--inet-input-border-color, #D9D5CC);
+  --dfp-hover-border: var(--inet-shell-border-control, #888379);
+  --dfp-error-border: var(--inet-danger-color, #C84C4C);
+  --dfp-error-text: var(--inet-danger-color, #C84C4C);
+  --dfp-disabled-bg: var(--inet-input-disabled-bg-color, #F1EFEA);
+  --dfp-disabled-text: var(--inet-text-muted-color, #6A685F);
+  --dfp-cell-w: 30px;
+  --dfp-cell-h: 32px;
+  --dfp-row-h: 24px;
+  --dfp-ctl-h: 26px;
+  --dfp-nav: 24px;
+
+  display: block;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  border: 1px solid var(--dfp-hairline);
+  border-radius: var(--inet-radius-xl, 6px);
+  // opaque, never the object's own background (H6)
+  background-color: var(--dfp-surface);
+  box-shadow: var(--inet-shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.18));
+  color: var(--dfp-text);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+:host(.viz-dark) {
+  --dfp-surface: var(--inet-viz-surface-dark, #252428);
+  --dfp-text: var(--inet-viz-text-emphasis-dark, #E6E0E9);
+  --dfp-muted: var(--inet-text-muted-color, #ADA8B4);
+  --dfp-hairline: var(--inet-viz-hairline-dark, #3A383D);
+  --dfp-field-border: var(--inet-viz-hairline-dark, #3A383D);
+  --dfp-hover-border: var(--inet-viz-text-subtle-dark, #938F99);
+  --dfp-error-text: var(--inet-dark-danger-text-color, #F2A3A3);
+  --dfp-disabled-bg: var(--inet-viz-hairline-dark, #3A383D);
+  --dfp-disabled-text: var(--inet-viz-text-subtle-dark, #938F99);
+}
+
+:host(.viz-density-comfortable) {
+  --dfp-cell-w: 34px;
+  --dfp-cell-h: 40px;
+  --dfp-row-h: 30px;
+  --dfp-ctl-h: 30px;
+}
+
+:host(.viz-density-dense) {
+  --dfp-cell-w: 28px;
+  --dfp-cell-h: 28px;
+  --dfp-row-h: 24px;
+}
+
+// coarse pointer: cells 40x40, rows, chips, inputs and buttons 44px, navigation buttons 40px
+:host(.dfp-coarse) {
+  --dfp-cell-w: 40px;
+  --dfp-cell-h: 40px;
+  --dfp-row-h: var(--inet-control-height-touch, 44px);
+  --dfp-ctl-h: var(--inet-control-height-touch, 44px);
+  --dfp-nav: 40px;
+}
+
+// One focus ring for every control of the panel: 2px primary, 2px offset, and the 2px gap painted
+// in the surface colour, so the ring is read against the surface and not against a tint or fill (D1).
+@mixin dfp-ring {
+  outline: 2px solid var(--inet-primary-color, #D97A1A);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--dfp-surface);
+}
+
+@mixin dfp-ring-forced {
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.dfp {
+  display: block;
+  box-sizing: border-box;
+}
+
+.dfp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.dfp-ico {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+// ------------------------------------------------------------------ body
+
+.dfp-body {
+  position: relative;
+  display: grid;
+  box-sizing: border-box;
+  padding: 8px;
+  column-gap: 12px;
+  grid-template-columns: max-content;
+  grid-template-rows: 32px auto;
+  grid-template-areas:
+    "nav"
+    "months";
+  justify-content: start;
+}
+
+.dfp-body--column {
+  grid-template-columns: 116px max-content;
+  grid-template-areas:
+    "qr nav"
+    "qr months";
+}
+
+.dfp--narrow .dfp-body {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 32px auto;
+  grid-template-areas:
+    "qr"
+    "nav"
+    "months";
+  justify-items: center;
+}
+
+.dfp-nav {
+  grid-area: nav;
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(7 * var(--dfp-cell-w));
+  align-items: center;
+  height: 32px;
+}
+
+.dfp-nav--two {
+  grid-template-columns: calc(7 * var(--dfp-cell-w)) calc(7 * var(--dfp-cell-w) + 29px);
+}
+
+.dfp-title {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dfp-muted);
+  cursor: default;
+  user-select: none;
+}
+
+.dfp-nav--two .dfp-title:last-of-type {
+  padding-left: 29px;
+}
+
+.dfp-arrow {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dfp-nav);
+  height: var(--dfp-nav);
+  margin: calc(var(--dfp-nav) / -2) 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--inet-radius-lg, 4px);
+  background: transparent;
+  color: var(--dfp-muted);
+  cursor: pointer;
+
+  &--prev {
+    left: 0;
+  }
+
+  &--next {
+    right: 0;
+  }
+
+  &:hover:not(:disabled) {
+    background-color: var(--inet-viz-hover-bg);
+  }
+
+  &:disabled {
+    cursor: default;
+    color: var(--dfp-disabled-text);
+  }
+
+  &:focus-visible {
+    @include dfp-ring;
+  }
+}
+
+// ------------------------------------------------------------------ quick ranges
+
+.dfp-qr {
+  grid-area: qr;
+  box-sizing: border-box;
+  width: 116px;
+  padding-right: 8px;
+  border-right: 1px solid var(--dfp-hairline);
+}
+
+.dfp-qr-heading {
+  box-sizing: border-box;
+  height: 24px;
+  margin-top: 32px;
+  padding-left: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--dfp-muted);
+}
+
+.dfp-qr-item {
+  position: relative;
+  box-sizing: border-box;
+  height: var(--dfp-row-h);
+  padding: 0 8px 0 10px;
+  border-radius: var(--inet-radius-lg, 4px);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: var(--dfp-row-h);
+  white-space: nowrap;
+  color: var(--dfp-text);
+  cursor: pointer;
+  user-select: none;
+
+  &:hover:not(.dfp-qr-item--disabled):not(.dfp-qr-item--selected) {
+    background-color: var(--inet-viz-hover-bg);
+  }
+
+  &--selected {
+    background-color: var(--inet-viz-selected-bg);
+    font-weight: 700;
+
+    // the 3px bar inside the left edge: the cue besides the tint
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 4px;
+      bottom: 4px;
+      width: 3px;
+      border-radius: 2px;
+      background-color: var(--inet-viz-selected-text);
+    }
+  }
+
+  // hairline above Custom range; it adds no height
+  &--custom::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    border-top: 1px solid var(--dfp-hairline);
+  }
+
+  &--disabled {
+    color: var(--dfp-muted);
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include dfp-ring;
+    z-index: 1;
+  }
+}
+
+.dfp-qr--chips {
+  width: auto;
+  justify-self: stretch;
+  padding: 0 0 8px;
+  margin-bottom: 8px;
+  border-right: 0;
+  border-bottom: 1px solid var(--dfp-hairline);
+
+  .dfp-qr-heading {
+    margin-top: 0;
+    padding-left: 0;
+  }
+
+  .dfp-qr-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .dfp-qr-item {
+    height: var(--dfp-ctl-h);
+    min-height: 24px;
+    line-height: calc(var(--dfp-ctl-h) - 2px);
+    padding: 0 8px;
+    border: 1px solid var(--dfp-field-border);
+    border-radius: var(--inet-radius-lg, 4px);
+
+    &--selected {
+      border-color: var(--inet-viz-selected-border);
+      background-color: var(--inet-viz-selected-bg);
+
+      &::before {
+        display: none;
+      }
+    }
+
+    &--custom::after {
+      display: none;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ months
+
+.dfp-months {
+  grid-area: months;
+  display: flex;
+  align-items: flex-start;
+}
+
+.dfp-month {
+  width: calc(7 * var(--dfp-cell-w));
+  flex: none;
+
+  & + & {
+    margin-left: 14px;
+    padding-left: 14px;
+    border-left: 1px solid var(--dfp-hairline);
+  }
+}
+
+.dfp-weekdays,
+.dfp-week {
+  display: flex;
+}
+
+.dfp-wd {
+  box-sizing: border-box;
+  width: var(--dfp-cell-w);
+  height: 24px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 24px;
+  text-align: center;
+  color: var(--dfp-muted);
+}
+
+.dfp-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--dfp-cell-w);
+  height: var(--dfp-cell-h);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dfp-text);
+  cursor: pointer;
+  user-select: none;
+
+  &:hover:not(.dfp-cell--limited) {
+    background-color: var(--inet-viz-hover-bg);
+  }
+
+  // band: tint with a 1px line above and below; the begin cell's band starts at its centre and the
+  // end cell's band ends at its centre
+  &--band::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    border-top: 1px solid var(--inet-viz-selected-border);
+    border-bottom: 1px solid var(--inet-viz-selected-border);
+    background-color: var(--inet-viz-selected-bg);
+  }
+
+  &--band-start::before {
+    left: 50%;
+  }
+
+  &--band-end::before {
+    right: 50%;
+  }
+
+  &--band:hover {
+    background-color: transparent;
+  }
+
+  // hover preview while the end is not yet picked: the range tint with neutral lines
+  &--preview::before {
+    border-top-color: var(--dfp-hover-border);
+    border-bottom-color: var(--dfp-hover-border);
+  }
+
+  &--outside {
+    color: var(--dfp-muted);
+  }
+
+  // days past Max (before Min): struck through, muted, not pickable
+  &--limited {
+    color: var(--dfp-muted);
+    text-decoration: line-through;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include dfp-ring;
+    z-index: 1;
+  }
+}
+
+.dfp-num {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  border-radius: var(--inet-radius-lg, 4px);
+}
+
+.dfp-cell--today .dfp-num {
+  font-weight: 700;
+
+  // the 4px dot centred under the number, in the number's colour
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 3px;
+    width: 4px;
+    height: 4px;
+    margin-left: -2px;
+    border-radius: 50%;
+    background-color: currentColor;
+  }
+}
+
+.dfp-cell--cap .dfp-num {
+  background-color: var(--inet-viz-selected-text);
+  color: var(--dfp-surface);
+  font-weight: 700;
+}
+
+.dfp-cell--preview-end .dfp-num {
+  background-color: var(--inet-viz-hover-bg);
+  outline: 2px dashed var(--inet-viz-selected-text);
+  outline-offset: -2px;
+}
+
+// ------------------------------------------------------------------ live note and footer
+
+.dfp-live-note {
+  box-sizing: border-box;
+  height: 14px;
+  margin: 12px 8px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--dfp-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dfp-footer {
+  box-sizing: border-box;
+  padding: 8px;
+  border-top: 1px solid var(--dfp-hairline);
+}
+
+.dfp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--dfp-ctl-h);
+
+  &--buttons {
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+}
+
+.dfp-spacer {
+  flex: 1 1 auto;
+}
+
+.dfp-clear,
+.dfp-today,
+.dfp-cancel {
+  box-sizing: border-box;
+  height: var(--dfp-ctl-h);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--inet-radius-lg, 4px);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--inet-viz-hover-bg);
+  }
+
+  &:focus-visible {
+    @include dfp-ring;
+  }
+}
+
+.dfp-clear {
+  margin-left: -8px;
+  font-weight: 400;
+  color: var(--dfp-muted);
+}
+
+.dfp-today {
+  font-weight: 700;
+  color: var(--dfp-text);
+}
+
+.dfp-cancel {
+  font-weight: 600;
+  color: var(--dfp-text);
+}
+
+.dfp-input {
+  box-sizing: border-box;
+  width: 90px;
+  height: var(--dfp-ctl-h);
+  padding: 0 6px;
+  border: 1px solid var(--dfp-field-border);
+  border-radius: var(--inet-radius-lg, 4px);
+  background-color: var(--dfp-surface);
+  color: var(--dfp-text);
+  font-size: 12px;
+
+  &:hover {
+    border-color: var(--dfp-hover-border);
+  }
+
+  &:focus-visible {
+    @include dfp-ring;
+    border-color: var(--dfp-hover-border);
+  }
+
+  &--invalid,
+  &--invalid:hover {
+    border-color: var(--dfp-error-border);
+  }
+}
+
+.dfp-arrow-between {
+  color: var(--dfp-muted);
+  font-size: 14px;
+}
+
+.dfp-apply {
+  box-sizing: border-box;
+  height: var(--dfp-ctl-h);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--inet-radius-lg, 4px);
+  background-color: var(--inet-button-primary-bg-color, #D97A1A);
+  color: var(--inet-button-primary-text-color, #202020);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: var(--inet-button-primary-hover-bg-color, var(--inet-button-primary-bg-color, #D97A1A));
+  }
+
+  // neutral grey, never an opacity
+  &:disabled {
+    background-color: var(--dfp-disabled-bg);
+    color: var(--dfp-disabled-text);
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include dfp-ring;
+  }
+}
+
+// the reserved message line: its height is fixed, so the panel never changes height
+.dfp-msg {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dfp-muted);
+
+  &--error {
+    color: var(--dfp-error-text);
+  }
+}
+
+.dfp-msg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.dfp-msg-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .dfp-arrow:focus-visible,
+  .dfp-qr-item:focus-visible,
+  .dfp-cell:focus-visible,
+  .dfp-clear:focus-visible,
+  .dfp-today:focus-visible,
+  .dfp-cancel:focus-visible,
+  .dfp-input:focus-visible,
+  .dfp-apply:focus-visible {
+    @include dfp-ring-forced;
+  }
+
+  .dfp-cell--cap .dfp-num {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  .dfp-cell--band::before {
+    background-color: transparent;
+    border-top-color: Highlight;
+    border-bottom-color: Highlight;
+  }
+
+  .dfp-qr-item--selected::before {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  .dfp-cell--today .dfp-num::after {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
+  .dfp-cell--preview-end .dfp-num {
+    outline-color: Highlight;
+  }
+}
