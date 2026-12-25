@@ -20,6 +20,8 @@ package inetsoft.sree.security;
 import com.fasterxml.jackson.annotation.*;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.storage.KeyValueStorage;
+import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,7 +87,12 @@ public final class OrgOperationJournal {
     * @throws IllegalStateException if a running operation on one of the ids is recorded. The
     *                               record of an abandoned operation (see
     *                               {@link OrgOperationRecovery}) that recovery could not finish
-    *                               never blocks a new operation, it is replaced.
+    *                               does not block a new operation, it is replaced, unless it is
+    *                               the record of an id change.
+    * @throws MessageException      if an abandoned id change on one of the ids is recorded, and
+    *                               the new operation is not the same id change (Bug #85358). Its
+    *                               organizations are half moved, and the record is what lets the
+    *                               recovery finish the change and keeps both from being deleted.
     */
    public Entry begin(Type type, String fromId, String toId, String payload,
                       List<String> targets, String providerName)
@@ -120,22 +127,35 @@ public final class OrgOperationJournal {
                String providerName, String decision, OrgOperationRecovery.Abandoned abandoned)
    {
       synchronized(this) {
+         List<Entry> replaced = new ArrayList<>();
+
          for(Entry e : store.values()) {
             if(e.involves(fromId) || e.involves(toId)) {
-               if(abandoned.test(e)) {
-                  // nothing runs it and the recovery did not finish it (it runs before the
-                  // operations start), so the retry that follows it must not be refused
-                  LOG.error("Replacing the record of the abandoned organization operation {}, " +
-                            "it could not be recovered. Its leftovers, if any, must be removed " +
-                            "by hand.", e);
-                  store.remove(e.opId);
-                  continue;
+               if(!abandoned.test(e)) {
+                  throw new IllegalStateException(
+                     "Organization " + e.fromId + " is already being " +
+                     (e.type == Type.CLONE ? "cloned to " : "changed to ") + e.toId);
                }
 
-               throw new IllegalStateException(
-                  "Organization " + e.fromId + " is already being " +
-                  (e.type == Type.CLONE ? "cloned to " : "changed to ") + e.toId);
+               if(e.type == Type.RENAME && !(type == Type.RENAME &&
+                  key(e.fromId).equals(key(fromId)) && key(e.toId).equals(key(toId))))
+               {
+                  throw new MessageException(Catalog.getCatalog().getString(
+                     "em.security.orgIdChangeUnfinished", e.fromId, e.toId));
+               }
+
+               replaced.add(e);
             }
+         }
+
+         // only after every record was checked, so that a refused operation removes none
+         for(Entry e : replaced) {
+            // nothing runs it and the recovery did not finish it (it runs before the
+            // operations start), so the retry that follows it must not be refused
+            LOG.error("Replacing the record of the abandoned organization operation {}, " +
+                      "it could not be recovered. Its leftovers, if any, must be removed " +
+                      "by hand.", e);
+            store.remove(e.opId);
          }
 
          Entry entry = new Entry(UUID.randomUUID().toString(), type, fromId, toId,

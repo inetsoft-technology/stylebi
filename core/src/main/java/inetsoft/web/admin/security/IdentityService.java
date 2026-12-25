@@ -67,6 +67,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.*;
+import java.nio.file.NoSuchFileException;
 import java.rmi.RemoteException;
 import java.security.Principal;
 import java.util.*;
@@ -230,6 +231,15 @@ public class IdentityService {
                continue;
             }
 
+            // Bug #85358, before anything is removed or announced
+            if(type == Identity.ORGANIZATION && identityId != null &&
+               hasUnfinishedIdChange(identityId.orgID, principal))
+            {
+               warnings.add(catalog.getString("em.security.delOrgUnfinishedIdChange",
+                                              identityId.orgID));
+               continue;
+            }
+
             String state = IdentityInfoRecord.STATE_NONE;
 
             if(type == Identity.USER) {
@@ -340,6 +350,55 @@ public class IdentityService {
       }
 
       return warnings;
+   }
+
+   /**
+    * Determines if the organization must not be deleted because it is the old or the new
+    * organization of an id change that did not finish (Bug #85358). The old one may hold the only
+    * copy of data that was not moved, and its delete makes the observers remove what they hold of
+    * it. The recovery runs first, and the delete is refused even if it finishes the change, as the
+    * request was made on the state before it. A journal that cannot be read refuses the delete.
+    */
+   private boolean hasUnfinishedIdChange(String orgId, Principal principal) {
+      try {
+         boolean unfinished = OrgOperationJournal.getInstance().list().stream()
+            .anyMatch(e -> e.getType() == OrgOperationJournal.Type.RENAME && e.involves(orgId));
+
+         if(unfinished) {
+            LOG.warn("Organization {} is not deleted, a change of its id is unfinished", orgId);
+            recoverInterruptedOrganizationOperations(principal);
+         }
+
+         return unfinished;
+      }
+      catch(Exception e) {
+         LOG.error("Organization {} is not deleted, failed to check for an unfinished change of " +
+                   "its id", orgId, e);
+         return true;
+      }
+   }
+
+   /**
+    * Tells the user about the id changes that the recovery could not finish (Bug #85358). A site
+    * administrator is told about all of them, anyone else only about those of the edited
+    * organization, so that no other organization is named to them.
+    */
+   private void addUnrecoveredIdChangeWarning(Principal principal, String... orgIds) {
+      try {
+         for(OrgOperationJournal.Entry entry : OrgOperationJournal.getInstance().list()) {
+            if(entry.getType() == OrgOperationJournal.Type.RENAME &&
+               entry.getState() == OrgOperationJournal.State.FAILED &&
+               (Arrays.stream(orgIds).anyMatch(entry::involves) ||
+                  OrganizationManager.getInstance().isSiteAdmin(principal)))
+            {
+               Tool.addUserMessage(Catalog.getCatalog(principal).getString(
+                  "em.security.orgRecoveryFailed", entry.getFromId(), entry.getToId()));
+            }
+         }
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to check for unfinished changes of organization ids", e);
+      }
    }
 
    /**
@@ -2078,11 +2137,19 @@ public class IdentityService {
       List<String> paths = blobStorageManager.<T>getStorage(oName, false).paths()
          .collect(Collectors.toList());
 
+      Set<String> lost = new HashSet<>();
+
       for(String path : paths) {
          BlobStorage<T> oStorage = blobStorageManager.getStorage(oName, false);
          BlobStorage<T> nStorage = blobStorageManager.getStorage(nName, false);
+         InputStream source = openCopySource(oStorage, nStorage, oName, path);
 
-         try(InputStream input = oStorage.getInputStream(path);
+         if(source == null) {
+            lost.add(path);
+            continue;
+         }
+
+         try(InputStream input = source;
              BlobTransaction<T> tx = nStorage.beginTransaction();
              OutputStream output = tx.newStream(path, type.getConstructor().newInstance()))
          {
@@ -2091,6 +2158,7 @@ public class IdentityService {
          }
       }
 
+      paths.removeAll(lost);
       verifyStorageCopied(oName, nName, paths);
 
       if(!copy) {
@@ -2106,6 +2174,8 @@ public class IdentityService {
       List<String> paths = blobStorageManager.<LibManager.Metadata>getStorage(oName, false)
          .paths().collect(Collectors.toList());
 
+      Set<String> lost = new HashSet<>();
+
       for(String path : paths) {
          BlobStorage<LibManager.Metadata> oStorage = blobStorageManager.getStorage(oName, false);
          BlobStorage<LibManager.Metadata> nStorage = blobStorageManager.getStorage(nName, false);
@@ -2115,7 +2185,14 @@ public class IdentityService {
             nStorage.createDirectory(path, metadata);
          }
          else {
-            try(InputStream input = oStorage.getInputStream(path);
+            InputStream source = openCopySource(oStorage, nStorage, oName, path);
+
+            if(source == null) {
+               lost.add(path);
+               continue;
+            }
+
+            try(InputStream input = source;
                 BlobTransaction<LibManager.Metadata> tx = nStorage.beginTransaction();
                 OutputStream output = tx.newStream(path, copyLibraryMetadata(metadata)))
             {
@@ -2125,10 +2202,45 @@ public class IdentityService {
          }
       }
 
+      paths.removeAll(lost);
       verifyStorageCopied(oName, nName, paths);
 
       if(!copy) {
          blobStorageManager.<LibManager.Metadata>getStorage(oName, false).deleteBlobStorage();
+      }
+   }
+
+   /**
+    * Opens a blob of the source storage of a copy. A recovery that resumes an id change goes on
+    * without a blob whose file is gone (Bug #85358): a node that was killed can leave the entry
+    * of a file that was deleted, and no retry can read it. Any other failure, and a change that
+    * is not resumed, stops the copy.
+    *
+    * @return the content of the blob, or null if it is gone and skipped.
+    */
+   private <T extends Serializable> InputStream openCopySource(BlobStorage<T> source,
+                                                               BlobStorage<T> target,
+                                                               String sourceName, String path)
+      throws IOException
+   {
+      try {
+         return source.getInputStream(path);
+      }
+      catch(NoSuchFileException | FileNotFoundException e) {
+         if(RESUMING.get() == null) {
+            throw e;
+         }
+
+         if(target.exists(path)) {
+            LOG.warn("The file of {} in storage {} is gone, the copy in the new organization is kept",
+                     path, sourceName, e);
+         }
+         else {
+            LOG.error("The file of {} in storage {} is gone and there is no copy of it in the new " +
+                      "organization, it is lost", path, sourceName, e);
+         }
+
+         return null;
       }
    }
 
@@ -2789,6 +2901,8 @@ public class IdentityService {
             checkNotRecovered(recoverInterruptedOrganizationOperations(principal),
                               ((Organization) identity).getId(),
                               ((EditOrganizationPaneModel) model).id());
+            addUnrecoveredIdChangeWarning(principal, ((Organization) identity).getId(),
+                                          ((EditOrganizationPaneModel) model).id());
             checkDefaultOrganizationRename((Organization) identity, (EditOrganizationPaneModel) model);
             OrganizationIdRules.checkRename(((Organization) identity).getId(),
                                             ((EditOrganizationPaneModel) model).id());

@@ -78,6 +78,7 @@ class IdentityServiceDeleteLifecycleTest {
    private MockedStatic<UserEnv> userEnv;
    private MockedStatic<AutoSaveUtils> autoSave;
    private MockedStatic<OrganizationManager> orgManagerStatic;
+   private MockedStatic<OrgOperationJournal> journalStatic;
    private Principal oldThreadPrincipal;
 
    @BeforeEach
@@ -155,6 +156,10 @@ class IdentityServiceDeleteLifecycleTest {
       audit.when(Audit::getInstance).thenReturn(mock(Audit.class));
       securityEngineStatic = mockStatic(SecurityEngine.class);
       userEnv = mockStatic(UserEnv.class);
+      // no unfinished id change, an organization delete checks for one (Bug #85358)
+      OrgOperationJournal journal = mock(OrgOperationJournal.class);
+      journalStatic = mockStatic(OrgOperationJournal.class);
+      journalStatic.when(OrgOperationJournal::getInstance).thenReturn(journal);
       autoSave = mockStatic(AutoSaveUtils.class);
       OrganizationManager orgManager = mock(OrganizationManager.class);
       when(orgManager.isSiteAdmin(any(Principal.class))).thenReturn(true);
@@ -174,6 +179,7 @@ class IdentityServiceDeleteLifecycleTest {
       orgManagerStatic.close();
       autoSave.close();
       userEnv.close();
+      journalStatic.close();
       securityEngineStatic.close();
       audit.close();
       sutil.close();
