@@ -19,8 +19,9 @@ import { ApplicationRef, NO_ERRORS_SCHEMA, provideZonelessChangeDetection } from
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideRouter } from "@angular/router";
-import { BehaviorSubject, NEVER, Subject } from "rxjs";
+import { BehaviorSubject, NEVER, of, Subject } from "rxjs";
 import { ViewsheetClientService } from "../../common/viewsheet-client";
+import { Dimension } from "../../common/data/dimension";
 import { embedElementConfig } from "../embed-element.config";
 import { EmbedChartComponent } from "./embed-chart.component";
 import { EMBED_CHART_ROUTE_PROVIDERS } from "./embed-chart.route-providers";
@@ -33,6 +34,7 @@ declare const window: any;
 describe("EmbedChartComponent connection to the client", () => {
    let connected: BehaviorSubject<boolean>;
    let fixture: ComponentFixture<EmbedChartComponent>;
+   let viewsheetClient: any;
 
    function create(url = "global/folder/chart/Chart1"): void {
       fixture = TestBed.createComponent(EmbedChartComponent);
@@ -47,7 +49,7 @@ describe("EmbedChartComponent connection to the client", () => {
       connected = new BehaviorSubject<boolean>(false);
       window.inetsoftConnected = connected;
 
-      const viewsheetClient = {
+      viewsheetClient = {
          commands: new Subject<any>(),
          onHeartbeat: NEVER,
          connectionError: () => NEVER,
@@ -118,6 +120,32 @@ describe("EmbedChartComponent connection to the client", () => {
          expect(open).toHaveBeenCalledTimes(1);
          expect(component.showError).toBe(false);
          expect(error).not.toHaveBeenCalled();
+      });
+   });
+
+   // Bug #85172: a runtime url must attach to that runtime, not open "runtime/<id>" as an asset.
+   describe("with a runtime url", () => {
+      it("attaches to the runtime and refreshes the chart without opening a viewsheet", () => {
+         connected.next(true);
+         viewsheetClient.whenConnected = () => of(null);
+         const send = vi.spyOn(viewsheetClient, "sendEvent");
+         const sendOpen = vi.fn();
+         viewsheetClient.sendOpenEvent = sendOpen;
+         vi.spyOn(EmbedChartComponent.prototype, "setAppSize").mockImplementation(function() {
+            this.assemblySize = new Dimension(400, 300);
+         });
+
+         create("/runtime/1%5E128%5E__NULL__%5EA%2FB-17345/Chart1");
+         vi.advanceTimersByTime(0);
+
+         expect(fixture.componentInstance.runtimeId).toBe("1^128^__NULL__^A/B-17345");
+         expect(send).toHaveBeenCalledWith("/events/vs/refresh/assembly", {
+            vsRuntimeId: "1^128^__NULL__^A/B-17345",
+            assemblyName: "Chart1",
+            embed: true,
+            assemblySize: new Dimension(400, 300)
+         });
+         expect(sendOpen).not.toHaveBeenCalled();
       });
    });
 

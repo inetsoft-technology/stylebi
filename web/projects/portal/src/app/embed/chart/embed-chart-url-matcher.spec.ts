@@ -78,4 +78,20 @@ describe("EMBED_CHART_URL_MATCHER", () => {
       expect(param(result, "assetId")).toBe("4^128^bob^Folder/Report");
       expect(param(result, "assemblyName")).toBe("Chart2");
    });
+
+   it("parses a runtime id followed by the chart name", () => {
+      const result = EMBED_CHART_URL_MATCHER(segments("runtime", "Dashboard-17345", "Chart1"));
+
+      expect(param(result, "runtimeId")).toBe("Dashboard-17345");
+      expect(param(result, "assemblyName")).toBe("Chart1");
+      expect(param(result, "assetId")).toBeUndefined();
+      expect(param(result, "assetScope")).toBeUndefined();
+   });
+
+   it("reads a longer url that starts with runtime as an asset id", () => {
+      const result = EMBED_CHART_URL_MATCHER(segments("runtime", "folder", "dashboard", "Chart1"));
+
+      expect(param(result, "runtimeId")).toBeUndefined();
+      expect(param(result, "assetId")).toBe("runtime/folder/dashboard");
+   });
 });
