@@ -664,8 +664,15 @@ class IgniteClusterMinorityIslandTest {
       comm.setLocalPort(freePort());
       comm.setLocalPortRange(0);
       IgniteConfiguration config = IgniteCluster.getDefaultConfig(clusterDir.resolve(name));
-      // only the address is replaced, so the TLS settings are the production ones
+      // with TLS, only the address of the production connector is replaced; without it the
+      // configuration holds Ignite's default instance, whose settings Ignite ignores
       ClientConnectorConfiguration connector = config.getClientConnectorConfiguration();
+
+      if(!connector.isSslEnabled()) {
+         connector = new ClientConnectorConfiguration();
+         config.setClientConnectorConfiguration(connector);
+      }
+
       connector.setHost("127.0.0.1");
       connector.setPort(clientBase);
       connector.setPortRange(clientRange);
