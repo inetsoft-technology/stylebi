@@ -19,7 +19,6 @@ package inetsoft.storage;
 
 import inetsoft.sree.internal.cluster.SingletonCallableTask;
 
-import java.io.FileNotFoundException;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.*;
@@ -50,7 +49,7 @@ public class CopyBlobTask<T extends Serializable>
       Blob<T> oldBlob = getEngine().get(getId(), oldPath);
 
       if(oldBlob == null) {
-         throw new FileNotFoundException(oldPath);
+         throw blobMissing(oldPath, "copy");
       }
 
       Blob<T> newBlob = new Blob<>(newPath, oldBlob.getDigest(), oldBlob.getLength(), Instant.now(), oldBlob.getMetadata());

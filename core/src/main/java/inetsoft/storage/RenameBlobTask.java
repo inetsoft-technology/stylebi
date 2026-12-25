@@ -19,7 +19,6 @@ package inetsoft.storage;
 
 import inetsoft.sree.internal.cluster.SingletonCallableTask;
 
-import java.io.FileNotFoundException;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.*;
@@ -51,7 +50,7 @@ public class RenameBlobTask<T extends Serializable>
 
       if(oldBlob == null) {
          // leave the distributed map entry, this engine may not be the one that holds the blob
-         throw new FileNotFoundException(oldPath);
+         throw blobMissing(oldPath, "rename");
       }
 
       getMap().remove(oldPath);

@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.Serializable;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -135,6 +136,11 @@ public class KeyValueStorageManager implements AutoCloseable {
     */
    private void logRefusedLoad(MessageEvent event) {
       if(event.getMessage() instanceof RefusedLoadMessage message) {
+         if(Objects.equals(message.getNode(), cluster.getLocalMember())) {
+            // the task already logged it on this node
+            return;
+         }
+
          LOG.warn(
             "Node {} did not reload key-value storage '{}': the distributed map had {} entries, " +
             "{} of which are not in the key-value engine of that node ({} entries). The node may " +
