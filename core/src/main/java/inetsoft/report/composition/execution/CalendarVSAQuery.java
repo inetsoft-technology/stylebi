@@ -27,6 +27,7 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.CalendarVSAssembly;
+import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.profile.ProfileUtils;
@@ -259,14 +260,45 @@ public class CalendarVSAQuery extends AbstractSelectionVSAQuery {
          return null;
       }
 
-      TableLens table = getTableLens(tassembly);
+      TableLens table;
+      boolean cubeDate = AssetUtil.isCubeTable(tassembly);
+
+      // A Date field takes the limits that its author did not set from the full data range of
+      // the column, so the rows cut by the max rows of the source must not hide an earlier or
+      // later date (Bug #85437). The Classic calendar keeps its limits.
+      if(isFullRangeRequired((CalendarVSAssembly) getAssembly())) {
+         VariableTable vars = box.getVariableTable();
+         Object old = vars.get(XQuery.HINT_IGNORE_MAX_ROWS);
+         vars.put(XQuery.HINT_IGNORE_MAX_ROWS, "true");
+
+         try {
+            table = getTableLens(tassembly);
+
+            if(table != null) {
+               table.moreRows(Integer.MAX_VALUE);
+            }
+         }
+         finally {
+            if(old == null) {
+               vars.remove(XQuery.HINT_IGNORE_MAX_ROWS);
+            }
+            else {
+               vars.put(XQuery.HINT_IGNORE_MAX_ROWS, old);
+            }
+         }
+      }
+      else {
+         table = getTableLens(tassembly);
+
+         if(table != null) {
+            table.moreRows(Integer.MAX_VALUE);
+         }
+      }
 
       if(table == null) {
          return null;
       }
 
-      boolean cubeDate = AssetUtil.isCubeTable(tassembly);
-      table.moreRows(Integer.MAX_VALUE);
       checkMaxRowLimit(table);
 
       if(table.getRowCount() <= 1 || (!cubeDate && table.getColCount() < 2)) {
@@ -281,6 +313,15 @@ public class CalendarVSAQuery extends AbstractSelectionVSAQuery {
       }
 
       return new Object[] {min, max};
+   }
+
+   /**
+    * Check if the limits of this calendar come from the full data of the column: a Date field
+    * that does not have both of the author's Min and Max.
+    */
+   private static boolean isFullRangeRequired(CalendarVSAssembly assembly) {
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      return info.isDateField() && (info.getMin() == null || info.getMax() == null);
    }
 
    private Object getMin(TableLens lens, boolean cubeDate) {

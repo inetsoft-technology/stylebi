@@ -76,6 +76,17 @@ public final class CalendarUtil {
    }
 
    /**
+    * Format one day in a calendar's selected date format, as the Date field shows it.
+    *
+    * @param day    the day.
+    * @param format the date format pattern, or FULL, LONG, MEDIUM or SHORT.
+    */
+   public static String formatDay(LocalDate day, String format) {
+      String text = day.getYear() + "-" + day.getMonthValue() + "-" + day.getDayOfMonth();
+      return formatSelectedDates(text, format, false, false, true);
+   }
+
+   /**
     * @param format      the format to apply to target date string.
     * @param dateString  the date string to apply the format.
     * @param monthView   true if calendar is month view, else not.
