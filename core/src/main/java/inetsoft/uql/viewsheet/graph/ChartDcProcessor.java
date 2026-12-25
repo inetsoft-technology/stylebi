@@ -507,6 +507,7 @@ public class ChartDcProcessor {
                            aref.setSecondaryY(false);
                            aref = (VSChartAggregateRef) aref.clone();
                            aref.setSecondaryY(true);
+                           setChangeCaption(aref, calculator);
                         }
 
                         aref.setCalculator(calculator);
@@ -544,6 +545,21 @@ public class ChartDcProcessor {
       return aggs;
    }
 
+
+   /**
+    * A caption is shown as is, without the calculator prefix. Keep the prefix with the caption of
+    * the change series, so it and its axis don't read the same as the value of the measure.
+    *
+    * @param ref        the runtime copy of the measure that shows the change.
+    * @param calculator the date comparison calculator.
+    */
+   private void setChangeCaption(VSChartAggregateRef ref, Calculator calculator) {
+      String caption = ref.getCaption();
+
+      if(calculator != null && caption != null && !caption.isEmpty()) {
+         ref.setCaption(calculator.getPrefixView() + Tool.localize(caption));
+      }
+   }
 
    /**
     * Find the date type ref to do date comparison, search order is x, y
