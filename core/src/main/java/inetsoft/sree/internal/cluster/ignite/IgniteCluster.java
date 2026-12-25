@@ -76,12 +76,31 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
     * Creates a new instance of <tt>Cluster</tt>.
     */
    public IgniteCluster() {
-      this(getStartupConfig());
+      this(getStartupConfig(null));
    }
 
-   private static IgniteConfiguration getStartupConfig() {
-      checkTlsPolicy(InetsoftConfig.getInstance().getCluster());
-      return getDefaultConfig(null);
+   /**
+    * Gets the configuration that a production node starts with, refusing one that would start
+    * without TLS when TLS is required.
+    */
+   static IgniteConfiguration getStartupConfig(Path workDir) {
+      ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
+      checkTlsPolicy(clusterConfig);
+      IgniteConfiguration config = getDefaultConfig(workDir);
+
+      // the settings can be present but unusable (wrong password, bad PEM, unreadable file, key
+      // store that cannot be written), which only shows when the SSL context factory is built
+      if(!clusterConfig.isSingleNode() && !clusterConfig.isTlsDisabled() &&
+         config.getSslContextFactory() == null)
+      {
+         throw new IllegalStateException(
+            "Cluster mode requires TLS, but TLS could not be set up from the configured CA " +
+            "settings; see the errors logged above. Check cluster.caKeyPassword, " +
+            "cluster.caCertificate or cluster.caCertificateFile, cluster.caKey or " +
+            "cluster.caKeyFile, and that the home directory is writable.");
+      }
+
+      return config;
    }
 
    /**
@@ -556,7 +575,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          .getAbsoluteFile();
 
       if(privateKey != null && certificate != null &&
-         (!keyStoreFile.exists() || !trustStoreFile.exists()))
+         (!isKeyStore(keyStoreFile) || !isKeyStore(trustStoreFile)))
       {
          char[] password = clusterConfig.getCaKeyPassword().toCharArray();
          SSLCertificateHelper.CertificateAndKey nodeCertificate = null;
@@ -577,6 +596,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
             }
             catch(Exception e) {
                LOG.error("Failed to save node key store", e);
+               deletePartialStore(keyStoreFile);
             }
 
             try {
@@ -584,12 +604,13 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
             }
             catch(Exception e) {
                LOG.error("Failed to save trust store", e);
+               deletePartialStore(trustStoreFile);
             }
          }
       }
 
       if(privateKey != null && certificate != null &&
-         keyStoreFile.exists() && trustStoreFile.exists())
+         isKeyStore(keyStoreFile) && isKeyStore(trustStoreFile))
       {
          SslContextFactory factory = new SslContextFactory();
          char[] password = clusterConfig.getCaKeyPassword().toCharArray();
@@ -602,6 +623,23 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
 
       return null;
+   }
+
+   /**
+    * An empty file is left behind by a failed save and is not a key store.
+    */
+   private static boolean isKeyStore(File file) {
+      return file.isFile() && file.length() > 0;
+   }
+
+   /**
+    * Deletes a key store that could not be written completely, so that it is not taken for a
+    * usable one now or on the next start.
+    */
+   private static void deletePartialStore(File file) {
+      if(file.isFile() && !file.delete()) {
+         LOG.error("Failed to delete the incomplete key store {}", file);
+      }
    }
 
    private static PrivateKey getCAPrivateKey(ClusterConfig clusterConfig,
