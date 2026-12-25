@@ -189,7 +189,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
             //ignore, not expecting any exception here.
          }
 
-         VSTableLens lens = box.get().getVSTableLens(oname, detail);
+         final boolean mobileMax = isMobileMax(rvs);
+         VSTableLens lens = box.get().getVSTableLens(oname, detail, Float.NaN, mobileMax);
 
          if(vsassembly instanceof CalcTableVSAssembly) {
             CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) vsassembly.getVSAssemblyInfo();
@@ -197,7 +198,7 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
 
             if(info.getHeaderColCount() != properColCount) {
                info.setHeaderColCount(properColCount);
-               lens = box.get().getVSTableLens(oname, detail);
+               lens = box.get().getVSTableLens(oname, detail, Float.NaN, mobileMax);
             }
          }
 
@@ -356,7 +357,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                .runtimeDataRowCount(tableRowCount - runtimeRowHeaderCount)
                .tableHeaderCells(tableHeaderCells)
                .rowHyperlinks(rowHyperlinks);
-            double[] colWidths = setLayout((TableDataVSAssembly) vsassembly, lens, command);
+            double[] colWidths = setLayout((TableDataVSAssembly) vsassembly, lens, command,
+                                           mobileMax);
 
             // the detail table is drawn elsewhere
             if(!detail) {
@@ -494,8 +496,18 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          .titleHeight(info.getDrawnTitleHeight(card, size.height));
    }
 
+   /**
+    * Whether a mobile device (phone or tablet, as the client reported when it opened the
+    * dashboard) is showing an object enlarged. Table rows then take the touch heights.
+    */
+   public static boolean isMobileMax(RuntimeViewsheet rvs) {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      return vs != null && vs.isMaxMode() && rvs.getEntry() != null &&
+         "true".equals(rvs.getEntry().getProperty("_device_mobile"));
+   }
+
    private static double[] setLayout(TableDataVSAssembly assembly, VSTableLens lens,
-                                     LoadTableDataCommand.Builder builder)
+                                     LoadTableDataCommand.Builder builder, boolean mobileMax)
    {
       int colCount = lens.getColCount();
       int headerRowCount = getHeaderRowCount(assembly, lens);
@@ -564,6 +576,19 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          for(int i = 0; i < headerRowHeights.length; i++) {
             if(headerRowHeights[i] > 0) {
                headerRowHeights[i] += lens.getRowPadding(i, tinfo);
+            }
+         }
+      }
+
+      // enlarged on a mobile device: the touch heights, the same ones the lens rows were given
+      if(mobileMax) {
+         if(dataRowHeight > 0) {
+            dataRowHeight = VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT;
+         }
+
+         for(int i = 0; i < headerRowHeights.length; i++) {
+            if(headerRowHeights[i] > 0) {
+               headerRowHeights[i] = VSDensityDefaults.MOBILE_MAX_HEADER_ROW_HEIGHT;
             }
          }
       }
@@ -1333,7 +1358,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          return;
       }
 
-      VSTableLens lens = box.get().getVSTableLens(assembly.getAbsoluteName(), false);
+      VSTableLens lens = box.get().getVSTableLens(
+         assembly.getAbsoluteName(), false, Float.NaN, isMobileMax(rvs));
       TableDataVSAssemblyInfo tinfo = (TableDataVSAssemblyInfo) assembly.getVSAssemblyInfo();
 
       if(lens != null && tinfo != null) {
@@ -1351,6 +1377,10 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          // with the one LoadTableDataCommand later replaces it with
          if(dataRowHeight > 0) {
             dataRowHeight += lens.getRowPadding(lens.getHeaderRowCount(), tinfo);
+         }
+
+         if(dataRowHeight > 0 && isMobileMax(rvs)) {
+            dataRowHeight = VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT;
          }
 
          model.setDataRowHeight(dataRowHeight);

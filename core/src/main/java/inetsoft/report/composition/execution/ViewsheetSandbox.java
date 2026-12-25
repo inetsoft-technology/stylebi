@@ -6877,9 +6877,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public VSTableLens getVSTableLens(String name, boolean detail, float rscaleFont)
          throws Exception
    {
+      return getVSTableLens(name, detail, rscaleFont, false);
+   }
+
+   /**
+    * Get the viewsheet table lens, with or without the touch row heights of an enlarged table
+    * on a mobile device. The lens is cached and shared, so every caller states which heights it
+    * wants: only the table model of a mobile enlarged view asks for {@code true}; exports,
+    * printing and every other reader get the heights the author designed.
+    * @param mobileMax <tt>true</tt> for the touch row heights.
+    */
+   public VSTableLens getVSTableLens(String name, boolean detail, float rscaleFont,
+                                     boolean mobileMax) throws Exception
+   {
       VSTableLens lens  = getBaseVSTableLens(name, detail);
 
       if(lens != null) {
+         lens.setMobileMaxRows(mobileMax);
          lens.setRScaleFont(Float.isNaN(rscaleFont) ? vs.getRScaleFont() : rscaleFont);
       }
 

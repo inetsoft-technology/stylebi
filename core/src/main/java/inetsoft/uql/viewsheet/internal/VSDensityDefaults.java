@@ -501,6 +501,18 @@ public final class VSDensityDefaults {
    }
 
    /**
+    * Rendered data-row height of a table, crosstab or freehand table that a mobile device shows
+    * enlarged (max mode), where a finger selects the cells. Replaces the density tier and any
+    * height the author set, which were chosen for a mouse; see BaseTableService.isMobileMax.
+    */
+   public static final int MOBILE_MAX_ROW_HEIGHT = 40;
+
+   /**
+    * Rendered header-row height for the same enlarged mobile view.
+    */
+   public static final int MOBILE_MAX_HEADER_ROW_HEIGHT = 44;
+
+   /**
     * What the title lane holds over a data row, so the title has air and the strip band (26px)
     * has clearance in every tier.
     */

@@ -250,7 +250,8 @@ class BaseTableServiceRowLayoutCacheTest {
          when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
          when(rvs.getViewsheet()).thenReturn(vs);
          when(rvs.isRuntime()).thenReturn(true);
-         when(box.getVSTableLens(anyString(), anyBoolean())).thenReturn(lens);
+         when(box.getVSTableLens(anyString(), anyBoolean(), anyFloat(), anyBoolean()))
+            .thenReturn(lens);
          when(box.getViewsheet()).thenReturn(vs);
          when(box.getID()).thenReturn("bug82543");
       }
