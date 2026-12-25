@@ -239,6 +239,9 @@ public class ClusterConfig implements Serializable {
 
    /**
     * The minimum number of nodes the cluster will scale down to
+    * <p>
+    * Each server node derives the Ignite cache mode and backup count from this value at startup,
+    * so a change that alters either one requires restarting every node in the cluster.
     *
     * @return the minimum number of nodes
     */
