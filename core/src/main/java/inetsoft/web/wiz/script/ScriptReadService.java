@@ -24,12 +24,14 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.ClickableInputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ClickableOutputVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextInputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.wiz.pairing.EditorContext;
 import inetsoft.web.wiz.pairing.JoinSession;
 import inetsoft.web.wiz.pairing.PairingException;
 import inetsoft.web.wiz.script.model.ScriptInfo;
 import inetsoft.web.wiz.script.model.ScriptTargetInfo;
+import inetsoft.web.wiz.viewsheet.PropertyAliases;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -79,7 +81,8 @@ public class ScriptReadService {
 
          if(supportsOnClick(info)) {
             targets.add(describe(ScriptTarget.Kind.ASSEMBLY_ON_CLICK, a.getName(),
-                                 !isBlank(getOnClick(info)), info.isScriptEnabled()));
+                                 !isBlank(getOnClick(info)), info.isScriptEnabled(),
+                                 info instanceof TextInputVSAssemblyInfo));
          }
       }
 
@@ -113,6 +116,36 @@ public class ScriptReadService {
       }
 
       EditorContext grant = session.editorContext();
+
+      if(EditorContext.VS_CONDITION_VALUE.equals(grant.kind())) {
+         // The value is the user's open dialog draft, so no enumerated target can match it.
+         ScriptTargetInfo draft = VsConditionValueTargets.targetInfo(grant);
+         return draft == null ? List.of() : List.of(draft);
+      }
+
+      if(EditorContext.DYNAMIC_VALUE.equals(grant.kind())) {
+         // Same reasoning as above. The type is read off the runtime only to word the label and
+         // to show the alias of a raw path; a since-deleted assembly still lists the target, and
+         // the next read or write names the missing assembly.
+         Viewsheet vs = rvs.getViewsheet();
+         Object assembly = vs == null || grant.assembly() == null ? null
+            : vs.getAssembly(grant.assembly());
+         ScriptTargetInfo draft =
+            DynamicValueTargets.targetInfo(grant, PropertyAliases.typeKeyOf(assembly));
+         return draft == null ? List.of() : List.of(draft);
+      }
+
+      if(EditorContext.VS_HYPERLINK_EXPRESSION.equals(grant.kind())) {
+         // Same reasoning as dynamicValue above: the draft is the user's open dialog, the type only
+         // words the label.
+         Viewsheet vs = rvs.getViewsheet();
+         Object assembly = vs == null || grant.assembly() == null ? null
+            : vs.getAssembly(grant.assembly());
+         ScriptTargetInfo draft =
+            VsHyperlinkTargets.targetInfo(grant, PropertyAliases.typeKeyOf(assembly));
+         return draft == null ? List.of() : List.of(draft);
+      }
+
       return all.stream().filter(info -> matchesGrant(grant, info)).toList();
    }
 
@@ -135,6 +168,17 @@ public class ScriptReadService {
    private static ScriptTargetInfo describe(ScriptTarget.Kind kind, String assembly,
                                             boolean hasScript, boolean enabled)
    {
+      return describe(kind, assembly, hasScript, enabled, false);
+   }
+
+   /**
+    * @param textInput whether the assembly is a TextInput, whose onClick script is the one the
+    *                  Composer's Script tab names "onEnter" (Redmine #83617).
+    */
+   private static ScriptTargetInfo describe(ScriptTarget.Kind kind, String assembly,
+                                            boolean hasScript, boolean enabled,
+                                            boolean textInput)
+   {
       ScriptTarget target;
 
       try {
@@ -150,8 +194,9 @@ public class ScriptReadService {
          null,                            // name: only a calc field is keyed by one
          null,                            // sql: SQL-vs-JavaScript is a calc-field distinction
          null,                            // baseOnDetail: likewise
-         label(kind, assembly), runsWhen(kind),
-         hasScript, enabled, enableScope(kind, assembly), "viewsheet", target.toString());
+         label(kind, assembly, textInput), runsWhen(kind, textInput),
+         hasScript, enabled, enableScope(kind, assembly), "viewsheet", target.toString(),
+         null);                           // expression: only a calc field carries one
    }
 
    /**
@@ -185,25 +230,26 @@ public class ScriptReadService {
          true,                            // no per-field enable flag exists
          "calcField:" + f.table() + ":" + f.name(),
          "viewsheet",
-         null);                           // no legacy string form
+         null,                            // no legacy string form
+         f.expression());
    }
 
-   private static String label(ScriptTarget.Kind kind, String assembly) {
+   private static String label(ScriptTarget.Kind kind, String assembly, boolean textInput) {
       return switch(kind) {
          case VIEWSHEET_ON_INIT -> "Viewsheet onInit";
          case VIEWSHEET_ON_LOAD -> "Viewsheet onLoad";
          case ASSEMBLY_MAIN -> assembly + " script";
-         case ASSEMBLY_ON_CLICK -> assembly + " onClick";
+         case ASSEMBLY_ON_CLICK -> textInput ? assembly + " onEnter (onClick)" : assembly + " onClick";
          default -> kind.wireName();
       };
    }
 
-   private static String runsWhen(ScriptTarget.Kind kind) {
+   private static String runsWhen(ScriptTarget.Kind kind, boolean textInput) {
       return switch(kind) {
          case VIEWSHEET_ON_INIT -> "once, at viewsheet initialization";
          case VIEWSHEET_ON_LOAD -> "on every refresh";
          case ASSEMBLY_MAIN -> "each time the assembly renders";
-         case ASSEMBLY_ON_CLICK -> "on user click";
+         case ASSEMBLY_ON_CLICK -> textInput ? "on user click (the Script tab's onEnter)" : "on user click";
          default -> "unknown";
       };
    }
@@ -243,10 +289,7 @@ public class ScriptReadService {
          case ASSEMBLY_ONCLICK -> {
             VSAssemblyInfo info = requireAssemblyInfo(rvs, target.assemblyName());
 
-            if(!supportsOnClick(info)) {
-               throw new PairingException("Assembly does not support onClick: " + target.assemblyName());
-            }
-
+            requireOnClickSupport(info, target.assemblyName());
             text = getOnClick(info);
             enabled = info.isScriptEnabled();
          }
@@ -255,6 +298,27 @@ public class ScriptReadService {
             text = calcFields.read(vs, target.assemblyName(), target.name());
             enabled = true;
          }
+         // Draft-only: the dialog's text is not on the server (see VsConditionValueTargets). A
+         // deleted assembly fails loud instead of describing a dialog that cannot exist.
+         case VS_CONDITION_VALUE -> {
+            requireAssemblyInfo(rvs, target.assemblyName());
+            return VsConditionValueTargets.read(target);
+         }
+         // Draft-only too, for the same reason (see DynamicValueTargets).
+         case DYNAMIC_VALUE -> {
+            requireAssemblyInfo(rvs, target.assemblyName());
+            return DynamicValueTargets.read(target);
+         }
+         // Draft-only too (see VsHyperlinkTargets).
+         case VS_HYPERLINK_EXPRESSION -> {
+            requireAssemblyInfo(rvs, target.assemblyName());
+            return VsHyperlinkTargets.read(target);
+         }
+         // The two worksheet drafts live on a RuntimeWorksheet and are served by
+         // WorksheetScriptService; named so the message says where to go.
+         case WORKSHEET_VARIABLE_DEFAULT, WORKSHEET_SQL_QUERY -> throw new PairingException(
+            "'" + target.kind().wireName() + "' is a worksheet draft target; it is read through " +
+            "a session joined to the worksheet, not through the viewsheet script API.");
          // A worksheet expression/condition column lives on a RuntimeWorksheet, never a
          // RuntimeViewsheet -- this method structurally cannot serve it. Named explicitly
          // (rather than left to the generic default below) so the message says where to go
@@ -313,6 +377,12 @@ public class ScriptReadService {
       return info instanceof ClickableOutputVSAssemblyInfo || info instanceof ClickableInputVSAssemblyInfo;
    }
 
+   static void requireOnClickSupport(VSAssemblyInfo info, String assemblyName) throws PairingException {
+      if(!supportsOnClick(info)) {
+         throw new PairingException("Assembly does not support onClick: " + assemblyName);
+      }
+   }
+
    static String getOnClick(VSAssemblyInfo info) {
       if(info instanceof ClickableOutputVSAssemblyInfo c) {
          return c.getOnClick();
@@ -325,15 +395,14 @@ public class ScriptReadService {
       return null;
    }
 
-   static void setOnClick(VSAssemblyInfo info, String text) throws PairingException {
+   static void setOnClick(VSAssemblyInfo info, String assemblyName, String text) throws PairingException {
+      requireOnClickSupport(info, assemblyName);
+
       if(info instanceof ClickableOutputVSAssemblyInfo c) {
          c.setOnClick(text);
       }
       else if(info instanceof ClickableInputVSAssemblyInfo c) {
          c.setOnClick(text);
-      }
-      else {
-         throw new PairingException("Assembly does not support onClick");
       }
    }
 

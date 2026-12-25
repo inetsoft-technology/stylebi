@@ -42,9 +42,14 @@ import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.CalcTableVSAssembly;
 import inetsoft.uql.viewsheet.DataVSAssembly;
+import inetsoft.uql.viewsheet.FormatInfo;
 import inetsoft.uql.viewsheet.VSAssembly;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.VSFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.report.internal.binding.AssetNamedGroupInfo;
 import inetsoft.uql.erm.CalcAggregate;
 import inetsoft.web.binding.command.GetCellScriptCommand;
@@ -62,6 +67,10 @@ import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.model.condition.ConditionExpression;
 import inetsoft.web.composer.model.condition.ConditionUtil;
 import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
+import inetsoft.web.viewsheet.controller.table.BaseTableService;
+import inetsoft.analytic.composition.event.VSEventUtil;
+import inetsoft.web.viewsheet.command.LoadTableDataCommand;
+import inetsoft.web.wiz.pairing.EditorContext;
 import inetsoft.web.binding.event.CopyCutCalcCellEvent;
 import inetsoft.web.binding.event.ModifyTableLayoutEvent;
 import inetsoft.web.binding.event.SetCellBindingEvent;
@@ -69,8 +78,10 @@ import inetsoft.web.binding.model.table.CellBindingInfo;
 import inetsoft.web.binding.model.table.TableCell;
 import inetsoft.web.wiz.binding.model.BindableTable;
 import inetsoft.web.wiz.binding.model.FieldRef;
+import inetsoft.web.wiz.viewsheet.AgentTrapWarning;
 import inetsoft.web.wiz.viewsheet.ConditionVocabulary;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
+import inetsoft.web.wiz.viewsheet.WizDateFormatOverNumeric;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -169,7 +180,7 @@ public class CalcTableService {
                                        int row, int col)
       throws Exception
    {
-      RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
+      RuntimeViewsheet rvs = sessions.resolveForCell(sessionToken, user, assemblyName, row, col);
       CalcTableVSAssembly assembly = requireCalcTable(rvs, assemblyName);
       TableLayout layout = layoutOf(assembly);
       requireInGrid(layout, row, col);
@@ -253,7 +264,8 @@ public class CalcTableService {
                                          int row, int col)
       throws Exception
    {
-      return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+      return sessions.readForCell(sessionToken, user, assemblyName, row, col,
+                                  (rvs, runtimeId, dispatcher) -> {
          CalcTableVSAssembly assembly = requireCalcTable(rvs, assemblyName);
          requireInGrid(layoutOf(assembly), row, col);
 
@@ -363,8 +375,9 @@ public class CalcTableService {
    /**
     * Binds one cell. One {@code sessions.mutate}, so one undo checkpoint.
     *
-    * @return {@code warnings} and {@code rankingNotes} (a group cell's summary ranking this write
-    *         reset), or null when there is neither
+    * @return {@code warnings}, {@code rankingNotes} (a group cell's summary ranking this write
+    *         reset) and {@code formatNotes} (a date format this write cleared because the cell
+    *         is now numeric), or null when there is none of them
     */
    public Map<String, Object> setCellBinding(String sessionToken, Principal user, String assemblyName,
                               int row, int col, Map<String, Object> binding)
@@ -375,12 +388,26 @@ public class CalcTableService {
       CalcCellVocabulary.validate(binding);
 
       List<String> rankWarnings = new ArrayList<>();
-      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+      List<String> formatNotes = new ArrayList<>();
+      String[] trap = new String[1];
+      List<String> warnings = sessions.mutateForCell(sessionToken, user, assemblyName, row, col,
+                                                     (rvs, runtimeId, dispatcher, cellScoped) -> {
          CalcTableVSAssembly assembly = requireCalcTable(rvs, assemblyName);
          requireInGrid(layoutOf(assembly), row, col);
          requireNotMerged(layoutOf(assembly), row, col);
 
-         CellBindingInfo cellBindingInfo = toCellBindingInfo(binding, rvs, assembly);
+         // A calcTableCell session owns the formula text of its one cell and nothing else: the
+         // dialog's OK re-sends its cached binding, so any other field changed behind it would be
+         // silently reverted, and the grant must not become a general cell-binding write path.
+         CellBindingInfo cellBindingInfo = cellScoped
+            ? formulaOnlyWrite(binding, layoutService.getCellBindingInfo(assembly, row, col),
+                               aggregatesOf(rvs, assembly), row, col)
+            : toCellBindingInfo(binding, rvs, assembly);
+
+         if(!cellScoped) {
+            keepStoredTopnOthers(cellBindingInfo, binding,
+                                 layoutService.getCellBindingInfo(assembly, row, col));
+         }
 
          if(cellBindingInfo.getType() == CellBinding.BIND_COLUMN) {
             cellBindingInfo.setValue(
@@ -433,6 +460,9 @@ public class CalcTableService {
          // now; one check here covers them all.
          requireSimpleNamedGroup(cellBindingInfo.getOrder().getInfo(), namedGroup);
 
+         refuseNumericCellUnderObjectDateFormat(rvs, assembly, assemblyName, row, col,
+                                                cellBindingInfo);
+
          SetCellBindingEvent event = new SetCellBindingEvent();
          event.setName(assemblyName);
          event.setSelectCells(new TableCell[]{ cellAt(row, col) });
@@ -441,15 +471,116 @@ public class CalcTableService {
          // Ranking is stored as an index into the summary list, which this write can shift or
          // shrink (a summary cell rebound to text/another column/formula). Snapshotted after
          // toCellBindingInfo, which resolved a new rankBy against that same pre-write list.
-         List<RankTarget> rankings = snapshotRankings(rvs, assembly);
+         // A cell-scoped write is formula text of an existing formula cell: it cannot change the
+         // summary list, so there is nothing to remap, and it must not touch other cells (a null
+         // snapshot makes remapRankings a no-op).
+         List<RankTarget> rankings = cellScoped ? null : snapshotRankings(rvs, assembly);
+
+         // Bug #80476: setCellBinding applies with checkTrap=false and its event has no trap flag; the
+         // Composer asks through a separate pre-write call. Compared on clones here, and the write is
+         // applied either way.
+         trap[0] = layoutService.newCellBindingTrap(rvs, event, user).orElse(null);
          layoutService.setCellBinding(runtimeId, event, user, dispatcher);
          remapRankings(rvs, assembly, rankings, rankWarnings);
+         clearDateFormatOnNumericCell(rvs, assemblyName, row, col, formatNotes);
+         noteFormulaCellUnderObjectDateFormat(assembly, row, col, cellBindingInfo, formatNotes);
+         produceCellsForCanvas(rvs, assembly, assemblyName, user, dispatcher);
+
+         // Pushes the new text to a Freehand formula dialog open at this cell (its agent-refresh
+         // matcher compares kind/assembly/name). Sent for every session type: a whole-sheet write
+         // on a runtime where that dialog is open must refresh it too. Not for a non-formula
+         // write, which that dialog's text does not represent.
+         if(cellBindingInfo.getType() == CellBinding.BIND_FORMULA) {
+            sessions.broadcastScriptRefresh(rvs, runtimeId, user, EditorContext.CALC_TABLE_CELL,
+                                            assemblyName, EditorContext.cellName(row, col),
+                                            cellBindingInfo.getValue());
+         }
       });
 
       Map<String, Object> body = new LinkedHashMap<>();
+      if(trap[0] != null) {
+         warnings = new ArrayList<>(warnings == null ? List.<String>of() : warnings);
+         warnings.add(AgentTrapWarning.forCondition(trap[0]));
+      }
+
       ViewsheetSessionService.relayWarnings(body, warnings);
       relayRankingNotes(body, rankWarnings);
+
+      if(!formatNotes.isEmpty()) {
+         body.put("formatNotes", formatNotes);
+      }
+
       return body.isEmpty() ? null : body;
+   }
+
+   /** The binding fields a formula-only write compares against the cell's current ones. */
+   private static final List<String> FORMULA_ONLY_STRUCTURAL_KEYS = List.of(
+      "grouping", "expand", "mergeCells", "rowGroup", "colGroup", "name", "mergeRowGroup",
+      "mergeColGroup", "timeSeries");
+
+   /**
+    * The binding a {@code calcTableCell} session may write: the cell's CURRENT binding with only
+    * its formula text replaced.
+    *
+    * <p>Refused, naming the reason: a cell that is not a formula cell (the grant covers the
+    * formula this editor owns, not turning a cell into one), a formula GROUP cell (its list
+    * decides which rows dependent cells aggregate, and serving it needs the table layout a cell
+    * session cannot read), a write whose content is not {@code formula}, and a write that
+    * carries any structural field (grouping, expand, groups, name, merge, sort, topn, field)
+    * different from the cell's current value. Fields the write omits are simply kept, so
+    * {@code set_calc_cell_script}'s read-merge-write round-trips unchanged.
+    */
+   private static CellBindingInfo formulaOnlyWrite(Map<String, Object> binding,
+                                                   CellBindingInfo current,
+                                                   AggregateRef[] aggregates, int row, int col)
+   {
+      String where = "cell [" + row + "," + col + "]";
+
+      if(current == null || current.getType() != CellBinding.BIND_FORMULA) {
+         throw new IllegalArgumentException(
+            "This session is paired at the formula of " + where + ", and that cell does not " +
+            "hold a formula, so it cannot be written from here. Only a formula cell's formula " +
+            "can be edited from a session paired at its formula dialog.");
+      }
+
+      if(current.getBtype() == CellBinding.GROUP) {
+         throw new IllegalArgumentException(
+            where + " is a formula group cell: its formula decides which rows the cells that " +
+            "depend on it aggregate, and editing it needs the whole table layout, which a " +
+            "session paired at one cell cannot read. Edit this formula in the dialog itself.");
+      }
+
+      if(!"formula".equalsIgnoreCase(str(binding, "content"))) {
+         throw new IllegalArgumentException(
+            "This session is paired at the formula of " + where + " and may only change that " +
+            "formula. Send content 'formula' with the new script; other content types are not " +
+            "allowed from here.");
+      }
+
+      Map<String, Object> now = CalcCellVocabulary.describe(current, aggregates);
+
+      for(String key : FORMULA_ONLY_STRUCTURAL_KEYS) {
+         if(binding.containsKey(key) &&
+            !String.valueOf(binding.get(key)).equals(String.valueOf(now.get(key))))
+         {
+            throw new IllegalArgumentException(
+               "This session is paired at the formula of " + where + " and may only change " +
+               "that formula, but this write also changes '" + key + "' (now '" + now.get(key) +
+               "'). Resend it unchanged, or omit it.");
+         }
+      }
+
+      for(String key : List.of("sort", "topn", "field")) {
+         if(binding.get(key) != null) {
+            throw new IllegalArgumentException(
+               "This session is paired at the formula of " + where + " and may only change " +
+               "that formula; '" + key + "' cannot be set on a formula cell from here. Omit it.");
+         }
+      }
+
+      String script = str(binding, "formula");
+      current.setValue(script != null ? script : str(binding, "value"));
+      return current;
    }
 
    /**
@@ -1011,6 +1142,39 @@ public class CalcTableService {
          CalcTableVSAssembly assembly = requireCalcTable(rvs, assemblyName);
          TableLayout layout = layoutOf(assembly);
          requireInGrid(layout, row, col);
+
+         if("mergeCells".equals(resolved)) {
+            requireSourceRangeInGrid(layout, new Rectangle(col, row, spanCols, spanRows));
+         }
+         else if("appendRow".equals(resolved) &&
+                 (spanRows < 1 || spanRows > layout.getRowCount() - row))
+         {
+            throw new IllegalArgumentException(
+               "'rows' is " + spanRows + " but must be between 1 and " +
+               (layout.getRowCount() - row) + " for appendRow from row " + row +
+               " (the grid has " + layout.getRowCount() + " row(s)). Nothing was changed.");
+         }
+         else if("appendCol".equals(resolved) &&
+                 (spanCols < 1 || spanCols > layout.getColCount() - col))
+         {
+            throw new IllegalArgumentException(
+               "'cols' is " + spanCols + " but must be between 1 and " +
+               (layout.getColCount() - col) + " for appendCol from column " + col +
+               " (the grid has " + layout.getColCount() + " column(s)). Nothing was changed.");
+         }
+         else if("deleteRow".equals(resolved) && count > layout.getRowCount() - row) {
+            throw new IllegalArgumentException(
+               "'n' is " + count + " but only " + (layout.getRowCount() - row) +
+               " row(s) remain from row " + row + " (the grid has " + layout.getRowCount() +
+               " row(s)). Reduce 'n'. Nothing was changed.");
+         }
+         else if("deleteCol".equals(resolved) && count > layout.getColCount() - col) {
+            throw new IllegalArgumentException(
+               "'n' is " + count + " but only " + (layout.getColCount() - col) +
+               " column(s) remain from column " + col + " (the grid has " +
+               layout.getColCount() + " column(s)). Reduce 'n'. Nothing was changed.");
+         }
+
          List<RankTarget> rankings = snapshotRankings(rvs, assembly);
 
          if("splitCells".equals(resolved)) {
@@ -1260,6 +1424,39 @@ public class CalcTableService {
       }
 
       return out;
+   }
+
+   /**
+    * A cell's format is keyed by its position, not its binding, so a date format outlives a
+    * rebind to a numeric result and would render the number as an epoch-millisecond date
+    * (1970-01-01). Clears just that format type and spec, leaving font, colour, alignment and
+    * border; the same judgement {@code set_calc_cell_format} refuses a date format on.
+    * Notes go under their own key, not {@code warnings}, which callers report as a failed
+    * assembly script.
+    */
+   private void clearDateFormatOnNumericCell(RuntimeViewsheet rvs, String assemblyName, int row,
+                                             int col, List<String> notes)
+   {
+      CalcTableVSAssembly assembly = requireCalcTable(rvs, assemblyName);
+      CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
+      FormatInfo formatInfo = info.getFormatInfo();
+      VSCompositeFormat own =
+         formatInfo == null ? null : formatInfo.getFormat(info.getCellDataPath(row, col));
+      VSFormat user = own == null ? null : own.getUserDefinedFormat();
+      String format = user == null ? null : user.getFormat();
+
+      if(!isDateFormatOnNumericOutput(format, cellOutputType(rvs, assemblyName, row, col))) {
+         return;
+      }
+
+      user.setFormatValue(null, false);
+      user.setFormatExtentValue(null, false);
+      String bound = describeCellBinding(rvs, assemblyName, row, col);
+      notes.add("Cell [" + row + "," + col + "] had a " + format + " that would render its " +
+                "numeric value" + (bound == null ? "" : " (" + bound + ")") + " as a 1970-01-01 " +
+                "date, so the " + format + " was cleared. Other formatting (font, colour, " +
+                "alignment, border) was kept. Set a numeric format such as DecimalFormat or " +
+                "CurrencyFormat with set_calc_cell_format if the cell needs one.");
    }
 
    /**
@@ -1565,6 +1762,15 @@ public class CalcTableService {
       if(type == CellBinding.BIND_COLUMN) {
          applyDateGroup(info, asMap(binding.get("field")));
       }
+      else if(type == CellBinding.BIND_FORMULA) {
+         // Same default the native TableCellBinding uses; without it OrderModel's raw
+         // YEAR_DATE_GROUP leaked into the read-back as dateLevel "year" (bug #79251).
+         info.getOrder().setOption(XConstants.NONE_DATE_GROUP);
+         // A formula group cell's list comes from its script, so a stored topn limits neither
+         // that list nor dependent summary cells; storing it would only be read back as an
+         // active ranking (bug #79330).
+         info.setTopn(new TopNModel());
+      }
 
       return info;
    }
@@ -1623,7 +1829,36 @@ public class CalcTableService {
          Object n = topn.get("n");
          model.setTopn(n == null ? 3 : ((Number) n).intValue());
          model.setSumCol(resolveRankBy(rvs, assembly, asMap(topn.get("rankBy")), "'topn'"));
+
+         // The Others row the Composer's Top-N pane offers; omitted keeps the stored setting.
+         if(topn.get("others") != null) {
+            model.setOthers((Boolean) topn.get("others"));
+         }
       }
+      else {
+         model.setOthers(false);
+      }
+   }
+
+   /**
+    * Bug #81772: every write builds a fresh CellBindingInfo, so a topn that omits {@code others}
+    * must take the cell's stored Others setting here -- the tool schema promises "Omitted keeps
+    * the stored setting". Does nothing when the call carries an explicit {@code others}, has no
+    * active topn, or the cell has no stored binding.
+    */
+   static void keepStoredTopnOthers(CellBindingInfo fresh, Map<String, Object> binding,
+                                    CellBindingInfo stored)
+   {
+      Map<String, Object> topn = asMap(binding.get("topn"));
+
+      if(topn == null || topn.get("others") != null || stored == null ||
+         stored.getTopn() == null || fresh.getTopn() == null ||
+         fresh.getTopn().getType() == XCondition.NONE)
+      {
+         return;
+      }
+
+      fresh.getTopn().setOthers(stored.getTopn().getOthers());
    }
 
    /**
@@ -1795,8 +2030,16 @@ public class CalcTableService {
       TableLayout layout = layoutOf(assembly);
       requireInGrid(layout, row, col);
 
-      if(!(layout.getCellBinding(row, col) instanceof TableCellBinding cell) ||
-         cell.getType() != CellBinding.BIND_COLUMN || cell.getValue() == null ||
+      return outputTypeOf(rvs, assembly, assemblyName, row, col,
+                          layout.getCellBinding(row, col) instanceof TableCellBinding cell ?
+                          cell : null);
+   }
+
+   /** {@link #cellOutputType} for a binding given directly, e.g. one not written yet. */
+   private String outputTypeOf(RuntimeViewsheet rvs, CalcTableVSAssembly assembly,
+                               String assemblyName, int row, int col, TableCellBinding cell)
+   {
+      if(cell == null || cell.getType() != CellBinding.BIND_COLUMN || cell.getValue() == null ||
          cell.getExpression() != null)
       {
          return null;
@@ -1875,6 +2118,183 @@ public class CalcTableService {
    }
 
    /**
+    * Bug #79342: refuses binding a cell that has no format of its own to a numeric output while
+    * the table's whole-object format is a date/time format, because the cell would inherit it and
+    * render the number as a 1970-01-01 date. Typed from the PLANNED binding (a scratch copy of
+    * the cell, never the live layout), so a refused write has changed nothing. A cell with its own
+    * format is left to {@link #clearDateFormatOnNumericCell}; an unknown output type is allowed.
+    * The cell itself exists before it is bound, so the way out is a numeric format on it first
+    * ({@code set_calc_cell_format}); the whole-object format can also be changed.
+    */
+   private void refuseNumericCellUnderObjectDateFormat(RuntimeViewsheet rvs,
+                                                       CalcTableVSAssembly assembly,
+                                                       String assemblyName, int row, int col,
+                                                       CellBindingInfo planned)
+   {
+      CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
+      String objectFormat = WizDateFormatOverNumeric.objectDateFormat(info);
+
+      if(objectFormat == null) {
+         return;
+      }
+
+      FormatInfo formatInfo = info.getFormatInfo();
+      VSCompositeFormat own =
+         formatInfo == null ? null : formatInfo.getFormat(info.getCellDataPath(row, col));
+      VSFormat user = own == null ? null : own.getUserDefinedFormat();
+
+      if(user != null && user.isFormatValueDefined()) {
+         return;
+      }
+
+      TableCellBinding scratch = new TableCellBinding();
+      scratch.setType(planned.getType());
+      scratch.setBType(planned.getBtype());
+      scratch.setValue(planned.getValue());
+      scratch.setFormula(planned.getFormula());
+      scratch.getOrderInfo(true).setInterval(planned.getOrder().getInterval(),
+                                             planned.getOrder().getOption());
+      String type = outputTypeOf(rvs, assembly, assemblyName, row, col, scratch);
+
+      if(!(XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type))) {
+         return;
+      }
+
+      String output = scratch.getBType() == CellBinding.SUMMARY && scratch.getFormula() != null ?
+         scratch.getFormula() + "(" + scratch.getValue() + ")" : scratch.getValue();
+
+      throw new IllegalArgumentException(
+         "set_cell_binding: cell [" + row + "," + col + "] of '" + assemblyName + "' has no " +
+         "format of its own, and '" + assemblyName + "' has a whole-table " + objectFormat +
+         " (set_format target:\"object\"), so binding it to the numeric output " + output +
+         " would render it as a 1970-01-01 date. The request was not applied. Give the cell a " +
+         "numeric format first with set_calc_cell_format (for example DecimalFormat or " +
+         "CurrencyFormat; the cell exists already, so this works before it is bound), then " +
+         "repeat this write; or change the whole-table format with set_format " +
+         "target:\"object\" (reset:true, or a non-date format) and format the date cells alone " +
+         "with set_calc_cell_format.");
+   }
+
+   /**
+    * Bug #79999: a formula/script cell's result type cannot be known before it renders, so the
+    * numeric-output refusal above cannot cover it. A cell with no format of its own under a
+    * whole-table date format would show a numeric result as 1970-01-01, so say so instead.
+    */
+   private void noteFormulaCellUnderObjectDateFormat(CalcTableVSAssembly assembly, int row,
+                                                     int col, CellBindingInfo planned,
+                                                     List<String> notes)
+   {
+      if(planned.getType() != CellBinding.BIND_FORMULA) {
+         return;
+      }
+
+      CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
+      String objectFormat = WizDateFormatOverNumeric.objectDateFormat(info);
+
+      if(objectFormat == null) {
+         return;
+      }
+
+      FormatInfo formatInfo = info.getFormatInfo();
+      VSCompositeFormat own =
+         formatInfo == null ? null : formatInfo.getFormat(info.getCellDataPath(row, col));
+      VSFormat user = own == null ? null : own.getUserDefinedFormat();
+
+      if(user != null && user.isFormatValueDefined()) {
+         return;
+      }
+
+      notes.add("Cell [" + row + "," + col + "] is a formula with no format of its own and the " +
+                "table has a whole-table " + objectFormat + ", so if the formula returns a " +
+                "number it will render as a 1970-01-01 date; give the cell a numeric format " +
+                "with set_calc_cell_format if it does.");
+   }
+
+   /**
+    * Bug #80501: {@code set_calc_cell_format} {@code reset:true} clears a cell's own format, after
+    * which the cell inherits the whole-table format. Under a whole-table date/time format a
+    * numeric cell whose own (non-date) format is cleared would render as 1970-01-01, the same
+    * hazard {@link #refuseNumericCellUnderObjectDateFormat} guards at binding time. A reset of a
+    * cell with no own format value is a no-op and is left alone, as is a cell whose own format is
+    * itself a date format (the date format it inherits is the same kind).
+    *
+    * <p>A cell whose output is KNOWN numeric ({@link #cellOutputType}) is refused. A formula
+    * cell's result type is unknowable, so it is allowed and disclosed instead.
+    *
+    * @return a disclosure for a formula cell, or null when there is nothing to say.
+    * @throws IllegalArgumentException for a known numeric cell.
+    */
+   public String checkResetUnderObjectDateFormat(RuntimeViewsheet rvs, String assemblyName,
+                                                 int row, int col)
+   {
+      CalcTableVSAssembly assembly = requireCalcTable(rvs, assemblyName);
+      CalcTableVSAssemblyInfo info = (CalcTableVSAssemblyInfo) assembly.getInfo();
+      String objectFormat = WizDateFormatOverNumeric.objectDateFormat(info);
+
+      if(objectFormat == null) {
+         return null;
+      }
+
+      FormatInfo formatInfo = info.getFormatInfo();
+      VSCompositeFormat own =
+         formatInfo == null ? null : formatInfo.getFormat(info.getCellDataPath(row, col));
+      VSFormat user = own == null ? null : own.getUserDefinedFormat();
+
+      if(user == null || !user.isFormatValueDefined() || isDateLikeFormat(user.getFormat())) {
+         return null;
+      }
+
+      TableLayout layout = layoutOf(assembly);
+      requireInGrid(layout, row, col);
+      TableCellBinding cell =
+         layout.getCellBinding(row, col) instanceof TableCellBinding c ? c : null;
+
+      if(cell != null && cell.getType() == CellBinding.BIND_FORMULA) {
+         return "Cell [" + row + "," + col + "] of '" + assemblyName + "' is a formula with its " +
+            "own " + user.getFormat() + " and the table has a whole-table " + objectFormat +
+            ", so resetting the cell makes it inherit that date format and if the formula " +
+            "returns a number it will render as a 1970-01-01 date; give the cell a numeric " +
+            "format again with set_calc_cell_format if it does.";
+      }
+
+      String type = outputTypeOf(rvs, assembly, assemblyName, row, col, cell);
+
+      if(!(XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type))) {
+         return null;
+      }
+
+      String bound = describeCellBinding(rvs, assemblyName, row, col);
+
+      throw new IllegalArgumentException(
+         "set_calc_cell_format: cell [" + row + "," + col + "] of '" + assemblyName + "'" +
+         (bound == null ? "" : " (" + bound + ")") + " has its own " + user.getFormat() +
+         ", and '" + assemblyName + "' has a whole-table " + objectFormat +
+         " (set_format target:\"object\"), so resetting the cell would make it inherit that " +
+         "date format and render its numeric value as a 1970-01-01 date. The request was not " +
+         "applied. Keep the numeric format (or set another numeric format such as " +
+         "DecimalFormat or CurrencyFormat instead of resetting), or change the whole-table " +
+         "format first with set_format target:\"object\" (reset:true, or a non-date format).");
+   }
+
+   /**
+    * Whether {@code format} is a date/time format.
+    */
+   public static boolean isDateLikeFormat(String format) {
+      return XConstants.DATE_FORMAT.equals(format) || XConstants.TIME_FORMAT.equals(format) ||
+         XConstants.TIMEINSTANT_FORMAT.equals(format);
+   }
+
+   /**
+    * Whether {@code format} is a date/time format on a cell whose output type is KNOWN to be
+    * numeric ({@link #cellOutputType}). A date format reads a number as epoch milliseconds, so
+    * such a cell renders as 1970-01-01. An unknown ({@code null}) type is never reported.
+    */
+   public static boolean isDateFormatOnNumericOutput(String format, String outputType) {
+      return isDateLikeFormat(format) &&
+         (XSchema.isNumericType(outputType) || XSchema.DECIMAL.equals(outputType));
+   }
+
+   /**
     * A short label for what a calc-table cell is bound to, such as {@code Sum(Product:Total)} for
     * a summary cell or {@code Product:Total} for a group or detail cell, for use in messages.
     * Null for a cell with no column binding.
@@ -1909,7 +2329,7 @@ public class CalcTableService {
       requireNotMerged(layoutOf(requireCalcTable(rvs, assemblyName)), row, col);
    }
 
-   static void requireNotMerged(TableLayout layout, int row, int col) {
+   public static void requireNotMerged(TableLayout layout, int row, int col) {
       MergeAnchor anchor = mergedIntoMap(layout).get(row + "," + col);
 
       if(anchor != null) {
@@ -1974,6 +2394,67 @@ public class CalcTableService {
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(CalcTableService.class);
+
+   /**
+    * Makes the write produce the cells the paired browser paints (Bug #80844). A calc table's
+    * cells reach the client only as a {@code LoadTableDataCommand}, and the native cell-binding
+    * edit applies with {@code refreshData=false}, so it dispatches none; the capture forwarder
+    * would then have nothing to send and the canvas stays blank until Refresh. The lens is
+    * already built by the preceding apply, so this only serializes cells.
+    *
+    * <p>Runs after the ranking/format fix-ups so the cells reflect the final state, and applies
+    * the same visibility gate as {@code CoreLifecycleService.loadTableLens}. The load runs under
+    * its own throw-away capturing dispatcher and only its {@code LoadTableDataCommand} is moved
+    * to {@code dispatcher}: the preceding apply already reported any load failure, and a repeat
+    * ERROR/script-failure here must neither fail nor add a warning to a write that succeeded.
+    */
+   private void produceCellsForCanvas(RuntimeViewsheet rvs, CalcTableVSAssembly assembly,
+                                      String assemblyName, Principal user,
+                                      CapturingCommandDispatcher dispatcher)
+   {
+      try {
+         VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+
+         if(!VSEventUtil.isVisible(rvs, assembly) && !info.isControlByScript() &&
+            !(rvs.isRuntime() && (rvs.isTipView(assemblyName) ||
+               rvs.isPopComponent(assemblyName))))
+         {
+            return;
+         }
+
+         int start = assembly.getLastStartRow();
+         List<LoadTableDataCommand> loads = new ArrayList<>();
+
+         try {
+            CapturingCommandDispatcher.withCapturingDispatcher(user, scratch -> {
+               try {
+                  BaseTableService.loadTableData(rvs, assemblyName, 0, start, 100, null, scratch,
+                                                 true);
+               }
+               finally {
+                  for(CommandDispatcher.Command c : scratch.getCapturedCommands()) {
+                     if(c.getCommand() instanceof LoadTableDataCommand load) {
+                        loads.add(load);
+                     }
+                  }
+               }
+
+               return null;
+            });
+         }
+         catch(Exception e) {
+            LOG.debug("Cell data for {} not produced for the canvas: {}", assemblyName,
+                      e.getMessage());
+         }
+
+         for(LoadTableDataCommand load : loads) {
+            dispatcher.sendCommand(assemblyName, load);
+         }
+      }
+      catch(Exception e) {
+         LOG.warn("Could not produce the cells of {} for the paired canvas", assemblyName, e);
+      }
+   }
 
    private final ViewsheetSessionService sessions;
    private final VSTableLayoutService layoutService;

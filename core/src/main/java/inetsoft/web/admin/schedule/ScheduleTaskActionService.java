@@ -412,7 +412,8 @@ public class ScheduleTaskActionService {
       }
 
       AssetEntry entry = AssetEntry.createAssetEntry(key);
-      return entry != null && (entry.isViewsheet() || entry.isRepositoryFolder());
+      return entry != null && (entry.isViewsheet() || entry.isRepositoryFolder()) &&
+         !WizUtil.isHiddenSessionCopy(entry);
    }
 
    private boolean checkViewsheetPermission(AssetEntry entry, Principal principal) {

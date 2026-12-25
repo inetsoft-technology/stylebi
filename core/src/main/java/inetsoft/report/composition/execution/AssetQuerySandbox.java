@@ -111,6 +111,16 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    }
 
    /**
+    * Whether the lens of a table in a mode is built on the public column selection
+    * ({@code table.getColumnSelection(true)}, without the invisible columns) rather than the
+    * full one. The lens columns follow this selection, so a lens column index maps to it.
+    */
+   public static boolean isPublicSelection(TableAssembly table, int mode) {
+      return isRuntimeMode(mode) ||
+         (isLiveMode(mode) && (table.isAggregate() || table.getAggregateInfo().isEmpty()));
+   }
+
+   /**
     * Check if is a live mode.
     */
    public static boolean isLiveMode(int mode) {
@@ -909,8 +919,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
 
       TableAssembly table = (TableAssembly) assembly;
       AggregateInfo ainfo = table.getAggregateInfo();
-      boolean pub = isRuntimeMode(mode) ||
-         (isLiveMode(mode) && (table.isAggregate() || ainfo.isEmpty()));
+      boolean pub = isPublicSelection(table, mode);
       TableLens data;
 
       // For EmbeddedTableAssembly, keep the entire setup+execution atomic under
@@ -1514,9 +1523,12 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       synchronized(this) {
          if(tmap != null) {
             for(TableLens obj : tmap.values()) {
-               if(obj instanceof CancellableTableLens) {
-                  CancellableTableLens data = (CancellableTableLens) obj;
-                  cancelList.add(data);
+               // the cached lens is wrapped (e.g. TextSizeLimitTableLens), so look through
+               // the filter chain for the cancellable lens
+               TableLens nested = Util.getNestedTable(obj, CancellableTableLens.class);
+
+               if(nested != null) {
+                  cancelList.add((CancellableTableLens) nested);
                }
             }
          }
@@ -1711,6 +1723,12 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       // a table whose formula a script timeout stopped is computed again (bug #77949); only
       // that table is removed, not one put meanwhile
       if(obj != null && AssetDataCache.isStopped(obj)) {
+         tmap.remove(entry, obj);
+         obj = null;
+      }
+
+      // a cancelled lens is cut short; serving it again would return incomplete rows
+      if(obj != null && AssetDataCache.isCancelled(obj)) {
          tmap.remove(entry, obj);
          obj = null;
       }

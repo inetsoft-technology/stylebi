@@ -569,7 +569,10 @@ public class CoreLifecycleService {
          // clear out values set in onLoad/onInit
          // @by stephenwebster, For Bug #7758, I moved resetRuntimeValues before
          // scale to screen operations so scaled column widths would not get reset.
-         if(!exportRefresh) {
+         // the refresh after a wiz script run keeps the runtime values that script or the input
+         // event wrote, otherwise the rerun onLoad (without the event) cannot restore them (79395)
+         if(!exportRefresh && !Boolean.TRUE.equals(ViewsheetSandbox.keepRuntimeValuesRefresh.get()))
+         {
             VSUtil.resetRuntimeValues(sheet, false);
          }
 
@@ -609,6 +612,10 @@ public class CoreLifecycleService {
                         if(!"INVALID_CHART_TYPE".equals(ex.getKeywords())) {
                            throw ex;
                         }
+                     }
+                     catch(ScriptException ex) {
+                        // a failing component script must not abort the refresh (82107)
+                        VSEventUtil.tolerateScriptError(ex);
                      }
                   }
                }
@@ -1021,12 +1028,9 @@ public class CoreLifecycleService {
          InputVSAssembly input = (InputVSAssembly) vsassembly;
 
          if(input.getRow() >= 0 && input.getColumn() != null) {
-            Object value = new InputVSAQuery(box, assembly.getAbsoluteName()).getData();
-
-            if(value instanceof ListData) {
-               Object[] values = ((ListData) value).getValues();
-               value = values == null || values.length == 0 ? null : values[0];
-            }
+            // read the bound cell (not getData(), which returns the item list for list inputs
+            // and would reset a ComboBox/RadioButton to its first item)
+            Object value = new InputVSAQuery(box, assembly.getAbsoluteName()).getCellValue();
 
             if(value != null) {
                ((SingleInputVSAssembly) vsassembly).setSelectedObject(value);
@@ -1381,13 +1385,7 @@ public class CoreLifecycleService {
    public void refreshVSObject(VSAssembly assembly, RuntimeViewsheet rvs, String sharedHint,
                                ViewsheetSandbox box, CommandDispatcher dispatcher)
    {
-      if(assembly instanceof OutputVSAssembly && box != null) {
-         OutputVSAssemblyInfo info = (OutputVSAssemblyInfo) assembly.getVSAssemblyInfo();
-         box = getSandbox(box, info.getAbsoluteName());
-         info.setLinkVarTable(box.getAllVariables());
-         info.setLinkSelections(box.getSelections());
-         parameterService.refreshTextParameters(rvs, assembly);
-      }
+      prepareOutputAssemblyForRefresh(assembly, rvs, box);
 
       RefreshVSObjectCommand command = new RefreshVSObjectCommand();
 
@@ -1413,6 +1411,24 @@ public class CoreLifecycleService {
       }
       else {
          dispatcher.sendCommand(command);
+      }
+   }
+
+   /**
+    * Brings an output assembly's runtime state up to date before its object model is built: the
+    * link variables and selections it resolves, and the display text computed from them (the
+    * runtime-mode model of a text reads the display text, which is empty until this has run).
+    * Does nothing for other assembly types.
+    */
+   public void prepareOutputAssemblyForRefresh(VSAssembly assembly, RuntimeViewsheet rvs,
+                                               ViewsheetSandbox box)
+   {
+      if(assembly instanceof OutputVSAssembly && box != null) {
+         OutputVSAssemblyInfo info = (OutputVSAssemblyInfo) assembly.getVSAssemblyInfo();
+         box = getSandbox(box, info.getAbsoluteName());
+         info.setLinkVarTable(box.getAllVariables());
+         info.setLinkSelections(box.getSelections());
+         parameterService.refreshTextParameters(rvs, assembly);
       }
    }
 
@@ -1475,8 +1491,14 @@ public class CoreLifecycleService {
       }
 
       if(assembly instanceof SelectionTreeVSAssembly) {
-         VSAQuery query = VSAQuery.createVSAQuery(getSandbox(box, name), assembly, DataMap.NORMAL);
-         ((SelectionVSAQuery) query).refreshViewSelectionValue();
+         try {
+            VSAQuery query = VSAQuery.createVSAQuery(getSandbox(box, name), assembly, DataMap.NORMAL);
+            ((SelectionVSAQuery) query).refreshViewSelectionValue();
+         }
+         catch(ScriptException ex) {
+            // a failing component script must not abort the refresh (82107)
+            VSEventUtil.tolerateScriptError(ex);
+         }
       }
 
       // VSEventUtil.getAssemblyInfo returns a cloned info. Since we create the object model

@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.web.viewsheet.controller.UndoRedoServiceProxy;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.io.csv.CSVConfig;
 import inetsoft.uql.viewsheet.VSAssembly;
@@ -27,11 +28,17 @@ import inetsoft.report.io.viewsheet.excel.CSVUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.InvalidUserException;
 import inetsoft.util.MessageException;
+import inetsoft.sree.security.CheckPermissionStrategy;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.Permission;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityException;
+import inetsoft.sree.security.SecurityProvider;
+import inetsoft.sree.security.User;
+import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
@@ -54,16 +61,22 @@ import inetsoft.web.wiz.viewsheet.model.ViewsheetModel;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayOutputStream;
 import java.security.Principal;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.Map;
 import java.util.Optional;
 
@@ -408,7 +421,28 @@ class ViewsheetAssemblyAgentControllerTest {
       ViewsheetAssemblyAgentController controller = controllerWith(hyperlinkService);
 
       assertSame(expected, controller.getHyperlink(
-         "tok", "Chart1", null, null, null, true, false, true, principal()));
+         "tok", "Chart1", null, null, null, true, false, false, true, principal()));
+   }
+
+   /**
+    * {@code get_hyperlink text:true} must reach the {@code Region} the service reads with, as
+    * {@code HyperlinkRequest.region()} already does for the write; the GET mapping used to
+    * hardcode {@code text=false}, so a text-element link written by set_hyperlink could not be
+    * read back (bug #79852).
+    */
+   @Test
+   void getHyperlinkThreadsTextIntoTheRegion() throws Exception {
+      AssemblyHyperlinkService hyperlinkService = mock(AssemblyHyperlinkService.class);
+      Map<String, Object> expected = Map.of("linkType", "web", "text", true);
+      when(hyperlinkService.read(eq("tok"), any(Principal.class), eq("Chart1"),
+         eq(new AssemblyHyperlinkService.Region(
+            null, null, "SALES", false, true, false, false))))
+         .thenReturn(expected);
+
+      ViewsheetAssemblyAgentController controller = controllerWith(hyperlinkService);
+
+      assertSame(expected, controller.getHyperlink(
+         "tok", "Chart1", null, null, "SALES", false, true, false, false, principal()));
    }
 
    /**
@@ -517,6 +551,48 @@ class ViewsheetAssemblyAgentControllerTest {
       assertEquals(ctx, response.editorContext());
    }
 
+   @Test
+   void openSheetRelaysTheOpenWarningsAndTheSessionShape() throws Exception {
+      SheetOpenService openService = mock(SheetOpenService.class);
+      JoinSession session = new JoinSession("tok-ws", "ws-runtime-1", "alice", SheetType.WORKSHEET,
+                                            0L, 1000L, JoinSession.ConnectionMode.PAIRED, "sock-1",
+                                            "alice", null);
+      when(openService.openSavedSheet(eq("tok-acting"), any(), eq(SheetType.WORKSHEET),
+                                      eq("Sales/Orders"), isNull(), eq(false)))
+         .thenReturn(new SheetOpenService.OpenedSheet(session, List.of("Failed to update A")));
+
+      ViewsheetAssemblyAgentController controller = controllerWith(openService);
+
+      var response = controller.openSheet(
+         new ViewsheetAssemblyAgentController.OpenSheetRequest(
+            "tok-acting", "worksheet", "Sales/Orders", null, null),
+         principal());
+
+      assertEquals("tok-ws", response.sessionToken());
+      assertEquals("ws-runtime-1", response.runtimeId());
+      assertEquals("worksheet", response.sheetType());
+      assertEquals(List.of("Failed to update A"), response.warnings());
+   }
+
+   @Test
+   void openSheetReturnsEmptyWarningsForACleanOpen() throws Exception {
+      SheetOpenService openService = mock(SheetOpenService.class);
+      JoinSession session = new JoinSession("tok-vs", "vs-runtime-1", "alice", SheetType.VIEWSHEET,
+                                            0L, 1000L, JoinSession.ConnectionMode.PAIRED, "sock-1",
+                                            "alice", null);
+      when(openService.openSavedSheet(eq("tok-acting"), any(), eq(SheetType.VIEWSHEET),
+                                      eq("Sales/Dash"), isNull(), eq(false)))
+         .thenReturn(new SheetOpenService.OpenedSheet(session, List.of()));
+
+      var response = controllerWith(openService).openSheet(
+         new ViewsheetAssemblyAgentController.OpenSheetRequest(
+            "tok-acting", "viewsheet", "Sales/Dash", null, null),
+         principal());
+
+      assertEquals("viewsheet", response.sheetType());
+      assertTrue(response.warnings().isEmpty());
+   }
+
    /** Feature enabled, only {@code openService} wired -- for the open_base_worksheet test. */
    private static ViewsheetAssemblyAgentController controllerWith(SheetOpenService openService) {
       SheetAgentFeature feature = mock(SheetAgentFeature.class);
@@ -544,7 +620,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -556,7 +635,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    private static ViewsheetAssemblyAgentController controllerWith(SheetAgentFeature feature,
@@ -592,7 +671,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -604,7 +686,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    private static ViewsheetAssemblyAgentController controllerWith(SheetAgentFeature feature,
@@ -643,7 +725,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -655,7 +740,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Overload that exposes {@code broadcast} -- for the detach tab-bar-notification test. */
@@ -684,7 +769,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -696,7 +784,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Feature enabled, {@code sessions} and {@code conditionService} wired -- for the
@@ -729,7 +817,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -741,7 +832,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    private static ViewsheetAssemblyAgentController controllerWithSelectionService(
@@ -772,7 +863,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -784,7 +878,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Feature enabled, only {@code propertyService} wired -- for the property-trio tests. */
@@ -816,7 +910,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -828,7 +925,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Feature enabled, only {@code hyperlinkService} wired -- for the hyperlink-targets test. */
@@ -860,7 +957,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -872,7 +972,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /**
@@ -951,17 +1051,17 @@ class ViewsheetAssemblyAgentControllerTest {
    @Test
    void setHighlightPassesANullRegionWhenNoLocationWasNamed() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(),
-         false, false);
+         false, false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"), isNull(),
-                                   any(), eq(false), eq(""));
+                                   any(), eq(false), eq(""), isNull(), isNull());
    }
 
    /** Bug #78406: delete relays the warnings mutate captured, like set; clean stays an empty 200. */
@@ -972,7 +1072,7 @@ class ViewsheetAssemblyAgentControllerTest {
          .thenReturn(List.of("script failed"));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
-         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false);
+         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false, null, null);
 
       assertEquals(java.util.Map.of("warnings", List.of("script failed")),
                    controller.deleteHighlight("tok", request, "", principal()));
@@ -985,7 +1085,7 @@ class ViewsheetAssemblyAgentControllerTest {
          .thenReturn(List.of());
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
-         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false);
+         "Table1", null, null, null, null, null, "Old", null, null, null, List.of(), false, false, null, null);
 
       assertNull(controller.deleteHighlight("tok", request, "", principal()));
    }
@@ -993,59 +1093,59 @@ class ViewsheetAssemblyAgentControllerTest {
    @Test
    void setHighlightPassesARealRegionWhenALocationWasNamed() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", 0, 0, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(), false,
-         false);
+         false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"),
                                    eq(new AssemblyHighlightService.Region(0, 0, null, false,
                                                                           false)),
-                                   any(), eq(false), eq(""));
+                                   any(), eq(false), eq(""), isNull(), isNull());
    }
 
    /** Same wiring for {@code set}, reached through {@code HighlightRequest.region()}. */
    @Test
    void setHighlightPassesAxisAndTextRegionFlagsThrough() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Chart1", null, null, "Sum(Sales)", false, true, "HighRevenue", null, "#FFDDDD", null,
-         List.of(), false, false);
+         List.of(), false, false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Chart1"),
                                    eq(new AssemblyHighlightService.Region(null, null, "Sum(Sales)",
                                                                           false, true)),
-                                   any(), eq(false), eq(""));
+                                   any(), eq(false), eq(""), isNull(), isNull());
    }
 
    /** L8 parity finding 1: a {@code fontInfo} on the request reaches the built {@code Highlight}. */
    @Test
    void setHighlightBuildsTheHighlightsFontFromTheRequest() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var font = new ViewsheetAssemblyAgentController.FontRequest(
          "Arial", 12, true, false, true, false);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", font, List.of(),
-         false, false);
+         false, false, null, null);
 
       controller.setHighlight("tok", request, "", principal());
 
       ArgumentCaptor<AssemblyHighlightService.Highlight> captor =
          ArgumentCaptor.forClass(AssemblyHighlightService.Highlight.class);
       verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"), isNull(),
-                                   captor.capture(), eq(false), eq(""));
+                                   captor.capture(), eq(false), eq(""), isNull(), isNull());
       inetsoft.web.adhoc.model.FontInfo built = captor.getValue().font();
       assertNotNull(built);
       assertEquals("Arial", built.getFontFamily());
@@ -1059,12 +1159,12 @@ class ViewsheetAssemblyAgentControllerTest {
    @Test
    void setHighlightReturnsOkWithoutAWarningKeyWhenThereAreNone() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of()));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(),
-         false, false);
+         false, false, null, null);
 
       Map<String, Object> out = controller.setHighlight("tok", request, "", principal());
 
@@ -1072,16 +1172,35 @@ class ViewsheetAssemblyAgentControllerTest {
       assertFalse(out.containsKey("warning"));
    }
 
+   /** Bug #82309: newName/position reach the service and the applied values are echoed back. */
+   @Test
+   void setHighlightPassesNewNameAndPositionAndEchoesWhatWasApplied() throws Exception {
+      AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
+         .thenReturn(new AssemblyHighlightService.SetResult(List.of(), "B2", 1));
+      ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
+      var request = new ViewsheetAssemblyAgentController.HighlightRequest(
+         "Table1", null, null, null, null, null, "B", null, "#FFDDDD", null, List.of(),
+         false, true, "B2", 1);
+
+      Map<String, Object> out = controller.setHighlight("tok", request, "", principal());
+
+      verify(highlightService).set(eq("tok"), any(Principal.class), eq("Table1"), isNull(),
+                                   any(), eq(true), eq(""), eq("B2"), eq(1));
+      assertEquals("B2", out.get("renamedTo"));
+      assertEquals(1, out.get("position"));
+   }
+
    /** Bug #78567: the plugin relays this field, so its name and joining are the contract. */
    @Test
    void setHighlightReturnsTheJoinedWarningsUnderWarning() throws Exception {
       AssemblyHighlightService highlightService = mock(AssemblyHighlightService.class);
-      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any()))
+      when(highlightService.set(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
          .thenReturn(new AssemblyHighlightService.SetResult(List.of("a", "b")));
       ViewsheetAssemblyAgentController controller = controllerWith(highlightService);
       var request = new ViewsheetAssemblyAgentController.HighlightRequest(
          "Table1", null, null, null, null, null, "HighRevenue", null, "#FFDDDD", null, List.of(),
-         false, false);
+         false, false, null, null);
 
       Map<String, Object> out = controller.setHighlight("tok", request, "", principal());
 
@@ -1157,11 +1276,31 @@ class ViewsheetAssemblyAgentControllerTest {
       controller.addChartTargetLine(
          "tok",
          new ViewsheetAssemblyAgentController.TargetLineRequest(
-            "Chart1", "Sum(Total)", "50000", "Goal {0}", "dashed", "#cc0000"),
+            "Chart1", "Sum(Total)", "50000", "Goal {0}", "dashed", "#cc0000", "#c8e6c9",
+            "#ffcdd2"),
          "", principal());
 
       verify(targetService).add(eq("tok"), any(Principal.class), eq("Chart1"), eq("Sum(Total)"),
-                                eq("50000"), eq("Goal {0}"), eq("dashed"), eq("#cc0000"), eq(""));
+                                eq("50000"), eq("Goal {0}"), eq("dashed"), eq("#cc0000"),
+                                eq("#c8e6c9"), eq("#ffcdd2"), eq(""));
+   }
+
+   @Test
+   void addChartStatisticsTargetForwardsFillsAndPercentageOf() throws Exception {
+      ChartTargetLineService targetService = mock(ChartTargetLineService.class);
+      ViewsheetAssemblyAgentController controller = controllerWith(targetService);
+
+      controller.addChartStatisticsTarget(
+         "tok",
+         new ViewsheetAssemblyAgentController.StatisticsTargetRequest(
+            "Chart1", "Sum(Total)", "percentage", "80", null, true, "L", "dashed", "#cc0000",
+            "#c8e6c9", "#ffcdd2", "Max"),
+         "", principal());
+
+      verify(targetService).addStatistics(
+         eq("tok"), any(Principal.class), eq("Chart1"), eq("Sum(Total)"), eq("percentage"),
+         eq("80"), isNull(), eq(true), eq("L"), eq("dashed"), eq("#cc0000"), eq("#c8e6c9"),
+         eq("#ffcdd2"), eq("Max"), eq(""));
    }
 
    @Test
@@ -1176,6 +1315,26 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(targetService).remove(eq("tok"), any(Principal.class), eq("Chart1"),
                                    eq(List.of(0, 2)), eq(""));
+   }
+
+   @Test
+   void editChartTargetForwardsTheIndexAndOnlyTheGivenFields() throws Exception {
+      ChartTargetLineService targetService = mock(ChartTargetLineService.class);
+      ViewsheetAssemblyAgentController controller = controllerWith(targetService);
+
+      controller.editChartTarget(
+         "tok",
+         new ViewsheetAssemblyAgentController.EditTargetRequest(
+            "Chart1", 1, null, null, "#cc0000", null, null, null, null, null, null, null, "1500000",
+            null, null, null, null, null, null, null),
+         "", principal());
+
+      ArgumentCaptor<ChartTargetLineService.EditFields> fields =
+         ArgumentCaptor.forClass(ChartTargetLineService.EditFields.class);
+      verify(targetService).edit(eq("tok"), any(Principal.class), eq("Chart1"), eq(1),
+                                 fields.capture(), eq(""));
+      assertEquals(List.of("lineColor", "to"), fields.getValue().given());
+      assertEquals("1500000", fields.getValue().to());
    }
 
    /** Feature enabled, only {@code targetService} wired -- for the target-line route tests. */
@@ -1207,7 +1366,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1219,7 +1381,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Feature enabled, only {@code highlightService} wired -- for the highlight-region tests. */
@@ -1251,7 +1413,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1263,7 +1428,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Feature enabled, only {@code hierarchyDimensionService} wired -- for the hierarchy-dimension
@@ -1296,7 +1461,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1308,7 +1476,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Feature enabled, {@code sessions}/{@code viewsheetService}/{@code broadcast} wired -- for the save tests. */
@@ -1342,7 +1510,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1354,7 +1525,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    private static ViewsheetAssemblyAgentController controllerWith(
@@ -1388,7 +1559,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1400,7 +1574,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          viewsheetPropertyDialogService);
+                                          viewsheetPropertyDialogService, null, null);
    }
 
    /** Feature enabled, {@code sessions}/{@code propertyService} wired -- for the
@@ -1435,7 +1609,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1447,7 +1624,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    /** Same as the two-arg {@code controllerWith(sessions, propertyService)} above, but with
@@ -1482,7 +1659,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -1494,7 +1674,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(PrintDeviceLayoutPropertyService.class),
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class), mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    // ---------------------------------------------------------------------------
@@ -1604,6 +1784,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * save must build a {@code GLOBAL_SCOPE} {@link AssetEntry} and persist under it, mirroring
     * {@code WorksheetAgentController.save()}'s already-working Save-As.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameOnATemporaryEntrySavesAsANewGlobalAsset() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1648,6 +1829,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * whenever that entry was still {@code TEMPORARY_SCOPE} -- this agent path never did, leaving
     * an orphaned draft file behind on every first save.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOutOfTemporaryScopeDeletesTheOldEntrysAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1680,6 +1862,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /** Companion negative case: an ordinary re-save of an already-permanent entry must not touch
     *  the autosave draft -- there is no first-save transition to clean up after. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOnAnAlreadyPermanentEntryDoesNotDeleteAnAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1732,6 +1915,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A plain save on an already-saved viewsheet (no name) must keep saving in-place. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithoutNameOnAnAlreadySavedEntrySavesInPlace() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1767,6 +1951,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * is chosen separately there via {@code selectFolder()}). Only the leaf segment is validated
     * for banned characters/start character; the path separator itself must not be refused.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsALegalFolderPath() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1783,6 +1968,10 @@ class ViewsheetAssemblyAgentControllerTest {
 
       inetsoft.analytic.composition.ViewsheetService viewsheetService =
          mock(inetsoft.analytic.composition.ViewsheetService.class);
+      // the folder already exists, so save() must not try to create it
+      AssetRepository repository = mock(AssetRepository.class);
+      when(repository.containsEntry(any())).thenReturn(true);
+      when(viewsheetService.getAssetRepository()).thenReturn(repository);
 
       ViewsheetAssemblyAgentController controller = controllerWith(sessions, viewsheetService,
          mock(SheetAgentBroadcastService.class));
@@ -1863,6 +2052,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A name starting with a letter/digit is accepted -- companion positive case. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsANameStartingWithALetterOrDigit() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1928,6 +2118,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** The same collision proceeds once confirmOverwrite:true is passed. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameCollidingButConfirmOverwriteTrueProceeds() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1956,6 +2147,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** No collision (the common case) must not be refused. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameNotCollidingSavesWithoutConfirmation() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1989,6 +2181,7 @@ class ViewsheetAssemblyAgentControllerTest {
    // ---------------------------------------------------------------------------
 
    /** A successful save must flush any pending rename to dependent assets. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveCallsRenameDependencyCascade() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2023,6 +2216,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * renameDep never touches) is reloaded from the just-healed copy and the caller is told so;
     * write-then-renameDep order is unchanged.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsRuntimeFromStorageWhenAPendingRenameWasApplied78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2068,6 +2262,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** R3-1: a just-saved runtime reloads even if its layouts compare unequal to the stored copy. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsEvenWhenLayoutsCompareUnequal78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2113,6 +2308,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a failed reload after save must not fail the save; it is reported as a warning. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReportsWarningWhenTheReloadFailsAfterAPendingRename78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2146,6 +2342,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a save with nothing pending leaves the runtime alone, as before. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveDoesNotReloadRuntimeWhenNoRenameWasPending78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -3374,7 +3571,7 @@ class ViewsheetAssemblyAgentControllerTest {
    void getLayoutDelegatesToTheReadService() throws Exception {
       LayoutReadService readService = mock(LayoutReadService.class);
       LayoutModel expected =
-         new LayoutModel("Print Layout", "print", null, null, null, List.of());
+         new LayoutModel("Print Layout", "print", null, null, null, List.of(), null, null);
       when(readService.get(eq("tok"), any(Principal.class), eq("Print Layout")))
          .thenReturn(expected);
 
@@ -3489,10 +3686,29 @@ class ViewsheetAssemblyAgentControllerTest {
 
       Map<String, Object> result = controller.editLayoutObjects("tok",
          new ViewsheetAssemblyAgentController.LayoutObjectsRequest(
-            "Print Layout", "move_resize", objects, null),
+            "Print Layout", "move_resize", objects, null, null),
          principal());
 
       assertSame(expected, result);
+   }
+
+   @Test
+   void editLayoutObjectsPassesTheFooterAreaAsTheFooterRegion() throws Exception {
+      LayoutMutationService mutationService = mock(LayoutMutationService.class);
+      List<Map<String, Object>> objects = List.of(Map.of("name", "PageNo"));
+
+      ViewsheetAssemblyAgentController controller = controllerWithLayoutServices(
+         mock(LayoutReadService.class), mock(PrintDeviceLayoutPropertyService.class),
+         mutationService, mock(LayoutUndoService.class));
+
+      controller.editLayoutObjects("tok",
+         new ViewsheetAssemblyAgentController.LayoutObjectsRequest(
+            "Print Layout", "add", objects, null, "footer"),
+         principal());
+
+      verify(mutationService).editObjects(eq("tok"), any(Principal.class), eq("Print Layout"),
+                                          eq("add"), eq(VSLayoutService.FOOTER), eq(objects),
+                                          eq(false));
    }
 
    @Test
@@ -3578,7 +3794,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -3590,7 +3809,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           layoutMutationService, layoutUndoService,
                                           mock(VSBookmarkService.class), mock(VSExportService.class),
                                           mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    private static Principal principal() {
@@ -3652,7 +3871,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                             any(Principal.class))).thenReturn(rvs);
 
       ViewsheetSessionService sessions = new ViewsheetSessionService(
-         store, runtimeAccess, mock(SheetAgentBroadcastService.class));
+         store, runtimeAccess, mock(SheetAgentBroadcastService.class), mock(UndoRedoServiceProxy.class));
       ViewsheetReadService reader = mock(ViewsheetReadService.class);
       ViewsheetModel expected = new ViewsheetModel("vs1", List.of());
       when(reader.read(rvs)).thenReturn(expected);
@@ -3662,7 +3881,7 @@ class ViewsheetAssemblyAgentControllerTest {
       assertSame(expected, controller.model(toolbar.sessionToken(), principal()));
    }
 
-   private static SheetAgentFeature featureOn() {
+   static SheetAgentFeature featureOn() {
       SheetAgentFeature feature = mock(SheetAgentFeature.class);
       when(feature.isEnabled()).thenReturn(true);
       return feature;
@@ -3671,7 +3890,7 @@ class ViewsheetAssemblyAgentControllerTest {
    /** A real {@link ViewsheetSessionService} over {@code store}; runtime access is never reached. */
    private static ViewsheetSessionService realSessions(SheetSessionService store) {
       return new ViewsheetSessionService(store, mock(SheetRuntimeAccess.class),
-                                         mock(SheetAgentBroadcastService.class));
+                                         mock(SheetAgentBroadcastService.class), mock(UndoRedoServiceProxy.class));
    }
 
    // ---------------------------------------------------------------------------
@@ -3892,7 +4111,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -3905,7 +4127,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), mock(VSBookmarkService.class),
                                           mock(VSExportService.class), mock(SecurityEngine.class),
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    // ---------------------------------------------------------------------------
@@ -3939,7 +4161,7 @@ class ViewsheetAssemblyAgentControllerTest {
             "Q1 Report", "shared", "admin", true, true, false),
          new ViewsheetAssemblyAgentController.BookmarkInfo(
             "My View", "private", "admin", false, false, true)
-      ), result);
+      ), legacyFields(result));
    }
 
    /**
@@ -3977,7 +4199,7 @@ class ViewsheetAssemblyAgentControllerTest {
             "Q1 Report", "shared", "admin", true, true, true),
          new ViewsheetAssemblyAgentController.BookmarkInfo(
             "Q1 Report", "private", "caller", false, false, false)
-      ), result);
+      ), legacyFields(result));
    }
 
    @Test
@@ -4146,6 +4368,235 @@ class ViewsheetAssemblyAgentControllerTest {
       }
    }
 
+   /** Bug #80112: (Home) is the initial view; only the first user to open the dashboard may update it. */
+   @Test
+   void updateBookmark_homeRefusedWhenAnotherUsersSheetHoldsTheLock() throws Exception {
+      inetsoft.uql.asset.AssetEntry entry = homeEntry();
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(engine.getLockOwner(any())).thenReturn(new IdentityID("first", "host-org").convertToKey());
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> updateHome(entry, engine, vsBookmarkService));
+
+      assertTrue(ex.getMessage().contains("(Home)"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("first user to open the dashboard"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("first"), ex.getMessage());
+      verify(vsBookmarkService, never()).addBookmarkToViewSheet(any(), any(), anyInt(),
+         anyBoolean(), anyBoolean(), any(Principal.class), any(Principal.class));
+      // the check must not leave its flag on the shared entry
+      assertNull(entry.getProperty("homeBookmarkSaved"));
+   }
+
+   @Test
+   void updateBookmark_homeAllowedForTheFirstOpener() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(engine.getLockOwner(any())).thenReturn(ownerKeyOfCaller());
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+
+      updateHome(homeEntry(), engine, vsBookmarkService);
+
+      verify(vsBookmarkService).addBookmarkToViewSheet(any(), eq("(Home)"), anyInt(),
+         anyBoolean(), eq(true), any(Principal.class), any(Principal.class));
+   }
+
+   @Test
+   void updateBookmark_homeAllowedWhenNoOtherSheetIsOpen() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(engine.getLockOwner(any())).thenReturn(null);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+
+      updateHome(homeEntry(), engine, vsBookmarkService);
+
+      verify(vsBookmarkService).addBookmarkToViewSheet(any(), eq("(Home)"), anyInt(),
+         anyBoolean(), eq(true), any(Principal.class), any(Principal.class));
+   }
+
+   @Test
+   void updateBookmark_otherBookmarksAreNotSubjectToTheFirstOpenerRule() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEntry()).thenReturn(homeEntry());
+      when(rvs.checkBookmark(eq("Q1 Report"), any(IdentityID.class))).thenReturn(true);
+      when(rvs.containsBookmark(eq("Q1 Report"), any(IdentityID.class))).thenReturn(true);
+      wireMutate(sessions, rvs);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      MessageCommand ok = new MessageCommand();
+      ok.setType(MessageCommand.Type.OK);
+      when(vsBookmarkService.addBookmarkToViewSheet(any(), any(), anyInt(), anyBoolean(),
+         anyBoolean(), any(Principal.class), any(Principal.class))).thenReturn(ok);
+
+      controllerForBookmarks(sessions, vsBookmarkService, permissionDenied(), engine).updateBookmark(
+         "tok", new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", null, null),
+         principal());
+
+      verify(engine, never()).getLockOwner(any());
+   }
+
+   /** Bug #80165: (Home) is written into the dashboard asset, after every refusal check. */
+   @Test
+   void updateBookmark_homeWritesTheAssetBetweenTheChecksAndTheOwnStoreWrite() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(engine.getLockOwner(any())).thenReturn(null);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+
+      updateHome(homeEntry(), engine, vsBookmarkService);
+
+      InOrder order = org.mockito.Mockito.inOrder(vsBookmarkService);
+      order.verify(vsBookmarkService).checkAddBookmark(any(), eq("(Home)"), eq(true),
+         any(Principal.class), any(Principal.class));
+      order.verify(vsBookmarkService).saveHomeBookmarkAsset(any(), any(), any(), any(), any());
+      order.verify(vsBookmarkService).addBookmarkToViewSheet(any(), eq("(Home)"), anyInt(),
+         anyBoolean(), eq(true), any(Principal.class), any(Principal.class));
+   }
+
+   @Test
+   void updateBookmark_homeRefusedByLockWritesNothing() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(engine.getLockOwner(any())).thenReturn(new IdentityID("first", "host-org").convertToKey());
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+
+      assertThrows(IllegalArgumentException.class,
+         () -> updateHome(homeEntry(), engine, vsBookmarkService));
+
+      verify(vsBookmarkService, never()).saveHomeBookmarkAsset(any(), any(), any(), any(), any());
+   }
+
+   @Test
+   void updateBookmark_homeWithoutWritePermissionIsRefusedAndNothingIsWritten() throws Exception {
+      try(org.mockito.MockedStatic<XSessionService> sessionService =
+             mockStatic(XSessionService.class))
+      {
+         sessionService.when(XSessionService::getService).thenReturn(new XSessionService());
+         homeWithoutWritePermission();
+      }
+   }
+
+   private void homeWithoutWritePermission() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      AssetRepository repo = mock(AssetRepository.class);
+      when(engine.getAssetRepository()).thenReturn(repo);
+      when(engine.getLockOwner(any())).thenReturn(null);
+      when(repo.containsEntry(any())).thenReturn(true);
+      org.mockito.Mockito.doThrow(new MessageException("Write access denied")).when(repo)
+         .checkAssetPermission(any(), any(), eq(ResourceAction.WRITE));
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      IdentityID id = IdentityID.getIdentityIDFromKey("admin");
+      SRPrincipal wiz = new SRPrincipal(id, new IdentityID[0], new String[0], id.orgID, 1L);
+      wiz.setProperty("wiz", "true");
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> updateHome(homeEntry(), engine, vsBookmarkService, wiz));
+
+      assertTrue(ex.getMessage().contains("(Home)"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Write access denied"), ex.getMessage());
+      verify(vsBookmarkService, never()).saveHomeBookmarkAsset(any(), any(), any(), any(), any());
+      verify(vsBookmarkService, never()).addBookmarkToViewSheet(any(), any(), anyInt(),
+         anyBoolean(), anyBoolean(), any(Principal.class), any(Principal.class));
+   }
+
+   @Test
+   void updateBookmark_homeEngineRefusalIsReportedByNameAndOwnStoreIsNotWritten() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      when(engine.getLockOwner(any())).thenReturn(null);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      when(vsBookmarkService.saveHomeBookmarkAsset(any(), any(), any(), any(), any()))
+         .thenThrow(new MessageException("Asset is locked"));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> updateHome(homeEntry(), engine, vsBookmarkService, principal(), false));
+
+      assertTrue(ex.getMessage().contains("(Home)"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Asset is locked"), ex.getMessage());
+      verify(vsBookmarkService, never()).addBookmarkToViewSheet(any(), any(), anyInt(),
+         anyBoolean(), anyBoolean(), any(Principal.class), any(Principal.class));
+   }
+
+   @Test
+   void updateBookmark_nonHomeNeverWritesTheAsset() throws Exception {
+      inetsoft.analytic.composition.ViewsheetService engine =
+         mock(inetsoft.analytic.composition.ViewsheetService.class);
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEntry()).thenReturn(homeEntry());
+      when(rvs.checkBookmark(eq("Q1 Report"), any(IdentityID.class))).thenReturn(true);
+      when(rvs.containsBookmark(eq("Q1 Report"), any(IdentityID.class))).thenReturn(true);
+      wireMutate(sessions, rvs);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      MessageCommand ok = new MessageCommand();
+      ok.setType(MessageCommand.Type.OK);
+      when(vsBookmarkService.addBookmarkToViewSheet(any(), any(), anyInt(), anyBoolean(),
+         anyBoolean(), any(Principal.class), any(Principal.class))).thenReturn(ok);
+
+      controllerForBookmarks(sessions, vsBookmarkService, permissionDenied(), engine).updateBookmark(
+         "tok", new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", null, null),
+         principal());
+
+      verify(vsBookmarkService, never()).saveHomeBookmarkAsset(any(), any(), any(), any(), any());
+   }
+
+   private static inetsoft.uql.asset.AssetEntry homeEntry() {
+      return new inetsoft.uql.asset.AssetEntry(inetsoft.uql.asset.AssetRepository.GLOBAL_SCOPE,
+         inetsoft.uql.asset.AssetEntry.Type.VIEWSHEET, "Dash", null, "host-org");
+   }
+
+   private static String ownerKeyOfCaller() {
+      return principal().getName();
+   }
+
+   private static void updateHome(inetsoft.uql.asset.AssetEntry entry,
+                                  inetsoft.analytic.composition.ViewsheetService engine,
+                                  VSBookmarkService vsBookmarkService) throws Exception
+   {
+      updateHome(entry, engine, vsBookmarkService, principal(), true);
+   }
+
+   private static void updateHome(inetsoft.uql.asset.AssetEntry entry,
+                                  inetsoft.analytic.composition.ViewsheetService engine,
+                                  VSBookmarkService vsBookmarkService, Principal caller)
+      throws Exception
+   {
+      updateHome(entry, engine, vsBookmarkService, caller, true);
+   }
+
+   private static void updateHome(inetsoft.uql.asset.AssetEntry entry,
+                                  inetsoft.analytic.composition.ViewsheetService engine,
+                                  VSBookmarkService vsBookmarkService, Principal caller,
+                                  boolean stubSave) throws Exception
+   {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getEntry()).thenReturn(entry);
+      when(rvs.bookmarkUpdated(eq("(Home)"), any(IdentityID.class))).thenReturn(false);
+      when(rvs.checkBookmark(eq("(Home)"), any(IdentityID.class))).thenReturn(true);
+      when(rvs.containsBookmark(eq("(Home)"), any(IdentityID.class))).thenReturn(true);
+      wireMutate(sessions, rvs);
+      MessageCommand ok = new MessageCommand();
+      ok.setType(MessageCommand.Type.OK);
+      when(vsBookmarkService.addBookmarkToViewSheet(any(), any(), anyInt(), anyBoolean(),
+         anyBoolean(), any(Principal.class), any(Principal.class))).thenReturn(ok);
+      when(vsBookmarkService.checkAddBookmark(any(), any(), anyBoolean(), any(Principal.class),
+         any(Principal.class))).thenReturn(ok);
+
+      if(stubSave) {
+         when(vsBookmarkService.saveHomeBookmarkAsset(any(), any(), any(), any(), any()))
+            .thenReturn(true);
+      }
+
+      controllerForBookmarks(sessions, vsBookmarkService, permissionDenied(), engine).updateBookmark(
+         "tok", new ViewsheetAssemblyAgentController.SaveBookmarkRequest("(Home)", null, null),
+         caller);
+   }
+
    @Test
    void updateBookmark_succeedsNormallyWhenNoConflict() throws Exception {
       ViewsheetSessionService sessions = realMutatingSessions();
@@ -4185,10 +4636,107 @@ class ViewsheetAssemblyAgentControllerTest {
             new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", null, null),
             principal()));
       assertTrue(thrown.getMessage().contains("was modified by someone else"));
-      verifyNoInteractions(vsBookmarkService);
+      verify(vsBookmarkService, never()).addBookmarkToViewSheet(
+         any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any(), any());
       // The ordering fix itself: bookmarkUpdated must be checked BEFORE requireOwnBookmark's own
       // containsBookmark call ever refreshes the in-memory baseline it needs to compare against.
       verify(rvs, never()).containsBookmark(anyString(), any(IdentityID.class));
+   }
+
+   /**
+    * Bug #80108 -- the conflict check must key on the bookmark's real owner, not the caller.
+    * Stubs use eq(owner) so an owner mix-up cannot pass.
+    */
+   @Test
+   void updateBookmark_otherOwnersWritableBookmark_staleBaseline_isRefused() throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      IdentityID ownerA = IdentityID.getIdentityIDFromKey("alice");
+      when(rvs.bookmarkUpdated("Team View", ownerA)).thenReturn(true);
+      when(rvs.bookmarkUpdated("Team View", caller)).thenReturn(false);
+      when(rvs.checkBookmark("Team View", ownerA)).thenReturn(true);
+      wireMutate(sessions, rvs);
+
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      when(vsBookmarkService.getVisibleBookmarks(any(), any())).thenReturn(List.of(
+         new VSBookmarkInfo("Team View", VSBookmarkInfo.ALLSHARE, ownerA, false,
+                            System.currentTimeMillis())));
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> controller.updateBookmark("tok",
+            new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Team View", null, null),
+            principal()));
+      assertTrue(thrown.getMessage().contains("Team View"));
+      assertTrue(thrown.getMessage().contains("modified by someone else"));
+      verify(rvs).bookmarkUpdated("Team View", ownerA);
+      verify(vsBookmarkService, never()).addBookmarkToViewSheet(
+         any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any(), any());
+      verify(rvs, never()).containsBookmark(anyString(), any(IdentityID.class));
+      verify(rvs, never()).bookmarkWritable(anyString(), any(IdentityID.class));
+   }
+
+   @Test
+   void updateBookmark_otherOwnersWritableBookmark_notStale_proceeds() throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      IdentityID ownerA = IdentityID.getIdentityIDFromKey("alice");
+      when(rvs.bookmarkUpdated("Team View", ownerA)).thenReturn(false);
+      when(rvs.checkBookmark("Team View", ownerA)).thenReturn(true);
+      when(rvs.containsBookmark(eq("Team View"), any(IdentityID.class))).thenReturn(false);
+      when(rvs.bookmarkWritable("Team View", ownerA)).thenReturn(true);
+      wireMutate(sessions, rvs);
+
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      when(vsBookmarkService.getVisibleBookmarks(any(), any())).thenReturn(List.of(
+         new VSBookmarkInfo("Team View", VSBookmarkInfo.ALLSHARE, ownerA, false,
+                            System.currentTimeMillis())));
+      MessageCommand ok = new MessageCommand();
+      ok.setType(MessageCommand.Type.OK);
+      when(vsBookmarkService.addBookmarkToViewSheet(eq(rvs), eq("Team View"), anyInt(),
+         anyBoolean(), eq(true), any(Principal.class), any(Principal.class))).thenReturn(ok);
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      controller.updateBookmark("tok",
+         new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Team View", null, null),
+         principal());
+
+      verify(rvs).bookmarkUpdated("Team View", ownerA);
+      verify(vsBookmarkService).addBookmarkToViewSheet(eq(rvs), eq("Team View"), anyInt(),
+         anyBoolean(), eq(true), any(Principal.class), any(Principal.class));
+   }
+
+   @Test
+   void updateBookmark_sameNameOwnedByCallerAndOther_usesCallersOwn() throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      IdentityID ownerA = IdentityID.getIdentityIDFromKey("alice");
+      when(rvs.bookmarkUpdated("Team View", ownerA)).thenReturn(true);
+      when(rvs.bookmarkUpdated("Team View", caller)).thenReturn(false);
+      when(rvs.checkBookmark("Team View", caller)).thenReturn(true);
+      when(rvs.containsBookmark("Team View", caller)).thenReturn(true);
+      wireMutate(sessions, rvs);
+
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      when(vsBookmarkService.getVisibleBookmarks(any(), any())).thenReturn(List.of(
+         new VSBookmarkInfo("Team View", VSBookmarkInfo.ALLSHARE, ownerA, false,
+                            System.currentTimeMillis()),
+         new VSBookmarkInfo("Team View", VSBookmarkInfo.PRIVATE, caller, false,
+                            System.currentTimeMillis())));
+      MessageCommand ok = new MessageCommand();
+      ok.setType(MessageCommand.Type.OK);
+      when(vsBookmarkService.addBookmarkToViewSheet(eq(rvs), eq("Team View"), anyInt(),
+         anyBoolean(), eq(true), any(Principal.class), any(Principal.class))).thenReturn(ok);
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      controller.updateBookmark("tok",
+         new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Team View", null, null),
+         principal());
+
+      verify(rvs).bookmarkUpdated("Team View", caller);
+      verify(rvs, never()).bookmarkUpdated("Team View", ownerA);
    }
 
    @Test
@@ -4214,7 +4762,8 @@ class ViewsheetAssemblyAgentControllerTest {
             new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", null, null),
             principal()));
       assertTrue(thrown.getMessage().contains("was deleted by someone else"));
-      verifyNoInteractions(vsBookmarkService);
+      verify(vsBookmarkService, never()).addBookmarkToViewSheet(
+         any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any(), any());
       verify(rvs, never()).containsBookmark(anyString(), any(IdentityID.class));
    }
 
@@ -4352,6 +4901,10 @@ class ViewsheetAssemblyAgentControllerTest {
       when(vsBookmarkService.addBookmarkToViewSheet(eq(rvs), eq(VSBookmark.HOME_BOOKMARK),
          anyInt(), anyBoolean(), eq(true), any(Principal.class), any(Principal.class)))
          .thenReturn(ok);
+      when(vsBookmarkService.checkAddBookmark(any(), any(), anyBoolean(), any(Principal.class),
+         any(Principal.class))).thenReturn(ok);
+      when(vsBookmarkService.saveHomeBookmarkAsset(any(), any(), any(), any(), any()))
+         .thenReturn(true);
 
       ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
       controller.updateBookmark("tok",
@@ -4449,6 +5002,76 @@ class ViewsheetAssemblyAgentControllerTest {
          () -> controller.setDefaultBookmark("tok",
             new ViewsheetAssemblyAgentController.BookmarkNameRequest("Missing"), principal()));
       assertTrue(thrown.getMessage().contains("no bookmark named"));
+   }
+
+   /** Bug #80168: set_default_bookmark runs setDefault for the given principal/entry org combo. */
+   private RuntimeViewsheet setDefaultOnOrgs(String entryOrg, String principalOrg,
+                                              boolean globallyVisible) throws Exception
+   {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.containsBookmark(eq("Q1 Report"), any(IdentityID.class))).thenReturn(true);
+      wireMutate(sessions, rvs);
+      stubSavedAsset(rvs);
+      AssetEntry entry = mock(AssetEntry.class);
+      when(entry.getOrgID()).thenReturn(entryOrg);
+      when(rvs.getEntry()).thenReturn(entry);
+      inetsoft.uql.XPrincipal user = mock(inetsoft.uql.XPrincipal.class);
+      when(user.getOrgId()).thenReturn(principalOrg);
+      when(user.getName()).thenReturn("admin");
+
+      ViewsheetAssemblyAgentController controller =
+         controllerForBookmarks(sessions, mock(VSBookmarkService.class));
+
+      try(MockedStatic<inetsoft.sree.internal.SUtil> sutil =
+             mockStatic(inetsoft.sree.internal.SUtil.class))
+      {
+         sutil.when(() -> inetsoft.sree.internal.SUtil.isDefaultVSGloballyVisible(user))
+            .thenReturn(globallyVisible);
+         controller.setDefaultBookmark("tok",
+            new ViewsheetAssemblyAgentController.BookmarkNameRequest("Q1 Report"), user);
+      }
+
+      return rvs;
+   }
+
+   @Test
+   void setDefaultBookmark_refusesOtherOrgUserOnDefaultOrgDashboard() throws Exception {
+      String defaultOrg = inetsoft.sree.security.Organization.getDefaultOrganizationID();
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      wireMutate(sessions, rvs);
+      stubSavedAsset(rvs);
+      AssetEntry entry = mock(AssetEntry.class);
+      when(entry.getOrgID()).thenReturn(defaultOrg);
+      when(rvs.getEntry()).thenReturn(entry);
+      inetsoft.uql.XPrincipal user = mock(inetsoft.uql.XPrincipal.class);
+      when(user.getOrgId()).thenReturn("orgA");
+      ViewsheetAssemblyAgentController controller =
+         controllerForBookmarks(sessions, mock(VSBookmarkService.class));
+
+      try(MockedStatic<inetsoft.sree.internal.SUtil> sutil =
+             mockStatic(inetsoft.sree.internal.SUtil.class))
+      {
+         sutil.when(() -> inetsoft.sree.internal.SUtil.isDefaultVSGloballyVisible(user))
+            .thenReturn(true);
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> controller.setDefaultBookmark("tok",
+               new ViewsheetAssemblyAgentController.BookmarkNameRequest("Q1 Report"), user));
+         assertTrue(thrown.getMessage().startsWith("set_default_bookmark: "));
+         assertTrue(thrown.getMessage().contains(Catalog.getCatalog()
+            .getString(VSBookmarkService.DEFAULT_ORG_DENIED_KEY)));
+      }
+
+      verify(rvs, never()).setDefaultBookmark(any());
+   }
+
+   @Test
+   void setDefaultBookmark_allowsSameOrgNonDefaultOrgEntryAndSiteAdmin() throws Exception {
+      String defaultOrg = inetsoft.sree.security.Organization.getDefaultOrganizationID();
+      verify(setDefaultOnOrgs(defaultOrg, defaultOrg, true)).setDefaultBookmark(any());
+      verify(setDefaultOnOrgs("some-other-org-entry", "orgA", true)).setDefaultBookmark(any());
+      verify(setDefaultOnOrgs(defaultOrg, "orgA", false)).setDefaultBookmark(any());
    }
 
    @Test
@@ -4565,6 +5188,29 @@ class ViewsheetAssemblyAgentControllerTest {
          captor.getValue().vsBookmarkInfoModel().owner());
    }
 
+   /** Bug #79947: a MessageException from the Home hop must reach the agent with its text. */
+   @Test
+   void gotoBookmark_surfacesMessageExceptionTextAsPairingException() throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      wireMutate(sessions, rvs);
+
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      doThrow(new inetsoft.util.MessageException(
+         "Cannot go to (Home): the viewsheet has not been saved yet. Save the viewsheet first."))
+         .when(vsBookmarkService).gotoBookmark(any(), any(), any(), any(), any());
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      inetsoft.web.wiz.pairing.PairingException thrown = assertThrows(
+         inetsoft.web.wiz.pairing.PairingException.class,
+         () -> controller.gotoBookmark("tok",
+            new ViewsheetAssemblyAgentController.GotoBookmarkRequest("(Home)", null), "",
+            principal()));
+      assertTrue(thrown.getMessage().contains("(Home)")
+                    && thrown.getMessage().contains("Save the viewsheet first"),
+                 thrown.getMessage());
+   }
+
    @Test
    void gotoBookmark_resolvesByExplicitOwnerAmongSeveralVisible() throws Exception {
       ViewsheetSessionService sessions = realMutatingSessions();
@@ -4606,6 +5252,99 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(vsBookmarkService).gotoBookmark(eq("runtime-1"), any(VSEditBookmarkEvent.class),
          any(Principal.class), any(), eq(""));
+   }
+
+   /** A runtime whose sheet has one Form table with an already-built lens (pending or not). */
+   private static RuntimeViewsheet rvsWithFormTable(boolean pending) {
+      inetsoft.uql.viewsheet.TableVSAssembly table = mock(inetsoft.uql.viewsheet.TableVSAssembly.class);
+      inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo info =
+         mock(inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo.class);
+      when(info.isForm()).thenReturn(true);
+      doReturn(info).when(table).getInfo();
+      when(table.getAbsoluteName()).thenReturn("AdminTable");
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssemblies(true)).thenReturn(new inetsoft.uql.asset.Assembly[] { table });
+      inetsoft.report.composition.FormTableLens lens =
+         mock(inetsoft.report.composition.FormTableLens.class);
+      when(lens.isChanged()).thenReturn(pending);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getCachedFormTableLens("AdminTable")).thenReturn(lens);
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      when(rvs.containsBookmark(anyString(), any(IdentityID.class))).thenReturn(true);
+      return rvs;
+   }
+
+   /**
+    * Bug #80876: goto_bookmark resets the whole sheet, dropping a Form table's pending edits. It
+    * is refused before the runtime is touched, naming the table, for an ordinary bookmark and for
+    * (Home).
+    */
+   @org.junit.jupiter.params.ParameterizedTest
+   @org.junit.jupiter.params.provider.ValueSource(strings = { "Q1 Report", "(Home)" })
+   void gotoBookmark_isRefusedWhileAFormTableHasPendingEdits(String bookmark) throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = rvsWithFormTable(true);
+      wireMutate(sessions, rvs);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> controller.gotoBookmark("tok",
+            new ViewsheetAssemblyAgentController.GotoBookmarkRequest(bookmark, null), "",
+            principal()));
+
+      assertTrue(thrown.getMessage().contains("AdminTable"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("pending (not yet applied) row edits"),
+                 thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("discardPending: true"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Nothing was changed"), thrown.getMessage());
+      verify(vsBookmarkService, never()).gotoBookmark(any(), any(), any(), any(), any());
+      verify(rvs, never()).resetUserBookmark(any());
+      verify(rvs, never()).gotoBookmark(any(), any(), any());
+   }
+
+   @Test
+   void gotoBookmark_proceedsWithDiscardPending() throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      wireMutate(sessions, rvsWithFormTable(true));
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      controller.gotoBookmark("tok",
+         new ViewsheetAssemblyAgentController.GotoBookmarkRequest("Q1 Report", null, true), "",
+         principal());
+
+      verify(vsBookmarkService).gotoBookmark(eq("runtime-1"), any(VSEditBookmarkEvent.class),
+         any(Principal.class), any(), eq(""));
+   }
+
+   @Test
+   void gotoBookmark_proceedsWhenNoFormTableHasPendingEdits() throws Exception {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      wireMutate(sessions, rvsWithFormTable(false));
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      controller.gotoBookmark("tok",
+         new ViewsheetAssemblyAgentController.GotoBookmarkRequest("Q1 Report", null), "",
+         principal());
+
+      verify(vsBookmarkService).gotoBookmark(eq("runtime-1"), any(VSEditBookmarkEvent.class),
+         any(Principal.class), any(), eq(""));
+   }
+
+   @Test
+   void gotoBookmarkRequest_absentDiscardPendingDeserializesToNull() throws Exception {
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+
+      assertNull(mapper.readValue("{\"name\":\"b\"}",
+         ViewsheetAssemblyAgentController.GotoBookmarkRequest.class).discardPending());
+      assertEquals(Boolean.TRUE, mapper.readValue("{\"name\":\"b\",\"discardPending\":true}",
+         ViewsheetAssemblyAgentController.GotoBookmarkRequest.class).discardPending());
    }
 
    // ---------------------------------------------------------------------------
@@ -4900,7 +5639,7 @@ class ViewsheetAssemblyAgentControllerTest {
          () -> controller.updateBookmark("tok",
             new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", null, null),
             () -> "user0"));
-      assertTrue(thrown.getMessage().contains("owned by someone else"));
+      assertTrue(thrown.getMessage().contains("shared read-only by"));
       verify(rvs).bookmarkWritable(eq("Q1 Report"), eq(admin));
       verify(vsBookmarkService, never()).addBookmarkToViewSheet(
          any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any(), any());
@@ -5470,7 +6209,550 @@ class ViewsheetAssemblyAgentControllerTest {
             VSBookmark.HOME_BOOKMARK, "shared", "admin", true, false, true),
          new ViewsheetAssemblyAgentController.BookmarkInfo(
             "My View", "private", "admin", false, false, false)
-      ), controller.listBookmarks("tok", principal()));
+      ), legacyFields(controller.listBookmarks("tok", principal())));
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #80466 -- bookmark details in list_bookmarks, Override / Re-add on update_bookmark
+   // ---------------------------------------------------------------------------
+
+   private static final long T_CREATED = 1_700_000_000_000L;   // 2023-11-14T22:13:20Z
+   private static final long T_MODIFIED = 1_700_100_000_000L;
+   private static final long T_ACCESSED = 1_700_200_000_000L;
+
+   @Test
+   void listBookmarks_reportsAliasLabelAndIsoTimes_whenSecurityEnabled() throws Exception {
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(sessions.resolve(eq("tok"), any(Principal.class))).thenReturn(rvs);
+
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      IdentityID alice = IdentityID.getIdentityIDFromKey("alice");
+      VSBookmarkInfo home = new VSBookmarkInfo(VSBookmark.HOME_BOOKMARK, VSBookmarkInfo.PRIVATE,
+                                               caller, true, System.currentTimeMillis());
+      VSBookmarkInfo mine = new VSBookmarkInfo("Team View", VSBookmarkInfo.PRIVATE, caller, false,
+                                               T_MODIFIED, T_ACCESSED, T_CREATED);
+      VSBookmarkInfo hers = new VSBookmarkInfo("Team View", VSBookmarkInfo.ALLSHARE, alice, false,
+                                               T_MODIFIED, -1, T_CREATED);
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      when(vsBookmarkService.getVisibleBookmarks(any(), any()))
+         .thenReturn(List.of(home, mine, hers));
+      SecurityEngine securityEngine = permissionDenied();
+      when(securityEngine.isSecurityEnabled()).thenReturn(true);
+      ViewsheetAssemblyAgentController controller =
+         spy(controllerForBookmarks(sessions, vsBookmarkService, securityEngine));
+      doReturn("Alice Liddell").when(controller).userAlias(alice);
+      doReturn("Administrator").when(controller).userAlias(caller);
+
+      List<ViewsheetAssemblyAgentController.BookmarkInfo> result =
+         controller.listBookmarks("tok", principal());
+
+      ViewsheetAssemblyAgentController.BookmarkInfo homeInfo = result.get(0);
+      ViewsheetAssemblyAgentController.BookmarkInfo own = result.get(1);
+      ViewsheetAssemblyAgentController.BookmarkInfo other = result.get(2);
+
+      assertEquals(VSBookmark.HOME_BOOKMARK, homeInfo.name());
+      assertNull(homeInfo.createdTime());
+      assertNull(homeInfo.lastModified());
+      assertNull(homeInfo.lastAccessed());
+
+      // the caller's own bookmark reads as its bare name even with security on
+      assertEquals("Team View", own.label());
+      assertEquals("Administrator", own.ownerAlias());
+      assertEquals("2023-11-14T22:13:20Z", own.createdTime());
+      assertEquals("2023-11-16T02:00:00Z", own.lastModified());
+      assertEquals("2023-11-17T05:46:40Z", own.lastAccessed());
+
+      // another user's bookmark reads "name(ownerAlias)", exactly the Viewer's label; the bare
+      // owner (what goto_bookmark/update_bookmark 'owner' takes) is unchanged
+      assertEquals("Team View(Alice Liddell)", other.label());
+      assertEquals("Alice Liddell", other.ownerAlias());
+      assertEquals("alice", other.owner());
+      assertEquals("shared", other.type());
+      assertEquals("2023-11-16T02:00:00Z", other.lastModified());
+      assertNull(other.lastAccessed());
+   }
+
+   @Test
+   void listBookmarks_labelIsNameAndNoAlias_whenSecurityDisabled() throws Exception {
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(sessions.resolve(eq("tok"), any(Principal.class))).thenReturn(rvs);
+
+      IdentityID alice = IdentityID.getIdentityIDFromKey("alice");
+      VSBookmarkService vsBookmarkService = mock(VSBookmarkService.class);
+      when(vsBookmarkService.getVisibleBookmarks(any(), any())).thenReturn(List.of(
+         new VSBookmarkInfo("Team View", VSBookmarkInfo.ALLSHARE, alice, false,
+                            T_MODIFIED, T_ACCESSED, T_CREATED)));
+      ViewsheetAssemblyAgentController controller = controllerForBookmarks(sessions, vsBookmarkService);
+
+      ViewsheetAssemblyAgentController.BookmarkInfo info =
+         controller.listBookmarks("tok", principal()).get(0);
+
+      assertEquals("Team View", info.label());
+      assertNull(info.ownerAlias());
+      assertEquals("alice", info.owner());
+      assertEquals("2023-11-14T22:13:20Z", info.createdTime());
+   }
+
+   @Test
+   void bookmarkRecords_jsonShapes() throws Exception {
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+
+      ViewsheetAssemblyAgentController.SaveBookmarkRequest plain = mapper.readValue(
+         "{\"name\":\"x\"}", ViewsheetAssemblyAgentController.SaveBookmarkRequest.class);
+      assertEquals("x", plain.name());
+      assertNull(plain.onConflict());
+      assertNull(plain.owner());
+
+      ViewsheetAssemblyAgentController.SaveBookmarkRequest full = mapper.readValue(
+         "{\"name\":\"x\",\"type\":\"shared\",\"readOnly\":false," +
+            "\"onConflict\":\"override\",\"owner\":\"alice\"}",
+         ViewsheetAssemblyAgentController.SaveBookmarkRequest.class);
+      assertEquals("override", full.onConflict());
+      assertEquals("alice", full.owner());
+      assertEquals("shared", full.type());
+
+      com.fasterxml.jackson.databind.JsonNode json = mapper.readTree(mapper.writeValueAsString(
+         new ViewsheetAssemblyAgentController.UpdateBookmarkResult("modified", "override", "alice")));
+      assertEquals("modified", json.get("conflict").asText());
+      assertEquals("override", json.get("resolution").asText());
+      assertEquals("alice", json.get("owner").asText());
+
+      com.fasterxml.jackson.databind.JsonNode info = mapper.readTree(mapper.writeValueAsString(
+         new ViewsheetAssemblyAgentController.BookmarkInfo(
+            "n", "shared", "alice", false, false, false, "Alice", "n(Alice)", "c", "m", "a")));
+      for(String key : List.of("name", "type", "owner", "readOnly", "isDefault", "isCurrent",
+                               "ownerAlias", "label", "createdTime", "lastModified",
+                               "lastAccessed"))
+      {
+         assertTrue(info.has(key), key);
+      }
+   }
+
+   /** Builds a controller + runtime for the update tests; the service answers OK to every write. */
+   private record UpdateFixture(RuntimeViewsheet rvs, VSBookmarkService service,
+                                ViewsheetAssemblyAgentController controller) {}
+
+   private static UpdateFixture updateFixture(List<VSBookmarkInfo> visible,
+                                              SecurityEngine securityEngine) throws Exception
+   {
+      ViewsheetSessionService sessions = realMutatingSessions();
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      wireMutate(sessions, rvs);
+      VSBookmarkService service = mock(VSBookmarkService.class);
+      when(service.getVisibleBookmarks(any(), any())).thenReturn(visible);
+      MessageCommand ok = new MessageCommand();
+      ok.setType(MessageCommand.Type.OK);
+      when(service.addBookmarkToViewSheet(eq(rvs), anyString(), anyInt(), anyBoolean(), eq(true),
+                                          any(Principal.class), any(Principal.class)))
+         .thenReturn(ok);
+      return new UpdateFixture(rvs, service,
+                               controllerForBookmarks(sessions, service, securityEngine));
+   }
+
+   private static UpdateFixture updateFixture(List<VSBookmarkInfo> visible) throws Exception {
+      return updateFixture(visible, permissionDenied());
+   }
+
+   private static ViewsheetAssemblyAgentController.SaveBookmarkRequest updateRequest(
+      String name, String onConflict, String owner)
+   {
+      return new ViewsheetAssemblyAgentController.SaveBookmarkRequest(
+         name, null, null, onConflict, owner);
+   }
+
+   private static VSBookmarkInfo bookmark(String name, int type, String owner, boolean readOnly) {
+      return new VSBookmarkInfo(name, type, IdentityID.getIdentityIDFromKey(owner), readOnly,
+                                T_MODIFIED, T_ACCESSED, T_CREATED);
+   }
+
+   private static void verifyNothingWritten(UpdateFixture f) throws Exception {
+      verify(f.service(), never()).addBookmarkToViewSheet(
+         any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any(), any());
+   }
+
+   private static String principalName(UpdateFixture f, int type, boolean readOnly, String name)
+      throws Exception
+   {
+      org.mockito.ArgumentCaptor<Principal> owner = org.mockito.ArgumentCaptor.forClass(Principal.class);
+      verify(f.service()).addBookmarkToViewSheet(eq(f.rvs()), eq(name), eq(type), eq(readOnly),
+                                                 eq(true), owner.capture(), any(Principal.class));
+      // the owner principal carries the identity key ("name~;~org"), as the existing path does
+      return IdentityID.getIdentityIDFromKey(owner.getValue().getName()).getName();
+   }
+
+   @Test
+   void updateBookmark_override_overwritesAModifiedBookmark_andReportsIt() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Q1 Report", VSBookmarkInfo.ALLSHARE, "admin", false)));
+      when(f.rvs().bookmarkUpdated("Q1 Report", caller)).thenReturn(true);
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(true);
+      when(f.rvs().containsBookmark("Q1 Report", caller)).thenReturn(true);
+
+      ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+         f.controller().updateBookmark("tok", updateRequest("Q1 Report", "override", null),
+                                       principal());
+
+      assertEquals("modified", result.conflict());
+      assertEquals("override", result.resolution());
+      assertEquals("admin", result.owner());
+      assertEquals("admin", principalName(f, VSBookmarkInfo.ALLSHARE, false, "Q1 Report"));
+   }
+
+   @Test
+   void updateBookmark_withoutOnConflict_modifiedRefusalNamesTheChoice() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)));
+      when(f.rvs().bookmarkUpdated("Q1 Report", caller)).thenReturn(true);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> f.controller().updateBookmark("tok", updateRequest("Q1 Report", null, null),
+                                             principal()));
+
+      assertTrue(thrown.getMessage().contains("was modified by someone else"));
+      assertTrue(thrown.getMessage().contains("onConflict:'override'"));
+      assertTrue(thrown.getMessage().contains("goto_bookmark"));
+      verifyNothingWritten(f);
+   }
+
+   @Test
+   void updateBookmark_onConflictWithNoConflict_savesAndReportsNone() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+
+      for(String choice : List.of("override", "readd")) {
+         UpdateFixture f = updateFixture(List.of(
+            bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)));
+         when(f.rvs().bookmarkUpdated("Q1 Report", caller)).thenReturn(false);
+         when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(true);
+         when(f.rvs().containsBookmark("Q1 Report", caller)).thenReturn(true);
+
+         ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+            f.controller().updateBookmark("tok", updateRequest("Q1 Report", choice, null),
+                                          principal());
+
+         assertEquals("none", result.conflict(), choice);
+         assertEquals("none", result.resolution(), choice);
+         principalName(f, VSBookmarkInfo.PRIVATE, false, "Q1 Report");
+      }
+   }
+
+   @Test
+   void updateBookmark_withoutOnConflict_resultIsNoneNone() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)));
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(true);
+      when(f.rvs().containsBookmark("Q1 Report", caller)).thenReturn(true);
+
+      ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+         f.controller().updateBookmark("tok", updateRequest("Q1 Report", null, null), principal());
+
+      assertEquals(new ViewsheetAssemblyAgentController.UpdateBookmarkResult(
+         "none", "none", "admin"), result);
+   }
+
+   @Test
+   void updateBookmark_override_onOtherOwnersSharedBookmark_stillNeedsWritable() throws Exception {
+      IdentityID alice = IdentityID.getIdentityIDFromKey("alice");
+
+      // writable shared bookmark of another owner: the override lands in HER bookmark
+      UpdateFixture writable = updateFixture(List.of(
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", false)));
+      when(writable.rvs().bookmarkUpdated("Team View", alice)).thenReturn(true);
+      when(writable.rvs().checkBookmark("Team View", alice)).thenReturn(true);
+      when(writable.rvs().bookmarkWritable("Team View", alice)).thenReturn(true);
+
+      ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+         writable.controller().updateBookmark(
+            "tok", updateRequest("Team View", "override", null), principal());
+
+      assertEquals("modified", result.conflict());
+      assertEquals("alice", result.owner());
+      assertEquals("alice", principalName(writable, VSBookmarkInfo.ALLSHARE, false, "Team View"));
+
+      // the owner flipped it to read-only meanwhile: override does NOT bypass bookmarkWritable
+      UpdateFixture readOnly = updateFixture(List.of(
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", true)));
+      when(readOnly.rvs().bookmarkUpdated("Team View", alice)).thenReturn(true);
+      when(readOnly.rvs().checkBookmark("Team View", alice)).thenReturn(true);
+      when(readOnly.rvs().bookmarkWritable("Team View", alice)).thenReturn(false);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> readOnly.controller().updateBookmark(
+            "tok", updateRequest("Team View", "override", null), principal()));
+      assertTrue(thrown.getMessage().contains("shared read-only"));
+      verifyNothingWritten(readOnly);
+   }
+
+   @Test
+   void updateBookmark_readd_recreatesOwnDeletedBookmark_withBaselineTypeAndReadOnly()
+      throws Exception
+   {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      // deleted: gone from the visible list, the session baseline still knows it
+      UpdateFixture f = updateFixture(List.of());
+      when(f.rvs().getBookmarkInfo("Q1 Report", caller)).thenReturn(
+         bookmark("Q1 Report", VSBookmarkInfo.ALLSHARE, "admin", false));
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(false);
+
+      ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+         f.controller().updateBookmark("tok", updateRequest("Q1 Report", "readd", null),
+                                       principal());
+
+      assertEquals(new ViewsheetAssemblyAgentController.UpdateBookmarkResult(
+         "deleted", "readd", "admin"), result);
+      // shared + writable survives: never the private/read-only defaults
+      assertEquals("admin", principalName(f, VSBookmarkInfo.ALLSHARE, false, "Q1 Report"));
+      // RC2: updateVSBookmark would drop every other-owner baseline in the session
+      verify(f.rvs(), never()).updateVSBookmark();
+      verify(f.rvs(), never()).updateVSBookmark(anyBoolean());
+      verify(f.rvs(), never()).containsBookmark(anyString(), any(IdentityID.class));
+      verify(f.rvs(), never()).bookmarkWritable(anyString(), any(IdentityID.class));
+   }
+
+   @Test
+   void updateBookmark_readd_keepsAPrivateReadOnlyBaselinePrivateReadOnly() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of());
+      when(f.rvs().getBookmarkInfo("Mine", caller)).thenReturn(
+         bookmark("Mine", VSBookmarkInfo.PRIVATE, "admin", true));
+      when(f.rvs().checkBookmark("Mine", caller)).thenReturn(false);
+
+      f.controller().updateBookmark("tok", updateRequest("Mine", "readd", null), principal());
+
+      principalName(f, VSBookmarkInfo.PRIVATE, true, "Mine");
+   }
+
+   @Test
+   void updateBookmark_readd_acceptsTheCallersOwnNameAsOwner() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of());
+      when(f.rvs().getBookmarkInfo("Q1 Report", caller)).thenReturn(
+         bookmark("Q1 Report", VSBookmarkInfo.GROUPSHARE, "admin", false));
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(false);
+
+      ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+         f.controller().updateBookmark("tok", updateRequest("Q1 Report", "readd", "admin"),
+                                       principal());
+
+      assertEquals("readd", result.resolution());
+      principalName(f, VSBookmarkInfo.GROUPSHARE, false, "Q1 Report");
+   }
+
+   @Test
+   void updateBookmark_readd_ofSharedNeedsShareBookmarkPermission() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(), permissionDenied("ShareBookmark"));
+      when(f.rvs().getBookmarkInfo("Q1 Report", caller)).thenReturn(
+         bookmark("Q1 Report", VSBookmarkInfo.ALLSHARE, "admin", false));
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(false);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> f.controller().updateBookmark("tok", updateRequest("Q1 Report", "readd", null),
+                                             principal()));
+      assertTrue(thrown.getMessage().contains("Share Bookmark"));
+      verifyNothingWritten(f);
+
+      // the escape the message names: re-add it private
+      f.controller().updateBookmark("tok", new ViewsheetAssemblyAgentController.SaveBookmarkRequest(
+         "Q1 Report", "private", true, "readd", null), principal());
+      principalName(f, VSBookmarkInfo.PRIVATE, true, "Q1 Report");
+   }
+
+   @Test
+   void updateBookmark_mismatchedChoicesAreRefused() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+
+      // override on a deleted bookmark: names readd, nothing written
+      UpdateFixture deleted = updateFixture(List.of());
+      when(deleted.rvs().getBookmarkInfo("Q1 Report", caller)).thenReturn(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false));
+      when(deleted.rvs().checkBookmark("Q1 Report", caller)).thenReturn(false);
+
+      IllegalArgumentException e1 = assertThrows(IllegalArgumentException.class,
+         () -> deleted.controller().updateBookmark(
+            "tok", updateRequest("Q1 Report", "override", null), principal()));
+      assertTrue(e1.getMessage().contains("was deleted by someone else"));
+      assertTrue(e1.getMessage().contains("onConflict:'readd'"));
+      verifyNothingWritten(deleted);
+
+      // readd on a modified (not deleted) bookmark: names override, nothing written
+      UpdateFixture modified = updateFixture(List.of(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)));
+      when(modified.rvs().bookmarkUpdated("Q1 Report", caller)).thenReturn(true);
+      when(modified.rvs().checkBookmark("Q1 Report", caller)).thenReturn(true);
+
+      IllegalArgumentException e2 = assertThrows(IllegalArgumentException.class,
+         () -> modified.controller().updateBookmark(
+            "tok", updateRequest("Q1 Report", "readd", null), principal()));
+      assertTrue(e2.getMessage().contains("was modified by someone else"));
+      assertTrue(e2.getMessage().contains("onConflict:'override'"));
+      verifyNothingWritten(modified);
+   }
+
+   @Test
+   void updateBookmark_withoutOnConflict_deletedRefusalOffersReadd() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)));
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(false);
+      when(f.rvs().getBookmarkInfo("Q1 Report", caller)).thenReturn(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false));
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> f.controller().updateBookmark("tok", updateRequest("Q1 Report", null, null),
+                                             principal()));
+      assertTrue(thrown.getMessage().contains("was deleted by someone else"));
+      assertTrue(thrown.getMessage().contains("onConflict:'readd'"));
+   }
+
+   @Test
+   void updateBookmark_readd_ofAnotherOwnersDeletedBookmark_isRefusedWithNamedMessage()
+      throws Exception
+   {
+      IdentityID alice = IdentityID.getIdentityIDFromKey("alice");
+
+      // route (i): the opened bookmark (goto) is alice's and is gone from the store
+      UpdateFixture opened = updateFixture(List.of());
+      when(opened.rvs().getOpenedBookmark()).thenReturn(
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", false));
+      when(opened.rvs().checkBookmark("Team View", alice)).thenReturn(false);
+
+      IllegalArgumentException e1 = assertThrows(IllegalArgumentException.class,
+         () -> opened.controller().updateBookmark(
+            "tok", updateRequest("Team View", "readd", null), principal()));
+      assertTrue(e1.getMessage().contains("was deleted by someone else"));
+      assertTrue(e1.getMessage().contains("alice"));
+      assertTrue(e1.getMessage().contains("create_bookmark"));
+      verifyNothingWritten(opened);
+      verify(opened.rvs(), never()).updateVSBookmark();
+
+      // route (ii): an explicit owner that is no longer visible but whose baseline is held
+      UpdateFixture explicit = updateFixture(List.of());
+      when(explicit.rvs().getBookmarkInfo("Team View", alice)).thenReturn(
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", false));
+      when(explicit.rvs().checkBookmark("Team View", alice)).thenReturn(false);
+
+      IllegalArgumentException e2 = assertThrows(IllegalArgumentException.class,
+         () -> explicit.controller().updateBookmark(
+            "tok", updateRequest("Team View", "readd", "alice"), principal()));
+      assertTrue(e2.getMessage().contains("alice"));
+      verifyNothingWritten(explicit);
+   }
+
+   @Test
+   void updateBookmark_readd_ofAnUnknownNameStaysAGenericNotFound() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of());
+      when(f.rvs().checkBookmark("Typo", caller)).thenReturn(false);
+
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> f.controller().updateBookmark("tok", updateRequest("Typo", "readd", null),
+                                             principal()));
+      assertTrue(thrown.getMessage().contains("no bookmark named"));
+      verifyNothingWritten(f);
+   }
+
+   @Test
+   void updateBookmark_onConflict_isNormalizedAndValidated() throws Exception {
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)));
+      when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(true);
+      when(f.rvs().containsBookmark("Q1 Report", caller)).thenReturn(true);
+
+      for(String spelled : List.of("Override", " OVERRIDE ", "re-add", "Re_Add")) {
+         f.controller().updateBookmark("tok", updateRequest("Q1 Report", spelled, null),
+                                       principal());
+      }
+
+      for(String bad : List.of("refresh", "cancel", "overwrite!", "yes")) {
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> f.controller().updateBookmark("tok", updateRequest("Q1 Report", bad, null),
+                                                principal()), bad);
+         assertTrue(thrown.getMessage().contains("'onConflict' must be 'override' or 'readd'"),
+                    thrown.getMessage());
+      }
+   }
+
+   @Test
+   void updateBookmark_owner_disambiguatesTwoOtherOwnersSameName() throws Exception {
+      IdentityID bob = IdentityID.getIdentityIDFromKey("bob");
+      List<VSBookmarkInfo> visible = List.of(
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", false),
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "bob", false));
+
+      // no owner: fail loud, naming the candidates, instead of taking whichever the store lists first
+      UpdateFixture ambiguous = updateFixture(visible);
+      IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+         () -> ambiguous.controller().updateBookmark(
+            "tok", updateRequest("Team View", null, null), principal()));
+      assertTrue(thrown.getMessage().contains("more than one visible bookmark"));
+      assertTrue(thrown.getMessage().contains("alice, bob"));
+      assertTrue(thrown.getMessage().contains("'owner'"));
+      verifyNothingWritten(ambiguous);
+
+      // bob named: the checks and the write both target bob
+      UpdateFixture chosen = updateFixture(visible);
+      when(chosen.rvs().checkBookmark("Team View", bob)).thenReturn(true);
+      when(chosen.rvs().bookmarkWritable("Team View", bob)).thenReturn(true);
+      ViewsheetAssemblyAgentController.UpdateBookmarkResult result =
+         chosen.controller().updateBookmark(
+            "tok", updateRequest("Team View", null, "bob"), principal());
+      assertEquals("bob", result.owner());
+      assertEquals("bob", principalName(chosen, VSBookmarkInfo.ALLSHARE, false, "Team View"));
+      verify(chosen.rvs()).bookmarkUpdated("Team View", bob);
+      verify(chosen.rvs(), never()).bookmarkUpdated("Team View",
+         IdentityID.getIdentityIDFromKey("alice"));
+   }
+
+   @Test
+   void updateBookmark_owner_validation() throws Exception {
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", false)));
+
+      IllegalArgumentException label = assertThrows(IllegalArgumentException.class,
+         () -> f.controller().updateBookmark(
+            "tok", updateRequest("Team View", null, "Team View(Alice Liddell)"), principal()));
+      assertTrue(label.getMessage().contains("looks like a label"));
+      assertTrue(label.getMessage().contains("list_bookmarks"));
+
+      IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class,
+         () -> f.controller().updateBookmark(
+            "tok", updateRequest("Team View", null, "carol"), principal()));
+      assertTrue(unknown.getMessage().contains("owned by 'carol'"));
+      assertTrue(unknown.getMessage().contains("alice"));
+      verifyNothingWritten(f);
+   }
+
+   @Test
+   void updateBookmark_explicitOtherOwner_winsOverTheCallersOwnSameNamed() throws Exception {
+      IdentityID alice = IdentityID.getIdentityIDFromKey("alice");
+      IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+      UpdateFixture f = updateFixture(List.of(
+         bookmark("Team View", VSBookmarkInfo.PRIVATE, "admin", false),
+         bookmark("Team View", VSBookmarkInfo.ALLSHARE, "alice", false)));
+      when(f.rvs().checkBookmark("Team View", alice)).thenReturn(true);
+      when(f.rvs().containsBookmark("Team View", caller)).thenReturn(true);
+      when(f.rvs().bookmarkWritable("Team View", alice)).thenReturn(true);
+
+      f.controller().updateBookmark("tok", updateRequest("Team View", null, "alice"), principal());
+
+      assertEquals("alice", principalName(f, VSBookmarkInfo.ALLSHARE, false, "Team View"));
+   }
+
+   /** Only the six pre-#80466 fields: the detail fields (label/alias/times) have their own tests. */
+   private static List<ViewsheetAssemblyAgentController.BookmarkInfo> legacyFields(
+      List<ViewsheetAssemblyAgentController.BookmarkInfo> infos)
+   {
+      return infos.stream()
+         .map(i -> new ViewsheetAssemblyAgentController.BookmarkInfo(
+            i.name(), i.type(), i.owner(), i.readOnly(), i.isDefault(), i.isCurrent()))
+         .collect(java.util.stream.Collectors.toList());
    }
 
    /** Sessions wired to a runtime where "Q1 Report" is admin's ALLSHARE readOnly:false
@@ -5501,6 +6783,541 @@ class ViewsheetAssemblyAgentControllerTest {
       when(vsBookmarkService.addBookmarkToViewSheet(any(), anyString(), anyInt(), anyBoolean(),
          anyBoolean(), any(Principal.class))).thenReturn(ok);
       return vsBookmarkService;
+   }
+
+   /**
+    * Bug #79486: Share Bookmark / Share to All are evaluated against the real user's grants even
+    * though every plugin request carries a wiz-tagged principal.
+    */
+   @Nested
+   class WizPrincipalSharePermission {
+      private org.mockito.MockedStatic<XSessionService> sessionService;
+
+      @BeforeEach
+      void mockSessionService() {
+         sessionService = mockStatic(XSessionService.class);
+         sessionService.when(XSessionService::getService).thenReturn(new XSessionService());
+      }
+
+      @AfterEach
+      void closeSessionService() {
+         sessionService.close();
+      }
+
+      @Test
+      void principalTheDelegateRefuses_isRefusedLikeTheViewer() throws Exception {
+         // no fallback: a principal the real strategy refuses (no identity) is refused here too,
+         // the same answer the Viewer gets for the same check
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = mock(VSBookmarkService.class);
+         // Bookmark is approved so the refusal below can only come from the Share check
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, engine(denyEverythingExcept("Bookmark"), false));
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> controller.createBookmark("tok",
+               new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "shared", null),
+               wizUser(false)));
+         assertTrue(thrown.getMessage().contains("Share Bookmark permission"));
+         verify(svc, never()).addBookmarkToViewSheet(
+            any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void noConfiguredDenyWithRoles_allowsSharing() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = okAddBookmarkService();
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, engine(deny(), true));
+
+         controller.createBookmark("tok",
+            new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "group", null),
+            wizUser(true));
+
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.GROUPSHARE),
+            anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void shareBookmarkDenied_refusesCreateSharedAndGroup() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = mock(VSBookmarkService.class);
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, engine(deny("ShareBookmark"), true));
+
+         for(String type : List.of("shared", "group")) {
+            IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+               () -> controller.createBookmark("tok",
+                  new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", type, null),
+                  wizUser(true)));
+            assertTrue(thrown.getMessage().contains("Share Bookmark permission"));
+         }
+
+         verify(svc, never()).addBookmarkToViewSheet(
+            any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void shareBookmarkDenied_refusesReadOnlyChangeOfSharedBookmark() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         ownerOfSharedBookmark(sessions);
+         VSBookmarkService svc = visibleAdminBookmark(VSBookmarkInfo.GROUPSHARE, true);
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, engine(deny("ShareBookmark"), true));
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> controller.updateBookmark("tok",
+               new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", null, false),
+               wizUser(true)));
+         assertTrue(thrown.getMessage().contains("Share Bookmark permission"));
+      }
+
+      @Test
+      void shareBookmarkDenied_refusesRenamingPrivateToShared() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         RuntimeViewsheet rvs = ownerOfSharedBookmark(sessions);
+         IdentityID admin = IdentityID.getIdentityIDFromKey("admin");
+         when(rvs.getBookmarkInfo(eq("Q1 Report"), eq(admin))).thenReturn(
+            new VSBookmarkInfo("Q1 Report", VSBookmarkInfo.PRIVATE, admin, false,
+                               System.currentTimeMillis()));
+         VSBookmarkService svc = visibleAdminBookmark(VSBookmarkInfo.PRIVATE, false);
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, engine(deny("ShareBookmark"), true));
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> controller.renameBookmark("tok",
+               new ViewsheetAssemblyAgentController.RenameBookmarkRequest(
+                  "Q1 Report", "Q1 Report", "shared", null, null),
+               wizUser(true)));
+         assertTrue(thrown.getMessage().contains("Share Bookmark permission"));
+         verify(svc, never()).renameBookmarkInViewSheet(
+            any(), anyString(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void shareToAllDenied_refusesSharedButAllowsGroup() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = okAddBookmarkService();
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, engine(deny("ShareToAll"), true));
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> controller.createBookmark("tok",
+               new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "shared", null),
+               wizUser(true)));
+         assertTrue(thrown.getMessage().contains("Share to All permission"));
+
+         controller.createBookmark("tok",
+            new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "group", null),
+            wizUser(true));
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.GROUPSHARE),
+            anyBoolean(), anyBoolean(), any());
+      }
+
+      private SRPrincipal wizUser(boolean withRoles) {
+         IdentityID id = IdentityID.getIdentityIDFromKey("admin");
+         IdentityID[] roles = withRoles ? new IdentityID[] {new IdentityID("Everyone", id.orgID)}
+            : new IdentityID[0];
+         SRPrincipal principal = new SRPrincipal(id, roles, new String[0], id.orgID, 1L);
+         principal.setProperty("wiz", "true");
+         return principal;
+      }
+
+      /** Answers like the real strategy for a user holding no grant but the named denies. */
+      private CheckPermissionStrategy deny(String... resources) throws Exception {
+         CheckPermissionStrategy delegate = mock(CheckPermissionStrategy.class);
+         when(delegate.checkPermission(any(), any(), nullable(String.class), any()))
+            .thenAnswer(inv -> !List.of(resources).contains(inv.<String>getArgument(2)));
+         return delegate;
+      }
+
+      /** Refuses every permission except the named VIEWSHEET_ACTION resources. */
+      private CheckPermissionStrategy denyEverythingExcept(String... resources) throws Exception {
+         CheckPermissionStrategy delegate = mock(CheckPermissionStrategy.class);
+         when(delegate.checkPermission(any(), any(), nullable(String.class), any()))
+            .thenAnswer(inv -> List.of(resources).contains(inv.<String>getArgument(2)));
+         return delegate;
+      }
+
+      /** Mimics DefaultCheckPermissionStrategy's identity == null early return. */
+      private CheckPermissionStrategy denyEverything() throws Exception {
+         CheckPermissionStrategy delegate = mock(CheckPermissionStrategy.class);
+         when(delegate.checkPermission(any(), any(), nullable(String.class), any()))
+            .thenReturn(false);
+         return delegate;
+      }
+
+      private SecurityEngine engine(CheckPermissionStrategy delegate, boolean providerKnowsUser)
+         throws Exception
+      {
+         CheckPermissionStrategy strategy = delegate;
+         SecurityEngine engine = mock(SecurityEngine.class);
+         when(engine.checkPermission(any(), any(), nullable(String.class), any()))
+            .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
+                                                        inv.getArgument(2), inv.getArgument(3)));
+         SecurityProvider provider = mock(SecurityProvider.class);
+         when(provider.getUser(any())).thenReturn(providerKnowsUser ? mock(User.class) : null);
+         when(engine.getSecurityProvider()).thenReturn(provider);
+         return engine;
+      }
+   }
+
+   /**
+    * Bug #79486: the same share check evaluated by a real {@link DefaultCheckPermissionStrategy}
+    * (over a provider that knows the users) behind the real wiz-delegating wrapper, instead of a
+    * delegate that returns whatever the test dictates.
+    */
+   @Nested
+   class WizPrincipalSharePermissionRealStrategy {
+      private static final String ORG = "org0";
+      private org.mockito.MockedStatic<XSessionService> sessionService;
+      private org.mockito.MockedStatic<inetsoft.sree.internal.SUtil> sutil;
+      private org.mockito.MockedStatic<inetsoft.sree.security.OrganizationManager> orgManager;
+      private org.mockito.MockedStatic<inetsoft.web.admin.security.action.ActionPermissionService>
+         actions;
+      private org.mockito.MockedStatic<inetsoft.sree.SreeEnv> sreeEnv;
+      private SecurityProvider provider;
+      private SecurityEngine engine;
+
+      @BeforeEach
+      void setUp() throws Exception {
+         sessionService = mockStatic(XSessionService.class);
+         sessionService.when(XSessionService::getService).thenReturn(new XSessionService());
+         sutil = mockStatic(inetsoft.sree.internal.SUtil.class, CALLS_REAL_METHODS);
+         sutil.when(inetsoft.sree.internal.SUtil::isMultiTenant).thenReturn(false);
+         sutil.when(() -> inetsoft.sree.internal.SUtil.isInternalUser(any())).thenReturn(false);
+         sreeEnv = mockStatic(inetsoft.sree.SreeEnv.class);
+         // reads SreeEnv, which needs a Spring context; irrelevant outside multi-tenant mode
+         actions = mockStatic(inetsoft.web.admin.security.action.ActionPermissionService.class);
+         actions.when(() -> inetsoft.web.admin.security.action.ActionPermissionService
+            .isOrgAdminAction(any(), any())).thenReturn(true);
+         orgManager = mockStatic(inetsoft.sree.security.OrganizationManager.class,
+                                 CALLS_REAL_METHODS);
+         inetsoft.sree.security.OrganizationManager om =
+            mock(inetsoft.sree.security.OrganizationManager.class);
+         orgManager.when(inetsoft.sree.security.OrganizationManager::getInstance).thenReturn(om);
+         orgManager.when(inetsoft.sree.security.OrganizationManager::getCurrentOrgName)
+            .thenReturn(ORG);
+         when(om.getCurrentOrgID()).thenReturn(ORG);
+         when(om.getCurrentOrgID(any())).thenReturn(ORG);
+         when(om.isSiteAdmin(any(Principal.class))).thenReturn(false);
+
+         provider = mock(SecurityProvider.class);
+         lenient().when(provider.getUser(any())).thenReturn(null);
+         lenient().when(provider.getRoles(any())).thenReturn(new IdentityID[0]);
+         lenient().when(provider.getUserGroups(any())).thenReturn(new String[0]);
+         lenient().when(provider.isSystemAdministratorRole(any())).thenReturn(false);
+         lenient().when(provider.isOrgAdministratorRole(any())).thenReturn(false);
+         lenient().when(provider.getAllRoles(any(IdentityID[].class)))
+            .thenAnswer(inv -> inv.getArgument(0));
+         lenient().when(provider.getAllGroups(any(IdentityID[].class)))
+            .thenAnswer(inv -> inv.getArgument(0));
+         lenient().when(provider.getOrgNameFromID(anyString())).thenReturn(ORG);
+         inetsoft.sree.security.Organization org =
+            mock(inetsoft.sree.security.Organization.class);
+         lenient().when(org.getOrganizationID()).thenReturn(ORG);
+         lenient().when(provider.getOrganization(anyString())).thenReturn(org);
+
+         CheckPermissionStrategy strategy = new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider);
+         engine = mock(SecurityEngine.class);
+         when(engine.checkPermission(any(), any(), nullable(String.class), any()))
+            .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
+                                                        inv.getArgument(2), inv.getArgument(3)));
+      }
+
+      @AfterEach
+      void tearDown() {
+         orgManager.close();
+         actions.close();
+         sreeEnv.close();
+         sutil.close();
+         sessionService.close();
+      }
+
+      /** A provider-known user holding the given roles. */
+      private void knownUser(String name, String... roleNames) {
+         IdentityID id = new IdentityID(name, ORG);
+         IdentityID[] roles = java.util.Arrays.stream(roleNames)
+            .map(r -> new IdentityID(r, ORG)).toArray(IdentityID[]::new);
+         User user = mock(User.class);
+         lenient().when(user.getIdentityID()).thenReturn(id);
+         lenient().when(user.getName()).thenReturn(name);
+         lenient().when(user.getOrganizationID()).thenReturn(ORG);
+         lenient().when(user.getGroups()).thenReturn(new String[0]);
+         lenient().when(user.getRoles()).thenReturn(roles);
+         lenient().when(provider.getUser(eq(id))).thenReturn(user);
+         lenient().when(provider.getRoles(eq(id))).thenReturn(roles);
+      }
+
+      /** READ on the resource is granted only to {@code role}; everyone else is denied. */
+      private void restrictTo(String resource, String role) {
+         Permission perm = new Permission();
+         perm.setRoleGrantsForOrg(ResourceAction.READ, java.util.Set.of(role), ORG);
+         perm.setOrgEditedGrantAll(java.util.Map.of(ORG, true));
+         lenient().when(provider.getPermission(eq(ResourceType.VIEWSHEET_ACTION), eq(resource)))
+            .thenReturn(perm);
+         lenient().when(provider.getPermission(eq(ResourceType.VIEWSHEET_ACTION), eq(resource),
+                                               nullable(String.class))).thenReturn(perm);
+      }
+
+      private SRPrincipal wizToken(String name, IdentityID... roles) {
+         IdentityID id = new IdentityID(name, ORG);
+         SRPrincipal principal = new SRPrincipal(id, roles, new String[0], ORG, 1L);
+         principal.setProperty("wiz", "true");
+         return principal;
+      }
+
+      /** Creates a shared bookmark; returns the service so the caller can verify the outcome. */
+      private VSBookmarkService createShared(SRPrincipal user, boolean expectAllowed)
+         throws Exception
+      {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = okAddBookmarkService();
+         ViewsheetAssemblyAgentController controller =
+            controllerForBookmarks(sessions, svc, engine);
+         ViewsheetAssemblyAgentController.SaveBookmarkRequest request =
+            new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "shared", null);
+
+         if(expectAllowed) {
+            controller.createBookmark("tok", request, user);
+         }
+         else {
+            IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+               () -> controller.createBookmark("tok", request, user));
+            assertTrue(thrown.getMessage().contains("Share to All permission"));
+         }
+
+         assertEquals("true", user.getProperty("wiz"), "caller principal lost its wiz tag");
+         return svc;
+      }
+
+      @Test
+      void configuredDeny_refusesProviderKnownUserWithEmptyClaims() throws Exception {
+         knownUser("alice", "Viewer");
+         restrictTo("ShareToAll", "Sharer");
+
+         VSBookmarkService svc = createShared(wizToken("alice"), false);
+
+         verify(svc, never()).addBookmarkToViewSheet(
+            any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void configuredDeny_refusesUserWithClaimsOfAnotherRole() throws Exception {
+         knownUser("alice", "Viewer");
+         restrictTo("ShareToAll", "Sharer");
+
+         createShared(wizToken("alice", new IdentityID("Viewer", ORG)), false);
+      }
+
+      @Test
+      void configuredGrant_allowsHolderOfTheGrantedRole() throws Exception {
+         knownUser("bob", "Sharer");
+         restrictTo("ShareToAll", "Sharer");
+
+         VSBookmarkService svc = createShared(wizToken("bob"), true);
+
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.ALLSHARE),
+            anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void noConfiguredDeny_allowsProviderKnownUser() throws Exception {
+         knownUser("alice", "Viewer");
+
+         VSBookmarkService svc = createShared(wizToken("alice"), true);
+
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.ALLSHARE),
+            anyBoolean(), anyBoolean(), any());
+      }
+
+      /** Creates a private bookmark; returns the service so the caller can verify the outcome. */
+      private VSBookmarkService createPrivate(SRPrincipal user, boolean expectAllowed)
+         throws Exception
+      {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = okAddBookmarkService();
+         ViewsheetAssemblyAgentController controller =
+            controllerForBookmarks(sessions, svc, engine);
+         ViewsheetAssemblyAgentController.SaveBookmarkRequest request =
+            new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "private", null);
+
+         if(expectAllowed) {
+            controller.createBookmark("tok", request, user);
+         }
+         else {
+            IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+               () -> controller.createBookmark("tok", request, user));
+            assertTrue(thrown.getMessage().contains("Open and Create Bookmark permission"));
+         }
+
+         return svc;
+      }
+
+      /** Redmine #81326. */
+      @Test
+      void bookmarkConfiguredDeny_refusesUserWithoutTheGrantedRole() throws Exception {
+         knownUser("alice", "Viewer");
+         restrictTo("Bookmark", "Creator");
+
+         VSBookmarkService svc = createPrivate(wizToken("alice"), false);
+
+         verify(svc, never()).addBookmarkToViewSheet(
+            any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void bookmarkConfiguredGrant_allowsHolderOfTheGrantedRole() throws Exception {
+         knownUser("bob", "Creator");
+         restrictTo("Bookmark", "Creator");
+
+         VSBookmarkService svc = createPrivate(wizToken("bob"), true);
+
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.PRIVATE),
+            anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void bookmarkWithNoConfiguredGrant_allowsProviderKnownUser() throws Exception {
+         knownUser("alice", "Viewer");
+
+         VSBookmarkService svc = createPrivate(wizToken("alice"), true);
+
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.PRIVATE),
+            anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void administratorIsAllowedDespiteTheRestriction() throws Exception {
+         knownUser("root", "Administrator");
+         restrictTo("ShareToAll", "Sharer");
+         when(provider.isSystemAdministratorRole(eq(new IdentityID("Administrator", ORG))))
+            .thenReturn(true);
+
+         VSBookmarkService svc = createShared(wizToken("root"), true);
+
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.ALLSHARE),
+            anyBoolean(), anyBoolean(), any());
+      }
+   }
+
+   /**
+    * Redmine #81326: Open and Create Bookmark is enforced for create and overwrite, before any
+    * write, and only there.
+    */
+   @Nested
+   class BookmarkCreatePermission {
+      @Test
+      void createBookmark_withoutBookmarkPermission_refusedNamingIt() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = mock(VSBookmarkService.class);
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, permissionDenied("Bookmark"));
+
+         for(String type : List.of("private", "shared", "group")) {
+            IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+               () -> controller.createBookmark("tok",
+                  new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", type, null),
+                  principal()));
+            assertTrue(thrown.getMessage().contains("create_bookmark"));
+            assertTrue(thrown.getMessage().contains("Open and Create Bookmark permission"));
+         }
+
+         verify(svc, never()).addBookmarkToViewSheet(
+            any(), anyString(), anyInt(), anyBoolean(), anyBoolean(), any());
+      }
+
+      @Test
+      void createBookmark_withBookmarkButWithoutShareBookmark_refusesOnlyTheShare()
+         throws Exception
+      {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         wireMutate(sessions, mock(RuntimeViewsheet.class));
+         VSBookmarkService svc = okAddBookmarkService();
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, permissionDenied("ShareBookmark"));
+
+         controller.createBookmark("tok",
+            new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q1 Report", "private", null),
+            principal());
+         verify(svc).addBookmarkToViewSheet(any(), eq("Q1 Report"), eq(VSBookmarkInfo.PRIVATE),
+            anyBoolean(), anyBoolean(), any());
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> controller.createBookmark("tok",
+               new ViewsheetAssemblyAgentController.SaveBookmarkRequest("Q2 Report", "shared", null),
+               principal()));
+         assertTrue(thrown.getMessage().contains("Share Bookmark permission"));
+      }
+
+      @Test
+      void updateBookmark_withoutBookmarkPermission_refusedForOverrideReaddAndHome()
+         throws Exception
+      {
+         IdentityID caller = IdentityID.getIdentityIDFromKey("admin");
+         UpdateFixture f = updateFixture(List.of(
+            bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false)),
+            permissionDenied("Bookmark"));
+         when(f.rvs().bookmarkUpdated("Q1 Report", caller)).thenReturn(true);
+         when(f.rvs().checkBookmark("Q1 Report", caller)).thenReturn(true);
+         when(f.rvs().containsBookmark("Q1 Report", caller)).thenReturn(true);
+         when(f.rvs().getBookmarkInfo("Q1 Report", caller)).thenReturn(
+            bookmark("Q1 Report", VSBookmarkInfo.PRIVATE, "admin", false));
+
+         for(String onConflict : java.util.Arrays.asList("override", "readd", null)) {
+            IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+               () -> f.controller().updateBookmark("tok",
+                  updateRequest("Q1 Report", onConflict, null), principal()));
+            assertTrue(thrown.getMessage().contains("update_bookmark"));
+            assertTrue(thrown.getMessage().contains("Open and Create Bookmark permission"));
+         }
+
+         // "(Home)" also writes the dashboard asset; nothing may be written for it either
+         IllegalArgumentException home = assertThrows(IllegalArgumentException.class,
+            () -> f.controller().updateBookmark("tok",
+               updateRequest(VSBookmark.HOME_BOOKMARK, "override", null), principal()));
+         assertTrue(home.getMessage().contains("Open and Create Bookmark permission"));
+
+         verifyNothingWritten(f);
+         verify(f.service(), never()).checkAddBookmark(any(), anyString(), anyBoolean(), any(), any());
+         verify(f.service(), never()).saveHomeBookmarkAsset(any(), any(), any(), any(), any());
+      }
+
+      @Test
+      void deleteAndSetDefault_stayUncheckedWithoutBookmarkPermission() throws Exception {
+         ViewsheetSessionService sessions = realMutatingSessions();
+         RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+         when(rvs.containsBookmark(eq(VSBookmark.HOME_BOOKMARK), any(IdentityID.class)))
+            .thenReturn(false);
+         IdentityID admin = IdentityID.getIdentityIDFromKey("admin");
+         when(rvs.bookmarkWritable(eq(VSBookmark.HOME_BOOKMARK), eq(admin))).thenReturn(true);
+         wireMutate(sessions, rvs);
+         stubSavedAsset(rvs);
+         VSBookmarkService svc = mock(VSBookmarkService.class);
+         when(svc.getVisibleBookmarks(any(), any())).thenReturn(List.of(
+            new VSBookmarkInfo(VSBookmark.HOME_BOOKMARK, VSBookmarkInfo.ALLSHARE, admin, false,
+                               System.currentTimeMillis())));
+         ViewsheetAssemblyAgentController controller = controllerForBookmarks(
+            sessions, svc, permissionDenied("Bookmark"));
+
+         controller.setDefaultBookmark("tok",
+            new ViewsheetAssemblyAgentController.BookmarkNameRequest(VSBookmark.HOME_BOOKMARK),
+            principal());
+         verify(rvs).setDefaultBookmark(any());
+
+         controller.deleteBookmark("tok",
+            new ViewsheetAssemblyAgentController.BookmarkNameRequest(VSBookmark.HOME_BOOKMARK), "",
+            principal());
+         verify(svc).deleteBookmark(eq("runtime-1"), any(VSEditBookmarkEvent.class),
+            any(Principal.class), any(), eq(""));
+      }
    }
 
    /** Every action permission granted except the named VIEWSHEET_ACTION resources. */
@@ -5559,6 +7376,14 @@ class ViewsheetAssemblyAgentControllerTest {
       ViewsheetSessionService sessions, VSBookmarkService vsBookmarkService,
       SecurityEngine securityEngine)
    {
+      return controllerForBookmarks(sessions, vsBookmarkService, securityEngine,
+                                    mock(inetsoft.analytic.composition.ViewsheetService.class));
+   }
+
+   private static ViewsheetAssemblyAgentController controllerForBookmarks(
+      ViewsheetSessionService sessions, VSBookmarkService vsBookmarkService,
+      SecurityEngine securityEngine, inetsoft.analytic.composition.ViewsheetService viewsheetService)
+   {
       return new ViewsheetAssemblyAgentController(featureOn(), mock(SheetJoinService.class),
                                           mock(SheetSessionService.class),
                                           sessions,
@@ -5581,11 +7406,14 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
-                                          mock(inetsoft.analytic.composition.ViewsheetService.class),
+                                          viewsheetService,
                                           mock(SheetAgentBroadcastService.class),
                                           mock(SheetOpenService.class),
                                           mock(LayoutSessionService.class),
@@ -5594,7 +7422,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), vsBookmarkService,
                                           mock(VSExportService.class), securityEngine,
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
    // ---------------------------------------------------------------------------
@@ -5642,7 +7470,7 @@ class ViewsheetAssemblyAgentControllerTest {
          return null;
       }).when(exportService).exportViewsheet(any(), anyInt(), anyBoolean(), anyBoolean(),
          anyBoolean(), anyBoolean(), anyBoolean(), any(String[].class), anyBoolean(),
-         anyBoolean(), isNull(), anyBoolean(), any(ExportResponse.class), any(Principal.class));
+         anyBoolean(), any(CSVConfig.class), anyBoolean(), any(ExportResponse.class), any(Principal.class));
    }
 
    @Test
@@ -5669,7 +7497,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(exportService).exportViewsheet(eq(rvs), eq(FileFormatInfo.EXPORT_TYPE_PDF),
          eq(true), eq(false), eq(true), eq(false), eq(false), any(String[].class), eq(false),
-         eq(false), isNull(), eq(false), any(ExportResponse.class), any(Principal.class));
+         eq(false), any(CSVConfig.class), eq(false), any(ExportResponse.class), any(Principal.class));
       verify(servletResponse).setContentType("application/pdf");
       verify(servletResponse).setContentLength(fakePdf.length);
       assertArrayEquals(fakePdf, written.toByteArray());
@@ -5705,7 +7533,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(exportService).exportViewsheet(eq(rvs), eq(FileFormatInfo.EXPORT_TYPE_SNAPSHOT),
          eq(true), eq(false), eq(true), eq(false), eq(false), any(String[].class), eq(false),
-         eq(false), isNull(), eq(false), any(ExportResponse.class), any(Principal.class));
+         eq(false), any(CSVConfig.class), eq(false), any(ExportResponse.class), any(Principal.class));
       ArgumentCaptor<String> disposition = ArgumentCaptor.forClass(String.class);
       verify(servletResponse).setHeader(eq("Content-Disposition"), disposition.capture());
       assertTrue(disposition.getValue().contains("export.vso"));
@@ -5735,7 +7563,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(exportService).exportViewsheet(eq(rvs), eq(FileFormatInfo.EXPORT_TYPE_PDF),
          eq(true), eq(false), eq(true), eq(false), eq(false), any(String[].class), eq(false),
-         eq(false), isNull(), eq(false), any(ExportResponse.class), any(Principal.class));
+         eq(false), any(CSVConfig.class), eq(false), any(ExportResponse.class), any(Principal.class));
       ArgumentCaptor<String> disposition = ArgumentCaptor.forClass(String.class);
       verify(servletResponse).setHeader(eq("Content-Disposition"), disposition.capture());
       assertTrue(disposition.getValue().contains("export.pdf"));
@@ -5761,6 +7589,9 @@ class ViewsheetAssemblyAgentControllerTest {
       when(securityEngine.checkPermission(any(Principal.class),
          eq(ResourceType.VIEWSHEET_TOOLBAR_ACTION), eq("Export"), eq(ResourceAction.READ)))
          .thenReturn(true);
+      when(securityEngine.checkPermission(any(Principal.class),
+         eq(ResourceType.VIEWSHEET_TOOLBAR_ACTION), eq("ExportExpandComponents"),
+         eq(ResourceAction.READ))).thenReturn(true);
 
       ViewsheetAssemblyAgentController controller = controllerForExport(sessions, exportService,
          securityEngine, mock(inetsoft.web.wiz.script.ScriptImageService.class));
@@ -5771,13 +7602,305 @@ class ViewsheetAssemblyAgentControllerTest {
 
       verify(exportService).exportViewsheet(eq(rvs), eq(FileFormatInfo.EXPORT_TYPE_CSV),
          eq(false), eq(false), eq(true), eq(false), eq(false), any(String[].class), eq(false),
-         eq(false), isNull(), eq(false), any(ExportResponse.class), any(Principal.class));
+         eq(false), any(CSVConfig.class), eq(false), any(ExportResponse.class), any(Principal.class));
       // CSV's real payload is a zip archive (VSExportService#getSuffix), not a literal .csv file
       // -- confirmed live against a real export. A wrong extension here would actively mislead
       // once the bytes are actually saved to disk under this name.
       ArgumentCaptor<String> disposition = ArgumentCaptor.forClass(String.class);
       verify(servletResponse).setHeader(eq("Content-Disposition"), disposition.capture());
       assertTrue(disposition.getValue().contains("export.zip"));
+   }
+
+   // ---------------------------------------------------------------------------
+   // Bug #80469: export_viewsheet CSV options, repeated target, single-table Excel, SVG.
+   // ---------------------------------------------------------------------------
+
+   private static final class ExportFixture {
+      final RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      final Viewsheet vs = mock(Viewsheet.class);
+      final VSExportService exportService = mock(VSExportService.class);
+      final inetsoft.web.wiz.script.ScriptImageService imageService =
+         mock(inetsoft.web.wiz.script.ScriptImageService.class);
+      final ByteArrayOutputStream written = new ByteArrayOutputStream();
+      final HttpServletResponse response;
+      final ViewsheetAssemblyAgentController controller;
+
+      ExportFixture() throws Exception {
+         ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+         when(sessions.resolve(eq("tok"), any(Principal.class))).thenReturn(rvs);
+         when(rvs.getViewsheet()).thenReturn(vs);
+         when(exportService.hasCsvExportableTable(vs)).thenReturn(true);
+         SecurityEngine securityEngine = mock(SecurityEngine.class);
+         when(securityEngine.checkPermission(any(Principal.class),
+            eq(ResourceType.VIEWSHEET_TOOLBAR_ACTION), eq("Export"), eq(ResourceAction.READ)))
+            .thenReturn(true);
+         response = mockServletResponse(written);
+         controller = controllerForExport(sessions, exportService, securityEngine, imageService);
+      }
+
+      <T extends VSAssembly> T assembly(String name, Class<T> type) {
+         T assembly = mock(type);
+         when(vs.getAssembly(name)).thenReturn(assembly);
+         return assembly;
+      }
+
+      ResponseEntity<?> export(String format, List<String> targets, String delimiter,
+                               String quote, Boolean keepHeader, Boolean tabDelimited)
+         throws Exception
+      {
+         return controller.export("tok", format, targets, null, null, null, null, null, null,
+                                  delimiter, quote, keepHeader, tabDelimited, principal(),
+                                  response);
+      }
+
+      CSVConfig exportedCsvConfig() throws Exception {
+         ArgumentCaptor<CSVConfig> captor = ArgumentCaptor.forClass(CSVConfig.class);
+         verify(exportService).exportViewsheet(any(), anyInt(), anyBoolean(), anyBoolean(),
+            anyBoolean(), anyBoolean(), anyBoolean(), any(String[].class), anyBoolean(),
+            anyBoolean(), captor.capture(), anyBoolean(), any(ExportResponse.class),
+            any(Principal.class));
+         return captor.getValue();
+      }
+   }
+
+   @Test
+   void export_csvOptionsReachCsvConfigAndAreEchoedInTheAppliedHeader() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      f.export("CSV", null, ";", "", false, true);
+
+      CSVConfig config = f.exportedCsvConfig();
+      assertEquals(";", config.getDelimiter());
+      // CSVConfig reads an empty quote back as null: no quoting
+      assertNull(config.getQuote());
+      assertFalse(config.isKeepHeader());
+      assertTrue(config.isTabDelimited());
+
+      ArgumentCaptor<String> header = ArgumentCaptor.forClass(String.class);
+      verify(f.response).setHeader(eq("X-Wiz-Export-Applied"), header.capture());
+      String json = java.net.URLDecoder.decode(header.getValue(),
+         java.nio.charset.StandardCharsets.UTF_8);
+      assertTrue(json.contains("\"delimiter\":\";\""), json);
+      assertTrue(json.contains("\"quote\":null"), json);
+      assertTrue(json.contains("\"keepHeader\":false"), json);
+      assertTrue(json.contains("\"tabDelimited\":true"), json);
+      assertTrue(json.contains("\"targets\":0"), json);
+   }
+
+   @Test
+   void export_plainCsvStillEmitsTheAppliedHeaderWithTheDefaultOptions() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      f.export("CSV", null, null, null, null, null);
+
+      assertEquals(",", f.exportedCsvConfig().getDelimiter());
+      verify(f.response).setHeader(eq("X-Wiz-Export-Applied"), anyString());
+   }
+
+   /**
+    * Bug #80075 (5): this is the route export_viewsheet uses, and it never armed the exporter's
+    * failed-query guard (only WizExportController did), so a table whose live query failed was
+    * written as the fabricated design-time sample row. The flag rides the CSVConfig, which must
+    * therefore be passed for every format, with or without CSV options or targets.
+    */
+   @Test
+   void export_asksTheServiceToFailOnAFailedQueryForEveryFormat() throws Exception {
+      for(String format : List.of("CSV", "Excel", "PDF", "PowerPoint", "HTML", "Snapshot")) {
+         ExportFixture f = new ExportFixture();
+
+         f.export(format, null, null, null, null, null);
+
+         CSVConfig config = f.exportedCsvConfig();
+         assertNotNull(config, format);
+         assertTrue(config.isFailOnFailedQuery(), format);
+      }
+   }
+
+   @Test
+   void export_csvTargetsAndOptionsStillCarryTheFailOnFailedQueryFlag() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("T1", TableDataVSAssembly.class);
+
+      try(MockedStatic<inetsoft.report.io.viewsheet.excel.CSVUtil> csvUtil =
+             mockStatic(inetsoft.report.io.viewsheet.excel.CSVUtil.class))
+      {
+         csvUtil.when(() -> inetsoft.report.io.viewsheet.excel.CSVUtil.needExport(any()))
+            .thenReturn(true);
+         f.export("CSV", List.of("T1"), ";", "", false, true);
+      }
+
+      assertTrue(f.exportedCsvConfig().isFailOnFailedQuery());
+   }
+
+   @Test
+   void export_defaultCsvConfigKeepsTheDefaultCsvOutputOptions() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      f.export("CSV", null, null, null, null, null);
+
+      CSVConfig config = f.exportedCsvConfig();
+      assertEquals(",", config.getDelimiter());
+      assertNull(config.getQuote());
+      assertTrue(config.isKeepHeader());
+      assertFalse(config.isTabDelimited());
+      assertNull(config.getExportAssemblies());
+   }
+
+   @Test
+   void export_repeatedTargetsAllReachCsvExportAssemblies() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("T1", TableDataVSAssembly.class);
+      f.assembly("T2", TableDataVSAssembly.class);
+
+      try(MockedStatic<inetsoft.report.io.viewsheet.excel.CSVUtil> csvUtil =
+             mockStatic(inetsoft.report.io.viewsheet.excel.CSVUtil.class))
+      {
+         csvUtil.when(() -> inetsoft.report.io.viewsheet.excel.CSVUtil.needExport(any()))
+            .thenReturn(true);
+         f.export("CSV", List.of("T1", "T2"), null, null, null, null);
+      }
+
+      assertEquals(List.of("T1", "T2"), f.exportedCsvConfig().getExportAssemblies());
+      ArgumentCaptor<String> header = ArgumentCaptor.forClass(String.class);
+      verify(f.response).setHeader(eq("X-Wiz-Export-Applied"), header.capture());
+      assertTrue(java.net.URLDecoder.decode(header.getValue(),
+         java.nio.charset.StandardCharsets.UTF_8).contains("\"targets\":2"));
+   }
+
+   @Test
+   void export_csvOptionsWithNonCsvFormatAreRejectedByName() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.export("PDF", null, ";", null, null, true));
+
+      assertTrue(e.getMessage().contains("delimiter"), e.getMessage());
+      assertTrue(e.getMessage().contains("tabDelimited"), e.getMessage());
+      assertTrue(e.getMessage().contains("CSV"), e.getMessage());
+   }
+
+   @Test
+   void export_blankTargetEntryIsRejected() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.export("CSV", List.of("T1", " "), null, null, null, null));
+
+      assertTrue(e.getMessage().contains("blank"), e.getMessage());
+   }
+
+   @Test
+   void export_repeatedTargetWithExcelIsRejected() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.export("Excel", List.of("T1", "T2"), null, null, null, null));
+
+      assertTrue(e.getMessage().contains("repeated"), e.getMessage());
+   }
+
+   @Test
+   void export_targetWithPdfStillFailsAndListsTheSupportedFormats() throws Exception {
+      ExportFixture f = new ExportFixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.export("PDF", List.of("T1"), null, null, null, null));
+
+      assertTrue(e.getMessage().contains("PNG, SVG, Excel or CSV"), e.getMessage());
+   }
+
+   @Test
+   void export_excelTargetFollowsTheMimeAndFileNameTheTableExportReturned() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("T1", TableDataVSAssembly.class);
+      // a large table comes back as CSV, not xlsx
+      when(f.imageService.exportTable(eq(f.rvs), eq("T1"), any(), any(Principal.class)))
+         .thenReturn(new inetsoft.web.viewsheet.controller.AssemblyImageService
+            .SheetExportResult(new byte[] { 1, 2, 3 }, "sheet_T1", "text/csv", "csv"));
+
+      f.export("Excel", List.of("T1"), null, null, null, null);
+
+      verify(f.response).setContentType("text/csv");
+      ArgumentCaptor<String> disposition = ArgumentCaptor.forClass(String.class);
+      verify(f.response).setHeader(eq("Content-disposition"), disposition.capture());
+      assertTrue(disposition.getValue().contains("sheet_T1.csv"), disposition.getValue());
+      assertArrayEquals(new byte[] { 1, 2, 3 }, f.written.toByteArray());
+      verify(f.exportService, never()).exportViewsheet(any(), anyInt(), anyBoolean(),
+         anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), any(String[].class),
+         anyBoolean(), anyBoolean(), any(), anyBoolean(), any(ExportResponse.class),
+         any(Principal.class));
+   }
+
+   @Test
+   void export_excelTargetMustBeATable() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("Chart1", ChartVSAssembly.class);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.export("Excel", List.of("Chart1"), null, null, null, null));
+
+      assertTrue(e.getMessage().contains("Table, Crosstab or Freehand Table"), e.getMessage());
+   }
+
+   @Test
+   void export_excelTargetWithNoDataFailsLoud() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("T1", TableDataVSAssembly.class);
+      when(f.imageService.exportTable(any(), any(), any(), any())).thenReturn(null);
+
+      assertThrows(PairingException.class,
+         () -> f.export("Excel", List.of("T1"), null, null, null, null));
+   }
+
+   @Test
+   void export_svgChartTargetIsLabelledSvg() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("Chart1", ChartVSAssembly.class);
+      byte[] svg = "<svg/>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      when(f.imageService.getAssemblyImage(eq(f.rvs), eq("Chart1"), isNull(), isNull(),
+         any(Principal.class), eq(true)))
+         .thenReturn(new inetsoft.web.wiz.script.ScriptImageService.ChartImage(
+            svg, false, 10, 10, null));
+
+      f.export("svg", List.of("Chart1"), null, null, null, null);
+
+      verify(f.response).setContentType("image/svg+xml");
+      ArgumentCaptor<String> disposition = ArgumentCaptor.forClass(String.class);
+      verify(f.response).setHeader(eq("Content-Disposition"), disposition.capture());
+      assertTrue(disposition.getValue().contains("Chart1.svg"), disposition.getValue());
+      assertArrayEquals(svg, f.written.toByteArray());
+   }
+
+   @Test
+   void export_svgFallsBackToPngLabelWhenTheRenderWasRaster() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("Chart1", ChartVSAssembly.class);
+      when(f.imageService.getAssemblyImage(any(), any(), any(), any(), any(Principal.class),
+         eq(true)))
+         .thenReturn(new inetsoft.web.wiz.script.ScriptImageService.ChartImage(
+            new byte[] { 5 }, true, 10, 10, null));
+
+      f.export("SVG", List.of("Chart1"), null, null, null, null);
+
+      verify(f.response).setContentType("image/png");
+      ArgumentCaptor<String> disposition = ArgumentCaptor.forClass(String.class);
+      verify(f.response).setHeader(eq("Content-Disposition"), disposition.capture());
+      assertTrue(disposition.getValue().contains("Chart1.png"), disposition.getValue());
+   }
+
+   @Test
+   void export_svgRequiresAChartOrGaugeTarget() throws Exception {
+      ExportFixture f = new ExportFixture();
+      f.assembly("T1", TableDataVSAssembly.class);
+
+      IllegalArgumentException noTarget = assertThrows(IllegalArgumentException.class,
+         () -> f.export("SVG", null, null, null, null, null));
+      assertTrue(noTarget.getMessage().contains("'target' is required"),
+                 noTarget.getMessage());
+
+      IllegalArgumentException table = assertThrows(IllegalArgumentException.class,
+         () -> f.export("SVG", List.of("T1"), null, null, null, null));
+      assertTrue(table.getMessage().contains("Chart or Gauge"), table.getMessage());
    }
 
    // ---------------------------------------------------------------------------
@@ -5972,7 +8095,7 @@ class ViewsheetAssemblyAgentControllerTest {
       ViewsheetAssemblyAgentController controller = controllerForExport(sessions, exportService,
          securityEngine, mock(inetsoft.web.wiz.script.ScriptImageService.class));
 
-      assertThrows(SecurityException.class,
+      assertThrows(IllegalArgumentException.class,
          () -> controller.export("tok", "PDF", null, null, null, null, null, null, null,
             principal(), mock(HttpServletResponse.class)));
       verifyNoInteractions(exportService);
@@ -6291,7 +8414,7 @@ class ViewsheetAssemblyAgentControllerTest {
             "ReferenceError: formatShortDollar is not defined"))
          .when(exportService).exportViewsheet(any(), anyInt(), anyBoolean(), anyBoolean(),
             anyBoolean(), anyBoolean(), anyBoolean(), any(String[].class), anyBoolean(),
-            anyBoolean(), isNull(), anyBoolean(), any(ExportResponse.class), any(Principal.class));
+            anyBoolean(), any(CSVConfig.class), anyBoolean(), any(ExportResponse.class), any(Principal.class));
       SecurityEngine securityEngine = mock(SecurityEngine.class);
       when(securityEngine.checkPermission(any(), any(), nullable(String.class), any()))
          .thenReturn(true);
@@ -6365,7 +8488,7 @@ class ViewsheetAssemblyAgentControllerTest {
             "one dimension (Break By)."))
          .when(exportService).exportViewsheet(any(), anyInt(), anyBoolean(), anyBoolean(),
             anyBoolean(), anyBoolean(), anyBoolean(), any(String[].class), anyBoolean(),
-            anyBoolean(), isNull(), anyBoolean(), any(ExportResponse.class), any(Principal.class));
+            anyBoolean(), any(CSVConfig.class), anyBoolean(), any(ExportResponse.class), any(Principal.class));
       SecurityEngine securityEngine = mock(SecurityEngine.class);
       when(securityEngine.checkPermission(any(), any(), nullable(String.class), any()))
          .thenReturn(true);
@@ -6425,7 +8548,7 @@ class ViewsheetAssemblyAgentControllerTest {
       doThrow(new InvalidUserException("client1 no longer owns the sheet", principal()))
          .when(exportService).exportViewsheet(any(), anyInt(), anyBoolean(), anyBoolean(),
             anyBoolean(), anyBoolean(), anyBoolean(), any(String[].class), anyBoolean(),
-            anyBoolean(), isNull(), anyBoolean(), any(ExportResponse.class), any(Principal.class));
+            anyBoolean(), any(CSVConfig.class), anyBoolean(), any(ExportResponse.class), any(Principal.class));
       SecurityEngine securityEngine = mock(SecurityEngine.class);
       when(securityEngine.checkPermission(any(), any(), nullable(String.class), any()))
          .thenReturn(true);
@@ -6441,7 +8564,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /** Feature enabled, only {@code sessions}/{@code exportService}/{@code securityEngine}/
     *  {@code imageService} wired -- for the export() tests. */
-   private static ViewsheetAssemblyAgentController controllerForExport(
+   static ViewsheetAssemblyAgentController controllerForExport(
       ViewsheetSessionService sessions, VSExportService exportService,
       SecurityEngine securityEngine, inetsoft.web.wiz.script.ScriptImageService imageService)
    {
@@ -6449,7 +8572,7 @@ class ViewsheetAssemblyAgentControllerTest {
                                  mock(VSBookmarkService.class));
    }
 
-   private static ViewsheetAssemblyAgentController controllerForExport(
+   static ViewsheetAssemblyAgentController controllerForExport(
       ViewsheetSessionService sessions, VSExportService exportService,
       SecurityEngine securityEngine, inetsoft.web.wiz.script.ScriptImageService imageService,
       VSBookmarkService vsBookmarkService)
@@ -6476,7 +8599,10 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(CalendarDisplayService.class),
                                           mock(InputValueService.class),
                                           mock(AssemblyMaxModeService.class),
+                                          mock(SelectionLayoutService.class),
                                           mock(FormTableRowService.class),
+                                          mock(FormTableImportService.class),
+                                          mock(EmbeddedTableCellService.class),
                                           mock(ColumnOptionService.class),
                                           mock(ParameterCollectionService.class),
                                           mock(ParameterValueService.class),
@@ -6489,7 +8615,183 @@ class ViewsheetAssemblyAgentControllerTest {
                                           mock(LayoutMutationService.class),
                                           mock(LayoutUndoService.class), vsBookmarkService,
                                           exportService, securityEngine,
-                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class));
+                                          mock(inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService.class), null, null);
    }
 
+   /**
+    * Bug #79530: every plugin request carries a wiz-tagged principal, which the real strategy
+    * approves for every check, so the engine's own WRITE checks in setSheet never refuse a
+    * READ-only user. The save pre-check repeats them on a copy of the principal without the tag.
+    */
+   @Nested
+   @ExtendWith(SaveAuditStubs.class)
+   class SaveWritePermission79530 {
+      private org.mockito.MockedStatic<XSessionService> sessionService;
+      private AssetRepository repo;
+      private inetsoft.analytic.composition.ViewsheetService viewsheetService;
+      private RuntimeViewsheet rvs;
+      private ViewsheetSessionService sessions;
+      private SRPrincipal wiz;
+
+      @BeforeEach
+      void setUp() {
+         sessionService = mockStatic(XSessionService.class);
+         sessionService.when(XSessionService::getService).thenReturn(new XSessionService());
+         IdentityID id = IdentityID.getIdentityIDFromKey("reader");
+         wiz = new SRPrincipal(id, new IdentityID[] {new IdentityID("Everyone", id.orgID)},
+                               new String[0], id.orgID, 1L);
+         wiz.setProperty("wiz", "true");
+         repo = mock(AssetRepository.class);
+         viewsheetService = mock(inetsoft.analytic.composition.ViewsheetService.class);
+         when(viewsheetService.getAssetRepository()).thenReturn(repo);
+         rvs = mock(RuntimeViewsheet.class);
+         sessions = mock(ViewsheetSessionService.class);
+      }
+
+      @AfterEach
+      void tearDown() {
+         sessionService.close();
+      }
+
+      private ViewsheetAssemblyAgentController controller(AssetEntry current) throws Exception {
+         when(rvs.getEntry()).thenReturn(current);
+         when(rvs.getID()).thenReturn("rt-vs-79530");
+         when(sessions.resolve(eq("tok"), any())).thenReturn(rvs);
+         return controllerWith(sessions, viewsheetService, mock(SheetAgentBroadcastService.class));
+      }
+
+      private AssetEntry saved(String path) {
+         return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, path, null);
+      }
+
+      private AssetEntry temp() {
+         return new AssetEntry(AssetRepository.TEMPORARY_SCOPE, AssetEntry.Type.VIEWSHEET,
+                               "__TEMPORARY__/vs-1", null);
+      }
+
+      private void stored(String... paths) throws Exception {
+         List<String> list = List.of(paths);
+         when(repo.containsEntry(any())).thenAnswer(
+            inv -> list.contains(inv.<AssetEntry>getArgument(0).getPath()));
+      }
+
+      private void denyWriteOn(Predicate<AssetEntry> target) throws Exception {
+         doAnswer(inv -> {
+            AssetEntry e = inv.getArgument(1);
+            throw new MessageException("Write access denied: " + e.getPath());
+         }).when(repo).checkAssetPermission(any(), argThat(target::test),
+                                            eq(ResourceAction.WRITE));
+      }
+
+      private void verifyNothingWritten() throws Exception {
+         verify(viewsheetService, never())
+            .setViewsheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      }
+
+      @Test
+      void overwriteWithoutWriteIsRefusedAndNothingIsWritten() throws Exception {
+         stored("D");
+         denyWriteOn(e -> e.getPath().equals("D"));
+         ViewsheetAssemblyAgentController controller = controller(saved("D"));
+
+         PairingException ex = assertThrows(PairingException.class, () -> controller.save(
+            "tok", new ViewsheetAssemblyAgentController.SaveRequest(null, null), wiz));
+
+         assertTrue(ex.getMessage().contains("Write access denied: D"), ex.getMessage());
+         verifyNothingWritten();
+      }
+
+      @Test
+      void checkRunsOnTheRequestPrincipal() throws Exception {
+         stored("D");
+         ViewsheetAssemblyAgentController controller = controller(saved("D"));
+
+         controller.save("tok", new ViewsheetAssemblyAgentController.SaveRequest(null, null), wiz);
+
+         ArgumentCaptor<Principal> checked = ArgumentCaptor.forClass(Principal.class);
+         verify(repo).checkAssetPermission(checked.capture(), any(), eq(ResourceAction.WRITE));
+         // the check and the write both run as the request principal, with its real roles
+         assertSame(wiz, checked.getValue());
+         verify(viewsheetService).setViewsheet(any(), any(), same(wiz), eq(true), eq(true));
+      }
+
+      @Test
+      void saveAsIntoAFolderWithoutWriteIsRefused() throws Exception {
+         stored("Dir");
+         denyWriteOn(e -> e.getPath().equals("Dir"));
+         ViewsheetAssemblyAgentController controller = controller(temp());
+
+         PairingException ex = assertThrows(PairingException.class, () -> controller.save(
+            "tok", new ViewsheetAssemblyAgentController.SaveRequest("Dir/New", null), wiz));
+
+         assertTrue(ex.getMessage().contains("Write access denied: Dir"), ex.getMessage());
+         verifyNothingWritten();
+      }
+
+      @Test
+      void saveAsAtTheRootChecksWriteOnTheRoot() throws Exception {
+         stored();
+         denyWriteOn(AssetEntry::isRoot);
+         ViewsheetAssemblyAgentController controller = controller(temp());
+
+         PairingException ex = assertThrows(PairingException.class, () -> controller.save(
+            "tok", new ViewsheetAssemblyAgentController.SaveRequest("New", null), wiz));
+
+         assertTrue(ex.getMessage().contains("Write access denied"), ex.getMessage());
+         verifyNothingWritten();
+      }
+
+      @Test
+      void saveAsIntoAMissingFolderChecksTheNearestAncestorBeforeCreatingAnything()
+         throws Exception
+      {
+         stored("A");
+         denyWriteOn(e -> e.getPath().equals("A"));
+         // no repletRegistryService is wired in this harness: reaching ensureParentFolder would
+         // fail with a different message instead of the engine's denial
+         ViewsheetAssemblyAgentController controller = controller(temp());
+
+         PairingException ex = assertThrows(PairingException.class, () -> controller.save(
+            "tok", new ViewsheetAssemblyAgentController.SaveRequest("A/B/New", null), wiz));
+
+         assertTrue(ex.getMessage().contains("Write access denied: A"), ex.getMessage());
+         verifyNothingWritten();
+      }
+
+      @Test
+      void confirmOverwriteOverAnExistingNameWithoutWriteIsRefused() throws Exception {
+         stored("Existing");
+         denyWriteOn(e -> e.getPath().equals("Existing"));
+         when(viewsheetService.isDuplicatedEntry(any(), any())).thenReturn(true);
+         ViewsheetAssemblyAgentController controller = controller(temp());
+
+         PairingException ex = assertThrows(PairingException.class, () -> controller.save(
+            "tok", new ViewsheetAssemblyAgentController.SaveRequest("Existing", null, true), wiz));
+
+         assertTrue(ex.getMessage().contains("Write access denied: Existing"), ex.getMessage());
+         verifyNothingWritten();
+      }
+
+      @Test
+      void saveAsWithWriteOnTheParentProceeds() throws Exception {
+         stored("Dir");
+         ViewsheetAssemblyAgentController controller = controller(temp());
+
+         controller.save("tok", new ViewsheetAssemblyAgentController.SaveRequest("Dir/New", null),
+                         wiz);
+
+         verify(viewsheetService).setViewsheet(any(), any(), same(wiz), eq(true), eq(true));
+      }
+
+      @Test
+      void aNonWizPrincipalIsLeftToTheEnginesOwnChecks() throws Exception {
+         stored("D");
+         ViewsheetAssemblyAgentController controller = controller(saved("D"));
+
+         controller.save("tok", new ViewsheetAssemblyAgentController.SaveRequest(null, null),
+                         TestPrincipals.user("alice", "host-org"));
+
+         verify(repo, never()).checkAssetPermission(any(), any(), any());
+      }
+   }
 }

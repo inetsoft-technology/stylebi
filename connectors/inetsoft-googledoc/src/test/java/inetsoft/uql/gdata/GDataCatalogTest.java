@@ -80,6 +80,10 @@ class GDataCatalogTest {
       return new File().setId(id);
    }
 
+   private static File file(String id, String name) {
+      return new File().setId(id).setName(name);
+   }
+
    private static SheetProperties sheetProps(int sheetId, String title) {
       return new SheetProperties().setSheetId(sheetId).setTitle(title);
    }
@@ -143,11 +147,62 @@ class GDataCatalogTest {
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
       assertEquals(List.of(
-         new TabularDatasetRef("F1~0"),
-         new TabularDatasetRef("F2~10"),
-         new TabularDatasetRef("F2~20")), catalog.datasets());
+         new TabularDatasetRef("F1~0", "Sheet1"),
+         new TabularDatasetRef("F2~10", "A"),
+         new TabularDatasetRef("F2~20", "B")), catalog.datasets());
       // N5: Sheets declares no edges between one sheet and another.
       assertEquals(List.of(), catalog.relationships());
+   }
+
+   @Test
+   void listDatasets_nameIsSpreadsheetNameSlashSheetTitle() throws Exception {
+      runtimeStatic = mockStatic(GDataRuntime.class);
+      runtimeStatic.when(() -> GDataRuntime.listSpreadsheetFiles(any()))
+         .thenReturn(List.of(file("F1", "wiz-tabular-test Sales"),
+                             file("F2", "wiz-tabular-test Inventory")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F1")))
+         .thenReturn(List.of(sheetProps(101, "Orders"), sheetProps(102, "Q1")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F2")))
+         .thenReturn(List.of(sheetProps(0, "Stock")));
+
+      TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
+
+      // The id stays the opaque composite; only the display name carries the titles.
+      assertEquals(List.of(
+         new TabularDatasetRef("F1~101", "wiz-tabular-test Sales / Orders"),
+         new TabularDatasetRef("F1~102", "wiz-tabular-test Sales / Q1"),
+         new TabularDatasetRef("F2~0", "wiz-tabular-test Inventory / Stock")),
+         catalog.datasets());
+   }
+
+   @Test
+   void listDatasets_blankSpreadsheetName_fallsBackToSheetTitleAlone() throws Exception {
+      runtimeStatic = mockStatic(GDataRuntime.class);
+      runtimeStatic.when(() -> GDataRuntime.listSpreadsheetFiles(any()))
+         .thenReturn(List.of(file("F1", "  "), file("F2", null)));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F1")))
+         .thenReturn(List.of(sheetProps(1, "Orders")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F2")))
+         .thenReturn(List.of(sheetProps(2, "Q1")));
+
+      TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
+
+      assertEquals(List.of(
+         new TabularDatasetRef("F1~1", "Orders"),
+         new TabularDatasetRef("F2~2", "Q1")), catalog.datasets());
+   }
+
+   @Test
+   void listDatasets_blankSheetTitle_fallsBackToSpreadsheetNameAlone() throws Exception {
+      runtimeStatic = mockStatic(GDataRuntime.class);
+      runtimeStatic.when(() -> GDataRuntime.listSpreadsheetFiles(any()))
+         .thenReturn(List.of(file("F1", "Sales")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F1")))
+         .thenReturn(List.of(new SheetProperties().setSheetId(5)));
+
+      TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
+
+      assertEquals(List.of(new TabularDatasetRef("F1~5", "Sales")), catalog.datasets());
    }
 
    @Test
@@ -202,24 +257,19 @@ class GDataCatalogTest {
 
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
-      assertEquals(List.of(new TabularDatasetRef("F1~0")), catalog.datasets());
+      assertEquals(List.of(new TabularDatasetRef("F1~0", "Sheet1")), catalog.datasets());
    }
 
    @Test
-   void listSpreadsheetFiles_realBody_fieldMaskRequestsIdAndPageTokenButNotName() throws Exception {
-      // P6 review round 2, item 1: listSpreadsheetFiles' own field mask -- unlike
-      // listSheetProperties' and fetchSampleRows' (P6 round 1) -- had no real-body test at all,
-      // which is exactly why the mask requesting `name` (a field File.getName() is never read
-      // anywhere in this connector) drifted past four readings unnoticed. Runs the real body via
-      // CALLS_REAL_METHODS with only getDrive stubbed (the same wiring
+   void listSpreadsheetFiles_realBody_fieldMaskRequestsIdNameAndPageToken() throws Exception {
+      // Runs the real body via CALLS_REAL_METHODS with only getDrive stubbed (the same wiring
       // listDatasets_pagesDriveToExhaustion above uses), and captures the string passed to
       // setFields.
       //
-      // Rejects two different wrong implementations: one that DROPS "nextPageToken" (without it
-      // in the mask the field filter strips it from the response, and the paging loop terminates
-      // after page one -- the exact silent truncation X3 forbids), and one that ADDS "name" back
-      // (dead weight nothing reads -- verified by hand: both mutations turn this test RED, see
-      // 07-fix-r2.md §3).
+      // Rejects three wrong implementations: one that DROPS "nextPageToken" (without it in the
+      // mask the field filter strips it from the response, and the paging loop terminates after
+      // page one -- the silent truncation X3 forbids), one that drops "id", and one that drops
+      // "name" (the spreadsheet name is half of every dataset's display name).
       FileList page = new FileList().setFiles(List.of(file("F1"))).setNextPageToken(null);
       Drive.Files.List listRequest = mock(Drive.Files.List.class, RETURNS_SELF);
       when(listRequest.execute()).thenReturn(page);
@@ -239,7 +289,7 @@ class GDataCatalogTest {
 
       assertTrue(mask.contains("nextPageToken"), mask);
       assertTrue(mask.contains("id"), mask);
-      assertFalse(mask.contains("name"), mask);
+      assertTrue(mask.contains("name"), mask);
    }
 
    @Test
@@ -256,7 +306,7 @@ class GDataCatalogTest {
 
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
-      assertEquals(List.of(new TabularDatasetRef("F1~0")), catalog.datasets());
+      assertEquals(List.of(new TabularDatasetRef("F1~0", "Sheet1")), catalog.datasets());
    }
 
    @Test
@@ -284,7 +334,7 @@ class GDataCatalogTest {
 
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
-      assertEquals(List.of(new TabularDatasetRef("F1~0")), catalog.datasets());
+      assertEquals(List.of(new TabularDatasetRef("F1~0", "Sheet1")), catalog.datasets());
    }
 
    @Test
@@ -483,6 +533,9 @@ class GDataCatalogTest {
       TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
 
       assertFalse(schema.columnsMayBeIncomplete());
+      assertTrue(schema.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(GDataQuery.class));
    }
 
    @Test
@@ -796,5 +849,120 @@ class GDataCatalogTest {
       assertNull(name.label());
       assertEquals(" Age ", age.label());
       assertEquals("Age", age.name());
+   }
+
+   // ---- A header is the first non-blank row, as in the read (bug 83460) -----------------
+
+   private static String columnTypeOf(TabularDatasetSchema schema, String name) {
+      return schema.columns().stream().filter(c -> name.equals(c.name())).findFirst()
+         .orElseThrow().type();
+   }
+
+   @Test
+   void describeDataset_leadingBlankRow_headerIsFirstNonBlankRow() throws Exception {
+      stubDescribe(0, "Blank first", List.of(
+         new RowData(), row(stringCell("Code"), stringCell("Value")),
+         row(stringCell("X1"), numberCell(10, null)),
+         row(stringCell("X2"), numberCell(20, null))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(List.of("Code", "Value"),
+         schema.columns().stream().map(TabularColumn::name).toList());
+      assertEquals(XSchema.STRING, columnTypeOf(schema, "Code"));
+      assertEquals(XSchema.DOUBLE, columnTypeOf(schema, "Value"));
+      assertFalse(schema.columnsMayBeIncomplete());
+   }
+
+   @Test
+   void describeDataset_twoLeadingBlankRows_headerIsFirstNonBlankRow() throws Exception {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), new RowData(), row(stringCell("Code"), stringCell("Value")),
+         row(stringCell("X1"), numberCell(10, null))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(List.of("Code", "Value"),
+         schema.columns().stream().map(TabularColumn::name).toList());
+      assertEquals(XSchema.DOUBLE, columnTypeOf(schema, "Value"));
+   }
+
+   @Test
+   void describeDataset_fourBlankRows_throwsNoDataInFirstFourRows() {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), new RowData(), new RowData(), new RowData()));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no data in its first 4 rows"), ex.getMessage());
+   }
+
+   @Test
+   void describeDataset_emptyValuesList_isNotBlankButHasNoUsableHeaders() {
+      // Same predicate as the read: a row carrying a values list is a row, even an empty one, so
+      // it is the header and yields no names.
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData().setValues(List.of()), row(stringCell("Code"))));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no usable column headers"), ex.getMessage());
+   }
+
+   @Test
+   void describeDataset_nonBlankHeaderWithNoUsableNames_throwsNoUsableHeaders() {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), row(emptyCell(), errorCell()), row(stringCell("a"), stringCell("b"))));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no usable column headers"), ex.getMessage());
+   }
+
+   @Test
+   void describeDataset_interiorBlankRow_doesNotHideTypeSample() throws Exception {
+      stubDescribe(0, "Sheet1", List.of(
+         row(stringCell("Code"), stringCell("Value")), new RowData(),
+         row(stringCell("X1"), numberCell(10, null)), row(stringCell("X2"), numberCell(20, null))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(XSchema.DOUBLE, columnTypeOf(schema, "Value"));
+   }
+
+   @Test
+   void describeDataset_headerInFourthRowWithNoDataRows_allColumnsAreString() throws Exception {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), new RowData(), new RowData(),
+         row(stringCell("Code"), stringCell("Value"))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(2, schema.columns().size());
+      assertTrue(schema.columns().stream().allMatch(c -> XSchema.STRING.equals(c.type())));
+   }
+
+   @Test
+   void describeDataset_emptyRowList_throwsNoDataInFirstFourRows() {
+      stubDescribe(0, "Sheet1", List.of());
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no data in its first 4 rows"), ex.getMessage());
+   }
+
+   @Test
+   void blankRowPredicate_isTheOneRunQueryAndDescribeShare() {
+      // runQuery skips a row exactly when GDataRows.isBlank says so, and describeDataset picks its
+      // header with the same call; pinning the predicate pins both.
+      assertTrue(GDataRows.isBlank(null));
+      assertTrue(GDataRows.isBlank(new RowData()));
+      assertFalse(GDataRows.isBlank(new RowData().setValues(List.of())));
+      assertFalse(GDataRows.isBlank(row(emptyCell())));
+      assertFalse(GDataRows.isBlank(row(stringCell("a"))));
    }
 }

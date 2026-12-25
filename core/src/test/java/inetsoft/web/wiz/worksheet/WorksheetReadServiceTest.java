@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
@@ -33,15 +34,20 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.schema.XValueNode;
 import inetsoft.web.wiz.pairing.TestWorksheets;
 import inetsoft.web.wiz.pairing.WizAgentTestSupport;
 import inetsoft.web.wiz.worksheet.model.WorksheetModel;
 import inetsoft.web.wiz.worksheet.model.WorksheetPropertiesModel;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import java.awt.Point;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -98,6 +104,50 @@ class WorksheetReadServiceTest {
       assertEquals("orderDate", group.field());
       assertEquals("QUARTER", group.dateLevel());
       assertFalse(group.timeSeries());
+   }
+
+   // Bug #83430: `field` reports the wrapped base column for any group over a date-range
+   // column, so a raw group on D and a group on the range column Year(D) read back identically.
+   // `column` carries the real grouped-output key name for every group kind.
+   @Test
+   void readsRealGroupColumnForRawDateLevelAndDirectRangeGroups() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");
+      ((ColumnRef) t.getColumnSelection(false).getAttribute("orderDate"))
+         .setDataType(inetsoft.uql.schema.XSchema.DATE);
+      ws.addAssembly(t);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      List<WorksheetMutationSupport.AggregateSpec> aggs =
+         List.of(new WorksheetMutationSupport.AggregateSpec("total", "SUM", null));
+
+      // raw group
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("orderDate")), aggs);
+      WorksheetModel.AggregateModel.GroupModel raw =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", raw.field());
+      assertEquals("orderDate", raw.column());
+      assertNull(raw.dateLevel());
+
+      // dateLevel group: field unchanged (base column), column is the range column
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("orderDate", "YEAR")), aggs);
+      WorksheetModel.AggregateModel.GroupModel lvl =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", lvl.field());
+      assertEquals("YEAR", lvl.dateLevel());
+      assertEquals("Year(orderDate)", lvl.column());
+
+      // group put directly on the existing range column: same field as a raw group,
+      // no dateLevel, but column names the range column
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("Year(orderDate)")), aggs);
+      WorksheetModel.AggregateModel.GroupModel direct =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", direct.field());
+      assertNull(direct.dateLevel());
+      assertEquals("Year(orderDate)", direct.column());
    }
 
    // Bug #76502 WBS-024: set_group_aggregate's timeSeries flag is genuinely applied to the
@@ -260,6 +310,37 @@ class WorksheetReadServiceTest {
       assertEquals(5, agg.n());
    }
 
+   // Bug #81983 (BUG-53): the By column of Last and the With column of Correlation read back, so a
+   // caller can see which column a two-column aggregate uses; a one-column formula reports none.
+   @Test
+   void readsSecondaryColumnForTwoColumnFormulas() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "cat", "val", "when");
+      ws.addAssembly(t);
+
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("cat", null)),
+         List.of(new WorksheetMutationSupport.AggregateSpec("val", "Last", "LastVal", null, "when", null),
+                 new WorksheetMutationSupport.AggregateSpec("val", "Correlation", "Corr", null, "when", null),
+                 new WorksheetMutationSupport.AggregateSpec("when", "Count", "Cnt", null, null, null)));
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      List<WorksheetModel.AggregateModel.AggregateRefModel> aggs =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().aggregates();
+      assertEquals(3, aggs.size());
+
+      for(WorksheetModel.AggregateModel.AggregateRefModel agg : aggs) {
+         if(agg.formula().toUpperCase().startsWith("COUNT")) {
+            assertNull(agg.secondaryColumn());
+         }
+         else {
+            assertEquals("when", agg.secondaryColumn(), agg.formula());
+         }
+      }
+   }
+
    // N must not be surfaced for a formula that doesn't use it, even if the underlying
    // AggregateRef.num happens to be nonzero from a prior formula switch.
    @Test
@@ -280,6 +361,28 @@ class WorksheetReadServiceTest {
          m.tables().get(0).aggregates().aggregates().get(0);
       assertEquals("SUM", agg.formula());
       assertNull(agg.n());
+   }
+
+   // Bug #81559: the Percentage setting reads back in set_group_aggregate's own vocabulary.
+   @Test
+   void readsPercentageOfBackInWriteVocabulary() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "cat", "val", "val2");
+      ws.addAssembly(t);
+
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("cat", null)),
+         List.of(new WorksheetMutationSupport.AggregateSpec("val", "SUM", null, null, null, "group"),
+                 new WorksheetMutationSupport.AggregateSpec("val2", "SUM", null)));
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      WorksheetModel m = new WorksheetReadService().read(rws);
+      List<WorksheetModel.AggregateModel.AggregateRefModel> aggs =
+         m.tables().get(0).aggregates().aggregates();
+      assertEquals("group", aggs.get(0).percentageOf());
+      assertNull(aggs.get(1).percentageOf());
    }
 
    @Test
@@ -353,6 +456,35 @@ class WorksheetReadServiceTest {
          new WorksheetMutationSupport.RankingSpec("state", 2, "TOP_N", false, "qty"));
 
       assertEquals("qty", tableNamed(read(ws), "T").rankingConditions().get(0).of());
+   }
+
+   // Bug #80039: a ranking condition on an aliased group column must report the alias in its
+   // own field, consistent with aggregates.groups[].field, so set_ranking/set_rankings round-
+   // trips the read-back field instead of receiving a physical column name that is not any
+   // visible column.
+   @Test
+   void rankingOnAliasedGroupColumnReportsTheAliasNotTheSourceColumn() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "state", "qty");
+      ws.addAssembly(t);
+
+      for(int i = 0; i < t.getColumnSelection(false).getAttributeCount(); i++) {
+         if(t.getColumnSelection(false).getAttribute(i) instanceof ColumnRef cr &&
+            "state".equals(cr.getAttribute()))
+         {
+            cr.setAlias("StateAlias");
+         }
+      }
+
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("StateAlias")),
+         List.of(new WorksheetMutationSupport.AggregateSpec("qty", "SUM", "Total")));
+      WorksheetMutationSupport.setRanking(t,
+         new WorksheetMutationSupport.RankingSpec("StateAlias", 2, "TOP_N", false, "Total"));
+
+      WorksheetModel.TableModel tm = tableNamed(read(ws), "T");
+      assertEquals("StateAlias", tm.aggregates().groups().get(0).field());
+      assertEquals("StateAlias", tm.rankingConditions().get(0).field());
    }
 
    @Test
@@ -775,6 +907,104 @@ class WorksheetReadServiceTest {
    }
 
    // -------------------------------------------------------------------------
+   // Bug #79224: a SubQueryValue condition value (StyleBI's native "Use a Subquery in a
+   // Condition" feature) reads back as a valueSpecs entry with valueType="subquery", not just
+   // the lossy "Query[<table>]" literal fallback extractValues() already produces generically.
+   // -------------------------------------------------------------------------
+
+   private static SubQueryValue subQueryValue79224(String table, String column,
+                                                    String correlationColumn, String mainColumn)
+   {
+      SubQueryValue sv = new SubQueryValue();
+      sv.setQuery(table);
+      sv.setAttribute(new AttributeRef(null, column));
+
+      if(correlationColumn != null) {
+         sv.setSubAttribute(new AttributeRef(null, correlationColumn));
+         sv.setMainAttribute(new AttributeRef(null, mainColumn));
+      }
+
+      return sv;
+   }
+
+   // Read-side coverage for an uncorrelated/correlated SubQueryValue's valueSpecs shape is owned
+   // by WorksheetSubQueryConditionValue79221Test (Bug #79221's own read-side tests,
+   // readReportsUncorrelatedSubQueryAsSubqueryValueSpec/readReportsCorrelatedSubQueryWithWhere) --
+   // not duplicated here, since read_worksheet_model's subquery read path is unchanged by Bug
+   // #79224 (only the write side gained the ability to construct one). The round-trip test below
+   // is the one piece of coverage specific to #79224: that a read_worksheet_model readback can be
+   // fed back into set_conditions and reconstruct an equivalent, queryable SubQueryValue.
+
+   /**
+    * The literal round-trip acceptance bar both Bug #79224 and Bug #79221 state: a SubQueryValue
+    * condition built the way the native UI would (hand-built here, never written through
+    * set_conditions' own valueSpecs on this table), read back via WorksheetReadService, then fed
+    * straight into WorksheetMutationSupport.setConditions on a SECOND, unfiltered copy of the
+    * same two tables -- exactly the resubmit a caller doing read_worksheet_model ->
+    * set_conditions would perform -- reconstructs an equals()-equal SubQueryValue.
+    */
+   @Test
+   void subQueryConditionRoundTripsThroughReadAndWrite() {
+      Worksheet ws1 = new Worksheet();
+      EmbeddedTableAssembly t1 = TestWorksheets.tableWithColumns(ws1, "T", "a", "key");
+      EmbeddedTableAssembly s1 = TestWorksheets.tableWithColumns(ws1, "S", "v", "k");
+      ws1.addAssembly(t1);
+      ws1.addAssembly(s1);
+
+      SubQueryValue original = subQueryValue79224("S", "v", "k", "key");
+
+      AssetCondition cond = new AssetCondition();
+      cond.setOperation(XCondition.ONE_OF);
+      cond.addValue(original);
+      ConditionList cl = new ConditionList();
+      cl.append(new ConditionItem(new AttributeRef(null, "a"), cond, 0));
+      t1.setPreConditionList(cl);
+
+      WorksheetModel.FilterModel readBack = tableNamed(read(ws1), "T").preConditions().get(0);
+      assertEquals(1, readBack.valueSpecs().size());
+      WorksheetModel.ValueSpecModel vs = readBack.valueSpecs().get(0);
+      assertEquals("subquery", vs.valueType());
+
+      Worksheet ws2 = new Worksheet();
+      TableAssembly t2 = TestWorksheets.nonEmbeddedTableWithColumns(ws2, "T", "a", "key");
+      TableAssembly s2 = TestWorksheets.nonEmbeddedTableWithColumns(ws2, "S", "v", "k");
+      ws2.addAssembly(t2);
+      ws2.addAssembly(s2);
+
+      WorksheetMutationSupport.ConditionValueSpec spec =
+         new WorksheetMutationSupport.ConditionValueSpec(
+            vs.valueType(), vs.field(), vs.expression(), vs.expressionType(),
+            vs.subQueryName(), vs.inSubQueryColumn(), vs.where(), vs.index());
+
+      WorksheetMutationSupport.setConditions(t2, List.of(
+         new WorksheetMutationSupport.ConditionNode(
+            new WorksheetMutationSupport.ConditionSpec(
+               readBack.field(), readBack.operation(), readBack.values(), readBack.negated(),
+               null, List.of(spec)),
+            null, 0)),
+         false);
+
+      Condition c2 = (Condition) ((ConditionItem) t2.getPreConditionList().getConditionList()
+         .getItem(0)).getXCondition();
+      assertEquals(1, c2.getValueCount());
+      SubQueryValue reconstructed = (SubQueryValue) c2.getValue(0);
+
+      // Compared by field identity rather than SubQueryValue.equals(): equals() also compares
+      // the resolved transient `table` clone via equalsContent(), which is sensitive to
+      // incidental table-construction details (e.g. embedded data identity) unrelated to this
+      // bug -- the round-trip claim this test exists to prove is that query/ref/sref/mref
+      // resolve to the SAME names, which is exactly what the four assertions below check.
+      assertEquals(original.getQuery(), reconstructed.getQuery());
+      assertEquals(original.getAttribute().getName(), reconstructed.getAttribute().getName());
+      assertEquals(original.getSubAttribute().getName(),
+                   reconstructed.getSubAttribute().getName());
+      assertEquals(original.getMainAttribute().getName(),
+                   reconstructed.getMainAttribute().getName());
+      assertNotNull(reconstructed.getTable(),
+         "the reconstructed SubQueryValue must be queryable, not just correctly shaped");
+   }
+
+   // -------------------------------------------------------------------------
    // Bug #77003 (WSC-005): negation reported for every operator, not just the three
    // (=/ONE_OF/NULL) whose negation operationName() already encodes into the operator string.
    // -------------------------------------------------------------------------
@@ -1144,6 +1374,146 @@ class WorksheetReadServiceTest {
       assertEquals(List.of("TODAY", "YESTERDAY"), choices.values());
       assertEquals(List.of("Today", "Yesterday"), choices.labels());
       assertEquals("date_combobox", choices.displayStyle());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #82399: numeric range options and variable default kind on the read model
+   // -------------------------------------------------------------------------
+
+   /** A numeric range column built the way addNumericRangeColumn builds one. */
+   private static EmbeddedTableAssembly tableWithNumericRange(
+      Worksheet ws, boolean lessThanMin, boolean greaterThanMax, InclusiveType inclusive)
+   {
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "amount", "other");
+      ColumnSelection cs = t.getColumnSelection(false);
+      ColumnRef base = (ColumnRef) cs.getAttribute("amount");
+      NumericRangeRef range = new NumericRangeRef("amount_range", base.getDataRef());
+      ValueRangeInfo info = new ValueRangeInfo();
+      info.setValues(new double[] { 50, 200 });
+      info.setShowBottomValue(lessThanMin);
+      info.setShowTopValue(greaterThanMax);
+      info.setInclusiveType(inclusive);
+      range.setValueRangeInfo(info);
+      ColumnRef colRef = new ColumnRef(range);
+      colRef.setDataType(XSchema.STRING);
+      cs.addAttribute(colRef);
+      t.setColumnSelection(cs, false);
+      ws.addAssembly(t);
+      return t;
+   }
+
+   private static WorksheetModel.ColumnModel columnNamed(WorksheetModel m, String name) {
+      return tableNamed(m, "T").columns().stream().filter(c -> name.equals(c.name()))
+         .findFirst().orElseThrow();
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "true,  true,  LOWER",
+      "true,  true,  UPPER",
+      "false, false, UPPER",
+      "false, true,  LOWER",
+      "true,  false, UPPER"
+   })
+   void numericRangeColumnReportsItsRangeOptions(boolean lessThanMin, boolean greaterThanMax,
+                                                 InclusiveType inclusive)
+   {
+      Worksheet ws = new Worksheet();
+      tableWithNumericRange(ws, lessThanMin, greaterThanMax, inclusive);
+
+      WorksheetModel.RangeOptionsModel options =
+         columnNamed(read(ws), "amount_range").rangeOptions();
+
+      assertNotNull(options);
+      assertEquals(lessThanMin, options.lessThanMin());
+      assertEquals(greaterThanMax, options.greaterThanMax());
+      assertEquals(inclusive == InclusiveType.UPPER, options.upperInclusive());
+      assertNull(options.inclusiveType(), "only NONE needs the raw name");
+   }
+
+   @Test
+   void numericRangeColumnWithNoInclusiveTypeReportsTheRawName() {
+      Worksheet ws = new Worksheet();
+      tableWithNumericRange(ws, true, true, InclusiveType.NONE);
+
+      WorksheetModel.RangeOptionsModel options =
+         columnNamed(read(ws), "amount_range").rangeOptions();
+
+      assertFalse(options.upperInclusive());
+      assertEquals("NONE", options.inclusiveType());
+   }
+
+   @Test
+   void otherColumnsHaveNoRangeOptionsAndTheirJsonIsUnchanged() throws Exception {
+      Worksheet ws = new Worksheet();
+      tableWithNumericRange(ws, true, true, InclusiveType.LOWER);
+      WorksheetModel m = read(ws);
+
+      assertNull(columnNamed(m, "amount").rangeOptions());
+      String plain = new com.fasterxml.jackson.databind.ObjectMapper()
+         .writeValueAsString(columnNamed(m, "amount"));
+      assertFalse(plain.contains("rangeOptions"), plain);
+      String range = new com.fasterxml.jackson.databind.ObjectMapper()
+         .writeValueAsString(columnNamed(m, "amount_range"));
+      assertTrue(range.contains("\"rangeOptions\":{\"lessThanMin\":true,\"greaterThanMax\":true,"
+                                + "\"upperInclusive\":false}"), range);
+   }
+
+   private static DefaultVariableAssembly variable(Worksheet ws, String name, String type,
+                                                   XValueNode valueNode, boolean noNode)
+   {
+      AssetVariable var = new AssetVariable(name);
+      var.setTypeNode(XSchema.createPrimitiveType(type));
+
+      if(valueNode != null) {
+         var.setValueNode(valueNode);
+      }
+      else if(noNode) {
+         var.setValueNode(null);
+      }
+
+      DefaultVariableAssembly va = new DefaultVariableAssembly(ws, name);
+      va.setVariable(var);
+      ws.addAssembly(va);
+      return va;
+   }
+
+   @Test
+   void variableReportsWhetherItsDefaultIsAValueAnExpressionOrNone() throws Exception {
+      Worksheet ws = new Worksheet();
+      ExpressionValue ev = new ExpressionValue();
+      ev.setType(ExpressionValue.JAVASCRIPT);
+      ev.setExpression("new Date()");
+      variable(ws, "expr", "date", XValueNode.createValueNodeByType("expr", "date", ev), false);
+      variable(ws, "lit", "string", XValueNode.createValueNodeByType("lit", "string", "=user"),
+               false);
+      // createVariable with no default: a typed node holding no value (setTypeNode creates it)
+      variable(ws, "empty", "integer", null, false);
+      // the native "None": no node at all
+      variable(ws, "none", "integer", null, true);
+
+      WorksheetModel m = read(ws);
+
+      WorksheetModel.VariableModel expr = variableNamed(m, "expr");
+      assertEquals("new Date()", expr.defaultValue(), "the script, not ExpressionValue.toString");
+      assertEquals("expression", expr.defaultValueType());
+      assertNull(expr.none());
+
+      WorksheetModel.VariableModel lit = variableNamed(m, "lit");
+      assertEquals("=user", lit.defaultValue());
+      assertEquals("value", lit.defaultValueType());
+      assertNull(lit.none());
+
+      for(String name : new String[] { "empty", "none" }) {
+         WorksheetModel.VariableModel v = variableNamed(m, name);
+         assertNull(v.defaultValue(), name);
+         assertNull(v.defaultValueType(), name);
+         assertEquals(Boolean.TRUE, v.none(), name);
+      }
+
+      String json = new com.fasterxml.jackson.databind.ObjectMapper()
+         .writeValueAsString(variableNamed(m, "lit"));
+      assertFalse(json.contains("\"none\""), json);
    }
 
    private static WorksheetModel.TableModel tableNamed(WorksheetModel m, String name) {
@@ -2046,6 +2416,157 @@ class WorksheetReadServiceTest {
          .anyMatch(j -> "A".equals(j.leftTable()) && "C".equals(j.rightTable())));
    }
 
+   @Test
+   void joinKeysAreReportedByTheirVisibleColumnName() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly a = TestWorksheets.tableWithColumns(ws, "A", "ID", "QUANTITY");
+      EmbeddedTableAssembly b = TestWorksheets.tableWithColumns(ws, "B", "ID", "QUANTITY");
+      ws.addAssembly(a);
+      ws.addAssembly(b);
+
+      TableAssemblyOperator top = innerJoinOperator("A", "B");
+      TableAssemblyOperator.Operator op = top.getOperators()[0];
+      op.setLeftAttribute(aliased("QUANTITY", "PRODUCT_QTY"));
+      op.setRightAttribute(aliased("QUANTITY", "B_QTY"));
+      RelationalJoinTableAssembly join = new RelationalJoinTableAssembly(
+         ws, "J", new TableAssembly[]{ a, b }, new TableAssemblyOperator[]{ top });
+      // the constructor re-validates attributes; re-apply the post-validation (aliased) refs
+      TableAssemblyOperator.Operator stored = join.getOperator("A", "B").getOperators()[0];
+      stored.setLeftAttribute(aliased("QUANTITY", "PRODUCT_QTY"));
+      stored.setRightAttribute(aliased("QUANTITY", "B_QTY"));
+      ws.addAssembly(join);
+
+      WorksheetModel.JoinModel jm = tableNamed(read(ws), "J").joins().get(0);
+      assertEquals("PRODUCT_QTY", jm.leftKey());
+      assertEquals("B_QTY", jm.rightKey());
+   }
+
+   @Test
+   void joinKeysFallBackToTheAttributeWhenThereIsNoAlias() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly a = TestWorksheets.tableWithColumns(ws, "A", "ID", "QUANTITY");
+      EmbeddedTableAssembly b = TestWorksheets.tableWithColumns(ws, "B", "ID", "QUANTITY");
+      ws.addAssembly(a);
+      ws.addAssembly(b);
+
+      RelationalJoinTableAssembly join = new RelationalJoinTableAssembly(
+         ws, "J", new TableAssembly[]{ a, b },
+         new TableAssemblyOperator[]{ innerJoinOperator("A", "B") });
+      TableAssemblyOperator.Operator stored = join.getOperator("A", "B").getOperators()[0];
+      stored.setLeftAttribute(new AttributeRef(null, "ID"));
+      stored.setRightAttribute(new ColumnRef(new AttributeRef(null, "QUANTITY")));
+      ws.addAssembly(join);
+
+      WorksheetModel.JoinModel jm = tableNamed(read(ws), "J").joins().get(0);
+      assertEquals("ID", jm.leftKey());
+      assertEquals("QUANTITY", jm.rightKey());
+   }
+
+   @Test
+   void sortsAreReportedByTheirVisibleColumnName() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "QUANTITY", "ID");
+      SortInfo si = new SortInfo();
+      SortRef renamed = new SortRef(aliased("QUANTITY", "PRODUCT_QTY"));
+      renamed.setOrder(XConstants.SORT_DESC);
+      si.addSort(renamed);
+      SortRef plain = new SortRef(new ColumnRef(new AttributeRef(null, "ID")));
+      plain.setOrder(XConstants.SORT_ASC);
+      si.addSort(plain);
+      t.setSortInfo(si);
+      ws.addAssembly(t);
+
+      List<WorksheetModel.SortModel> sorts = tableNamed(read(ws), "T").sorts();
+      assertEquals("PRODUCT_QTY", sorts.get(0).field());
+      assertEquals("DESC", sorts.get(0).order());
+      assertEquals("ID", sorts.get(1).field());
+   }
+
+   @Test
+   void preConditionFieldIsReportedByTheVisibleColumnName() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "QUANTITY");
+      ConditionList cl = new ConditionList();
+      Condition c = new Condition(XSchema.INTEGER);
+      c.setOperation(XCondition.EQUAL_TO);
+      c.addValue(1);
+      cl.append(new ConditionItem(aliased("QUANTITY", "PRODUCT_QTY"), c, 0));
+      t.setPreConditionList(cl);
+      ws.addAssembly(t);
+
+      assertEquals("PRODUCT_QTY", tableNamed(read(ws), "T").preConditions().get(0).field());
+   }
+
+   @Test
+   void postConditionFieldKeepsTheAggregateSourceColumn() {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "QUANTITY");
+      AggregateRef agg = new AggregateRef(aliased("QUANTITY", "TOTAL"), AggregateFormula.SUM);
+      AggregateInfo ai = new AggregateInfo();
+      ai.addAggregate(agg);
+      t.setAggregateInfo(ai);
+      ConditionList cl = new ConditionList();
+      Condition c = new Condition(XSchema.INTEGER);
+      c.setOperation(XCondition.GREATER_THAN);
+      c.addValue(1);
+      cl.append(new ConditionItem(agg, c, 0));
+      t.setPostConditionList(cl);
+      ws.addAssembly(t);
+
+      assertEquals("QUANTITY", tableNamed(read(ws), "T").postConditions().get(0).field());
+   }
+
+   // Bug #79734: the grouped table's output column types must not depend on whether the public
+   // selection was last rebuilt from AggregateInfo (Sum double) or from an executed result
+   // (Sum over an integer column integer).
+   @Test
+   void aggregateColumnTypesAreStableAcrossExecutedSelection() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "company", "stock", "id");
+
+      for(String col : List.of("stock", "id")) {
+         ((ColumnRef) t.getColumnSelection(false).getAttribute(col)).setDataType(XSchema.INTEGER);
+      }
+
+      ((ColumnRef) t.getColumnSelection(false).getAttribute("company"))
+         .setDataType(XSchema.STRING);
+      ws.addAssembly(t);
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("company")),
+         List.of(new WorksheetMutationSupport.AggregateSpec("stock", "SUM", null),
+                 new WorksheetMutationSupport.AggregateSpec("id", "COUNT", null)));
+
+      Map<String, String> before = columnTypes(read(ws));
+      assertEquals(XSchema.STRING, before.get("company"));
+      assertEquals(XSchema.DOUBLE, before.get("stock"));
+      assertEquals(AggregateFormula.getFormula("COUNT").getDataType(), before.get("id"));
+
+      // simulate the executed result: every output column comes back as an integer
+      ColumnSelection pub = t.getColumnSelection(true);
+
+      for(int i = 0; i < pub.getAttributeCount(); i++) {
+         ColumnRef c = (ColumnRef) pub.getAttribute(i);
+
+         if(!"company".equals(c.getAttribute())) {
+            c.setDataType(XSchema.INTEGER);
+         }
+      }
+
+      assertEquals(before, columnTypes(read(ws)));
+   }
+
+   private static Map<String, String> columnTypes(WorksheetModel m) {
+      Map<String, String> types = new HashMap<>();
+      tableNamed(m, "T").columns().forEach(c -> types.put(c.name(), c.type()));
+      return types;
+   }
+
+   private static ColumnRef aliased(String attribute, String alias) {
+      ColumnRef ref = new ColumnRef(new AttributeRef(null, attribute));
+      ref.setAlias(alias);
+      return ref;
+   }
+
    private static TableAssemblyOperator innerJoinOperator(String left, String right) {
       TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
       op.setLeftTable(left);
@@ -2054,5 +2575,40 @@ class WorksheetReadServiceTest {
       TableAssemblyOperator top = new TableAssemblyOperator();
       top.addOperator(op);
       return top;
+   }
+
+   // Bug #83351: a table can be built with more columns than the organization's column limit and
+   // nothing in the table says so, so the model carries the limit for the reader to compare.
+   @Test
+   void carriesTheOrganizationColumnLimit() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenReturn(200);
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertEquals(200, m.maxColumns());
+      }
+   }
+
+   @Test
+   void omitsTheColumnLimitWhenTheSettingIsNotANumber() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenThrow(new NumberFormatException("abc"));
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertNull(m.maxColumns());
+         assertEquals(1, m.tables().size());
+      }
    }
 }

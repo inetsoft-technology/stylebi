@@ -321,7 +321,7 @@ public class ImageVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          }
 
          if (popLocationValue != null) {
-            info.popLocationValue = popLocationValue;
+            info.popLocationValue = (DynamicValue) popLocationValue.clone();
          }
 
          if(popComponentValue != null) {
@@ -668,6 +668,8 @@ public class ImageVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       imageValue.setRValue(null);
       popComponentValue.setRValue(null);
       popLocationValue.setRValue(null);
+      alphaValue.setRValue(null);
+      imageAlphaValue.setRValue(null);
       scaleInfo.resetRuntimeValues();
    }
    /*
@@ -697,7 +699,19 @@ public class ImageVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     * Set the run time image alpha.
     */
    public void setImageAlpha(String imageAlpha) {
-      imageAlphaValue.setRValue(ImageAlphaUtil.normalizeAlpha(imageAlpha));
+      double validValue;
+
+      try {
+         validValue = Double.parseDouble(imageAlpha);
+      }
+      catch(NullPointerException | NumberFormatException e) {
+         // shown to the script author; quoted so a blank value is visible (Bug #81923)
+         throw new IllegalArgumentException("Numeric value expected: " +
+            (imageAlpha == null ? "null" : "'" + imageAlpha + "'"));
+      }
+
+      validValue = validValue < 0 ? 0 : validValue > 100 ? 100 : validValue;
+      imageAlphaValue.setRValue((int) validValue + "");
    }
 
    /**

@@ -24,15 +24,28 @@ import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.report.Hyperlink;
+import inetsoft.report.internal.table.TableHyperlinkAttr;
+import inetsoft.uql.asset.Assembly;
+import inetsoft.uql.viewsheet.BindableVSAssembly;
 import inetsoft.uql.viewsheet.CalculateRef;
+import inetsoft.uql.viewsheet.InputVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.HyperlinkRef;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.VSDataRef;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.web.binding.controller.ModifyCalculateFieldService;
 import inetsoft.web.binding.controller.ModifyCalculateFieldServiceProxy;
 import inetsoft.web.binding.drm.CalculateRefModel;
 import inetsoft.web.binding.event.ImmutableModifyCalculateFieldEvent;
 import inetsoft.web.binding.model.ExpressionRefModel;
 import inetsoft.web.wiz.binding.model.BindableField;
 import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.script.ScriptTarget;
 import inetsoft.web.wiz.viewsheet.ChartRenderCheck;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +54,7 @@ import org.springframework.stereotype.Service;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -119,8 +133,17 @@ public class CalcFieldAgentService {
     *                            one (see {@code ModifyCalculateFieldService
     *                            .renameCalcFieldDependents}) -- empty otherwise. The caller has no
     *                            other way to learn a dependent's formula changed.
+    * @param trapDetected        {@code true} when the expression mixes columns across a
+    *                            data-model trap (duplicated or undercounted aggregates from a
+    *                            join fan-out/chasm), per {@code
+    *                            ModifyCalculateFieldService#checkTrap} -- mirrors native
+    *                            Composer's Trap dialog, which warns but never refuses: the field
+    *                            has already been written either way, same as every other write
+    *                            this method performs. Always {@code false} on a remove, which has
+    *                            no expression to check.
     */
-   public record CalcFieldResult(List<String> warnings, List<String> rewrittenDependents) {}
+   public record CalcFieldResult(List<String> warnings, List<String> rewrittenDependents,
+                                 boolean trapDetected) {}
 
    public CalcFieldResult modify(String sessionToken, Principal agent, CalcFieldRequest req,
                                  String linkUri)
@@ -178,6 +201,10 @@ public class CalcFieldAgentService {
          ? req.newName() : req.name();
       List<String> rewrittenDependents = new ArrayList<>();
       List<String> aggregateWarnings = new ArrayList<>();
+      // Bug #80441: mutated inside the mutate() lambda below, right before the write, mirroring
+      // native Composer's own check-then-write order (ModifyCalculateFieldController.checkTrap /
+      // VSBindingTreeActions.modifyCalculateField).
+      boolean[] trapDetected = {false};
 
       List<String> warnings = sessions.mutate(sessionToken, agent, (rvs, runtimeId, dispatcher) -> {
          BindableTable bindable = requireBindableTable(runtimeId, req.table(), agent);
@@ -256,10 +283,64 @@ public class CalcFieldAgentService {
             model.setSql(sql);
             model.setDataType(dataType);
 
+            // Bug #79289 (VCF-037): flipping a calc field between per-row and aggregate makes
+            // ModifyCalculateFieldService drop it from every binding that cannot carry it over.
+            // The native Formula Editor tells the user and waits for a confirmation; the
+            // confirmation flag set below is not read by that service, so nothing here would ever
+            // say it, and a valid flip used to report ok with the bound column silently gone.
+            // The flip itself stays allowed (re-binding afterwards is the normal way to convert a
+            // field), so name what it removes in the result instead.
+            if(existing != null && existing.isBaseOnDetail() != baseOnDetail) {
+               List<String> lost = ModifyCalculateFieldService.findBindingsLostOnCalcTypeChange(
+                  rvs.getViewsheet(), tableName, req.name(), (CalculateRef) model.createDataRef());
+
+               if(!lost.isEmpty()) {
+                  String to = baseOnDetail ? "per-row (baseOnDetail:true)"
+                     : "aggregate (baseOnDetail:false)";
+                  aggregateWarnings.add(
+                     "Calc field '" + req.name() + "' was changed to " + to + ", and a bound " +
+                     "field cannot change between per-row and aggregate, so it was REMOVED from " +
+                     "the binding of " + quoteAll(lost) + ". Bind '" + newName + "' again there " +
+                     "if you still want it (set_table_fields / set_chart_shelf).");
+               }
+
+               // Bug #80504 (item 2): a chart field (shelf or aesthetic channel) that used the flipped field,
+               // as a column or only as a second column / ranking / sort-by measure, is replaced by a
+               // plain field of it without lowering the count above.
+               List<String> replaced = ModifyCalculateFieldService
+                  .findChartFieldsReplacedOnCalcTypeChange(
+                     rvs.getViewsheet(), tableName, req.name(), (CalculateRef) model.createDataRef());
+
+               if(!replaced.isEmpty()) {
+                  aggregateWarnings.add(
+                     "Calc field '" + req.name() + "' was flipped, and the native chart rebinding " +
+                     "REPLACED (or removed) the whole chart field that used it, so the original " +
+                     "aggregate / second column is gone: " + String.join("; ", replaced) +
+                     ". Re-bind it (set_chart_shelf / set_aesthetic_field) if you still want it.");
+               }
+            }
             if(existing != null && !newName.equals(req.name())) {
                rewrittenDependents.addAll(
                   findDependents(rvs.getViewsheet(), tableName, req.name(), newName, bindable));
             }
+         }
+
+         // Bug #79651: the native remove leaves a dimension's sort/ranking naming the removed
+         // aggregate and silently deletes highlights/hyperlinks that named it -- clear the former
+         // and report all of it.
+         CalcFieldRemovalCleanup removal = req.remove()
+            ? CalcFieldRemovalCleanup.begin(rvs.getViewsheet(), tableName, req.name()) : null;
+
+         // Bug #80441: native Composer always runs this check before a calc-field write (see
+         // ModifyCalculateFieldController.checkTrap, called by VSBindingTreeActions
+         // .modifyCalculateField before it ever sends the write event) and warns -- it does not
+         // refuse -- when the expression mixes columns across a data-model trap (duplicated or
+         // undercounted aggregates from a join fan-out/chasm). modifyCalculateField itself never
+         // consults this, so without an explicit pre-write call here the agent path silently
+         // skipped it. A remove has no CalculateRef to check a trap against.
+         if(!req.remove()) {
+            trapDetected[0] = "true".equals(modifyCalculateFieldService.checkTrap(
+               runtimeId, tableName, req.name(), String.valueOf(req.create()), model, agent));
          }
 
          ImmutableModifyCalculateFieldEvent event = ImmutableModifyCalculateFieldEvent.builder()
@@ -277,10 +358,36 @@ public class CalcFieldAgentService {
          modifyCalculateFieldService.modifyCalculateField(
             runtimeId, event, agent, dispatcher, linkUri);
 
+         if(!req.remove() && newName.equals(req.name())) {
+            // Bug #80447 symptom 1: broadcastRefresh (sent by ViewsheetSessionService.mutate's
+            // own finally block, below) only repaints visible assembly canvases -- it never
+            // reaches an already-open FormulaEditorDialog editing THIS calc field, which binds
+            // its text as a plain one-shot @Input with no live-refresh subscription. Push the new
+            // expression so that dialog, if open, can refresh itself -- see
+            // ScriptEditService.write's identical call for the full rationale and the client-side
+            // clobber guard this depends on. Skipped on a rename: the open dialog's own
+            // editorContext still names the OLD field name, so a push naming the new one could
+            // never match it, and addressing it under the old name would misdescribe what changed
+            // (the field itself, not just its expression).
+            sessions.broadcastScriptRefresh(rvs, runtimeId, agent,
+                                            ScriptTarget.Kind.CALC_FIELD.wireName(), tableName,
+                                            newName, req.expression());
+         }
+
+         if(removal != null) {
+            aggregateWarnings.addAll(removal.finish());
+         }
+
          // Not a chart write: a create re-executes nothing and edit/remove swallow a script
          // failure, so the named chart (only) is checked to keep a clean ok honest.
          if(req.assembly() != null) {
             ChartRenderCheck.warnIfChartScriptFails(rvs, req.assembly(), dispatcher);
+         }
+
+         // Bug #79650: the native rename leaves chart link parameters, row-link parameters and
+         // "hyperlink:<field>" web links on the old name.
+         if(!req.create() && !req.remove() && !newName.equals(req.name())) {
+            renameHyperlinkReferences(rvs.getViewsheet(), tableName, req.name(), newName);
          }
       });
 
@@ -294,7 +401,85 @@ public class CalcFieldAgentService {
          warnings = merged;
       }
 
-      return new CalcFieldResult(warnings, rewrittenDependents);
+      return new CalcFieldResult(warnings, rewrittenDependents, trapDetected[0]);
+   }
+
+   /**
+    * Bug #79650: points the hyperlinks of the assemblies bound to {@code table} that still name the
+    * renamed calc field {@code oname} at {@code nname}. The native rename already rewrites the
+    * parameters of table/crosstab cell links, but not a chart measure link's parameters (they are
+    * only visited when the measure also has a highlight), a table's row link, nor a
+    * {@code hyperlink:<field>} web link. Rewriting is idempotent, so links the native path already
+    * handled are left as they are.
+    */
+   static void renameHyperlinkReferences(Viewsheet vs, String table, String oname, String nname) {
+      Assembly[] assemblies = vs == null ? null : vs.getAssemblies();
+
+      if(assemblies == null) {
+         return;
+      }
+
+      for(Assembly assembly : assemblies) {
+         if(!(assembly instanceof BindableVSAssembly bind) ||
+            assembly instanceof InputVSAssembly || !Objects.equals(table, bind.getTableName()))
+         {
+            continue;
+         }
+
+         List<Hyperlink> links = new ArrayList<>();
+         Object info = bind.getVSAssemblyInfo();
+
+         if(info instanceof ChartVSAssemblyInfo chart) {
+            links.add(chart.getTitleLinkValue());
+            links.add(chart.getEmptyPlotLinkValue());
+            VSChartInfo cinfo = chart.getVSChartInfo();
+
+            if(cinfo != null) {
+               links.add(cinfo.getHyperlink());
+
+               for(VSDataRef ref : cinfo.getFields()) {
+                  if(ref instanceof HyperlinkRef) {
+                     links.add(((HyperlinkRef) ref).getHyperlink());
+                  }
+               }
+            }
+         }
+         else if(info instanceof TableDataVSAssemblyInfo table0) {
+            links.add(table0.getRowHyperlink());
+            TableHyperlinkAttr attr = table0.getHyperlinkAttr();
+
+            if(attr != null) {
+               for(Enumeration<?> e = attr.getAllHyperlinks(); e.hasMoreElements();) {
+                  links.add((Hyperlink) e.nextElement());
+               }
+            }
+         }
+         else if(info instanceof VSAssemblyInfo plain) {
+            // Gauge/Text/Image and any other bound output: the native rename only rewrites the
+            // link's parameters, never a "hyperlink:<field>" web link target.
+            links.add(plain.getHyperlinkValue());
+            links.add(plain.getHyperlink());
+         }
+
+         for(Hyperlink link : links) {
+            renameHyperlinkReference(link, oname, nname);
+         }
+      }
+   }
+
+   private static void renameHyperlinkReference(Hyperlink link, String oname, String nname) {
+      if(link == null) {
+         return;
+      }
+
+      VSUtil.renameHyperlinkRef(link, oname, nname);
+      String target = link.getLink();
+
+      if(target != null && target.startsWith("hyperlink:") &&
+         VSUtil.matchRefName(target.substring(10), oname))
+      {
+         link.setLink("hyperlink:" + VSUtil.getMatchRefName(target.substring(10), nname));
+      }
    }
 
    /**

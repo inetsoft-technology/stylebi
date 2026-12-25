@@ -53,6 +53,16 @@ class VisualFrameAliasesTest {
    }
 
    @Test
+   void staticColorFrameIsMarkedAsChangedByTheUser() {
+      // an unchanged flag makes ColorFrameModelFactory store the colour as a default, so the
+      // renderer darkens point/line marks and keeps a per-measure legend (Bug #81447)
+      VisualFrameModel frame = VisualFrameAliases.create(
+         "color", spec("type", "static", "color", "#ff0000"));
+
+      assertTrue(((StaticColorModel) frame).isChanged());
+   }
+
+   @Test
    void buildsACategoricalColorFrameFromAColourList() {
       VisualFrameModel frame = VisualFrameAliases.create(
          "color", spec("type", "categorical", "colors", java.util.List.of("#4e79a7", "f28e2c")));
@@ -201,14 +211,14 @@ class VisualFrameAliasesTest {
    void buildsShapeFrames() {
       StaticShapeModel shape = assertInstanceOf(
          StaticShapeModel.class,
-         VisualFrameAliases.create("shape", spec("type", "static", "shape", "circle")));
-      assertEquals("circle", shape.getShape());
+         VisualFrameAliases.create("shape", spec("type", "static", "shape", "900")));
+      assertEquals("900", shape.getShape());
 
       CategoricalShapeModel categorical = assertInstanceOf(
          CategoricalShapeModel.class,
          VisualFrameAliases.create("shape", spec("type", "categorical", "shapes",
-                                                 java.util.List.of("circle", "square"))));
-      assertArrayEquals(new String[]{ "circle", "square" }, categorical.getShapes());
+                                                 java.util.List.of("900", "902"))));
+      assertArrayEquals(new String[]{ "900", "902" }, categorical.getShapes());
 
       assertInstanceOf(TriangleShapeModel.class,
                        VisualFrameAliases.create("shape", spec("type", "triangle")));
@@ -889,8 +899,24 @@ class VisualFrameAliasesTest {
 
    @Test
    void stillRefusesACategoricalFrameWithNoPaletteMappingOrColorValueFrame() {
-      assertThrows(IllegalArgumentException.class,
-                   () -> VisualFrameAliases.create("color", spec("type", "categorical")));
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class,
+         () -> VisualFrameAliases.create("color", spec("type", "categorical")));
+
+      assertTrue(e.getMessage().contains("'shareColors'"), "the refusal names the checkbox");
+   }
+
+   /** Bug #79256: shareColors is the pane's other checkbox and stands on its own the same way. */
+   @Test
+   void acceptsAnExplicitShareColorsOnItsOwnWhicheverWay() {
+      for(boolean share : new boolean[] { true, false }) {
+         CategoricalColorModel frame = assertInstanceOf(
+            CategoricalColorModel.class,
+            VisualFrameAliases.create("color", spec("type", "categorical", "shareColors", share)));
+
+         assertEquals(share, frame.isShareColors());
+         assertEquals(share, frame.isUseGlobal());
+      }
    }
 
    @Test
@@ -962,5 +988,47 @@ class VisualFrameAliasesTest {
 
       assertTrue(thrown.getMessage().contains("notacolor"));
       assertTrue(thrown.getMessage().contains("#RRGGBB"));
+   }
+
+   // -- static size "Auto" (bug 80335 gap 3) ----------------------------------
+
+   @Test
+   void staticSizeAutoBuildsAnUnchangedModel() {
+      for(Map<String, Object> s : List.of(spec("type", "static", "size", "auto"),
+                                          spec("type", "static", "size", " AUTO "),
+                                          spec("type", "static", "auto", true),
+                                          spec("type", "static", "auto", "true")))
+      {
+         StaticSizeModel size = assertInstanceOf(
+            StaticSizeModel.class, VisualFrameAliases.create("size", s));
+         assertFalse(size.isChanged(), s.toString());
+         assertEquals(true, VisualFrameAliases.describe(size).get("auto"));
+      }
+   }
+
+   @Test
+   void staticSizeNumericIsChangedAndDescribesAutoFalse() {
+      StaticSizeModel size = assertInstanceOf(
+         StaticSizeModel.class,
+         VisualFrameAliases.create("size", spec("type", "static", "size", 12)));
+      assertTrue(size.isChanged());
+      assertEquals(false, VisualFrameAliases.describe(size).get("auto"));
+      assertEquals(12d, VisualFrameAliases.describe(size).get("size"));
+   }
+
+   @Test
+   void staticSizeAutoWithANumericSizeIsRefused() {
+      IllegalArgumentException thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> VisualFrameAliases.create("size", spec("type", "static", "size", 5, "auto", true)));
+      assertTrue(thrown.getMessage().contains("auto"));
+   }
+
+   @Test
+   void staticSizeWithNeitherSizeNorAutoIsRefusedNamingBoth() {
+      IllegalArgumentException thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> VisualFrameAliases.create("size", spec("type", "static", "auto", false)));
+      assertTrue(thrown.getMessage().contains("size") && thrown.getMessage().contains("auto"));
    }
 }

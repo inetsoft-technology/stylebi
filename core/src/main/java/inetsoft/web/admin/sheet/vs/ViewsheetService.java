@@ -18,9 +18,9 @@
 package inetsoft.web.admin.sheet.vs;
 
 import inetsoft.report.internal.Util;
-import inetsoft.sree.RepletEntry;
 import inetsoft.sree.RepletRegistry;
 import inetsoft.sree.RepletRegistryManager;
+import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
@@ -28,6 +28,7 @@ import inetsoft.uql.asset.AbstractSheet;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.VSSnapshot;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.MessageException;
@@ -152,6 +153,56 @@ public class ViewsheetService {
    }
 
    /**
+    * Bug #80190: whether a folder created at {@code fullPath} would collide with an existing
+    * folder (case-insensitive) or viewsheet. This is the exact predicate {@code addFolder}
+    * refuses on, exposed so a change plan/apply can refuse the same collision before it starts.
+    */
+   public boolean isFolderCreateTargetTaken(String fullPath, IdentityID owner) throws Exception {
+      return repletRegistryService.isDuplicatedName(fullPath, null, owner);
+   }
+
+   /**
+    * Bug #80190: whether a folder renamed to {@code newPath} would land on an existing folder or
+    * viewsheet. This is the exact predicate {@code renameFolder} refuses on (the registry is the
+    * owner's only under the "My Dashboards" prefix, else the global one), exposed so a change
+    * plan/apply can refuse the same collision before it starts.
+    */
+   public boolean isFolderRenameTargetTaken(String newPath, IdentityID owner) {
+      return SUtil.isDuplicatedRepositoryPath(newPath, owner);
+   }
+
+   /**
+    * Checks whether renaming the viewsheet to the given location would land on an occupied path
+    * (another viewsheet, snapshot or repository folder in the same scope/owner/organization).
+    * A rename onto the viewsheet's own current location is not a collision.
+    */
+   public boolean isRenameTargetTaken(String id, String path, boolean global, IdentityID owner,
+                                      Principal user) throws Exception
+   {
+      AssetEntry oldEntry = getAssetEntry(id, user);
+      int scope = global ? AssetRepository.GLOBAL_SCOPE : AssetRepository.USER_SCOPE;
+      IdentityID entryUser = global ? null : owner;
+      AssetEntry newEntry = new AssetEntry(
+         scope, AssetEntry.Type.VIEWSHEET, path, entryUser, oldEntry.getOrgID());
+
+      if(newEntry.equals(oldEntry)) {
+         return false;
+      }
+
+      AssetEntry.Type[] types = { AssetEntry.Type.VIEWSHEET, AssetEntry.Type.VIEWSHEET_SNAPSHOT, AssetEntry.Type.REPOSITORY_FOLDER };
+
+      for(AssetEntry.Type type : types) {
+         if(assetRepository.containsEntry(
+            new AssetEntry(scope, type, path, entryUser, oldEntry.getOrgID())))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Renames a viewsheet.
     */
    public void renameViewsheet(String id, String path, boolean global, IdentityID owner,
@@ -162,6 +213,10 @@ public class ViewsheetService {
          ActionRecord.OBJECT_TYPE_DASHBOARD, actionTimestamp, ActionRecord.ACTION_STATUS_FAILURE, "");
 
       try {
+         if(isRenameTargetTaken(id, path, global, owner, user)) {
+            throw new ResourceExistsException(path);
+         }
+
          AssetEntry oldEntry = getAssetEntry(id, user);
          AssetEntry newEntry = new AssetEntry(
             global ? AssetRepository.GLOBAL_SCOPE : AssetRepository.USER_SCOPE,
@@ -169,13 +224,16 @@ public class ViewsheetService {
 
          //handle site admin in different organization, ensure same org for asset rename
          newEntry.setOrgID(oldEntry.getOrgID());
-         record.setObjectName(oldEntry.getName());
+         // Bug #79257: alias and the "description" property are not part of the entry path,
+         // so carry them over or the rename silently resets them.
+         AssetUtil.copyWSInfo(oldEntry, newEntry);
+         record.setObjectName(oldEntry.getDescription());
          record.setActionError("Target Entry: " + newEntry.getDescription());
 
          assetRepository.changeSheet(oldEntry, newEntry, user, true, true, false);
          record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
       }
-      catch(UnauthorizedAccessException | MissingResourceException e) {
+      catch(UnauthorizedAccessException | MissingResourceException | ResourceExistsException e) {
          record.setActionError("Failed to rename viewsheet: " + id);
          throw e;
       }
@@ -211,11 +269,13 @@ public class ViewsheetService {
 
       try {
          AssetEntry entry = getAssetEntry(id, user);
-         record.setObjectName(entry.getName());
+         record.setObjectName(entry.getDescription());
+         // a scheduled task that uses the dashboard would be left naming a missing sheet (#77599)
+         RecycleUtils.checkScheduledTasks(entry);
          assetRepository.removeSheet(entry, user, true);
          record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
       }
-      catch(UnauthorizedAccessException | MissingResourceException e) {
+      catch(UnauthorizedAccessException | MissingResourceException | MessageException e) {
          record.setActionError("Failed to delete viewsheet: " + id);
          throw e;
       }
@@ -270,14 +330,16 @@ public class ViewsheetService {
 
          String fullPath = parentPath + folderName;
 
-         if(repletRegistryService.isDuplicatedName(fullPath, null, owner)) {
+         if(isFolderCreateTargetTaken(fullPath, owner)) {
             throw new ResourceExistsException(fullPath);
          }
 
          repletRegistryService.addRepositoryFolder(fullPath, alias, description, owner);
 
+         // same type constant as the Enterprise Manager folder create, so the row carries the
+         // bare path, not "Dashboard/<path>"
          record.setObjectName(Util.getObjectFullPath(
-            RepletEntry.DASHBOARD_FOLDER, fullPath, principal, owner));
+            RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER, fullPath, principal, owner));
       }
       catch(Exception e) {
          record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
@@ -334,8 +396,10 @@ public class ViewsheetService {
    public void renameFolder(String oldPath, String newPath, IdentityID owner, Principal principal)
       throws Exception
    {
+      // the Enterprise Manager records a folder rename as an edit of the old path whose error
+      // text carries the new path
       ActionRecord record = SUtil.getActionRecord(
-         principal, ActionRecord.ACTION_NAME_RENAME, oldPath, ActionRecord.OBJECT_TYPE_FOLDER);
+         principal, ActionRecord.ACTION_NAME_EDIT, oldPath, ActionRecord.OBJECT_TYPE_FOLDER);
 
       try {
          if(owner != null) {
@@ -358,6 +422,13 @@ public class ViewsheetService {
 
          if(newPath.startsWith("/")) {
             newPath = newPath.substring(1);
+         }
+
+         record.setObjectName(Util.getObjectFullPath(
+            RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER, oldPath, principal, owner));
+
+         if(!Tool.equals(oldPath, newPath)) {
+            record.setActionError("new name: " + newPath);
          }
 
          try {
@@ -390,7 +461,7 @@ public class ViewsheetService {
             }
          }
 
-         if(SUtil.isDuplicatedRepositoryPath(newPath, owner)) {
+         if(isFolderRenameTargetTaken(newPath, owner)) {
             throw new ResourceExistsException(newPath);
          }
 

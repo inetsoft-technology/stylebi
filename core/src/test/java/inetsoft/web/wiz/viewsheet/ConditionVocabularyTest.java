@@ -73,6 +73,57 @@ class ConditionVocabularyTest {
       return new ConditionVocabulary.Clause(field, operator, values, junction, false, equal, level);
    }
 
+   // ── comparison operators carried by the equal / negated flags (#81507) ────
+
+   private static ConditionModel single(String operator, boolean negated, boolean equal) {
+      Object[] list = ConditionVocabulary.toConditionList(
+         List.of(new ConditionVocabulary.Clause("Revenue", operator, List.of(10), null,
+                                                negated, equal, 0)), FIELDS);
+      return (ConditionModel) list[0];
+   }
+
+   @Test
+   void greaterOrEqualMapsToGreaterThanWithEqual() {
+      ConditionModel c = single(">=", false, false);
+      assertEquals(XCondition.GREATER_THAN, c.getOperation());
+      assertTrue(c.isEqual());
+      assertFalse(c.isNegated());
+   }
+
+   @Test
+   void lessOrEqualMapsToLessThanWithEqual() {
+      ConditionModel c = single("<=", false, false);
+      assertEquals(XCondition.LESS_THAN, c.getOperation());
+      assertTrue(c.isEqual());
+      assertFalse(c.isNegated());
+   }
+
+   @Test
+   void notEqualTokensMapToEqualsNegated() {
+      for(String token : new String[] { "!=", "<>" }) {
+         ConditionModel c = single(token, false, false);
+         assertEquals(XCondition.EQUAL_TO, c.getOperation(), token);
+         assertTrue(c.isNegated(), token);
+         assertFalse(c.isEqual(), token);
+      }
+   }
+
+   @Test
+   void conflictingFlagsOnComparisonTokensAreNamed() {
+      Exception e = assertThrows(IllegalArgumentException.class, () -> single(">=", true, false));
+      assertTrue(e.getMessage().contains(">=") && e.getMessage().contains("negated"));
+      e = assertThrows(IllegalArgumentException.class, () -> single("!=", true, false));
+      assertTrue(e.getMessage().contains("!=") && e.getMessage().contains("negated"));
+      e = assertThrows(IllegalArgumentException.class, () -> single("<>", false, true));
+      assertTrue(e.getMessage().contains("<>") && e.getMessage().contains("equal"));
+   }
+
+   @Test
+   void unknownOperatorErrorPointsAtEqualAndNegated() {
+      Exception e = assertThrows(IllegalArgumentException.class, () -> single("~=", false, false));
+      assertTrue(e.getMessage().contains("equal") && e.getMessage().contains("negated"));
+   }
+
    // ── the alternating array ─────────────────────────────────────────────────
 
    @Test
@@ -673,6 +724,106 @@ class ConditionVocabularyTest {
          FIELDS));
    }
 
+   // ── bug 79570: field-typed values are checked against operator and column type ─
+
+   private static Object[] fieldCondition(String targetType, String operandType, String operator,
+                                          List<Object> values)
+   {
+      DataRefModel[] fields =
+         { field("Target", targetType), field("Operand", operandType) };
+      return ConditionVocabulary.toConditionList(
+         List.of(clause("Target", operator, values, null)), fields);
+   }
+
+   private static List<Object> operandRef() {
+      return List.of(Map.of("type", "field", "field", "Operand"));
+   }
+
+   @Test
+   void fieldTypedValueIsRefusedForOperatorsTheComposerDoesNotOffer() {
+      for(String operator : List.of("starts_with", "contains", "like", "date_in")) {
+         // date_in on a non-date target is refused earlier by its own guard, so the date_in case
+         // uses a date-typed target to exercise the field-operand refusal.
+         String targetType = "date_in".equals(operator) ? "timeInstant" : "string";
+         Exception thrown = assertThrows(IllegalArgumentException.class,
+            () -> fieldCondition(targetType, targetType, operator, operandRef()), operator);
+
+         assertTrue(thrown.getMessage().contains(operator), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("field"), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("equals, one_of, less_than, greater_than and " +
+                                                 "between"), thrown.getMessage());
+      }
+   }
+
+   @Test
+   void fieldTypedValueRefusalNamesTheCanonicalOperatorForAnAlias() {
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> fieldCondition("string", "string", "startswith", operandRef()));
+
+      assertTrue(thrown.getMessage().contains("starts_with"), thrown.getMessage());
+   }
+
+   @Test
+   void fieldTypedValueIsAcceptedForOperatorsTheComposerOffers() {
+      List<Object> two = List.of(Map.of("type", "field", "field", "Operand"),
+                                 Map.of("type", "field", "field", "Operand"));
+
+      for(String operator : List.of("equals", "one_of", "less_than", "greater_than")) {
+         Object[] list = fieldCondition("double", "double", operator, operandRef());
+         assertEquals(ConditionValueModel.FIELD,
+                      ((ConditionModel) list[0]).getValues()[0].getType(), operator);
+      }
+
+      Object[] between = fieldCondition("double", "double", "between", two);
+      assertEquals(2, ((ConditionModel) between[0]).getValues().length);
+   }
+
+   @Test
+   void fieldTypedValueIsRefusedWhenTheColumnTypesDiffer() {
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> fieldCondition("string", "double", "greater_than", operandRef()));
+
+      assertTrue(thrown.getMessage().contains("Target"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("Operand"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("string"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("double"), thrown.getMessage());
+   }
+
+   @Test
+   void fieldTypedValueTypeMismatchIsRefusedForEveryOfferedOperator() {
+      for(String operator : List.of("equals", "one_of", "less_than", "greater_than")) {
+         assertThrows(IllegalArgumentException.class,
+            () -> fieldCondition("integer", "date", operator, operandRef()), operator);
+      }
+
+      assertThrows(IllegalArgumentException.class, () -> fieldCondition(
+         "boolean", "string", "between",
+         List.of(Map.of("type", "field", "field", "Operand"),
+                 Map.of("type", "field", "field", "Operand"))));
+   }
+
+   @Test
+   void fieldTypedValueAcceptsColumnsOfTheSameTypeFamily() {
+      String[][] pairs = {
+         { "decimal", "double" }, { "integer", "long" }, { "string", "char" },
+         { "string", "character" }, { "date", "timeInstant" }, { "time", "timeInstant" },
+         { "boolean", "boolean" } };
+
+      for(String[] pair : pairs) {
+         Object[] list = fieldCondition(pair[0], pair[1], "equals", operandRef());
+         assertEquals(ConditionValueModel.FIELD,
+                      ((ConditionModel) list[0]).getValues()[0].getType(),
+                      pair[0] + " vs " + pair[1]);
+      }
+   }
+
+   @Test
+   void fieldTypedValueIsAcceptedWhenEitherTypeIsUnknown() {
+      assertDoesNotThrow(() -> fieldCondition(null, "double", "greater_than", operandRef()));
+      assertDoesNotThrow(() -> fieldCondition("string", null, "greater_than", operandRef()));
+      assertDoesNotThrow(() -> fieldCondition("string", "color", "equals", operandRef()));
+   }
+
    // ── bug 76522 / DCG-010: a bare string that can't coerce to the field's type ─
 
    @Test
@@ -1074,12 +1225,35 @@ class ConditionVocabularyTest {
       assertDateInRefused("date", Map.of("foo", 1));
    }
 
+   /** Bug #79568: date_in on a non-date field was stored instead of refused. */
    @Test
-   void dateInStillAcceptsAStringRangeNameOnANonDateField() {
-      assertEquals("Last month", ConditionVocabulary.toConditionList(
-         List.of(clause("F", "date_in", List.of("Last month"), null)),
-         new DataRefModel[] { field("F", "string") }) [0] instanceof ConditionModel c ?
-         c.getValues()[0].getValue() : null);
+   void dateInRefusesAValidRangeNameOnANonDateField() {
+      for(String type : new String[] { "string", "integer", "double", "boolean", "time" }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+            ConditionVocabulary.toConditionList(
+               List.of(clause("F", "date_in", List.of("This Year"), null)),
+               new DataRefModel[] { field("F", type) }));
+         assertTrue(e.getMessage().contains("date_in") && e.getMessage().contains("'F'") &&
+                    e.getMessage().contains(type), e.getMessage());
+      }
+   }
+
+   @Test
+   void dateInAcceptsARangeNameOnDateAndTimeInstantFields() {
+      for(String type : new String[] { "date", "timeInstant" }) {
+         assertEquals("This Year", dateConditions(type, "date_in", "This Year")[0]
+            .getValues()[0].getValue());
+      }
+   }
+
+   @Test
+   void aDateInOnANonDateFieldRefusesTheWholeList() {
+      DataRefModel date = field("D", "date");
+      DataRefModel text = field("T", "string");
+      assertThrows(IllegalArgumentException.class, () -> ConditionVocabulary.toConditionList(
+         List.of(clause("D", "date_in", List.of("This Year"), "and"),
+                 clause("T", "date_in", List.of("This Year"), null)),
+         new DataRefModel[] { date, text }));
    }
 
    // ── Bug #78953: relabelled columns ────────────────────────────────────────

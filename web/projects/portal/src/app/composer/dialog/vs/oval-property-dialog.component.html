@@ -29,13 +29,14 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+            [assemblyName]="assemblyName" [vsId]="runtimeId">
           </shape-general-pane>
         </ng-template>
       </ng-container>
       <ng-container ngbNavItem="shapeTab">
         <a ngbNavLink>_#(Shape)</a>
-        <ng-template ngbNavContent><oval-property-pane [model]="model.ovalPropertyPaneModel" [variableValues]="variableValues" [vsId]="runtimeId"></oval-property-pane></ng-template>
+        <ng-template ngbNavContent><oval-property-pane [model]="model.ovalPropertyPaneModel" [variableValues]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"></oval-property-pane></ng-template>
       </ng-container>
       <ng-container [ngbNavItem]="scriptTab">
         <a ngbNavLink>_#(Script)</a>

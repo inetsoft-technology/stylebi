@@ -108,7 +108,7 @@ public class ScheduleTaskImportChangesetApplyService {
       APPLY_LOCK.lock();
 
       try {
-         ResolvedPlan plan = planService.resolve(req, user);
+         ResolvedPlan plan = planService.resolve(req, user, linkURI);
 
          if(req.getPlanHash() == null || !plan.planHash().equals(req.getPlanHash())) {
             throw new AdminChangesetApplyService.PlanHashMismatchException(plan);
@@ -155,9 +155,10 @@ public class ScheduleTaskImportChangesetApplyService {
             String key = change.property();
 
             AtomicBoolean mutationEntered = new AtomicBoolean(false);
+            String stillChanged;
 
             try {
-               applyOne(txId, reviewedTask, key, req.getStagingToken(), original, user, linkURI,
+               stillChanged = applyOne(txId, reviewedTask, key, req.getStagingToken(), original, user, linkURI,
                        backupRef, reviewOutcome, results, undoable, mutationEntered);
             }
             catch(Exception e) {
@@ -174,6 +175,13 @@ public class ScheduleTaskImportChangesetApplyService {
             }
 
             if(AdminChangeRecord.STATUS_FAILED.equals(lastStatus(results))) {
+               // A failed post-write check is only a clean "nothing happened" when the observed
+               // state still equals the pre-state; otherwise the write is still in place and no
+               // undo was queued for it, so it must not be reported as rolled back (bug #80355).
+               if(stillChanged != null) {
+                  unknownStateFailures.add(new RollbackFailure(key, stillChanged));
+               }
+
                failed = true;
                break;
             }
@@ -205,7 +213,7 @@ public class ScheduleTaskImportChangesetApplyService {
       }
    }
 
-   private void applyOne(String txId, String task, String key, String stagingToken,
+   private String applyOne(String txId, String task, String key, String stagingToken,
                          ScheduleTaskImportChangeRequest original, Principal user, String linkURI,
                          String backupRef, String reviewOutcome,
                          List<ScheduleTaskImportApplyOutcome> results, List<Undo> undoable,
@@ -213,23 +221,8 @@ public class ScheduleTaskImportChangesetApplyService {
       throws Exception
    {
       String taskId = original.getTaskId();
-      // Deep-copy before mutating -- requireStagedTask returns the SAME cached object every call
-      // (ScheduleTaskTransferService's own staging cache holds one instance per stagingToken for
-      // its whole 30-minute lifetime, deliberately shared across every preview/apply against that
-      // token, per its own "Parses (never mutates)" contract). Mutating it in place here (via
-      // updateTaskLinkUri/sanitizeConditions/sanitizeAction below) would permanently corrupt that
-      // cached instance for every LATER preview_schedule_task_import/apply_schedule_task_import
-      // call against the same stagingToken -- live-confirmed: a second preview after a first apply
-      // showed the first apply's own linkURI rewrite already baked into "proposedValue", which a
-      // preview must never do. A plain ScheduleTask.clone() is NOT enough here: it Vector.clone()s
-      // conds/acts, which only copies the Vector, not the ScheduleCondition/ScheduleAction objects
-      // inside it, so sanitizeConditions/sanitizeAction/updateTaskLinkUri below -- which mutate
-      // those objects' OWN fields in place -- would still corrupt the shared cached instance one
-      // level down. deepCopy() below round-trips the whole task through writeXML/parseXML (the
-      // same idiom ScheduleTask.copyScheduleAction already uses per-action, applied to the whole
-      // task so conditions are isolated too, which copyScheduleTask's own clone()-plus-per-action-
-      // copy does not do) to guarantee every condition and action is a fresh instance.
-      ScheduleTask staged = deepCopy(transferService.requireStagedTask(stagingToken, taskId));
+      // The shared transform deep-copies, so the staging cache instance is never mutated.
+      ScheduleTask raw = transferService.requireStagedTask(stagingToken, taskId);
       // Re-resolve fresh AT APPLY TIME -- never trust anything computed at preview.
       ScheduleTask existing = scheduleManager.getScheduleTask(taskId);
       boolean overwrite = Boolean.TRUE.equals(original.getOverwrite());
@@ -243,23 +236,38 @@ public class ScheduleTaskImportChangesetApplyService {
       String before = existing == null ? null : ScheduleXmlProjection.project(existing);
       ScheduleTask capturedOriginal = existing == null ? null : existing.clone();
 
-      updateTaskLinkUri(staged, linkURI);
-
-      ScheduleTask sanitizeBaseline = existing == null ? new ScheduleTask() : existing;
-      scheduleTaskService.sanitizeConditions(staged, sanitizeBaseline, user);
-
-      for(int i = 0; i < staged.getActionCount(); i++) {
-         ScheduleAction pairedOld = sanitizeBaseline.getActionCount() > i ?
-            sanitizeBaseline.getAction(i) : null;
-         scheduleTaskService.sanitizeAction(staged.getAction(i), pairedOld, user);
-      }
+      ScheduleTask staged =
+         ScheduleTaskImportTransform.transform(raw, existing, linkURI, user, scheduleTaskService);
+      // Bug #80027, Gap 2: re-check at apply time, same as preview -- the owner's organization
+      // could have been removed since the plan was reviewed.
+      scheduleGateway.requireOwnerOrganizationExists(staged.getOwner());
+      // Bug #80355, sibling of #79974: setScheduleTask makes every one of its refusals (action
+      // viewsheet READ, org boundary, scheduler permission, ...) before its first write, so run
+      // them first -- a refusal here proves nothing was touched and mustn't be reported as a state
+      // that is unknown (rollback-failed).
+      scheduleManager.checkScheduleTaskSave(taskId, staged, user);
 
       mutationEntered.set(true);
       // Bug #78592, an overwrite keeps the task in the folder it is stored in, a save without a
       // folder entry puts it in the root folder and leaves its entry in the old folder
-      scheduleManager.setScheduleTask(taskId, staged, getFolderEntry(existing), user);
+      try {
+         scheduleManager.setScheduleTask(taskId, staged, getFolderEntry(existing), user);
+      }
+      catch(Exception e) {
+         ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_IMPORT, taskId, false, messageOf(e));
+         throw e;
+      }
 
       boolean verified = scheduleManager.getScheduleTask(taskId) != null;
+      // EM's repository import records an imported task as Task / import, new or overwrite alike
+      ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_IMPORT, taskId, verified,
+                              "schedule task not found after import");
+      // A create that reads back nothing equals its pre-state (nothing existed), but an
+      // overwrite that reads back nothing has already removed the task it replaced.
+      String stillChanged = !verified && existing != null
+         ? "write took effect but its post-write check failed: the overwritten task is no " +
+            "longer stored"
+         : null;
       String after = verified ? ScheduleXmlProjection.project(staged) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ScheduleTaskImportApplyOutcome(key, before, after, status,
@@ -272,41 +280,8 @@ public class ScheduleTaskImportChangesetApplyService {
          undoable.add(capturedOriginal == null ? Undo.create(key, taskId, staged) :
             Undo.overwrite(key, taskId, capturedOriginal));
       }
-   }
 
-   /**
-    * Deep-copies {@code task}, isolating every condition/action from the source instance, via an
-    * XML round-trip through {@code ScheduleTask.writeXML}/{@code parseXML} -- the same pair
-    * {@code ScheduleTaskTransferService.stage} already uses to build a {@code ScheduleTask} from
-    * an uploaded export file's {@code <Task>} element, and the same per-object round-trip idiom
-    * {@code ScheduleTask.copyScheduleAction} uses for a single action. {@code
-    * ScheduleTask.copyScheduleTask} is not used here: besides being {@code protected static} and
-    * unreachable from this package, it only round-trips ACTIONS after a shallow {@code clone()},
-    * leaving conditions shared with the source -- insufficient for this call site, which also
-    * mutates conditions (via {@code ScheduleTaskService.sanitizeConditions}).
-    */
-   private static ScheduleTask deepCopy(ScheduleTask task) throws Exception {
-      StringWriter buffer = new StringWriter();
-
-      try(PrintWriter writer = new PrintWriter(buffer)) {
-         task.writeXML(writer);
-      }
-
-      Document document = Tool.parseXML(new StringReader(buffer.toString()));
-      ScheduleTask copy = new ScheduleTask();
-      copy.parseXML(document.getDocumentElement());
-      return copy;
-   }
-
-   /** Mirrors {@code ImportTaskController.updateTaskInfo} exactly: rewrite every action's own
-    * {@code linkURI} to the CURRENT server's, so a task imported from a different environment's
-    * export doesn't keep pointing hyperlinks/viewer links at the source server. */
-   private static void updateTaskLinkUri(ScheduleTask task, String linkURI) {
-      task.getActionStream().forEach(action -> {
-         if(action instanceof inetsoft.sree.schedule.AbstractAction abstractAction) {
-            abstractAction.setLinkURI(Tool.replaceLocalhost(linkURI));
-         }
-      });
+      return stillChanged;
    }
 
    // ---------------------------------------------------------------- rollback
@@ -335,17 +310,30 @@ public class ScheduleTaskImportChangesetApplyService {
       throws Exception
    {
       boolean verified;
+      // undoing a create deletes the task, undoing an overwrite restores (edits) it
+      String auditAction = undo.kind == UndoKind.CREATE ? ActionRecord.ACTION_NAME_DELETE :
+         ActionRecord.ACTION_NAME_EDIT;
 
-      if(undo.kind == UndoKind.CREATE) {
-         String orgId = undo.task.getOwner() == null ? null : undo.task.getOwner().getOrgID();
-         scheduleGateway.removeScheduleTask(undo.taskId, orgId, user);
-         verified = scheduleManager.getScheduleTask(undo.taskId) == null;
+      try {
+         if(undo.kind == UndoKind.CREATE) {
+            String orgId = undo.task.getOwner() == null ? null : undo.task.getOwner().getOrgID();
+            scheduleGateway.removeScheduleTask(undo.taskId, orgId, user);
+            verified = scheduleManager.getScheduleTask(undo.taskId) == null;
+         }
+         else {
+            // restore the overwritten task in the folder it was stored in
+            scheduleManager.setScheduleTask(undo.taskId, undo.task, getFolderEntry(undo.task),
+                                            user);
+            verified = scheduleManager.getScheduleTask(undo.taskId) != null;
+         }
       }
-      else {
-         // restore the overwritten task in the folder it was stored in
-         scheduleManager.setScheduleTask(undo.taskId, undo.task, getFolderEntry(undo.task), user);
-         verified = scheduleManager.getScheduleTask(undo.taskId) != null;
+      catch(Exception e) {
+         ScheduleTaskAudit.write(user, auditAction, undo.taskId, false, messageOf(e));
+         throw e;
       }
+
+      ScheduleTaskAudit.write(user, auditAction, undo.taskId, verified,
+                              "rollback did not restore the prior state");
 
       writeAudit(txId, task, undo.key, AdminChangeRecord.RISK_LOW, AdminChangeRecord.ACTION_ROLLBACK,
                 null, null, verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,

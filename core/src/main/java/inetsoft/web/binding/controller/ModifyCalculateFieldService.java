@@ -160,6 +160,17 @@ public class ModifyCalculateFieldService {
          }
       }
 
+      // Bug #79601: a per-row calc field on a worksheet table that has its own group/aggregate
+      // never reaches the table's output columns, so any binding of it is silently dropped
+      if(!remove && cref != null) {
+         String problem = detailCalcOnAggregatedTableMessage(vs, tname, cref);
+
+         if(problem != null) {
+            sendErrorMessage(new IllegalArgumentException(problem), dispatcher);
+            return null;
+         }
+      }
+
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
       if(box.isEmpty()) {
@@ -225,7 +236,12 @@ public class ModifyCalculateFieldService {
 
          if(cinfo == null || srcInfo == null) {
             SourceInfo src = new SourceInfo(SourceInfo.ASSET, null, tname);
-            cinfo = new DefaultVSChartInfo();
+            // keep an existing info so an explicitly set chart type (e.g. radar) of a
+            // source-less chart is not reset to auto
+            if(cinfo == null) {
+               cinfo = new DefaultVSChartInfo();
+            }
+
             chart.setSourceInfo(src);
             chart.setVSChartInfo(cinfo);
             chart.getVSChartInfo().setAggregateInfo(new AggregateInfo());
@@ -659,25 +675,7 @@ public class ModifyCalculateFieldService {
                                String linkUri)
       throws Exception
    {
-      Assembly[] assembies = vs.getAssemblies();
-      List<BindableVSAssembly> binds = new ArrayList<>();
-
-      for(int i = 0; i < assembies.length; i++) {
-         if(!(assembies[i] instanceof BindableVSAssembly) ||
-            assembies[i] instanceof InputVSAssembly)
-         {
-            continue;
-         }
-
-         BindableVSAssembly bind = ((BindableVSAssembly) assembies[i]);
-         String vtable = bind.getTableName();
-
-         if(!Tool.equals(tname, vtable) || isWizardProbe(bind)) {
-            continue;
-         }
-
-         binds.add(bind);
-      }
+      List<BindableVSAssembly> binds = getBoundAssemblies(vs, tname);
 
       // pass 1: update every binding first. Applying an assembly re-executes the assemblies it
       // affects (e.g. a selection list re-executes the tables it filters); an assembly not yet
@@ -708,6 +706,340 @@ public class ModifyCalculateFieldService {
       }
    }
 
+   /**
+    * The binding assemblies (inputs and wizard probes excluded) that read from table
+    * {@code tname}, i.e. the ones a calc field change on that table is synced into.
+    */
+   private static List<BindableVSAssembly> getBoundAssemblies(Viewsheet vs, String tname) {
+      Assembly[] assembies = vs.getAssemblies();
+      List<BindableVSAssembly> binds = new ArrayList<>();
+
+      for(int i = 0; i < assembies.length; i++) {
+         if(!(assembies[i] instanceof BindableVSAssembly) ||
+            assembies[i] instanceof InputVSAssembly)
+         {
+            continue;
+         }
+
+         BindableVSAssembly bind = ((BindableVSAssembly) assembies[i]);
+         String vtable = bind.getTableName();
+
+         if(!Tool.equals(tname, vtable) || isWizardProbe(bind)) {
+            continue;
+         }
+
+         binds.add(bind);
+      }
+
+      return binds;
+   }
+
+   /**
+    * The names of the assemblies on {@code tname} that would lose a binding of calc field
+    * {@code refname} if it were changed to {@code newRef}. A calc type flip (detail to aggregate or
+    * back) removes the field from every binding that cannot carry it over -- a crosstab or table
+    * simply drops it, a chart keeps it when its style supports both -- and the native Formula
+    * Editor tells the user so first. The change is tried on a copy of each assembly, exactly as
+    * {@link #syncAssemblies} will apply it, so the answer is what would really happen rather than
+    * a guess by assembly type.
+    */
+   public static List<String> findBindingsLostOnCalcTypeChange(Viewsheet vs, String tname,
+                                                               String refname, CalculateRef newRef)
+   {
+      List<String> lost = new ArrayList<>();
+
+      for(BindableVSAssembly bind : getBoundAssemblies(vs, tname)) {
+         try {
+            int before = countBindings(bind, refname);
+
+            if(before == 0) {
+               continue;
+            }
+
+            BindableVSAssembly copy = (BindableVSAssembly) bind.clone();
+            copy.changeCalcType(refname, newRef);
+
+            if(countBindings(copy, refname) >= before) {
+               continue;
+            }
+         }
+         catch(Exception e) {
+            // could not simulate it: report the assembly rather than let it be changed unseen
+            LOG.warn("Could not simulate the calc type change of \"{}\" on assembly \"{}\"",
+                     refname, bind.getName(), e);
+         }
+
+         lost.add(bind.getName());
+      }
+
+      return lost;
+   }
+
+   /**
+    * The chart fields that a calc type flip of {@code refname} to {@code newRef} would replace
+    * with a different field although the per-binding count
+    * {@link #findBindingsLostOnCalcTypeChange} compares does not drop. {@link
+    * ChartVSAssembly#changeCalcType} swaps the WHOLE ref for a fresh one of the flipped field
+    * wherever the field is bound, including as the second column of a two-column aggregate
+    * (Correlation), as the first column of one (the formula and second column are lost), as a
+    * dimension's ranking / sort-by measure, and on the colour/shape/size/text (and relation node)
+    * channels, chart-wide or per measure on a multi-style chart. Each entry reads
+    * {@code chart 'C' y field 'Correlation(A, F)' (F was its second column) became 'F'}, or
+    * {@code was removed} when no field takes its slot. The real change is tried on a copy and the
+    * refs that used the field are compared before and after, so the answer is what
+    * {@link #syncAssemblies} will really do rather than a list of shelves.
+    */
+   public static List<String> findChartFieldsReplacedOnCalcTypeChange(Viewsheet vs, String tname,
+                                                                      String refname,
+                                                                      CalculateRef newRef)
+   {
+      List<String> replaced = new ArrayList<>();
+
+      for(BindableVSAssembly bind : getBoundAssemblies(vs, tname)) {
+         if(!(bind instanceof ChartVSAssembly) ||
+            ((ChartVSAssembly) bind).getVSChartInfo() == null)
+         {
+            continue;
+         }
+
+         try {
+            ChartVSAssembly copy = (ChartVSAssembly) bind.clone();
+            copy.changeCalcType(refname, newRef);
+            VSChartInfo before = ((ChartVSAssembly) bind).getVSChartInfo();
+            VSChartInfo after = copy.getVSChartInfo();
+
+            for(String axis : new String[] { "x", "y", "group" }) {
+               List<DataRef> brefs = chartAxisFields(before, axis);
+               List<DataRef> arefs = chartAxisFields(after, axis);
+
+               for(int i = 0; i < brefs.size(); i++) {
+                  DataRef ref = brefs.get(i);
+                  String key = replacedKey(ref);
+
+                  if(fieldUse(ref, refname) == null ||
+                     arefs.stream().anyMatch(a -> key.equals(replacedKey(a))))
+                  {
+                     continue;
+                  }
+
+                  replaced.add(replacedEntry(bind.getName(), axis + " field", ref, refname,
+                                             arefs.size() == brefs.size() ? arefs.get(i) : null));
+               }
+            }
+
+            Map<String, DataRef> baes = aestheticFields(before, "");
+            Map<String, DataRef> aaes = aestheticFields(after, "");
+
+            if(before.isMultiStyles()) {
+               for(ChartRef measure : before.getBindingRefs(false)) {
+                  if(measure instanceof ChartAggregateRef) {
+                     baes.putAll(aestheticFields((ChartBindable) measure,
+                                                 replacedKey(measure)));
+                  }
+               }
+
+               for(ChartRef measure : after.getBindingRefs(false)) {
+                  if(measure instanceof ChartAggregateRef) {
+                     aaes.putAll(aestheticFields((ChartBindable) measure,
+                                                 replacedKey(measure)));
+                  }
+               }
+            }
+
+            for(Map.Entry<String, DataRef> e : baes.entrySet()) {
+               DataRef ref = e.getValue();
+               DataRef nref = aaes.get(e.getKey());
+
+               if(fieldUse(ref, refname) == null ||
+                  (nref != null && replacedKey(ref).equals(replacedKey(nref))))
+               {
+                  continue;
+               }
+
+               String channel = e.getKey().substring(e.getKey().indexOf('|') + 1);
+               replaced.add(replacedEntry(bind.getName(), channel + " channel field", ref,
+                                          refname, nref));
+            }
+         }
+         catch(Exception e) {
+            LOG.warn("Could not simulate the calc type change of \"{}\" on chart \"{}\"",
+                     refname, bind.getName(), e);
+         }
+      }
+
+      return replaced;
+   }
+
+   private static String replacedEntry(String chart, String where, DataRef ref, String refname,
+                                       DataRef nref)
+   {
+      String text = describeChartRef(ref);
+      String entry = "chart '" + chart + "' " + where + " '" + text + "' (" + refname +
+         " was its " + fieldUse(ref, refname) + ") ";
+
+      if(nref == null) {
+         return entry + "was removed";
+      }
+
+      String ntext = describeChartRef(nref);
+      return entry + "became '" + ntext + "'" +
+         (ntext.equals(text) ? " (" + kind(nref) + ")" : "");
+   }
+
+   /** The colour/shape/size/text and relation node channel refs of {@code bindable}. */
+   private static Map<String, DataRef> aestheticFields(ChartBindable bindable, String owner) {
+      Map<String, DataRef> fields = new LinkedHashMap<>();
+      putAesthetic(fields, owner + "|color", bindable.getColorField());
+      putAesthetic(fields, owner + "|shape", bindable.getShapeField());
+      putAesthetic(fields, owner + "|size", bindable.getSizeField());
+      putAesthetic(fields, owner + "|text", bindable.getTextField());
+
+      if(bindable instanceof RelationChartInfo) {
+         RelationChartInfo rinfo = (RelationChartInfo) bindable;
+         putAesthetic(fields, owner + "|node color", rinfo.getNodeColorField());
+         putAesthetic(fields, owner + "|node size", rinfo.getNodeSizeField());
+      }
+
+      return fields;
+   }
+
+   private static void putAesthetic(Map<String, DataRef> fields, String key, Object aesthetic) {
+      if(aesthetic instanceof AestheticRef && ((AestheticRef) aesthetic).getDataRef() != null) {
+         fields.put(key, ((AestheticRef) aesthetic).getDataRef());
+      }
+   }
+
+   private static String kind(DataRef ref) {
+      return ref instanceof VSDimensionRef ? "dimension" : "measure";
+   }
+
+   /**
+    * What identifies a field for the before/after comparison: what it would lose if replaced, i.e.
+    * its column, aggregate formula, second column and a dimension's ranking / sort-by measure. The
+    * dimension / measure kind is NOT part of it: the real flip re-types a plain bound field to the
+    * kind the user asked for, which is the requested change and loses nothing.
+    */
+   private static String replacedKey(DataRef ref) {
+      String key = describeChartRef(ref);
+
+      if(ref instanceof VSDimensionRef) {
+         VSDimensionRef dref = (VSDimensionRef) ref;
+         String rank = dref.getRankingColValue();
+         String sort = dref.getSortByColValue();
+         key += (rank == null || rank.isEmpty() ? "" : "|rank:" + rank) +
+            (sort == null || sort.isEmpty() ? "" : "|sort:" + sort);
+      }
+
+      return key;
+   }
+
+   private static List<DataRef> chartAxisFields(VSChartInfo info, String axis) {
+      List<DataRef> refs = new ArrayList<>();
+      int count = "x".equals(axis) ? info.getXFieldCount()
+         : "y".equals(axis) ? info.getYFieldCount() : info.getGroupFieldCount();
+
+      for(int i = 0; i < count; i++) {
+         refs.add("x".equals(axis) ? info.getXField(i)
+                     : "y".equals(axis) ? info.getYField(i) : info.getGroupField(i));
+      }
+
+      return refs;
+   }
+
+   /**
+    * How {@code ref} uses {@code name} (the way the real calc type change matches it), or null.
+    */
+   private static String fieldUse(DataRef ref, String name) {
+      if(ref instanceof VSAggregateRef) {
+         VSAggregateRef aref = (VSAggregateRef) ref;
+
+         if(VSUtil.matchRefName(aref.getColumnValue(), name)) {
+            return "column";
+         }
+
+         if(VSUtil.matchRefName(aref.getSecondaryColumnValue(), name)) {
+            return "second column";
+         }
+      }
+      else if(ref instanceof VSDimensionRef) {
+         VSDimensionRef dref = (VSDimensionRef) ref;
+
+         if(VSUtil.matchRefName(dref.getGroupColumnValue(), name)) {
+            return "column";
+         }
+
+         if(VSUtil.matchRefName(dref.getRankingColValue(), name)) {
+            return "ranking measure";
+         }
+
+         if(VSUtil.matchRefName(dref.getSortByColValue(), name)) {
+            return "sort-by measure";
+         }
+      }
+      else if(ref != null && VSUtil.matchRefName(ref.getName(), name)) {
+         return "column";
+      }
+
+      return null;
+   }
+
+   private static String describeChartRef(DataRef ref) {
+      if(ref instanceof VSAggregateRef) {
+         VSAggregateRef aref = (VSAggregateRef) ref;
+         String formula = aref.getFormulaValue();
+         String second = aref.getSecondaryColumnValue();
+
+         if(formula == null || formula.isEmpty() || "none".equalsIgnoreCase(formula)) {
+            return aref.getColumnValue();
+         }
+
+         return formula + "(" + aref.getColumnValue() +
+            (second == null || second.isEmpty() ? "" : ", " + second) + ")";
+      }
+      else if(ref instanceof VSDimensionRef) {
+         return ((VSDimensionRef) ref).getGroupColumnValue();
+      }
+
+      return ref.getName();
+   }
+
+   /**
+    * How many of the assembly's bound refs use {@code name}, counted where a calc type change
+    * removes them: a crosstab's and a chart's design-time shelves. The refs
+    * {@code getAllBindingRefs} reports for those are their runtime ones, which a design-time
+    * removal does not touch, so counting them would see nothing lost for an executed assembly.
+    */
+   private static int countBindings(BindableVSAssembly bind, String name) {
+      List<DataRef> refs = new ArrayList<>();
+
+      if(bind instanceof CrosstabVSAssembly) {
+         VSCrosstabInfo info = ((CrosstabVSAssembly) bind).getVSCrosstabInfo();
+
+         if(info != null) {
+            for(DataRef[] shelf : new DataRef[][] { info.getDesignAggregates(),
+                                                    info.getDesignColHeaders(),
+                                                    info.getDesignRowHeaders() })
+            {
+               if(shelf != null) {
+                  refs.addAll(Arrays.asList(shelf));
+               }
+            }
+         }
+      }
+      else if(bind instanceof ChartVSAssembly) {
+         VSChartInfo info = ((ChartVSAssembly) bind).getVSChartInfo();
+         DataRef[] fields = info == null ? null : info.getFields();
+
+         if(fields != null) {
+            refs.addAll(Arrays.asList(fields));
+         }
+      }
+      else {
+         refs.addAll(Arrays.asList(bind.getAllBindingRefs()));
+      }
+
+      return (int) refs.stream().filter(ref -> ref != null && isUsed(ref, name)).count();
+   }
    private List<String> getUsingAssemblies(BindableVSAssembly bind, String refname) {
       DataRef[] refs = bind.getAllBindingRefs();
       List<String> usingAssemblies = new ArrayList<>();
@@ -730,7 +1062,7 @@ public class ModifyCalculateFieldService {
    /**
     * Check the ref used the oldname represent dataref.
     */
-   private boolean isUsed(DataRef ref, String oldname){
+   private static boolean isUsed(DataRef ref, String oldname){
       if(Tool.equals(ref.getName(), oldname)) {
          return true;
       }
@@ -990,6 +1322,40 @@ public class ModifyCalculateFieldService {
       }
 
       return false;
+   }
+
+   /**
+    * Explains why a per-row (baseOnDetail) calc field cannot be put on a worksheet table that has
+    * its own group/aggregate, or null if it can. The table's output columns are only its groups
+    * and aggregates, so the calc column never reaches the viewsheet and every binding of it is
+    * silently dropped. A table without an aggregate of its own (including a mirror of a grouped
+    * table), a crosstab-mode aggregate, a logical model table and a non-table source are not
+    * affected (Bug #79601).
+    */
+   static String detailCalcOnAggregatedTableMessage(Viewsheet vs, String tname, CalculateRef cref) {
+      if(cref == null || !cref.isBaseOnDetail() || tname == null) {
+         return null;
+      }
+
+      Worksheet ws = vs.getBaseWorksheet();
+      Assembly wass = ws == null ? null : ws.getAssembly(tname);
+
+      if(!(wass instanceof AbstractTableAssembly table) || wass instanceof BoundTableAssembly) {
+         return null;
+      }
+
+      AggregateInfo ainfo = table.getAggregateInfo();
+
+      if(ainfo == null || ainfo.isEmpty() || table.isCrosstab()) {
+         return null;
+      }
+
+      return "Calc field '" + cref.getName() + "' is per-row (baseOnDetail:true), but table '" +
+         tname + "' has its own group/aggregate in the worksheet, so a per-row calc field would " +
+         "be silently dropped from anything bound to it. Add an expression column in the " +
+         "worksheet before the grouping and aggregate that column instead; or, for an " +
+         "aggregate-level calc field that applies to the already-grouped values, use " +
+         "baseOnDetail:false.";
    }
 
    /**

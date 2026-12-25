@@ -29,9 +29,13 @@ import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.sync.DependenciesInfo;
 import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.asset.sync.DependencyTool;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.web.RecycleBin;
+import inetsoft.web.RecycleUtils;
+import inetsoft.sree.RepositoryEntry;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
 import inetsoft.web.admin.ai.ResolvedPlan;
@@ -57,7 +61,7 @@ import static org.mockito.Mockito.*;
 /**
  * 01-spec.md section 13. Uses a tiny in-memory fake ("the store", keyed the same way the real
  * server keys each unit) behind the mocked {@link ViewsheetService}/{@link
- * ViewsheetFolderService}, matching {@code DataSourceChangesetApplyServiceTest}'s own precedent --
+ * ViewsheetFolderService}, matching {@code former DataSourceChangesetApplyServiceTest}'s own precedent --
  * a fake that actually mutates gives each test's intent a direct assertion instead of a brittle
  * call-count derivation, and is essential here specifically because a successful viewsheet rename
  * changes the unit's own identifier (section 2/4/6), so a positional stub cannot express "the next
@@ -71,12 +75,14 @@ class ViewsheetChangesetApplyServiceTest {
    @Mock private AssetRepository assetRepository;
    @Mock private AdminBackupService backupService;
    @Mock private WorksheetService worksheetApiService;
+   @Mock private RecycleBin recycleBin;
    @Mock private Principal user;
    @Mock private OrganizationManager orgManager;
    private ViewsheetChangePlanService planService;
    private ViewsheetChangesetApplyService service;
    private MockedStatic<OrganizationManager> orgManagerStatic;
    private MockedStatic<DependencyTool> dependencyToolStatic;
+   private MockedStatic<RecycleUtils> recycleUtilsStatic;
    @Mock private DependencyStorageService dependencyStorageService;
    private MockedStatic<DependencyStorageService> dependencyStorageServiceStatic;
    private MockedStatic<Tool> tool;
@@ -99,11 +105,17 @@ class ViewsheetChangesetApplyServiceTest {
       planService = new ViewsheetChangePlanService(
          viewsheetApiService, folderService, assetRepository, worksheetApiService);
       service = new ViewsheetChangesetApplyService(
-         planService, viewsheetApiService, folderService, backupService, worksheetApiService);
+         planService, viewsheetApiService, folderService, backupService, worksheetApiService,
+         recycleBin);
 
       orgManagerStatic = mockStatic(OrganizationManager.class, withSettings().lenient());
       orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
       lenient().when(orgManager.getCurrentOrgID()).thenReturn("host-org");
+
+      // Bug #82281: a viewsheet delete asks the server's scheduled-task guard (resolve and apply);
+      // default is "no task uses it"
+      recycleUtilsStatic = mockStatic(RecycleUtils.class, withSettings().lenient());
+      wireFakeRecycleBin();
 
       dependencyToolStatic = mockStatic(DependencyTool.class, withSettings().lenient());
       dependencyToolStatic.when(() -> DependencyTool.getDependencies(anyString()))
@@ -232,9 +244,71 @@ class ViewsheetChangesetApplyServiceTest {
       });
    }
 
+   /** Bug #82461: an in-memory Recycle Bin. A recycle removes the sheet from its store and (unless
+    * {@code registerBinEntries} is off) records a bin entry the way RecycleBin.addEntry would; a
+    * restore puts the sheet back. */
+   private final List<RecycleBin.Entry> binEntries = new ArrayList<>();
+   private final Map<String, Sheet> recycledSheets = new LinkedHashMap<>();
+   private boolean registerBinEntries = true;
+
+   private void wireFakeRecycleBin() {
+      binEntries.clear();
+      recycledSheets.clear();
+      registerBinEntries = true;
+      lenient().when(recycleBin.getEntries()).thenAnswer(inv -> new ArrayList<>(binEntries));
+      lenient().when(recycleBin.getEntry(anyString())).thenAnswer(inv ->
+         binEntries.stream().filter(e -> e.getPath().equals(inv.getArgument(0)))
+            .findFirst().orElse(null));
+
+      recycleUtilsStatic.when(() -> RecycleUtils.moveSheetToRecycleBin(
+         any(AssetEntry.class), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            AssetEntry e = inv.getArgument(0);
+            String id = e.toIdentifier();
+            Sheet sheet = viewsheetStore.remove(id);
+
+            if(sheet == null) {
+               sheet = worksheetStore.remove(id);
+            }
+
+            if(sheet != null && registerBinEntries) {
+               RecycleBin.Entry entry = new RecycleBin.Entry();
+               entry.setPath("Recycle Bin/bin" + (binEntries.size() + 1));
+               entry.setOriginalPath(e.getPath());
+               entry.setName(e.getName());
+               entry.setType(e.isViewsheet() ? RepositoryEntry.VIEWSHEET : RepositoryEntry.WORKSHEET);
+               entry.setOriginalScope(e.getScope());
+               entry.setOriginalUser(e.getUser());
+               entry.setTimestamp(new java.util.Date());
+               binEntries.add(entry);
+               recycledSheets.put(entry.getPath(), sheet);
+            }
+
+            return null;
+         });
+
+      recycleUtilsStatic.when(() -> RecycleUtils.restoreSheet(
+         any(RecycleBin.Entry.class), anyBoolean(), any(), any())).thenAnswer(inv -> {
+            RecycleBin.Entry entry = inv.getArgument(0);
+            Sheet sheet = recycledSheets.remove(entry.getPath());
+            binEntries.remove(entry);
+
+            if(sheet != null) {
+               if(entry.getType() == RepositoryEntry.WORKSHEET) {
+                  worksheetStore.put(sheet.getAsset(), sheet);
+               }
+               else {
+                  viewsheetStore.put(sheet.getAsset(), sheet);
+               }
+            }
+
+            return null;
+         });
+   }
+
    @AfterEach void tearDown() {
       orgManagerStatic.close();
       dependencyToolStatic.close();
+      recycleUtilsStatic.close();
       dependencyStorageServiceStatic.close();
       tool.close();
       sutil.close();
@@ -263,7 +337,7 @@ class ViewsheetChangesetApplyServiceTest {
    @Test void viewsheetRenameRollbackTargetsTheNewlyResolvedIdentityNotTheStaleOne() throws Exception {
       folderStore.put(folderKey("Examples/DoomedFolder", null), true);
       // A no-op (not a throw) that leaves the folder untouched -- verification then fails
-      // because the folder is still present, exactly like DataSourceChangesetApplyServiceTest's
+      // because the folder is still present, exactly like former DataSourceChangesetApplyServiceTest's
       // own "silently no-ops rather than throws" precedent for forcing a verified: false outcome
       // (as opposed to the unknown-state-on-throw path, a structurally different failure class
       // covered separately below).
@@ -293,6 +367,94 @@ class ViewsheetChangesetApplyServiceTest {
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> service.apply(applyRequest("rename", false, change), user));
       assertTrue(ex.getMessage().contains("assetId"));
+   }
+
+   // Bug #79898: the destination can become occupied after preview (or by an earlier rename in
+   // the same plan), so apply must re-check and refuse before touching anything.
+   @Test void applyRefusesViewsheetRenameWhenDestinationBecameOccupiedAfterPreview() throws Exception {
+      ViewsheetChangeRequest change = renameViewsheetChange(VS_ASSET_ID, "Examples/Other", true, null);
+      ViewsheetApplyRequest req = applyRequest("rename", false, change);
+      when(viewsheetApiService.isRenameTargetTaken(
+         eq(VS_ASSET_ID), eq("Examples/Other"), eq(true), any(), eq(user))).thenReturn(true);
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+      assertTrue(ex.getMessage().contains(".newPath"));
+      verify(viewsheetApiService, never()).renameViewsheet(any(), any(), anyBoolean(), any(), any());
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   // Bug #79898 / #80355: preview used to see a free destination for both renames and only the
+   // apply-time check caught the second one, after the first had taken the path. The plan now
+   // claims each rename's landing path, so the plan is refused up front and nothing is renamed.
+   @Test void secondRenameToTheSameNewPathInOnePlanIsRefusedAtPlanTime() throws Exception {
+      String otherId = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                      "Examples/Other", null, "host-org").toIdentifier();
+      viewsheetStore.put(otherId,
+         new Sheet(otherId, "Examples/Other", "Examples/Other", true, null, null));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyRequest("rename two", false,
+            renameViewsheetChange(VS_ASSET_ID, "Examples/Dest", true, null),
+            renameViewsheetChange(otherId, "Examples/Dest", true, null)));
+      assertTrue(ex.getMessage().contains("a path may appear once per submission"), ex.getMessage());
+      verify(viewsheetApiService, never()).renameViewsheet(any(), any(), anyBoolean(), any(), any());
+      assertEquals("Examples/Census", viewsheetStore.get(VS_ASSET_ID).getPath());
+      assertEquals("Examples/Other", viewsheetStore.get(otherId).getPath());
+   }
+
+   // Bug #79898: the plan claims cannot see a collision created between preview and apply (here a
+   // concurrent actor takes the second rename's destination); the apply-time target-free check is
+   // the safety net, and the first rename must be undone.
+   @Test void applyRollsBackFirstRenameWhenSecondDestinationBecomesTakenAfterPreview()
+      throws Exception
+   {
+      String otherId = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                      "Examples/Other", null, "host-org").toIdentifier();
+      viewsheetStore.put(otherId,
+         new Sheet(otherId, "Examples/Other", "Examples/Other", true, null, null));
+      lenient().when(viewsheetApiService.isRenameTargetTaken(
+         anyString(), eq("Examples/Dest"), anyBoolean(), any(), eq(user))).thenReturn(false);
+      lenient().when(viewsheetApiService.isRenameTargetTaken(
+         anyString(), eq("Examples/Dest2"), anyBoolean(), any(), eq(user))).thenReturn(false);
+
+      ViewsheetApplyRequest req = applyRequest("rename two", false,
+         renameViewsheetChange(VS_ASSET_ID, "Examples/Dest", true, null),
+         renameViewsheetChange(otherId, "Examples/Dest2", true, null));
+
+      // Dest2 was free at preview and at apply's re-resolve (call 1); it is taken when the
+      // apply-time guard runs right before the second rename (call 2 on).
+      java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+      lenient().when(viewsheetApiService.isRenameTargetTaken(
+         anyString(), eq("Examples/Dest2"), anyBoolean(), any(), eq(user)))
+         .thenAnswer(inv -> calls.incrementAndGet() >= 2);
+
+      var result = service.apply(req, user);
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      assertEquals("Examples/Census", viewsheetStore.get(VS_ASSET_ID).getPath());
+      assertEquals("Examples/Other", viewsheetStore.get(otherId).getPath());
+      verify(viewsheetApiService, never()).renameViewsheet(
+         eq(otherId), eq("Examples/Dest2"), anyBoolean(), any(), any());
+   }
+
+   @Test void applyRefusesWorksheetRenameWhenDestinationIsOccupied() throws Exception {
+      String assetId = worksheetAssetId("Examples/Sales");
+      worksheetStore.put(assetId,
+         new Sheet(assetId, "Examples/Sales", "Examples/Sales", true, null, null));
+      ViewsheetChangeRequest change = new ViewsheetChangeRequest();
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      change.setVerb(ViewsheetChangeRequest.VERB_RENAME);
+      change.setAssetId(assetId);
+      change.setNewPath("Examples/Other");
+      change.setGlobal(true);
+      ViewsheetApplyRequest req = applyRequest("rename ws", false, change);
+      when(worksheetApiService.isRenameTargetTaken(
+         eq(assetId), eq("Examples/Other"), eq(true), any(), eq(user))).thenReturn(true);
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+      assertTrue(ex.getMessage().contains(".newPath"));
+      verify(worksheetApiService, never()).renameWorksheet(any(), any(), anyBoolean(), any(), any());
    }
 
    // -------------------------------------------------------------------------
@@ -362,6 +524,232 @@ class ViewsheetChangesetApplyServiceTest {
          "must not claim a dependent count it never actually confirmed");
    }
 
+   // -------------------------------------------------------------------------
+   // Bug #82461: toRecycleBin on a viewsheet/worksheet delete
+   // -------------------------------------------------------------------------
+
+   private static ViewsheetChangeRequest recycleViewsheetChange(String assetId) {
+      ViewsheetChangeRequest change = deleteViewsheetChange(assetId);
+      change.setToRecycleBin(true);
+      return change;
+   }
+
+   private ViewsheetChangeRequest recycleWorksheetChange(String assetId) {
+      ViewsheetChangeRequest change = new ViewsheetChangeRequest();
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      change.setVerb(ViewsheetChangeRequest.VERB_DELETE);
+      change.setAssetId(assetId);
+      change.setToRecycleBin(true);
+      return change;
+   }
+
+   private String putWorksheet(String path) {
+      String assetId = worksheetAssetId(path);
+      worksheetStore.put(assetId, new Sheet(assetId, path, path, true, null, null));
+      return assetId;
+   }
+
+   @Test void recycleDeleteOfAViewsheetMovesItToTheBinAndNeverHardDeletes() throws Exception {
+      ViewsheetApplyRequest req = applyRequest("recycle", false, recycleViewsheetChange(VS_ASSET_ID));
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status(),
+         String.valueOf(result.results()));
+      assertEquals(AdminChangeRecord.STATUS_VERIFIED, result.results().get(0).status());
+      assertFalse(viewsheetStore.containsKey(VS_ASSET_ID));
+      assertEquals(1, binEntries.size());
+      assertEquals("Examples/Census", binEntries.get(0).getOriginalPath());
+      assertEquals(RepositoryEntry.VIEWSHEET, binEntries.get(0).getType());
+      assertTrue(result.results().get(0).after().contains(binEntries.get(0).getPath()),
+         result.results().get(0).after());
+      // force is always true to the util: the plan layer owns the dependents gate
+      recycleUtilsStatic.verify(() -> RecycleUtils.moveSheetToRecycleBin(
+         argThat((AssetEntry e) -> e != null && VS_ASSET_ID.equals(e.toIdentifier())),
+         eq(user), eq(recycleBin), eq(true)));
+      verify(viewsheetApiService, never()).deleteViewsheet(anyString(), any());
+      verify(backupService).backup(anyString());
+   }
+
+   @Test void recycleDeleteOfAWorksheetMovesItToTheBinAndNeverHardDeletes() throws Exception {
+      String wsId = putWorksheet("Examples/Sales");
+
+      var result = service.apply(
+         applyRequest("recycle ws", false, recycleWorksheetChange(wsId)), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertFalse(worksheetStore.containsKey(wsId));
+      assertEquals(1, binEntries.size());
+      assertEquals(RepositoryEntry.WORKSHEET, binEntries.get(0).getType());
+      assertEquals("Examples/Sales", binEntries.get(0).getOriginalPath());
+      verify(worksheetApiService, never()).deleteWorksheet(anyString(), any());
+   }
+
+   @Test void recycleOnlyPlanNeedsNoIrreversibleAckButStillNeedsAReviewOutcome() throws Exception {
+      ViewsheetApplyRequest noAck =
+         applyRequest("recycle", false, recycleViewsheetChange(VS_ASSET_ID));
+      noAck.setReviewOutcome("  ");
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(noAck, user));
+
+      assertTrue(ex.getMessage().contains("reviewOutcome"), ex.getMessage());
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   @Test void aPlanMixingARecycleAndAPermanentDeleteStillNeedsTheAck() throws Exception {
+      String wsId = putWorksheet("Examples/Sales");
+      ViewsheetChangeRequest hardWorksheetDelete = new ViewsheetChangeRequest();
+      hardWorksheetDelete.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      hardWorksheetDelete.setVerb(ViewsheetChangeRequest.VERB_DELETE);
+      hardWorksheetDelete.setAssetId(wsId);
+      ViewsheetApplyRequest req =
+         applyRequest("mixed", false, recycleViewsheetChange(VS_ASSET_ID), hardWorksheetDelete);
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+
+      assertTrue(ex.getMessage().contains("acknowledgeIrreversibleDelete"), ex.getMessage());
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID), "nothing may have been applied");
+      assertTrue(worksheetStore.containsKey(wsId));
+   }
+
+   @Test void flippingToRecycleBinAfterPreviewIsAHashConflict() throws Exception {
+      ViewsheetApplyRequest req = applyRequest("recycle", false, deleteViewsheetChange(VS_ASSET_ID));
+      req.setChanges(List.of(recycleViewsheetChange(VS_ASSET_ID)));
+
+      assertThrows(AdminChangesetApplyService.PlanHashMismatchException.class,
+         () -> service.apply(req, user));
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   /** The sheet left its original path but no bin entry exists (bug #78230 path, or addEntry
+    * swallowed a storage failure): it must be reported as state changed, not as a clean rollback,
+    * and must not promise a restore. */
+   @Test void recycleThatLeavesNoBinEntryIsReportedAsStateChanged() throws Exception {
+      registerBinEntries = false;
+
+      var result = service.apply(
+         applyRequest("recycle", false, recycleViewsheetChange(VS_ASSET_ID)), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(AdminChangeRecord.STATUS_FAILED, result.results().get(0).status());
+      String error = result.results().get(0).error();
+      assertTrue(error.contains("not registered in the Recycle Bin"), error);
+      assertTrue(error.contains("cannot restore it"), error);
+      assertFalse(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   @Test void aLaterFailingEntryRestoresTheRecycledViewsheet() throws Exception {
+      // the folder create is a no-op, so its verification fails and the plan rolls back
+      lenient().doAnswer(inv -> null).when(viewsheetApiService)
+         .addFolder(any(), anyString(), any(), any(), any(), eq(user));
+      ViewsheetApplyRequest req = applyRequest("recycle then fail", false,
+         recycleViewsheetChange(VS_ASSET_ID), createFolderChange("Examples", "Nope", null));
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID), "the recycled sheet must be restored");
+      assertTrue(binEntries.isEmpty());
+      recycleUtilsStatic.verify(() -> RecycleUtils.restoreSheet(
+         any(RecycleBin.Entry.class), eq(false), eq(user), eq(recycleBin)));
+   }
+
+   @Test void aRecycleRollbackThatDoesNotRestoreTheSheetIsRollbackFailed() throws Exception {
+      lenient().doAnswer(inv -> null).when(viewsheetApiService)
+         .addFolder(any(), anyString(), any(), any(), any(), eq(user));
+      // restoreSheet returns without moving anything (the original path is taken)
+      recycleUtilsStatic.when(() -> RecycleUtils.restoreSheet(
+         any(RecycleBin.Entry.class), anyBoolean(), any(), any())).thenAnswer(inv -> null);
+      ViewsheetApplyRequest req = applyRequest("recycle then fail", false,
+         recycleViewsheetChange(VS_ASSET_ID), createFolderChange("Examples", "Nope", null));
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(1, result.rollbackFailures().stream()
+         .filter(f -> f.error().contains("did not restore the sheet")).count());
+   }
+
+   @Test void recycleOfADashboardAScheduledTaskStartedUsingAfterResolveIsRolledBackCleanly()
+      throws Exception
+   {
+      java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+      recycleUtilsStatic.when(() -> RecycleUtils.checkScheduledTasks(any(AssetEntry.class)))
+         .thenAnswer(inv -> {
+            if(calls.incrementAndGet() >= 2) {
+               throw new MessageException("used in the following scheduled task(s): [QA-V02-task]");
+            }
+
+            return null;
+         });
+      ViewsheetApplyRequest req = applyRequest("recycle", false, recycleViewsheetChange(VS_ASSET_ID));
+      calls.set(0);
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      assertTrue(binEntries.isEmpty());
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   @Test void recycleWithForceAdvisesTheDependentsAreRepointed() throws Exception {
+      stubDependencyLookup(List.of(dependency("Examples/Census Query")));
+      ViewsheetChangeRequest change = recycleViewsheetChange(VS_ASSET_ID);
+      change.setForce(true);
+
+      var result = service.apply(applyRequest("force recycle", false, change), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      String advisory = result.results().get(0).advisory();
+      assertNotNull(advisory);
+      assertTrue(advisory.contains("Census Query"), advisory);
+      assertTrue(advisory.contains("Recycle Bin"), advisory);
+   }
+
+   @Test void recycleOfAUserScopeDashboardRecordsItsScopeAndOwner() throws Exception {
+      IdentityID owner = new IdentityID("alice", "host-org");
+      String userVsId = new AssetEntry(AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                       "Mine/Board", owner, "host-org").toIdentifier();
+      viewsheetStore.put(userVsId, new Sheet(userVsId, "Mine/Board", "Mine/Board", false, owner, null));
+
+      var result = service.apply(
+         applyRequest("recycle", false, recycleViewsheetChange(userVsId)), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertEquals(AssetRepository.USER_SCOPE, binEntries.get(0).getOriginalScope());
+      assertEquals(owner, binEntries.get(0).getOriginalUser());
+      assertEquals("Mine/Board", binEntries.get(0).getOriginalPath());
+   }
+
+   @Test void recycleWritesTheProductDeleteAuditRecordAHardDeleteWould() throws Exception {
+      sutil.when(() -> SUtil.getUserName(any())).thenReturn("bob");
+      ViewsheetApplyRequest req = applyRequest("recycle", false, recycleViewsheetChange(VS_ASSET_ID));
+      Audit auditInstance = mock(Audit.class);
+      List<List<?>> ctorArgs = new ArrayList<>();
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class);
+          var records = mockConstruction(inetsoft.util.audit.ActionRecord.class,
+                                         (mock, ctx) -> ctorArgs.add(ctx.arguments())))
+      {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         var result = service.apply(req, user);
+
+         assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+         assertEquals(1, records.constructed().size());
+         assertEquals(inetsoft.util.audit.ActionRecord.ACTION_NAME_DELETE,
+                      ctorArgs.get(0).get(1));
+         // Bug #83295: the Dashboard/<path> form Composer writes, not the bare entry name.
+         assertEquals("Dashboard/Examples/Census", ctorArgs.get(0).get(2));
+         assertEquals(inetsoft.util.audit.ActionRecord.OBJECT_TYPE_DASHBOARD,
+                      ctorArgs.get(0).get(3));
+         var record = records.constructed().get(0);
+         verify(record).setActionStatus(inetsoft.util.audit.ActionRecord.ACTION_STATUS_SUCCESS);
+         verify(auditInstance).auditAction(record, user);
+      }
+   }
+
    private void stubDependencyLookup(List<AssetEntry> dependencies) throws Exception {
       DependenciesInfo info = new DependenciesInfo();
       info.setDependencies(new ArrayList<>(dependencies));
@@ -371,7 +759,7 @@ class ViewsheetChangesetApplyServiceTest {
    @Test void deleteIsNeverRolledBackWhenAnotherChangeInTheSamePlanFails() throws Exception {
       folderStore.put(folderKey("Examples/DoomedFolder", null), true);
       // A no-op (not a throw) that leaves the folder untouched -- verification then fails
-      // because the folder is still present, exactly like DataSourceChangesetApplyServiceTest's
+      // because the folder is still present, exactly like former DataSourceChangesetApplyServiceTest's
       // own "silently no-ops rather than throws" precedent for forcing a verified: false outcome
       // (as opposed to the unknown-state-on-throw path, a structurally different failure class
       // covered separately below).
@@ -407,7 +795,7 @@ class ViewsheetChangesetApplyServiceTest {
    @Test void folderCreateRollbackRemovesTheCreatedFolder() throws Exception {
       folderStore.put(folderKey("Examples/DoomedFolder", null), true);
       // A no-op (not a throw) that leaves the folder untouched -- verification then fails
-      // because the folder is still present, exactly like DataSourceChangesetApplyServiceTest's
+      // because the folder is still present, exactly like former DataSourceChangesetApplyServiceTest's
       // own "silently no-ops rather than throws" precedent for forcing a verified: false outcome
       // (as opposed to the unknown-state-on-throw path, a structurally different failure class
       // covered separately below).
@@ -502,8 +890,11 @@ class ViewsheetChangesetApplyServiceTest {
    @Test void appliesANonEmptyFolderDeleteWhenForcedAndAcknowledged() throws Exception {
       folderStore.put(folderKey("Examples/Old Folder", null), true);
       AssetEntry containedEntry = containedViewsheet("Examples/Old Folder/Census");
-      when(assetRepository.getAllEntries(any(), any(), any(), any()))
-         .thenReturn(new AssetEntry[]{ containedEntry });
+      // The contents disappear together with the folder, as the real delete does; the post-delete
+      // re-check must then see an empty folder.
+      when(assetRepository.getAllEntries(any(), any(), any(), any())).thenAnswer(inv ->
+         folderStore.getOrDefault(folderKey("Examples/Old Folder", null), false)
+            ? new AssetEntry[]{ containedEntry } : new AssetEntry[0]);
       ViewsheetChangeRequest change = deleteFolderChange("Examples/Old Folder", null);
       change.setForce(true);
 
@@ -515,13 +906,27 @@ class ViewsheetChangesetApplyServiceTest {
       assertTrue(result.results().get(0).advisory().contains("Census"));
    }
 
+   /** The label is gone but a contained item survived the delete: must not be reported verified. */
+   @Test void folderDeleteIsNotVerifiedWhenContainedItemsRemain() throws Exception {
+      folderStore.put(folderKey("Examples/Old Folder", null), true);
+      AssetEntry containedEntry = containedViewsheet("Examples/Old Folder/Census");
+      when(assetRepository.getAllEntries(any(), any(), any(), any()))
+         .thenReturn(new AssetEntry[]{ containedEntry });
+      ViewsheetChangeRequest change = deleteFolderChange("Examples/Old Folder", null);
+      change.setForce(true);
+
+      var result = service.apply(applyRequest("delete folder", true, change), user);
+
+      assertNotEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+   }
+
    /** Section 0.4: folder delete's rollback is a COMPLETE inverse, unlike every prior area's own
     * partial-restore folder/chain/identity delete-rollbacks. */
    @Test void folderDeleteRollbackFullyRestoresTheFolder() throws Exception {
       folderStore.put(folderKey("Examples/Old Folder", null), true);
       folderStore.put(folderKey("Examples/DoomedFolder", null), true);
       // A no-op (not a throw) that leaves the folder untouched -- verification then fails
-      // because the folder is still present, exactly like DataSourceChangesetApplyServiceTest's
+      // because the folder is still present, exactly like former DataSourceChangesetApplyServiceTest's
       // own "silently no-ops rather than throws" precedent for forcing a verified: false outcome
       // (as opposed to the unknown-state-on-throw path, a structurally different failure class
       // covered separately below).
@@ -548,11 +953,55 @@ class ViewsheetChangesetApplyServiceTest {
       assertTrue(folderStore.getOrDefault(folderKey("Examples/New Folder", null), false));
    }
 
+   // Bug #80190: a destination taken after preview (or one the plan cannot see, e.g. a viewsheet)
+   // must be refused BEFORE the mutating call; reaching renameFolder and failing there was
+   // reported as a false "rollback-failed" (may be partially changed).
+   @Test void folderRenameOntoOccupiedFolderIsACleanRefusalNotRollbackFailed() throws Exception {
+      folderStore.put(folderKey("Examples/Old Folder", null), true);
+      ViewsheetApplyRequest req = applyRequest("rename folder", false,
+         renameFolderChange("Examples/Old Folder", "Examples/New Folder", null));
+      // Destination appears between preview and apply.
+      folderStore.put(folderKey("Examples/New Folder", null), true);
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+      assertTrue(ex.getMessage().contains("\"Examples/New Folder\" already exists"), ex.getMessage());
+      verify(viewsheetApiService, never()).renameFolder(anyString(), anyString(), any(), any());
+      assertTrue(folderStore.getOrDefault(folderKey("Examples/Old Folder", null), false));
+   }
+
+   @Test void folderRenameOntoOccupiedViewsheetPathIsACleanRefusalNotRollbackFailed()
+      throws Exception
+   {
+      folderStore.put(folderKey("Examples/Old Folder", null), true);
+      ViewsheetApplyRequest req = applyRequest("rename folder", false,
+         renameFolderChange("Examples/Old Folder", "Examples/New Folder", null));
+      when(viewsheetApiService.isFolderRenameTargetTaken(eq("Examples/New Folder"), any()))
+         .thenReturn(true);
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+      assertTrue(ex.getMessage().contains("Examples/New Folder"), ex.getMessage());
+      verify(viewsheetApiService, never()).renameFolder(anyString(), anyString(), any(), any());
+   }
+
+   @Test void folderCreateOntoOccupiedPathIsACleanRefusalNotRollbackFailed() throws Exception {
+      ViewsheetApplyRequest req = applyRequest("create folder", false,
+         createFolderChange("Examples", "New Folder", null));
+      when(viewsheetApiService.isFolderCreateTargetTaken(eq("Examples/New Folder"), any()))
+         .thenReturn(true);
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+      assertTrue(ex.getMessage().contains("Examples/New Folder"), ex.getMessage());
+      verify(viewsheetApiService, never()).addFolder(any(), anyString(), any(), any(), any(), any());
+   }
+
    @Test void folderRenameRollbackSwapsBackToTheOriginalPath() throws Exception {
       folderStore.put(folderKey("Examples/Old Folder", null), true);
       folderStore.put(folderKey("Examples/DoomedFolder", null), true);
       // A no-op (not a throw) that leaves the folder untouched -- verification then fails
-      // because the folder is still present, exactly like DataSourceChangesetApplyServiceTest's
+      // because the folder is still present, exactly like former DataSourceChangesetApplyServiceTest's
       // own "silently no-ops rather than throws" precedent for forcing a verified: false outcome
       // (as opposed to the unknown-state-on-throw path, a structurally different failure class
       // covered separately below).
@@ -587,6 +1036,9 @@ class ViewsheetChangesetApplyServiceTest {
       assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
       verify(viewsheetApiService)
          .updateMetadata(VS_ASSET_ID, "Existing Alias", "New description", user);
+      // a sheet update re-saves the whole sheet: the snapshot is still taken
+      assertEquals("backup-ref-1", result.backupRef());
+      verify(backupService).backup(anyString());
    }
 
    /** The direct regression test for bug #76669: clearing description via an explicit "" writes
@@ -733,6 +1185,9 @@ class ViewsheetChangesetApplyServiceTest {
       assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
       verify(folderService).updateFolderMetadata(
          "Examples/Old Folder", null, "Existing Alias", "New description", user);
+      // Bug #81072: a folder update has an exact undo, so no snapshot is taken
+      assertNull(result.backupRef());
+      verify(backupService, never()).backup(anyString());
    }
 
    /** Direct regression test for bug #76669, folder unit -- applied for consistency even though the
@@ -896,6 +1351,74 @@ class ViewsheetChangesetApplyServiceTest {
       assertTrue(result.rollbackFailures().get(0).property().startsWith("viewsheet:"));
    }
 
+   /** Bug #79897: the rename call returns normally but the asset is no longer visible to the
+    * caller-scoped verification lookup (it moved into a tree the caller cannot list). Nothing was
+    * recorded to undo, so reporting rolled-back would claim an undo that never happened. */
+   @Test void viewsheetRenameThatCannotBeVerifiedIsRollbackFailedNotRolledBack() throws Exception {
+      tool.when(Tool::getHost).thenReturn("test-host");
+      doAnswer(inv -> {
+         viewsheetStore.remove((String) inv.getArgument(0));
+         return null;
+      }).when(viewsheetApiService)
+        .renameViewsheet(eq(VS_ASSET_ID), anyString(), anyBoolean(), any(), eq(user));
+      ViewsheetApplyRequest req = applyRequest("rename", false,
+         renameViewsheetChange(VS_ASSET_ID, "Examples/Census2", true, null));
+      Audit auditInstance = mock(Audit.class);
+
+      ViewsheetApplyResult result;
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         result = service.apply(req, user);
+      }
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(1, result.results().size());
+      assertEquals("viewsheet:" + VS_ASSET_ID, result.results().get(0).property());
+      assertEquals(AdminChangeRecord.STATUS_FAILED, result.results().get(0).status());
+      assertEquals(1, result.rollbackFailures().size());
+      assertEquals("viewsheet:" + VS_ASSET_ID, result.rollbackFailures().get(0).property());
+      ArgumentCaptor<AdminChangeRecord> captor = ArgumentCaptor.forClass(AdminChangeRecord.class);
+      verify(auditInstance).auditAdminChange(captor.capture(), eq(user));
+      assertEquals(AdminChangeRecord.STATUS_FAILED, captor.getValue().getStatus());
+   }
+
+   @Test void worksheetRenameThatCannotBeVerifiedIsRollbackFailedNotRolledBack() throws Exception {
+      tool.when(Tool::getHost).thenReturn("test-host");
+      String assetId = worksheetAssetId("Examples/Sales");
+      worksheetStore.put(assetId,
+         new Sheet(assetId, "Examples/Sales", "Examples/Sales", true, null, null));
+      doAnswer(inv -> {
+         worksheetStore.remove((String) inv.getArgument(0));
+         return null;
+      }).when(worksheetApiService)
+        .renameWorksheet(eq(assetId), anyString(), anyBoolean(), any(), eq(user));
+      ViewsheetChangeRequest change = new ViewsheetChangeRequest();
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      change.setVerb(ViewsheetChangeRequest.VERB_RENAME);
+      change.setAssetId(assetId);
+      change.setNewPath("Examples/Sales2");
+      change.setGlobal(true);
+      ViewsheetApplyRequest req = applyRequest("rename worksheet", false, change);
+      Audit auditInstance = mock(Audit.class);
+
+      ViewsheetApplyResult result;
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         result = service.apply(req, user);
+      }
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(1, result.results().size());
+      assertEquals(AdminChangeRecord.STATUS_FAILED, result.results().get(0).status());
+      assertEquals(1, result.rollbackFailures().size());
+      assertEquals("worksheet:" + assetId, result.rollbackFailures().get(0).property());
+      ArgumentCaptor<AdminChangeRecord> captor = ArgumentCaptor.forClass(AdminChangeRecord.class);
+      verify(auditInstance).auditAdminChange(captor.capture(), eq(user));
+      assertEquals(AdminChangeRecord.STATUS_FAILED, captor.getValue().getStatus());
+   }
+
    /** Bug #76856: a throw carrying no verifiable evidence for ITS OWN item was forcing
     * STATUS_ROLLBACK_FAILED unconditionally, even when that item's own mutating call was never
     * entered and every other entry in the plan rolled back cleanly. Reproduced here via a second
@@ -930,6 +1453,78 @@ class ViewsheetChangesetApplyServiceTest {
       verify(viewsheetApiService, never()).deleteViewsheet(eq(secondVsId), eq(user));
       assertFalse(folderStore.getOrDefault(folderKey("Examples/New Folder", null), false),
          "item A's folder create must have rolled back cleanly");
+   }
+
+   /** Bug #82281: a task starts using the dashboard AFTER apply's own re-resolve (which already
+    * asks the server's guard) but before the delete call. The server would refuse before writing
+    * anything, so the refusal must be a clean rolled-back with no rollback failure, and the
+    * delete call must never be made. */
+   @Test void deleteRefusedByAScheduledTaskThatAppearedAfterResolveIsRolledBackNotRollbackFailed()
+      throws Exception
+   {
+      java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+      recycleUtilsStatic.when(() -> RecycleUtils.checkScheduledTasks(any(AssetEntry.class)))
+         .thenAnswer(inv -> {
+            // 1st call: resolve (no task yet); 2nd call: applyViewsheetDelete (task now exists)
+            if(calls.incrementAndGet() >= 2) {
+               throw new MessageException("Dashboard \"Census\" is used in the following " +
+                  "scheduled task(s): [QA-V02-task]. You must remove it from the scheduled " +
+                  "task(s) first.");
+            }
+
+            return null;
+         });
+      ViewsheetChangeRequest change = deleteViewsheetChange(VS_ASSET_ID);
+      change.setForce(true);
+      // applyRequest() resolves once itself to obtain the plan hash; count only apply()'s own calls
+      ViewsheetApplyRequest req = applyRequest("delete", true, change);
+      calls.set(0);
+
+      var result = service.apply(req, user);
+
+      assertEquals(2, calls.get(), "resolve and applyViewsheetDelete must each ask the guard");
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      assertTrue(result.rollbackFailures() == null || result.rollbackFailures().isEmpty(),
+         "nothing was entered, so there is no unknown state: " + result.rollbackFailures());
+      assertEquals(1, result.results().size());
+      assertEquals(AdminChangeRecord.STATUS_FAILED, result.results().get(0).status());
+      assertTrue(result.results().get(0).error().contains("QA-V02-task"),
+         result.results().get(0).error());
+      verify(viewsheetApiService, never()).deleteViewsheet(anyString(), eq(user));
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   /** Bug #82281: a task that already uses the dashboard when apply re-resolves is refused there,
+    * before the whole-storage snapshot and before any delete call. */
+   @Test void deleteOfADashboardAScheduledTaskUsesIsRefusedBeforeTheSnapshot() throws Exception {
+      recycleUtilsStatic.when(() -> RecycleUtils.checkScheduledTasks(any(AssetEntry.class)))
+         .thenThrow(new MessageException("used in the following scheduled task(s): [QA-V02-task]"));
+      ViewsheetChangeRequest change = deleteViewsheetChange(VS_ASSET_ID);
+      change.setForce(true);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.apply(applyRequest("delete", true, change), user));
+
+      assertTrue(ex.getMessage().contains("QA-V02-task"), ex.getMessage());
+      verify(backupService, never()).backup(anyString());
+      verify(viewsheetApiService, never()).deleteViewsheet(anyString(), eq(user));
+      assertTrue(viewsheetStore.containsKey(VS_ASSET_ID));
+   }
+
+   /** Bug #82281 control: a throw from the delete call itself, AFTER the mutation flag, is still
+    * "state unknown" / rollback-failed -- the fix moved the known refusal in front of the flag, it
+    * did not make post-flag throws look clean. */
+   @Test void throwFromTheDeleteCallAfterTheFlagIsStillRollbackFailed() throws Exception {
+      doThrow(new MessageException("boom after the flag")).when(viewsheetApiService)
+         .deleteViewsheet(eq(VS_ASSET_ID), eq(user));
+
+      var result = service.apply(
+         applyRequest("delete", true, deleteViewsheetChange(VS_ASSET_ID)), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(1, result.rollbackFailures().size());
+      assertTrue(result.rollbackFailures().get(0).error().contains("state unknown"),
+         result.rollbackFailures().get(0).error());
    }
 
    // -------------------------------------------------------------------------

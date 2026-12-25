@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.graph.data.PairsDataSet;
+import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphUtil;
@@ -31,6 +32,7 @@ import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.GanttChartInfo;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
+import inetsoft.uql.viewsheet.graph.RadarChartInfo;
 import inetsoft.uql.viewsheet.graph.TitleDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
@@ -106,13 +108,53 @@ public class ChartRegionPropertyService {
       if("axis".equals(name)) {
          field = resolveAxisField(sessionToken, user, assembly, key, field);
          requireUnambiguousAxis(sessionToken, user, assembly, key, field);
-         requireDrawnAxis(sessionToken, user, assembly, key, field, true);
+         field = requireDrawnAxis(sessionToken, user, assembly, key, field, true);
       }
 
       Object model = readModel(sessionToken, user, assembly, name, key, field);
       AxisKind kind = "axis".equals(name)
          ? computeTrueAxisKind(sessionToken, user, assembly, key, field) : null;
       boolean time = kind != null && kind.time();
+      Map<String, String> inapplicable = kind != null
+         ? new LinkedHashMap<>(inapplicableAxisKeys(kind)) : Map.of();
+
+      if(kind != null) {
+         String incrementReason =
+            incrementRefusalReason(sessionToken, user, assembly, key, field, kind);
+
+         if(incrementReason != null) {
+            inapplicable.put("increment", incrementReason);
+         }
+
+         if("y".equals(ChartRegionResolver.canonical(key)) &&
+            isMekkoChart(sessionToken, user, assembly))
+         {
+            for(String mekkoKey : MEKKO_Y_IGNORED_KEYS) {
+               inapplicable.put(mekkoKey, "No effect on the y axis of a Marimekko chart (fixed " +
+                  "0-100% range and ticks); refused when set to anything but false or empty.");
+            }
+
+            inapplicable.put("labelOnSecondaryAxis", "No effect on the y axis of a Marimekko " +
+               "chart; refused when set to true.");
+         }
+
+         String ignored = labelOnSecondaryAxisIgnoredBy(sessionToken, user, assembly, key,
+                                                        kind.linear());
+
+         if(ignored != null) {
+            inapplicable.putIfAbsent("labelOnSecondaryAxis", "Does not apply to " + ignored +
+               "; refused when set to true.");
+         }
+      }
+
+      List<String> sideMeasures = "axis".equals(name)
+         ? separatedMeasuresForBlankLabelSide(sessionToken, user, assembly, key, field) : List.of();
+
+      if(!sideMeasures.isEmpty()) {
+         inapplicable.putIfAbsent("labelOnSecondaryAxis",
+                                  blankLabelSideMessage(key, sideMeasures));
+      }
+
       String primary = time ? otherPrimaryGanttField(sessionToken, user, assembly, kind) : null;
       Map<String, String> aliases = aliasesFor(name);
       List<Map<String, Object>> properties = new ArrayList<>();
@@ -122,7 +164,9 @@ public class ChartRegionPropertyService {
          Object value = PropertyPath.get(model, alias.getValue());
          one.put("name", alias.getKey());
          one.put("path", alias.getValue());
-         one.put("value", value);
+         // The wrong measure's value must not be reported as this axis's (bug #80505 item 5).
+         one.put("value", !sideMeasures.isEmpty() && "labelOnSecondaryAxis".equals(alias.getKey())
+            ? null : value);
 
          // A time axis's range is epoch milliseconds (bug #78919); show the date it means too.
          if(time && ("minimum".equals(alias.getKey()) || "maximum".equals(alias.getKey())) &&
@@ -138,6 +182,25 @@ public class ChartRegionPropertyService {
             one.put("reason", "Only applies to a legend bound to a measure; refused on a " +
                "dimension/date legend (false is accepted to clear a stale value).");
          }
+         else if("legend".equals(name) && "reverse".equals(alias.getKey()) &&
+                 isReverseHidden((LegendFormatDialogModel) model))
+         {
+            one.put("applies", false);
+            one.put("reason", REVERSE_HIDDEN_REASON +
+               " (false is accepted to clear a stale value).");
+         }
+         else if("legend".equals(name) && "notShowNull".equals(alias.getKey()) &&
+                 !notShowNullApplies((LegendFormatDialogModel) model))
+         {
+            one.put("applies", false);
+            one.put("reason", "Only applies to a legend bound to a dimension (Ignore Null); " +
+               "refused here when set to true (false is accepted to clear a stale value).");
+         }
+
+         if(inapplicable.containsKey(alias.getKey())) {
+            one.put("applies", false);
+            one.put("reason", inapplicable.get(alias.getKey()));
+         }
 
          properties.add(one);
       }
@@ -150,7 +213,9 @@ public class ChartRegionPropertyService {
       if(time) {
          out.put("note", "This is a time (date) axis. minimum/maximum are listed as epoch " +
             "milliseconds with the date they mean, and are set as an ISO date or date-time " +
-            "(or epoch milliseconds). increment is a number of the axis's date periods. " +
+            "(or epoch milliseconds). increment is a number of the axis's date periods (a larger " +
+            "increment gives fewer labels); the period unit itself is not an axis property and can " +
+            "only be set from the chart's script. " +
             "logarithmicScale, reverse, shared and minorIncrement do not apply." +
             (primary == null ? "" : " This Gantt draws the axis from the settings of '" +
                primary + "' (the minimum/maximum listed here are that field's); set the axis " +
@@ -163,8 +228,64 @@ public class ChartRegionPropertyService {
             "refused here when set to true.");
       }
 
+      if("legend".equals(name) && !notShowNullApplies((LegendFormatDialogModel) model)) {
+         Object existing = out.get("note");
+         String notShowNullNote = "notShowNull (marked applies:false) only applies to a legend " +
+            "bound to a dimension and is refused here when set to true.";
+         out.put("note", existing == null ? notShowNullNote : existing + " " + notShowNullNote);
+      }
+
+      if("legend".equals(name)) {
+         Object existing = out.get("note");
+         out.put("note", existing == null ? LEGEND_SHARED_NOTE : existing + " " + LEGEND_SHARED_NOTE);
+      }
+
+      if("axis".equals(name) && axisLabelsHidden(sessionToken, user, assembly, key, field)) {
+         out.put("warning", ALIASES_HIDDEN_LABELS_WARNING);
+      }
+
       out.put("properties", properties);
       return out;
+   }
+
+   /**
+    * Bug #80746: the alias list is built from the labels the axis draws, so an axis whose labels
+    * are hidden reads an empty list even though its stored aliases still apply.
+    */
+   private static final String ALIASES_HIDDEN_LABELS_WARNING =
+      "Aliases cannot be listed or set while the axis labels are hidden (showAxisLabel is " +
+      "false) - stored aliases still apply; show the labels with set_chart_region_properties " +
+      "{showAxisLabel: true} to list or set them.";
+
+   /**
+    * True when the axis' labels are hidden in the current mode (the maximized flags when the
+    * chart is maximized, as {@link #requireDrawnAxis} reads them). A blank {@code field} means the
+    * first field the axis draws, as in requireDrawnAxis. Fails open (false) with no chart area.
+    */
+   private boolean axisLabelsHidden(String sessionToken, Principal user, String assembly,
+                                    String axisTarget, String field)
+      throws Exception
+   {
+      return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         ChartVSAssembly chart = ChartRegionResolver.requireChart(rvs, assembly);
+         VSChartInfo info = chart.getVSChartInfo();
+         String name = field;
+
+         if(name == null || name.isBlank()) {
+            ChartRef[] refs = axisCandidates(info, ChartRegionResolver.canonical(axisTarget));
+            name = refs.length > 0 ? refs[0].getFullName() : null;
+         }
+
+         if(name == null) {
+            return false;
+         }
+
+         AxisDescriptor desc = regionHandler.getAxisDescriptor(
+            info, name, axisType(axisTarget), new AtomicBoolean());
+         boolean max = rvs.getViewsheet().isMaxMode() && chart.getChartInfo() != null &&
+            chart.getChartInfo().getMaxSize() != null;
+         return desc != null && !(max ? desc.isMaxModeLabelVisible() : desc.isLabelVisible());
+      });
    }
 
    /**
@@ -224,19 +345,52 @@ public class ChartRegionPropertyService {
             requireNumericAxisValues(properties, List.of("increment"));
             timeRange = TimeRange.parse(properties);
          }
-         else {
-            requireNumericAxisValues(properties, NUMERIC_AXIS_KEYS);
+
+         // A Marimekko y axis is drawn by MekkoCoord with fixed bounds and no descriptor-driven
+         // scale, so these keys would be stored and ignored (bug #80321).
+         requireMekkoYAxisKeysHonoured(sessionToken, user, assembly, key, properties);
+
+         // The same applicability list() reports, so the key is never stored and ignored on the
+         // other chart types that never draw it (bug #80354).
+         if(properties.containsKey("labelOnSecondaryAxis") &&
+            isTruthy(properties.get("labelOnSecondaryAxis")))
+         {
+            String ignored = labelOnSecondaryAxisIgnoredBy(sessionToken, user, assembly, key,
+                                                           kind.linear());
+
+            if(ignored != null) {
+               throw new IllegalArgumentException(
+                  "'labelOnSecondaryAxis' does not apply to " + ignored + ", so it cannot take " +
+                  "effect. Omit it. Nothing was changed.");
+            }
          }
 
+         if(properties.containsKey("labelOnSecondaryAxis")) {
+            List<String> sideMeasures =
+               separatedMeasuresForBlankLabelSide(sessionToken, user, assembly, key, field);
+
+            if(!sideMeasures.isEmpty()) {
+               throw new IllegalArgumentException(blankLabelSideMessage(key, sideMeasures));
+            }
+         }
+
+         // Whether the axis takes the key at all comes before whether its value parses, so a
+         // non-numeric value on an axis that refuses the key gets that reason rather than a
+         // "must be a number" that steers the caller into the refusal (bug #79294).
          requireLinearAxisForLinearOnlyKeys(sessionToken, user, assembly, key, field, properties);
          requireNonLinearAxisForNonLinearOnlyKeys(
             sessionToken, user, assembly, key, field, properties);
          requireLinearOrTimeSeriesAxisForIncrement(
             sessionToken, user, assembly, key, field, properties);
+
+         if(!kind.time()) {
+            requireNumericAxisValues(properties, NUMERIC_AXIS_KEYS);
+         }
       }
 
       if("legend".equals(name)) {
          requireSymbolSizeInRange(properties);
+         requireKnownLegendBorderStyle(properties);
       }
 
       if(properties.containsKey("rotation")) {
@@ -255,13 +409,21 @@ public class ChartRegionPropertyService {
       // After every value check, which refuse without touching the region service, and with the
       // field as the write will send it (a time axis names its own field above).
       if("axis".equals(name)) {
-         requireDrawnAxis(sessionToken, user, assembly, key, field, false);
+         field = requireDrawnAxis(sessionToken, user, assembly, key, field, false);
       }
 
       Object model = readModel(sessionToken, user, assembly, name, key, field);
 
       if("legend".equals(name)) {
          requireMeasureLegendForScaleKeys((LegendFormatDialogModel) model, properties);
+         requireDimensionLegendForNotShowNull((LegendFormatDialogModel) model, properties);
+      }
+
+      // The stored range is needed to judge a partial write (only maximum, only increment), so
+      // this runs after readModel. A time axis takes dates, which TimeRange.parse already checks.
+      if("axis".equals(name)) {
+         requireConsistentAxisScale((AxisPropertyDialogModel) model, properties,
+                                    timeRange != null);
       }
 
       // A time axis's range is written exactly after the dialog write (writeTimeAxis), not
@@ -273,7 +435,10 @@ public class ChartRegionPropertyService {
 
       if(aliasEntries != null) {
          Object current = PropertyPath.get(model, "aliasPaneModel.aliasList");
-         properties.put("aliases", toModelAliases(aliasEntries, (ModelAlias[]) current));
+         ModelAlias[] items = (ModelAlias[]) current;
+         boolean labelsHidden = "axis".equals(name) && (items == null || items.length == 0) &&
+            axisLabelsHidden(sessionToken, user, assembly, key, field);
+         properties.put("aliases", toModelAliases(aliasEntries, items, labelsHidden));
       }
 
       Map<String, String> aliases = aliasesFor(name);
@@ -430,6 +595,38 @@ public class ChartRegionPropertyService {
    private static final Set<String> NON_LINEAR_ONLY_AXIS_KEYS = Set.of("ignoreNull", "truncate");
 
    /**
+    * The axis keys the given kind of axis refuses, each with the reason, built from the same key
+    * sets the {@code require*} gates refuse on so {@link #list} and {@link #set} cannot disagree.
+    * {@code increment} is not here: whether it applies needs the time-series and outer-axis
+    * derivation in {@link #requireLinearOrTimeSeriesAxisForIncrement}.
+    */
+   private static Map<String, String> inapplicableAxisKeys(AxisKind kind) {
+      Map<String, String> keys = new HashMap<>();
+
+      if(kind.time()) {
+         for(String key : TIME_AXIS_IGNORED_KEYS) {
+            keys.put(key, "No effect on a time (date) axis; refused when set to anything but " +
+               "false or empty.");
+         }
+      }
+      else if(!kind.linear()) {
+         for(String key : LINEAR_ONLY_AXIS_KEYS) {
+            keys.put(key, "Only applies to a linear (measure) axis; this axis is bound to a " +
+               "dimension or discrete measure, so it is refused whatever the value.");
+         }
+      }
+
+      if(kind.linear()) {
+         for(String key : NON_LINEAR_ONLY_AXIS_KEYS) {
+            keys.put(key, "Only applies to a non-linear (dimension) axis; refused whatever the " +
+               "value on " + (kind.time() ? "a time (date)" : "a linear (measure)") + " axis.");
+         }
+      }
+
+      return keys;
+   }
+
+   /**
     * Refuses {@code ignoreNull}/{@code truncate} on a linear (measure) axis (bug #78187).
     * {@code AxisPropertyDialogModel} only reads and writes them when the axis is not linear, and
     * the Composer UI does not offer them there, so on a measure axis they were accepted and
@@ -524,11 +721,20 @@ public class ChartRegionPropertyService {
             return field;
          }
 
+         if("y".equals(canonical) && info instanceof GanttChartInfo gantt) {
+            ChartRef bare = ganttFieldByColumn(gantt, field);
+
+            if(bare != null) {
+               return bare.getFullName();
+            }
+         }
+
          throw new IllegalArgumentException(
             "Unknown field '" + field + "' on axis '" + axisTarget + "'. Fields on this axis: " +
             (candidates.length == 0 ? "(none)" : Arrays.stream(candidates)
                .map(ChartRef::getFullName).collect(Collectors.joining(", "))) +
-            ". Omit 'field' when the axis has only one.");
+            ". Omit 'field' when the axis has only one." +
+            ("y".equals(canonical) && info instanceof GanttChartInfo g ? ganttTimeAxisHint(g) : ""));
       });
    }
 
@@ -555,24 +761,26 @@ public class ChartRegionPropertyService {
     *
     * @param read true for a read; false for a write.
     */
-   private void requireDrawnAxis(String sessionToken, Principal user, String assembly,
-                                 String axisTarget, String field, boolean read)
+   private String requireDrawnAxis(String sessionToken, Principal user, String assembly,
+                                   String axisTarget, String field, boolean read)
       throws Exception
    {
       boolean blank = field == null || field.isBlank();
 
       if(!read && !blank) {
-         return;
+         return field;
       }
 
-      String hidden = sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+      // [0] the hidden axis' name, or null; [1] the measure to use for a blank field whose axis
+      // only had its labels moved to the opposite side, or null.
+      String[] drawn = sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          ChartVSAssembly chart = ChartRegionResolver.requireChart(rvs, assembly);
          VSChartInfo info = chart.getVSChartInfo();
          ChartArea chartArea = regions.getChartArea(
             rvs, chart, "", rvs.getViewsheet().isMaxMode());
 
          if(chartArea == null) {
-            return null;
+            return new String[2];
          }
 
          AxisArea area = switch(ChartRegionResolver.canonical(axisTarget)) {
@@ -584,33 +792,57 @@ public class ChartRegionPropertyService {
          };
 
          if(area == null || area.getAllAreas().length > 0) {
-            return null;
+            return new String[2];
          }
+
+         boolean max = rvs.getViewsheet().isMaxMode() && chart.getChartInfo() != null &&
+            chart.getChartInfo().getMaxSize() != null;
 
          if(blank) {
             ChartRef[] refs = axisCandidates(info, ChartRegionResolver.canonical(axisTarget));
-            return refs.length > 0 ? refs[0].getFullName() : "";
+
+            // An empty area is not necessarily a hidden axis: a polar chart (radar) draws its
+            // axes without a left-Y area, and labelOnSecondaryAxis (facet, date comparison) moves
+            // the labels to the opposite side (bugs #80354, #81504). Judge it by the first
+            // measure's own descriptor and name that measure so the handler never indexes the
+            // empty area. With several measures a blank field is ambiguous on a radar (rejected
+            // by requireUnambiguousAxis) and otherwise the area order decides, so only a single
+            // measure, or a radar, is resolved here.
+            if(refs.length > 0 && refs[0] instanceof ChartAggregateRef &&
+               (refs.length == 1 || info instanceof RadarChartInfo))
+            {
+               AxisDescriptor desc = regionHandler.getAxisDescriptor(
+                  info, refs[0].getFullName(), axisType(axisTarget), new AtomicBoolean());
+               boolean shown = desc != null && (max
+                  ? desc.isMaxModeLabelVisible() || desc.isMaxModeLineVisible()
+                  : desc.isLabelVisible() || desc.isLineVisible());
+
+               if(shown && (info instanceof RadarChartInfo || desc.isLabelOnSecondaryAxis())) {
+                  return new String[] { null, refs[0].getFullName() };
+               }
+            }
+
+            return new String[] { refs.length > 0 ? refs[0].getFullName() : "", null };
          }
 
          AxisDescriptor desc = regionHandler.getAxisDescriptor(
             info, field, axisType(axisTarget), new AtomicBoolean());
-         boolean max = rvs.getViewsheet().isMaxMode() && chart.getChartInfo() != null &&
-            chart.getChartInfo().getMaxSize() != null;
          boolean off = max ? !desc.isMaxModeLabelVisible() && !desc.isMaxModeLineVisible()
             : !desc.isLabelVisible() && !desc.isLineVisible();
-         return off ? field : null;
+         return new String[] { off ? field : null, null };
       });
+      String hidden = drawn[0];
 
       if(hidden != null) {
-         String column = hidden.isEmpty() ? "<its column>" : hidden;
-
          throw new IllegalArgumentException(
             "Axis '" + axisTarget + "' is hidden, so there is nothing drawn to " +
             (read ? "read" : "write") + " here" +
             (read && !blank ? " (its labels are what supply the aliases)" : "") + ". Show it " +
-            "first with set_chart_element_visibility {element: 'axis', target: '" + column +
-            "', visible: true} (showing restores all axes), then retry.");
+            "first with set_chart_element_visibility {element: 'axis', visible: true} (no target; " +
+            "showing restores all axes), then retry.");
       }
+
+      return drawn[1] != null ? drawn[1] : field;
    }
 
    /**
@@ -638,7 +870,9 @@ public class ChartRegionPropertyService {
 
          // A discrete measure has its own per-ref descriptor, so it does not share one with the
          // other measures and cannot take part in the all-measure exemption.
-         if(refs.length < 2 || Arrays.stream(refs).allMatch(
+         // A radar gives every measure its own descriptor (ChartRegionHandler.getAxisDescriptor),
+         // so several measures are ambiguous there too.
+         if(refs.length < 2 || !(info instanceof RadarChartInfo) && Arrays.stream(refs).allMatch(
                r -> r instanceof ChartAggregateRef a && !a.isDiscrete()))
          {
             return List.<String>of();
@@ -656,17 +890,65 @@ public class ChartRegionPropertyService {
       }
    }
 
+   /**
+    * The measure names to choose from when a blank {@code field} would address a measure axis of a
+    * separated multi-measure y axis for {@code labelOnSecondaryAxis}, else empty (bug #80505 item
+    * 5). A separated graph gives every measure its own descriptor, and a blank field resolves to
+    * the first laid-out area, so once one measure's labels are moved to the opposite side the
+    * blank field reads and writes a different measure than before. A merged graph shares one
+    * descriptor and a single measure has no other to confuse, so neither is affected.
+    */
+   private List<String> separatedMeasuresForBlankLabelSide(String sessionToken, Principal user,
+                                                           String assembly, String axisTarget,
+                                                           String field)
+      throws Exception
+   {
+      if(field != null && !field.isBlank() || !"y".equals(ChartRegionResolver.canonical(axisTarget))) {
+         return List.of();
+      }
+
+      return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         VSChartInfo info = ChartRegionResolver.requireChart(rvs, assembly).getVSChartInfo();
+
+         if(!info.isSeparatedGraph()) {
+            return List.<String>of();
+         }
+
+         List<String> names = Arrays.stream(axisCandidates(info, "y"))
+            .filter(r -> r instanceof ChartAggregateRef).map(ChartRef::getFullName).toList();
+         return names.size() < 2 ? List.<String>of() : names;
+      });
+   }
+
+   private static String blankLabelSideMessage(String axisTarget, List<String> measures) {
+      return "'labelOnSecondaryAxis' on axis '" + axisTarget + "' is ambiguous: this chart draws " +
+         "one axis per measure (" + String.join(", ", measures) + ") and no 'field' was given, " +
+         "and which one a blank field means follows the on-screen axis order, which changes " +
+         "once any measure's labels are moved to the opposite side. Pass 'field' with the full " +
+         "name of one of them. Nothing was changed.";
+   }
+
    /** The shelf refs that can render on the targeted axis: a measure on the other axis of this
     * type is not on it, and dimensions never render on a secondary axis. Shared by the ambiguity
     * guard and {@link #computeTrueAxisKind} so "one candidate" means the same in both. */
-   private static ChartRef[] axisCandidates(VSChartInfo info, String canonical) {
+   static ChartRef[] axisCandidates(VSChartInfo info, String canonical) {
       boolean onYShelf = "y".equals(canonical) || "y2".equals(canonical);
       boolean secondary = "y2".equals(canonical) || "x2".equals(canonical);
       ChartRef[] shelf = onYShelf ? info.getYFields() : info.getXFields();
-      return Arrays.stream(shelf)
+      ChartRef[] refs = Arrays.stream(shelf)
          .filter(r -> r instanceof ChartAggregateRef a ? a.isSecondaryY() == secondary
             : !secondary)
          .toArray(ChartRef[]::new);
+
+      // A candle or stock chart keeps its prices in open/high/low/close, not on the y shelf, but
+      // draws one price axis for them (bug #80505), the way a Gantt's start/end do.
+      if(refs.length == 0 && ("y".equals(canonical) || "x".equals(canonical))) {
+         return Arrays.stream(ChartRegionResolver.engineAxisRefs(info, canonical))
+            .filter(r -> !(r instanceof ChartAggregateRef a) || !a.isSecondaryY())
+            .toArray(ChartRef[]::new);
+      }
+
+      return refs;
    }
 
    /**
@@ -680,12 +962,20 @@ public class ChartRegionPropertyService {
     * model, on shelves that may still be mid-edit, and deliberately ignores the other shelf in
     * its lenient mode (the other shelf's write may follow); this one judges the settled
     * viewsheet state the renderer will read.
+    *
+    * <p>Stock and candle charts override that rule in {@code CandleGraphGenerator}: their measures
+    * live on the open/high/low/close shelves, so the x shelf's last dimension is always the inner
+    * scale regardless of the y shelf, and a y-shelf dimension is never consumed.
     */
    private static boolean isInnermostConsumed(ChartRef[] shelf, ChartRef[] other, ChartRef ref,
-                                              int chartType)
+                                              int chartType, boolean onYShelf)
    {
       if(GraphTypes.isPolar(chartType) || GraphTypes.isMap(chartType)) {
          return false;
+      }
+
+      if(chartType == GraphTypes.CHART_STOCK || chartType == GraphTypes.CHART_CANDLE) {
+         return !onYShelf && shelf.length > 0 && shelf[shelf.length - 1] == ref;
       }
 
       if(shelf.length == 0 || shelf[shelf.length - 1] != ref) {
@@ -734,9 +1024,24 @@ public class ChartRegionPropertyService {
       }
 
       AxisKind kind = computeTrueAxisKind(sessionToken, user, assembly, axisTarget, field);
+      String reason = incrementRefusalReason(sessionToken, user, assembly, axisTarget, field, kind);
 
+      if(reason != null) {
+         throw new IllegalArgumentException(reason);
+      }
+   }
+
+   /**
+    * Why {@code increment} is refused on this axis, or null when it is accepted. Shared by the
+    * write guard and {@link #list} so the listing never offers a key the write refuses (bug
+    * #79343).
+    */
+   private String incrementRefusalReason(String sessionToken, Principal user, String assembly,
+                                         String axisTarget, String field, AxisKind kind)
+      throws Exception
+   {
       if(kind.linear()) {
-         return;
+         return null;
       }
 
       boolean timeSeries = sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
@@ -755,24 +1060,25 @@ public class ChartRegionPropertyService {
             boolean onYShelf = "y".equals(canonical) || "y2".equals(canonical);
             ChartRef[] shelf = onYShelf ? info.getYFields() : info.getXFields();
             ChartRef[] other = onYShelf ? info.getXFields() : info.getYFields();
-            return !isInnermostConsumed(shelf, other, kind.matchedRef(), info.getChartType());
+            return !isInnermostConsumed(shelf, other, kind.matchedRef(), info.getChartType(),
+                                      onYShelf);
          });
 
       if(outer) {
-         throw new IllegalArgumentException(
-            "'increment' only applies to the innermost time-series axis; '" + axisTarget + "'" +
+         return "'increment' only applies to the innermost time-series axis; '" + axisTarget + "'" +
             (field != null && !field.isBlank() ? " ('" + field + "')" : "") +
             " is an outer axis here (it is not the axis the chart draws its measures against), so this would " +
-            "be silently ignored. Omit it.");
+            "be silently ignored. Omit it.";
       }
 
       if(!timeSeries) {
-         throw new IllegalArgumentException(
-            "'increment' only applies to a linear (measure) axis, or a non-linear time-series " +
+         return "'increment' only applies to a linear (measure) axis, or a non-linear time-series " +
             "date axis. '" + axisTarget + "'" +
             (field != null && !field.isBlank() ? " ('" + field + "')" : "") +
-            " on this chart is neither, so this would be silently ignored. Omit it.");
+            " on this chart is neither, so this would be silently ignored. Omit it.";
       }
+
+      return null;
    }
 
    /** An axis's true kind, re-derived off its actual binding rather than off the area-index-0
@@ -901,6 +1207,278 @@ public class ChartRegionPropertyService {
       }
    }
 
+   private static final String LEGEND_SHARED_NOTE =
+      "position, borderColor and style are shared by every legend of this chart: writing them " +
+      "to one legend changes all of them.";
+
+   /** The legend border styles the Legend Format dialog recognises (its dropdown plus two more). */
+   private static final List<Integer> LEGEND_BORDER_STYLES = List.of(
+      StyleConstants.NO_BORDER, StyleConstants.THIN_LINE, StyleConstants.MEDIUM_LINE,
+      StyleConstants.THICK_LINE, StyleConstants.DOUBLE_LINE, StyleConstants.DOT_LINE,
+      StyleConstants.DASH_LINE, StyleConstants.MEDIUM_DASH, StyleConstants.LARGE_DASH,
+      StyleConstants.ULTRA_THIN_LINE, StyleConstants.THIN_THIN_LINE);
+
+   /**
+    * Refuses a legend {@code style} that is not one of the border-style constants the dialog
+    * recognises. {@code LegendsDescriptor.setBorder} stores any integer, so an unknown one reads
+    * back as written and draws no recognisable border (bug #80321).
+    */
+   private static void requireKnownLegendBorderStyle(Map<String, Object> properties) {
+      if(!properties.containsKey("style")) {
+         return;
+      }
+
+      Object value = properties.get("style");
+      Integer parsed = null;
+
+      if(value instanceof Number number) {
+         if(number.doubleValue() != number.intValue()) {
+            // a non-integral number is refused by PropertyPath.coerce, naming the property path
+            return;
+         }
+
+         parsed = number.intValue();
+      }
+      else if(value != null) {
+         try {
+            parsed = Integer.parseInt(String.valueOf(value).trim());
+         }
+         catch(NumberFormatException ignore) {
+            // refused below with the accepted values
+         }
+      }
+
+      if(parsed == null || !LEGEND_BORDER_STYLES.contains(parsed)) {
+         throw new IllegalArgumentException(
+            "'style' must be one of the legend border style constants " + LEGEND_BORDER_STYLES +
+            " (0 none, 4097 thin, 4098 medium, 4099 thick, 8195 double, 4113 dot, 4145 dash, " +
+            "4193 medium dash, 4241 large dash, 266240 ultra thin, 528384 thin-thin); '" +
+            value + "' is not. Nothing was changed.");
+      }
+   }
+
+   private static final Set<String> MEKKO_Y_IGNORED_KEYS = new TreeSet<>(List.of(
+      "minimum", "maximum", "increment", "minorIncrement", "logarithmicScale", "reverse",
+      "shared"));
+
+   /**
+    * Refuses axis keys a Marimekko chart's y axis never reads. {@code MekkoCoord} fixes the y
+    * range and builds its own scales, so these were stored and ignored; the Composer disables
+    * them there ({@code fakeScale}), but the model's flag is false on this path, so the chart
+    * type is checked directly. A truthy {@code labelOnSecondaryAxis} is refused for the same
+    * reason (its opposite-side bit is never read by {@code MekkoCoord}); false still clears it.
+    */
+   private void requireMekkoYAxisKeysHonoured(String sessionToken, Principal user,
+                                              String assembly, String axisTarget,
+                                              Map<String, Object> properties)
+      throws Exception
+   {
+      if(!"y".equals(ChartRegionResolver.canonical(axisTarget))) {
+         return;
+      }
+
+      Set<String> ignored = new TreeSet<>();
+
+      for(String ignoredKey : MEKKO_Y_IGNORED_KEYS) {
+         if(properties.containsKey(ignoredKey) && !isNoOpValue(properties.get(ignoredKey))) {
+            ignored.add(ignoredKey);
+         }
+      }
+
+      if(properties.containsKey("labelOnSecondaryAxis") &&
+         isTruthy(properties.get("labelOnSecondaryAxis")))
+      {
+         ignored.add("labelOnSecondaryAxis");
+      }
+
+      if(ignored.isEmpty()) {
+         return;
+      }
+
+      if(isMekkoChart(sessionToken, user, assembly)) {
+         boolean one = ignored.size() == 1;
+         throw new IllegalArgumentException(
+            "'" + String.join("', '", ignored) + "' " + (one ? "does" : "do") + " not apply to " +
+            "the y axis of a Marimekko chart (it has a fixed 0-100% range and fixed ticks), so " +
+            (one ? "it" : "they") + " would be stored and ignored. Omit " + (one ? "it" : "them") +
+            ". Nothing was changed.");
+      }
+   }
+
+   /** A value that sets nothing: null, "" or false, which clears a stale value rather than setting one. */
+   private static boolean isNoOpValue(Object value) {
+      return value == null || "".equals(value) || Boolean.FALSE.equals(value) ||
+         "false".equalsIgnoreCase(String.valueOf(value).trim());
+   }
+
+   private boolean isMekkoChart(String sessionToken, Principal user, String assembly)
+      throws Exception
+   {
+      return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         VSChartInfo info = ChartRegionResolver.requireChart(rvs, assembly).getVSChartInfo();
+         return GraphTypes.isMekko(info.getChartType()) ||
+            GraphTypes.isMekko(info.getRTChartType());
+      });
+   }
+
+   /**
+    * What the targeted axis is, when {@code labelOnSecondaryAxis} cannot take effect on it, or
+    * null when it can (bug #80354). The renderer never reads the opposite-side bit on a Pareto
+    * measure axis, a radar or a Marimekko chart, and a 3D bar loses the axis when it is set
+    * (#74007). The chart type is checked as the stored and the runtime type, as
+    * {@link #isMekkoChart} does. A y2/x2 target is refused too (bug #80505).
+    *
+    * @param linear whether the targeted axis is a measure axis, as {@link AxisKind#linear()}.
+    */
+   private String labelOnSecondaryAxisIgnoredBy(String sessionToken, Principal user,
+                                                String assembly, String axisTarget,
+                                                boolean linear)
+      throws Exception
+   {
+      return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         VSChartInfo info = ChartRegionResolver.requireChart(rvs, assembly).getVSChartInfo();
+
+         for(int type : new int[] { info.getChartType(), info.getRTChartType() }) {
+            if(GraphTypes.isMekko(type)) {
+               return "a Marimekko chart's axes (they are placed at fixed positions)";
+            }
+
+            if(GraphTypes.isRadar(type)) {
+               return "a radar chart's axes";
+            }
+
+            if(GraphTypes.is3DBar(type)) {
+               return "a 3D bar chart (not supported, the axis disappears)";
+            }
+
+            if(linear && GraphTypes.isPareto(type)) {
+               return "the measure axis of a Pareto chart (the right side is the " +
+                  "cumulative-percentage axis)";
+            }
+         }
+
+         // A true secondary axis is drawn at a fixed position (RectCoord hard-wires the right y2
+         // and the top x2), which the opposite-side bit cannot move (bug #80505). Only the y2/x2
+         // targets: the primary y/x of a dual-axis chart do honour it, and a primary relocated
+         // by it is addressed as y/x, never y2/x2.
+         String canonical = ChartRegionResolver.canonical(axisTarget);
+
+         if("y2".equals(canonical)) {
+            return "the secondary y axis (it is drawn at a fixed position on the right and " +
+               "cannot be moved to the other side)";
+         }
+
+         if("x2".equals(canonical)) {
+            return "the secondary x axis (it is drawn at a fixed position at the top and " +
+               "cannot be moved to the other side)";
+         }
+
+         return null;
+      });
+   }
+
+   private static final double AXIS_VALUE_LIMIT = Integer.MAX_VALUE;
+
+   /**
+    * Cross-checks the axis scale values as the Composer's axis dialog does before it enables OK:
+    * minimum and maximum within -2147483648..2147483647 with minimum below maximum, increment and
+    * minorIncrement above zero and at most 2147483647 with minorIncrement below increment. A
+    * partial write is judged against the stored value of the other side, and a pair is only
+    * checked when the patch touches one of its keys, so an unrelated write is never blocked by a
+    * range stored earlier. Runs after {@link #requireNumericAxisValues}, so a written value
+    * parses; null or "" means cleared. A time axis only gets the increment rule (bug #80321).
+    */
+   private static void requireConsistentAxisScale(AxisPropertyDialogModel model,
+                                                  Map<String, Object> properties,
+                                                  boolean timeAxis)
+   {
+      AxisLinePaneModel pane = model.getAxisLinePaneModel();
+
+      if(pane == null) {
+         return;
+      }
+
+      if(timeAxis) {
+         // The dialog gives a time axis the same positive-increment validator; its minimum and
+         // maximum are dates (TimeRange.parse) and minorIncrement is refused there already.
+         Double step = effectiveAxisValue(properties, "increment", null);
+
+         if(properties.containsKey("increment") && step != null &&
+            (step <= 0 || step > AXIS_VALUE_LIMIT))
+         {
+            throw new IllegalArgumentException(
+               "'increment' must be greater than 0 and at most 2147483647; '" +
+               properties.get("increment") + "' is not. Nothing was changed.");
+         }
+
+         return;
+      }
+
+      Double min = effectiveAxisValue(properties, "minimum", pane.getMinimum());
+      Double max = effectiveAxisValue(properties, "maximum", pane.getMaximum());
+      Double increment = effectiveAxisValue(properties, "increment", pane.getIncrement());
+      Double minor = effectiveAxisValue(properties, "minorIncrement", pane.getMinorIncrement());
+
+      for(String key : List.of("minimum", "maximum")) {
+         Double value = "minimum".equals(key) ? min : max;
+
+         if(properties.containsKey(key) && value != null &&
+            (value < Integer.MIN_VALUE || value > AXIS_VALUE_LIMIT))
+         {
+            throw new IllegalArgumentException(
+               "'" + key + "' must be between -2147483648 and 2147483647; '" +
+               properties.get(key) + "' is not. Nothing was changed.");
+         }
+      }
+
+      for(String key : List.of("increment", "minorIncrement")) {
+         Double value = "increment".equals(key) ? increment : minor;
+
+         if(properties.containsKey(key) && value != null &&
+            (value <= 0 || value > AXIS_VALUE_LIMIT))
+         {
+            throw new IllegalArgumentException(
+               "'" + key + "' must be greater than 0 and at most 2147483647; '" +
+               properties.get(key) + "' is not. Nothing was changed.");
+         }
+      }
+
+      if((properties.containsKey("minimum") || properties.containsKey("maximum")) &&
+         min != null && max != null && min >= max)
+      {
+         throw new IllegalArgumentException(
+            "'minimum' must be less than 'maximum' (resulting range " + min + " to " + max +
+            "; a value you did not send is the one already set on the axis). Nothing was changed.");
+      }
+
+      if((properties.containsKey("increment") || properties.containsKey("minorIncrement")) &&
+         increment != null && minor != null && minor >= increment)
+      {
+         throw new IllegalArgumentException(
+            "'minorIncrement' must be less than 'increment' (resulting " + minor + " and " +
+            increment + "; a value you did not send is the one already set on the axis). " +
+            "Nothing was changed.");
+      }
+   }
+
+   /** The value after the patch: the written one if the patch names the key, else the stored one. */
+   private static Double effectiveAxisValue(Map<String, Object> properties, String key,
+                                            String stored)
+   {
+      Object value = properties.containsKey(key) ? properties.get(key) : stored;
+
+      if(value == null || "".equals(value)) {
+         return null;
+      }
+
+      try {
+         return Double.valueOf(String.valueOf(value).trim());
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
    /**
     * Whether a measure axis is drawn on a {@code TimeScale}: {@code
     * GraphGenerator.createMeasureScale} gives one to a single date-typed measure, while a scale
@@ -920,35 +1498,60 @@ public class ChartRegionPropertyService {
          ref == gantt.getMilestoneField();
    }
 
-   /**
-    * The Gantt field whose descriptor the engine reads for the whole time axis: the first bound
-    * of start, end and milestone ({@code GanttGraphGenerator.addGanttFields} keys the one
-    * {@code TimeScale} by it, and {@code getAxisDescriptor} takes that field's own descriptor
-    * whether or not the graph is separated).
-    */
-   private static ChartRef primaryGanttField(GanttChartInfo gantt) {
-      return gantt.getStartField() != null ? gantt.getStartField()
-         : gantt.getEndField() != null ? gantt.getEndField() : gantt.getMilestoneField();
-   }
-
    /** A sentence pointing at a Gantt's time axis, or "" for any other chart. */
    private String ganttTimeAxisHint(String sessionToken, Principal user, String assembly)
       throws Exception
    {
       return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          VSChartInfo info = ChartRegionResolver.requireChart(rvs, assembly).getVSChartInfo();
-         ChartRef primary = info instanceof GanttChartInfo gantt ? primaryGanttField(gantt) : null;
-
-         return primary == null ? "" :
-            " On a Gantt chart the date (time) axis, drawn along the bottom, is target 'y' with " +
-            "field '" + primary.getFullName() + "'.";
+         return info instanceof GanttChartInfo gantt ? ganttTimeAxisHint(gantt) : "";
       });
+   }
+
+   private static String ganttTimeAxisHint(GanttChartInfo gantt) {
+      ChartRef primary = gantt.getTimeAxisField();
+
+      return primary == null ? "" :
+         " On a Gantt chart the date (time) axis, drawn along the bottom, is target 'y' with " +
+         "field '" + primary.getFullName() + "'.";
+   }
+
+   /**
+    * The Gantt start, end or milestone field bound to the bare column {@code name} (its
+    * {@code getName()}, or the attribute inside the aggregate, which differs on an entity column
+    * where {@code getName()} is {@code Orders.START_DATE}). When the same column is bound twice
+    * (say start and end) the primary field is returned, since all of them share one time axis.
+    */
+   private static ChartRef ganttFieldByColumn(GanttChartInfo gantt, String name) {
+      List<ChartRef> found = new ArrayList<>();
+
+      for(ChartRef ref : new ChartRef[] {
+         gantt.getStartField(), gantt.getEndField(), gantt.getMilestoneField() })
+      {
+         if(ref == null) {
+            continue;
+         }
+
+         String attr = ref instanceof ChartAggregateRef a && a.getDataRef() != null
+            ? a.getDataRef().getAttribute() : null;
+
+         if(name.equals(ref.getName()) || name.equals(attr)) {
+            found.add(ref);
+         }
+      }
+
+      if(found.isEmpty()) {
+         return null;
+      }
+
+      ChartRef primary = gantt.getTimeAxisField();
+      return found.contains(primary) ? primary : found.get(0);
    }
 
    /**
     * Refuses a write to a Gantt end or milestone field when another Gantt field is the one the
     * time axis is drawn from (bug #78919). The engine builds one time axis for all three and
-    * reads its settings only from {@link #primaryGanttField}, so a write to the others was a
+    * reads its settings only from {@link GanttChartInfo#getTimeAxisField}, so a write to the others was a
     * silent no-op.
     */
    private void requirePrimaryGanttField(String sessionToken, Principal user, String assembly,
@@ -966,7 +1569,7 @@ public class ChartRegionPropertyService {
       }
    }
 
-   /** The full name of {@link #primaryGanttField} when {@code kind} is another Gantt field, else
+   /** The full name of {@link GanttChartInfo#getTimeAxisField} when {@code kind} is another Gantt field, else
     * null. */
    private String otherPrimaryGanttField(String sessionToken, Principal user, String assembly,
                                          AxisKind kind)
@@ -979,7 +1582,7 @@ public class ChartRegionPropertyService {
             return null;
          }
 
-         ChartRef ref = primaryGanttField(gantt);
+         ChartRef ref = gantt.getTimeAxisField();
          return ref == kind.matchedRef() ? null : ref.getFullName();
       });
    }
@@ -1164,7 +1767,7 @@ public class ChartRegionPropertyService {
 
    /**
     * The descriptor the engine reads for a time axis's range. For a Gantt field that is always
-    * {@link #primaryGanttField}'s own descriptor; {@code ChartRegionHandler.getAxisDescriptor}
+    * {@link GanttChartInfo#getTimeAxisField}'s own descriptor; {@code ChartRegionHandler.getAxisDescriptor}
     * returns the chart's shared descriptor instead when the graph is not separated, which
     * {@code GanttGraphGenerator} never reads. For a date measure it is the handler's own pick.
     */
@@ -1172,7 +1775,7 @@ public class ChartRegionPropertyService {
       ChartRef ref = ChartRegionHandler.getChartRef(info, axisType(axisTarget), column);
 
       if(info instanceof GanttChartInfo gantt && ref != null && isGanttField(gantt, ref)) {
-         return primaryGanttField(gantt).getAxisDescriptor();
+         return gantt.getTimeAxisField().getAxisDescriptor();
       }
 
       return regionHandler.getAxisDescriptor(info, column, axisType(axisTarget),
@@ -1310,6 +1913,14 @@ public class ChartRegionPropertyService {
    private static void requireMeasureLegendForScaleKeys(
       LegendFormatDialogModel model, Map<String, Object> properties)
    {
+      if(isReverseHidden(model) && properties.containsKey("reverse") &&
+         isTruthy(properties.get("reverse")))
+      {
+         throw new IllegalArgumentException(
+            "'reverse' " + REVERSE_HIDDEN_REASON + ", so it would be ignored. Omit it or send " +
+            "false to clear a stale value.");
+      }
+
       if(!isCategoricalLegend(model)) {
          return;
       }
@@ -1331,8 +1942,62 @@ public class ChartRegionPropertyService {
       }
    }
 
+   private static final String REVERSE_HIDDEN_REASON =
+      "does not apply to this legend: a treemap Size legend has no reverse";
+
+   /**
+    * Whether the legend's Scale tab hides Reverse for a measure legend (a treemap Size legend):
+    * the engine skips the setting there ({@code GraphGenerator.setLegendProperties}).
+    */
+   private static boolean isReverseHidden(LegendFormatDialogModel model) {
+      return model != null && !isCategoricalLegend(model) &&
+         model.getLegendScalePaneModel() != null &&
+         !model.getLegendScalePaneModel().isReverseVisible();
+   }
+
    private static boolean isCategoricalLegend(LegendFormatDialogModel model) {
       return model != null && (model.isDimension() || model.isTime());
+   }
+
+   /**
+    * Refuses a legend's notShowNull ("Ignore Null") when truthy on a legend not bound to a plain
+    * dimension. The Composer's Legend Format dialog only shows this control when
+    * dimension && field != null (LegendFormatDialogModel; bug #80505 added the field != null
+    * half), which is narrower than
+    * isCategoricalLegend (also true for a time-scale legend). On a measure legend the resulting
+    * scale option (Scale.NO_NULL) is written to the frame regardless (GraphGenerator
+    * .setLegendProperties), but LinearScale/LogScale/PowerScale never read it, so it is verified
+    * silently ignored there (bug #80343, residual of #80321 item 6). A time-scale legend is
+    * refused for UI parity instead -- the dialog hides the control there too, so a human could
+    * never produce that state -- not because the engine is known to ignore it (TimeScale does
+    * read Scale.NO_NULL, unlike the measure case). Only a truthy value is refused, so a stale
+    * value can still be cleared with false.
+    */
+   private static void requireDimensionLegendForNotShowNull(
+      LegendFormatDialogModel model, Map<String, Object> properties)
+   {
+      if(notShowNullApplies(model)) {
+         return;
+      }
+
+      if(properties.containsKey("notShowNull") && isTruthy(properties.get("notShowNull"))) {
+         throw new IllegalArgumentException(
+            "'notShowNull' only applies to a legend bound to a dimension (Ignore Null); this " +
+            "legend has no dimension field bound (for example the automatic multi-measure " +
+            "'Measures' legend), so it would store it and ignore it. Omit it, send false to " +
+            "clear a stale value, or bind a dimension to this channel. Nothing was changed.");
+      }
+   }
+
+   /**
+    * Whether the Legend Format dialog shows "Ignore Null" for this legend, read from the dialog
+    * model's own flag ({@code dimension && field != null}) so the guard, the list row and the
+    * list note cannot disagree. The automatic multi-measure legend is a dimension frame with no
+    * field, so {@link LegendFormatDialogModel#isDimension()} alone is true there (bug #80505).
+    */
+   private static boolean notShowNullApplies(LegendFormatDialogModel model) {
+      return model != null && model.getLegendFormatGeneralPaneModel() != null &&
+         model.getLegendFormatGeneralPaneModel().isNotShowNullVisible();
    }
 
    private static boolean isTruthy(Object value) {
@@ -1458,14 +2123,16 @@ public class ChartRegionPropertyService {
       return parsed;
    }
 
-   private static ModelAlias[] toModelAliases(List<Map<?, ?>> entries, ModelAlias[] current) {
+   private static ModelAlias[] toModelAliases(List<Map<?, ?>> entries, ModelAlias[] current,
+                                              boolean labelsHidden)
+   {
       ModelAlias[] result = new ModelAlias[entries.size()];
 
       for(int i = 0; i < entries.size(); i++) {
          Map<?, ?> map = entries.get(i);
          String suppliedValue = String.valueOf(map.get("value"));
          Object rawAlias = map.get("alias");
-         ModelAlias resolved = resolveAliasItem(suppliedValue, current, i);
+         ModelAlias resolved = resolveAliasItem(suppliedValue, current, i, labelsHidden);
          result[i] = new ModelAlias(resolved.getLabel(), resolved.getValue(),
                                     String.valueOf(rawAlias));
       }
@@ -1491,8 +2158,18 @@ public class ChartRegionPropertyService {
     * legitimately-unbound region a clear error instead of a silent no-op; the caller is guided to
     * check {@code list_chart_region_properties} first, which reads the same {@code current}.
     */
-   private static ModelAlias resolveAliasItem(String suppliedValue, ModelAlias[] current, int index) {
+   private static ModelAlias resolveAliasItem(String suppliedValue, ModelAlias[] current, int index,
+                                              boolean labelsHidden)
+   {
       if(current == null || current.length == 0) {
+         if(labelsHidden) {
+            throw new IllegalArgumentException(
+               "'aliases[" + index + "]' cannot be resolved: the axis labels are hidden " +
+               "(showAxisLabel is false), and aliases are matched against the labels the axis " +
+               "draws. Show them first with set_chart_region_properties {showAxisLabel: true}, " +
+               "then retry.");
+         }
+
          throw new IllegalArgumentException(
             "'aliases[" + index + "]' cannot be resolved: this region currently reports no " +
             "known values (list_chart_region_properties reports the same empty list). This " +
@@ -1559,7 +2236,14 @@ public class ChartRegionPropertyService {
                ChartRegionResolver.legends(
                   rvs, ChartRegionResolver.requireChart(rvs, assembly)));
 
-         ChartRegionResolver.requireLegend(legends, indexOf(target));
+         ChartVisibilityState.HiddenLegends hidden = sessions.read(
+            sessionToken, user,
+            (rvs, runtimeId, dispatcher) -> {
+               ChartVSAssembly chart = ChartRegionResolver.requireChart(rvs, assembly);
+               return ChartRegionResolver.hiddenLegends(rvs, chart);
+            });
+
+         ChartRegionResolver.requireLegend(legends, indexOf(target), hidden);
          return;
       }
 
@@ -1777,7 +2461,7 @@ public class ChartRegionPropertyService {
     * {@code getChartRef} already, and mapping them to the long forms would change which shelf
     * {@code findDataRef} searches on a scatter matrix — a real behaviour change for no gain.
     */
-   private static String axisType(String target) {
+   static String axisType(String target) {
       return switch(ChartRegionResolver.canonical(target)) {
          case "y2" -> "right_y_axis";
          case "x2" -> "top_x_axis";

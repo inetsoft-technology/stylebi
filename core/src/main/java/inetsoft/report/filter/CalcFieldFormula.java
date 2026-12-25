@@ -27,8 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
-import java.util.Arrays;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -320,11 +319,46 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
             return douResult / totalNum;
          }
 
-         return douResult;
+         return convertDeclared(douResult);
       }
       catch(NumberFormatException ne) {
+         return convertDeclared(result);
+      }
+   }
+
+   /**
+    * Convert a result to the declared data type of the calc field, as a row level calc field
+    * does. A result that the type cannot hold is kept as is.
+    */
+   private Object convertDeclared(Object result) {
+      if(declaredType == null || result == null || result instanceof Object[]) {
          return result;
       }
+
+      Class<?> cls = Tool.getDataClass(declaredType);
+
+      if(cls == null || cls.equals(result.getClass())) {
+         return result;
+      }
+
+      Object converted = Tool.getData(declaredType, result);
+      return converted == null ? result : converted;
+   }
+
+   /**
+    * Set the declared data type of the calc field (an XSchema type). The result of the formula
+    * is converted to it. Null (the default) leaves the result as the script returns it.
+    */
+   public void setDeclaredType(String declaredType) {
+      this.declaredType = declaredType;
+      clearResult();
+   }
+
+   /**
+    * Get the declared data type of the calc field.
+    */
+   public String getDeclaredType() {
+      return declaredType;
    }
 
    /**
@@ -408,6 +442,7 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
    @Override
    public void setPercentageType(int percentageType) {
       this.percentageType = (short) percentageType;
+      clearResult();
    }
 
    /**
@@ -418,6 +453,7 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
    @Override
    public void setTotal(Object total) {
       this.total = total;
+      clearResult();
    }
 
    /**
@@ -490,45 +526,68 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
    }
 
    /**
-    * Generate runtime scirpt.
+    * Generate runtime scirpt. Every aggregate name in the expression is replaced by an
+    * identifier derived from the name (upper case, illegal characters as '_'). Two different
+    * names never share an identifier: a clash (e.g. "a b" and "a_b") gets a numbered suffix.
     */
    private void generateRuntimeScript() {
-      runtimeFormula = expression.toUpperCase();
-      char[] runtimes = expression.toCharArray();
+      List<String> names = Arrays.asList(used);
+      String[] ids = new String[used.length];
+      Set<String> taken = new HashSet<>();
+      List<Integer> clashes = new ArrayList<>();
 
       for(int i = 0; i < used.length; i++) {
-         String key = used[i].toUpperCase();
-         String nname = key;
-
-         for(char illegalChar : illegalChars) {
-            nname = nname.replace(illegalChar, '_');
+         if(used[i] == null) {
+            continue;
          }
 
-         replaceExpression(runtimeFormula, runtimes, key, nname, 0);
-         used[i] = nname;
+         String nname = legacyIdentifier(used[i]);
+
+         if(taken.add(nname)) {
+            ids[i] = nname;
+         }
+         else {
+            clashes.add(i);
+         }
       }
 
-      runtimeFormula = new String(runtimes);
+      for(int i : clashes) {
+         String id = legacyIdentifier(used[i]) + "_" + i;
+
+         while(!taken.add(id)) {
+            id = id + "_";
+         }
+
+         ids[i] = id;
+      }
+
+      StringBuilder runtimes = new StringBuilder();
+      int pos = 0;
+
+      for(AggregateNameMatcher.Span span : AggregateNameMatcher.find(expression, names)) {
+         runtimes.append(expression, pos, span.start);
+         runtimes.append(ids[span.name]);
+         pos = span.end;
+      }
+
+      runtimes.append(expression, pos, expression.length());
+      runtimeFormula = runtimes.toString();
+
+      for(int i = 0; i < used.length; i++) {
+         if(ids[i] != null) {
+            used[i] = ids[i];
+         }
+      }
    }
 
-   /*
-    * replace expession string.
-    */
-   private void replaceExpression(String runtimeFormula, char[] runtimes,
-                                  String key, String value, int index)
-   {
-      int idx = runtimeFormula.indexOf(key, index);
+   private static String legacyIdentifier(String name) {
+      String nname = name.toUpperCase(java.util.Locale.ROOT);
 
-      if(idx >= 0) {
-         int nextidx = idx + key.length();
-
-         for(int i = idx; i < nextidx; i++) {
-            value.getChars(0, value.length(), runtimes, idx);
-         }
-
-         // need to replace again if exp has next substring.
-         replaceExpression(runtimeFormula, runtimes, key, value, nextidx);
+      for(char illegalChar : illegalChars) {
+         nname = nname.replace(illegalChar, '_');
       }
+
+      return nname;
    }
 
    /**
@@ -633,6 +692,7 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
    }
 
    private String expression;
+   private String declaredType;
    private String[] used;
    private Formula[] child;
    private int[] secondColumns;

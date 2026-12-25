@@ -17,6 +17,8 @@
  */
 package inetsoft.web.admin.ai.file;
 
+import inetsoft.sree.portal.CustomTheme;
+import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.util.DataSpace;
 import inetsoft.util.Tool;
@@ -31,6 +33,7 @@ import org.mockito.quality.Strictness;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -165,9 +168,202 @@ class StoredAssetChangePlanServiceTest {
       ResolvedPlan plan = service.resolve(req, principal);
 
       assertFalse(plan.requiresAgentSignoff(), "a bare create is low risk");
-      assertTrue(plan.requiresStorageBackup());
+      // Bug #80650: a create-only plan makes a new folder with a live undo -- no snapshot needed.
+      assertFalse(plan.requiresStorageBackup());
       assertNotNull(plan.planHash());
       assertNotNull(plan.taskToken());
+   }
+
+   @Test
+   void resolveWriteToANewPathIsAPureCreateAndSkipsStorageBackup() {
+      when(dataSpace.exists(null, "scripts/new.js")).thenReturn(false);
+
+      ResolvedPlan plan = service.resolve(request(write("scripts/new.js", "x")), principal);
+
+      assertFalse(plan.requiresStorageBackup());
+   }
+
+   // Bug #81073: an overwrite of a text file captures the prior text and the rollback rewrites it,
+   // so the whole-storage snapshot adds nothing.
+   @Test
+   void resolveWriteOverAnExistingTextFileSkipsStorageBackup() throws Exception {
+      existingFile("a.js", "old".getBytes());
+
+      ResolvedPlan plan = service.resolve(request(write("a.js", "new")), principal);
+
+      assertFalse(plan.requiresStorageBackup());
+      assertTrue(plan.requiresAgentSignoff(), "risk stays high");
+   }
+
+   @Test
+   void resolveWriteOverAnEmptyExistingFileSkipsStorageBackup() throws Exception {
+      existingFile("empty.js", new byte[0]);
+
+      ResolvedPlan plan = service.resolve(request(write("empty.js", "new")), principal);
+
+      assertFalse(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveWriteOverABinaryFileKeepsStorageBackup() throws Exception {
+      existingFile("a.bin", new byte[] { (byte) 0xff, (byte) 0xfe, (byte) 0x00 });
+
+      ResolvedPlan plan = service.resolve(request(write("a.bin", "new")), principal);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   private ResolvedPlan resolveFileDeleteWithThemes(String path, Set<CustomTheme> themes) {
+      try(MockedStatic<CustomThemesManager> themesStatic = mockStatic(CustomThemesManager.class)) {
+         CustomThemesManager manager = mock(CustomThemesManager.class);
+         lenient().when(manager.getCustomThemes()).thenReturn(themes);
+         themesStatic.when(CustomThemesManager::getManager).thenReturn(manager);
+         return service.resolve(request(
+            change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_DELETE, path)),
+            principal);
+      }
+   }
+
+   private static CustomTheme themeWithJar(String jarPath) {
+      CustomTheme theme = new CustomTheme();
+      theme.setJarPath(jarPath);
+      return theme;
+   }
+
+   // Bug #81073: deleting a text file is undone by rewriting its captured text, unless a custom
+   // theme's jar is that path (the delete also drops the theme record, which the rollback does not
+   // restore).
+   @Test
+   void resolveDeleteOfATextFileNoThemeReferencesSkipsStorageBackup() throws Exception {
+      existingFile("scripts/a.js", "old".getBytes());
+
+      ResolvedPlan plan = resolveFileDeleteWithThemes(
+         "scripts/a.js", Set.of(themeWithJar("themes/other.jar")));
+
+      assertFalse(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveDeleteOfAFileThatIsACustomThemeJarKeepsStorageBackup() throws Exception {
+      existingFile("themes/t.jar", "PK-as-text".getBytes());
+
+      ResolvedPlan plan = resolveFileDeleteWithThemes(
+         "themes/t.jar", Set.of(themeWithJar("themes/t.jar")));
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveDeleteKeepsStorageBackupWhenTheThemeRegistryCannotBeRead() throws Exception {
+      existingFile("scripts/a.js", "old".getBytes());
+
+      try(MockedStatic<CustomThemesManager> themesStatic = mockStatic(CustomThemesManager.class)) {
+         themesStatic.when(CustomThemesManager::getManager)
+            .thenThrow(new IllegalStateException("no themes store"));
+
+         ResolvedPlan plan = service.resolve(request(
+            change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_DELETE,
+                   "scripts/a.js")), principal);
+
+         assertTrue(plan.requiresStorageBackup());
+      }
+   }
+
+   @Test
+   void resolveDeleteOfABinaryFileKeepsStorageBackup() throws Exception {
+      existingFile("img/a.png", new byte[] { (byte) 0xff, (byte) 0xfe, (byte) 0x00 });
+
+      ResolvedPlan plan = resolveFileDeleteWithThemes("img/a.png", Set.of());
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveOverwriteMixedWithAFolderDeleteKeepsStorageBackup() throws Exception {
+      existingFile("a.js", "old".getBytes());
+      when(dataSpace.exists(null, "old-folder")).thenReturn(true);
+      when(dataSpace.isDirectory("old-folder")).thenReturn(true);
+
+      ResolvedPlan plan = service.resolve(request(write("a.js", "new"),
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_DELETE,
+                "old-folder")), principal);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveDeleteKeepsStorageBackup() {
+      when(dataSpace.exists(null, "old-folder")).thenReturn(true);
+      when(dataSpace.isDirectory("old-folder")).thenReturn(true);
+
+      ResolvedPlan plan = service.resolve(request(
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_DELETE,
+                "old-folder")), principal);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveRenameKeepsStorageBackup() {
+      when(dataSpace.exists(null, "a.js")).thenReturn(true);
+      when(dataSpace.isDirectory("a.js")).thenReturn(false);
+      when(dataSpace.exists(null, "b.js")).thenReturn(false);
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_RENAME, "a.js");
+      c.setNewName("b.js");
+
+      ResolvedPlan plan = service.resolve(request(c), principal);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void resolveMixedCreateAndDeleteKeepsStorageBackup() {
+      when(dataSpace.exists(null, "scripts/lib")).thenReturn(false);
+      when(dataSpace.exists(null, "old-folder")).thenReturn(true);
+      when(dataSpace.isDirectory("old-folder")).thenReturn(true);
+
+      ResolvedPlan plan = service.resolve(request(
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE,
+                "scripts/lib"),
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_DELETE,
+                "old-folder")), principal);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   /** Bug #80419: the EM-forbidden-character/dot rule applies to the leaf name a create/write/
+    * rename newly establishes, validated before any DataSpace call. */
+   @Test
+   void resolveCreateRejectsALeafNameWithAForbiddenCharacter() {
+      StoredAssetChangePlanRequest req = request(
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE,
+                "scripts/lib:v1"));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(req, principal));
+      assertTrue(ex.getMessage().contains("changes[0].path"), ex.getMessage());
+      verifyNoInteractions(dataSpace);
+   }
+
+   @Test
+   void resolveWriteRejectsALeafNameWithATrailingDot() {
+      StoredAssetChangeRequest c = write("scripts/report.", "console.log(1);");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request(c), principal));
+      assertTrue(ex.getMessage().contains("changes[0].path"), ex.getMessage());
+      verifyNoInteractions(dataSpace);
+   }
+
+   /** Only the new leaf segment is validated -- an earlier, pre-existing folder segment (here
+    * "a:b") is out of scope, per the charter's nested-missing-parent carve-out. */
+   @Test
+   void resolveWriteOnlyValidatesTheLeafSegmentNotEarlierPathSegments() {
+      when(dataSpace.exists(null, "a:b/ok.txt")).thenReturn(false);
+      StoredAssetChangeRequest c = write("a:b/ok.txt", "x");
+
+      assertDoesNotThrow(() -> service.resolve(request(c), principal));
    }
 
    @Test
@@ -194,6 +390,90 @@ class StoredAssetChangePlanServiceTest {
       ResolvedPlan plan = service.resolve(request(c), principal);
 
       assertTrue(plan.requiresAgentSignoff(), "overwriting an existing file is high risk");
+   }
+
+   private StoredAssetChangeRequest write(String path, String content) {
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_WRITE, path);
+      c.setContent(content);
+      return c;
+   }
+
+   private void existingFile(String path, byte[] bytes) throws Exception {
+      when(dataSpace.exists(null, path)).thenReturn(true);
+      when(dataSpace.isDirectory(path)).thenReturn(false);
+      when(dataSpace.getFileLength(null, path)).thenReturn((long) bytes.length);
+      when(dataSpace.getInputStream(null, path))
+         .thenAnswer(inv -> new java.io.ByteArrayInputStream(bytes));
+   }
+
+   @Test
+   void writeHashBindsTheContentNotJustItsSize() throws Exception {
+      existingFile("a.txt", new byte[] { 'A' });
+
+      String x = service.resolve(request(write("a.txt", "X")), principal).planHash();
+      String y = service.resolve(request(write("a.txt", "Y")), principal).planHash();
+      String xAgain = service.resolve(request(write("a.txt", "X")), principal).planHash();
+
+      assertNotEquals(x, y, "same-length different content must not hash alike");
+      assertEquals(x, xAgain);
+   }
+
+   @Test
+   void writeHashChangesWhenTheExistingFileChangesToTheSameSize() throws Exception {
+      existingFile("a.txt", new byte[] { 'A' });
+      String before = service.resolve(request(write("a.txt", "X")), principal).planHash();
+
+      existingFile("a.txt", new byte[] { 'B' });
+      String after = service.resolve(request(write("a.txt", "X")), principal).planHash();
+
+      assertNotEquals(before, after);
+   }
+
+   @Test
+   void writeHashCoversANonUtf8ExistingFile() throws Exception {
+      existingFile("b.bin", new byte[] { (byte) 0xff, 0x01 });
+      String before = service.resolve(request(write("b.bin", "X")), principal).planHash();
+
+      existingFile("b.bin", new byte[] { (byte) 0xfe, 0x01 });
+      String after = service.resolve(request(write("b.bin", "X")), principal).planHash();
+
+      assertNotEquals(before, after);
+   }
+
+   @Test
+   void writeOverAnUnreadableExistingFileDoesNotThrowAndHashesStably() {
+      when(dataSpace.exists(null, "a.txt")).thenReturn(true);
+      when(dataSpace.isDirectory("a.txt")).thenReturn(false);
+      when(dataSpace.getFileLength(null, "a.txt")).thenReturn(1L);
+
+      String first = service.resolve(request(write("a.txt", "X")), principal).planHash();
+      String second = service.resolve(request(write("a.txt", "X")), principal).planHash();
+      String other = service.resolve(request(write("a.txt", "Y")), principal).planHash();
+
+      assertEquals(first, second);
+      assertNotEquals(first, other);
+   }
+
+   @Test
+   void writeProjectionStaysSizeOnlyAndDoesNotEchoContent() throws Exception {
+      existingFile("a.txt", new byte[] { 'A' });
+
+      ResolvedPlan plan = service.resolve(request(write("a.txt", "SECRET")), principal);
+
+      assertEquals("exists=true;size=6", plan.changes().get(0).proposedValue());
+      assertFalse(plan.changes().toString().contains("SECRET"));
+   }
+
+   @Test
+   void createRenameAndDeleteHashesIgnoreHiddenInputs() {
+      StoredAssetChangeRequest create =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE, "n");
+      when(dataSpace.exists(null, "n")).thenReturn(false);
+      ResolvedPlan plan = service.resolve(request(create), principal);
+
+      assertEquals(StoredAssetChangePlanService.hash(plan.changes(), java.util.Map.of()),
+                   plan.planHash());
    }
 
    @Test
@@ -236,6 +516,19 @@ class StoredAssetChangePlanServiceTest {
       c.setNewName("sub/b.js");
 
       assertThrows(IllegalArgumentException.class, () -> service.resolve(request(c), principal));
+   }
+
+   @Test
+   void resolveRenameRejectsANewNameWithAForbiddenCharacter() {
+      // newName is validated before any DataSpace call, so no stub is exercised here.
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_RENAME, "a.js");
+      c.setNewName("b#1.js");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request(c), principal));
+      assertTrue(ex.getMessage().contains("changes[0].newName"), ex.getMessage());
+      verifyNoInteractions(dataSpace);
    }
 
    @Test
@@ -301,5 +594,76 @@ class StoredAssetChangePlanServiceTest {
       ResolvedPlan plan3 = service.resolve(req3, principal);
 
       assertNotEquals(plan1.planHash(), plan3.planHash());
+   }
+
+   // ------------------------------------------------ Bug #80355: a rename's landing path is claimed
+
+   private StoredAssetChangeRequest renameFile(String path, String newName) {
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_RENAME, path);
+      c.setNewName(newName);
+      return c;
+   }
+
+   private StoredAssetChangeRequest writeFile(String path) {
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_WRITE, path);
+      c.setContent("x");
+      return c;
+   }
+
+   private void existingSources(String... paths) {
+      for(String p : paths) {
+         lenient().when(dataSpace.exists(null, p)).thenReturn(true);
+         lenient().when(dataSpace.isDirectory(p)).thenReturn(false);
+      }
+   }
+
+   private void assertClaimRefused(StoredAssetChangeRequest... changes) {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolveEntries(request(changes)));
+      assertTrue(ex.getMessage().contains("a path may appear once per submission"), ex.getMessage());
+   }
+
+   @Test
+   void renameThenWriteOntoTheRenameTargetIsRefused() {
+      existingSources("a.js");
+      assertClaimRefused(renameFile("a.js", "x.js"), writeFile("x.js"));
+   }
+
+   @Test
+   void writeThenRenameOntoTheWrittenPathIsRefused() {
+      existingSources("a.js");
+      assertClaimRefused(writeFile("x.js"), renameFile("a.js", "x.js"));
+   }
+
+   @Test
+   void renameThenCreateFolderOntoTheRenameTargetIsRefused() {
+      existingSources("a.js");
+      assertClaimRefused(renameFile("a.js", "x"),
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE, "x"));
+   }
+
+   @Test
+   void twoRenamesOntoOnePathAreRefused() {
+      existingSources("a.js", "b.js");
+      assertClaimRefused(renameFile("a.js", "x.js"), renameFile("b.js", "x.js"));
+   }
+
+   @Test
+   void independentRenamesAndEntriesStillResolve() {
+      existingSources("a.js", "b.js");
+      assertEquals(2, service.resolveEntries(
+         request(renameFile("a.js", "x.js"), renameFile("b.js", "y.js"))).size());
+      assertEquals(1, service.resolveEntries(request(renameFile("a.js", "x.js"))).size());
+      assertEquals(2, service.resolveEntries(
+         request(renameFile("a.js", "x.js"), writeFile("other.js"))).size());
+   }
+
+   @Test
+   void sameNameUnderDifferentParentsDoesNotCollide() {
+      existingSources("d1/a.js", "d2/b.js");
+      assertEquals(2, service.resolveEntries(
+         request(renameFile("d1/a.js", "x.js"), renameFile("d2/b.js", "x.js"))).size());
    }
 }

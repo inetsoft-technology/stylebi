@@ -533,6 +533,10 @@ public class XDimDictionary extends XSwappable implements Cloneable {
          cond.setAttribute("containsNull", "true");
       }
 
+      // the source database's LIKE case sensitivity, if known, overrides the global setting
+      String likeCs = (String) cond.getAttribute(MVConditionListHandler.LIKE_CASE_SENSITIVE);
+      boolean likeCaseSensitive = likeCs != null ? Boolean.parseBoolean(likeCs) : caseSensitive;
+
       if("=".equals(op)) {
          val = "" + indexOf(convert(val), -1);
       }
@@ -623,7 +627,7 @@ public class XDimDictionary extends XSwappable implements Cloneable {
          // number always used as measure, see MVDef.fixMVColumn
          if(cls == String.class || cls == Character.class) {
             cond.setOp("IN");
-            val = getPatternVals(val, (a, b) -> a.startsWith(b));
+            val = getPatternVals(val, likeCaseSensitive, (a, b) -> a.startsWith(b));
          }
       }
       else if("CONTAINS".equals(op)) {
@@ -637,7 +641,7 @@ public class XDimDictionary extends XSwappable implements Cloneable {
          // number will be done in file system
          if(cls == String.class || cls == Character.class) {
             cond.setOp("IN");
-            val = getPatternVals(val, (a, b) -> a.contains(b));
+            val = getPatternVals(val, likeCaseSensitive, (a, b) -> a.contains(b));
          }
       }
       else if("LIKE".equals(op)) {
@@ -651,8 +655,8 @@ public class XDimDictionary extends XSwappable implements Cloneable {
          // number will be done in file system
          if(cls == String.class || cls == Character.class) {
             cond.setOp("IN");
-            Pattern pattern = Condition.getLikePattern(val + "", caseSensitive);
-            val = getPatternVals(val, (a, b) -> pattern.matcher(a).find());
+            Pattern pattern = Condition.getLikePattern(val + "", likeCaseSensitive);
+            val = getPatternVals(val, likeCaseSensitive, (a, b) -> pattern.matcher(a).find());
          }
       }
       else {
@@ -980,6 +984,11 @@ public class XDimDictionary extends XSwappable implements Cloneable {
 
       if(range != null) {
          if(isNumberRange()) {
+            // no non-null value: the range still holds its initial limits
+            if(range[0] + (cnull ? 1 : 0) > range[1]) {
+               return null;
+            }
+
             max = range[1];
          }
          else {
@@ -1010,12 +1019,17 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       Object min = null;
 
       if(range != null) {
-         if(cnull) {
-            min = null;
-         }
-
          if(isNumberRange()) {
-            min = range[0];
+            // complete() lowers range[0] by one to make room for the null index,
+            // the real min is the next value (Bug #82219)
+            int min0 = range[0] + (cnull ? 1 : 0);
+
+            // no non-null value: the range still holds its initial limits
+            if(min0 > range[1]) {
+               return null;
+            }
+
+            min = min0;
          }
          else {
             Object[] values = access();
@@ -1030,8 +1044,11 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       else {
          Object[] values = access();
 
-         if(values != null && values.length > 0) {
-            min = values[0];
+         // skip the null slot complete() puts at index 0, null is not the min (Bug #82219)
+         int idx = values != null && values.length > 0 && values[0] == null ? 1 : 0;
+
+         if(values != null && values.length > idx) {
+            min = values[idx];
          }
       }
 
@@ -1041,32 +1058,37 @@ public class XDimDictionary extends XSwappable implements Cloneable {
    /**
     * Get all values which starts with the specified value.
     */
-   private Object[] getPatternVals(Object obj, BiFunction<String, String, Boolean> matcher) {
+   private Object[] getPatternVals(Object obj, boolean caseSensitive,
+                                   BiFunction<String, String, Boolean> matcher)
+   {
       if(obj == null) {
          return new String[0];
       }
 
-      String value = toString(obj);
+      String value = toString(obj, caseSensitive);
       List<Integer> vals = new ArrayList<>();
 
       for(int i = 0; i < size(); i++) {
-         String val = toString(getValue(i));
+         String val = toString(getValue(i), caseSensitive);
 
          if(val != null && matcher.apply(val, value)) {
-            vals.add(0, i);
+            vals.add(i);
          }
       }
 
-      Object[] rvals = new Object[vals.size()];
+      // matches are returned in descending index order; append then read backwards
+      // instead of inserting at the head, which is quadratic for many matches
+      int size = vals.size();
+      Object[] rvals = new Object[size];
 
-      for(int i = 0; i < vals.size(); i++) {
-         rvals[i] = "" + vals.get(i);
+      for(int i = 0; i < size; i++) {
+         rvals[i] = "" + vals.get(size - 1 - i);
       }
 
       return rvals;
    }
 
-   private String toString(Object obj) {
+   private String toString(Object obj, boolean caseSensitive) {
       if(obj == null) {
          return null;
       }

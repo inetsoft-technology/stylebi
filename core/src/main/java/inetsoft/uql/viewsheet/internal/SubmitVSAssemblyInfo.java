@@ -103,6 +103,16 @@ public class SubmitVSAssemblyInfo extends ClickableOutputVSAssemblyInfo {
    }
 
    /**
+    * Reset runtime values.
+    */
+   @Override
+   public void resetRuntimeValues() {
+      super.resetRuntimeValues();
+
+      autoRefresh.setRValue(null);
+   }
+
+   /**
     * Clone this object.
     * @param shallow <tt>true</tt> to perform shallow clone,
     * <tt>false</tt> to perform deep clone.
@@ -117,6 +127,22 @@ public class SubmitVSAssemblyInfo extends ClickableOutputVSAssemblyInfo {
             if(autoRefresh != null) {
                info.autoRefresh = (DynamicValue) autoRefresh.clone();
             }
+         }
+
+         if(popOptionValue != null) {
+            info.popOptionValue = (DynamicValue2) popOptionValue.clone();
+         }
+
+         if(popLocationValue != null) {
+            info.popLocationValue = (DynamicValue) popLocationValue.clone();
+         }
+
+         if(popComponentValue != null) {
+            info.popComponentValue = (DynamicValue) popComponentValue.clone();
+         }
+
+         if(alphaValue != null) {
+            info.alphaValue = (DynamicValue) alphaValue.clone();
          }
 
          return info;

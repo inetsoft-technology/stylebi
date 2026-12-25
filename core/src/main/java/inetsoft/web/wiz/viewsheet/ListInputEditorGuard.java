@@ -104,11 +104,15 @@ final class ListInputEditorGuard {
       boolean dataTypeChanged = !Objects.equals(before.dataType(), editor.getDataType());
 
       if(dataTypeChanged) {
-         syncDataType(editor, editorPath, combobox, resolvedPaths);
+         syncDataType(editor, editorPath, combobox, resolvedPaths, model);
       }
 
       if(!combobox) {
          return;
+      }
+
+      if(writes(resolvedPaths, editorPath + ".defaultValue")) {
+         requireValidDefault(editor, editorPath);
       }
 
       String dataType = editor.getDataType();
@@ -141,6 +145,15 @@ final class ListInputEditorGuard {
          return;
       }
 
+      // vs-combo-box.component reads minDate/maxDate only `if(value.calendar)`, and the editor
+      // shows them only with Calendar ticked, so a bound written without it is never applied.
+      if(!editor.isCalendar() && (minChanged || maxChanged || dataTypeChanged ||
+                                  calendarChanged))
+      {
+         requireNoBoundWithoutCalendar(editorPath, "minDate", editor.getMinDate(), minChanged);
+         requireNoBoundWithoutCalendar(editorPath, "maxDate", editor.getMaxDate(), maxChanged);
+      }
+
       boolean boundsInPlay = minChanged || maxChanged || dataTypeChanged || calendarChanged ||
          writes(resolvedPaths, editorPath + ".minDate") ||
          writes(resolvedPaths, editorPath + ".maxDate") ||
@@ -152,9 +165,109 @@ final class ListInputEditorGuard {
       }
    }
 
+   private static void requireNoBoundWithoutCalendar(String editorPath, String name, String value,
+                                                     boolean changed)
+   {
+      if(changed && !isBlank(value)) {
+         throw new IllegalArgumentException(
+            "set_assembly_properties: '" + editorPath + "." + name + "' ('" + value + "') is " +
+            "applied only in calendar mode (the ComboBox viewer ignores the date range for a " +
+            "plain list, and the Composer shows it only with Calendar ticked). Set " +
+            "calendar:true in the same call, or clear it. Nothing was changed.");
+      }
+   }
+
+   /**
+    * The dialog offers the default as a {@code <select>} over the list's values, so it can only
+    * produce a listed value (or none); a calendar's default is a date inside min/max. Judged on
+    * the post-patch editor, only when the patch writes {@code defaultValue}. Not checked: blank
+    * (no default), {@code $(variable)}/{@code =script}, a query-populated or no-source list
+    * (its values are not known here), and a date/time list (its value strings are formatted by
+    * the store).
+    */
+   private static void requireValidDefault(ComboBoxEditorModel editor, String editorPath) {
+      String value = editor.getDefaultValue();
+
+      if(isBlank(value) || VSUtil.isVariableValue(value) || VSUtil.isScriptValue(value)) {
+         return;
+      }
+
+      String dataType = editor.getDataType();
+
+      if(editor.isCalendar()) {
+         if(isBoundType(dataType)) {
+            requireDefaultInBounds(editor, editorPath, value, dataType);
+         }
+
+         return;
+      }
+
+      if(!editor.isEmbedded() || editor.isQuery() || isCalendarType(dataType) ||
+         editor.getVariableListDialogModel() == null)
+      {
+         return;
+      }
+
+      String[] values = editor.getVariableListDialogModel().getValues();
+      String[] labels = editor.getVariableListDialogModel().getLabels();
+
+      for(String listed : values) {
+         if(value.equals(listed)) {
+            return;
+         }
+      }
+
+      String hint = "";
+
+      for(int i = 0; i < labels.length && i < values.length; i++) {
+         if(value.equals(labels[i])) {
+            hint = " '" + value + "' is the label of the value '" + values[i] +
+               "'; the default is matched by value.";
+            break;
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "set_assembly_properties: ComboBox '" + editorPath + ".defaultValue' ('" + value +
+         "') is not one of the list's values " + java.util.Arrays.toString(values) + "." + hint +
+         " Use a listed value, or clear the default.");
+   }
+
+   private static void requireDefaultInBounds(ComboBoxEditorModel editor, String editorPath,
+                                              String value, String dataType)
+   {
+      LocalDateTime date = parseBound(editorPath, "defaultValue", value, dataType);
+      LocalDateTime min = parseBoundOrNull(editor.getMinDate(), dataType);
+      LocalDateTime max = parseBoundOrNull(editor.getMaxDate(), dataType);
+
+      if(date != null && ((min != null && date.isBefore(min)) ||
+                          (max != null && date.isAfter(max))))
+      {
+         throw new IllegalArgumentException(
+            "set_assembly_properties: ComboBox '" + editorPath + ".defaultValue' (" + value +
+            ") is outside the calendar's range " + blankToEmpty(editor.getMinDate()) + " .. " +
+            blankToEmpty(editor.getMaxDate()) + ".");
+      }
+   }
+
+   /** A stored bound that no longer parses is left to the bounds check, not this one. */
+   private static LocalDateTime parseBoundOrNull(String bound, String dataType) {
+      try {
+         return parseBound("", "", bound, dataType);
+      }
+      catch(IllegalArgumentException ignore) {
+         return null;
+      }
+   }
+
+   private static String blankToEmpty(String value) {
+      return value == null ? "" : value;
+   }
+
    /** The dialog's {@code updateType}, minus every field the patch writes itself. */
    private static void syncDataType(ComboBoxEditorModel editor, String editorPath,
-                                    boolean combobox, Collection<String> resolvedPaths)
+                                    boolean combobox, Collection<String> resolvedPaths,
+                                    Object model)
    {
       String dataType = editor.getDataType();
 
@@ -182,6 +295,16 @@ final class ListInputEditorGuard {
          !writes(resolvedPaths, editorPath + ".serverTZ"))
       {
          editor.setServerTZ(true);
+      }
+
+      // data-input-pane.component.ts ngOnChanges turns "Format Date Values Sent to Query" off
+      // when the data type leaves date/timeInstant (Redmine #80464).
+      if(!XSchema.DATE.equals(dataType) && !XSchema.TIME_INSTANT.equals(dataType) &&
+         !writes(resolvedPaths, "dataInputPaneModel.queryDateFormat") &&
+         PropertyPath.get(model, "dataInputPaneModel") instanceof
+            inetsoft.web.composer.model.vs.DataInputPaneModel input)
+      {
+         input.setQueryDateFormat(false);
       }
    }
 

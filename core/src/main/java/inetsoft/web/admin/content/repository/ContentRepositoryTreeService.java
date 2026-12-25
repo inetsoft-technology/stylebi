@@ -35,6 +35,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.*;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.uql.xmla.*;
 import inetsoft.util.*;
 import inetsoft.web.*;
@@ -966,6 +967,7 @@ public class ContentRepositoryTreeService {
          .filter(entry -> (entry.isRoot() &&
                   (entry.isRepositoryFolder() || entry.isWorksheetFolder())) ||
                WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH.equals(entry.getPath()))
+         .filter(entry -> !WizUtil.isHiddenSessionCopy(entry))
          .sorted(Comparator.comparing(AssetEntry::getType).reversed())
          .map(parent -> getSubTree(parent, parentEntries))
          .collect(Collectors.toList());
@@ -1060,6 +1062,7 @@ public class ContentRepositoryTreeService {
       final List<ContentRepositoryTreeNode> children =
          entries.getOrDefault(entry, Collections.emptyList())
                 .stream()
+                .filter(child -> !WizUtil.isHiddenSessionCopy(child))
                 .map(child -> getSubTree(child, entries))
                 .collect(Collectors.toList());
 

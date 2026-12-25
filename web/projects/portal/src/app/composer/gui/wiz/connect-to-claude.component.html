@@ -3,12 +3,27 @@
     {{ loading ? 'Generating...' : 'Connect to Claude' }}
   </button>
 
+  <div *ngIf="viewerMode" class="wiz-viewer-note form-text mt-2">
+    _#(Claude can read and export this dashboard. It cannot change it.)
+  </div>
+
   <div *ngIf="error" class="wiz-connect-error alert alert-danger mt-2">{{ error }}</div>
 
-  <div *ngIf="connected" role="status" class="wiz-connect-connected alert alert-success mt-2">
+  <div *ngIf="isConnected" role="status" class="wiz-connect-connected alert alert-success mt-2">
     ✓ Agent connected
     <div class="wiz-connect-target">Target: {{ currentTargetLabel }}</div>
   </div>
+
+  <button *ngIf="disconnectVisible" type="button" (click)="disconnectAgent()"
+    class="wiz-disconnect btn btn-outline-danger btn-sm mt-2"
+    [ngbTooltip]="DisconnectTooltip" triggers="hover" container="body">
+    _#(Disconnect)
+  </button>
+  <ng-template #DisconnectTooltip>
+    <div class="composer-tooltip">
+      _#(Ends every agent connection to this Composer tab. Your open sheets and unsaved edits are kept.)
+    </div>
+  </ng-template>
 
   <div *ngIf="followFocusToggleVisible" class="wiz-follow-focus form-check mt-2">
     <input type="checkbox" class="form-check-input" id="wiz-follow-focus-toggle"
@@ -18,7 +33,7 @@
   </div>
   <ng-template #FollowFocusTooltip>
     <div class="composer-tooltip">
-      _#(When enabled, the connected agent's session follows you to whichever chart, script, or formula editor pane you open, instead of staying scoped to the whole sheet.)
+      _#(When enabled, the connected agent's session follows you to whichever chart, script, or formula editor pane you open, instead of staying scoped to the whole sheet. The Composer also switches to the tab of the sheet the agent is editing.)
     </div>
   </ng-template>
 

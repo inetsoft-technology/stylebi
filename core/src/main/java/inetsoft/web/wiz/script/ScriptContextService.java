@@ -101,6 +101,21 @@ public class ScriptContextService {
     *               an onInit/onLoad script coordinates across assemblies by definition.
     */
    public ScriptContext context(RuntimeViewsheet rvs, ScriptTarget target) throws PairingException {
+      if(target != null && target.kind().isDraftOnly()) {
+         // The default path would answer with the assembly's own script context: plausible, but
+         // not the scope a condition expression or a dynamic value evaluates in.
+         String what = switch(target.kind()) {
+            case DYNAMIC_VALUE -> "a dynamic value draft";
+            case WORKSHEET_VARIABLE_DEFAULT -> "a worksheet variable default draft";
+            case VS_HYPERLINK_EXPRESSION -> "a hyperlink expression draft";
+            case WORKSHEET_SQL_QUERY -> "a worksheet SQL draft";
+            default -> "a condition expression draft";
+         };
+
+         throw new PairingException(
+            "'" + target + "' has no scripting context: it is " + what + ", not a script.");
+      }
+
       List<AssemblyContext> all = describeAssemblies(rvs);
 
       if(target == null) {
@@ -130,7 +145,22 @@ public class ScriptContextService {
          throw new PairingException("Assembly not found: " + target.assemblyName());
       }
 
+      if(target.kind() == ScriptTarget.Kind.ASSEMBLY_ON_CLICK) {
+         requireOnClickSupport(rvs, target.assemblyName());
+      }
+
       return new ScriptContext(one, vars);
+   }
+
+   void requireOnClickSupport(RuntimeViewsheet rvs, String assemblyName) throws PairingException {
+      Viewsheet vs = rvs.getViewsheet();
+
+      if(vs == null) {
+         throw new PairingException("Viewsheet not found in runtime");
+      }
+
+      ScriptReadService.requireOnClickSupport(
+         ScriptReadService.requireAssemblyInfo(vs, assemblyName), assemblyName);
    }
 
    /**
@@ -138,8 +168,11 @@ public class ScriptContextService {
     *
     * <p>The API differs by context, so reporting one flat list makes the tool wrong for every kind
     * but one. {@code event} resolves from {@link ViewsheetScope}'s vmap
-    * ({@code ViewsheetScope.java:368}) and is populated only while an onClick is executing —
-    * offering it to an onInit script promises a variable that is always null there.
+    * ({@code ViewsheetScope.java:368}) and is attached only while a script runs in response to an
+    * interaction (input change, selection change, form-table edit). The viewsheet onLoad script
+    * and an assembly's main script re-run inside that window, so they see {@code event} there and
+    * null on the initial load. An onInit script runs only at load, and an onClick script is fed
+    * only mouseX/mouseY, so offering either {@code event} promises an always-null variable.
     *
     * <p>This is the seam Tier 2 kinds extend: a {@code calcField} runs per row with
     * {@code field['x']} and no assembly API at all, so it will add a case here rather than a
@@ -147,7 +180,7 @@ public class ScriptContextService {
     */
    private static List<String> contextVars(ScriptTarget.Kind kind) {
       return switch(kind) {
-         case ASSEMBLY_ON_CLICK -> CONTEXT_VARS;
+         case ASSEMBLY_MAIN, VIEWSHEET_ON_LOAD -> CONTEXT_VARS;
          // A calc field evaluates per ROW. There is no assembly API and no thisViewsheet in scope,
          // so offering the viewsheet-level vars would advertise an API that is not there.
          case CALC_FIELD -> CALC_FIELD_VARS;

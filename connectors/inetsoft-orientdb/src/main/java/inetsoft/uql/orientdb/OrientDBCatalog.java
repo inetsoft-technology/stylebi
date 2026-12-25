@@ -114,6 +114,9 @@ final class OrientDBCatalog {
       // so the only column this connector can honestly promise is the real pseudo-property @rid
       // (verified against OrientJdbcResultSet's own read paths for it -- see describeColumns'
       // javadoc note), with columnsMayBeIncomplete signaling that the true field set is unknown.
+      //
+      // Not sampleable: this query selects @rid only, so its sample rows would hold no field
+      // values and tell annotation nothing.
       if(columns.isEmpty()) {
          return new TabularDatasetSchema(datasetId, List.of(new TabularColumn("@rid", XSchema.STRING)),
             List.of(), Map.of("queryString", "SELECT @rid FROM " + queryTarget), true);
@@ -123,8 +126,12 @@ final class OrientDBCatalog {
       // a declared schema; see primaryKeyColumnNames' javadoc for why a schema-less class must
       // skip this call entirely rather than just discard its result.
       List<String> keyColumns = primaryKeyColumnNames(meta, database, datasetId);
+      // sampleable: declared properties carry types but no values, so without sample rows
+      // annotation has no real values, statistics or uniqueness to work from (bug #82630). wiz
+      // probes it once per dataset through the generic tabular probe, which pushes its sample
+      // limit onto the query.
       return new TabularDatasetSchema(datasetId, columns, keyColumns,
-         Map.of("queryString", "SELECT * FROM " + queryTarget), false);
+         Map.of("queryString", "SELECT * FROM " + queryTarget), false, null, true);
    }
 
    private static boolean classExists(DatabaseMetaData meta, String database, String datasetId)

@@ -27,7 +27,10 @@ import inetsoft.sree.security.ResourceAction;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.sync.DependencyTool;
+import inetsoft.util.MessageException;
+import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.util.Tool;
+import inetsoft.web.RecycleUtils;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -68,7 +71,9 @@ class ViewsheetChangePlanServiceTest {
    private MockedStatic<inetsoft.sree.security.SecurityEngine> securityEngineStatic;
    private inetsoft.sree.security.SecurityProvider ownerProvider;
    private MockedStatic<DependencyTool> dependencyToolStatic;
+   private MockedStatic<RecycleUtils> recycleUtilsStatic;
    private MockedStatic<Tool> tool;
+   private MockedStatic<inetsoft.sree.internal.SUtil> sutilStatic;
 
    private static final String VS_ASSET_ID =
       new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
@@ -94,10 +99,15 @@ class ViewsheetChangePlanServiceTest {
       orgManagerStatic = mockStatic(OrganizationManager.class, withSettings().lenient());
       orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
       lenient().when(orgManager.getCurrentOrgID()).thenReturn("host-org");
+      lenient().when(user.getName()).thenReturn("bob~;~host-org");
 
       dependencyToolStatic = mockStatic(DependencyTool.class, withSettings().lenient());
       dependencyToolStatic.when(() -> DependencyTool.getDependencies(anyString()))
          .thenReturn(List.of());
+
+      // Bug #82281: resolving a viewsheet delete asks the server's own scheduled-task guard, which
+      // reaches ScheduleManager; default is "no task uses it" (a void static: no-op)
+      recycleUtilsStatic = mockStatic(RecycleUtils.class, withSettings().lenient());
 
       tool = mockStatic(Tool.class, withSettings().strictness(Strictness.LENIENT)
          .defaultAnswer(Answers.CALLS_REAL_METHODS));
@@ -109,7 +119,12 @@ class ViewsheetChangePlanServiceTest {
       orgManagerStatic.close();
       securityEngineStatic.close();
       dependencyToolStatic.close();
+      recycleUtilsStatic.close();
       tool.close();
+
+      if(sutilStatic != null) {
+         sutilStatic.close();
+      }
    }
 
    // -------------------------------------------------------------------------
@@ -277,6 +292,81 @@ class ViewsheetChangePlanServiceTest {
       assertDoesNotThrow(() -> service.resolve(request("task", List.of(change)), user));
    }
 
+   // Bug #79898: a rename onto an occupied path would silently overwrite the destination.
+   @Test void resolveRenameThrowsWhenDestinationIsOccupied() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      when(viewsheetApiService.isRenameTargetTaken(
+         eq(VS_ASSET_ID), eq("Examples/Other"), eq(true), any(), eq(user))).thenReturn(true);
+      ViewsheetChangeRequest change = renameViewsheetChange(VS_ASSET_ID, "Examples/Other", true, null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().contains(".newPath"));
+      assertTrue(ex.getMessage().contains("Examples/Other"));
+      assertTrue(ex.getMessage().contains("overwrite"));
+   }
+
+   @Test void resolveRenameSucceedsWhenDestinationIsFree() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      when(viewsheetApiService.isRenameTargetTaken(any(), any(), anyBoolean(), any(), any()))
+         .thenReturn(false);
+      ViewsheetChangeRequest change = renameViewsheetChange(VS_ASSET_ID, "Examples/Free", true, null);
+
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(change)), user));
+   }
+
+   // Bug #79897: a move into another user's tree cannot be listed, verified or undone afterwards
+
+   @ParameterizedTest
+   @ValueSource(strings = { "alice", "alice:host-org", "bob:other-org" })
+   void resolveRenameRefusesAnOwnerThatIsNotTheCaller(String ownerRef) throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(renameViewsheetChange(
+            VS_ASSET_ID, "My Dashboards/Census2", false, ownerRef))), user));
+      assertTrue(ex.getMessage().contains(".owner"), ex.getMessage());
+      assertTrue(ex.getMessage().contains(ownerRef.split(":")[0]), ex.getMessage());
+      assertTrue(ex.getMessage().contains("not supported"), ex.getMessage());
+   }
+
+   @Test void resolveRenameAcceptsTheCallersOwnOrgQualifiedOwner() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(renameViewsheetChange(
+         VS_ASSET_ID, "My Dashboards/Census2", false, "bob:host-org"))), user));
+   }
+
+   @Test void resolveWorksheetRenameRefusesAnOwnerThatIsNotTheCaller() throws Exception {
+      String wsId = stubWorksheetList();
+      ViewsheetChangeRequest change = renameViewsheetChange(wsId, "Examples/Sales2", false, "alice");
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().contains(".owner"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("alice"), ex.getMessage());
+   }
+
+   @Test void resolveWorksheetRenameAcceptsTheCallersOwnOwner() throws Exception {
+      String wsId = stubWorksheetList();
+      ViewsheetChangeRequest change = renameViewsheetChange(wsId, "Examples/Sales2", false, "bob");
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(change)), user));
+   }
+
+   private String stubWorksheetList() throws Exception {
+      // getFilteredWorksheets casts the Principal to XPrincipal inside SUtil; the plain mock is not one
+      sutilStatic = mockStatic(inetsoft.sree.internal.SUtil.class, withSettings().lenient());
+      String wsId = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                   "Examples/Sales", null, "host-org").toIdentifier();
+      SheetList list = new SheetList();
+      list.getSheets().add(new Sheet(wsId, "Examples/Sales", "Examples/Sales", true, null, null));
+      lenient().when(worksheetApiService.getWorksheets(any())).thenReturn(list);
+      return wsId;
+   }
+
    // -------------------------------------------------------------------------
    // viewsheet delete + section 0.2 dependency preflight
    // -------------------------------------------------------------------------
@@ -291,6 +381,251 @@ class ViewsheetChangePlanServiceTest {
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> service.resolve(request("task", List.of(change)), user));
       assertTrue(ex.getMessage().contains("force"));
+   }
+
+   @Test void resolveViewsheetDeleteRefusalNamesAViewsheet() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      var dep = dependency("Examples/Census Query");
+      dependencyToolStatic.when(() -> DependencyTool.getDependencies(anyString()))
+         .thenReturn(List.of(dep));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(deleteViewsheetChange(VS_ASSET_ID))), user));
+
+      assertTrue(ex.getMessage().contains("viewsheet \"" + VS_ASSET_ID + "\""), ex.getMessage());
+      assertFalse(ex.getMessage().contains("worksheet \"" + VS_ASSET_ID + "\""), ex.getMessage());
+   }
+
+   /** Bug #82281: a dashboard a scheduled task uses cannot be deleted at all (the server's own
+    * delete refuses it before removing anything) and force does not bypass it, so the PREVIEW
+    * refuses, naming the task and the way out, instead of planning a delete that apply then
+    * reports as rollback-failed. */
+   @Test void resolveDeleteRefusesWhenAScheduledTaskUsesTheDashboardEvenWithForce()
+      throws Exception
+   {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      recycleUtilsStatic.when(() -> RecycleUtils.checkScheduledTasks(any(AssetEntry.class)))
+         .thenThrow(new MessageException("Dashboard \"Census\" is used in the following " +
+            "scheduled task(s): [QA-V02-task]. You must remove it from the scheduled task(s) " +
+            "first."));
+      ViewsheetChangeRequest change = deleteViewsheetChange(VS_ASSET_ID);
+      change.setForce(true);
+
+      // assertThrows with the exact type fails if the MessageException escapes unconverted
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+
+      assertTrue(ex.getMessage().contains("QA-V02-task"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("force: true does not bypass"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("scheduled task"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("assetId"), ex.getMessage());
+   }
+
+   /** Bug #82281: the guard is asked before the force gate, so without force the message never
+    * tells the caller to add force: true, which cannot help. */
+   @Test void resolveDeleteScheduledTaskRefusalDoesNotPointAtTheForceFlag() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      recycleUtilsStatic.when(() -> RecycleUtils.checkScheduledTasks(any(AssetEntry.class)))
+         .thenThrow(new MessageException("used in the following scheduled task(s): [QA-V02-task]"));
+      var dep = dependency("Examples/Census Query");
+      dependencyToolStatic.when(() -> DependencyTool.getDependencies(anyString()))
+         .thenReturn(List.of(dep));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(deleteViewsheetChange(VS_ASSET_ID))), user));
+
+      assertTrue(ex.getMessage().contains("QA-V02-task"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("refusing to delete without force"), ex.getMessage());
+   }
+
+   /** Bug #82281: the predicate is the server's own, asked about the same asset entry; with no task
+    * using the dashboard a forced or unforced delete still previews. */
+   @Test void resolveDeleteAsksTheServerGuardAboutTheDashboardAndPassesWhenNoTaskUsesIt()
+      throws Exception
+   {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+
+      assertDoesNotThrow(
+         () -> service.resolve(request("task", List.of(deleteViewsheetChange(VS_ASSET_ID))), user));
+
+      recycleUtilsStatic.verify(() -> RecycleUtils.checkScheduledTasks(
+         argThat((AssetEntry e) -> e != null && VS_ASSET_ID.equals(e.toIdentifier()))));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #82461: toRecycleBin on a viewsheet/worksheet delete
+   // -------------------------------------------------------------------------
+
+   private static ViewsheetChangeRequest recycleDelete(String assetId, Boolean toRecycleBin) {
+      ViewsheetChangeRequest change = deleteViewsheetChange(assetId);
+      change.setToRecycleBin(toRecycleBin);
+      return change;
+   }
+
+   @Test void recycleDeleteProposesTheRecycleMarkerAndPermanentDeleteKeepsNull() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+
+      var hard = service.resolve(
+         request("task", List.of(recycleDelete(VS_ASSET_ID, null))), user);
+      var recycle = service.resolve(
+         request("task", List.of(recycleDelete(VS_ASSET_ID, true))), user);
+
+      assertNull(hard.changes().get(0).proposedValue());
+      assertEquals(ViewsheetChangePlanService.RECYCLE_PROPOSED_VALUE,
+                   recycle.changes().get(0).proposedValue());
+      assertTrue(recycle.changes().get(0).proposedValue().startsWith("(moved to the Recycle Bin"));
+      assertEquals(AdminChangeRecord.RISK_HIGH, recycle.changes().get(0).risk());
+      assertTrue(recycle.changes().get(0).description().contains("Recycle Bin"),
+         recycle.changes().get(0).description());
+      assertNotEquals(hard.planHash(), recycle.planHash(),
+         "flipping toRecycleBin between preview and apply must be a hash conflict");
+   }
+
+   @Test void toRecycleBinFalseOrAbsentHashesIdentically() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+
+      var absent = service.resolve(
+         request("task", List.of(recycleDelete(VS_ASSET_ID, null))), user);
+      var falsy = service.resolve(
+         request("task", List.of(recycleDelete(VS_ASSET_ID, false))), user);
+
+      assertEquals(absent.planHash(), falsy.planHash());
+      assertNull(falsy.changes().get(0).proposedValue());
+   }
+
+   @Test void recycleDeleteOfAWorksheetProposesTheRecycleMarker() throws Exception {
+      String wsId = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                   "Examples/Sales", null, "host-org").toIdentifier();
+      SheetList list = new SheetList();
+      list.getSheets().add(new Sheet(wsId, "Examples/Sales", "Examples/Sales", true, null, null));
+      lenient().when(worksheetApiService.getWorksheets(eq(user))).thenReturn(list);
+      ViewsheetChangeRequest change = new ViewsheetChangeRequest();
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      change.setVerb(ViewsheetChangeRequest.VERB_DELETE);
+      change.setAssetId(wsId);
+      change.setToRecycleBin(true);
+
+      try(var sutil = mockStatic(inetsoft.sree.internal.SUtil.class, withSettings().lenient())) {
+         var plan = service.resolve(request("task", List.of(change)), user);
+
+         assertEquals(ViewsheetChangePlanService.RECYCLE_PROPOSED_VALUE,
+                      plan.changes().get(0).proposedValue());
+         assertTrue(plan.changes().get(0).description().contains("worksheet"));
+      }
+   }
+
+   @Test void toRecycleBinIsRefusedOnRenameUpdateAndFolderEntries() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      ViewsheetChangeRequest rename = new ViewsheetChangeRequest();
+      rename.setUnitType(ViewsheetChangeRequest.UNIT_VIEWSHEET);
+      rename.setVerb(ViewsheetChangeRequest.VERB_RENAME);
+      rename.setAssetId(VS_ASSET_ID);
+      rename.setNewPath("Examples/Other");
+      rename.setGlobal(true);
+      rename.setToRecycleBin(true);
+      ViewsheetChangeRequest update = new ViewsheetChangeRequest();
+      update.setUnitType(ViewsheetChangeRequest.UNIT_VIEWSHEET);
+      update.setVerb(ViewsheetChangeRequest.VERB_UPDATE);
+      update.setAssetId(VS_ASSET_ID);
+      update.setAlias("A");
+      update.setToRecycleBin(true);
+      ViewsheetChangeRequest folder = new ViewsheetChangeRequest();
+      folder.setUnitType(ViewsheetChangeRequest.UNIT_FOLDER);
+      folder.setVerb(ViewsheetChangeRequest.VERB_DELETE);
+      folder.setPath("Examples/Old");
+      folder.setToRecycleBin(true);
+
+      for(ViewsheetChangeRequest c : List.of(rename, update)) {
+         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("task", List.of(c)), user));
+         assertTrue(ex.getMessage().contains("toRecycleBin"), ex.getMessage());
+      }
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(folder)), user));
+      assertTrue(ex.getMessage().contains("changes[0].toRecycleBin") ||
+                 ex.getMessage().contains("toRecycleBin: not supported for unitType=\"folder\""),
+                 ex.getMessage());
+   }
+
+   @Test void recycleDeleteStillNeedsForceWhenTheSheetHasDependents() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      var dep = dependency("Examples/Census Query");
+      dependencyToolStatic.when(() -> DependencyTool.getDependencies(anyString()))
+         .thenReturn(List.of(dep));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("task", List.of(recycleDelete(VS_ASSET_ID, true))), user));
+      assertTrue(ex.getMessage().contains("force"), ex.getMessage());
+
+      ViewsheetChangeRequest forced = recycleDelete(VS_ASSET_ID, true);
+      forced.setForce(true);
+      var plan = service.resolve(request("task", List.of(forced)), user);
+      assertTrue(plan.changes().get(0).description().contains("Census Query"),
+         plan.changes().get(0).description());
+   }
+
+   @Test void recycleDeleteOfADashboardAScheduledTaskUsesIsRefused() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      recycleUtilsStatic.when(() -> RecycleUtils.checkScheduledTasks(any(AssetEntry.class)))
+         .thenThrow(new MessageException("used in the following scheduled task(s): [QA-V02-task]"));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("task", List.of(recycleDelete(VS_ASSET_ID, true))), user));
+
+      assertTrue(ex.getMessage().contains("QA-V02-task"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("does not bypass"), ex.getMessage());
+   }
+
+   @Test void recycleDeleteOfASheetAlreadyInTheBinIsRefused() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      recycleUtilsStatic.when(() -> RecycleUtils.isInRecycleBin(anyString())).thenReturn(true);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("task", List.of(recycleDelete(VS_ASSET_ID, true))), user));
+
+      assertTrue(ex.getMessage().contains("already in the Recycle Bin"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("apply_recycle_bin_changes"), ex.getMessage());
+   }
+
+   @Test void recycleDeleteOfASheetOfAnotherOrganizationIsRefused() throws Exception {
+      String otherOrgId = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                         "Examples/Census", null, "other-org").toIdentifier();
+      stubViewsheetList(otherOrgId, "Examples/Census", true, null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("task", List.of(recycleDelete(otherOrgId, true))), user));
+
+      assertTrue(ex.getMessage().contains("current organization"), ex.getMessage());
+   }
+
+   /** Bug #79895: the dependents refusal of a worksheet delete named the asset as a viewsheet. */
+   @Test void resolveWorksheetDeleteRefusalNamesAWorksheet() throws Exception {
+      String wsId = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                   "Examples/Sales", null, "host-org").toIdentifier();
+      SheetList list = new SheetList();
+      list.getSheets().add(new Sheet(wsId, "Examples/Sales", "Examples/Sales", true, null, null));
+      lenient().when(worksheetApiService.getWorksheets(eq(user))).thenReturn(list);
+      var dep = dependency("Examples/Census Query");
+      dependencyToolStatic.when(() -> DependencyTool.getDependencies(anyString()))
+         .thenReturn(List.of(dep));
+      ViewsheetChangeRequest change = new ViewsheetChangeRequest();
+      change.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      change.setVerb(ViewsheetChangeRequest.VERB_DELETE);
+      change.setAssetId(wsId);
+
+      try(var sutil = mockStatic(inetsoft.sree.internal.SUtil.class, withSettings().lenient())) {
+         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("task", List.of(change)), user));
+
+         assertTrue(ex.getMessage().contains("worksheet \"" + wsId + "\""), ex.getMessage());
+         assertFalse(ex.getMessage().contains("viewsheet \"" + wsId + "\""), ex.getMessage());
+         assertTrue(ex.getMessage().contains("force"), ex.getMessage());
+      }
    }
 
    @Test void resolveDeleteSucceedsWhenDependenciesExistAndForceTrue() throws Exception {
@@ -358,6 +693,89 @@ class ViewsheetChangePlanServiceTest {
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> service.resolve(request("task", List.of(change)), user));
       assertTrue(ex.getMessage().contains("already exists"));
+   }
+
+   @Test void resolveFolderCreateOnlyPlanSkipsStorageBackup() throws Exception {
+      stubFolder("Examples/New Folder", null, false);
+      ViewsheetChangeRequest change = createFolderChange("Examples", "New Folder", null);
+
+      var plan = service.resolve(request("task", List.of(change)), user);
+
+      // Bug #80650: a brand-new registry folder has a live undo; the snapshot adds nothing.
+      assertFalse(plan.requiresStorageBackup());
+   }
+
+   @Test void resolveFolderCreateWithAliasVerbAndUpperCaseUnitStillSkipsStorageBackup()
+      throws Exception
+   {
+      stubFolder("Examples/New Folder", null, false);
+      ViewsheetChangeRequest change = createFolderChange("Examples", "New Folder", null);
+      change.setUnitType("FOLDER");
+      change.setVerb("add");
+
+      assertFalse(service.resolve(request("task", List.of(change)), user).requiresStorageBackup());
+   }
+
+   @Test void resolveFolderCreatePlusViewsheetDeleteKeepsStorageBackup() throws Exception {
+      stubFolder("Examples/New Folder", null, false);
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+
+      var plan = service.resolve(request("task", List.of(
+         createFolderChange("Examples", "New Folder", null),
+         deleteViewsheetChange(VS_ASSET_ID))), user);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   private static ViewsheetChangeRequest updateChange(String unitType, String assetId, String path,
+                                                       String description)
+   {
+      ViewsheetChangeRequest change = new ViewsheetChangeRequest();
+      change.setUnitType(unitType);
+      change.setVerb(ViewsheetChangeRequest.VERB_UPDATE);
+      change.setAssetId(assetId);
+      change.setPath(path);
+      change.setDescription(description);
+      return change;
+   }
+
+   /** Bug #81072: a folder update only writes registry alias/description, which the rollback
+    * writes back, so it skips the snapshot (alone, and mixed with a create). */
+   @Test void resolveFolderUpdateOnlyPlanSkipsStorageBackup() throws Exception {
+      stubFolder("Examples/Old Folder", null, true);
+      ViewsheetChangeRequest update = updateChange(
+         ViewsheetChangeRequest.UNIT_FOLDER, null, "Examples/Old Folder", "new description");
+
+      assertFalse(service.resolve(request("task", List.of(update)), user).requiresStorageBackup());
+
+      stubFolder("Examples/New Folder", null, false);
+      assertFalse(service.resolve(request("task", List.of(
+         update, createFolderChange("Examples", "New Folder", null))), user)
+                     .requiresStorageBackup());
+   }
+
+   /** A viewsheet update re-saves the whole sheet (modified stamp, dependency back-edges), so it
+    * keeps the snapshot even though it only sets alias/description. */
+   @Test void resolveViewsheetAndWorksheetUpdateKeepStorageBackup() throws Exception {
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      lenient().when(viewsheetApiService.getViewsheetMetadata(eq(VS_ASSET_ID), eq(user)))
+         .thenReturn(new inetsoft.web.admin.sheet.vs.ViewsheetService.Metadata("alias", "old"));
+      ViewsheetChangeRequest update = updateChange(
+         ViewsheetChangeRequest.UNIT_VIEWSHEET, VS_ASSET_ID, null, "new description");
+
+      assertTrue(service.resolve(request("task", List.of(update)), user).requiresStorageBackup());
+   }
+
+   @Test void resolveFolderRenameAndDeleteKeepStorageBackup() throws Exception {
+      stubFolder("Examples/Old Folder", null, true);
+      stubFolder("Examples/New Folder", null, false);
+      stubFolderContents(new AssetEntry[0]);
+
+      assertTrue(service.resolve(request("task", List.of(
+         renameFolderChange("Examples/Old Folder", "Examples/New Folder", null))), user)
+                    .requiresStorageBackup());
+      assertTrue(service.resolve(request("task", List.of(
+         deleteFolderChange("Examples/Old Folder", null))), user).requiresStorageBackup());
    }
 
    @Test void resolveFolderCreateAcceptsAddAlias() throws Exception {
@@ -463,7 +881,7 @@ class ViewsheetChangePlanServiceTest {
 
       var plan = service.resolve(request("task", List.of(change)), user);
 
-      assertTrue(plan.changes().get(0).description().contains("contains no viewsheet or worksheet"));
+      assertTrue(plan.changes().get(0).description().contains("contains no viewsheet"));
       assertFalse(plan.changes().get(0).description().contains("does NOT delete or move"));
       assertFalse(plan.changes().get(0).description().contains("fully compensable"));
    }
@@ -608,7 +1026,7 @@ class ViewsheetChangePlanServiceTest {
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> service.resolve(request("task", List.of(change)), user));
 
-      assertTrue(ex.getMessage().contains("contains 2 viewsheet/worksheet(s)"));
+      assertTrue(ex.getMessage().contains("contains 2 viewsheet(s)"));
       assertTrue(ex.getMessage().contains("Examples/Old Folder/Visible"));
       assertFalse(ex.getMessage().contains("Examples/Old Folder/Hidden"));
       assertTrue(ex.getMessage().contains("1 of which you do not have permission to view"));
@@ -634,7 +1052,7 @@ class ViewsheetChangePlanServiceTest {
       assertTrue(description.contains("1 of which you do not have permission to view"));
       // the count driving the gate/risk decision must still reflect the full, bypassed content --
       // only the human-readable enumeration is restricted to what the caller can see
-      assertTrue(description.contains("deletes 2 contained viewsheet/worksheet(s)"));
+      assertTrue(description.contains("deletes 2 contained viewsheet(s)"));
       assertEquals("high", plan.changes().get(0).risk());
    }
 
@@ -663,10 +1081,59 @@ class ViewsheetChangePlanServiceTest {
 
    @Test void resolveFolderRenameSucceeds() throws Exception {
       stubFolder("Examples/Old Folder", null, true);
+      stubFolder("Examples/New Folder", null, false);
       ViewsheetChangeRequest change =
          renameFolderChange("Examples/Old Folder", "Examples/New Folder", null);
 
       assertDoesNotThrow(() -> service.resolve(request("task", List.of(change)), user));
+   }
+
+   // Bug #80190: renameFolder also refuses a destination occupied by a VIEWSHEET (not a folder);
+   // preview must refuse it too, naming the taken path.
+   @Test void resolveFolderRenameRefusesDestinationOccupiedByAViewsheet() throws Exception {
+      stubFolder("Examples/Old Folder", null, true);
+      stubFolder("Examples/New Folder", null, false);
+      when(viewsheetApiService.isFolderRenameTargetTaken(eq("Examples/New Folder"), any()))
+         .thenReturn(true);
+      ViewsheetChangeRequest change =
+         renameFolderChange("Examples/Old Folder", "Examples/New Folder", null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().contains("\"Examples/New Folder\" already exists"), ex.getMessage());
+   }
+
+   // Bug #80190: same for folder create -- addFolder refuses a viewsheet / case-variant folder.
+   @Test void resolveFolderCreateRefusesPathOccupiedByAViewsheet() throws Exception {
+      stubFolder("Examples/New Folder", null, false);
+      when(viewsheetApiService.isFolderCreateTargetTaken(eq("Examples/New Folder"), any()))
+         .thenReturn(true);
+      ViewsheetChangeRequest change = createFolderChange("Examples", "New Folder", null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().contains("\"Examples/New Folder\" already exists"), ex.getMessage());
+   }
+
+   // Bug #79896: StyleBI re-points schedule-task actions on rename, so the plan text must not
+   // list schedule tasks among the references that go stale.
+   @Test void resolveFolderRenameDescriptionSaysScheduleTasksFollow() throws Exception {
+      stubFolder("Examples/Old Folder", null, true);
+      stubFolder("Examples/New Folder", null, false);
+      ViewsheetChangeRequest change =
+         renameFolderChange("Examples/Old Folder", "Examples/New Folder", null);
+
+      String description = service.resolve(request("task", List.of(change)), user)
+         .changes().get(0).description();
+
+      assertTrue(description.contains("rewrites the path/asset-identifier of every viewsheet"));
+      assertTrue(description.contains("rewrites the path/asset-identifier of every viewsheet currently"));
+      assertFalse(description.contains("viewsheet and worksheet"));
+      assertTrue(description.contains("Worksheets stored under the same folder path are not moved"));
+      assertTrue(description.contains("re-points schedule-task viewsheet actions"));
+      assertTrue(description.contains("scheduled tasks follow the rename"));
+      assertTrue(description.contains("held outside StyleBI"));
+      assertFalse(description.contains("any external reference to those viewsheets"));
    }
 
    // -------------------------------------------------------------------------
@@ -807,6 +1274,135 @@ class ViewsheetChangePlanServiceTest {
             VS_ASSET_ID, "My Dashboards/Census2", false, "bob:nope-org"))), user));
       assertTrue(ex.getMessage().contains("organization \"nope-org\" does not exist"),
                  ex.getMessage());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #80355: a rename's landing path is claimed within one submission
+   // -------------------------------------------------------------------------
+
+   private static final String VS_ASSET_ID_2 =
+      new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                     "Examples/Other", null, "host-org").toIdentifier();
+   private static final String VS_ASSET_ID_OTHER_ORG =
+      new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                     "Examples/Other", null, "other-org").toIdentifier();
+
+   private void stubTwoViewsheets(String id2) throws Exception {
+      SheetList list = new SheetList();
+      list.getSheets().add(new Sheet(VS_ASSET_ID, "Examples/Census", "Examples/Census", true, null, null));
+      list.getSheets().add(new Sheet(id2, "Examples/Other", "Examples/Other", true, null, null));
+      lenient().when(viewsheetApiService.getViewsheets(eq(user))).thenReturn(list);
+   }
+
+   private void assertLandingRefused(ViewsheetChangeRequest... changes) {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(changes)), user));
+      assertTrue(ex.getMessage().contains("a path may appear once per submission"), ex.getMessage());
+      assertTrue(ex.getMessage().contains(".newPath"), ex.getMessage());
+   }
+
+   @Test void twoViewsheetRenamesToOnePathAreRefused() throws Exception {
+      stubTwoViewsheets(VS_ASSET_ID_2);
+      assertLandingRefused(
+         renameViewsheetChange(VS_ASSET_ID, "Examples/Target", true, null),
+         renameViewsheetChange(VS_ASSET_ID_2, "Examples/Target", true, null));
+   }
+
+   @Test void viewsheetRenamesToDifferentPathsStillResolve() throws Exception {
+      stubTwoViewsheets(VS_ASSET_ID_2);
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(
+         renameViewsheetChange(VS_ASSET_ID, "Examples/Target", true, null),
+         renameViewsheetChange(VS_ASSET_ID_2, "Examples/Target2", true, null))), user));
+   }
+
+   @Test void viewsheetRenamesToOnePathUnderDifferentScopeOrOrgStillResolve() throws Exception {
+      // global vs the caller's own user tree
+      stubTwoViewsheets(VS_ASSET_ID_2);
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(
+         renameViewsheetChange(VS_ASSET_ID, "Examples/Target", true, null),
+         renameViewsheetChange(VS_ASSET_ID_2, "Examples/Target", false, "bob:host-org"))), user));
+
+      // same global path in another organization
+      stubTwoViewsheets(VS_ASSET_ID_OTHER_ORG);
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(
+         renameViewsheetChange(VS_ASSET_ID, "Examples/Target", true, null),
+         renameViewsheetChange(VS_ASSET_ID_OTHER_ORG, "Examples/Target", true, null))), user));
+   }
+
+   @Test void twoWorksheetRenamesToOnePathAreRefusedButAViewsheetAtThatPathIsNot() throws Exception {
+      String wsId = stubWorksheetList();
+      String wsId2 = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+                                    "Examples/Sales2", null, "host-org").toIdentifier();
+      SheetList list = new SheetList();
+      list.getSheets().add(new Sheet(wsId, "Examples/Sales", "Examples/Sales", true, null, null));
+      list.getSheets().add(new Sheet(wsId2, "Examples/Sales2", "Examples/Sales2", true, null, null));
+      lenient().when(worksheetApiService.getWorksheets(any())).thenReturn(list);
+      ViewsheetChangeRequest ws1 = renameViewsheetChange(wsId, "Examples/Target", true, null);
+      ws1.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      ViewsheetChangeRequest ws2 = renameViewsheetChange(wsId2, "Examples/Target", true, null);
+      ws2.setUnitType(ViewsheetChangeRequest.UNIT_WORKSHEET);
+      assertLandingRefused(ws1, ws2);
+
+      stubViewsheetList(VS_ASSET_ID, "Examples/Census", true, null);
+      ViewsheetChangeRequest vs = renameViewsheetChange(VS_ASSET_ID, "Examples/Target", true, null);
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(ws1, vs)), user));
+   }
+
+   @Test void folderRenameThenCreateAtTheRenameTargetIsRefusedInBothOrders() throws Exception {
+      stubFolder("Examples/Old Folder", null, true);
+      stubFolder("Examples/New Folder", null, false);
+      ViewsheetChangeRequest rename =
+         renameFolderChange("Examples/Old Folder", "Examples/New Folder", null);
+      ViewsheetChangeRequest create = createFolderChange("Examples", "New Folder", null);
+
+      for(List<ViewsheetChangeRequest> order : List.of(List.of(rename, create), List.of(create, rename))) {
+         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("task", order), user));
+         assertTrue(ex.getMessage().contains("duplicate entry for folder"), ex.getMessage());
+      }
+   }
+
+   @Test void twoFolderRenamesToOnePathAreRefused() throws Exception {
+      stubFolder("Examples/A", null, true);
+      stubFolder("Examples/B", null, true);
+      stubFolder("Examples/G", null, false);
+      assertLandingRefused(renameFolderChange("Examples/A", "Examples/G", null),
+                           renameFolderChange("Examples/B", "Examples/G", null));
+   }
+
+   @Test void folderRenameOntoAnExistingFolderIsRefused() throws Exception {
+      stubFolder("Examples/A", null, true);
+      stubFolder("Examples/G", null, true);
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(
+            renameFolderChange("Examples/A", "Examples/G", null))), user));
+      assertTrue(ex.getMessage().contains("already exists"), ex.getMessage());
+      assertTrue(ex.getMessage().contains(".newPath"), ex.getMessage());
+   }
+
+   @Test void folderRenameControlsStillResolve() throws Exception {
+      stubFolder("Examples/A", null, true);
+      stubFolder("Examples/B", null, true);
+      stubFolder("Examples/G", null, false);
+      stubFolder("Examples/H", null, false);
+      stubFolder("Examples/Z", null, false);
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(
+         renameFolderChange("Examples/A", "Examples/G", null),
+         renameFolderChange("Examples/B", "Examples/H", null),
+         createFolderChange("Examples", "Z", null))), user));
+      // a rename to the same path is a no-op, not a collision with itself
+      assertDoesNotThrow(() -> service.resolve(request("task", List.of(
+         renameFolderChange("Examples/A", "Examples/A", null))), user));
+   }
+
+   @Test void folderDeleteThenRenameOntoTheDeletedPathIsRefused() throws Exception {
+      stubFolder("Examples/A", null, true);
+      stubFolder("Examples/G", null, true);
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(
+            deleteFolderChange("Examples/G", null),
+            renameFolderChange("Examples/A", "Examples/G", null))), user));
+      assertTrue(ex.getMessage().contains("already exists"), ex.getMessage());
    }
 
    // -------------------------------------------------------------------------

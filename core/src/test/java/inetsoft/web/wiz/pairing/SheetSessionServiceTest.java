@@ -25,6 +25,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -705,5 +706,293 @@ class SheetSessionServiceTest {
       assertDoesNotThrow(() -> svc.detach("sock-1", ctx));
       assertNull(svc.resolve(pane.sessionToken(), "owner~;~org"),
                 "the session must still be removed even though notifying the tab bar failed");
+   }
+
+   // ---- pane state: the browser-reported SQL/Script switch, kept out of EditorContext -----------
+
+   @Test
+   void aPaneStateReportedBeforeTheAgentJoinsIsReadBySessionsOfThatPane() {
+      SheetSessionService svc = serviceAt(FIXED_NOW);
+      EditorContext ctx = new EditorContext("calcField", "Orders", "Margin", null, true);
+
+      svc.setPaneState("sock-1", "vs-1", ctx, new PaneState(true));
+      JoinSession pane = svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", ctx);
+
+      assertEquals(new PaneState(true), svc.paneStateOf(pane));
+   }
+
+   @Test
+   void theLatestReportReplacesTheEarlierOneAndNoReportMeansTheDefault() {
+      SheetSessionService svc = serviceAt(FIXED_NOW);
+      EditorContext ctx = new EditorContext("calcField", "Orders", "Margin", null, true);
+      JoinSession pane = svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", ctx);
+
+      assertEquals(PaneState.DEFAULT, svc.paneStateOf(pane));
+
+      svc.setPaneState("sock-1", "vs-1", ctx, new PaneState(true));
+      svc.setPaneState("sock-1", "vs-1", ctx, new PaneState(false));
+
+      assertEquals(PaneState.DEFAULT, svc.paneStateOf(pane));
+   }
+
+   @Test
+   void aPaneStateIsNotSeenByAnotherPaneSocketOrRuntimeOrByAWholeSheetSession() {
+      SheetSessionService svc = serviceAt(FIXED_NOW);
+      EditorContext ctx = new EditorContext("calcField", "Orders", "Margin", null, true);
+      EditorContext other = new EditorContext("calcField", "Orders", "Other", null, true);
+      svc.setPaneState("sock-1", "vs-1", ctx, new PaneState(true));
+
+      JoinSession otherPane =
+         svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", other);
+      JoinSession otherSocket =
+         svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-2", "owner", ctx);
+      JoinSession otherRuntime =
+         svc.open("vs-2", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", ctx);
+      JoinSession sheet =
+         svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", null);
+
+      for(JoinSession s : new JoinSession[] {otherPane, otherSocket, otherRuntime, sheet}) {
+         assertEquals(PaneState.DEFAULT, svc.paneStateOf(s));
+      }
+
+      assertEquals(PaneState.DEFAULT, svc.paneStateOf(null));
+   }
+
+   /**
+    * The state must not break detach: the flag lives beside the editor context, so a pane that
+    * flipped its switch after pairing still ends its session when its dialog closes.
+    */
+   @Test
+   void aFlippedPaneStillDetachesItsSessionAndDropsItsState() {
+      SheetSessionService svc = serviceAt(FIXED_NOW);
+      EditorContext ctx = new EditorContext("calcField", "Orders", "Margin", null, true);
+      JoinSession pane = svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", ctx);
+      svc.setPaneState("sock-1", "vs-1", ctx, new PaneState(true));
+
+      svc.detach("sock-1", ctx);
+
+      assertNull(svc.resolve(pane.sessionToken(), "owner~;~org"));
+      JoinSession reopened =
+         svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", ctx);
+      assertEquals(PaneState.DEFAULT, svc.paneStateOf(reopened));
+   }
+
+   /**
+    * A toolbar session retargeted to the dialog by Follow Focus never minted a code there, so the
+    * state the dialog reports for the pushed context is what the retargeted session reads, and
+    * popping the focus drops it with the pane.
+    */
+   @Test
+   void aFollowFocusRetargetedSessionReadsThePushedPanesStateAndPopDropsIt()
+      throws PairingException
+   {
+      SheetSessionService svc = serviceAt(FIXED_NOW);
+      JoinSession toolbar = svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1",
+                                     "owner", null);
+      svc.setFollowFocus("sock-1", "vs-1", true);
+      // a location the back-compat pairing service accepts with no runtime; the keying under test
+      // does not depend on the kind
+      EditorContext pane = new EditorContext("viewsheetOnInit", null, null, null);
+
+      svc.setPaneState("sock-1", "vs-1", pane, new PaneState(true));
+      JoinSession retargeted = svc.retarget("sock-1", "vs-1", pane);
+
+      assertEquals(toolbar.sessionToken(), retargeted.sessionToken());
+      assertEquals(new PaneState(true), svc.paneStateOf(retargeted));
+
+      svc.popFocus("sock-1", "vs-1");
+      svc.retarget("sock-1", "vs-1", pane);
+
+      assertEquals(PaneState.DEFAULT,
+                   svc.paneStateOf(svc.resolve(toolbar.sessionToken(), "owner~;~org")),
+                   "the pane was closed, so its reported state must not outlive it");
+   }
+
+   @Test
+   void aSocketGoingAwayDropsItsPaneStatesButNotAnotherSocketsAndIgnoresIncompleteReports() {
+      SheetSessionService svc = serviceAt(FIXED_NOW);
+      EditorContext ctx = new EditorContext("calcField", "Orders", "Margin", null, true);
+      svc.setPaneState("sock-1", "vs-1", ctx, new PaneState(true));
+      svc.setPaneState("sock-2", "vs-1", ctx, new PaneState(true));
+      svc.setPaneState(null, "vs-1", ctx, new PaneState(true));
+      svc.setPaneState("sock-1", null, ctx, new PaneState(true));
+      svc.setPaneState("sock-1", "vs-1", null, new PaneState(true));
+      svc.setPaneState("sock-1", "vs-1", ctx, null);
+
+      svc.socketClosed("sock-1");
+
+      JoinSession gone = svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-1", "owner", ctx);
+      JoinSession kept = svc.open("vs-1", "owner~;~org", SheetType.VIEWSHEET, "sock-2", "owner", ctx);
+      assertEquals(PaneState.DEFAULT, svc.paneStateOf(gone));
+      assertEquals(new PaneState(true), svc.paneStateOf(kept));
+   }
+
+   // ---- Bug #81676: a pane session follows the radio of its own dialog ----------------------------
+
+   private static final String OWNER = "owner~;~org";
+
+   /** A service whose location validation accepts everything, so these tests exercise only the
+    *  switch's own rules (the real check is {@code SheetPairingService.validateEditorContext}). */
+   private SheetSessionService lenientService() {
+      return new SheetSessionService(() -> FIXED_NOW, mock(SheetPairingService.class));
+   }
+
+   @Test
+   void switchMovesAPaneSessionToItsDialogSiblingKeepingTokenAndNeedingNoFollowFocus()
+      throws PairingException
+   {
+      SheetSessionService svc = lenientService();
+      EditorContext script = new EditorContext("assemblyMain", "Submit1", null, null);
+      EditorContext onClick = new EditorContext("assemblyOnClick", "Submit1", null, null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", script);
+
+      List<JoinSession> moved = svc.switchWithinDialog("sock-1", "vs-1", script, onClick);
+
+      assertEquals(1, moved.size());
+      JoinSession after = svc.resolve(pane.sessionToken(), OWNER);
+      assertEquals(onClick, after.editorContext());
+      assertFalse(after.followFocusEnabled());
+      assertEquals("sock-1", after.socketSessionId());
+   }
+
+   @Test
+   void switchMovesTheViewsheetOnInitSessionToOnLoad() throws PairingException {
+      SheetSessionService svc = lenientService();
+      EditorContext init = new EditorContext("viewsheetOnInit", null, null, null);
+      EditorContext load = new EditorContext("viewsheetOnLoad", null, null, null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", init);
+
+      svc.switchWithinDialog("sock-1", "vs-1", init, load);
+
+      assertEquals(load, svc.resolve(pane.sessionToken(), OWNER).editorContext());
+   }
+
+   @Test
+   void switchTouchesOnlyTheSessionBoundToFromNotTheToolbarSessionOnTheSameSocketAndRuntime()
+      throws PairingException
+   {
+      SheetSessionService svc = lenientService();
+      EditorContext init = new EditorContext("viewsheetOnInit", null, null, null);
+      EditorContext load = new EditorContext("viewsheetOnLoad", null, null, null);
+      JoinSession toolbar = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", init);
+
+      svc.switchWithinDialog("sock-1", "vs-1", init, load);
+
+      assertNull(svc.resolve(toolbar.sessionToken(), OWNER).editorContext(),
+                 "a whole-sheet session must never be moved by a pane's radio");
+      assertEquals(load, svc.resolve(pane.sessionToken(), OWNER).editorContext());
+   }
+
+   @Test
+   void switchRefusesWhenNoSessionIsBoundToFromAndLeavesEverythingAlone() {
+      SheetSessionService svc = lenientService();
+      EditorContext script = new EditorContext("assemblyMain", "Submit1", null, null);
+      EditorContext onClick = new EditorContext("assemblyOnClick", "Submit1", null, null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", script);
+
+      assertThrows(PairingException.class,
+                   () -> svc.switchWithinDialog("sock-1", "vs-1", onClick, script));
+      assertThrows(PairingException.class,
+                   () -> svc.switchWithinDialog("other-socket", "vs-1", script, onClick));
+      assertThrows(PairingException.class,
+                   () -> svc.switchWithinDialog("sock-1", "vs-2", script, onClick));
+
+      assertEquals(script, svc.resolve(pane.sessionToken(), OWNER).editorContext());
+   }
+
+   @Test
+   void switchRefusesAnotherAssemblyAnotherFamilyAndAWholeSheetSession() {
+      SheetSessionService svc = lenientService();
+      EditorContext script = new EditorContext("assemblyMain", "Submit1", null, null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", script);
+      JoinSession toolbar = svc.open("vs-2", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", null);
+
+      assertThrows(PairingException.class, () -> svc.switchWithinDialog("sock-1", "vs-1", script,
+         new EditorContext("assemblyOnClick", "Submit2", null, null)));
+      assertThrows(PairingException.class, () -> svc.switchWithinDialog("sock-1", "vs-1", script,
+         new EditorContext("calcField", "Query1", "Margin", null)));
+      assertThrows(PairingException.class, () -> svc.switchWithinDialog("sock-1", "vs-1", script,
+         new EditorContext("viewsheetOnInit", null, null, null)));
+      assertThrows(PairingException.class, () -> svc.switchWithinDialog("sock-1", "vs-2", null,
+         new EditorContext("assemblyMain", "Submit1", null, null)));
+      assertThrows(PairingException.class,
+                   () -> svc.switchWithinDialog("sock-1", "vs-1", script, null));
+
+      assertEquals(script, svc.resolve(pane.sessionToken(), OWNER).editorContext());
+      assertNull(svc.resolve(toolbar.sessionToken(), OWNER).editorContext());
+   }
+
+   @Test
+   void switchRefusesAnExpiredSession() {
+      SheetSessionService svc = lenientService();
+      EditorContext script = new EditorContext("assemblyMain", "Submit1", null, null);
+      svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", script);
+      SheetSessionService later = new SheetSessionService(
+         () -> FIXED_NOW + SheetSessionService.TTL_MILLIS + 1, svc);
+
+      assertThrows(PairingException.class, () -> later.switchWithinDialog("sock-1", "vs-1", script,
+         new EditorContext("assemblyOnClick", "Submit1", null, null)));
+   }
+
+   @Test
+   void switchRefusesALocationTheRuntimeDoesNotHaveAndTouchesNothing() throws PairingException {
+      SheetPairingService pairing = mock(SheetPairingService.class);
+      EditorContext script = new EditorContext("assemblyMain", "Submit1", null, null);
+      EditorContext onClick = new EditorContext("assemblyOnClick", "Submit1", null, null);
+      doThrow(new PairingException(PairingException.Kind.INVALID_ARGUMENT, "no such script"))
+         .when(pairing).validateEditorContext(any(), any(), any(), eq(onClick));
+      SheetSessionService svc = new SheetSessionService(() -> FIXED_NOW, pairing);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", script);
+
+      assertThrows(PairingException.class,
+                   () -> svc.switchWithinDialog("sock-1", "vs-1", script, onClick));
+
+      assertEquals(script, svc.resolve(pane.sessionToken(), OWNER).editorContext());
+   }
+
+   @Test
+   void switchCarriesTheReportedPaneStateAcrossToTheNewLocation() throws PairingException {
+      SheetSessionService svc = lenientService();
+      EditorContext script = new EditorContext("assemblyMain", "Submit1", null, null);
+      EditorContext onClick = new EditorContext("assemblyOnClick", "Submit1", null, null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", script);
+      svc.setPaneState("sock-1", "vs-1", script, new PaneState(true));
+
+      svc.switchWithinDialog("sock-1", "vs-1", script, onClick);
+
+      assertEquals(new PaneState(true), svc.paneStateOf(svc.resolve(pane.sessionToken(), OWNER)));
+   }
+
+   /**
+    * The leak the minted-context detach was introduced to avoid, one step further: after the
+    * radio moved the session, the dialog still detaches with the context it MINTED, which no
+    * longer equals the session's. Detach matches the dialog family of that assembly instead.
+    */
+   @Test
+   void detachWithTheMintedContextEndsASessionThatHasSinceBeenSwitched() throws PairingException {
+      SheetSessionService svc = lenientService();
+      EditorContext init = new EditorContext("viewsheetOnInit", null, null, null);
+      EditorContext load = new EditorContext("viewsheetOnLoad", null, null, null);
+      JoinSession pane = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner", init);
+      svc.switchWithinDialog("sock-1", "vs-1", init, load);
+
+      svc.detach("sock-1", init);
+
+      assertNull(svc.resolve(pane.sessionToken(), OWNER));
+   }
+
+   @Test
+   void detachDoesNotReachAnotherAssemblysSessionOrAnotherFamilyOnTheSameSocket() {
+      SheetSessionService svc = lenientService();
+      JoinSession other = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner",
+         new EditorContext("assemblyOnClick", "Submit2", null, null));
+      JoinSession calc = svc.open("vs-1", OWNER, SheetType.VIEWSHEET, "sock-1", "owner",
+         new EditorContext("calcField", "Query1", "Margin", null));
+
+      svc.detach("sock-1", new EditorContext("assemblyMain", "Submit1", null, null));
+
+      assertNotNull(svc.resolve(other.sessionToken(), OWNER));
+      assertNotNull(svc.resolve(calc.sessionToken(), OWNER));
    }
 }

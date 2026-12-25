@@ -17,6 +17,7 @@
  */
 package inetsoft.web.admin.ai;
 
+import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.*;
@@ -127,6 +128,67 @@ class AdminChangePlanServiceTest {
       assertTrue(plan.requiresStorageBackup());
    }
 
+   // Bug #81073: logging properties are high risk (signoff) but value-reversible (no snapshot).
+   @Test
+   void aLoggingOnlyPlanRequiresSignoffButNoBackup() {
+      sreeEnv.when(() -> SreeEnv.getProperty("log.output.stderr", false, false)).thenReturn("false");
+      sreeEnv.when(() -> SreeEnv.getProperty("log.level.inetsoft.Foo", false, false))
+         .thenReturn(null);
+      PlanRequest.Change a = new PlanRequest.Change();
+      a.setProperty("log.output.stderr");
+      a.setValue("true");
+      PlanRequest.Change b = new PlanRequest.Change();
+      b.setProperty("log.level.inetsoft.Foo");
+      b.setValue("debug");
+      PlanRequest req = new PlanRequest();
+      req.setTask("logging");
+      req.setChanges(List.of(a, b));
+
+      ResolvedPlan plan = service.resolve(req);
+
+      assertTrue(plan.requiresAgentSignoff());
+      assertFalse(plan.requiresStorageBackup());
+   }
+
+   @Test
+   void aLogFileSizeAndCountOnlyPlanRequiresSignoffButNoBackup() {
+      sreeEnv.when(() -> SreeEnv.getProperty("report.log.max", false, false)).thenReturn("10240");
+      sreeEnv.when(() -> SreeEnv.getProperty("report.log.count", false, false)).thenReturn("2");
+      PlanRequest.Change a = new PlanRequest.Change();
+      a.setProperty("report.log.max");
+      a.setValue("20480");
+      PlanRequest.Change b = new PlanRequest.Change();
+      b.setProperty("report.log.count");
+      b.setValue("5");
+      PlanRequest req = new PlanRequest();
+      req.setTask("log files");
+      req.setChanges(List.of(a, b));
+
+      ResolvedPlan plan = service.resolve(req);
+
+      assertTrue(plan.requiresAgentSignoff());
+      assertFalse(plan.requiresStorageBackup());
+      assertEquals("high", plan.changes().get(0).risk());
+   }
+
+   @Test
+   void aLoggingChangeMixedWithAStorageScopedPropertyKeepsTheBackup() {
+      sreeEnv.when(() -> SreeEnv.getProperty("log.output.stderr", false, false)).thenReturn("false");
+      sreeEnv.when(() -> SreeEnv.getProperty("security.exposedefaultorgtoall", false, false))
+         .thenReturn("false");
+      PlanRequest.Change a = new PlanRequest.Change();
+      a.setProperty("log.output.stderr");
+      a.setValue("true");
+      PlanRequest.Change b = new PlanRequest.Change();
+      b.setProperty("security.exposedefaultorgtoall");
+      b.setValue("true");
+      PlanRequest req = new PlanRequest();
+      req.setTask("mixed");
+      req.setChanges(List.of(a, b));
+
+      assertTrue(service.resolve(req).requiresStorageBackup());
+   }
+
    @Test
    void requiresSignoffWithoutBackupForAValueReversibleHighRiskChange() {
       sreeEnv.when(() -> SreeEnv.getProperty("mail.smtp.host", false, false)).thenReturn("old");
@@ -224,6 +286,75 @@ class AdminChangePlanServiceTest {
       assertTrue(assertThrows(IllegalArgumentException.class,
          () -> service.resolve(request("t", "password.encryption.key", "x")))
             .getMessage().contains("password.encryption.key"));
+   }
+
+   @Test
+   @SuppressWarnings("unchecked")
+   void refusesAnOrgOverrideOfEveryGlobalOnlyProperty() throws Exception {
+      // Bug #79888: an org override of a global-only setting is never read, yet used to preview
+      // as an ordinary plan. Walk the engine's own list so a new entry is covered automatically.
+      java.lang.reflect.Field f =
+         PropertiesEngine.class.getDeclaredField("EXCLUDED_ORG_PROPERTIES");
+      f.setAccessible(true);
+      java.util.Set<String> excluded = (java.util.Set<String>) f.get(null);
+      assertFalse(excluded.isEmpty());
+
+      for(String base : excluded) {
+         String key = "inetsoft.org.host-org." + base;
+         String message = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("t", key, "1")), key).getMessage();
+         assertTrue(message.contains(key), message);
+         assertTrue(message.contains("organization") && message.contains("whole server")
+            && message.contains("global"), message);
+      }
+   }
+
+   @Test
+   void refusesGlobalOnlyOrgOverrideNamedInThePublicExamples() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("t", "inetsoft.org.host-org.swapper.count", "5")));
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("t", "inetsoft.org.host-org.ignore.swapper.memory.state", "true")));
+   }
+
+   @Test
+   void refusesAGlobalOnlyOrgOverrideInAnyCase() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("t", "INETSOFT.ORG.Host-Org.Swapper.Count", "5")));
+   }
+
+   @Test
+   void refusesAnEmptyValueForAGlobalOnlyOrgOverride() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("t", "inetsoft.org.host-org.swapper.count", "")));
+   }
+
+   @Test
+   void allowsResettingAGlobalOnlyOrgOverride() {
+      // Enterprise Manager still lets a stray override be deleted, so null must pass.
+      sreeEnv.when(() -> SreeEnv.getProperty(anyString(), eq(false), eq(false))).thenReturn(null);
+      assertDoesNotThrow(
+         () -> service.resolve(request("t", "inetsoft.org.host-org.swapper.count", null)));
+   }
+
+   @Test
+   void doesNotRefuseSuffixLookAlikesOrNonExcludedOrgOverrides() {
+      sreeEnv.when(() -> SreeEnv.getProperty(anyString(), eq(false), eq(false))).thenReturn(null);
+      // ends with the excluded name security.enabled but is a genuine per-org property
+      assertDoesNotThrow(() -> service.resolve(
+         request("t", "inetsoft.org.host-org.olap.security.enabled", "true")));
+      assertDoesNotThrow(() -> service.resolve(
+         request("t", "inetsoft.org.host-org.query.runtime.timeout", "30")));
+   }
+
+   @Test
+   void doesNotRefuseAGlobalNameOrAnOrgIdWithADot() {
+      sreeEnv.when(() -> SreeEnv.getProperty(anyString(), eq(false), eq(false))).thenReturn(null);
+      assertDoesNotThrow(() -> service.resolve(request("t", "swapper.count", "5")));
+      // same as Enterprise Manager: an org id containing a dot is not matched
+      assertDoesNotThrow(
+         () -> service.resolve(request("t", "inetsoft.org.my.org.swapper.count", "5")));
    }
 
    @Test

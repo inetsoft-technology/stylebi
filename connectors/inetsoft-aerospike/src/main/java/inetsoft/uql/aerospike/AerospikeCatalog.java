@@ -110,8 +110,11 @@ final class AerospikeCatalog {
       // Every column returned here came from the same bounded scan (AerospikeSchemaBuilder unions
       // bin names across at most 1000 records), never from declared, source-published metadata --
       // this connector has no path that would make columnsMayBeIncomplete false.
+      // sampleable: the columns above are inferred from a scan, so without sample rows annotation
+      // has no values, statistics or uniqueness to work from (bug #82630). wiz probes it once per
+      // dataset through the generic tabular probe, which pushes its sample limit onto the query.
       return new TabularDatasetSchema(datasetId, columns, keyColumns,
-         Map.of("queryString", query), true);
+         Map.of("queryString", query), true, null, true);
    }
 
    private static List<TabularColumn> describeColumns(DatabaseMetaData meta, String namespace,

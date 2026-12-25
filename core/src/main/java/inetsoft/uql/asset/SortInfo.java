@@ -130,6 +130,22 @@ public class SortInfo implements AssetObject, ContentObject {
    }
 
    /**
+    * Append one sort ref without the equality check of {@link #addSort(int, SortRef)}. Sort refs
+    * compare by entity and attribute only, so a self-join column and its aliased copy (same
+    * attribute, different column) would otherwise replace each other.
+    * @param ref the sort ref to append.
+    */
+   public synchronized void appendSort(SortRef ref) {
+      sorts.add(ref);
+
+      PropertyChangeListener listener = getListener();
+
+      if(listener != null) {
+         listener.propertyChange(new PropertyChangeEvent(this, "sortRef", ref, ref));
+      }
+   }
+
+   /**
     * Remove the sort ref.
     * @param ref the specified attribute.
     */
@@ -182,6 +198,29 @@ public class SortInfo implements AssetObject, ContentObject {
          }
          else {
             sort.refreshDataRef(columns);
+         }
+      }
+   }
+
+   /**
+    * Remove the sorts whose column resolves in none of the specified column selections.
+    * Unlike {@link #validate(ColumnSelection)}, the sorts that are kept are left untouched.
+    * @param columns the column selections a sort column may be bound in.
+    */
+   public synchronized void removeUnboundSorts(ColumnSelection... columns) {
+      for(int i = sorts.size() - 1; i >= 0; i--) {
+         String name = sorts.get(i).getName();
+         boolean bound = false;
+
+         for(ColumnSelection selection : columns) {
+            if(selection != null && selection.getAttribute(name) != null) {
+               bound = true;
+               break;
+            }
+         }
+
+         if(!bound) {
+            sorts.remove(i);
          }
       }
    }

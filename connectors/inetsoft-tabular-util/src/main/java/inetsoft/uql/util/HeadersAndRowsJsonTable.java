@@ -65,6 +65,7 @@ public class HeadersAndRowsJsonTable extends BaseJsonTable {
    @Override
    public void loadStreamed(Object json) {
       if(getMaxRows() > 0 && data.size() >= getMaxRows()) {
+         setTruncated();
          return;
       }
 
@@ -99,7 +100,9 @@ public class HeadersAndRowsJsonTable extends BaseJsonTable {
          if(rowsObj instanceof List) {
             List<Object> rowsList = (List<Object>) rowsObj;
 
-            for(Object rowObj : rowsList) {
+            for(int r = 0; r < rowsList.size(); r++) {
+               Object rowObj = rowsList.get(r);
+
                if(rowObj instanceof List) {
                   List<Object> row = (List<Object>) rowObj;
                   Object[] newRow = new Object[row.size()];
@@ -119,18 +122,17 @@ public class HeadersAndRowsJsonTable extends BaseJsonTable {
                         }
 
                         // handle mixed type
-                        if(type != null && type != cls) {
-                           types.set(i, String.class);
-                        }
-                        else {
-                           types.set(i, cls);
-                        }
+                        types.set(i, widenTypes(type, cls));
                      }
                   }
 
                   data.add(newRow);
 
                   if(getMaxRows() > 0 && data.size() >= getMaxRows()) {
+                     if(r + 1 < rowsList.size()) {
+                        setTruncated();
+                     }
+
                      break;
                   }
                }
@@ -225,7 +227,7 @@ public class HeadersAndRowsJsonTable extends BaseJsonTable {
     * Convert from JSON class to Java class.
     */
    static Class<?> getTypeClass(Object val) {
-      Class<?> cls = val.getClass();
+      Class<?> cls = getValueClass(val);
 
       if(JsonNumber.class.isAssignableFrom(cls)) {
          return Double.class;
@@ -323,7 +325,8 @@ public class HeadersAndRowsJsonTable extends BaseJsonTable {
    @Override
    public synchronized Object getObject(int col) {
       Object[] row = data.get(curr);
-      return row != null && col < row.length ? row[col] : null;
+      return row != null && col < row.length ?
+         coerceToColumnType(getCellValue(row[col], types.get(col)), types.get(col)) : null;
    }
 
    @Override

@@ -192,6 +192,42 @@ class WorksheetListControllerTest {
       return new Sheet(e.toIdentifier(), path, e.toView(), false, id, null);
    }
 
+   /**
+    * {@code /v1/worksheets} answers "which worksheets may this user read" for wiz-services' worksheet
+    * ACL. The listing and the parent-folder walk run with the request principal, so a worksheet
+    * the user cannot read is not listed.
+    */
+   @Test
+   void listsOnlyWhatTheRequestPrincipalMayRead() throws Exception {
+      try(MockedStatic<inetsoft.uql.util.XSessionService> session =
+             mockStatic(inetsoft.uql.util.XSessionService.class))
+      {
+         session.when(inetsoft.uql.util.XSessionService::getService)
+            .thenReturn(new inetsoft.uql.util.XSessionService());
+         Fixture f = new Fixture();
+         f.sheets.add(global("Locked/WS"));
+         SRPrincipal wiz = new SRPrincipal(
+            new IdentityID("alice", "host-org"), new IdentityID[0], new String[0], "host-org", 9L);
+         wiz.setProperty("wiz", "true");
+
+         try(MockedStatic<SreeEnv> env = secured();
+             MockedStatic<SecurityEngine> sec = mockStatic(SecurityEngine.class))
+         {
+            SecurityEngine engine = mock(SecurityEngine.class);
+            sec.when(SecurityEngine::getSecurity).thenReturn(engine);
+            when(engine.checkPermission(any(), eq(ResourceType.ASSET), anyString(), any()))
+               .thenReturn(false);
+
+            List<WorksheetListController.WorksheetListEntry> r = f.controller.listWorksheets(wiz);
+
+            assertEquals(0, r.size());
+            ArgumentCaptor<Principal> listedFor = ArgumentCaptor.forClass(Principal.class);
+            verify(f.service).getWorksheets(listedFor.capture());
+            assertSame(wiz, listedFor.getValue());
+         }
+      }
+   }
+
    private static final class Fixture {
       final WorksheetService service = mock(WorksheetService.class);
       final AssetRepository repository = mock(AssetRepository.class);

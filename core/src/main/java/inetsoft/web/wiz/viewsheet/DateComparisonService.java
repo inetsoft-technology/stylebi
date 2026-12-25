@@ -27,6 +27,7 @@ import inetsoft.uql.viewsheet.graph.Calculator;
 import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.DataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateCompareAbleAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.CustomPeriods;
 import inetsoft.uql.viewsheet.internal.DateComparisonInfo;
@@ -187,7 +188,18 @@ public class DateComparisonService {
    public Map<String, Object> read(String sessionToken, Principal user, String assemblyName)
       throws Exception
    {
-      RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
+      return read(sessions.resolve(sessionToken, user), assemblyName, user);
+   }
+
+   /**
+    * The same read for a runtime the caller already holds, with no pairing session: the wiz
+    * mutation endpoints report the assembly's comparison on their own response
+    * ({@code CreateViewsheetResult.assemblyState}).
+    */
+   public Map<String, Object> read(RuntimeViewsheet rvs, String assemblyName, Principal user)
+      throws Exception
+   {
+      requireAssembly(rvs.getViewsheet(), assemblyName);
       String runtimeId = rvs.getID();
       DateComparisonPaneModel model =
          comparisonService.getDateComparison(runtimeId, assemblyName, user);
@@ -314,7 +326,8 @@ public class DateComparisonService {
     * {@code onlyShowMostRecentDate} whenever the caller leaves it unspecified, standard period or
     * not (see {@link #describeOnlyShowMostRecentDateDefaulted}).
     *
-    * <p>Refuses, before changing anything, an invalid or dropped share source (see
+    * <p>Refuses, before changing anything, an assembly whose Enable Date Comparison is off (see
+    * {@link #requireDateComparisonEnabled}), an invalid or dropped share source (see
     * {@link #requireValidShareTarget}) and chart-only options on a crosstab (see
     * {@link #requireChartOnlyOptionsOnChart}).
     */
@@ -325,6 +338,7 @@ public class DateComparisonService {
       Map<String, Object> result = new LinkedHashMap<>();
 
       List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         requireAssembly(rvs.getViewsheet(), assemblyName);
          DateComparisonPaneModel model =
             comparisonService.getDateComparison(runtimeId, assemblyName, user);
 
@@ -334,6 +348,7 @@ public class DateComparisonService {
                "dimension in its binding.");
          }
 
+         requireDateComparisonEnabled(rvs.getViewsheet(), assemblyName);
          requireValidShareTarget(rvs.getViewsheet(), assemblyName, comparison);
          requireChartOnlyOptionsOnChart(rvs.getViewsheet(), assemblyName, comparison);
 
@@ -368,6 +383,28 @@ public class DateComparisonService {
 
       ViewsheetSessionService.relayWarnings(result, warnings);
       return result;
+   }
+
+   /**
+    * Refuses a comparison on an assembly whose "Enable Date Comparison" property is off: the
+    * Composer offers no date comparison on such a chart or crosstab, and the engine ignores any
+    * comparison on it ({@link DateComparisonUtil#getDesignDateComparison}), so a saved one would
+    * silently never render. Only the target assembly's own flag counts, also when it names a
+    * {@code shareAssembly}: the engine never consults the share source's flag.
+    */
+   private static void requireDateComparisonEnabled(Viewsheet vs, String assemblyName) {
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+      VSAssemblyInfo info = assembly == null ? null : assembly.getVSAssemblyInfo();
+
+      if(info instanceof DataVSAssemblyInfo &&
+         !((DataVSAssemblyInfo) info).isDateComparisonEnabled())
+      {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' has Enable Date Comparison turned off " +
+            "(dateComparisonEnabled:false), so a date comparison would never apply to it. Call " +
+            "set_assembly_properties {assembly:'" + assemblyName + "', properties:" +
+            "{dateComparisonEnabled:true}} first, then set the date comparison again.");
+      }
    }
 
    /**
@@ -1243,10 +1280,23 @@ public class DateComparisonService {
                              String linkUri)
       throws Exception
    {
-      return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
+      return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         requireAssembly(rvs.getViewsheet(), assemblyName);
          ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
             comparisonService.clearDateComparison(runtimeId, assemblyName, linkUri, user,
-                                                  dispatcher)));
+                                                  dispatcher));
+      });
+   }
+
+   /**
+    * Every entry point takes an assembly name, so an unknown one is refused up front with the same
+    * message the other assembly tools use, instead of surfacing as a misleading "does not support
+    * date comparison", a bare {@code enabled:false}, or a generic server error.
+    */
+   private static void requireAssembly(Viewsheet vs, String assemblyName) {
+      if(vs == null || vs.getAssembly(assemblyName) == null) {
+         throw new IllegalArgumentException("Unknown assembly '" + assemblyName + "'.");
+      }
    }
 
    /**
@@ -1258,7 +1308,13 @@ public class DateComparisonService {
       throws Exception
    {
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
-      return rvs == null ? new ArrayList<>() : sharersOf(rvs.getViewsheet(), assemblyName);
+
+      if(rvs == null) {
+         return new ArrayList<>();
+      }
+
+      requireAssembly(rvs.getViewsheet(), assemblyName);
+      return sharersOf(rvs.getViewsheet(), assemblyName);
    }
 
    private static List<String> sharersOf(Viewsheet vs, String source) {

@@ -33,11 +33,13 @@ import inetsoft.uql.erm.*;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.jdbc.util.ConditionListHandler;
 import inetsoft.uql.jdbc.util.SQLTypes;
+import inetsoft.uql.jdbc.util.VarSQL;
 import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.*;
 import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.*;
 import inetsoft.util.script.FormulaContext;
 import inetsoft.util.script.ScriptEnv;
@@ -369,10 +371,12 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       //Only separates the condition list if it has no OR junctions
       if(onlyAndJunction) {
+         SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
+
          for(int i = 0; i < conds.getSize(); i += 2) {
             ConditionItem item = conds.getConditionItem(i);
 
-            if(!isConditionItemMergeable(item)) {
+            if(!isConditionItemMergeable(item, sqlHelper)) {
                conds.remove(i);
 
                if(i >= 0) {
@@ -450,7 +454,19 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       return mergeSuccess;
    }
 
-   private boolean isConditionItemMergeable(ConditionItem item) throws Exception {
+   /**
+    * Check if the condition is a "one of" that the data source can not execute (Mongo).
+    * Shared by the per-item and the whole-list mergeable checks so they stay in step.
+    */
+   private static boolean isOneOfUnsupported(XCondition xcond, SQLHelper sqlHelper) {
+      return xcond != null && sqlHelper != null &&
+         "mongo".equals(sqlHelper.getSQLHelperType()) &&
+         xcond.getOperation() == XCondition.ONE_OF;
+   }
+
+   private boolean isConditionItemMergeable(ConditionItem item, SQLHelper sqlHelper)
+      throws Exception
+   {
       DataRef ref = item.getAttribute();
       ref = findColumn(ref);
 
@@ -459,6 +475,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       }
 
       XCondition xcond = item.getXCondition();
+
+      if(isOneOfUnsupported(xcond, sqlHelper)) {
+         return false;
+      }
 
       if((xcond instanceof DateCondition) && !(xcond instanceof DateRange)) {
          return true;
@@ -1767,11 +1787,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          return sexp.isMergeable();
       }
 
-      if(!isExpressionMergeable(exp)) {
+      // expressions that refer to each other (a = field['b'], b = field['a']) are not mergeable
+      if(!mergeableVisiting.add(exp)) {
          return false;
       }
 
-      return getExpressionColumn(exp, format, false) != null;
+      try {
+         if(!isExpressionMergeable(exp)) {
+            return false;
+         }
+
+         return getExpressionColumn(exp, format, false) != null;
+      }
+      finally {
+         mergeableVisiting.remove(exp);
+      }
    }
 
    /**
@@ -1864,6 +1894,16 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * @return the contained attributes.
     */
    protected List<AttributeRef> getContainedAttributes(DataRef attr, boolean vonly) {
+      return getContainedAttributes(attr, vonly, Collections.newSetFromMap(new IdentityHashMap<>()));
+   }
+
+   /**
+    * @param visiting the expressions being resolved, used to stop expressions that refer to
+    *                 each other from recursing forever (Bug #81206).
+    */
+   private List<AttributeRef> getContainedAttributes(DataRef attr, boolean vonly,
+                                                     Set<DataRef> visiting)
+   {
       ColumnRef column = attr instanceof ColumnRef ? (ColumnRef) attr : null;
       attr = getBaseAttribute(attr);
       List<AttributeRef> list = null;
@@ -1876,7 +1916,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          if(list == null) {
-            list = getExprAttributes(attr, vonly, column);
+            if(!visiting.add(attr)) {
+               // circular reference between expressions, nothing more to contribute
+               return new ArrayList<>();
+            }
+
+            try {
+               list = getExprAttributes(attr, vonly, column, visiting);
+            }
+            finally {
+               visiting.remove(attr);
+            }
          }
 
          if(expr != null) {
@@ -1891,7 +1941,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       return list;
    }
 
-   private List<AttributeRef> getExprAttributes(DataRef attr, boolean vonly, ColumnRef column) {
+   private List<AttributeRef> getExprAttributes(DataRef attr, boolean vonly, ColumnRef column,
+                                                 Set<DataRef> visiting)
+   {
       List<AttributeRef> list = new ArrayList<>();
       Enumeration iter = column != null ? column.getExpAttributes() : attr.getAttributes();
 
@@ -1899,7 +1951,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          DataRef ref = (DataRef) iter.nextElement();
 
          if(ref instanceof ExpressionRef) {
-            list.addAll(getContainedAttributes(ref, vonly));
+            list.addAll(getContainedAttributes(ref, vonly, visiting));
             continue;
          }
 
@@ -1912,7 +1964,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          ref = convertAttributeInExpression(attr2, attr);
 
          if(ref instanceof ExpressionRef && ref != attr) {
-            list.addAll(getContainedAttributes(ref, vonly));
+            list.addAll(getContainedAttributes(ref, vonly, visiting));
             continue;
          }
 
@@ -2758,6 +2810,23 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    private String getExpressionColumn(ExpressionRef column, AttributeFormat format, boolean quote,
                                       boolean warnOnNull)
    {
+      if(!columnVisiting.add(column)) {
+         LOG.warn("Circular reference in expression column [" + getTable().getName() + ":" +
+                  column.toView() + "]: " + column.getExpression());
+         return null;
+      }
+
+      try {
+         return getExpressionColumn0(column, format, quote, warnOnNull);
+      }
+      finally {
+         columnVisiting.remove(column);
+      }
+   }
+
+   private String getExpressionColumn0(ExpressionRef column, AttributeFormat format,
+                                       boolean quote, boolean warnOnNull)
+   {
       boolean aliased = column instanceof AliasDataRef;
       ColumnSelection cols = getTable().getColumnSelection();
       UniformSQL sql = getUniformSQL();
@@ -3175,6 +3244,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * Validate the query.
     */
    protected void validate() {
+      // setColumnSelection() inside validateColumnSelection() drops the group/aggregate/sort
+      // inputs whose column no longer exists in the source; remember them to report the loss
+      AggregateInfo aggregateInfo = getAggregateInfo();
+      // the crosstab state is read first, validation may drop the aggregates it depends on
+      boolean crosstab = aggregateInfo.isCrosstab() || getTable() instanceof AbstractTableAssembly &&
+         ((AbstractTableAssembly) getTable()).isCrosstab();
+      Set<Object> storedInputs = Collections.newSetFromMap(new IdentityHashMap<>());
+      storedInputs.addAll(Arrays.asList(aggregateInfo.getGroups()));
+      storedInputs.addAll(Arrays.asList(aggregateInfo.getAggregates()));
+      storedInputs.addAll(Arrays.asList(getTable().getSortInfo().getSorts()));
+
       // validate select
       validateColumnSelection();
       ColumnSelection columns = getTable().getColumnSelection();
@@ -3183,7 +3263,6 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       ConditionList conds = getPreConditionList();
 
       // validate group by
-      AggregateInfo aggregateInfo = getAggregateInfo();
       aggregateInfo.validate(columns);
 
       // validate having
@@ -3193,11 +3272,71 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       // validate order by
       SortInfo sortInfo = getTable().getSortInfo();
       sortInfo.validate(columns);
+      warnDroppedInputs(storedInputs, aggregateInfo, crosstab);
 
       // validate ranking
       wrapper = getRankingConditionList();
       conds = wrapper.getConditionList();
       validateRanking(conds);
+   }
+
+   /**
+    * Tell the user which stored group, aggregate and sort inputs validate() dropped because
+    * their column no longer exists in the source table. Without this the table silently
+    * loses those columns, e.g. an aggregate mirror whose upstream column was removed.
+    * Only runtime worksheet queries warn; the tables a viewsheet runtime executes, vpm
+    * filtered queries, crosstabs and calc/expression inputs are left alone.
+    */
+   private void warnDroppedInputs(Set<Object> storedInputs, AggregateInfo aggregateInfo,
+                                  boolean crosstab)
+   {
+      if(!AssetQuerySandbox.isRuntimeMode(mode) || crosstab ||
+         box.getVPMUser() != null ||
+         box.getViewsheetSandbox() != null && box.getViewsheetSandbox().isRuntime())
+      {
+         return;
+      }
+
+      Set<Object> kept = Collections.newSetFromMap(new IdentityHashMap<>());
+      kept.addAll(Arrays.asList(aggregateInfo.getGroups()));
+      kept.addAll(Arrays.asList(aggregateInfo.getAggregates()));
+      kept.addAll(Arrays.asList(getTable().getSortInfo().getSorts()));
+
+      for(Object input : storedInputs) {
+         if(kept.contains(input)) {
+            continue;
+         }
+
+         String message = upstreamColumnLossMessage(getTable().getName(), input);
+
+         if(message != null) {
+            CoreTool.addUserWarning(message);
+         }
+      }
+   }
+
+   /**
+    * The warning for a stored group, aggregate or sort input that was dropped because its column
+    * no longer exists in the source table, or {@code null} when the input is one that is never
+    * reported (composite aggregates, expression, calc and alias references). Shared with the
+    * worksheet agent's refresh and preview checks so they word and filter the loss identically.
+    */
+   public static String upstreamColumnLossMessage(String tableName, Object input) {
+      DataRef ref = input instanceof GroupRef ? ((GroupRef) input).getDataRef() :
+         input instanceof AggregateRef ? ((AggregateRef) input).getDataRef() :
+         input instanceof SortRef ? ((SortRef) input).getDataRef() : null;
+
+      if(input instanceof CompositeAggregateRef || ref == null || ref.isExpression() ||
+         ref instanceof CalculateRef || VSUtil.isAggregateCalc(ref) ||
+         ref instanceof ColumnRef && ((ColumnRef) ref).getDataRef() instanceof AliasDataRef)
+      {
+         return null;
+      }
+
+      String kind = input instanceof GroupRef ? "group" :
+         input instanceof AggregateRef ? "aggregate" : "sort";
+      return Catalog.getCatalog().getString(
+         "viewer.worksheet.upstreamColumnMissing", tableName, ref.getName(), kind);
    }
 
    /**
@@ -3288,10 +3427,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
          XCondition xcond = item.getXCondition();
 
-         if(xcond != null && sqlHelper != null && "mongo".equals(sqlHelper.getSQLHelperType())) {
-            if(xcond.getOperation() == XCondition.ONE_OF) {
-               return false;
-            }
+         if(isOneOfUnsupported(xcond, sqlHelper)) {
+            return false;
          }
 
          if((xcond instanceof DateCondition) && !(xcond instanceof DateRange)) {
@@ -3457,6 +3594,27 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if the aggregates contain two or more count distinct and the database cannot
+    * run them in one ungrouped select (Derby).
+    */
+   private boolean isMultiDistinctUnsupported(AggregateRef[] aggregates) {
+      int distinct = 0;
+
+      for(AggregateRef aggregate : aggregates) {
+         if(aggregate.getFormula() == AggregateFormula.COUNT_DISTINCT) {
+            distinct++;
+         }
+      }
+
+      if(distinct < 2) {
+         return false;
+      }
+
+      SQLHelper helper = getSQLHelper(getUniformSQL());
+      return helper != null && "derby".equals(helper.getSQLHelperType());
+   }
+
+   /**
     * Check if the group information is mergeable.
     * @return <tt>true</tt> if mergeable, <tt>false</tt> otherwise.
     */
@@ -3517,6 +3675,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
             return false;
          }
+      }
+
+      // Derby rejects more than one DISTINCT aggregate in a select without a group by
+      // ("Multiple DISTINCT aggregates are not supported at this time"), which the
+      // per-aggregate check above cannot see, so aggregate the set in memory. Grouped
+      // queries and other databases are unaffected.
+      if(groups.length == 0 && isMultiDistinctUnsupported(aggregates)) {
+         return false;
       }
 
       // if precondition/expression requires to add non-group column,
@@ -4481,21 +4647,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                      vval = null;
                   }
 
-                  if(vval instanceof Object[]) {
-                     Object[] objs = (Object[]) vval;
-
-                     if(objs.length > 0) {
-                        for(int i = 0; i < objs.length - 1; i++) {
-                           valStr += AbstractCondition.getValueSQLString(
-                              objs[i]) + ",";
-                        }
-
-                        valStr += AbstractCondition.getValueSQLString(
-                           objs[objs.length - 1]);
-                     }
-                  }
-                  else if(vval != null){
-                     valStr = AbstractCondition.getValueSQLString(vval);
+                  if(vval != null) {
+                     // the value is spliced as SQL text that VarSQL never sees,
+                     // so escape its string literals here (Bug #79742)
+                     valStr = getSQLLiteral(vval, isBackslashEscapeChar());
                   }
 
                   exp = valStr == null || valStr.length() == 0 ? exp :
@@ -4526,6 +4681,44 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             String text = AbstractCondition.getValueSQLString(val);
             return new XExpression(text, XExpression.EXPRESSION);
          }
+      }
+
+      /**
+       * Get the SQL text of a variable value spliced into an SQL expression. It is
+       * {@link AbstractCondition#getValueSQLString} with every string escaped for the
+       * query's dialect, also inside an array (an IN list).
+       */
+      private String getSQLLiteral(Object value, boolean backslashEscape) {
+         if(value instanceof String) {
+            return "'" + VarSQL.escapeSQLLiteralValue((String) value, '\'', backslashEscape) +
+               "'";
+         }
+         else if(value instanceof Object[]) {
+            Object[] arr = (Object[]) value;
+            StringBuilder builder = new StringBuilder();
+
+            for(int i = 0; i < arr.length; i++) {
+               if(i != 0) {
+                  builder.append(",");
+               }
+
+               builder.append(getSQLLiteral(arr[i], backslashEscape));
+            }
+
+            return builder.toString();
+         }
+
+         return AbstractCondition.getValueSQLString(value);
+      }
+
+      /**
+       * Check if the dialect of the query's data source treats a backslash as an
+       * escape character in a string literal (e.g. MySQL), as JDBCHandler does for VarSQL.
+       */
+      private boolean isBackslashEscapeChar() {
+         UniformSQL sql = getUniformSQL();
+         SQLHelper helper = sql == null ? null : PreAssetQuery.this.getSQLHelper(sql);
+         return helper != null && helper.isBackslashEscapeChar();
       }
 
       /**
@@ -5197,6 +5390,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    private transient Boolean sqlite;
    private Map<DataRef, ColumnRef> colmap = new HashMap<>(); // optimization
    private Map<Tuple, Object> exprAttrs = new Object2ObjectOpenHashMap<>();
+   private final Set<ExpressionRef> mergeableVisiting =
+      Collections.newSetFromMap(new IdentityHashMap<>());
+   private final Set<ExpressionRef> columnVisiting =
+      Collections.newSetFromMap(new IdentityHashMap<>());
    private Map<String, List<AttributeRef>> expr2Attrs = new Object2ObjectOpenHashMap<>();
 
    private static final Logger LOG = LoggerFactory.getLogger(PreAssetQuery.class);

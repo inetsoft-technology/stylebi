@@ -192,7 +192,20 @@ class SheetOpenServiceTest {
       JoinSession opened = service.openBaseWorksheet("tok-vs", principal(), true);
 
       verify(sheetSessions).close("tok-ws-held");
+      // Bug #80372: the discarded session's tab must be told its agent is gone.
+      verify(broadcast).sendAgentInactive(argThat(s -> "tok-ws-held".equals(s.sessionToken())));
       assertEquals(SheetType.WORKSHEET, opened.sheetType());
+      assertEquals("ws-runtime-1", opened.runtimeId());
+   }
+
+   /** Bug #80372: a failing tab-bar notification must not abort the open that follows. */
+   @Test
+   void forceStillOpensWhenNotifyingTheHeldSessionsTabFails() throws Exception {
+      SheetOpenService service = serviceWithBase(worksheetEntry(), true, "ws-existing");
+      doThrow(new RuntimeException("boom")).when(broadcast).sendAgentInactive(any());
+
+      JoinSession opened = service.openBaseWorksheet("tok-vs", principal(), true);
+
       assertEquals("ws-runtime-1", opened.runtimeId());
    }
 
@@ -207,6 +220,7 @@ class SheetOpenServiceTest {
       service.openBaseWorksheet("tok-vs", principal(), true);
 
       verify(sheetSessions, never()).close(anyString());
+      verify(broadcast, never()).sendAgentInactive(any());
    }
 
    /**
@@ -274,6 +288,18 @@ class SheetOpenServiceTest {
       OpenComposerAssetCommand sent = (OpenComposerAssetCommand) command.getValue();
       assertTrue(sent.agentActive());
       assertEquals(PairingUtil.label(opened.ownerIdentity()), sent.agentOwnerLabel());
+   }
+
+   /** Bug #80383: the base worksheet is linked to a viewsheet sandbox; its tab must not own it. */
+   @Test
+   void openBaseWorksheetCommandDoesNotCloseTheRuntimeOnTabClose() throws Exception {
+      SheetOpenService service = serviceWithBase(worksheetEntry(), true, null);
+
+      service.openBaseWorksheet("tok-vs", principal());
+
+      ArgumentCaptor<Object> command = ArgumentCaptor.forClass(Object.class);
+      verify(broadcast).sendToComposer(eq("sock-1"), command.capture());
+      assertFalse(((OpenComposerAssetCommand) command.getValue()).closeRuntimeOnTabClose());
    }
 
    /**
@@ -484,6 +510,21 @@ class SheetOpenServiceTest {
       OpenComposerAssetCommand sent = (OpenComposerAssetCommand) command.getValue();
       assertTrue(sent.agentActive());
       assertEquals(PairingUtil.label(created.ownerIdentity()), sent.agentOwnerLabel());
+   }
+
+   /** Bug #80383: an agent-created viewsheet's tab owns its runtime, so closing it closes it. */
+   @Test
+   void createViewsheetCommandClosesTheRuntimeOnTabClose() throws Exception {
+      AssetEntry wsEntry = new AssetEntry(
+         inetsoft.uql.asset.AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
+         "Sample Queries/customers", null);
+      SheetOpenService service = createViewsheetService(SheetType.WORKSHEET, wsEntry, true);
+
+      service.createViewsheet("tok-acting", principal(), null);
+
+      ArgumentCaptor<Object> command = ArgumentCaptor.forClass(Object.class);
+      verify(broadcast).sendToComposer(eq("sock-1"), command.capture());
+      assertTrue(((OpenComposerAssetCommand) command.getValue()).closeRuntimeOnTabClose());
    }
 
    @Test
@@ -856,6 +897,18 @@ class SheetOpenServiceTest {
       assertEquals(PairingUtil.label(created.ownerIdentity()), sent.agentOwnerLabel());
    }
 
+   /** Bug #80383: an agent-created worksheet's tab owns its runtime, so closing it closes it. */
+   @Test
+   void createWorksheetCommandClosesTheRuntimeOnTabClose() throws Exception {
+      SheetOpenService service = createWorksheetService(SheetType.WORKSHEET, true);
+
+      service.createWorksheet("tok-acting", principal());
+
+      ArgumentCaptor<Object> command = ArgumentCaptor.forClass(Object.class);
+      verify(broadcast).sendToComposer(eq("sock-1"), command.capture());
+      assertTrue(((OpenComposerAssetCommand) command.getValue()).closeRuntimeOnTabClose());
+   }
+
    @Test
    void createWorksheetRefusesWhenActingSessionIsUnresolvable() {
       SheetOpenService service = createWorksheetService(SheetType.WORKSHEET, true);
@@ -949,7 +1002,7 @@ class SheetOpenServiceTest {
 
          SheetSessionService sheetSessions = mock(SheetSessionService.class);
          this.sheetSessions = sheetSessions;
-         when(sheetSessions.resolve(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
+         when(sheetSessions.resolveActing(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
 
          JoinSession newWsSession = new JoinSession(
             "tok-ws-new", "ws-runtime-new", OWNER, SheetType.WORKSHEET, 0L,
@@ -1047,7 +1100,7 @@ class SheetOpenServiceTest {
 
          SheetSessionService sheetSessions = mock(SheetSessionService.class);
          this.sheetSessions = sheetSessions;
-         when(sheetSessions.resolve(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
+         when(sheetSessions.resolveActing(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
 
          JoinSession newVsSession = new JoinSession(
             "tok-vs-new", "vs-runtime-new", OWNER, SheetType.VIEWSHEET, 0L,

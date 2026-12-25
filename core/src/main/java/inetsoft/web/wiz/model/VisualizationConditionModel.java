@@ -168,6 +168,20 @@ public class VisualizationConditionModel {
       }
 
       /**
+       * Returns a copy of this spec that names {@code newField}; every other setting is kept.
+       */
+      public ConditionSpec withField(String newField) {
+         return new ConditionSpec(newField, aggregateFormula, secondaryField, nOrP, dateGroupLevel,
+                                  negated, operation, equal, values);
+      }
+
+      /** Returns a copy of this spec with {@code newValues}; every other setting is kept. */
+      public ConditionSpec withValues(List<ValueSpec> newValues) {
+         return new ConditionSpec(field, aggregateFormula, secondaryField, nOrP, dateGroupLevel,
+                                  negated, operation, equal, newValues);
+      }
+
+      /**
        * Aggregation function for aggregate conditions (e.g., Sum, Average, Count, Max, Min).
        */
       public String getAggregateFormula() {

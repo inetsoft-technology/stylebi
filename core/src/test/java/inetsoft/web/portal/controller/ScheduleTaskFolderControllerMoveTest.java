@@ -60,6 +60,9 @@ class ScheduleTaskFolderControllerMoveTest {
       when(principal.getName()).thenReturn(ALICE.convertToKey());
       when(scheduleService.canDeleteTask(any(ScheduleTask.class), any())).thenReturn(true);
       when(folderService.checkFolderPermission(anyString(), any(), any())).thenReturn(true);
+      // the permission check lives in the folder service, shared with the wiz routes: the mock
+      // runs the real check against the stubbed lookups
+      doCallRealMethod().when(folderService).checkMoveTaskPermission(any(), any(), any());
    }
 
    @Test

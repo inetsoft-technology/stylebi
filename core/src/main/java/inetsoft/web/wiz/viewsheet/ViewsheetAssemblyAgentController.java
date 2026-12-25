@@ -17,6 +17,8 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
+import inetsoft.report.composition.event.AssetEventUtil;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -27,6 +29,7 @@ import inetsoft.web.composer.model.vs.ColumnOptionDialogModel;
 import inetsoft.web.composer.model.vs.EditorModel;
 import inetsoft.web.composer.vs.controller.VSLayoutService;
 import inetsoft.web.wiz.WizUtil;
+import inetsoft.web.wiz.service.ExportCellCapScanner;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.viewsheet.model.LayoutModel;
 import inetsoft.web.wiz.viewsheet.model.ParameterModel;
@@ -35,8 +38,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import inetsoft.analytic.composition.ViewsheetService;
@@ -48,7 +53,9 @@ import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.FileFormatInfo;
+import inetsoft.uql.viewsheet.GaugeVSAssembly;
 import inetsoft.uql.viewsheet.TableDataVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSBookmark;
@@ -60,32 +67,46 @@ import inetsoft.report.io.viewsheet.excel.CSVUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.InvalidUserException;
 import inetsoft.util.MessageException;
+import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.AuditRecordUtils;
 import inetsoft.util.audit.BookmarkRecord;
+import inetsoft.util.gui.ObjectInfo;
 import inetsoft.util.script.ScriptException;
 import inetsoft.web.composer.ws.dialog.WorksheetPropertyDialogService;
+import inetsoft.web.admin.content.repository.RepletRegistryService;
 import inetsoft.web.composer.vs.dialog.ViewsheetPropertyDialogService;
 import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.event.ImmutableVSEditBookmarkEvent;
 import inetsoft.web.viewsheet.event.VSEditBookmarkEvent;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.VSBookmarkService;
 import inetsoft.web.viewsheet.service.ExportInProgressException;
+import inetsoft.web.viewsheet.controller.AssemblyImageService;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
+import inetsoft.web.wiz.script.InFlightViewsheetExport;
 import inetsoft.web.wiz.script.ScriptImageService;
+import inetsoft.web.wiz.service.WizRenderHoldsExportException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -132,7 +153,10 @@ public class ViewsheetAssemblyAgentController {
                                    CalendarDisplayService calendarService,
                                    InputValueService inputService,
                                    AssemblyMaxModeService maxModeService,
+                                   SelectionLayoutService selectionLayoutService,
                                    FormTableRowService formTableRowService,
+                                   FormTableImportService formTableImportService,
+                                   EmbeddedTableCellService embeddedTableCellService,
                                    ColumnOptionService columnOptionService,
                                    ParameterCollectionService parameterCollectionService,
                                    ParameterValueService parameterValueService,
@@ -147,8 +171,12 @@ public class ViewsheetAssemblyAgentController {
                                    VSBookmarkService vsBookmarkService,
                                    VSExportService exportService,
                                    SecurityEngine securityEngine,
-                                   ViewsheetPropertyDialogService viewsheetPropertyDialogService)
+                                   ViewsheetPropertyDialogService viewsheetPropertyDialogService,
+                                   RepletRegistryService repletRegistryService,
+                                   ViewsheetImageUploadService imageUploadService)
    {
+      this.imageUploadService = imageUploadService;
+      this.repletRegistryService = repletRegistryService;
       this.feature = feature;
       this.joinService = joinService;
       this.sessionService = sessionService;
@@ -171,8 +199,12 @@ public class ViewsheetAssemblyAgentController {
       this.selectionService = selectionService;
       this.calendarService = calendarService;
       this.inputService = inputService;
+      this.outputValueService = new OutputValueService(sessions);
       this.maxModeService = maxModeService;
+      this.selectionLayoutService = selectionLayoutService;
       this.formTableRowService = formTableRowService;
+      this.formTableImportService = formTableImportService;
+      this.embeddedTableCellService = embeddedTableCellService;
       this.columnOptionService = columnOptionService;
       this.parameterCollectionService = parameterCollectionService;
       this.parameterValueService = parameterValueService;
@@ -211,10 +243,28 @@ public class ViewsheetAssemblyAgentController {
     *                      going through {@link SheetJoinService#join}, so there is no co-occupancy
     *                      computation to report (a freshly-minted runtime cannot yet have another
     *                      session on it).
+    * @param connectionMode {@code "VIEWER"} when the joined runtime is a portal Viewer runtime
+    *                      (the session is read + export only, see {@code ViewerModePolicy}),
+    *                      otherwise {@code "PAIRED"}. Always {@code "PAIRED"} on the responses
+    *                      that open a brand-new design runtime ({@link #openBaseWorksheet},
+    *                      {@link #createViewsheet}). A client that predates the field ignores it.
     */
    public record JoinResponse(String sessionToken, String runtimeId, String ownerIdentity,
                               String sheetType, EditorContext editorContext, String sheetLabel,
-                              Integer concurrentSessionCount) {}
+                              Integer concurrentSessionCount, String connectionMode) {
+      /**
+       * Back-compat constructor predating {@code connectionMode} -- defaults it to
+       * {@code "PAIRED"} (a design session), the only mode there was, so every hand-built
+       * {@code new JoinResponse(...)} that opens a design runtime stays as it was.
+       */
+      public JoinResponse(String sessionToken, String runtimeId, String ownerIdentity,
+                          String sheetType, EditorContext editorContext, String sheetLabel,
+                          Integer concurrentSessionCount)
+      {
+         this(sessionToken, runtimeId, ownerIdentity, sheetType, editorContext, sheetLabel,
+              concurrentSessionCount, JoinSession.ConnectionMode.PAIRED.name());
+      }
+   }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/join")
    public JoinResponse join(@RequestBody JoinRequest body, Principal user) throws PairingException {
@@ -223,7 +273,8 @@ public class ViewsheetAssemblyAgentController {
       JoinSession session = outcome.session();
       return new JoinResponse(session.sessionToken(), session.runtimeId(), session.ownerIdentity(),
                               session.sheetType().name().toLowerCase(), session.editorContext(),
-                              outcome.sheetLabel(), outcome.concurrentSessionCount());
+                              outcome.sheetLabel(), outcome.concurrentSessionCount(),
+                              session.connectionMode().name());
    }
 
    /** {@code force} closes a worksheet session already held for this identity instead of
@@ -331,6 +382,79 @@ public class ViewsheetAssemblyAgentController {
                               null, null);
    }
 
+   /**
+    * Request body for the open-sheet endpoint.
+    *
+    * @param fromSessionToken the already-paired session (worksheet or viewsheet) whose browser
+    *                         connection the opened sheet reuses
+    * @param type             {@code viewsheet} or {@code worksheet}
+    * @param path             the saved asset's repository path, e.g. {@code "Sales/Dashboard"}
+    * @param scope            {@code global} (default) or {@code user}
+    * @param force            worksheets only: close the worksheet session already held instead of
+    *                         refusing
+    */
+   public record OpenSheetRequest(String fromSessionToken, String type, String path, String scope,
+                                  Boolean force) {}
+
+   /**
+    * The {@link JoinResponse} fields plus {@code warnings}: what loading a worksheet reported
+    * (an outer mirror that could not be refreshed from its source, a worksheet locked by another
+    * user). Empty for a clean open and always empty for a viewsheet.
+    */
+   public record OpenSheetResponse(String sessionToken, String runtimeId, String ownerIdentity,
+                                   String sheetType, EditorContext editorContext,
+                                   String sheetLabel, Integer concurrentSessionCount,
+                                   List<String> warnings) {}
+
+   /**
+    * {@code open_viewsheet} / {@code open_worksheet}. Opens a SAVED viewsheet or worksheet by path
+    * into a new runtime and pairs the caller to it through the ALREADY-PAIRED session named by
+    * {@code fromSessionToken}, with the same permission checks as the Composer's own Open (see
+    * {@link SheetOpenService#openSavedSheet}). The asset is named only by {@code type}, {@code path}
+    * and {@code scope}; no identifier string or entry property is accepted from the caller.
+    */
+   @PostMapping("/api/wiz/v1/agent/sheet/open")
+   public OpenSheetResponse openSheet(@RequestBody OpenSheetRequest body, Principal user)
+      throws Exception
+   {
+      requireEnabled();
+
+      if(body == null) {
+         throw new PairingException("Provide fromSessionToken, type and path.");
+      }
+
+      String type = body.type() == null ? "" : body.type().trim().toLowerCase(Locale.ROOT);
+      SheetType sheetType;
+
+      if("viewsheet".equals(type)) {
+         sheetType = SheetType.VIEWSHEET;
+      }
+      else if("worksheet".equals(type)) {
+         sheetType = SheetType.WORKSHEET;
+      }
+      else {
+         throw new PairingException(
+            "'type' must be \"viewsheet\" or \"worksheet\" (got \"" + body.type() + "\").");
+      }
+
+      SheetOpenService.OpenedSheet opened;
+
+      try {
+         opened = openService.openSavedSheet(body.fromSessionToken(), user, sheetType, body.path(),
+                                             body.scope(), Boolean.TRUE.equals(body.force()));
+      }
+      catch(IllegalArgumentException e) {
+         throw new PairingException(e.getMessage(), e);
+      }
+
+      JoinSession session = opened.session();
+      return new OpenSheetResponse(session.sessionToken(), session.runtimeId(),
+                                   session.ownerIdentity(),
+                                   session.sheetType().name().toLowerCase(),
+                                   session.editorContext(), body.path().trim(), null,
+                                   opened.warnings());
+   }
+
    @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/model")
    public ViewsheetModel model(@PathVariable String sessionToken, Principal user)
       throws PairingException
@@ -379,7 +503,71 @@ public class ViewsheetAssemblyAgentController {
       return formatService.setFormat(sessionToken, user, request, linkUri);
    }
 
-   public record ImageResponse(String image, String format, int width, int height, String note) {}
+   /**
+    * Several format writes as one undo step ({@code copy_format}, Bug #82419). Each part is the
+    * body of a {@link #format} or {@link #setChartRegionFormat} call and is applied through the
+    * same code, but the whole copy adds a single checkpoint; see
+    * {@link ViewsheetFormatService#copyFormat}.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/format/copy")
+   public ViewsheetFormatService.FormatCopyResult formatCopy(
+      @PathVariable String sessionToken,
+      @RequestBody ViewsheetFormatService.FormatCopyRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return formatService.copyFormat(sessionToken, user, request, linkUri);
+   }
+
+   /**
+    * Reads back the format stored for one target ({@code get_format}); the read counterpart of
+    * {@link #format}.
+    */
+   @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/format/read")
+   public Map<String, Object> getFormat(
+      @PathVariable String sessionToken,
+      @RequestParam(required = false) String assembly,
+      @RequestParam(required = false) String target,
+      @RequestParam(required = false) String field,
+      @RequestParam(required = false) Integer level,
+      Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return formatService.getFormat(
+         sessionToken, user,
+         new ViewsheetFormatService.FormatReadRequest(assembly, target, field, level));
+   }
+
+   /** Writes the font/colour of one chart text sub-region (axis labels/title, legend, target). */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/region/format")
+   public ViewsheetFormatService.ChartRegionFormatResult setChartRegionFormat(
+      @PathVariable String sessionToken,
+      @RequestBody ViewsheetFormatService.ChartRegionFormatRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return formatService.setChartRegionFormat(sessionToken, user, request, linkUri);
+   }
+
+   /** Reads back the effective font/colour of one chart text sub-region. */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/region/format/read")
+   public ViewsheetFormatService.ChartRegionFormatResult getChartRegionFormat(
+      @PathVariable String sessionToken,
+      @RequestBody ViewsheetFormatService.ChartRegionFormatRequest request,
+      Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return formatService.getChartRegionFormat(sessionToken, user, request);
+   }
+
+   public record ImageResponse(String image, String format, int width, int height, String note,
+                               int naturalWidth, int naturalHeight, double scale) {}
 
    @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/image")
    public ImageResponse image(@PathVariable String sessionToken,
@@ -401,7 +589,10 @@ public class ViewsheetAssemblyAgentController {
       catch(ScriptException e) {
          throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
       }
-      catch(ExportInProgressException | InvalidUserException e) {
+      catch(ExportInProgressException e) {
+         throw mapExportInProgress(e, rvs, user);
+      }
+      catch(InvalidUserException e) {
          throw e;
       }
       catch(MessageException e) {
@@ -410,17 +601,54 @@ public class ViewsheetAssemblyAgentController {
 
       return new ImageResponse(Base64.getEncoder().encodeToString(image.pngBytes()),
                                image.isPng() ? "png" : "svg",
-                               image.width(), image.height(), image.note());
+                               image.width(), image.height(), image.note(),
+                               image.naturalWidth(), image.naturalHeight(), image.scale());
    }
 
+   /**
+    * One {@code list_bookmarks} entry. {@code ownerAlias} and {@code label} mirror what the
+    * Viewer's bookmark pane shows ({@code VSBookmarkService.getBookmarks}); the three times are
+    * ISO-8601 UTC instants, null when the store holds no value (Home has none).
+    */
    public record BookmarkInfo(String name, String type, String owner, boolean readOnly,
-                              boolean isDefault, boolean isCurrent) {}
+                              boolean isDefault, boolean isCurrent, String ownerAlias,
+                              String label, String createdTime, String lastModified,
+                              String lastAccessed)
+   {
+      public BookmarkInfo(String name, String type, String owner, boolean readOnly,
+                          boolean isDefault, boolean isCurrent)
+      {
+         this(name, type, owner, readOnly, isDefault, isCurrent, null, name, null, null, null);
+      }
+   }
 
-   public record SaveBookmarkRequest(String name, String type, Boolean readOnly) {}
+   public record SaveBookmarkRequest(String name, String type, Boolean readOnly,
+                                     String onConflict, String owner)
+   {
+      public SaveBookmarkRequest(String name, String type, Boolean readOnly) {
+         this(name, type, readOnly, null, null);
+      }
+   }
+
+   /**
+    * What {@code update_bookmark} detected and did: {@code conflict} is {@code none|modified|
+    * deleted} (what the server found before writing), {@code resolution} is {@code none|override|
+    * readd} (what {@code onConflict} caused), {@code owner} the bare owner name written under.
+    */
+   public record UpdateBookmarkResult(String conflict, String resolution, String owner) {}
 
    public record BookmarkNameRequest(String name) {}
 
-   public record GotoBookmarkRequest(String name, String owner) {}
+   /**
+    * @param discardPending Bug #80876: true to go to the bookmark even though a Form table holds
+    *                       pending (not yet applied) edits, which the bookmark's reset drops.
+    *                       Null (absent) when the caller does not pass it, as older plugins do.
+    */
+   public record GotoBookmarkRequest(String name, String owner, Boolean discardPending) {
+      public GotoBookmarkRequest(String name, String owner) {
+         this(name, owner, null);
+      }
+   }
 
    public record RenameBookmarkRequest(String name, String newName, String type, Boolean readOnly,
                                         Boolean confirmed) {}
@@ -446,6 +674,8 @@ public class ViewsheetAssemblyAgentController {
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
       VSBookmark.DefaultBookmark defaultBookmark = rvs.getDefaultBookmark();
       VSBookmarkInfo opened = rvs.getOpenedBookmark();
+      boolean security = securityEngine.isSecurityEnabled();
+      IdentityID self = ownerOf(user);
 
       // "(Home)" is reported the way VSBookmarkService.getBookmarks reports it to the native
       // bookmark panel: always shared, and current whenever no other bookmark is opened (a
@@ -456,12 +686,23 @@ public class ViewsheetAssemblyAgentController {
             boolean openedMatch = opened != null && info.getName().equals(opened.getName()) &&
                java.util.Objects.equals(info.getOwner(), opened.getOwner());
 
+            // same label rule as VSBookmarkService.getBookmarks: another user's bookmark reads
+            // "name(ownerAlias)" when security is enabled, the caller's own and Home read "name"
+            String alias = !home && security ? userAlias(info.getOwner()) : null;
+            boolean foreign = info.getOwner() != null && !info.getOwner().equals(self);
+            String label = home ? Catalog.getCatalog().getString(info.getName()) :
+               alias == null || alias.isEmpty() || !foreign ? info.getName() :
+               info.getName() + "(" + alias + ")";
+
             return new BookmarkInfo(
                info.getName(), home ? "shared" : toTypeString(info.getType()),
                info.getOwner() == null ? null : info.getOwner().getName(), info.isReadOnly(),
                defaultBookmark != null && info.getName().equals(defaultBookmark.getName()) &&
                   java.util.Objects.equals(info.getOwner(), defaultBookmark.getOwner()),
-               home ? opened == null || openedMatch : openedMatch);
+               home ? opened == null || openedMatch : openedMatch,
+               alias, label, isoTime(home ? -1 : info.getCreateTime()),
+               isoTime(home ? -1 : info.getLastModified()),
+               isoTime(home ? -1 : info.getLastAccessed()));
          })
          .collect(Collectors.toList());
    }
@@ -484,6 +725,7 @@ public class ViewsheetAssemblyAgentController {
       boolean readOnly = request.readOnly() == null || request.readOnly();
 
       sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         requireBookmarkPermission(user, "create_bookmark");
          requireSharePermission(rvs, type, VSBookmarkInfo.PRIVATE, false, user, "create_bookmark");
 
          if(rvs.containsBookmark(name, ownerOf(user))) {
@@ -510,80 +752,368 @@ public class ViewsheetAssemblyAgentController {
     * itself and never detect anything.
     */
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/bookmarks/update")
-   public void updateBookmark(@PathVariable String sessionToken,
-                              @RequestBody SaveBookmarkRequest request, Principal user)
+   public UpdateBookmarkResult updateBookmark(@PathVariable String sessionToken,
+                                              @RequestBody SaveBookmarkRequest request,
+                                              Principal user)
       throws Exception
    {
       requireEnabled();
       String name = requireBookmarkName(request.name(), "update_bookmark");
+      String onConflict = normalizeOnConflict(request.onConflict());
+      String ownerArg = requireBareOwner(request.owner(), "update_bookmark");
+      AtomicReference<UpdateBookmarkResult> result = new AtomicReference<>();
 
       sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
-         IdentityID owner = ownerOf(user);
+         result.set(updateBookmarkIn(rvs, name, request, onConflict, ownerArg, user, dispatcher));
+      });
 
-         if(rvs.bookmarkUpdated(name, owner)) {
-            throw new IllegalArgumentException(
-               "update_bookmark: bookmark '" + name + "' was modified by someone else since it " +
-               "was last read. Call list_bookmarks to see its current state before overwriting it.");
-         }
+      return result.get();
+   }
 
-         if(!rvs.checkBookmark(name, owner)) {
-            // checkBookmark alone can't distinguish "deleted since this session last saw it" from
-            // "never existed" -- it's a stateless, always-fresh existence check with no reference
-            // to this session's own cached baseline. getBookmarkInfo is a side-effect-free read of
-            // that cached baseline: non-null means this session did know the name, so a fresh
-            // "not found" here means someone else deleted it; null means it falls through to
-            // requireOwnBookmark's own generic not-found message below (an ordinary typo, or a
-            // name that never existed, must not be misreported as a deletion).
-            if(rvs.getBookmarkInfo(name, owner) != null) {
+   private UpdateBookmarkResult updateBookmarkIn(RuntimeViewsheet rvs, String name,
+                                                 SaveBookmarkRequest request, String onConflict,
+                                                 String ownerArg, Principal user,
+                                                 CommandDispatcher dispatcher)
+      throws Exception
+   {
+      // Redmine #81326: first, so no override, re-add or "(Home)" dashboard write can precede it.
+      requireBookmarkPermission(user, "update_bookmark");
+      IdentityID caller = ownerOf(user);
+      requireFirstOpenerForHome(rvs, name, caller, "update_bookmark");
+      boolean override = "override".equals(onConflict);
+      boolean readd = "readd".equals(onConflict);
+
+      // Deleted / Re-add detection runs BEFORE the owner-visibility rule below: a deleted
+      // bookmark is no longer in the visible list, so that rule would reject exactly the
+      // caller's own name here. The cached baseline is read first, before anything (e.g.
+      // bookmarkWritable) refreshes it.
+      if(onConflict != null && !VSBookmark.HOME_BOOKMARK.equals(name)) {
+         if(ownerArg == null || ownerArg.equals(caller.getName())) {
+            VSBookmarkInfo baseline = rvs.getBookmarkInfo(name, caller);
+
+            if(baseline != null && !rvs.checkBookmark(name, caller)) {
+               if(readd) {
+                  return readdOwnBookmark(rvs, name, baseline, request, caller, user);
+               }
+
                throw new IllegalArgumentException(
-                  "update_bookmark: bookmark '" + name + "' was deleted by someone else. Use " +
-                  "create_bookmark if you want to recreate it.");
+                  "update_bookmark: bookmark '" + name + "' was deleted by someone else, so " +
+                  "onConflict 'override' does not apply. Pass onConflict:'readd' to restore " +
+                  "it with its previous type/readOnly, or use create_bookmark.");
             }
          }
 
-         IdentityID targetOwner = requireOwnBookmark(rvs, name, user, "update_bookmark",
-            "no bookmark named '" + name + "' exists yet. Use create_bookmark for a new one.");
+         requireNotDeletedByOtherOwner(rvs, name, ownerArg, caller, user);
+      }
 
-         // 'type'/'readOnly' omitted means "leave the existing visibility alone" -- refresh the
-         // captured state only. Only defaulted (private/read-only) when there is, unexpectedly,
-         // no existing bookmark to read a current value from. Scoped to the RESOLVED TARGET
-         // owner (which may be someone else's bookmark being overridden) rather than the
-         // caller, so an override without 'type'/'readOnly' inherits the existing shared
-         // bookmark's own values, not a nonexistent caller-owned one.
-         VSBookmarkInfo existing = visibleBookmarks(rvs, user).stream()
-            .filter(b -> b.getName().equals(name) && java.util.Objects.equals(b.getOwner(), targetOwner))
-            .findFirst().orElse(null);
-         int existingType = existing != null ? existing.getType() : VSBookmarkInfo.PRIVATE;
-         boolean existingReadOnly = existing == null || existing.isReadOnly();
-         int type = request.type() != null ? toTypeInt(request.type()) : existingType;
-         boolean readOnly = request.readOnly() != null ? request.readOnly() : existingReadOnly;
+      // The in-memory baseline is keyed by the bookmark's real owner (goto_bookmark stamps it
+      // there), so the checks must use that owner, resolved from a side-effect-free store read.
+      // Prefers the caller's own same-named bookmark, as requireOwnBookmark does.
+      List<VSBookmarkInfo> visible = visibleBookmarks(rvs, user);
+      IdentityID owner = resolveUpdateOwner(visible, name, ownerArg, caller);
+      String conflict = "none";
 
-         // Overriding someone else's writable bookmark only refreshes its captured state -- the
-         // native Viewer's own "Save Current" resends the bookmark's own type/readOnly, and its
-         // Edit dialog (the only place visibility changes) is disabled for non-owners.
-         if(!targetOwner.equals(owner) && (type != existingType || readOnly != existingReadOnly)) {
+      if(rvs.bookmarkUpdated(name, owner)) {
+         if(!override) {
             throw new IllegalArgumentException(
-               "update_bookmark: bookmark '" + name + "' is owned by someone else -- only its " +
-               "owner can change its type/readOnly. Omit 'type'/'readOnly' to just refresh its " +
-               "saved state.");
+               "update_bookmark: bookmark '" + name + "' was modified by someone else since it " +
+               "was last read. Call goto_bookmark to load its current state before " +
+               "overwriting it, or pass onConflict:'override' to overwrite their change" +
+               (readd ? " ('readd' only applies to a deleted bookmark)." : "."));
          }
 
-         requireSharePermission(rvs, type, existingType, readOnly != existingReadOnly, user,
-                                "update_bookmark");
+         conflict = "modified";
+      }
 
-         // Write under the resolved target owner (mirroring VSBookmarkService.saveBookmark's own
-         // "Override" branch, minus the heavier SRPrincipal construction that branch uses --
-         // addBookmarkToViewSheet only ever calls getName() on this owner-principal argument, so
-         // a minimal Principal suffices), not unconditionally the caller -- otherwise this would
-         // silently create a new, distinct bookmark under the caller's own identity instead of
-         // overriding the shared one the guard just approved.
-         requireOk(vsBookmarkService.addBookmarkToViewSheet(
-                      rvs, name, type, readOnly, true, principalOf(targetOwner), user),
+      if(!rvs.checkBookmark(name, owner)) {
+         // checkBookmark alone can't distinguish "deleted since this session last saw it" from
+         // "never existed" -- it's a stateless, always-fresh existence check with no reference
+         // to this session's own cached baseline. getBookmarkInfo is a side-effect-free read of
+         // that cached baseline: non-null means this session did know the name, so a fresh
+         // "not found" here means someone else deleted it; null means it falls through to
+         // requireOwnBookmark's own generic not-found message below (an ordinary typo, or a
+         // name that never existed, must not be misreported as a deletion).
+         if(rvs.getBookmarkInfo(name, owner) != null) {
+            throw new IllegalArgumentException(
+               "update_bookmark: bookmark '" + name + "' was deleted by someone else. Use " +
+               "create_bookmark if you want to recreate it" +
+               (owner.equals(caller) ? ", or pass onConflict:'readd' to restore it with its " +
+                  "previous type/readOnly." : "."));
+         }
+      }
+
+      IdentityID targetOwner = requireOwnBookmark(rvs, name, user, "update_bookmark",
+         "no bookmark named '" + name + "' exists yet. Use create_bookmark for a new one.",
+         owner);
+
+      // 'type'/'readOnly' omitted means "leave the existing visibility alone" -- refresh the
+      // captured state only. Only defaulted (private/read-only) when there is, unexpectedly,
+      // no existing bookmark to read a current value from. Scoped to the RESOLVED TARGET
+      // owner (which may be someone else's bookmark being overridden) rather than the
+      // caller, so an override without 'type'/'readOnly' inherits the existing shared
+      // bookmark's own values, not a nonexistent caller-owned one.
+      VSBookmarkInfo existing = visibleBookmarks(rvs, user).stream()
+         .filter(b -> b.getName().equals(name) && java.util.Objects.equals(b.getOwner(), targetOwner))
+         .findFirst().orElse(null);
+      int existingType = existing != null ? existing.getType() : VSBookmarkInfo.PRIVATE;
+      boolean existingReadOnly = existing == null || existing.isReadOnly();
+      int type = request.type() != null ? toTypeInt(request.type()) : existingType;
+      boolean readOnly = request.readOnly() != null ? request.readOnly() : existingReadOnly;
+
+      // Overriding someone else's writable bookmark only refreshes its captured state -- the
+      // native Viewer's own "Save Current" resends the bookmark's own type/readOnly, and its
+      // Edit dialog (the only place visibility changes) is disabled for non-owners.
+      if(!targetOwner.equals(caller) && (type != existingType || readOnly != existingReadOnly)) {
+         throw new IllegalArgumentException(
+            "update_bookmark: bookmark '" + name + "' is owned by someone else -- only its " +
+            "owner can change its type/readOnly. Omit 'type'/'readOnly' to just refresh its " +
+            "saved state.");
+      }
+
+      requireSharePermission(rvs, type, existingType, readOnly != existingReadOnly, user,
+                             "update_bookmark");
+
+      // Write under the resolved target owner (mirroring VSBookmarkService.saveBookmark's own
+      // "Override" branch, minus the heavier SRPrincipal construction that branch uses --
+      // addBookmarkToViewSheet only ever calls getName() on this owner-principal argument, so
+      // a minimal Principal suffices), not unconditionally the caller -- otherwise this would
+      // silently create a new, distinct bookmark under the caller's own identity instead of
+      // overriding the shared one the guard just approved.
+      // Bug #80165: "(Home)" is the dashboard's saved initial view, so (like the Viewer) it is
+      // written into the dashboard asset, not only into the caller's own bookmark store.
+      // All refusals come first so nothing is written for a caller who may not do this.
+      if(VSBookmark.HOME_BOOKMARK.equals(name)) {
+         requireOk(vsBookmarkService.checkAddBookmark(
+                      rvs, name, true, principalOf(targetOwner), user),
                    "update_bookmark");
-         // same audit trail as the native saveBookmark handler (bug #76950)
-         AuditRecordUtils.executeBookmarkRecord(rvs.getViewsheet(),
-            rvs.getBookmarkInfo(name, targetOwner), BookmarkRecord.ACTION_TYPE_MODIFY, null);
-      });
+         saveHomeAsset(rvs, user, dispatcher);
+      }
+
+      requireOk(vsBookmarkService.addBookmarkToViewSheet(
+                   rvs, name, type, readOnly, true, principalOf(targetOwner), user),
+                "update_bookmark");
+      // same audit trail as the native saveBookmark handler (bug #76950)
+      AuditRecordUtils.executeBookmarkRecord(rvs.getViewsheet(),
+         rvs.getBookmarkInfo(name, targetOwner), BookmarkRecord.ACTION_TYPE_MODIFY, null);
+
+      return new UpdateBookmarkResult(conflict, "modified".equals(conflict) ? "override" : "none",
+                                      targetOwner.getName());
+   }
+
+   /**
+    * Bug #80165: writes the live "(Home)" state into the dashboard asset. The engine's own WRITE
+    * check is approved for a wiz principal (Bug #79530), so the caller's real write permission
+    * is verified here first, as save_viewsheet does. Engine refusals (lock, validity) are
+    * reported by name instead of surfacing as bare server errors.
+    */
+   private void saveHomeAsset(RuntimeViewsheet rvs, Principal user, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      String prefix = "update_bookmark: '" + VSBookmark.HOME_BOOKMARK + "' is saved into the " +
+         "dashboard itself and was not changed: ";
+
+      try {
+         if(user instanceof XPrincipal xp) {
+            WizUtil.requireSaveWritePermission(viewsheetService.getAssetRepository(),
+                                               rvs.getEntry(), xp, "viewsheet");
+         }
+
+         if(!vsBookmarkService.saveHomeBookmarkAsset(rvs, user, dispatcher, "", null)) {
+            throw new IllegalArgumentException(
+               prefix + "the dashboard runtime is no longer available.");
+         }
+
+         if(rvs.getOriginalID() == null) {
+            // the whole runtime was just stored, so it is no longer an unsaved edit
+            rvs.setSavePoint(rvs.getCurrent());
+         }
+      }
+      catch(PairingException e) {
+         throw new PairingException(prefix + e.getMessage(), e);
+      }
+      catch(MessageException e) {
+         throw new IllegalArgumentException(prefix + e.getMessage(), e);
+      }
+   }
+
+   /**
+    * Re-add of the caller's OWN deleted bookmark. Deliberately not a flag on the normal flow:
+    * {@link #requireOwnBookmark} would refuse a deleted bookmark as not found, and the missing
+    * "existing" bookmark would default the type/readOnly to private/read-only, silently changing
+    * a shared bookmark's visibility. Type/readOnly come from the cached baseline instead, and the
+    * share permission is checked as for a creation. Unlike the Viewer's Readd, this does NOT call
+    * {@code rvs.updateVSBookmark()}: it clears every other-owner baseline in the session, so a
+    * later update of someone else's shared bookmark would compare fresh against fresh and never
+    * detect their change. {@code addBookmark} already re-reads the caller's own store.
+    */
+   private UpdateBookmarkResult readdOwnBookmark(RuntimeViewsheet rvs, String name,
+                                                 VSBookmarkInfo baseline, SaveBookmarkRequest request,
+                                                 IdentityID caller, Principal user)
+      throws Exception
+   {
+      int type = request.type() != null ? toTypeInt(request.type()) : baseline.getType();
+      boolean readOnly = request.readOnly() != null ? request.readOnly() : baseline.isReadOnly();
+
+      requireSharePermission(rvs, type, VSBookmarkInfo.PRIVATE, false, user, "update_bookmark");
+      requireOk(vsBookmarkService.addBookmarkToViewSheet(
+                   rvs, name, type, readOnly, true, principalOf(caller), user),
+                "update_bookmark");
+      AuditRecordUtils.executeBookmarkRecord(rvs.getViewsheet(),
+         rvs.getBookmarkInfo(name, caller), BookmarkRecord.ACTION_TYPE_MODIFY, null);
+
+      return new UpdateBookmarkResult("deleted", "readd", caller.getName());
+   }
+
+   /**
+    * Another owner's deleted bookmark is not re-added (the write would land in that user's store
+    * and its writability can no longer be checked), so detect it only to refuse with a named
+    * message. Found via the opened bookmark (set by goto) or an explicit {@code owner} that is no
+    * longer visible but whose baseline this session still holds.
+    */
+   private void requireNotDeletedByOtherOwner(RuntimeViewsheet rvs, String name, String ownerArg,
+                                              IdentityID caller, Principal user)
+      throws Exception
+   {
+      IdentityID gone = null;
+      VSBookmarkInfo opened = rvs.getOpenedBookmark();
+
+      if(opened != null && name.equals(opened.getName()) && opened.getOwner() != null &&
+         !opened.getOwner().equals(caller) &&
+         (ownerArg == null || ownerArg.equals(opened.getOwner().getName())) &&
+         !rvs.checkBookmark(name, opened.getOwner()))
+      {
+         gone = opened.getOwner();
+      }
+      else if(ownerArg != null && !ownerArg.equals(caller.getName()) &&
+              visibleBookmarks(rvs, user).stream().noneMatch(
+                 b -> b.getName().equals(name) && b.getOwner() != null &&
+                      b.getOwner().getName().equals(ownerArg)))
+      {
+         IdentityID id = new IdentityID(ownerArg, caller.getOrgID());
+
+         if(rvs.getBookmarkInfo(name, id) != null && !rvs.checkBookmark(name, id)) {
+            gone = id;
+         }
+      }
+
+      if(gone != null) {
+         throw new IllegalArgumentException(
+            "update_bookmark: bookmark '" + name + "' was deleted by someone else (its owner " +
+            gone.getName() + "); re-adding another user's deleted bookmark is not supported. " +
+            "Use create_bookmark to save your own copy.");
+      }
+   }
+
+   /**
+    * Which visible bookmark named {@code name} update_bookmark targets: an explicit bare
+    * {@code ownerArg} must match a visible one (or be the caller); omitted, the caller's own wins,
+    * a single match is used, and two or more other-owner matches fail loud instead of silently
+    * taking whichever the store lists first. No match at all falls back to the caller, so the
+    * ordinary not-found message follows.
+    */
+   private static IdentityID resolveUpdateOwner(List<VSBookmarkInfo> visible, String name,
+                                                String ownerArg, IdentityID caller)
+   {
+      List<VSBookmarkInfo> matches = visible.stream()
+         .filter(b -> b.getName().equals(name)).collect(Collectors.toList());
+
+      if(ownerArg != null) {
+         return matches.stream()
+            .filter(b -> b.getOwner() != null && b.getOwner().getName().equals(ownerArg))
+            .findFirst()
+            .map(VSBookmarkInfo::getOwner)
+            .orElseGet(() -> {
+               if(ownerArg.equals(caller.getName())) {
+                  return caller;
+               }
+
+               throw new IllegalArgumentException(
+                  "update_bookmark: no bookmark named '" + name + "' owned by '" + ownerArg +
+                  "' is visible to you" + visibleOwners(matches) +
+                  ". list_bookmarks reports what exists.");
+            });
+      }
+
+      if(matches.stream().anyMatch(b -> caller.equals(b.getOwner()))) {
+         return caller;
+      }
+
+      if(matches.size() > 1) {
+         throw new IllegalArgumentException(
+            "update_bookmark: more than one visible bookmark is named '" + name + "'" +
+            visibleOwners(matches) + ". Pass 'owner' to disambiguate.");
+      }
+
+      return matches.isEmpty() || matches.get(0).getOwner() == null ? caller :
+         matches.get(0).getOwner();
+   }
+
+   private static String visibleOwners(List<VSBookmarkInfo> matches) {
+      return matches.isEmpty() ? "" : " (owned by: " + matches.stream()
+         .map(b -> b.getOwner() == null ? "(unknown)" : b.getOwner().getName())
+         .collect(Collectors.joining(", ")) + ")";
+   }
+
+   /** null/blank means omitted; otherwise only override|readd, case and -/_/space insensitive. */
+   private static String normalizeOnConflict(String raw) {
+      if(raw == null || raw.isBlank()) {
+         return null;
+      }
+
+      String key = raw.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s_-]", "");
+
+      if("override".equals(key) || "readd".equals(key)) {
+         return key;
+      }
+
+      throw new IllegalArgumentException(
+         "update_bookmark: 'onConflict' must be 'override' or 'readd', got '" + raw + "'.");
+   }
+
+   /** A bare owner name as list_bookmarks reports it, not a "name(alias)" label. */
+   private static String requireBareOwner(String raw, String tool) {
+      if(raw == null || raw.isBlank()) {
+         return null;
+      }
+
+      String owner = raw.trim();
+
+      if(owner.matches(".*\\(.*\\)\\s*$")) {
+         throw new IllegalArgumentException(
+            tool + ": 'owner' looks like a label ('" + raw + "'). Pass the bare owner name from " +
+            "list_bookmarks 'owner', not the label or ownerAlias.");
+      }
+
+      return owner;
+   }
+
+   /**
+    * Bug #80112: the native Viewer only lets the first user to open a dashboard update its
+    * "(Home)" initial view -- VSBookmarkService.saveBookmark saves the asset with
+    * "homeBookmarkSaved" set, and WorksheetEngine.getLockOwner then reports the first runtime
+    * sheet open on that entry, which raises "Asset is locked". This agent path writes "(Home)"
+    * through addBookmarkToViewSheet and never reaches that check, so apply the same lock rule
+    * here. A clone of the entry carries the flag so the shared entry is never left flagged.
+    * A caller whose own sheet is the first match, or no other sheet being open, is allowed.
+    */
+   private void requireFirstOpenerForHome(RuntimeViewsheet rvs, String name, IdentityID caller,
+                                          String tool)
+   {
+      if(!VSBookmark.HOME_BOOKMARK.equals(name) || rvs.getEntry() == null) {
+         return;
+      }
+
+      AssetEntry probe = (AssetEntry) rvs.getEntry().clone();
+      probe.setProperty("homeBookmarkSaved", "true");
+      String lockOwner = viewsheetService.getLockOwner(probe);
+
+      if(lockOwner != null && !caller.equals(IdentityID.getIdentityIDFromKey(lockOwner))) {
+         throw new IllegalArgumentException(
+            tool + ": '" + VSBookmark.HOME_BOOKMARK + "' is the dashboard's initial view and only " +
+            "the first user to open the dashboard (currently " +
+            IdentityID.getIdentityIDFromKey(lockOwner).getName() + ") may update it. Your own " +
+            "bookmarks are unaffected; use create_bookmark with another name.");
+      }
    }
 
    /**
@@ -636,6 +1166,11 @@ public class ViewsheetAssemblyAgentController {
       String name = requireBookmarkName(request.name(), "set_default_bookmark");
 
       sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         if(VSBookmarkService.isDefaultOrgAsset(rvs, user)) {
+            throw new IllegalArgumentException("set_default_bookmark: " +
+               Catalog.getCatalog().getString(VSBookmarkService.DEFAULT_ORG_DENIED_KEY));
+         }
+
          // set_default_bookmark never writes to the target bookmark's own data -- it only points
          // the CALLER's own default pointer at it (mirroring VSBookmarkService.setDefaultBookmark,
          // which performs no ownership/writability check at all) -- so this only needs the
@@ -673,15 +1208,31 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       String name = requireBookmarkName(request.name(), "goto_bookmark");
 
-      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
-         IdentityID owner = resolveVisibleBookmarkOwner(rvs, name, request.owner(), user);
+      List<String> warnings;
 
-         VSEditBookmarkEvent event = ImmutableVSEditBookmarkEvent.builder()
-            .vsBookmarkInfoModel(VSBookmarkInfoModel.builder().name(name).owner(owner).build())
-            .confirmed(false)
-            .build();
-         vsBookmarkService.gotoBookmark(runtimeId, event, user, dispatcher, linkUri);
-      });
+      try {
+         warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+            IdentityID owner = resolveVisibleBookmarkOwner(rvs, name, request.owner(), user);
+
+            // Bug #80876: the bookmark replaces selections, conditions and inputs and then
+            // resets the whole sheet (the '(Home)' bookmark too), which drops every Form table's
+            // pending edits. Refuse before the runtime is touched, and here rather than in
+            // VSBookmarkService, which the Viewer shares.
+            FormTableProtection.refuseUnlessDiscardable(
+               rvs, request.discardPending(), "bookmark '" + name + "'");
+
+            VSEditBookmarkEvent event = ImmutableVSEditBookmarkEvent.builder()
+               .vsBookmarkInfoModel(VSBookmarkInfoModel.builder().name(name).owner(owner).build())
+               .confirmed(false)
+               .build();
+            vsBookmarkService.gotoBookmark(runtimeId, event, user, dispatcher, linkUri);
+         });
+      }
+      catch(MessageException e) {
+         // e.g. "(Home)" on an unsaved viewsheet; neither mutate() nor any handler for this
+         // controller recognizes MessageException, so it would reach the agent as a bare 500
+         throw new PairingException(e.getMessage(), e);
+      }
 
       return ViewsheetSessionService.warningsBody(warnings);
    }
@@ -826,22 +1377,48 @@ public class ViewsheetAssemblyAgentController {
             "type 'private'.");
       }
 
-      if(!securityEngine.checkPermission(user, ResourceType.VIEWSHEET_ACTION, "ShareBookmark",
-                                         ResourceAction.READ))
-      {
+      if(!hasActionPermission(user, "ShareBookmark")) {
          throw new IllegalArgumentException(
             tool + ": you do not have the Share Bookmark permission -- use type 'private', or " +
             "leave an existing shared bookmark's 'type'/'readOnly' unchanged.");
       }
 
       if(typeChanged && type == VSBookmarkInfo.ALLSHARE &&
-         !securityEngine.checkPermission(user, ResourceType.VIEWSHEET_ACTION, "ShareToAll",
-                                         ResourceAction.READ))
+         !hasActionPermission(user, "ShareToAll"))
       {
          throw new IllegalArgumentException(
             tool + ": you do not have the Share to All permission -- use type 'group' or " +
             "'private'.");
       }
+   }
+
+   /**
+    * Open and Create Bookmark enforcement for {@code create_bookmark} and {@code update_bookmark}
+    * (Redmine #81326). The native Viewer refuses to create or overwrite a bookmark for a user
+    * without the {@code Bookmark} action permission, in
+    * {@link VSBookmarkService#checkAddBookmark} -- the only place that permission is checked on
+    * the server. That check is repeated here on the request principal's grants, before
+    * anything is written. Opening, listing, deleting and
+    * renaming bookmarks stay unchecked, as in the Viewer.
+    */
+   private void requireBookmarkPermission(Principal user, String tool) throws SecurityException {
+      if(!hasActionPermission(user, "Bookmark")) {
+         throw new IllegalArgumentException(
+            tool + ": you do not have the Open and Create Bookmark permission -- bookmarks " +
+            "cannot be created or overwritten without it.");
+      }
+   }
+
+   /**
+    * Evaluates a user-facing viewsheet action ({@code Bookmark}, {@code ShareBookmark},
+    * {@code ShareToAll}) against the real user's grants. Every request on this controller
+    * carries a wiz principal with the user's real roles, groups and organization.
+    */
+   private boolean hasActionPermission(Principal user, String resource)
+      throws SecurityException
+   {
+      return securityEngine.checkPermission(user, ResourceType.VIEWSHEET_ACTION,
+                                            resource, ResourceAction.READ);
    }
 
    private static IdentityID ownerOf(Principal user) {
@@ -898,12 +1475,24 @@ public class ViewsheetAssemblyAgentController {
                                                 String tool, String notFoundMessage)
       throws Exception
    {
-      if(rvs.containsBookmark(name, ownerOf(user))) {
+      return requireOwnBookmark(rvs, name, user, tool, notFoundMessage, null);
+   }
+
+   /** @param preferredOwner the owner already resolved by the caller (update_bookmark), or null. */
+   private IdentityID requireOwnBookmark(RuntimeViewsheet rvs, String name, Principal user,
+                                         String tool, String notFoundMessage,
+                                         IdentityID preferredOwner)
+      throws Exception
+   {
+      if((preferredOwner == null || preferredOwner.equals(ownerOf(user))) &&
+         rvs.containsBookmark(name, ownerOf(user)))
+      {
          return ownerOf(user);
       }
 
       VSBookmarkInfo matched = visibleBookmarks(rvs, user).stream()
-         .filter(b -> b.getName().equals(name))
+         .filter(b -> b.getName().equals(name) &&
+                      (preferredOwner == null || preferredOwner.equals(b.getOwner())))
          .findFirst().orElse(null);
 
       if(matched == null) {
@@ -912,6 +1501,17 @@ public class ViewsheetAssemblyAgentController {
 
       if(rvs.bookmarkWritable(name, matched.getOwner())) {
          return matched.getOwner();
+      }
+
+      if("update_bookmark".equals(tool)) {
+         // update_bookmark DOES work on someone else's writable shared bookmark, so "only works on
+         // bookmarks you own" would be false here. Reaching this point means the visible bookmark
+         // is not writable for the caller: its owner shared it read-only (the normal case), or it
+         // changed/disappeared between the visibility read and this check.
+         throw new IllegalArgumentException(
+            tool + ": bookmark '" + name + "' is shared read-only by " + matched.getOwner().name +
+            " (its owner marked it not writable, or it changed since it was last read) -- only " +
+            "its owner can overwrite it.");
       }
 
       throw new IllegalArgumentException(
@@ -1003,6 +1603,15 @@ public class ViewsheetAssemblyAgentController {
       }
    }
 
+   /** The owner's display alias as the Viewer shows it; a seam so tests need no security provider. */
+   String userAlias(IdentityID owner) {
+      return VSUtil.getUserAlias(owner);
+   }
+
+   private static String isoTime(long millis) {
+      return millis > 0 ? java.time.Instant.ofEpochMilli(millis).toString() : null;
+   }
+
    private static String toTypeString(int type) {
       switch(type) {
          case VSBookmarkInfo.ALLSHARE: return "shared";
@@ -1065,93 +1674,242 @@ public class ViewsheetAssemblyAgentController {
     * {@code WizExportController}'s own established "always expand tables when export to csv"
     * convention.
     */
+   /**
+    * Export without the CSV options or a repeated {@code target}; delegates to the full route.
+    */
+   public ResponseEntity<?> export(String sessionToken, String format, String target,
+                                   Boolean match, Boolean expandSelections, Boolean current,
+                                   Boolean onlyDataComponents, Boolean exportAllTabbedTables,
+                                   String bookmarks, Principal user,
+                                   HttpServletResponse servletResponse)
+      throws Exception
+   {
+      return export(sessionToken, format, target == null ? null : List.of(target), match,
+                    expandSelections, current, onlyDataComponents, exportAllTabbedTables,
+                    bookmarks, null, null, null, null, user, servletResponse);
+   }
+
    @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/export")
    public ResponseEntity<?> export(@PathVariable String sessionToken,
                                    @RequestParam String format,
-                                   @RequestParam(required = false) String target,
+                                   @RequestParam(required = false) List<String> target,
                                    @RequestParam(required = false) Boolean match,
                                    @RequestParam(required = false) Boolean expandSelections,
                                    @RequestParam(required = false) Boolean current,
                                    @RequestParam(required = false) Boolean onlyDataComponents,
                                    @RequestParam(required = false) Boolean exportAllTabbedTables,
                                    @RequestParam(required = false) String bookmarks,
+                                   @RequestParam(required = false) String delimiter,
+                                   @RequestParam(required = false) String quote,
+                                   @RequestParam(required = false) Boolean keepHeader,
+                                   @RequestParam(required = false) Boolean tabDelimited,
                                    Principal user, HttpServletResponse servletResponse)
       throws Exception
    {
       requireEnabled();
 
-      if(!securityEngine.checkPermission(user, ResourceType.VIEWSHEET_TOOLBAR_ACTION, "Export",
-                                         ResourceAction.READ))
+      // Redmine #80497: the wiz principal is approved for everything, so the Export and
+      // ExportExpandComponents toolbar actions are evaluated on a copy without the wiz tag (and
+      // without the login check, which a toolbar action would otherwise fail). The copy is only
+      // used for these checks; the export itself keeps running as the wiz principal.
+      Principal permissionUser = user;
+
+      if(!securityEngine.checkPermission(permissionUser, ResourceType.VIEWSHEET_TOOLBAR_ACTION,
+                                         "Export", ResourceAction.READ))
       {
-         throw new SecurityException("No permission for viewsheet export.");
+         throw new IllegalArgumentException(
+            "export_viewsheet: you do not have the Export permission (Dashboard Toolbar > " +
+            "Export), so the viewsheet cannot be exported.");
       }
 
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
-      int formatType = toFormatType(format);
+      // SVG is a single-assembly image format with no FileFormatInfo export type of its own: it
+      // rides the PNG render path with svg=true.
+      boolean svg = format != null && format.trim().equalsIgnoreCase("svg");
+      int formatType = svg ? FileFormatInfo.EXPORT_TYPE_PNG : toFormatType(format);
+      boolean csv = !svg && formatType == FileFormatInfo.EXPORT_TYPE_CSV;
+      boolean png = !svg && formatType == FileFormatInfo.EXPORT_TYPE_PNG;
+      boolean excel = !svg && formatType == FileFormatInfo.EXPORT_TYPE_EXCEL;
 
-      CSVConfig csvConfig = null;
+      List<String> csvOptionNames = new ArrayList<>();
 
-      if(target != null && !target.isBlank()) {
-         if(formatType != FileFormatInfo.EXPORT_TYPE_PNG && formatType != FileFormatInfo.EXPORT_TYPE_CSV) {
+      if(delimiter != null) {
+         csvOptionNames.add("delimiter");
+      }
+
+      if(quote != null) {
+         csvOptionNames.add("quote");
+      }
+
+      if(keepHeader != null) {
+         csvOptionNames.add("keepHeader");
+      }
+
+      if(tabDelimited != null) {
+         csvOptionNames.add("tabDelimited");
+      }
+
+      if(!csv && !csvOptionNames.isEmpty()) {
+         throw new IllegalArgumentException(
+            "export_viewsheet: " + String.join(", ", csvOptionNames) + " only apply to " +
+            "format=CSV, but format is '" + format + "' -- drop " +
+            (csvOptionNames.size() == 1 ? "it" : "them") + " or switch to format=CSV.");
+      }
+
+      List<String> targets = target == null ? List.of() : target;
+
+      for(String t : targets) {
+         if(t == null || t.isBlank()) {
             throw new IllegalArgumentException(
-               "export_viewsheet: 'target' is only supported with format=PNG or format=CSV for " +
-               "now (a single table/chart export to Excel/PowerPoint/PDF/HTML/Snapshot is not yet " +
+               "export_viewsheet: 'target' must be an assembly name, but one entry is blank.");
+         }
+      }
+
+      if(svg && targets.isEmpty()) {
+         throw new IllegalArgumentException(
+            "export_viewsheet: format=SVG exports a single chart or gauge, so 'target' is " +
+            "required.");
+      }
+
+      if(targets.size() > 1 && !csv) {
+         throw new IllegalArgumentException(
+            "export_viewsheet: 'target' may be repeated only with format=CSV; '" + format +
+            "' exports one assembly at a time.");
+      }
+
+      // The failed-query guard rides the config for every format (exporters that read no CSV
+      // option ignore the rest): a table whose live query failed would otherwise be exported as
+      // the fabricated design-time sample row the failure is swallowed into (bug #80075). The
+      // defaults equal what the CSV exporter uses when no config is given.
+      CSVConfig csvConfig = new CSVConfig();
+      csvConfig.setFailOnFailedQuery(true);
+
+      if(!targets.isEmpty()) {
+         if(!csv && !png && !excel && !svg) {
+            throw new IllegalArgumentException(
+               "export_viewsheet: 'target' is only supported with format=PNG, SVG, Excel or CSV " +
+               "for now (a single table/chart export to PowerPoint/PDF/HTML/Snapshot is not yet " +
                "implemented) -- omit 'target' to export the whole viewsheet in '" + format + "', " +
                "or use get_viewsheet_image for a PNG preview of just this assembly.");
          }
 
-         if(formatType == FileFormatInfo.EXPORT_TYPE_PNG) {
+         String single = targets.get(0);
+
+         if(png || svg) {
+            if(svg) {
+               VSAssembly svgAssembly = rvs.getViewsheet().getAssembly(single);
+
+               if(svgAssembly == null) {
+                  throw new PairingException("No such assembly \"" + single + "\"");
+               }
+
+               if(!(svgAssembly instanceof ChartVSAssembly) &&
+                  !(svgAssembly instanceof GaugeVSAssembly))
+               {
+                  throw new IllegalArgumentException(
+                     "export_viewsheet: format=SVG supports only a Chart or Gauge 'target', but \"" +
+                     single + "\" is a " + assemblyTypeLabel(svgAssembly) + " -- use format=PNG " +
+                     "for this assembly.");
+               }
+            }
+
             ScriptImageService.ChartImage image;
 
             try {
-               image = imageService.getAssemblyImage(rvs, target, null, null, user);
+               image = svg ? imageService.getAssemblyImage(rvs, single, null, null, user, true) :
+                  imageService.getAssemblyImage(rvs, single, null, null, user);
             }
             catch(ScriptException e) {
                throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
             }
-            catch(ExportInProgressException | InvalidUserException e) {
+            catch(ExportInProgressException e) {
+               throw mapExportInProgress(e, rvs, user);
+            }
+            catch(InvalidUserException e) {
                throw e;
             }
             catch(MessageException e) {
                throw new PairingException(e.getMessage());
             }
 
-            writeAttachment(servletResponse, image.pngBytes(), "image/png", target + ".png");
+            // StyleBI may answer a chart/gauge render with a raster image, so label the bytes
+            // from what came back rather than from the format that was asked for.
+            if(svg && !image.isPng()) {
+               writeAttachment(servletResponse, image.pngBytes(), "image/svg+xml", single + ".svg");
+            }
+            else {
+               writeAttachment(servletResponse, image.pngBytes(), "image/png", single + ".png");
+            }
+
             return null;
          }
 
-         // formatType == EXPORT_TYPE_CSV: scope to just this one table/crosstab/calc table via
-         // CSVConfig#exportAssemblies, the same per-assembly filter StyleBI's own Export dialog's
-         // CSV table-select checkbox uses (CSVVSExporter#needExport). Validated up front -- a
-         // target that resolves to no assembly, is not a table type (CSVVSExporter writes table
-         // data only; its writeChart is a no-op), or is a table CSV export would skip (hidden,
-         // tip/pop component, zero size) would otherwise match nothing in that filter and
-         // silently stream an empty zip with a 200, rather than failing loud (bug 76958).
-         VSAssembly targetAssembly = rvs.getViewsheet().getAssembly(target);
+         // CSV and Excel both need each target to be an exportable table type. Validated up
+         // front -- a target that resolves to no assembly, is not a table type (CSVVSExporter
+         // writes table data only; its writeChart is a no-op), or is a table CSV export would
+         // skip (hidden, tip/pop component, zero size) would otherwise match nothing in that
+         // filter and silently stream an empty zip with a 200, rather than failing loud (bug
+         // 76958).
+         for(String t : targets) {
+            VSAssembly targetAssembly = rvs.getViewsheet().getAssembly(t);
 
-         if(targetAssembly == null) {
-            throw new PairingException("No such assembly \"" + target + "\"");
+            if(targetAssembly == null) {
+               throw new PairingException("No such assembly \"" + t + "\"");
+            }
+
+            if(!(targetAssembly instanceof TableDataVSAssembly)) {
+               throw new IllegalArgumentException(
+                  "export_viewsheet: a " + (excel ? "table" : "CSV") + " 'target' must be a " +
+                  "Table, Crosstab or Freehand Table, but \"" + t + "\" is a " +
+                  assemblyTypeLabel(targetAssembly) + ", which " + (excel ? "table" : "CSV") +
+                  " export does not write -- bind the same fields to a crosstab to export its " +
+                  "data, or use format=PNG (or get_viewsheet_image) for this assembly itself.");
+            }
+
+            if(csv && !CSVUtil.needExport(targetAssembly)) {
+               throw new IllegalArgumentException(
+                  "export_viewsheet: \"" + t + "\" is not exportable to CSV in the current " +
+                  "view (it is hidden, a tooltip/pop-up component, or has no size), so the CSV " +
+                  "export would be empty.");
+            }
          }
 
-         if(!(targetAssembly instanceof TableDataVSAssembly)) {
-            throw new IllegalArgumentException(
-               "export_viewsheet: a CSV 'target' must be a Table, Crosstab or Freehand Table, but \"" +
-               target + "\" is a " + assemblyTypeLabel(targetAssembly) + ", which CSV export " +
-               "does not write -- bind the same fields to a crosstab to export its data as CSV, " +
-               "or use format=PNG (or get_viewsheet_image) for this assembly itself.");
-         }
+         if(excel) {
+            // Single table to Excel: the table title-bar Export button's own path. It is an xlsx
+            // workbook by default but StyleBI switches to CSV for large tables, so the response
+            // mime and file name follow what the service returned.
+            AssemblyImageService.SheetExportResult result;
 
-         if(!CSVUtil.needExport(targetAssembly)) {
-            throw new IllegalArgumentException(
-               "export_viewsheet: \"" + target + "\" is not exportable to CSV in the current " +
-               "view (it is hidden, a tooltip/pop-up component, or has no size), so the CSV " +
-               "export would be empty.");
-         }
+            try {
+               result = imageService.exportTable(rvs, single, null, user);
+            }
+            catch(ScriptException e) {
+               throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
+            }
+            catch(ExportInProgressException e) {
+               throw mapExportInProgress(e, rvs, user);
+            }
+            catch(InvalidUserException e) {
+               throw e;
+            }
+            catch(MessageException e) {
+               throw new PairingException(e.getMessage());
+            }
 
-         csvConfig = new CSVConfig();
-         csvConfig.setExportAssemblies(List.of(target));
+            if(result == null || result.getData() == null) {
+               throw new PairingException("Nothing to export for \"" + single + "\" -- the " +
+                  "table has no data in the current view.");
+            }
+
+            VSExportService.setResponseHeader(new ExportResponse(servletResponse),
+               result.getSuffix(), "attachment", result.getFileName(), result.getMime());
+            servletResponse.setContentLength(result.getData().length);
+            servletResponse.getOutputStream().write(result.getData());
+            servletResponse.getOutputStream().flush();
+            return null;
+         }
       }
-      else if(formatType == FileFormatInfo.EXPORT_TYPE_CSV) {
+      else if(csv) {
          // Whole-sheet CSV: the same guard VSExportService applies to the human Export dialog --
          // a viewsheet with no exportable table would otherwise produce an empty zip (bug 76958).
          Viewsheet vs = rvs.getViewsheet();
@@ -1159,6 +1917,29 @@ public class ViewsheetAssemblyAgentController {
          if(vs != null && !exportService.hasCsvExportableTable(vs)) {
             throw new IllegalArgumentException(
                Catalog.getCatalog().getString("common.repletAction.exportFailed.cvs"));
+         }
+      }
+
+      if(csv && (!targets.isEmpty() || !csvOptionNames.isEmpty())) {
+         if(!targets.isEmpty()) {
+            csvConfig.setExportAssemblies(new ArrayList<>(targets));
+         }
+
+         // an empty quote is legal (no quoting); only an absent value keeps the default
+         if(delimiter != null) {
+            csvConfig.setDelimiter(delimiter);
+         }
+
+         if(quote != null) {
+            csvConfig.setQuote(quote);
+         }
+
+         if(keepHeader != null) {
+            csvConfig.setKeepHeader(keepHeader);
+         }
+
+         if(tabDelimited != null) {
+            csvConfig.setTabDelimited(tabDelimited);
          }
       }
 
@@ -1184,25 +1965,87 @@ public class ViewsheetAssemblyAgentController {
       boolean effectiveMatch = formatType == FileFormatInfo.EXPORT_TYPE_CSV ?
          false : match == null || match;
 
+      // Redmine #80497: same rule as VSExportService.exportViewsheet, which the wiz principal
+      // always passes. Applied after the CSV override, as in the Viewer (ExportController sets
+      // match=false for CSV, then the service turns it back on for a user without the permission).
+      if(!effectiveMatch &&
+         !securityEngine.checkPermission(permissionUser, ResourceType.VIEWSHEET_TOOLBAR_ACTION,
+                                         "ExportExpandComponents", ResourceAction.READ))
+      {
+         effectiveMatch = true;
+      }
+
+      // Bug #80182, #80500: a table cell longer than max.cell.size is cut while it is written,
+      // so the export reports it (column and cap) in the same header the worksheet export uses.
+      // Registered for every format, not only CSV: an Excel request can be switched to CSV
+      // inside the export, and the other table formats are cut the same way. A format that
+      // never shows a table to the observer (snapshot) simply reports nothing.
+      List<String> cellCapWarnings = new ArrayList<>();
+      ExportResponse exportResponse = new ExportResponse(out);
+
+      // read the cap per table, inside the export, not when the request is set up; a table seen
+      // again (another bookmark) repeats its warning, so keep each one once
+      exportResponse.setTableObserver((name, lens) ->
+         ExportCellCapScanner.addDistinct(cellCapWarnings,
+            ExportCellCapScanner.scanViewsheetTable(name, lens,
+               inetsoft.report.internal.Util.getOrganizationMaxCellSize())));
+
       try {
          exportService.exportViewsheet(rvs, formatType, effectiveMatch,
             expandSelections != null && expandSelections, includeCurrent, false, false,
             bookmarkNames, false, onlyDataComponents != null && onlyDataComponents, csvConfig,
-            exportAllTabbedTables != null && exportAllTabbedTables, new ExportResponse(out), user);
+            exportAllTabbedTables != null && exportAllTabbedTables, exportResponse, user);
       }
       catch(ScriptException e) {
          throw new PairingException(PairingException.Kind.INTERNAL, e.getMessage(), e);
       }
-      catch(ExportInProgressException | InvalidUserException e) {
+      catch(ExportInProgressException e) {
+         throw mapExportInProgress(e, rvs, user);
+      }
+      catch(InvalidUserException e) {
          throw e;
       }
       catch(MessageException e) {
          throw new PairingException(e.getMessage());
       }
 
+      if(csv) {
+         // Always sent for CSV so a client can tell a server that applied its options from an
+         // older one that ignored the unknown query parameters.
+         servletResponse.setHeader(EXPORT_APPLIED_HEADER,
+            exportAppliedHeaderValue(csvConfig, targets.size()));
+      }
+
+      String warningsHeader = ExportCellCapScanner.toHeaderValue(cellCapWarnings);
+
+      if(warningsHeader != null) {
+         servletResponse.setHeader(ExportCellCapScanner.WARNINGS_HEADER, warningsHeader);
+      }
+
       writeAttachment(servletResponse, out.toByteArray(), VSExportService.getMime(formatType),
          "export." + VSExportService.getSuffix(formatType));
       return null;
+   }
+
+   /**
+    * The export claim of a viewsheet may be held by a whole-viewsheet image render this agent
+    * stopped waiting for but did not cancel (Bug #83364). Say so instead of the generic
+    * "retry after 2s" refusal, which would be wrong until that render finishes; the same
+    * mapping {@code WizExportController} applies on its route.
+    *
+    * @return the exception to throw for a refused export of {@code rvs}.
+    */
+   private static ExportInProgressException mapExportInProgress(ExportInProgressException e,
+                                                                RuntimeViewsheet rvs,
+                                                                Principal user)
+   {
+      if(!(e instanceof WizRenderHoldsExportException) &&
+         InFlightViewsheetExport.isRunning(rvs.getID(), user))
+      {
+         return new WizRenderHoldsExportException();
+      }
+
+      return e;
    }
 
    /**
@@ -1318,6 +2161,30 @@ public class ViewsheetAssemblyAgentController {
          name.substring(0, name.length() - "VSAssembly".length()) : name;
    }
 
+   /** Response header echoing the CSV options an export actually applied. */
+   static final String EXPORT_APPLIED_HEADER = "X-Wiz-Export-Applied";
+
+   /**
+    * URL-encoded JSON object of the applied CSV options and the number of targets, ASCII-safe
+    * like {@link ExportCellCapScanner#WARNINGS_HEADER}.
+    */
+   static String exportAppliedHeaderValue(CSVConfig config, int targetCount) {
+      Map<String, Object> applied = new LinkedHashMap<>();
+      applied.put("delimiter", config.getDelimiter());
+      applied.put("quote", config.getQuote());
+      applied.put("keepHeader", config.isKeepHeader());
+      applied.put("tabDelimited", config.isTabDelimited());
+      applied.put("targets", targetCount);
+
+      try {
+         return URLEncoder.encode(new com.fasterxml.jackson.databind.ObjectMapper()
+            .writeValueAsString(applied), StandardCharsets.UTF_8).replace("+", "%20");
+      }
+      catch(IOException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
    private static int toFormatType(String format) {
       if(format != null) {
          switch(format.toLowerCase()) {
@@ -1332,8 +2199,8 @@ public class ViewsheetAssemblyAgentController {
       }
 
       throw new IllegalArgumentException(
-         "export_viewsheet: 'format' must be one of Excel, PowerPoint, PDF, PNG, HTML, CSV, " +
-         "Snapshot, got '" + format + "'.");
+         "export_viewsheet: 'format' must be one of Excel, PowerPoint, PDF, PNG, SVG, HTML, " +
+         "CSV, Snapshot, got '" + format + "'.");
    }
 
    public record PropertyPatchRequest(String assembly, Map<String, Object> properties) {}
@@ -1466,6 +2333,7 @@ public class ViewsheetAssemblyAgentController {
                                            @RequestParam(required = false) Integer col,
                                            @RequestParam(required = false) String colName,
                                            @RequestParam(required = false) boolean axis,
+                                           @RequestParam(required = false) boolean text,
                                            @RequestParam(required = false) boolean titleLink,
                                            @RequestParam(required = false) boolean emptyPlotLink,
                                            Principal user)
@@ -1475,7 +2343,7 @@ public class ViewsheetAssemblyAgentController {
       return hyperlinkService.read(
          sessionToken, user, assembly,
          new AssemblyHyperlinkService.Region(
-            row, col, colName, axis, false, titleLink, emptyPlotLink));
+            row, col, colName, axis, text, titleLink, emptyPlotLink));
    }
 
    @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/hyperlink/types")
@@ -1514,6 +2382,17 @@ public class ViewsheetAssemblyAgentController {
    {
       requireEnabled();
       return hyperlinkService.listLinkTargets(sessionToken, user, folder, query, limit);
+   }
+
+   @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/hyperlink/target-details")
+   public Map<String, Object> hyperlinkTargetDetails(
+      @PathVariable String sessionToken,
+      @RequestParam(required = false) String assetLinkPath,
+      @RequestParam(required = false) String assetLinkId,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return hyperlinkService.describeTarget(sessionToken, user, assetLinkPath, assetLinkId);
    }
 
    public record ElementVisibilityRequest(String assembly, String element, String target,
@@ -1637,7 +2516,7 @@ public class ViewsheetAssemblyAgentController {
       return selectionService.setSelection(sessionToken, user, request.assembly(), request.values(),
                                           request.deselect(), request.sortOrder(),
                                           request.singleSelect(), request.additive(),
-                                          request.search(), linkUri);
+                                          request.search(), request.discardPending(), linkUri);
    }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/selection/clear")
@@ -1649,7 +2528,8 @@ public class ViewsheetAssemblyAgentController {
       throws Exception
    {
       requireEnabled();
-      return selectionService.clearSelection(sessionToken, user, request.assembly(), linkUri);
+      return selectionService.clearSelection(sessionToken, user, request.assembly(),
+                                            request.discardPending(), linkUri);
    }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/selection/subtree")
@@ -1662,12 +2542,13 @@ public class ViewsheetAssemblyAgentController {
    {
       requireEnabled();
       return selectionService.selectSubtree(sessionToken, user, request.assembly(), request.path(),
-                                           request.mode(), linkUri);
+                                           request.mode(), request.discardPending(), linkUri);
    }
 
    public record SelectionRequest(String assembly, java.util.List<java.util.List<String>> values,
                                   java.util.List<java.util.List<String>> deselect, String sortOrder,
-                                  Boolean singleSelect, Boolean additive, String search) {}
+                                  Boolean singleSelect, Boolean additive, String search,
+                                  Boolean discardPending) {}
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/calendar/display")
    public Map<String, Object> setCalendarDisplay(@PathVariable String sessionToken,
@@ -1679,7 +2560,8 @@ public class ViewsheetAssemblyAgentController {
    {
       requireEnabled();
       return calendarService.setDisplay(sessionToken, user, request.assembly(), request.yearView(),
-                                       request.doubleCalendar(), request.rangeComparison(), linkUri);
+                                       request.doubleCalendar(), request.rangeComparison(),
+                                       request.month(), request.secondMonth(), linkUri);
    }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/calendar/clear")
@@ -1716,7 +2598,58 @@ public class ViewsheetAssemblyAgentController {
       throws Exception
    {
       requireEnabled();
-      return inputService.setValue(sessionToken, user, request.assembly(), request.value(), linkUri);
+      return inputService.setValue(sessionToken, user, request.assembly(), request.value(), linkUri,
+                                   Boolean.TRUE.equals(request.submit()));
+   }
+
+   /**
+    * {@code click_submit}. Clicks a Submit button the way the Viewer does: applies the optional
+    * pending input {@code values}, then runs the button's onClick script and its
+    * Refresh-after-submit option (or, with {@code confirmed}, the Yes branch of the script's
+    * {@code confirm()}).
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/submit/click")
+   public Map<String, Object> clickSubmit(@PathVariable String sessionToken,
+                                          @RequestBody ClickSubmitRequest request,
+                                          @RequestParam(required = false, defaultValue = "")
+                                          String linkUri,
+                                          Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return inputService.clickSubmit(sessionToken, user, request.assembly(), request.values(),
+                                      Boolean.TRUE.equals(request.confirmed()), linkUri);
+   }
+
+   /**
+    * {@code get_input_value}. Read-only: the value(s) the runtime currently holds for the named
+    * input assemblies (every input assembly when none is named). No checkpoint, no script run.
+    */
+   @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/input/value")
+   public Map<String, Object> getInputValue(@PathVariable String sessionToken,
+                                            @RequestParam(required = false)
+                                            List<String> assembly,
+                                            Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return inputService.getValues(sessionToken, user, assembly);
+   }
+
+   /**
+    * {@code get_output_value}. Read-only: the computed value, formatted value and tooltip text of the
+    * named output assemblies (every data-bound output assembly when none is named). No checkpoint,
+    * no refresh: the value is as of the assembly's last refresh.
+    */
+   @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/output/value")
+   public Map<String, Object> getOutputValue(@PathVariable String sessionToken,
+                                             @RequestParam(required = false)
+                                             List<String> assembly,
+                                             Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return outputValueService.getValues(sessionToken, user, assembly);
    }
 
    /**
@@ -1739,6 +2672,38 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       return maxModeService.setMaxMode(sessionToken, user, request.assembly(), request.maximized(),
                                        request.width(), request.height(), linkUri);
+   }
+
+   /**
+    * {@code set_selection_layout}. A Selection List's column count and the measure text/bar widths
+    * -- the Composer sets these only by dragging, so they are in no property-dialog model --
+    * plus {@code collapsed} (a list/range slider inside a Selection Container) and
+    * {@code expandAll} (a Selection Tree) and {@code titleRatio} (a Selection Container's
+    * title / selected-text width split, targeted at the container or a filter inside it).
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/selection/layout")
+   public Map<String, Object> setSelectionLayout(@PathVariable String sessionToken,
+                                                 @RequestBody SelectionLayoutRequest request,
+                                                 @RequestParam(required = false, defaultValue = "")
+                                                 String linkUri,
+                                                 Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return selectionLayoutService.setLayout(sessionToken, user, request.assembly(),
+                                              request.columnCount(), request.measureTextWidth(),
+                                              request.measureBarWidth(), request.collapsed(),
+                                              request.expandAll(), request.titleRatio(), linkUri);
+   }
+
+   /** {@code get_selection_layout}. The stored layout; no checkpoint, no broadcast. */
+   @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/selection/layout")
+   public Map<String, Object> getSelectionLayout(@PathVariable String sessionToken,
+                                                 @RequestParam String assembly, Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return selectionLayoutService.getLayout(sessionToken, user, assembly);
    }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/insert-row")
@@ -1796,6 +2761,24 @@ public class ViewsheetAssemblyAgentController {
                                          request.col(), request.value(), linkUri);
    }
 
+   /**
+    * {@code form_table_read}: a checkpoint-free paged read of a Form table's rows with their
+    * state and the pending-edit flag. {@code offset} defaults to 0 and {@code limit} to 50.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/read")
+   public Map<String, Object> formTableRead(@PathVariable String sessionToken,
+                                            @RequestBody FormTableReadRequest request,
+                                            @RequestParam(required = false, defaultValue = "")
+                                            String linkUri,
+                                            Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return formTableRowService.read(sessionToken, user, request.assembly(),
+                                      request.offset() == null ? 0 : request.offset(),
+                                      request.limit() == null ? 50 : request.limit(), linkUri);
+   }
+
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/apply")
    public Map<String, Object> formTableApply(@PathVariable String sessionToken,
                                              @RequestBody FormTableApplyRequest request,
@@ -1806,6 +2789,79 @@ public class ViewsheetAssemblyAgentController {
    {
       requireEnabled();
       return formTableRowService.apply(sessionToken, user, request.assembly(), linkUri);
+   }
+
+   /**
+    * {@code embedded_table_set_cells}: a batch of cell edits to a plain (non-Form) Embedded Table,
+    * the Viewer's {@code changeCellText}. Everything is validated before anything is written; see
+    * {@link EmbeddedTableCellService}.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/embedded-table/set-cells")
+   public Map<String, Object> embeddedTableSetCells(@PathVariable String sessionToken,
+                                                    @RequestBody EmbeddedTableSetCellsRequest request,
+                                                    @RequestParam(required = false, defaultValue = "")
+                                                    String linkUri,
+                                                    Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return embeddedTableCellService.setCells(sessionToken, user, request.assembly(),
+                                               request.changes(), linkUri);
+   }
+
+   /**
+    * {@code form_table_import_excel}: the Viewer's Import Excel for an offline-edited export of
+    * the paired dashboard. Replaces the pending rows of the Form tables the file has named ranges
+    * for; nothing is committed until {@code form_table_apply}. See {@link FormTableImportService}
+    * for what is refused and why.
+    */
+   @PostMapping(value = "/api/wiz/v1/agent/viewsheet/{sessionToken}/form-table/import-excel",
+                consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+   public Map<String, Object> formTableImportExcel(@PathVariable String sessionToken,
+                                                   @RequestPart(value = "file", required = false)
+                                                   MultipartFile file,
+                                                   @RequestParam(required = false) String fileType,
+                                                   @RequestParam(required = false)
+                                                   Boolean discardPending,
+                                                   @RequestParam(required = false, defaultValue = "")
+                                                   String linkUri,
+                                                   Principal user)
+      throws Exception
+   {
+      requireEnabled();
+
+      if(file == null || file.isEmpty()) {
+         throw new IllegalArgumentException("'file' is required and must not be empty.");
+      }
+
+      return formTableImportService.importExcel(sessionToken, user, file.getBytes(), fileType,
+                                                Boolean.TRUE.equals(discardPending), linkUri);
+   }
+
+   /**
+    * {@code upload_image}: the Composer's Image assembly &gt; Static Image &gt; Upload. Adds the
+    * image to the paired dashboard's uploaded images; any Image assembly can then select it as
+    * {@code ^UPLOADED^<name>}. See {@link ViewsheetImageUploadService} for what is refused.
+    *
+    * @param name the name to store the image under; defaults to the uploaded file's own name
+    */
+   @PostMapping(value = "/api/wiz/v1/agent/viewsheet/{sessionToken}/images",
+                consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+   public Map<String, Object> uploadImage(@PathVariable String sessionToken,
+                                          @RequestPart(value = "file", required = false)
+                                          MultipartFile file,
+                                          @RequestParam(required = false) String name,
+                                          Principal user)
+      throws Exception
+   {
+      requireEnabled();
+
+      if(file == null || file.isEmpty()) {
+         throw new IllegalArgumentException("'file' is required and must not be empty.");
+      }
+
+      String imageName = name != null && !name.isBlank() ? name : file.getOriginalFilename();
+      return imageUploadService.upload(sessionToken, user, file.getBytes(), imageName);
    }
 
    /**
@@ -1877,9 +2933,18 @@ public class ViewsheetAssemblyAgentController {
    }
 
    public record CalendarDisplayRequest(String assembly, Boolean yearView, Boolean doubleCalendar,
-                                        Boolean rangeComparison) {}
+                                        Boolean rangeComparison, String month,
+                                        String secondMonth) {}
    public record CalendarDatesRequest(String assembly, java.util.List<String> dates) {}
-   public record InputValueRequest(String assembly, java.util.List<Object> value) {}
+   public record ClickSubmitRequest(String assembly,
+                                    java.util.List<InputValueService.SubmitValue> values,
+                                    Boolean confirmed) {}
+   public record InputValueRequest(String assembly, java.util.List<Object> value,
+                                   Boolean submit) {}
+   public record SelectionLayoutRequest(String assembly, Number columnCount,
+                                        Number measureTextWidth, Number measureBarWidth,
+                                        Boolean collapsed, Boolean expandAll,
+                                        Number titleRatio) {}
    public record MaxModeRequest(String assembly, boolean maximized, Integer width, Integer height) {}
 
    /** {@code mode}: "insert" (the default -- shifts {@code index} and after down one) or
@@ -1888,8 +2953,12 @@ public class ViewsheetAssemblyAgentController {
    public record FormTableDeleteRowsRequest(String assembly, java.util.List<Integer> rows) {}
    public record FormTableSetCellRequest(String assembly, int row, int col, String value) {}
    public record FormTableApplyRequest(String assembly) {}
+   public record FormTableReadRequest(String assembly, Integer offset, Integer limit) {}
+   public record EmbeddedTableSetCellsRequest(
+      String assembly, java.util.List<EmbeddedTableCellService.CellChange> changes) {}
 
-   public record SubtreeRequest(String assembly, java.util.List<String> path, String mode) {}
+   public record SubtreeRequest(String assembly, java.util.List<String> path, String mode,
+                                Boolean discardPending) {}
 
    public record ConvertRequest(String assembly, String to) {}
 
@@ -1951,6 +3020,9 @@ public class ViewsheetAssemblyAgentController {
 
    public record HierarchyDimensionDeleteRequest(String assembly, int index) {}
 
+   public record HierarchyDimensionUpdateRequest(String assembly, int index,
+                                                 List<String> columns, List<String> dateLevels) {}
+
    /**
     * {@code list_hierarchy_dimensions}. A chart or crosstab's custom drill hierarchy dimensions,
     * with the index each one is removed by, plus the columns still free to build one from.
@@ -1998,10 +3070,56 @@ public class ViewsheetAssemblyAgentController {
                                               request.index(), linkUri);
    }
 
+   /**
+    * {@code update_hierarchy_dimension}. Replaces the ordered levels of the dimension at the index
+    * {@code list_hierarchy_dimensions} reports, keeping that index.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/hierarchy/dimensions/update")
+   public Map<String, Object> updateHierarchyDimension(
+      @PathVariable String sessionToken,
+      @RequestBody HierarchyDimensionUpdateRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return hierarchyDimensionService.update(sessionToken, user, request.assembly(),
+                                              request.index(), request.columns(),
+                                              request.dateLevels(), linkUri);
+   }
+
    public record TargetLineRequest(String assembly, String measure, String value, String label,
-                                   String lineStyle, String lineColor) {}
+                                   String lineStyle, String lineColor, String fillAboveColor,
+                                   String fillBelowColor) {}
+
+   public record FormulaTargetRequest(String assembly, String measure, String formula,
+                                      Boolean entireChart, String label, String lineStyle,
+                                      String lineColor, String fillAboveColor,
+                                      String fillBelowColor) {}
+
+   public record BandTargetRequest(String assembly, String measure, String from, String to,
+                                   String fromLabel, String toLabel, String fillColor,
+                                   Boolean entireChart, String lineStyle, String lineColor,
+                                   String fillAboveColor, String fillBelowColor) {}
+
+   public record StatisticsTargetRequest(String assembly, String measure, String statistic,
+                                         String value, Boolean sample, Boolean entireChart,
+                                         String label, String lineStyle, String lineColor,
+                                         String fillAboveColor, String fillBelowColor,
+                                         String percentageOf) {}
 
    public record TargetLineDeleteRequest(String assembly, List<Integer> indexes) {}
+
+   /**
+    * One request for every kind: the service reads the kind off the existing target and refuses
+    * a field that belongs to another one. Null means "keep the current value".
+    */
+   public record EditTargetRequest(String assembly, Integer index, String measure,
+                                   String lineStyle, String lineColor, String fillAboveColor,
+                                   String fillBelowColor, Boolean entireChart, String value,
+                                   String formula, String label, String from, String to,
+                                   String fromLabel, String toLabel, String fillColor,
+                                   String statistic, String statisticValue, Boolean sample,
+                                   String percentageOf) {}
 
    /**
     * {@code list_chart_target_lines}. The chart's target (goal) lines, with the index each one is
@@ -2035,13 +3153,70 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       return chartTargetLineService.add(sessionToken, user, request.assembly(), request.measure(),
                                         request.value(), request.label(), request.lineStyle(),
-                                        request.lineColor(), linkUri);
+                                        request.lineColor(), request.fillAboveColor(),
+                                        request.fillBelowColor(), linkUri);
+   }
+
+   /**
+    * {@code add_chart_target kind:"formula"}. A line target whose value is Average, Min, Max,
+    * Median or Sum of the chart's data, optionally over the Entire Chart rather than per facet
+    * panel -- the Line panel of the Targets dialog with a formula in the value box.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/formula")
+   public Map<String, Object> addChartFormulaTarget(
+      @PathVariable String sessionToken,
+      @RequestBody FormulaTargetRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return chartTargetLineService.addFormulaLine(
+         sessionToken, user, request.assembly(), request.measure(), request.formula(),
+         request.entireChart(), request.label(), request.lineStyle(), request.lineColor(),
+         request.fillAboveColor(), request.fillBelowColor(), linkUri);
+   }
+
+   /**
+    * {@code add_chart_target kind:"band"}. The Band panel of the Targets dialog: from/to
+    * boundaries (numbers or formulas), their labels, and an optional band fill.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/band")
+   public Map<String, Object> addChartBandTarget(
+      @PathVariable String sessionToken,
+      @RequestBody BandTargetRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return chartTargetLineService.addBand(
+         sessionToken, user, request.assembly(), request.measure(), request.from(), request.to(),
+         request.fromLabel(), request.toLabel(), request.fillColor(), request.entireChart(),
+         request.lineStyle(), request.lineColor(), request.fillAboveColor(),
+         request.fillBelowColor(), linkUri);
+   }
+
+   /**
+    * {@code add_chart_target kind:"statistics"}. The Statistics panel of the Targets dialog:
+    * standard deviation, confidence interval, percentiles, quantiles or percentage.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/statistics")
+   public Map<String, Object> addChartStatisticsTarget(
+      @PathVariable String sessionToken,
+      @RequestBody StatisticsTargetRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return chartTargetLineService.addStatistics(
+         sessionToken, user, request.assembly(), request.measure(), request.statistic(),
+         request.value(), request.sample(), request.entireChart(), request.label(),
+         request.lineStyle(), request.lineColor(), request.fillAboveColor(),
+         request.fillBelowColor(), request.percentageOf(), linkUri);
    }
 
    /**
     * {@code remove_chart_target_line}. Removes targets by the indexes
-    * {@code list_chart_target_lines} reports -- including band and statistics targets, which that
-    * listing reports as read-only but still addressable.
+    * {@code list_chart_target_lines} reports -- band and statistics targets as well as lines.
     */
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/delete")
    public Map<String, Object> removeChartTargetLine(
@@ -2053,6 +3228,30 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       return chartTargetLineService.remove(sessionToken, user, request.assembly(),
                                            request.indexes(), linkUri);
+   }
+
+   /**
+    * {@code edit_chart_target}. Changes an existing target in place, by the index
+    * {@code list_chart_target_lines} reports -- the Targets tab's Edit button. The target keeps
+    * its position and kind; only the fields in the request change.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/edit")
+   public Map<String, Object> editChartTarget(
+      @PathVariable String sessionToken,
+      @RequestBody EditTargetRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return chartTargetLineService.edit(
+         sessionToken, user, request.assembly(), request.index(),
+         new ChartTargetLineService.EditFields(
+            request.measure(), request.lineStyle(), request.lineColor(),
+            request.fillAboveColor(), request.fillBelowColor(), request.entireChart(),
+            request.value(), request.formula(), request.label(), request.from(), request.to(),
+            request.fromLabel(), request.toLabel(), request.fillColor(), request.statistic(),
+            request.statisticValue(), request.sample(), request.percentageOf()),
+         linkUri);
    }
 
    /**
@@ -2190,7 +3389,7 @@ public class ViewsheetAssemblyAgentController {
                                   String name, String foreground, String background,
                                   FontRequest fontInfo,
                                   List<ConditionClause> conditions, Boolean applyRow,
-                                  Boolean replace) {
+                                  Boolean replace, String newName, Integer position) {
       AssemblyHighlightService.Region region() {
          return highlightRegion(row, col, colName, axis, text);
       }
@@ -2267,9 +3466,18 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       AssemblyHighlightService.SetResult result = highlightService.set(
          sessionToken, user, request.assembly(), request.region(), request.highlight(),
-         Boolean.TRUE.equals(request.replace()), linkUri);
+         Boolean.TRUE.equals(request.replace()), linkUri, request.newName(), request.position());
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("ok", true);
+
+      // Echo what was applied so a client can tell this server from one that predates rename/move.
+      if(result.appliedName() != null) {
+         out.put("renamedTo", result.appliedName());
+      }
+
+      if(result.appliedPosition() != null) {
+         out.put("position", result.appliedPosition());
+      }
 
       if(!result.warnings().isEmpty()) {
          out.put("warning", String.join(" ", result.warnings()));
@@ -2466,7 +3674,8 @@ public class ViewsheetAssemblyAgentController {
    }
 
    public record LayoutObjectsRequest(String layoutName, String op,
-                                      List<Map<String, Object>> objects, Boolean confirmed) {}
+                                      List<Map<String, Object>> objects, Boolean confirmed,
+                                      String area) {}
 
    /** {@code edit_layout_objects}. */
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/layout/objects")
@@ -2477,7 +3686,8 @@ public class ViewsheetAssemblyAgentController {
    {
       requireEnabled();
       return layoutMutationService.editObjects(sessionToken, user, request.layoutName(),
-                                               request.op(), VSLayoutService.CONTENT,
+                                               request.op(),
+                                               LayoutMutationService.regionForArea(request.area()),
                                                request.objects(),
                                                Boolean.TRUE.equals(request.confirmed()));
    }
@@ -2548,6 +3758,46 @@ public class ViewsheetAssemblyAgentController {
       }
    }
 
+   private static boolean isSameSavedAsset(AssetEntry a, AssetEntry b) {
+      return a.getType() == b.getType() && a.getScope() == b.getScope() &&
+         java.util.Objects.equals(a.getPath(), b.getPath()) &&
+         java.util.Objects.equals(a.getUser(), b.getUser()) &&
+         java.util.Objects.equals(a.getOrgID(), b.getOrgID());
+   }
+
+   /**
+    * Counts the other open runtimes of the same asset that hold unsaved edits. The lookup is not
+    * scoped to the agent's own principal: a Composer tab belongs to the browser's principal, which
+    * is a different principal from the agent's even for the same human user, so a principal-scoped
+    * lookup never sees the tab (Redmine #81758 feedback). Copies are matched by owner identity.
+    */
+   private int countOtherCopiesWithUnsavedEdits(RuntimeViewsheet rvs, AssetEntry entry,
+                                                Principal agent)
+   {
+      Principal owner = rvs.getUser() != null ? rvs.getUser() : agent;
+      RuntimeViewsheet[] open = viewsheetService.getRuntimeViewsheets(null);
+      int count = 0;
+
+      if(open != null) {
+         for(RuntimeViewsheet rs : open) {
+            if(rs != null && rs.getEntry() != null && rs.getID() != null &&
+               !rs.getID().equals(rvs.getID()) &&
+               !rs.getID().contains(ViewsheetService.PREVIEW_VIEWSHEET) &&
+               isSameOwner(owner, rs.getUser()) &&
+               isSameSavedAsset(entry, rs.getEntry()) && rs.getCurrent() != rs.getSavePoint())
+            {
+               count++;
+            }
+         }
+      }
+
+      return count;
+   }
+
+   private static boolean isSameOwner(Principal a, Principal b) {
+      return a != null && b != null && a.getName() != null && a.getName().equals(b.getName());
+   }
+
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/save")
    public Map<String, Object> save(@PathVariable String sessionToken,
                                    @RequestBody(required = false) SaveRequest body,
@@ -2580,6 +3830,14 @@ public class ViewsheetAssemblyAgentController {
       }
       catch(MessageException e) {
          throw new PairingException(e.getMessage());
+      }
+
+      // Bug #78593 (same guard as WorksheetAgentController.save): a leading, trailing or doubled
+      // '/' leaves an empty folder/entry name. "Folder/Name" stays legal.
+      if(name != null && (name.startsWith("/") || name.endsWith("/") || name.contains("//"))) {
+         throw new PairingException(
+            "'name' must not start or end with '/' or contain '//' (empty folder name); " +
+            "use \"Folder/Name\" for a nested path.");
       }
 
       boolean wasTemporary = oldEntry.getScope() == AssetRepository.TEMPORARY_SCOPE;
@@ -2625,7 +3883,46 @@ public class ViewsheetAssemblyAgentController {
          }
       }
 
+      // Bug #81758: an in-place save overwrites any other open copy of the same asset that holds
+      // unsaved edits (edited in the Composer or another session), so require confirmation.
+      if(!wasTemporary && (entry == oldEntry || isSameSavedAsset(entry, oldEntry)) &&
+         !(body != null && Boolean.TRUE.equals(body.confirmOverwrite())))
+      {
+         int others = countOtherCopiesWithUnsavedEdits(rvs, oldEntry, user);
+
+         if(others > 0) {
+            throw new PairingException(
+               others + " other open copy(ies) of '" + oldEntry.getPath() + "' with unsaved " +
+               "edits (edited in the Composer or another session); saving overwrites them. " +
+               "Re-open the asset to attach, or pass confirmOverwrite:true.");
+         }
+      }
+
+      // Bug #79530: verify the user's write permission here, before ensureParentFolder creates
+      // anything and before setViewsheet writes.
+      WizUtil.requireSaveWritePermission(viewsheetService.getAssetRepository(), entry, xp,
+                                         "viewsheet");
+
       Map<String, Object> result = new LinkedHashMap<>();
+
+      // Mirrors the Composer UI's audit: a named save (SaveViewsheetDialogService) records a
+      // create, success or failure; an in-place save (ComposerViewsheetService) records an edit
+      // only after it succeeds. Everything rejected above, the duplicate-name prompt and the
+      // write-permission check included, is UI pre-validation and writes no record.
+      boolean named = name != null && !name.isEmpty();
+      AssetEntry auditParent = entry.getParent();
+      String objectName =
+         (auditParent != null ? auditParent.getDescription() + "/" : "") + entry.getName();
+
+      try {
+         if(entry != oldEntry && ensureParentFolder(entry, xp)) {
+            result.put("createdFolder", entry.getParent().getPath());
+         }
+      }
+      catch(PairingException e) {
+         auditSave(named, entry, objectName, xp, e.getMessage());
+         throw e;
+      }
 
       try {
          viewsheetService.setViewsheet(rvs.getViewsheet(), entry, xp, true, true);
@@ -2676,9 +3973,11 @@ public class ViewsheetAssemblyAgentController {
          }
       }
       catch(Exception e) {
+         auditSave(named, entry, objectName, xp, e.getMessage());
          throw new PairingException("Failed to save viewsheet: " + e.getMessage(), e);
       }
 
+      auditSave(named, entry, objectName, xp, null);
       broadcast.broadcastSave(rvs, rvs.getID(), user);
 
       if(result.get("reloaded") != null && rvs.getSocketSessionId() != null) {
@@ -2686,6 +3985,129 @@ public class ViewsheetAssemblyAgentController {
       }
 
       return result;
+   }
+
+   /**
+    * Writes the save's audit record: a create (success or failure) for a named save, an edit for
+    * an in-place save that succeeded. A failed in-place save writes nothing, as in the UI.
+    */
+   private static void auditSave(boolean named, AssetEntry entry, String objectName,
+                                 XPrincipal xp, String error)
+   {
+      if(!named && error != null) {
+         return;
+      }
+
+      ActionRecord record = SUtil.getActionRecord(
+         xp, named ? ActionRecord.ACTION_NAME_CREATE : ActionRecord.ACTION_NAME_EDIT, objectName,
+         AssetEventUtil.getObjectType(entry));
+
+      if(error != null) {
+         record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         record.setActionError(error);
+      }
+
+      Audit.getInstance().auditAction(record, xp);
+   }
+
+   /**
+    * Creates the parent folder of a dashboard about to be saved when it does not exist yet, so a
+    * "Folder/name" save works the way {@code save_worksheet} does. {@code setSheet} only creates
+    * a missing parent for non-viewsheets and otherwise fails with an unrelated "Cannot move
+    * Dashboard to subfolder" message.
+    *
+    * <p>A dashboard folder lives in the repository registry and in asset storage; creating it
+    * through the registry writes both (the registry's add-folder event writes the storage half),
+    * which a bare {@code AssetRepository.addFolder} would not. The registry creates every missing
+    * level itself. It does no permission check, so write permission is verified first on the
+    * nearest existing ancestor, the same check {@code setSheet} makes next for the new sheet.
+    *
+    * @return {@code true} if a folder was created.
+    */
+   boolean ensureParentFolder(AssetEntry entry, XPrincipal xp) throws PairingException {
+      AssetEntry parent = entry.getParent();
+
+      if(parent == null || parent.isRoot()) {
+         return false;
+      }
+
+      String path = parent.getPath();
+
+      try {
+         AssetRepository repository = viewsheetService.getAssetRepository();
+
+         if(repository.containsEntry(parent)) {
+            return false;
+         }
+
+         AssetEntry ancestor = parent.getParent();
+
+         while(ancestor != null && !ancestor.isRoot() && !repository.containsEntry(ancestor)) {
+            ancestor = ancestor.getParent();
+         }
+
+         // Bug #80043: validate only the segments that are actually about to be newly created
+         // (between the nearest already-existing ancestor, exclusive, and 'parent', inclusive) --
+         // not the whole path -- so an ordinary re-save into an already-existing, possibly
+         // nonconforming, folder never gets refused.
+         String existingPrefix = ancestor != null && !ancestor.isRoot() ? ancestor.getPath() : null;
+         String newSegments = existingPrefix != null ?
+            path.substring(existingPrefix.length() + 1) : path;
+
+         for(String segment : newSegments.split("/")) {
+            try {
+               WorksheetPropertyDialogService.requireValidAlias(segment);
+            }
+            catch(MessageException e) {
+               throw new PairingException(e.getMessage());
+            }
+         }
+
+         if(ancestor != null) {
+            repository.checkAssetPermission(xp, ancestor, ResourceAction.WRITE);
+         }
+
+         boolean userScope = entry.getScope() == AssetRepository.USER_SCOPE;
+         IdentityID owner = userScope ? entry.getUser() : null;
+         String registryPath = userScope ? Tool.MY_DASHBOARD + "/" + path : path;
+
+         // Bug #80043: ensureParentFolder only checked containsEntry(parent) (same-type, folder
+         // vs. folder), so a folder could be created at a path an existing viewsheet/dashboard
+         // already occupies. Mirrors RepositoryTreeController's own add-folder checks. Checked on
+         // every newly-created accumulated prefix (not just the deepest 'path'), because
+         // RepletRegistry.addFolder creates each intermediate segment unconditionally and the
+         // ancestor-walk above can't see a wrong-typed asset (e.g. a dashboard) occupying an
+         // intermediate segment -- its containsEntry probe is folder-typed only.
+         String accumulatedPath = existingPrefix;
+
+         for(String segment : newSegments.split("/")) {
+            accumulatedPath = accumulatedPath == null ? segment : accumulatedPath + "/" + segment;
+            String accumulatedRegistryPath =
+               userScope ? Tool.MY_DASHBOARD + "/" + accumulatedPath : accumulatedPath;
+
+            if(SUtil.isDuplicatedRepositoryPath(accumulatedRegistryPath, owner)) {
+               throw new PairingException(
+                  "Folder '" + accumulatedPath + "' cannot be created: '" + accumulatedPath +
+                  "' already exists as a different asset.");
+            }
+         }
+
+         repletRegistryService.addRepositoryFolder(registryPath, null, null, owner);
+
+         if(!repository.containsEntry(parent)) {
+            throw new PairingException(
+               "Folder '" + path + "' was created in the registry but is missing from storage; " +
+               "run repair_repository_folders or contact an administrator.");
+         }
+      }
+      catch(PairingException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         throw new PairingException("Cannot create folder '" + path + "': " + e.getMessage(), e);
+      }
+
+      return true;
    }
 
    /**
@@ -2827,6 +4249,9 @@ public class ViewsheetAssemblyAgentController {
                                            trimmedPath, null, uname.orgID);
          entry.setProperty("prefix", datasourceName);
          entry.setProperty("source", modelName);
+         // The viewsheet dependency handlers recognise a logical-model base entry by this property
+         // (as the Composer tree entries carry it); without it the model dependency is not recorded.
+         entry.setProperty("mainType", ObjectInfo.LOGICAL_MODEL);
          // Viewsheet.getWorksheet reads this to build a SourceInfo when the viewsheet is opened.
          entry.setProperty("type", XSourceInfo.MODEL + "");
 
@@ -3262,25 +4687,57 @@ public class ViewsheetAssemblyAgentController {
    }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/undo")
-   public Map<String, Object> undo(@PathVariable String sessionToken, Principal user)
+   public Map<String, Object> undo(@PathVariable String sessionToken, Principal user,
+                                   @RequestParam(required = false, defaultValue = "")
+                                   String linkUri)
       throws Exception
    {
       requireEnabled();
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
-      boolean undone = rvs.undo(null);
-      broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, rvs.getID(), user);
+      Viewsheet before = rvs.getViewsheet() == null ? null : rvs.getViewsheet().clone();
+      Set<String> drawnBefore = broadcast.drawnAssemblyNames(rvs);
+      ViewsheetSessionService.CheckpointRestore restored =
+         sessions.restoreCheckpoint(rvs, user, linkUri, true);
+      boolean undone = restored.moved();
+      broadcastRestored(rvs, user, before, drawnBefore, restored);
       return undoState("undone", undone, rvs);
    }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/redo")
-   public Map<String, Object> redo(@PathVariable String sessionToken, Principal user)
+   public Map<String, Object> redo(@PathVariable String sessionToken, Principal user,
+                                   @RequestParam(required = false, defaultValue = "")
+                                   String linkUri)
       throws Exception
    {
       requireEnabled();
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
-      boolean redone = rvs.redo(null);
-      broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, rvs.getID(), user);
+      Viewsheet before = rvs.getViewsheet() == null ? null : rvs.getViewsheet().clone();
+      Set<String> drawnBefore = broadcast.drawnAssemblyNames(rvs);
+      ViewsheetSessionService.CheckpointRestore restored =
+         sessions.restoreCheckpoint(rvs, user, linkUri, false);
+      boolean redone = restored.moved();
+      broadcastRestored(rvs, user, before, drawnBefore, restored);
       return undoState("redone", redone, rvs);
+   }
+
+   /**
+    * Tells the paired browser what an undo/redo changed: the assemblies it removed, the ones it
+    * shows again (Bug #81569), then the refresh. The restored tables' cells reach the paired
+    * canvas only as LoadTableDataCommand (#81305), so those follow the refresh.
+    */
+   private void broadcastRestored(RuntimeViewsheet rvs, Principal user, Viewsheet before,
+                                  Set<String> drawnBefore,
+                                  ViewsheetSessionService.CheckpointRestore restored)
+   {
+      List<CommandDispatcher.Command> tableData = new ArrayList<>(restored.tableData());
+
+      if(restored.moved()) {
+         broadcast.broadcastRemovedAssemblies(rvs, rvs.getID(), user, before);
+         tableData.addAll(broadcast.broadcastVisibilityChanges(
+            rvs, rvs.getID(), user, drawnBefore, restored.tableData()));
+      }
+
+      broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, rvs.getID(), user, tableData);
    }
 
    private static Map<String, Object> undoState(String key, boolean applied, RuntimeViewsheet rvs) {
@@ -3344,7 +4801,7 @@ public class ViewsheetAssemblyAgentController {
    public ResponseEntity<Map<String, String>> handlePairingException(PairingException e) {
       HttpStatus status = switch(e.getKind()) {
          case SESSION_EXPIRED -> HttpStatus.NOT_FOUND;
-         case USER_MISMATCH, FEATURE_DISABLED -> HttpStatus.FORBIDDEN;
+         case USER_MISMATCH, FEATURE_DISABLED, VIEWER_MODE -> HttpStatus.FORBIDDEN;
          case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
          case INTERNAL -> HttpStatus.INTERNAL_SERVER_ERROR;
          default -> HttpStatus.BAD_REQUEST;
@@ -3378,8 +4835,12 @@ public class ViewsheetAssemblyAgentController {
    private final SelectionRuntimeService selectionService;
    private final CalendarDisplayService calendarService;
    private final InputValueService inputService;
+   private final OutputValueService outputValueService;
    private final AssemblyMaxModeService maxModeService;
+   private final SelectionLayoutService selectionLayoutService;
    private final FormTableRowService formTableRowService;
+   private final FormTableImportService formTableImportService;
+   private final EmbeddedTableCellService embeddedTableCellService;
    private final ColumnOptionService columnOptionService;
    private final ParameterCollectionService parameterCollectionService;
    private final ParameterValueService parameterValueService;
@@ -3395,4 +4856,6 @@ public class ViewsheetAssemblyAgentController {
    private final VSExportService exportService;
    private final SecurityEngine securityEngine;
    private final ViewsheetPropertyDialogService viewsheetPropertyDialogService;
+   private final RepletRegistryService repletRegistryService;
+   private final ViewsheetImageUploadService imageUploadService;
 }

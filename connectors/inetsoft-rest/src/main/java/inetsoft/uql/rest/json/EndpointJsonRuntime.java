@@ -18,12 +18,42 @@
 package inetsoft.uql.rest.json;
 
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XTableNode;
 import inetsoft.uql.rest.*;
 import inetsoft.uql.rest.json.lookup.LookupService;
 import inetsoft.uql.rest.pagination.HttpResponseParameterParser;
 import inetsoft.uql.tabular.TabularDataSource;
+import inetsoft.uql.tabular.TabularQuery;
 
 public class EndpointJsonRuntime extends RestJsonRuntime {
+   /**
+    * Run a working copy of the query that a subclass made in its own {@code runQuery}, and hand
+    * what the run reported back to the query it was called with.
+    *
+    * <p>The runner records its by-products (response shape, sample rows, timeout, row-limit and
+    * completion flags) on the query it is given, which is the working copy here. The caller
+    * ({@code TabularHandler.execute}) reads them from the query it passed in, and
+    * {@code TabularQuery.clone()} clears them on every copy, so without this copy-back a runtime
+    * that clones again reports nothing, with no error.</p>
+    *
+    * @param original the query this runtime was called with.
+    * @param copy     the working copy to run; it carries any per-run adjustments.
+    */
+   protected final XTableNode runQueryCopy(TabularQuery original, TabularQuery copy,
+                                           VariableTable params)
+   {
+      try {
+         return super.runQuery(copy, params);
+      }
+      finally {
+         original.setResponseShape(copy.getResponseShape(), copy.isResponseShapeTruncated());
+         original.setSampleRows(copy.getSampleRows(), copy.isSampleRowsTruncated());
+         original.setTimedOutSeconds(copy.getTimedOutSeconds());
+         original.setRowLimitReached(copy.isRowLimitReached());
+         original.setRunCompleted(copy.isRunCompleted());
+      }
+   }
+
    @Override
    public void testDataSource(TabularDataSource ds, VariableTable params) throws Exception {
       if(!(ds instanceof EndpointJsonDataSource)) {
@@ -63,6 +93,9 @@ public class EndpointJsonRuntime extends RestJsonRuntime {
           HttpResponse response = handler.executeRequest(RestRequest.fromQuery(query)))
       {
          dataSource.validateTestResponse(response);
+      }
+      catch(RestResponseException e) {
+         throw dataSource.translateTestFailure(e);
       }
    }
 }

@@ -32,6 +32,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import inetsoft.web.admin.ai.scriptlibrary.ScriptLibraryValidator;
 import inetsoft.web.composer.model.RenameAssetEvent;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,7 @@ import java.rmi.RemoteException;
 import java.security.Principal;
 import java.sql.Timestamp;
 import java.util.Arrays;
+import java.util.Objects;
 
 @Controller
 public class RenameAssetController {
@@ -187,18 +189,19 @@ public class RenameAssetController {
             nentry = entry;
          }
 
-         String desc = nentry.getDescription();
-         desc = desc.substring(0, desc.indexOf("/") + 1);
-         desc += viewsheetService.localizeAssetEntry(nentry.getPath(),
-                                              principal, true, nentry,
-                                              nentry.getScope() == AssetRepository.USER_SCOPE);
+         String desc = renamedDescription(
+            nentry, viewsheetService.localizeAssetEntry(
+               nentry.getPath(), principal, true, nentry,
+               nentry.getScope() == AssetRepository.USER_SCOPE));
          nentry.setProperty("_description_", desc);
          nentry.setProperty("localStr",
                             desc.substring(desc.lastIndexOf("/") + 1));
 
          if(entry.isScript()) {
+            ScriptLibraryValidator.requireValidName("name", nentry.getName());
             manager.renameScript(entry.getName(), nentry.getName());
             manager.save();
+            movePermission(ResourceType.SCRIPT, entry.getName(), nentry.getName());
          }
          else if(entry.isTableStyle()) {
             String oname = entry.getProperty("styleName");
@@ -207,6 +210,7 @@ public class RenameAssetController {
             String oid = entry.getProperty("styleID");
             manager.renameTableStyle(oname, newName, oid);
             manager.save();
+            movePermission(ResourceType.TABLE_STYLE, oname, newName);
          }
          else if(entry.isTableStyleFolder()) {
             String oname = entry.getProperty("folder");
@@ -279,6 +283,11 @@ public class RenameAssetController {
             messageCommand.setMessage(remoteException.getMessage());
             messageCommand.setType(MessageCommand.Type.WARNING);
          }
+         else if(ex instanceof IllegalArgumentException) {
+            messageCommand = new MessageCommand();
+            messageCommand.setMessage(ex.getMessage());
+            messageCommand.setType(MessageCommand.Type.ERROR);
+         }
 
          if(actionRecord != null) {
             actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
@@ -328,6 +337,29 @@ public class RenameAssetController {
    }
 
    /**
+    * Bug #80959, LibManager renames a script or table style but leaves its permission at the old
+    * name, so the renamed item would be open to everyone with READ on the library. Moves it the
+    * way the EM script rename does (Bug #78217: the item is already renamed, a failed permission
+    * write is logged and does not fail the rename, and the new key is written before the old is
+    * removed). A stale permission left at the new name is removed so it is not inherited.
+    */
+   private void movePermission(ResourceType type, String oname, String nname) {
+      if(Objects.equals(oname, nname)) {
+         return;
+      }
+
+      SecurityEngine security = SecurityEngine.getSecurity();
+      Permission permission = security.getPermission(type, oname);
+
+      if(permission != null) {
+         AbstractAssetEngine.movePermissionBestEffort(security, type, oname, nname, permission);
+      }
+      else {
+         AbstractAssetEngine.removePermissionBestEffort(security, type, nname);
+      }
+   }
+
+   /**
     * Check if it is a viewsheet entry.
     *
     * @param entry the asset entry.
@@ -344,4 +376,22 @@ public class RenameAssetController {
    private final ViewsheetService viewsheetService;
    private final RepletRepository repletRepository;
    private final LibManagerProvider libManagerProvider;
+
+   /**
+    * Build the description of a renamed entry, root folder included.
+    *
+    * @param nentry    the renamed entry.
+    * @param localized the localized path of the renamed entry.
+    */
+   static String renamedDescription(AssetEntry nentry, String localized) {
+      // Bug #83322, the path of a script, table style or table style folder already starts with
+      // its library root folder (Scripts, Table Styles) and these entries have no scope prefix in
+      // their description, so the prefix taken from the description repeated that root folder.
+      if(nentry.isScript() || nentry.isTableStyle() || nentry.isTableStyleFolder()) {
+         return "" + localized;
+      }
+
+      String desc = nentry.getDescription();
+      return desc.substring(0, desc.indexOf("/") + 1) + localized;
+   }
 }

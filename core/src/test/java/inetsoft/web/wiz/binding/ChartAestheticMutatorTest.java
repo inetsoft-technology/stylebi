@@ -219,6 +219,42 @@ class ChartAestheticMutatorTest {
       assertArrayEquals(new String[]{"#FF0000", "#00FF00"}, frame.getColors());
    }
 
+   /**
+    * Bug #79256: shareColors on its own, either way, flips just that checkbox - the palette, the
+    * bound field and the existing pins stay, and the pins move to the array the new flag selects.
+    */
+   @Test
+   void shareColorsAloneKeepsThePaletteFieldAndPins() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartAestheticMutator.setField(model, "color", dimension("Region"));
+      ChartAestheticMutator.setFrame(
+         model, "color", spec("type", "categorical", "colors", List.of("#FF0000", "#00FF00"),
+                              "mapping", Map.of("East", "#112233")));
+
+      ChartAestheticMutator.setFrame(
+         model, "color", spec("type", "categorical", "shareColors", true));
+
+      CategoricalColorModel shared =
+         assertInstanceOf(CategoricalColorModel.class, model.getColorField().getFrame());
+      assertTrue(shared.isShareColors());
+      assertTrue(shared.isUseGlobal());
+      assertArrayEquals(new String[]{"#FF0000", "#00FF00"}, shared.getColors());
+      assertEquals(1, shared.getGlobalColorMaps().length);
+      assertEquals(0, shared.getColorMaps().length);
+      assertNotNull(model.getColorField().getDataInfo(), "the field stays bound");
+
+      ChartAestheticMutator.setFrame(
+         model, "color", spec("type", "categorical", "shareColors", false));
+
+      CategoricalColorModel unshared =
+         assertInstanceOf(CategoricalColorModel.class, model.getColorField().getFrame());
+      assertFalse(unshared.isShareColors());
+      assertFalse(unshared.isUseGlobal());
+      assertArrayEquals(new String[]{"#FF0000", "#00FF00"}, unshared.getColors());
+      assertEquals(1, unshared.getColorMaps().length);
+      assertEquals(0, unshared.getGlobalColorMaps().length);
+   }
+
    private static CategoricalColorModel colorValueFrameOn(ChartBindingModel model) {
       ChartAestheticMutator.setField(model, "color", dimension("Region"));
       ChartAestheticMutator.setFrame(
@@ -390,11 +426,11 @@ class ChartAestheticMutatorTest {
       ChartBindingModel model = new ChartBindingModel();
       ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
 
-      ChartAestheticMutator.setFrame(model, "shape", spec("type", "static", "shape", "triangle"));
+      ChartAestheticMutator.setFrame(model, "shape", spec("type", "static", "shape", "901"));
 
       ChartAggregateRefModel agg = (ChartAggregateRefModel) model.getYFields().get(0);
       StaticShapeModel onAggregate = assertInstanceOf(StaticShapeModel.class, agg.getShapeFrame());
-      assertEquals("triangle", onAggregate.getShape());
+      assertEquals("901", onAggregate.getShape());
       assertNull(model.getShapeFrame());
    }
 
@@ -1493,7 +1529,7 @@ class ChartAestheticMutatorTest {
       ChartBindingModel model = new ChartBindingModel();
       ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
 
-      ChartAestheticMutator.setFrame(model, "shape", spec("type", "static", "shape", "circle"));
+      ChartAestheticMutator.setFrame(model, "shape", spec("type", "static", "shape", "900"));
 
       ChartAggregateRefModel agg = (ChartAggregateRefModel) model.getYFields().get(0);
       assertInstanceOf(StaticShapeModel.class, agg.getShapeFrame());
@@ -1589,6 +1625,67 @@ class ChartAestheticMutatorTest {
       assertTrue(thrown.getMessage().contains("static"), thrown.getMessage());
       assertTrue(thrown.getMessage().contains("set_aesthetic_field"),
                  "the refusal has to name the way forward, not just the rule");
+   }
+
+   // Bug #79006: shape IS bound but carries the OTHER family's frame, so the old "bind a dimension
+   // to the shape channel first" refusal was circular.
+
+   @Test
+   void textureCategoricalWithShapeBoundToALineFrameNamesTheLinePickerNotACircularHint() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
+      ChartAestheticMutator.setField(model, "shape", dimension("Region"));
+      model.getShapeField().setFrame(new CategoricalLineModel());
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> ChartAestheticMutator.setFrame(
+            model, "texture", spec("type", "categorical", "textures", List.of(19, 12))));
+
+      String msg = thrown.getMessage();
+      assertTrue(msg.contains("'Region'"), "names the bound shape field: " + msg);
+      assertTrue(msg.contains("line picker"), msg);
+      assertTrue(msg.contains("channel: \"line\""), "points at the other channel: " + msg);
+      assertTrue(msg.contains("set_chart_type"), msg);
+      assertTrue(msg.contains("{type: \"static\", texture: ...}"), msg);
+      assertFalse(msg.contains("bind a dimension to the shape channel first"), msg);
+   }
+
+   @Test
+   void lineCategoricalWithShapeBoundToATextureFrameNamesTheTexturePickerNotACircularHint() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
+      ChartAestheticMutator.setField(model, "shape", dimension("Region"));
+      model.getShapeField().setFrame(new CategoricalTextureModel());
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> ChartAestheticMutator.setFrame(
+            model, "line", spec("type", "categorical", "lines", List.of(4097, 4113))));
+
+      String msg = thrown.getMessage();
+      assertTrue(msg.contains("'Region'"), "names the bound shape field: " + msg);
+      assertTrue(msg.contains("texture picker"), msg);
+      assertTrue(msg.contains("channel: \"texture\""), "points at the other channel: " + msg);
+      assertTrue(msg.contains("set_chart_type"), msg);
+      assertTrue(msg.contains("{type: \"static\", line: ...}"), msg);
+      assertFalse(msg.contains("bind a dimension to the shape channel first"), msg);
+   }
+
+   @Test
+   void theUnboundShapeRefusalKeepsItsOriginalBindShapeFirstMessage() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> ChartAestheticMutator.setFrame(
+            model, "texture", spec("type", "categorical", "textures", List.of(19, 12))));
+
+      assertTrue(thrown.getMessage().contains("bind a dimension to the shape channel first"),
+                 thrown.getMessage());
+      assertFalse(thrown.getMessage().contains("cannot vary by category on this chart"),
+                  thrown.getMessage());
    }
 
    /** The one frame the measures can actually carry, for both channels. */
@@ -3068,6 +3165,79 @@ class ChartAestheticMutatorTest {
                     "the measures disagree, so the read must say so");
    }
 
+   /** Bug #79998: the per-measure aesthetic field (with its calculator) must be readable. */
+   @Test
+   @SuppressWarnings("unchecked")
+   void multiAestheticDescribeExposesEachMeasuresFieldRefWithItsCalculator() {
+      ChartBindingModel model = multiStyleModel();
+      inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo running =
+         new inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo();
+      running.setAggregate("Sum");
+      running.setResetLevel(-1);
+      y(model, 0).setColorField(boundField(
+         "color", new FieldRef("Total", "measure", "Average", null, null, null, null, null,
+                               running),
+         palette("#111111")));
+
+      Map<String, Object> color = (Map<String, Object>) ChartAestheticMutator
+         .describe(model, false, ALL_PER_MEASURE, true, true, true, true).get("color");
+
+      assertNull(color.get("fieldRef"), "fieldRef stays the write-back binding, null in multi");
+      Map<String, Object> refs = (Map<String, Object>) color.get("fieldRefsByMeasure");
+      assertNotNull(refs);
+      FieldRef sales = assertInstanceOf(FieldRef.class, refs.get("Sales"));
+      assertEquals("Average", sales.aggregate());
+      assertInstanceOf(inetsoft.web.binding.model.graph.calc.RunningTotalCalcInfo.class,
+                       sales.calculateInfo());
+      FieldRef profit = assertInstanceOf(FieldRef.class, refs.get("Profit"));
+      assertNull(profit.calculateInfo());
+   }
+
+   /** Bug #80669: a text field bound on one measure only must read back, not report null. */
+   @Test
+   @SuppressWarnings("unchecked")
+   void multiAestheticDescribeReadsATextFieldBoundOnOneMeasureOnly() {
+      ChartBindingModel model = multiStyleModel();
+      ChartBindingMutator.setShelf(
+         model, "y", List.of(measure("Sales", "Sum"), measure("Qty", "Sum")));
+      ChartBindingModel scratch = new ChartBindingModel();
+      ChartAestheticMutator.setField(scratch, "text", dimension("Qty"));
+      y(model, 1).setTextField(scratch.getTextField());
+
+      Map<String, Object> view = (Map<String, Object>) ChartAestheticMutator
+         .describe(model, false, ALL_PER_MEASURE, true, true, true, true).get("text");
+
+      assertEquals("Qty", view.get("field"));
+      assertNull(view.get("fieldRef"));
+      assertNull(view.get("frame"), "text has no frame");
+      assertEquals(Boolean.FALSE, view.get("acceptsField"));
+      Map<String, Object> refs = (Map<String, Object>) view.get("fieldRefsByMeasure");
+      assertNotNull(refs);
+      assertEquals(java.util.Set.of("Qty"), refs.keySet());
+   }
+
+   @Test
+   void singleStyleDescribeOfTextHasNoFieldRefsByMeasure() {
+      ChartBindingModel model = multiStyleModel();
+
+      @SuppressWarnings("unchecked")
+      Map<String, Object> text = (Map<String, Object>) ChartAestheticMutator
+         .describe(model, false, ALL_PER_MEASURE, true, true, true, false).get("text");
+
+      assertFalse(text.containsKey("fieldRefsByMeasure"));
+   }
+
+   @Test
+   void singleStyleDescribeHasNoFieldRefsByMeasure() {
+      ChartBindingModel model = multiStyleModel();
+
+      @SuppressWarnings("unchecked")
+      Map<String, Object> color = (Map<String, Object>) ChartAestheticMutator
+         .describe(model, false, ALL_PER_MEASURE, true, true, true, false).get("color");
+
+      assertFalse(color.containsKey("fieldRefsByMeasure"));
+   }
+
    @Test
    @SuppressWarnings("unchecked")
    void multiAestheticDescribeReadsTheMeasuresEvenWhenTheChartLevelFieldIsGone() {
@@ -3215,5 +3385,99 @@ class ChartAestheticMutatorTest {
          () -> ChartAestheticMutator.setField(model, "color", colorMeasureWithChange("Nope")));
 
       assertSame(before, model.getColorField().getDataInfo());
+   }
+
+   // -- static size Auto reaches the aggregate (bug 80335 gap 3) --------------
+
+   @Test
+   void staticSizeAutoPassesTheMeasureGuardAndLandsUnchanged() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
+
+      ChartAestheticMutator.setFrame(model, "size", spec("type", "static", "size", "auto"));
+
+      ChartAggregateRefModel agg = (ChartAggregateRefModel) model.getYFields().get(0);
+      StaticSizeModel size = assertInstanceOf(StaticSizeModel.class, agg.getSizeFrame());
+      assertFalse(size.isChanged());
+   }
+
+   // -- waterfall Total (summary) bar (bug 80335 gap 4) -----------------------
+
+   private static ChartBindingModel waterfall() {
+      ChartBindingModel model = new ChartBindingModel();
+      model.setChartType(GraphTypes.CHART_WATERFALL);
+      ChartBindingMutator.setShelf(model, "y", List.of(measure("Sales", "Sum")));
+      return model;
+   }
+
+   @Test
+   void summaryColourIsWrittenToTheSummaryFrameOnly() {
+      ChartBindingModel model = waterfall();
+
+      ChartAestheticMutator.setSummaryFrame(
+         model, "color", spec("type", "static", "color", "#00AA11"), false, null, false);
+
+      ChartAggregateRefModel agg = (ChartAggregateRefModel) model.getYFields().get(0);
+      StaticColorModel summary =
+         assertInstanceOf(StaticColorModel.class, agg.getSummaryColorFrame());
+      assertEquals("#00AA11", summary.getColor());
+      assertTrue(summary.isSummary());
+      assertNull(agg.getColorFrame(), "the regular frame must be untouched");
+
+      Map<String, Object> described = ChartAestheticMutator.describe(model);
+      Map<?, ?> first = (Map<?, ?>) ((List<?>) described.get("summaryFrames")).get(0);
+      assertEquals("#00AA11", ((Map<?, ?>) first.get("summaryColor")).get("color"));
+   }
+
+   @Test
+   void summaryTextureRoundTrips() {
+      ChartBindingModel model = waterfall();
+
+      ChartAestheticMutator.setSummaryFrame(
+         model, "texture", spec("type", "static", "texture", 3), false, null, false);
+
+      ChartAggregateRefModel agg = (ChartAggregateRefModel) model.getYFields().get(0);
+      StaticTextureModel summary =
+         assertInstanceOf(StaticTextureModel.class, agg.getSummaryTextureFrame());
+      assertEquals(3, summary.getTexture());
+      assertTrue(summary.isSummary());
+
+      Map<?, ?> first = (Map<?, ?>) ((List<?>) ChartAestheticMutator.describe(model)
+         .get("summaryFrames")).get(0);
+      assertEquals(3, ((Map<?, ?>) first.get("summaryTexture")).get("texture"));
+   }
+
+   @Test
+   void summaryIsRefusedOffWaterfallOnWrongChannelNonStaticAndMultiAesthetic() {
+      ChartBindingModel bar = new ChartBindingModel();
+      ChartBindingMutator.setShelf(bar, "y", List.of(measure("Sales", "Sum")));
+      assertThrows(IllegalArgumentException.class, () -> ChartAestheticMutator.setSummaryFrame(
+         bar, "color", spec("type", "static", "color", "#111111"), false, null, false));
+
+      assertThrows(IllegalArgumentException.class, () -> ChartAestheticMutator.setSummaryFrame(
+         waterfall(), "size", spec("type", "static", "size", 4), false, null, false));
+      assertThrows(IllegalArgumentException.class, () -> ChartAestheticMutator.setSummaryFrame(
+         waterfall(), "color", spec("type", "palette", "palette", "Blues"), false, null, false));
+      assertThrows(IllegalArgumentException.class, () -> ChartAestheticMutator.setSummaryFrame(
+         waterfall(), "color", spec("type", "static", "color", "#111111"), false, null, true));
+   }
+
+   @Test
+   void summaryIsRefusedWhileAColourFieldIsBound() {
+      ChartBindingModel model = waterfall();
+      ChartBindingMutator.setShelf(model, "x", List.of(dimension("Region")));
+      ChartAestheticMutator.setField(
+         model, "color", dimension("Region"));
+
+      IllegalArgumentException thrown = assertThrows(
+         IllegalArgumentException.class, () -> ChartAestheticMutator.setSummaryFrame(
+            model, "color", spec("type", "static", "color", "#111111"), false, null, false));
+      assertTrue(thrown.getMessage().contains("Region"));
+   }
+
+   @Test
+   void summaryMeasureMustExist() {
+      assertThrows(IllegalArgumentException.class, () -> ChartAestheticMutator.setSummaryFrame(
+         waterfall(), "color", spec("type", "static", "color", "#111111"), false, "Nope", false));
    }
 }

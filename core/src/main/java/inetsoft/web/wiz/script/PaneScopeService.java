@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.web.wiz.pairing.EditorContext;
+import inetsoft.web.wiz.pairing.HyperlinkRegionName;
 import inetsoft.web.wiz.pairing.JoinSession;
 import inetsoft.web.wiz.pairing.PairingException;
 
@@ -127,11 +128,68 @@ public class PaneScopeService {
          return;
       }
 
+      if(isCellGrant(session.editorContext())) {
+         throw new PairingException(
+            "This session is scoped to the formula of one freehand-table cell (" +
+            grantDescription(session.editorContext()) + "), so it may not be used for " +
+            "whole-sheet work. It works on the binding editor's working copy: use " +
+            "get_cell_binding, get_calc_cell_script and set_calc_cell_script for that one cell " +
+            "only. Formula group cells need the table layout, which this session cannot read, " +
+            "so their formula can only be edited in the dialog itself. Changes land when the " +
+            "user clicks Done in the binding editor and are discarded on Cancel; save_viewsheet " +
+            "is not available from here.");
+      }
+
       throw new PairingException(
          "This session is scoped to one script location (" +
          grantDescription(session.editorContext()) + "), not to the whole sheet, so it may not " +
          "be used for whole-sheet work. Re-pair from the sheet toolbar ('Connect to Claude') " +
          "and use that session for anything outside this one script location.");
+   }
+
+   /** Whether {@code ctx} is a {@code calcTableCell} grant (see {@link EditorContext#CALC_TABLE_CELL}). */
+   public static boolean isCellGrant(EditorContext ctx) {
+      return ctx != null && EditorContext.CALC_TABLE_CELL.equals(ctx.kind());
+   }
+
+   /**
+    * The narrow exemption to {@link #requireWholeSheetSession}: a {@code calcTableCell} session
+    * may touch exactly the one cell it was paired at, and nothing else.
+    *
+    * <p>Returns for a {@code null} session (the token did not resolve; the caller reports that)
+    * and for a whole-sheet session (no grant to enforce). A cell grant passes only when the
+    * request names the SAME assembly and the SAME row/col. EVERY other grant kind -- including
+    * calcField and assemblyMain -- is refused exactly as {@link #requireWholeSheetSession}
+    * refuses it: this exemption belongs to the cell kind alone.
+    *
+    * <p>Compared against the REQUEST (not the runtime), so a cell session cannot be pointed at
+    * another cell, another calc table or, since the runtime always comes from the session, another
+    * sheet.
+    */
+   public static void requireCellGrant(JoinSession session, String assembly, int row, int col)
+      throws PairingException
+   {
+      if(session == null || session.editorContext() == null) {
+         return;
+      }
+
+      EditorContext grant = session.editorContext();
+
+      if(!isCellGrant(grant)) {
+         requireWholeSheetSession(session);
+         return;
+      }
+
+      if(Objects.equals(grant.assembly(), assembly) &&
+         EditorContext.cellName(row, col).equals(grant.name()))
+      {
+         return;
+      }
+
+      throw new PairingException(
+         "This session is paired to " + grantDescription(grant) + "; it may not act on cell [" +
+         row + "," + col + "] of calc table '" + assembly + "'. Open that cell's formula " +
+         "dialog and click Connect to Claude to act on it.");
    }
 
    /**
@@ -142,15 +200,17 @@ public class PaneScopeService {
     * {@code assemblyOnClick} on that SAME assembly, and vice versa, but never a different
     * assembly and never a different kind family. Reason: {@code ClickableScriptPane} — the one
     * dialog Composer opens for a clickable assembly — hosts BOTH scripts side by side behind a
-    * single radio toggle ("Script" / "onClick"), sharing one {@code editorContext}. Its own
-    * {@code editorContext} getter is hardcoded to {@code assemblyOnClick} regardless of which
-    * radio is selected (clickable-script-pane.component.ts:56-58), so a mint from that dialog
-    * does not reliably name which of the two scripts the user is actually looking at. Refusing
-    * the sibling would make the "wrong" radio position (relative to whatever the dialog happened
-    * to mint) unreachable from the very session the user just opened for that exact assembly —
-    * a false refusal in the one case pane scoping exists to serve, for no security benefit: both
-    * scripts are already inside the boundary ("this location", the assembly's own script surface)
-    * the spec draws around a single dialog, as distinct from "this sheet". A calc field's formula
+    * single radio toggle ("Script" / "onClick"), sharing one {@code editorContext}. Its
+    * {@code editorContext} getter follows the radio, but a code is minted for the radio position
+    * at that moment and the user can move the radio afterwards. Refusing the sibling would make
+    * the other radio position unreachable from the very session the user just opened for that
+    * exact assembly — a false refusal in the one case pane scoping exists to serve, for no
+    * security benefit: both scripts are already inside the boundary ("this location", the
+    * assembly's own script surface) the spec draws around a single dialog, as distinct from
+    * "this sheet". The viewsheet's own Script dialog ({@code ViewsheetScriptPane}) hosts
+    * {@code viewsheetOnInit} and {@code viewsheetOnLoad} behind the same kind of radio, so those
+    * two are one family too (Bug #81676; this reverses the exclusion #4654, ec46b37d95, tested).
+    * A calc field's formula
     * editor has no such sibling — it is single-purpose — so {@code calcField} matches only its
     * own (table, name), never another field on the same table.
     *
@@ -194,9 +254,23 @@ public class PaneScopeService {
          return Objects.equals(grant.assembly(), target.assemblyName());
       }
 
+      if(ASSEMBLY_NAMED_FAMILY.contains(grantedKind)) {
+         // Exact (assembly, name). Deliberately NOT the table/assembly alias above: the assembly
+         // here is always the viewsheet assembly that owns the condition. A blank grant name is
+         // "no name" (the two nameless worksheet kinds), exactly as ScriptTarget.of stores it.
+         return Objects.equals(grant.assembly(), target.assemblyName()) &&
+            Objects.equals(blankToNull(grant.name()), blankToNull(target.name()));
+      }
+
       // viewsheetOnInit/viewsheetOnLoad carry no assembly/name -- sameDialogFamily already
-      // required an exact kind match, which is the whole identity for these.
-      return true;
+      // required the kind to be in the grant's own family, which is the whole identity here. Every other kind
+      // must be classified above; one that is not matches nothing rather than everything.
+      return grantedKind == ScriptTarget.Kind.VIEWSHEET_ON_INIT ||
+         grantedKind == ScriptTarget.Kind.VIEWSHEET_ON_LOAD;
+   }
+
+   private static String blankToNull(String s) {
+      return s == null || s.isBlank() ? null : s;
    }
 
    /**
@@ -210,7 +284,39 @@ public class PaneScopeService {
          return true;
       }
 
-      return ASSEMBLY_SCRIPT_FAMILY.contains(granted) && ASSEMBLY_SCRIPT_FAMILY.contains(target);
+      return ASSEMBLY_SCRIPT_FAMILY.contains(granted) && ASSEMBLY_SCRIPT_FAMILY.contains(target) ||
+         VIEWSHEET_SCRIPT_FAMILY.contains(granted) && VIEWSHEET_SCRIPT_FAMILY.contains(target);
+   }
+
+   /**
+    * Whether {@code a} and {@code b} name two scripts that ONE dialog hosts behind a radio
+    * (Script/onClick, or onInit/onRefresh) of the SAME assembly -- the only move a live pane
+    * session may make on its own when the user flips that radio. Never true for two different
+    * assemblies, a kind outside those two families, or an unrecognized kind. A location is a
+    * sibling of itself.
+    */
+   public static boolean areDialogSiblings(EditorContext a, EditorContext b) {
+      if(a == null || b == null) {
+         return false;
+      }
+
+      ScriptTarget.Kind kindA;
+      ScriptTarget.Kind kindB;
+
+      try {
+         kindA = ScriptTarget.Kind.fromWire(a.kind());
+         kindB = ScriptTarget.Kind.fromWire(b.kind());
+      }
+      catch(PairingException ex) {
+         return false;
+      }
+
+      boolean sameFamily =
+         ASSEMBLY_SCRIPT_FAMILY.contains(kindA) && ASSEMBLY_SCRIPT_FAMILY.contains(kindB) ||
+         VIEWSHEET_SCRIPT_FAMILY.contains(kindA) && VIEWSHEET_SCRIPT_FAMILY.contains(kindB);
+
+      return sameFamily &&
+         Objects.equals(blankToNull(a.assembly()), blankToNull(b.assembly()));
    }
 
    /**
@@ -218,12 +324,25 @@ public class PaneScopeService {
     * a user can act on -- names the location the session IS paired to, not the one it refused.
     */
    private static String outOfGrantReason(EditorContext grant, ScriptTarget target) {
+      if(isCellGrant(grant)) {
+         return "This session is paired to " + grantDescription(grant) + ", which the script " +
+            "tools do not serve; it may not act on " + targetDescription(target) + ". Use " +
+            "get_calc_cell_script and set_calc_cell_script for that cell instead.";
+      }
+
       return "This session is paired to " + grantDescription(grant) + "; it may not act on " +
          targetDescription(target) + ". Open that location in its own editor and click Connect " +
          "Agent to act on it.";
    }
 
    private static String grantDescription(EditorContext grant) {
+      if(isCellGrant(grant)) {
+         int[] cell = EditorContext.parseCellName(grant.name());
+
+         return cell == null ? "a cell of calc table '" + grant.assembly() + "'"
+            : "cell [" + cell[0] + "," + cell[1] + "] of calc table '" + grant.assembly() + "'";
+      }
+
       try {
          ScriptTarget.Kind grantedKind = ScriptTarget.Kind.fromWire(grant.kind());
 
@@ -245,6 +364,12 @@ public class PaneScopeService {
                (grant.table() != null ? grant.table() : grant.assembly()) + "." + grant.name() +
                "'";
             case ASSEMBLY_MAIN, ASSEMBLY_ON_CLICK -> "the script of '" + grant.assembly() + "'";
+            case VS_CONDITION_VALUE -> vsConditionDescription(grant.assembly(), grant.name());
+            case DYNAMIC_VALUE -> dynamicValueDescription(grant.assembly(), grant.name());
+            case WORKSHEET_VARIABLE_DEFAULT -> variableDefaultDescription(grant.assembly());
+            case VS_HYPERLINK_EXPRESSION ->
+               hyperlinkDescription(grant.assembly(), grant.name());
+            case WORKSHEET_SQL_QUERY -> sqlQueryDescription(grant.assembly());
             default -> "'" + grantedKind.wireName() + "'";
          };
       }
@@ -266,8 +391,54 @@ public class PaneScopeService {
             "worksheet condition value on '" + target.assemblyName() + "." + target.name() + "'";
          case ASSEMBLY_MAIN, ASSEMBLY_ON_CLICK ->
             "'" + target.kind().wireName() + "' on '" + target.assemblyName() + "'";
+         case VS_CONDITION_VALUE -> vsConditionDescription(target.assemblyName(), target.name());
+         case DYNAMIC_VALUE -> dynamicValueDescription(target.assemblyName(), target.name());
+         case WORKSHEET_VARIABLE_DEFAULT -> variableDefaultDescription(target.assemblyName());
+         case VS_HYPERLINK_EXPRESSION ->
+            hyperlinkDescription(target.assemblyName(), target.name());
+         case WORKSHEET_SQL_QUERY -> sqlQueryDescription(target.assemblyName());
          default -> "'" + target.kind().wireName() + "'";
       };
+   }
+
+   private static String variableDefaultDescription(String variable) {
+      return "the default-value expression of worksheet variable '" + variable + "'";
+   }
+
+   private static String sqlQueryDescription(String table) {
+      return "the SQL of worksheet query table '" + table + "'";
+   }
+
+   private static String hyperlinkDescription(String assembly, String name) {
+      HyperlinkRegionName region = HyperlinkRegionName.parse(name);
+      String where = region == null ? "'" + name + "'" : switch(region.form()) {
+         case HyperlinkRegionName.LINK -> "link";
+         case HyperlinkRegionName.TITLE -> "title link";
+         case HyperlinkRegionName.EMPTY_PLOT -> "empty plot link";
+         case HyperlinkRegionName.CELL -> "link of cell row " + region.row() + ", col " +
+            region.col();
+         case HyperlinkRegionName.FIELD -> "link of field '" + region.column() + "'";
+         case HyperlinkRegionName.AXIS -> "link of the axis of '" + region.column() + "'";
+         default -> "link of text '" + region.column() + "'";
+      };
+
+      return "the web-link expression of the " + where + " on '" + assembly + "'";
+   }
+
+   private static String vsConditionDescription(String assembly, String name) {
+      EditorContext.VsConditionScope scope = EditorContext.parseVsConditionName(name);
+
+      if(scope == null) {
+         return "'vsConditionValue' on '" + assembly + "'";
+      }
+
+      return scope.highlight()
+         ? "the expression value of highlight '" + scope.highlightName() + "' on '" + assembly + "'"
+         : "the expression value of the filter condition on '" + assembly + "'";
+   }
+
+   private static String dynamicValueDescription(String assembly, String name) {
+      return "the expression of the '" + name + "' property of '" + assembly + "'";
    }
 
    /**
@@ -279,11 +450,26 @@ public class PaneScopeService {
          case CALC_FIELD -> "a calculated field has no name at sheet level — open its formula " +
             "editor and click Connect Agent.";
          case WORKSHEET_EXPRESSION -> "a worksheet expression column has no name at sheet " +
-            "level — open its expression editor and click Connect Agent.";
+            "level — open its expression editor and click Connect Agent. For a NEW column, open " +
+            "Create Expression and click Connect Agent there.";
          case WORKSHEET_CONDITION -> "a worksheet condition has no name at sheet level — open " +
             "its condition editor and click Connect Agent.";
          case WORKSHEET_CONDITION_VALUE -> "a worksheet condition's value has no name at sheet " +
             "level — open its condition editor and click Connect Agent.";
+         case VS_CONDITION_VALUE -> "a viewsheet condition value has no name at sheet level - " +
+            "open the Conditions (or Highlight) dialog, set the value type to Expression, click " +
+            "the f icon and click Connect to Claude.";
+         case DYNAMIC_VALUE -> "a dynamic value has no name at sheet level - open the dialog, " +
+            "set the field's type to Expression, click the f icon and click Connect to Claude.";
+         case WORKSHEET_VARIABLE_DEFAULT -> "a worksheet variable's default value has no name at " +
+            "sheet level - open the variable's Properties dialog, set the Default Value type to " +
+            "Expression, click the f icon and click Connect to Claude.";
+         case VS_HYPERLINK_EXPRESSION -> "a hyperlink expression has no name at sheet level - " +
+            "open the Hyperlink dialog, set the link's value type to Expression, click the f " +
+            "icon and click Connect to Claude.";
+         case WORKSHEET_SQL_QUERY -> "a worksheet query's SQL has no name at sheet level - open " +
+            "the query's Database Query dialog, edit its SQL directly and click Connect to " +
+            "Claude next to the SQL box.";
          default -> "'" + kind.wireName() + "' has no identity at sheet level — open it in its " +
             "own editor and click Connect Agent.";
       };
@@ -304,6 +490,10 @@ public class PaneScopeService {
    private static final Set<ScriptTarget.Kind> ASSEMBLY_SCRIPT_FAMILY =
       EnumSet.of(ScriptTarget.Kind.ASSEMBLY_MAIN, ScriptTarget.Kind.ASSEMBLY_ON_CLICK);
 
+   /** The viewsheet Script dialog's onInit/onRefresh pair; see {@link #matchesGrant}. */
+   private static final Set<ScriptTarget.Kind> VIEWSHEET_SCRIPT_FAMILY =
+      EnumSet.of(ScriptTarget.Kind.VIEWSHEET_ON_INIT, ScriptTarget.Kind.VIEWSHEET_ON_LOAD);
+
    /**
     * Kinds addressed by (table, field) rather than by assembly alone -- see
     * {@link ScriptTarget.Kind#CALC_FIELD}'s javadoc. {@code matchesGrant} must match these on
@@ -316,6 +506,21 @@ public class PaneScopeService {
    private static final Set<ScriptTarget.Kind> COLUMN_ADDRESSED_FAMILY = EnumSet.of(
       ScriptTarget.Kind.CALC_FIELD, ScriptTarget.Kind.WORKSHEET_EXPRESSION,
       ScriptTarget.Kind.WORKSHEET_CONDITION, ScriptTarget.Kind.WORKSHEET_CONDITION_VALUE);
+
+   /**
+    * Kinds addressed by (assembly, name) exactly, with no table alias -- see
+    * {@link ScriptTarget.Kind#VS_CONDITION_VALUE}, {@link ScriptTarget.Kind#DYNAMIC_VALUE},
+    * {@link ScriptTarget.Kind#VS_HYPERLINK_EXPRESSION} and the two worksheet kinds that have no
+    * name ({@link ScriptTarget.Kind#WORKSHEET_VARIABLE_DEFAULT},
+    * {@link ScriptTarget.Kind#WORKSHEET_SQL_QUERY}: both sides carry {@code null}, which
+    * {@code Objects.equals} matches exactly). None of them ever matches another:
+    * {@link #sameDialogFamily} requires the same kind.
+    */
+   private static final Set<ScriptTarget.Kind> ASSEMBLY_NAMED_FAMILY =
+      EnumSet.of(ScriptTarget.Kind.VS_CONDITION_VALUE, ScriptTarget.Kind.DYNAMIC_VALUE,
+                 ScriptTarget.Kind.VS_HYPERLINK_EXPRESSION,
+                 ScriptTarget.Kind.WORKSHEET_VARIABLE_DEFAULT,
+                 ScriptTarget.Kind.WORKSHEET_SQL_QUERY);
 
    private final boolean strict;
 }

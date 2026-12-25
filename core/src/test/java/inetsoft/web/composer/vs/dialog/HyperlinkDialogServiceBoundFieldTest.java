@@ -84,6 +84,8 @@ class HyperlinkDialogServiceBoundFieldTest {
       HyperlinkDialogService service;
       VSObjectPropertyService props;
       VSChartAggregateRef measure;
+      VSChartInfo chartInfo;
+      ChartVSAssembly assembly;
    }
 
    /** A chart with x = {@code xs} and y = Sum(v); runtime refs mirror the design refs. */
@@ -103,6 +105,7 @@ class HyperlinkDialogServiceBoundFieldTest {
 
       Viewsheet vs = new Viewsheet();
       ChartVSAssembly assembly = new ChartVSAssembly(vs, "Chart1");
+      f.assembly = assembly;
       assembly.setVSChartInfo(chartInfo);
       vs.addAssembly(assembly);
 
@@ -137,6 +140,145 @@ class HyperlinkDialogServiceBoundFieldTest {
    private static void assertNothingWritten(ChartFixture f) throws Exception {
       verify(f.props, never()).editObjectProperty(any(), any(), anyString(), anyString(), any(),
                                                   any(), any(), anyBoolean(), any());
+   }
+
+   /** A treemap grouped by region whose size channel carries Sum(v). */
+   private static ChartFixture treemap() throws Exception {
+      ChartFixture f = new ChartFixture();
+      f.measure = sum("v");
+      VSChartInfo chartInfo = new DefaultVSChartInfo();
+      chartInfo.setChartDescriptor(new ChartDescriptor());
+      chartInfo.setChartType(GraphTypes.CHART_TREEMAP);
+      chartInfo.setRTChartType(GraphTypes.CHART_TREEMAP);
+      chartInfo.addGroupField(dim("region"));
+      f.chartInfo = chartInfo;
+      VSAestheticRef size = new VSAestheticRef();
+      size.setDataRef(f.measure);
+      chartInfo.setSizeField(size);
+
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly assembly = new ChartVSAssembly(vs, "Chart1");
+      f.assembly = assembly;
+      assembly.setVSChartInfo(chartInfo);
+      vs.addAssembly(assembly);
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.empty());
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      when(viewsheetService.getViewsheet(anyString(), any())).thenReturn(rvs);
+      f.props = mock(VSObjectPropertyService.class);
+      f.service = new HyperlinkDialogService(null, f.props, viewsheetService,
+                                             mock(DataRefModelFactoryService.class), null, null,
+                                             mock(HighlightService.class), null);
+      return f;
+   }
+
+   @Test
+   void treemapSizeMeasureRefusalNamesTheChannelAndDoesNotListItAsLinkable() throws Exception {
+      ChartFixture f = treemap();
+      String measure = f.measure.getFullName();
+
+      Exception e = assertThrows(IllegalArgumentException.class, () ->
+         f.service.setHyperlinkDialogModel("rt", "Chart1", model(measure, true), "", USER, null));
+      String msg = e.getMessage();
+      assertTrue(msg.contains("'" + measure + "'") && msg.contains("size/color channel"), msg);
+      assertFalse(msg.contains("is not a field bound"), msg);
+      String linkable = msg.substring(msg.indexOf("take a link here:"));
+      assertTrue(linkable.contains("region"), linkable);
+      assertFalse(linkable.contains(measure), linkable);
+      assertNothingWritten(f);
+   }
+
+   @Test
+   void treemapGenuinelyUnboundNameKeepsTheOldWording() throws Exception {
+      ChartFixture f = treemap();
+
+      Exception e = assertThrows(IllegalArgumentException.class, () ->
+         f.service.setHyperlinkDialogModel("rt", "Chart1", model("nonsense", true), "", USER, null));
+      assertTrue(e.getMessage().contains("is not a field bound on this chart") &&
+                    e.getMessage().contains("The chart's fields are:"), e.getMessage());
+   }
+
+   @Test
+   void treemapGroupFieldStillTakesALink() throws Exception {
+      ChartFixture f = treemap();
+      f.service.setHyperlinkDialogModel("rt", "Chart1", model("region", true), "", USER, null);
+      assertNotNull(written(f));
+   }
+
+   /** A treemap grouped by region and also colored by region (bug #81503). */
+   private static ChartFixture treemapColoredByRegion() throws Exception {
+      ChartFixture f = treemap();
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(dim("region"));
+      f.chartInfo.setColorField(color);
+      return f;
+   }
+
+   private static HyperlinkDialogModel axisModel(String colName, int linkType) {
+      HyperlinkDialogModel model = model(colName, true);
+      model.setAxis(true);
+      model.setLinkType(linkType);
+      return model;
+   }
+
+   @Test
+   void treemapAxisLinkIsRefusedNamingTheFieldAndWritesNothing() throws Exception {
+      ChartFixture f = treemapColoredByRegion();
+
+      Exception e = assertThrows(IllegalArgumentException.class, () ->
+         f.service.setHyperlinkDialogModel("rt", "Chart1", axisModel("region", Hyperlink.WEB_LINK),
+                                           "", USER, null));
+      assertTrue(e.getMessage().contains("'region'") && e.getMessage().contains("no axis"),
+                 e.getMessage());
+      assertNothingWritten(f);
+   }
+
+   @Test
+   void treemapAxisClearIsLetThrough() throws Exception {
+      ChartFixture f = treemapColoredByRegion();
+      f.service.setHyperlinkDialogModel("rt", "Chart1",
+                                        axisModel("region", HyperlinkDialogService.NONE), "", USER,
+                                        null);
+      assertNotNull(written(f));
+   }
+
+   @Test
+   void treemapAxisLinkIsStillAcceptedOnTheGuiPath() throws Exception {
+      ChartFixture f = treemapColoredByRegion();
+      HyperlinkDialogModel model = axisModel("region", Hyperlink.WEB_LINK);
+      model.setRejectDerivedMeasure(false);
+      f.service.setHyperlinkDialogModel("rt", "Chart1", model, "", USER, null);
+      assertNotNull(written(f));
+   }
+
+   @Test
+   void treemapGroupFieldAndColorFieldDoNotShareALinkSlot() throws Exception {
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo)
+         treemapColoredByRegion().assembly.getVSAssemblyInfo();
+      assertEquals(Boolean.FALSE, HyperlinkDialogService.sharesLinkSlot(info, "region", false));
+   }
+
+   @Test
+   void axisChartFieldSharesOneLinkSlotAndAnUnboundNameAnswersNull() throws Exception {
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo)
+         chart(dim("region")).assembly.getVSAssemblyInfo();
+      assertEquals(Boolean.TRUE, HyperlinkDialogService.sharesLinkSlot(info, "region", false));
+      assertNull(HyperlinkDialogService.sharesLinkSlot(info, "nonsense", false));
+   }
+
+   @Test
+   void nonTreemapMeasureIsNotRefusedAndUnboundKeepsOldWording() throws Exception {
+      ChartFixture f = chart(dim("region"));
+      f.service.setHyperlinkDialogModel(
+         "rt", "Chart1", model(f.measure.getFullName(), true), "", USER, null);
+      assertNotNull(written(f));
+
+      ChartFixture g = chart(dim("region"));
+      Exception e = assertThrows(IllegalArgumentException.class, () ->
+         g.service.setHyperlinkDialogModel("rt", "Chart1", model("nonsense", true), "", USER, null));
+      assertFalse(e.getMessage().contains("size/color channel"), e.getMessage());
    }
 
    @Test

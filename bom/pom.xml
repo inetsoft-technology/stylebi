@@ -864,7 +864,7 @@
       <dependency>
         <groupId>org.xerial.snappy</groupId>
         <artifactId>snappy-java</artifactId>
-        <version>1.1.10.7</version>
+        <version>1.1.10.12</version>
       </dependency>
 
       <dependency>
@@ -1310,15 +1310,6 @@
           <groupId>org.springframework.boot</groupId>
           <artifactId>spring-boot-maven-plugin</artifactId>
           <version>3.2.3</version>
-        </plugin>
-        <plugin>
-          <groupId>org.cyclonedx</groupId>
-          <artifactId>cyclonedx-maven-plugin</artifactId>
-          <version>2.9.0</version>
-          <configuration>
-            <outputFormat>xml</outputFormat>
-            <includeProvidedScope>false</includeProvidedScope>
-          </configuration>
         </plugin>
       </plugins>
     </pluginManagement>

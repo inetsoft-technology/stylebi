@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz;
 
+import inetsoft.web.wiz.service.DatasourceNotFoundException;
 import inetsoft.web.wiz.service.RenderNotReadyException;
 import inetsoft.web.wiz.service.UnsupportedDatasourceException;
 import org.junit.jupiter.api.BeforeEach;
@@ -88,6 +89,15 @@ class WizControllerErrorHandlerTest {
          .andExpect(content().string(containsString("Mongo")));
    }
 
+   /** A datasource name that is not registered is a bad request naming it, not a server error. */
+   @Test
+   void datasourceNotFoundExceptionMapsToBadRequestNamingTheDatasource() throws Exception {
+      mvc.perform(get("/wiz-test/throw").param("type", "dsmissing"))
+         .andExpect(status().isBadRequest())
+         .andExpect(content().string(containsString("Data source 'NoSuchDatasource' not found.")))
+         .andExpect(content().string(containsString("INVALID_ARGUMENT")));
+   }
+
    /**
     * The wiz agent services express every input-validation failure as an
     * {@code IllegalArgumentException} carrying a caller-facing message (~75 sites across
@@ -118,6 +128,17 @@ class WizControllerErrorHandlerTest {
          .andExpect(status().isConflict())
          .andExpect(content().string(containsString("no longer owns")))
          .andExpect(content().string(containsString("pairing code")));
+   }
+
+   /** An unknown/expired runtime id is a 404 naming the runtime, not the generic StyleBI-bug 500. */
+   @Test
+   void expiredSheetExceptionMapsToNotFoundNamingTheRuntime() throws Exception {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "expiredsheet"))
+         .andExpect(status().isNotFound())
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("ghost-runtime-1"), content);
+      assertFalse(content.contains("StyleBI-side bug"), content);
    }
 
    /**
@@ -157,6 +178,27 @@ class WizControllerErrorHandlerTest {
                  "the 400 must say the body was unreadable, got: [" + content + "]");
       assertTrue(content.contains("align"),
                  "and must name the field Jackson choked on, got: [" + content + "]");
+   }
+
+   /**
+    * A body Jackson cannot bind must be refused naming the field by its path, with indexes, and
+    * without Java class names: Jackson's own first line names no field.
+    */
+   @Test
+   void anUnreadableBodyNamesTheOffendingFieldPath() throws Exception {
+      String nested = mvc.perform(get("/wiz-test/throw").param("type", "unreadable-nested"))
+         .andExpect(status().isBadRequest())
+         .andReturn().getResponse().getContentAsString();
+      assertTrue(nested.contains("'customLookups[0].jsonPath'"),
+                 "must name the nested field path, got: [" + nested + "]");
+      assertFalse(nested.contains("java.lang") || nested.contains("Cannot deserialize"),
+                  "must not leak Java class names, got: [" + nested + "]");
+
+      String element = mvc.perform(get("/wiz-test/throw").param("type", "unreadable-element"))
+         .andExpect(status().isBadRequest())
+         .andReturn().getResponse().getContentAsString();
+      assertTrue(element.contains("'lookup[0]'"),
+                 "must name the list element, got: [" + element + "]");
    }
 
    /**
@@ -205,6 +247,46 @@ class WizControllerErrorHandlerTest {
    }
 
    /**
+    * Bug #80102: a worksheet table that is still loading is not a chart. The response keeps the
+    * RENDER_NOT_READY code and the Retry-After header but must not talk about a chart image or a
+    * graph; the chart path (above) keeps its own text.
+    */
+   @Test
+   void tableNotReadyKeepsCodeAndRetryAfterButUsesNoChartWording() throws Exception {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "tablenotready"))
+         .andExpect(status().isServiceUnavailable())
+         .andExpect(header().string("Retry-After", "15"))
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("RENDER_NOT_READY"), content);
+      assertTrue(content.contains("retry after 15s"), content);
+      assertTrue(content.contains("Table data not ready"), content);
+      assertFalse(content.contains("Chart"), content);
+      assertFalse(content.contains("graph"), content);
+      assertFalse(content.contains("retrying will fail"), content);
+   }
+
+   /**
+    * Bug #80102: refresh_data {table} restarts the read on every call, so its not-ready answer
+    * must not promise that a repeat call succeeds, and must carry no chart wording. Code and
+    * Retry-After stay.
+    */
+   @Test
+   void tableRefreshNotReadyDoesNotPromiseConvergenceNorUseChartWording() throws Exception {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "tablerefreshnotready"))
+         .andExpect(status().isServiceUnavailable())
+         .andExpect(header().string("Retry-After", "15"))
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("RENDER_NOT_READY"), content);
+      assertTrue(content.contains("Table refresh did not finish within 15s"), content);
+      assertFalse(content.contains("should succeed"), content);
+      assertFalse(content.contains("Chart"), content);
+      assertFalse(content.contains("graph"), content);
+      assertFalse(content.contains("retrying will fail"), content);
+   }
+
+   /**
     * Bug #77597: a second export of a runtime viewsheet while another one still holds the
     * Bug #77227 export claim. That is a wait, not a failure, so it must come back as 503 with a
     * {@code Retry-After}, not the catch-all's 500 that says retrying will fail the same way.
@@ -226,6 +308,21 @@ class WizControllerErrorHandlerTest {
                   "and it must not carry the catch-all's do-not-retry advice, got: [" + content + "]");
    }
 
+   /** Bug #83364: an abandoned image render holds the claim; the 2 s retry promise is false. */
+   @Test
+   void exportInProgressHeldByAnAbandonedRenderNamesItAndDropsTheTwoSecondPromise()
+      throws Exception
+   {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "renderholds"))
+         .andExpect(status().isServiceUnavailable())
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("get_viewsheet_image"), content);
+      assertTrue(content.contains("EXPORT_IN_PROGRESS"), content);
+      assertFalse(content.contains("retry after 2s"), content);
+      assertFalse(content.contains("should succeed once"), content);
+   }
+
    /**
     * Only the export-in-progress subtype is retryable. A plain {@code MessageException} is used
     * throughout core for permanent user-facing errors, so it keeps its old mapping.
@@ -236,6 +333,34 @@ class WizControllerErrorHandlerTest {
          .andExpect(status().isInternalServerError())
          .andExpect(header().doesNotExist("Retry-After"))
          .andExpect(content().string(containsString("unexpected server error")));
+   }
+
+   /**
+    * A dependency cycle refused by the viewsheet dependency check (Bug #81884) is a conflict with
+    * the sheet's state, not a server bug: it must answer 409 with the cycle message and not the
+    * catch-all's "StyleBI-side bug, retrying will fail the same way".
+    */
+   @Test
+   void aDependencyCycleMapsToConflictCarryingTheCycleMessage() throws Exception {
+      mvc.perform(get("/wiz-test/throw").param("type", "invaliddep"))
+         .andExpect(status().isConflict())
+         .andExpect(content().string(containsString("Dependency cycle found!")))
+         .andExpect(content().string(containsString("INVALID_DEPENDENCY")))
+         .andExpect(content().string(org.hamcrest.Matchers.not(
+            containsString("StyleBI-side bug"))));
+   }
+
+   /**
+    * The cycle path is not in the exception message (the native Composer shows it as is), so the
+    * Wiz refusal adds it, which is what names the assemblies to the caller.
+    */
+   @Test
+   void aDependencyCycleRefusalNamesTheAssembliesOnTheCycle() throws Exception {
+      mvc.perform(get("/wiz-test/throw").param("type", "invaliddepcycle"))
+         .andExpect(status().isConflict())
+         .andExpect(content().string(containsString(
+            "Dependency cycle found! Cycle: SelectionList1 -> JT -> TA -> SelectionList1.")))
+         .andExpect(content().string(containsString("INVALID_DEPENDENCY")));
    }
 
    /**
@@ -293,6 +418,12 @@ class WizControllerErrorHandlerTest {
          .andExpect(content().string(containsString("requires 'height'")));
    }
 
+   public record Spec(String url, String jsonPath, String key) {
+   }
+
+   public record Body(java.util.List<String> lookup, java.util.List<Spec> customLookups) {
+   }
+
    @RestController
    private static class ThrowingController {
       @GetMapping("/wiz-test/throw")
@@ -303,6 +434,10 @@ class WizControllerErrorHandlerTest {
 
          if("unsupported".equals(type)) {
             throw new UnsupportedDatasourceException("MongoDB REST", "Mongo");
+         }
+
+         if("dsmissing".equals(type)) {
+            throw new DatasourceNotFoundException("NoSuchDatasource");
          }
 
          if("illegal".equals(type)) {
@@ -326,9 +461,27 @@ class WizControllerErrorHandlerTest {
                new org.springframework.mock.http.MockHttpInputMessage(new byte[0]));
          }
 
+         if("unreadable-nested".equals(type) || "unreadable-element".equals(type)) {
+            String json = "unreadable-nested".equals(type) ?
+               "{\"customLookups\":[{\"jsonPath\":{}}]}" : "{\"lookup\":[{}]}";
+
+            try {
+               new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Body.class);
+            }
+            catch(com.fasterxml.jackson.databind.JsonMappingException ex) {
+               throw new org.springframework.http.converter.HttpMessageNotReadableException(
+                  "JSON parse error", ex,
+                  new org.springframework.mock.http.MockHttpInputMessage(new byte[0]));
+            }
+         }
+
          if("unsupported-op".equals(type)) {
             throw new UnsupportedOperationException(
                "Renaming column headers is not supported yet.");
+         }
+
+         if("expiredsheet".equals(type)) {
+            throw new inetsoft.report.composition.ExpiredSheetException("ghost-runtime-1", null);
          }
 
          if("invaliduser".equals(type)) {
@@ -341,10 +494,22 @@ class WizControllerErrorHandlerTest {
             throw new RenderNotReadyException(2);
          }
 
+         if("tablenotready".equals(type)) {
+            throw new RenderNotReadyException(15, RenderNotReadyException.Subject.TABLE);
+         }
+
+         if("tablerefreshnotready".equals(type)) {
+            throw new RenderNotReadyException(15, RenderNotReadyException.Subject.TABLE_REFRESH);
+         }
+
          if("exportinprogress".equals(type)) {
             throw new inetsoft.web.viewsheet.service.ExportInProgressException(
                "Exporting Dashboard in progress, please wait...",
                inetsoft.util.log.LogLevel.INFO, false);
+         }
+
+         if("renderholds".equals(type)) {
+            throw new inetsoft.web.wiz.service.WizRenderHoldsExportException();
          }
 
          if("message".equals(type)) {
@@ -375,6 +540,16 @@ class WizControllerErrorHandlerTest {
                throw new ResponseStatusException(
                   HttpStatus.UNPROCESSABLE_ENTITY, "The request cannot be processed");
             }
+         }
+
+         if("invaliddep".equals(type)) {
+            throw new inetsoft.uql.asset.InvalidDependencyException("Dependency cycle found!");
+         }
+
+         if("invaliddepcycle".equals(type)) {
+            throw new inetsoft.uql.asset.InvalidDependencyException(
+               "Dependency cycle found!",
+               java.util.List.of("SelectionList1", "JT", "TA", "SelectionList1"));
          }
 
          if("unexpected".equals(type)) {

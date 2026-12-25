@@ -55,7 +55,28 @@ public class AssetScriptDependencyTransformer extends AssetDependencyTransformer
    @Override
    protected void renameScript(Element doc, RenameInfo info) {
       renameAssemblyScript(doc, info);
+      renameViewsheetScript(doc, info);
       renameExpressions(doc, info);
+      renameCellFormulas(doc, info);
+   }
+
+   /**
+    * Rename the function in the formulas of calc table cells. Only a formula cell (type 3) holds
+    * script, a text, column or aggregate cell is left alone.
+    */
+   private void renameCellFormulas(Element doc, RenameInfo info) {
+      renameScript(getChildNodes(doc,
+         "//assemblies/oneAssembly/assembly//cellBinding[@type='3']/value"), info);
+   }
+
+   /**
+    * Rename the function in the scripts of the viewsheet itself: its own script, onInit and
+    * onLoad. The paths are relative to the root, an embedded viewsheet's scripts are not run.
+    */
+   private void renameViewsheetScript(Element doc, RenameInfo info) {
+      renameScript(getChildNodes(doc, "./assemblyInfo/script"), info);
+      renameScript(getChildNodes(doc, "./viewsheetInfo/viewsheetInfo/initScript"), info);
+      renameScript(getChildNodes(doc, "./viewsheetInfo/viewsheetInfo/loadScript"), info);
    }
 
    private void renameAssemblyScript(Element doc, RenameInfo info) {

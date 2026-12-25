@@ -192,6 +192,12 @@ public class ExportControllerService {
          VSExporter exporter = AbstractVSExporter.getVSExporter(
             format, PortalThemesManager.getColorTheme(), out, print, csvConfig);
 
+         if(csvConfig != null && csvConfig.isFailOnFailedQuery() &&
+            exporter instanceof AbstractVSExporter)
+         {
+            ((AbstractVSExporter) exporter).setFailOnFailedQuery(true);
+         }
+
          if(exporter instanceof ExcelVSExporter) {
             ((ExcelVSExporter) exporter).setExcelToCSV(excelToCSV);
             ((ExcelVSExporter) exporter).setExportAllTabbedTables(exportAllTabbedTables);
@@ -288,9 +294,15 @@ public class ExportControllerService {
                      createdBoxes.add(exportBox);
                      exportBox.prepareMVCreation();
 
-                     for(int i = 0; exportBox != null && i < assemblies.length; i++) {
-                        VSAssembly assembly = (VSAssembly) assemblies[i];
-                        exportBox.executeScript(assembly);
+                     // a failing script is skipped, logged and marked on the document by the
+                     // exporter; the skip is forgotten when its export ends (Bug #81796)
+                     try(ViewsheetSandbox.ExportScriptSkip skip =
+                            ViewsheetSandbox.skipScriptErrorsForExport())
+                     {
+                        for(int i = 0; i < assemblies.length; i++) {
+                           VSAssembly assembly = (VSAssembly) assemblies[i];
+                           exportBox.executeScript(assembly);
+                        }
                      }
 
                      final AssetQuerySandbox assetQuerySandbox = exportBox.getAssetQuerySandbox();
@@ -376,8 +388,20 @@ public class ExportControllerService {
       }
 
       rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", "true");
-      Viewsheet vs = rvs.getOriginalBookmark(bookmark, rvs.getEntry().getOrgID());
-      rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", null);
+      Viewsheet vs;
+
+      try {
+         vs = rvs.getOriginalBookmark(bookmark, rvs.getEntry().getOrgID());
+      }
+      finally {
+         rvs.getViewsheet().getRuntimeEntry().setProperty("keepAnnoVis", null);
+      }
+
+      if(vs == null) {
+         throw new MessageException("Cannot export bookmark '" + bookmark +
+                                    "': the bookmark state could not be found.");
+      }
+
       VSEventUtil.clearScale(vs);
       ViewsheetSandbox sandbox = new ViewsheetSandbox(vs, vmode, principal, false, rvs.getEntry());
       createdBoxes.add(sandbox);

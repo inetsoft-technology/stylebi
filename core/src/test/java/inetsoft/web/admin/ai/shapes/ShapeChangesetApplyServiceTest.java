@@ -17,6 +17,7 @@
  */
 package inetsoft.web.admin.ai.shapes;
 
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -24,6 +25,7 @@ import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.viewsheet.graph.aesthetic.ImageShapes;
 import inetsoft.util.DataSpace;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.ApplyResult;
 import inetsoft.web.admin.ai.AdminBackupService;
@@ -34,6 +36,7 @@ import inetsoft.web.admin.content.dataspace.DataSpaceContentSettingsService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -53,7 +56,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * 01-design.md section 2.3 (per-verb apply/rollback), the unconditional Tier-2 backup, and the
+ * 01-design.md section 2.3 (per-verb apply/rollback), the plan-flag-gated Tier-2 backup, and the
  * asymmetric cache-clear (upload clears explicitly; delete relies on {@code deleteDataSpaceNode}'s
  * own internal clear). {@link DataSpace}/{@link DataSpaceContentSettingsService} are backed by a
  * small in-memory fake, matching {@code StoredAssetChangesetApplyServiceTest}'s own approach.
@@ -231,12 +234,13 @@ class ShapeChangesetApplyServiceTest {
       }
 
       assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
-      assertEquals("admin-snapshot/ref", result.backupRef());
+      // Bug #80650: an upload to a new name is a pure create -- no whole-storage snapshot.
+      assertNull(result.backupRef());
       assertArrayEquals("<svg/>".getBytes(StandardCharsets.UTF_8), files.get(GLOBAL_DIR + "/new.svg"));
       // A global upload must invalidate every organization's cache (each falls back to global).
       imageShapes.verify(ImageShapes::clearAllShapes);
       imageShapes.verify(ImageShapes::clearShapes, never());
-      verify(backupService).backup(anyString());
+      verify(backupService, never()).backup(anyString());
    }
 
    @Test void appliesAnOverwriteUploadInOrganizationScopeAndClearsOnlyThatOrgsCache()
@@ -258,6 +262,9 @@ class ShapeChangesetApplyServiceTest {
       assertArrayEquals("<new/>".getBytes(StandardCharsets.UTF_8), files.get(ORG_DIR + "/existing.svg"));
       imageShapes.verify(ImageShapes::clearShapes);
       imageShapes.verify(ImageShapes::clearAllShapes, never());
+      // Bug #81072: the prior bytes are captured at resolve time, so an overwrite skips the snapshot
+      assertNull(result.backupRef());
+      verify(backupService, never()).backup(anyString());
    }
 
    @Test void appliesADeleteAndReportsAppliedWithoutAnExtraCacheClearCall() throws Exception {
@@ -279,6 +286,22 @@ class ShapeChangesetApplyServiceTest {
       // ImageShapes.clear*() itself (the asymmetry vs. applyUpload is deliberate).
       imageShapes.verify(ImageShapes::clearAllShapes, never());
       imageShapes.verify(ImageShapes::clearShapes, never());
+      verify(backupService, never()).backup(anyString());
+   }
+
+   @Test void appliesAMixedNewUploadAndDeletePlanWithoutASnapshot() throws Exception {
+      files.put(GLOBAL_DIR + "/old.svg", "<svg/>".getBytes(StandardCharsets.UTF_8));
+      ShapeChangeRequest upload = change(ShapeChangeRequest.VERB_UPLOAD, "global", "new.svg");
+      upload.setContent(base64("<svg/>"));
+      ShapeChangeRequest delete = change(ShapeChangeRequest.VERB_DELETE, "global", "old.svg");
+      String hash = planService.resolve(request(upload, delete), user).planHash();
+      ShapeApplyRequest req = applyRequest("task", hash, "looks good", upload, delete);
+
+      try(MockedStatic<Audit> audit = mockAudit()) {
+         service.apply(req, user);
+      }
+
+      verify(backupService, never()).backup(anyString());
    }
 
    // -------------------------------------------------------------------------
@@ -392,5 +415,140 @@ class ShapeChangesetApplyServiceTest {
          org.mockito.ArgumentCaptor.forClass(inetsoft.util.audit.AdminChangeRecord.class);
       verify(auditInstance).auditAdminChange(captor.capture(), eq(user));
       assertEquals(previewTask, captor.getValue().getTaskDescription());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #83348: Modification History (ActionRecord) rows
+   // -------------------------------------------------------------------------
+
+   private ApplyResult lastResult;
+
+   /** Applies with {@code SUtil.getActionRecord} and {@code Audit} mocked; returns the records
+    * handed to {@code Audit.auditAction}, in write order. */
+   private List<ActionRecord> applyRecording(boolean failAuditWrite, ShapeChangeRequest... changes)
+      throws Exception
+   {
+      String hash = planService.resolve(request(changes), user).planHash();
+      ShapeApplyRequest req = applyRequest("task", hash, "looks good", changes);
+      Audit instance = mock(Audit.class);
+
+      if(failAuditWrite) {
+         doThrow(new IllegalStateException("audit down")).when(instance)
+            .auditAction(any(ActionRecord.class), any());
+      }
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class);
+          MockedStatic<SUtil> sutil = mockStatic(SUtil.class, withSettings().lenient()))
+      {
+         audit.when(Audit::getInstance).thenReturn(instance);
+         sutil.when(() -> SUtil.getActionRecord(any(Principal.class), anyString(), anyString(),
+                                                anyString()))
+            .thenAnswer(i -> {
+               ActionRecord r = new ActionRecord();
+               r.setActionName(i.getArgument(1));
+               r.setObjectName(i.getArgument(2));
+               r.setObjectType(i.getArgument(3));
+               r.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+               return r;
+            });
+         lastResult = service.apply(req, user);
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(instance, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   private static void assertRecord(ActionRecord r, String action, String name, String status,
+                                    String error)
+   {
+      assertEquals(action, r.getActionName());
+      assertEquals(name, r.getObjectName());
+      assertEquals(ActionRecord.OBJECT_TYPE_FILE, r.getObjectType());
+      assertEquals(status, r.getActionStatus());
+      assertEquals(error, r.getActionError());
+   }
+
+   @Test void uploadWritesAFileCreateRecordForTheFullShapePathNewOrOverwriting() throws Exception {
+      files.put(GLOBAL_DIR + "/old.svg", "<old/>".getBytes(StandardCharsets.UTF_8));
+      ShapeChangeRequest fresh = change(ShapeChangeRequest.VERB_UPLOAD, "global", "new.svg");
+      fresh.setContent(base64("<svg/>"));
+      ShapeChangeRequest overwrite = change(ShapeChangeRequest.VERB_UPLOAD, "global", "old.svg");
+      overwrite.setContent(base64("<new/>"));
+
+      List<ActionRecord> records = applyRecording(false, fresh, overwrite);
+
+      assertEquals(2, records.size());
+      // EM's upload records create even over an existing file; the object name is the full path
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_CREATE, GLOBAL_DIR + "/new.svg",
+                   ActionRecord.ACTION_STATUS_SUCCESS, "");
+      assertRecord(records.get(1), ActionRecord.ACTION_NAME_CREATE, GLOBAL_DIR + "/old.svg",
+                   ActionRecord.ACTION_STATUS_SUCCESS, "");
+   }
+
+   @Test void organizationScopeUploadRecordsTheOrganizationShapePath() throws Exception {
+      ShapeChangeRequest c = change(ShapeChangeRequest.VERB_UPLOAD, "organization", "org.svg");
+      c.setContent(base64("<svg/>"));
+
+      List<ActionRecord> records = applyRecording(false, c);
+
+      assertEquals(1, records.size());
+      assertEquals(ORG_DIR + "/org.svg", records.get(0).getObjectName());
+   }
+
+   @Test void deleteWritesNoPluginSideRecordBecauseTheSharedDeleteAuditsItself() throws Exception {
+      files.put(GLOBAL_DIR + "/old.svg", "<svg/>".getBytes(StandardCharsets.UTF_8));
+
+      List<ActionRecord> records =
+         applyRecording(false, change(ShapeChangeRequest.VERB_DELETE, "global", "old.svg"));
+
+      assertTrue(records.isEmpty(), records.toString());
+      verify(contentSettingsService).deleteDataSpaceNode(GLOBAL_DIR + "/old.svg", false);
+   }
+
+   @Test void anUploadThatThrowsLeavesAFailureRecord() throws Exception {
+      ShapeChangeRequest c = change(ShapeChangeRequest.VERB_UPLOAD, "global", "bad.svg");
+      c.setContent(base64("x"));
+      doThrow(new IllegalStateException("write boom"))
+         .when(dataSpace).withOutputStream(eq(GLOBAL_DIR), eq("bad.svg"),
+                                           any(DataSpace.OutputStreamOperation.class));
+
+      List<ActionRecord> records = applyRecording(false, c);
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_CREATE, GLOBAL_DIR + "/bad.svg",
+                   ActionRecord.ACTION_STATUS_FAILURE, "write boom");
+   }
+
+   @Test void rollbackOfAnUploadDeletesAndRollbackOfAnOverwriteEdits() throws Exception {
+      files.put(GLOBAL_DIR + "/a.svg", "<old/>".getBytes(StandardCharsets.UTF_8));
+      files.put(GLOBAL_DIR + "/b.svg", "<b/>".getBytes(StandardCharsets.UTF_8));
+      ShapeChangeRequest fresh = change(ShapeChangeRequest.VERB_UPLOAD, "global", "new.svg");
+      fresh.setContent(base64("<svg/>"));
+      ShapeChangeRequest overwrite = change(ShapeChangeRequest.VERB_UPLOAD, "global", "a.svg");
+      overwrite.setContent(base64("<new/>"));
+      ShapeChangeRequest badDelete = change(ShapeChangeRequest.VERB_DELETE, "global", "b.svg");
+      doAnswer(inv -> null).when(contentSettingsService)
+         .deleteDataSpaceNode(GLOBAL_DIR + "/b.svg", false);
+
+      List<ActionRecord> records = applyRecording(false, fresh, overwrite, badDelete);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, lastResult.status());
+      assertEquals(4, records.size());
+      // newest first: the overwrite is rewritten with its prior bytes, then the new upload deleted
+      assertRecord(records.get(2), ActionRecord.ACTION_NAME_EDIT, GLOBAL_DIR + "/a.svg",
+                   ActionRecord.ACTION_STATUS_SUCCESS, "");
+      assertRecord(records.get(3), ActionRecord.ACTION_NAME_DELETE, GLOBAL_DIR + "/new.svg",
+                   ActionRecord.ACTION_STATUS_SUCCESS, "");
+   }
+
+   @Test void aFailingAuditWriteDoesNotChangeTheOutcome() throws Exception {
+      ShapeChangeRequest c = change(ShapeChangeRequest.VERB_UPLOAD, "global", "new.svg");
+      c.setContent(base64("<svg/>"));
+
+      applyRecording(true, c);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, lastResult.status());
+      assertTrue(files.containsKey(GLOBAL_DIR + "/new.svg"));
    }
 }

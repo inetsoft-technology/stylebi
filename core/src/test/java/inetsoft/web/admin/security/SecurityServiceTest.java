@@ -161,6 +161,10 @@ class SecurityServiceTest {
       inetsoftConfigStatic.when(InetsoftConfig::getInstance).thenReturn(mock(InetsoftConfig.class));
 
       identityService = mock(IdentityService.class, withSettings().lenient());
+      // the default role filter of Bug #76486 keeps every role here; the roles are judged in
+      // IdentityServiceDefaultRolesTest and SecurityServiceRoleAssignmentIntegrationTest
+      when(identityService.filterAssignableDefaultRoles(any(), any()))
+         .thenAnswer(inv -> new ArrayList<>(inv.<Collection<IdentityID>>getArgument(0)));
       // the org self grant merge is IdentityService.setIdentityPermissions() with an explicit
       // bucket org (Bug #77271). Forward it to a real IdentityService over the same mocks, so the
       // org grant tests below check the permission calls the merge makes.
@@ -212,6 +216,8 @@ class SecurityServiceTest {
          securityEngine, identityService, actionPermissionService,
          mock(LocalizationSettingsService.class), themeService,
          systemAdminService, userTreeService, customThemesManager);
+      // Bug #80954/#80955, no Spring context here, a JVM-local lock stands in for the cluster's
+      service.setPermissionLockFactory(name -> new java.util.concurrent.locks.ReentrantLock());
    }
 
    @AfterEach
@@ -2489,6 +2495,112 @@ class SecurityServiceTest {
       sreeEnvStatic.verify(() -> SreeEnv.setProperty("max.row.count", null, true));
    }
 
+   // ── updateOrganization properties replace semantics (Bug #79214) ────────
+
+   private void stubUpdatableOrganization(String orgId, String orgName) throws Exception {
+      FSOrganization oldOrganization = new FSOrganization(orgId);
+      oldOrganization.setName(orgName);
+      when(securityProvider.getOrganization(orgId)).thenReturn(oldOrganization);
+      when(securityProvider.checkPermission(principal, ResourceType.SECURITY_ORGANIZATION,
+                                            orgId, ResourceAction.ADMIN))
+         .thenReturn(true);
+      when(editableProvider.getOrganization(orgId)).thenReturn(oldOrganization);
+      when(editableProvider.getOrgIdFromName(orgName)).thenReturn(orgId);
+      when(orgManager.isSiteAdmin(principal)).thenReturn(true);
+   }
+
+   @Test
+   void updateOrganization_removesStoredPropertiesNotInTheList() throws Exception {
+      String orgId = "Org-Xyz";
+      String orgName = "Xyz Organization";
+      stubUpdatableOrganization(orgId, orgName);
+      String prefix = "inetsoft.org." + orgId.toLowerCase() + ".";
+      Properties raw = new Properties();
+      raw.setProperty(prefix + "qa.prop.old", "old");
+      raw.setProperty(prefix + "max.user.count", "7");
+      raw.setProperty(prefix + "qa.prop.kept", "k");
+      raw.setProperty("inetsoft.org.other-org.qa.prop.old", "theirs");
+      raw.setProperty("global.key", "g");
+      sreeEnvStatic.when(SreeEnv::getProperties).thenReturn(raw);
+
+      SecurityOrganization request = new SecurityOrganization();
+      request.setId(orgId);
+      request.setName(orgName);
+      request.setProperties(List.of(
+         PropertyModel.builder().name("qa.prop.new").value("new").build(),
+         PropertyModel.builder().name("max.user.count").value("7").build(),
+         PropertyModel.builder().name("QA.Prop.Kept").value("k2").build()));
+
+      service.updateOrganization(orgId, request, principal);
+
+      sreeEnvStatic.verify(() -> SreeEnv.setProperty("qa.prop.new", "new", true));
+      sreeEnvStatic.verify(() -> SreeEnv.remove(prefix + "qa.prop.old"));
+      // listed keys (including a case variant of a stored one) and quota keys in the list stay
+      sreeEnvStatic.verify(() -> SreeEnv.remove(prefix + "max.user.count"), never());
+      sreeEnvStatic.verify(() -> SreeEnv.remove(prefix + "qa.prop.kept"), never());
+      // another organization's keys and global keys are never touched
+      sreeEnvStatic.verify(() -> SreeEnv.remove("inetsoft.org.other-org.qa.prop.old"), never());
+      sreeEnvStatic.verify(() -> SreeEnv.remove("global.key"), never());
+      sreeEnvStatic.verify(SreeEnv::save);
+   }
+
+   @Test
+   void updateOrganization_emptyListRemovesEveryStoredOrganizationProperty() throws Exception {
+      String orgId = "org-xyz";
+      String orgName = "Xyz Organization";
+      stubUpdatableOrganization(orgId, orgName);
+      String prefix = "inetsoft.org." + orgId + ".";
+      Properties raw = new Properties();
+      raw.setProperty(prefix + "qa.prop.old", "old");
+      raw.setProperty(prefix + "max.user.count", "7");
+      sreeEnvStatic.when(SreeEnv::getProperties).thenReturn(raw);
+
+      SecurityOrganization request = new SecurityOrganization();
+      request.setId(orgId);
+      request.setName(orgName);
+      request.setProperties(new ArrayList<>());
+
+      service.updateOrganization(orgId, request, principal);
+
+      sreeEnvStatic.verify(() -> SreeEnv.remove(prefix + "qa.prop.old"));
+      sreeEnvStatic.verify(() -> SreeEnv.remove(prefix + "max.user.count"));
+   }
+
+   @Test
+   void updateOrganization_nullPropertiesLeavesStoredPropertiesUntouched() throws Exception {
+      String orgId = "org-xyz";
+      String orgName = "Xyz Organization";
+      stubUpdatableOrganization(orgId, orgName);
+      Properties raw = new Properties();
+      raw.setProperty("inetsoft.org." + orgId + ".qa.prop.old", "old");
+      sreeEnvStatic.when(SreeEnv::getProperties).thenReturn(raw);
+
+      SecurityOrganization request = new SecurityOrganization();
+      request.setId(orgId);
+      request.setName(orgName);
+
+      service.updateOrganization(orgId, request, principal);
+
+      sreeEnvStatic.verify(() -> SreeEnv.remove(anyString()), never());
+   }
+
+   @Test
+   void createOrganization_doesNotRemoveStoredProperties() throws Exception {
+      when(orgManager.isSiteAdmin(principal)).thenReturn(true);
+      Properties raw = new Properties();
+      raw.setProperty("inetsoft.org.neworg-id.leftover", "x");
+      sreeEnvStatic.when(SreeEnv::getProperties).thenReturn(raw);
+
+      SecurityOrganization request = new SecurityOrganization();
+      request.setId("neworg-id");
+      request.setName("New Organization");
+      request.setProperties(List.of(PropertyModel.builder().name("custom.key").value("v").build()));
+
+      service.createOrganization(request, null, principal);
+
+      sreeEnvStatic.verify(() -> SreeEnv.remove(anyString()), never());
+   }
+
    @Test
    void getOrganization_readsPropertiesBackFromSreeEnv() throws Exception {
       String orgId = "org-xyz";
@@ -3044,6 +3156,31 @@ class SecurityServiceTest {
       service.createOrganization(newOrgRequest("Sales", "Sales West"), null, principal);
 
       verify(editableProvider).addOrganization(any());
+   }
+
+   // Bug #79875
+   @Test
+   void createOrganization_recoversInterruptedOperationsBeforeTheIdIsLookedUp() throws Exception {
+      when(orgManager.isSiteAdmin(principal)).thenReturn(true);
+      when(securityProvider.getOrganizationIDs()).thenReturn(new String[]{ "host-org", "org2" });
+
+      service.createOrganization(newOrgRequest("Sales", "Sales West"), null, principal);
+
+      InOrder order = inOrder(identityService, editableProvider, securityProvider);
+      order.verify(identityService).recoverInterruptedOrganizationOperations(principal);
+      order.verify(editableProvider).getOrganization("Sales");
+      order.verify(securityProvider).getOrganizationIDs();
+   }
+
+   @Test
+   void createOrganization_notSiteAdmin_noRecovery() {
+      when(orgManager.isSiteAdmin(principal)).thenReturn(false);
+
+      assertThrows(UnauthorizedAccessException.class,
+                   () -> service.createOrganization(newOrgRequest("Sales", "Sales West"), null,
+                                                    principal));
+
+      verify(identityService, never()).recoverInterruptedOrganizationOperations(any());
    }
 
    @Test
@@ -3634,13 +3771,13 @@ class SecurityServiceTest {
    }
 
    @Test
-   void createPermissionGrant_identityNotFoundUnderAnyKind_stillPermitted() throws Exception {
+   void createPermissionGrant_identityNotFoundUnderAnyKind_refused() throws Exception {
       // a grant is written for the caller's current org only (Bug #77274)
       when(orgManager.getCurrentOrgID()).thenReturn("org1");
-      // Narrower-scoping decision: only a resolvable-but-mismatched kind is refused. An
-      // identity that does not exist under ANY kind (e.g. not yet synced from LDAP/SSO) is
-      // still permitted -- this is deliberately left open as a separate product question, not
-      // tightened by this fix.
+      // Bug #80948 decided the question this test used to leave open: a grantee that does not
+      // exist under any kind is refused before anything is written. An identity not yet synced
+      // from SSO is still accepted, because under SSO (or a virtual provider) users, groups and
+      // roles are not looked up at all.
       IdentityID notYetSynced = new IdentityID("not-yet-synced-user", "org1");
       stubPermissionAccessGranted(ResourceType.ASSET, "Examples/Census");
 
@@ -3649,9 +3786,10 @@ class SecurityServiceTest {
       grant.setType("USER");
       grant.setActions(List.of("READ"));
 
-      service.createPermissionGrant("Examples/Census", "ASSET", grant, principal);
+      assertThrows(MissingResourceException.class,
+                   () -> service.createPermissionGrant("Examples/Census", "ASSET", grant, principal));
 
-      verify(securityProvider).setPermission(eq(ResourceType.ASSET), eq("Examples/Census"), any());
+      verify(securityProvider, never()).setPermission(eq(ResourceType.ASSET), eq("Examples/Census"), any());
    }
 
    @Test
@@ -4472,6 +4610,8 @@ class SecurityServiceTest {
          SecurityEngine.getSecurity(), identityService, mock(ActionPermissionService.class),
          mock(LocalizationSettingsService.class), themeService, systemAdminService,
          userTreeService, customThemesManager);
+      // Bug #80954/#80955, no Spring context here, a JVM-local lock stands in for the cluster's
+      deleteService.setPermissionLockFactory(name -> new java.util.concurrent.locks.ReentrantLock());
 
       deleteService.deleteRole(GLOBAL_ROLE_PATH, principal);
 
@@ -4499,6 +4639,8 @@ class SecurityServiceTest {
          SecurityEngine.getSecurity(), identityService, mock(ActionPermissionService.class),
          mock(LocalizationSettingsService.class), themeService, systemAdminService,
          userTreeService, customThemesManager);
+      // Bug #80954/#80955, no Spring context here, a JVM-local lock stands in for the cluster's
+      deleteService.setPermissionLockFactory(name -> new java.util.concurrent.locks.ReentrantLock());
 
       Exception error = assertThrows(Exception.class,
                                      () -> deleteService.deleteRole(GLOBAL_ROLE_PATH, principal));
@@ -4630,7 +4772,10 @@ class SecurityServiceTest {
       // the org does not exist, so no IdentityInfo create record
       verify(Audit.getInstance(), never()).auditIdentityInfo(any(), any());
       verify(editableProvider, never()).removeOrganization(any());
-      verifyNoInteractions(identityService);
+      // Bug #79875, the recovery of an interrupted operation runs before the id is looked up,
+      // nothing else of the identity service is used
+      verify(identityService).recoverInterruptedOrganizationOperations(principal);
+      verifyNoMoreInteractions(identityService);
    }
 
    @Test
@@ -5896,6 +6041,26 @@ class SecurityServiceTest {
       verifyOnlyExplicitBucketCalls(authz);
    }
 
+   // Bug #79214: setIdentity() migrates the org's properties to the new id on a rename, so the
+   // replace must clean the NEW id's prefix, not the old one.
+   @Test
+   void updateOrganization_idRenameWithProperties_replacesUnderTheNewId() throws Exception {
+      stubOrgForUpdate(P, "Org Name");
+      Properties raw = new Properties();
+      raw.setProperty("inetsoft.org." + Q.toLowerCase() + ".qa.prop.old", "old");
+      raw.setProperty("inetsoft.org." + P.toLowerCase() + ".stale.under.old.id", "x");
+      sreeEnvStatic.when(SreeEnv::getProperties).thenReturn(raw);
+      SecurityOrganization request = newOrgRequest(Q, "Org Name");
+      request.setProperties(List.of(PropertyModel.builder().name("qa.prop.new").value("new").build()));
+
+      service.updateOrganization(P, request, principal);
+
+      organizationManagerStatic.verify(() -> OrganizationManager.runInOrgScope(eq(Q), any()));
+      sreeEnvStatic.verify(() -> SreeEnv.remove("inetsoft.org." + Q.toLowerCase() + ".qa.prop.old"));
+      sreeEnvStatic.verify(
+         () -> SreeEnv.remove("inetsoft.org." + P.toLowerCase() + ".stale.under.old.id"), never());
+   }
+
    @Test
    void updateOrganization_idRename_adminIdentities_writtenInNewBucketFromMigratedKey()
       throws Exception
@@ -6389,6 +6554,36 @@ class SecurityServiceTest {
                                           eq(editableProvider), eq(principal));
    }
 
+   // Bug #79875
+   @Test
+   void updateOrganization_recoversInterruptedOperationsBeforeTheOrgIsLookedUp() throws Exception {
+      grantOrgAdminEverywhere(principal);
+      stubOrganization("org1", "Org One");
+      when(securityProvider.getOrganizationIDs()).thenReturn(new String[]{ "host-org", "org1" });
+
+      service.updateOrganization("org1", newOrgRequest("org1", "Org One"), principal);
+
+      InOrder order = inOrder(identityService, securityProvider);
+      order.verify(identityService).recoverInterruptedOrganizationOperations(principal);
+      order.verify(securityProvider).getOrganization("org1");
+      order.verify(identityService).setIdentity(any(Organization.class),
+                                                any(EditOrganizationPaneModel.class),
+                                                eq(editableProvider), eq(principal));
+   }
+
+   @Test
+   void updateOrganization_permissionDenied_noRecovery() throws Exception {
+      stubOrganization("org1", "Org One");
+
+      // the update wraps its precondition refusals (see PreMutationRefusalException)
+      SecurityService.PreMutationRefusalException ex = assertThrows(
+         SecurityService.PreMutationRefusalException.class,
+         () -> service.updateOrganization("org1", newOrgRequest("org1", "Org One"), principal));
+      assertInstanceOf(UnauthorizedAccessException.class, ex.getCause());
+
+      verify(identityService, never()).recoverInterruptedOrganizationOperations(any());
+   }
+
    @Test
    void updateOrganization_homeOrgUsedNotSwitchedCurrentOrg() throws Exception {
       // the current org can be moved to another org (curr_org_id), the home org is what counts.
@@ -6803,11 +6998,14 @@ class SecurityServiceTest {
    // identity's org even when the caller's current org is a different one.
 
    private SecurityService serviceWithRealUserTree(UserTreeService realUserTree) {
-      return new SecurityService(
+      SecurityService created = new SecurityService(
          SecurityEngine.getSecurity(), identityService, mock(ActionPermissionService.class),
          mock(LocalizationSettingsService.class), mock(IdentityThemeService.class),
          mock(SystemAdminService.class), realUserTree,
          mock(CustomThemesManager.class));
+      // Bug #80954/#80955, no Spring context here, a JVM-local lock stands in for the cluster's
+      created.setPermissionLockFactory(name -> new java.util.concurrent.locks.ReentrantLock());
+      return created;
    }
 
    private UserTreeService realUserTree(IndexedStorage storage, DataCycleManager cycleManager,

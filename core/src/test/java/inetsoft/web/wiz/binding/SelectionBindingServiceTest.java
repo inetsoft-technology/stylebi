@@ -20,14 +20,19 @@ package inetsoft.web.wiz.binding;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.SelectionTreeVSAssemblyInfo;
+import inetsoft.util.Catalog;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.composer.vs.dialog.CalendarPropertyDialogService;
 import inetsoft.web.composer.vs.dialog.DataOutputService;
 import inetsoft.web.composer.vs.dialog.RangeSliderPropertyDialogService;
 import inetsoft.web.composer.vs.dialog.SelectionListPropertyDialogService;
 import inetsoft.web.composer.vs.dialog.SelectionTreePropertyDialogService;
+import inetsoft.web.viewsheet.command.MessageCommand;
+import inetsoft.web.viewsheet.controller.table.BaseTableService;
 import inetsoft.web.wiz.binding.model.BindableField;
 import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
+import inetsoft.web.wiz.dispatch.CommandErrorException;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,6 +41,7 @@ import org.mockito.ArgumentCaptor;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -65,6 +71,66 @@ class SelectionBindingServiceTest {
       assertEquals("STATE", pane.getSelectedColumn().getAttribute());
       assertEquals("ORDERS", result.get("table"));
       assertEquals(List.of("STATE"), result.get("columns"));
+   }
+
+   /**
+    * Bug #80835: a dependent table's script that throws while the rebind refreshes it is dispatched
+    * as an ERROR after the rebind was stored; the call must still answer with its normal result
+    * plus a warning, while any other ERROR keeps failing it.
+    */
+   @Test
+   void aDependentScriptFailureIsRelayedAsAWarningNotAFailure() throws Exception {
+      String failure = BaseTableService.SCRIPT_FAILURE_PREFIX + "OrdersTbl\nReferenceError: x";
+      Map<String, Object> result = bindListWithError(
+         Catalog.getCatalog().getString("Script failed") + failure, null);
+
+      assertEquals("ORDERS", result.get("table"));
+      List<?> warnings = (List<?>) result.get("warnings");
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(((String) warnings.get(0)).startsWith(failure), warnings.toString());
+   }
+
+   @Test
+   void aNonScriptErrorStillFailsTheRebind() {
+      assertThrows(CommandErrorException.class, () -> bindListWithError("Cycle in rename", null));
+   }
+
+   private static Map<String, Object> bindListWithError(String error, Object unused)
+      throws Exception
+   {
+      SelectionListVSAssembly assembly = mock(SelectionListVSAssembly.class);
+      SelectionListPropertyDialogService listService = mock(SelectionListPropertyDialogService.class);
+      when(listService.getSelectionListPropertyModel(eq("rt1"), eq("List1"), any()))
+         .thenReturn(new SelectionListPropertyDialogModel());
+      doAnswer(invocation -> {
+         MessageCommand command = new MessageCommand();
+         command.setType(MessageCommand.Type.ERROR);
+         command.setMessage(error);
+         ((CapturingCommandDispatcher) invocation.getArgument(5)).sendCommand("List1", command);
+         return null;
+      }).when(listService).setSelectionListPropertyModel(
+         eq("rt1"), eq("List1"), any(), any(), any(), any());
+
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      doAnswer(invocation -> {
+         ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+         return CapturingCommandDispatcher.withCapturingDispatcher(principal(), dispatcher -> {
+            mutation.run(rvsFor(assembly), "rt1", dispatcher);
+            return dispatcher.getWarnings();
+         });
+      }).when(sessions).mutate(anyString(), any(Principal.class), any());
+
+      return harness(assembly, listService, null, null, null, null, sessions)
+         .setSource("tok", principal(), "List1", "ORDERS", List.of("STATE"), null, null, null,
+                   null, null, false, "");
+   }
+
+   private static RuntimeViewsheet rvsFor(VSAssembly assembly) {
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssembly(anyString())).thenReturn(assembly);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      return rvs;
    }
 
    @Test
@@ -179,23 +245,90 @@ class SelectionBindingServiceTest {
    }
 
    @Test
-   void refusesADynamicReferenceOnAnIdModeColumn() {
-      // #76768: unlike `measure`, an id/parentId/label column cannot support "$(ComponentName)"
-      // -- SelectionTreeVSAQuery2.refreshSelectionValue0 matches these columns by name against
-      // assembly.getDataRefs(), which never contains an entry for a dynamic (non-literal) value,
-      // so the tree would silently render empty/broken rather than actually swap. Refused loudly
-      // instead, naming the field.
+   void forwardsADynamicReferenceOnAnIdModeColumn() throws Exception {
+      // #79252: #76768 originally refused "$(ComponentName)" here outright, on the premise that
+      // SelectionTreeVSAQuery2.refreshSelectionValue0 matches these columns by name against a
+      // dataRefs snapshot frozen once at bind time, which a dynamic value could never populate.
+      // That premise was incomplete -- SelectionTreeVSAssemblyInfo.update()/restoreRefs()
+      // additively rebuilds dataRefs from the live-resolved value on every ordinary refresh,
+      // before the selection query runs -- so the raw "$(ComponentName)" string is now forwarded
+      // untouched, exactly like `measure` already is.
       SelectionTreeVSAssembly assembly = mock(SelectionTreeVSAssembly.class);
       SelectionTreePropertyDialogService treeService = mock(SelectionTreePropertyDialogService.class);
+      when(treeService.getSelectionTreePropertyModel(eq("rt1"), eq("Tree1"), any()))
+         .thenReturn(new SelectionTreePropertyDialogModel());
+
+      Map<String, Object> result = harness(assembly, null, treeService, null, null)
+         .setSource("tok", principal(), "Tree1", "ORDERS", null, null, null, "CITY", "STATE",
+                   "$(RadioButton1)", false, "");
+
+      ArgumentCaptor<SelectionTreePropertyDialogModel> captor =
+         ArgumentCaptor.forClass(SelectionTreePropertyDialogModel.class);
+      verify(treeService).setSelectionTreePropertyModel(
+         eq("rt1"), eq("Tree1"), captor.capture(), eq(""), any(), any());
+      SelectionTreePaneModel pane = captor.getValue().getSelectionTreePaneModel();
+      assertEquals(SelectionTreeVSAssemblyInfo.ID, pane.getMode());
+      assertEquals("CITY", pane.getParentId());
+      assertEquals("STATE", pane.getId());
+      assertEquals("$(RadioButton1)", pane.getLabel());
+      assertEquals("CITY", pane.getParentIdRef().getAttribute());
+      assertEquals("STATE", pane.getIdRef().getAttribute());
+      // No literal column to seed dataRefs with for a dynamic value -- the fresh model's labelRef
+      // (null by default) is left untouched rather than cleared or guessed at.
+      assertNull(pane.getLabelRef());
+      assertEquals("CITY", result.get("parentIdColumn"));
+      assertEquals("STATE", result.get("idColumn"));
+      assertEquals("$(RadioButton1)", result.get("labelColumn"));
+   }
+
+   @Test
+   void leavesAnExistingLiteralRefUntouchedWhenAColumnBecomesDynamic() throws Exception {
+      // Mirrors the Composer's own selection-tree-id-pane.component.ts: picking a dynamic value
+      // for labelColumn does not clear a previously-stored literal labelRef -- it is simply not
+      // read any more once the field is dynamic, and SelectionTreeVSAssemblyInfo.update() rebuilds
+      // dataRefs from the live-resolved value regardless.
+      SelectionTreeVSAssembly assembly = mock(SelectionTreeVSAssembly.class);
+      SelectionTreePropertyDialogModel model = new SelectionTreePropertyDialogModel();
+      OutputColumnRefModel staleLabelRef = new OutputColumnRefModel();
+      staleLabelRef.setTable("ORDERS");
+      staleLabelRef.setAttribute("ORDER_DATE");
+      staleLabelRef.setName("ORDER_DATE");
+      model.getSelectionTreePaneModel().setLabelRef(staleLabelRef);
+      SelectionTreePropertyDialogService treeService = treeService(model);
+
+      harness(assembly, null, treeService, null, null)
+         .setSource("tok", principal(), "Tree1", "ORDERS", null, null, null, "CITY", "STATE",
+                   "$(RadioButton1)", false, "");
+
+      ArgumentCaptor<SelectionTreePropertyDialogModel> captor =
+         ArgumentCaptor.forClass(SelectionTreePropertyDialogModel.class);
+      verify(treeService).setSelectionTreePropertyModel(
+         eq("rt1"), eq("Tree1"), captor.capture(), eq(""), any(), any());
+      SelectionTreePaneModel pane = captor.getValue().getSelectionTreePaneModel();
+      assertEquals("$(RadioButton1)", pane.getLabel());
+      assertSame(staleLabelRef, pane.getLabelRef());
+   }
+
+   @Test
+   void refusesABlankDynamicReferenceOnAnIdModeColumn() throws Exception {
+      // Mirrors SelectionMeasureResolver.resolve's own "$()" guard for `measure`. Thrown from
+      // inside the idMode resolution, same as a bad `measure` value is (applyMeasure runs after
+      // the property model is already fetched) -- not up front the way #76768's outright refusal
+      // used to be -- so the property model still needs stubbing, and what's actually verified is
+      // that the write itself never happens.
+      SelectionTreeVSAssembly assembly = mock(SelectionTreeVSAssembly.class);
+      SelectionTreePropertyDialogService treeService = mock(SelectionTreePropertyDialogService.class);
+      when(treeService.getSelectionTreePropertyModel(eq("rt1"), eq("Tree1"), any()))
+         .thenReturn(new SelectionTreePropertyDialogModel());
 
       Exception thrown = assertThrows(IllegalArgumentException.class, () ->
          harness(assembly, null, treeService, null, null)
             .setSource("tok", principal(), "Tree1", "ORDERS", null, null, null, "CITY", "STATE",
-                      "$(RadioButton1)", false, ""));
+                      "$()", false, ""));
 
       assertTrue(thrown.getMessage().contains("labelColumn"));
-      assertTrue(thrown.getMessage().contains("does not accept"));
-      verifyNoInteractions(treeService);
+      assertTrue(thrown.getMessage().contains("needs a component name"));
+      verify(treeService, never()).setSelectionTreePropertyModel(any(), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -326,6 +459,25 @@ class SelectionBindingServiceTest {
                       null, null, null, null, null, false, ""));
 
       assertTrue(thrown.getMessage().contains("calendar"));
+   }
+
+   @Test
+   void refusesAStringColumnOnACalendar() throws Exception {
+      CalendarVSAssembly assembly = mock(CalendarVSAssembly.class);
+      CalendarPropertyDialogService calendarService = mock(CalendarPropertyDialogService.class);
+      when(calendarService.getCalendarPropertyModel(eq("rt1"), eq("Calendar1"), any()))
+         .thenReturn(new CalendarPropertyDialogModel());
+
+      Exception thrown = assertThrows(IllegalArgumentException.class, () ->
+         harness(assembly, null, null, null, calendarService)
+            .setSource("tok", principal(), "Calendar1", "ORDERS", List.of("STATE"), null, null,
+                      null, null, null, false, ""));
+
+      assertTrue(thrown.getMessage().contains("STATE"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("string"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("ORDERS"), thrown.getMessage());
+      verify(calendarService, never()).setCalendarPropertyModel(
+         any(), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -707,7 +859,7 @@ class SelectionBindingServiceTest {
 
    // ── additionalTables must have every bound column (Bug #78473) ────────────
 
-   private static SelectionListPropertyDialogService listService(
+   static SelectionListPropertyDialogService listService(
       SelectionListPropertyDialogModel model)
       throws Exception
    {
@@ -1017,6 +1169,37 @@ class SelectionBindingServiceTest {
       return model.getSelectionListPaneModel().getSelectionMeasurePaneModel().getMeasure();
    }
 
+   // -- title rides the same write as the binding (#81535); formula tests live in SelectionBindingServiceFormulaTest --
+
+   @Test
+   void writesTheTitleIntoTheSameTreeApplyAsTheLevels() throws Exception {
+      SelectionTreePropertyDialogModel model = treeBoundTo("ORDERS", List.of());
+      SelectionTreePropertyDialogService treeService = treeService(model);
+
+      harness(mock(SelectionTreeVSAssembly.class), null, treeService, null, null)
+         .setSource("tok", principal(), "Tree1", "ORDERS", List.of("STATE", "CITY", "AMOUNT"), null,
+                    null, null, null, null, false, "", null, "State / City / Amount");
+
+      assertEquals("State / City / Amount",
+                   model.getSelectionGeneralPaneModel().getTitlePropPaneModel().getTitle());
+      verify(treeService, times(1)).setSelectionTreePropertyModel(
+         any(), any(), any(), any(), any(), any());
+   }
+
+   @Test
+   void leavesTheStoredFormulaAndTitleWhenNoneIsSent() throws Exception {
+      SelectionListPropertyDialogModel model = new SelectionListPropertyDialogModel();
+      model.getSelectionListPaneModel().getSelectionMeasurePaneModel().setFormula("Max");
+      model.getSelectionGeneralPaneModel().getTitlePropPaneModel().setTitle("Kept");
+
+      harness(mock(SelectionListVSAssembly.class), listService(model), null, null, null)
+         .setSource("tok", principal(), "List1", "ORDERS", List.of("STATE"), null, null, null,
+                    null, null, false, "", null, null);
+
+      assertEquals("Max", model.getSelectionListPaneModel().getSelectionMeasurePaneModel().getFormula());
+      assertEquals("Kept", model.getSelectionGeneralPaneModel().getTitlePropPaneModel().getTitle());
+   }
+
    @Test
    void canonicalizesAMeasureAgainstTheDialogsMeasureList() throws Exception {
       assertEquals("AMOUNT", boundMeasure(measures("STATE", "AMOUNT"), null, "amount"));
@@ -1094,6 +1277,63 @@ class SelectionBindingServiceTest {
    @Test
    void storesAPaddedDynamicMeasureTrimmed() throws Exception {
       assertEquals("$(x)", boundMeasure(measures("AMOUNT"), null, " $(x)"));
+   }
+
+   // ── bug #80836: a stored Sum does not outlive a change to a text measure ───
+
+   private static DataOutputService typedMeasures(String name, String type) throws Exception {
+      OutputColumnRefModel column = new OutputColumnRefModel();
+      column.setName(name);
+      column.setDataType(type);
+      DataOutputService dataOutput = mock(DataOutputService.class);
+      when(dataOutput.getOutputSelectionColumns(eq("rt1"), any(), any()))
+         .thenReturn(new OutputColumnRefModel[] {new OutputColumnRefModel(), column});
+      return dataOutput;
+   }
+
+   private static SelectionMeasurePaneModel bindWithStoredSum(DataOutputService dataOutput,
+                                                              String measure,
+                                                              Map<String, Object> result)
+      throws Exception
+   {
+      SelectionListVSAssembly assembly = mock(SelectionListVSAssembly.class);
+      SelectionListPropertyDialogService listService = mock(SelectionListPropertyDialogService.class);
+      SelectionListPropertyDialogModel model = new SelectionListPropertyDialogModel();
+      model.getSelectionListPaneModel().getSelectionMeasurePaneModel().setFormula("Sum");
+      when(listService.getSelectionListPropertyModel(eq("rt1"), eq("List1"), any()))
+         .thenReturn(model);
+
+      result.putAll(harness(assembly, listService, null, null, null, dataOutput)
+         .setSource("tok", principal(), "List1", "ORDERS", List.of("STATE"), null,
+                    measure, null, null, null, false, ""));
+
+      return model.getSelectionListPaneModel().getSelectionMeasurePaneModel();
+   }
+
+   @Test
+   void resetsAStoredSumToCountWhenTheMeasureBecomesText() throws Exception {
+      Map<String, Object> result = new HashMap<>();
+      SelectionMeasurePaneModel pane = bindWithStoredSum(typedMeasures("CITY", "string"), "CITY", result);
+
+      assertEquals("Count", pane.getFormula());
+      assertEquals("Count", result.get("formulaReset"));
+   }
+
+   @Test
+   void keepsAStoredSumForANumericMeasure() throws Exception {
+      Map<String, Object> result = new HashMap<>();
+      SelectionMeasurePaneModel pane = bindWithStoredSum(typedMeasures("AMOUNT", "double"), "AMOUNT", result);
+
+      assertEquals("Sum", pane.getFormula());
+      assertFalse(result.containsKey("formulaReset"));
+   }
+
+   @Test
+   void keepsAStoredSumWhenTheMeasureTypeIsUnknown() throws Exception {
+      Map<String, Object> result = new HashMap<>();
+      SelectionMeasurePaneModel pane = bindWithStoredSum(measures("CITY"), "CITY", result);
+
+      assertEquals("Sum", pane.getFormula());
    }
 
    // ── measure on a selection tree / refused elsewhere (Bug #78208) ───────────
@@ -1972,7 +2212,7 @@ class SelectionBindingServiceTest {
       return harness(assembly, listService, treeService, sliderService, calendarService, null);
    }
 
-   private static SelectionBindingService harness(VSAssembly assembly,
+   static SelectionBindingService harness(VSAssembly assembly,
                                                    SelectionListPropertyDialogService listService,
                                                    SelectionTreePropertyDialogService treeService,
                                                    RangeSliderPropertyDialogService sliderService,
@@ -1980,18 +2220,31 @@ class SelectionBindingServiceTest {
                                                    DataOutputService dataOutputService)
       throws Exception
    {
+      return harness(assembly, listService, treeService, sliderService, calendarService,
+                     dataOutputService, sessionsFor(assembly));
+   }
+
+   private static SelectionBindingService harness(VSAssembly assembly,
+                                                   SelectionListPropertyDialogService listService,
+                                                   SelectionTreePropertyDialogService treeService,
+                                                   RangeSliderPropertyDialogService sliderService,
+                                                   CalendarPropertyDialogService calendarService,
+                                                   DataOutputService dataOutputService,
+                                                   ViewsheetSessionService sessions)
+      throws Exception
+   {
       BindableTable orders = new BindableTable("ORDERS", null, List.of(
          new BindableField("STATE", "string", "dimension"),
          new BindableField("CITY", "string", "dimension"),
          new BindableField("AMOUNT", "double", "measure"),
-         new BindableField("ORDER_DATE", "timestamp", "dimension")));
+         new BindableField("ORDER_DATE", "timeInstant", "dimension")));
       // CUSTOMERS shares STATE/CITY/ORDER_DATE with ORDERS, so it is a compatible additional
       // table for those columns (#78473).
       BindableTable customers = new BindableTable("CUSTOMERS", null, List.of(
          new BindableField("NAME", "string", "dimension"),
          new BindableField("STATE", "string", "dimension"),
          new BindableField("CITY", "string", "dimension"),
-         new BindableField("ORDER_DATE", "timestamp", "dimension")));
+         new BindableField("ORDER_DATE", "timeInstant", "dimension")));
       // Incompatible additional-table fixtures (#78473).
       BindableTable products = new BindableTable("PRODUCTS", null, List.of(
          new BindableField("NAME", "string", "dimension"),
@@ -2028,7 +2281,7 @@ class SelectionBindingServiceTest {
                              warehouses, mixed));
 
       return new SelectionBindingService(
-         sessionsFor(assembly), fieldsService,
+         sessions, fieldsService,
          listService == null ? mock(SelectionListPropertyDialogService.class) : listService,
          treeService == null ? mock(SelectionTreePropertyDialogService.class) : treeService,
          sliderService == null ? mock(RangeSliderPropertyDialogService.class) : sliderService,

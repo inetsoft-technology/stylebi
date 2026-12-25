@@ -23,6 +23,7 @@ import inetsoft.uql.util.Identity;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.admin.security.action.ActionPermissionService;
+import inetsoft.web.wiz.WizPermissions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +42,12 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
    public boolean checkPermission(Principal principal, ResourceType type,
                                   String resource, ResourceAction action)
    {
+      // Bug #81497, a resource with no mapped type has no permission to grant, deny it (fail
+      // closed) instead of failing on the type further down
+      if(type == null) {
+         return false;
+      }
+
       if(isAllowedDefaultGlobalVSAction(principal, action, type, resource)) {
          return true;
       }
@@ -156,7 +163,7 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
       }
 
       //return true if admin permissions over root role
-      if(type.equals(ResourceType.SECURITY_ROLE)) {
+      if(type == ResourceType.SECURITY_ROLE) {
          String rootRole = Organization.getRootRoleName(principal);
          String rootOrgRole = Organization.getRootOrgRoleName(principal);
          Role role = provider.getRole(IdentityID.getIdentityIDFromKey(resource));
@@ -187,7 +194,7 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
             return true;
          }
       }
-      else if(type.equals(ResourceType.SECURITY_GROUP) && !targetOutOfOrg && !adminGrantingGroup &&
+      else if(type == ResourceType.SECURITY_GROUP && !targetOutOfOrg && !adminGrantingGroup &&
          !orgAdminGrantingTarget)
       {
          IdentityID rootGroup = new IdentityID("Groups", OrganizationManager.getInstance().getCurrentOrgID());
@@ -200,7 +207,7 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
       }
       //return true if admin permissions over root role. Bug #77347, the Users/Groups roots are
       //checked before the system/site admin short-circuit, so exclude such a user here too
-      else if(type.equals(ResourceType.SECURITY_USER) && !targetOutOfOrg && !adminGrantingUser &&
+      else if(type == ResourceType.SECURITY_USER && !targetOutOfOrg && !adminGrantingUser &&
          !orgAdminGrantingTarget)
       {
          IdentityID rootUser = new IdentityID("Users", OrganizationManager.getInstance().getCurrentOrgID());
@@ -322,7 +329,12 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
       }
 
       if(identity == null) {
-         return false;
+         // Bug #79036, an authenticated (non-anonymous) principal with no roles, no groups and
+         // no local user (e.g. an SSO user whose provider sends no roles) has no identity, but
+         // must still get the "My Dashboards allowed by default" rule that a principal with at
+         // least one role or group gets. Nothing else is granted without an identity.
+         return isDefaultMyDashboardsRead(principal, pId, type, resource, action, orgID) ||
+            isDefaultWizEndUserPermission(principal, pId, type, resource, orgID);
       }
 
       Permission perm = getPermission(type, resource, action, orgID);
@@ -361,7 +373,8 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
             type == ResourceType.CHART_TYPE_FOLDER ||
             type == ResourceType.WORKSHEET_EXPRESSION_COLUMN ||
             type == ResourceType.VIEWSHEET_CALCULATED_FIELD ||
-            type == ResourceType.AI_ASSISTANT)
+            type == ResourceType.AI_ASSISTANT ||
+            type == ResourceType.WIZ_PERMISSION && WizPermissions.isDefaultAllow(resource))
          {
             return true;
          }
@@ -631,16 +644,71 @@ public class DefaultCheckPermissionStrategy implements CheckPermissionStrategy {
    }
 
    private boolean isNotGlobalRole(ResourceType type, IdentityID name) {
-      return !type.equals(ResourceType.SECURITY_ROLE) || provider.getRole(name) == null ||
+      return type != ResourceType.SECURITY_ROLE || provider.getRole(name) == null ||
              (provider.getRole(name).getOrganizationID() != null &&
              !provider.getRole(name).getOrganizationID().isEmpty());
    }
 
    private boolean isSecurityIdentity(ResourceType type) {
-      return type.equals(ResourceType.SECURITY_USER) ||
-         type.equals(ResourceType.SECURITY_GROUP) ||
-         type.equals(ResourceType.SECURITY_ROLE) ||
-         type.equals(ResourceType.SECURITY_ORGANIZATION);
+      // Bug #81497, type is null for a resource with no mapped type, which is no identity
+      return type == ResourceType.SECURITY_USER ||
+         type == ResourceType.SECURITY_GROUP ||
+         type == ResourceType.SECURITY_ROLE ||
+         type == ResourceType.SECURITY_ORGANIZATION;
+   }
+
+   /**
+    * Whether the default "My Dashboards" READ rule applies to a principal that has no identity
+    * (Bug #79036). Only an authenticated, non-anonymous SRPrincipal qualifies, only for READ on
+    * MY_DASHBOARDS (or the REPORT "My Dashboards" folder), and only while no permission is
+    * configured on it, mirroring the default applied to principals that have an identity.
+    */
+   private boolean isDefaultMyDashboardsRead(Principal principal, IdentityID pId,
+                                             ResourceType type, String resource,
+                                             ResourceAction action, String orgID)
+   {
+      if(!(principal instanceof SRPrincipal) || pId == null ||
+         XPrincipal.ANONYMOUS.equals(pId.name) || action != ResourceAction.READ ||
+         // internal principals (createUser() is null for them by design) stay denied
+         "true".equals(((SRPrincipal) principal).getProperty("__internal__")) ||
+         !(type == ResourceType.MY_DASHBOARDS ||
+           type == ResourceType.REPORT && Tool.MY_DASHBOARD.equals(resource)))
+      {
+         return false;
+      }
+
+      if(!ActionPermissionService.isOrgAdminAction(type, resource) && SUtil.isMultiTenant()) {
+         return false;
+      }
+
+      Permission perm = getPermission(type, resource, action, orgID);
+      return perm == null || !perm.hasOrgEditedGrantAll(orgID);
+   }
+
+   /**
+    * Default-allow of a basic WIZ_PERMISSION ({@link WizPermissions#DEFAULT_ALLOW}) for a principal
+    * with no identity (no roles, no groups, no local user), mirroring the default applied to
+    * principals that have an identity: it holds only while no permission is configured on the
+    * resource. Admin permissions, the data-operation end-user permissions, anonymous and internal
+    * principals stay denied.
+    */
+   private boolean isDefaultWizEndUserPermission(Principal principal, IdentityID pId,
+                                                 ResourceType type, String resource, String orgID)
+   {
+      if(!(principal instanceof SRPrincipal) || pId == null ||
+         XPrincipal.ANONYMOUS.equals(pId.name) ||
+         "true".equals(((SRPrincipal) principal).getProperty("__internal__")) ||
+         type != ResourceType.WIZ_PERMISSION || !WizPermissions.isDefaultAllow(resource))
+      {
+         return false;
+      }
+
+      if(!ActionPermissionService.isOrgAdminAction(type, resource) && SUtil.isMultiTenant()) {
+         return false;
+      }
+
+      Permission perm = getPermission(type, resource, ResourceAction.ACCESS, orgID);
+      return perm == null || !perm.hasOrgEditedGrantAll(orgID);
    }
 
    /**

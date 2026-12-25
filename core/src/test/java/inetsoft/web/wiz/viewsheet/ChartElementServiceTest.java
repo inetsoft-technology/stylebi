@@ -556,6 +556,54 @@ class ChartElementServiceTest {
                                   any(Principal.class), any());
    }
 
+   /**
+    * Bug #79256: a chart whose baseline is above 10 (a 1300x400 chart's width baseline is 13.51)
+    * has a legal range that lies entirely above the old fixed cap of 10, so no ratio could pass.
+    */
+   @Test
+   void acceptsARatioAboveTenWhenTheChartsOwnBaselineIsAboveTen() throws Exception {
+      Harness h = harness(resizableChart(13.5056, 30.5185));
+
+      h.service.resizePlot("tok", principal(), "Chart1", 13.51, false, false, "");
+      h.service.resizePlot("tok", principal(), "Chart1", 30.53, true, false, "");
+
+      verify(h.plot, times(2)).eventHandler(eq("rt1"), any(VSChartPlotResizeEvent.class),
+                                            anyString(), any(Principal.class), any());
+   }
+
+   /** Bug #79256: the refusal for a ratio past the sanity ceiling points at the real range. */
+   @Test
+   void theSanityCeilingRefusalNamesTheChartsOwnRange() {
+      Harness h = harness(resizableChart(1, 1));
+
+      Exception thrown = assertThrows(
+         Exception.class,
+         () -> h.service.resizePlot("tok", principal(), "Chart1", 5000d, true, false, ""));
+
+      assertTrue(thrown.getMessage().contains("get_chart_plot_size"), thrown.getMessage());
+      assertTrue(thrown.getMessage().contains("maxWidthRatio"), thrown.getMessage());
+   }
+
+   /**
+    * Bug #79256: an 800x400 chart's width range is [7.89, 15.78], which straddles 10 - values on
+    * both sides of 10 are legal and only the range itself bounds them, on either axis.
+    */
+   @Test
+   void theChartsOwnRangeIsTheOnlyBoundForARangeThatStraddlesTen() {
+      for(String direction : new String[] { "width", "height" }) {
+         assertDoesNotThrow(() -> ChartElementService.requireAtLeastInitial(
+            15.7, 7.8876, 15.7753, direction));
+         assertDoesNotThrow(() -> ChartElementService.requireAtMost(
+            15.7, 15.7753, 7.8876, direction));
+         assertDoesNotThrow(() -> ChartElementService.requireAtMost(
+            10, 15.7753, 7.8876, direction));
+         assertThrows(IllegalArgumentException.class, () -> ChartElementService.requireAtMost(
+            15.8, 15.7753, 7.8876, direction));
+         assertThrows(IllegalArgumentException.class,
+            () -> ChartElementService.requireAtLeastInitial(7.5, 7.8876, 15.7753, direction));
+      }
+   }
+
    @Test
    void refusesANonPositiveOrAbsurdRatio() {
       Harness h = harness(mock(ChartVSAssembly.class));
@@ -567,7 +615,8 @@ class ChartElementServiceTest {
       // An unbounded multiplier on the minimum plot size is an allocation risk for a tool driven
       // by a model, so absurd values are refused rather than attempted.
       assertThrows(Exception.class,
-                   () -> h.service.resizePlot("tok", principal(), "Chart1", 500d, true, false, ""));
+                   () -> h.service.resizePlot("tok", principal(), "Chart1", 5000d, true, false,
+                                              ""));
       assertThrows(Exception.class,
                    () -> h.service.resizePlot("tok", principal(), "Chart1", null, true, false,
                                               ""));
@@ -686,6 +735,24 @@ class ChartElementServiceTest {
       assertTrue(String.valueOf(out.get("axesBasis")).contains("binding"));
    }
 
+   /**
+    * Bug #80331: the hidden-state keys are additive. A chart whose descriptors cannot be read
+    * still answers, with nothing hidden, and the keys that need a descriptor are left out rather
+    * than reported as a guess.
+    */
+   @Test
+   void vocabularyAddsTheHiddenStateKeysWithoutDisturbingTheExistingOnes() throws Exception {
+      Harness h = harness(boundChart(false));
+
+      Map<String, Object> out = h.service.vocabulary("tok", principal(), "Chart1");
+
+      assertEquals(false, out.get("legendsHidden"));
+      assertEquals(java.util.List.of(), out.get("hiddenLegends"));
+      assertEquals("descriptor", out.get("visibilityBasis"));
+      assertFalse(out.containsKey("axisVisibility"), "no descriptor, nothing to read");
+      assertEquals(java.util.List.of("x", "y"), out.get("axes"));
+   }
+
    @Test
    void readingTheVocabularyForOneChartSpendsNoUndoCheckpoint() throws Exception {
       Harness h = harness(boundChart(false));
@@ -767,6 +834,124 @@ class ChartElementServiceTest {
          Exception.class, () -> h.service.readPlotSize("tok", principal(), "Text1"));
 
       assertTrue(thrown.getMessage().contains("Text1"));
+   }
+
+   // ── bug #80505 item 4: hiding a legend that is already hidden ─────────────
+
+   /** The real server binds a logical-model column with the entity inside the attribute name. */
+   private static VSChartDimensionRef qualified(String entity, String name) {
+      return new VSChartDimensionRef(
+         new inetsoft.uql.asset.ColumnRef(new inetsoft.uql.erm.AttributeRef(null, entity + ":" + name)));
+   }
+
+   /** Colour = Customer:Region (entity-qualified, as the real server binds it), optional shape. */
+   private static VSChartInfo boundInfo(boolean withShape) {
+      VSChartInfo info = new DefaultVSChartInfo();
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(qualified("Customer", "Region"));
+      info.setColorField(color);
+
+      if(withShape) {
+         VSAestheticRef shape = new VSAestheticRef();
+         shape.setDataRef(qualified("Customer", "Reseller"));
+         info.setShapeField(shape);
+      }
+
+      return info;
+   }
+
+   private static ChartVisibilityState.HiddenLegends hiddenOf(VSChartInfo info, boolean color,
+                                                              boolean shape)
+   {
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getLegendsDescriptor().getColorLegendDescriptor().setVisible(!color);
+      desc.getLegendsDescriptor().getShapeLegendDescriptor().setVisible(!shape);
+      return ChartVisibilityState.hiddenLegends(desc, info, false);
+   }
+
+   private static final ChartRegionResolver.Legends NO_DRAWN_LEGENDS =
+      new ChartRegionResolver.Legends(java.util.List.of(), true);
+
+   @Test
+   void hideAllThenHidingTheBoundLegendByNameIsAlreadyHiddenNotNoSuchLegend() {
+      ChartVisibilityState.HiddenLegends hidden = hiddenOf(boundInfo(false), true, true);
+      String note = ChartElementService.alreadyHidden(NO_DRAWN_LEGENDS, hidden, "Customer:Region");
+
+      assertNotNull(note);
+      assertTrue(note.contains("already hidden") && note.contains("Customer:Region"), note);
+      assertNotNull(ChartElementService.alreadyHidden(NO_DRAWN_LEGENDS, hidden, " customer:region "),
+                    "forgiving about case and space, like a drawn legend");
+      assertNotNull(ChartElementService.alreadyHidden(NO_DRAWN_LEGENDS, hidden, "color"),
+                    "the channel names the one hidden colour legend");
+   }
+
+   @Test
+   void withOneOfTwoLegendsHiddenTheHiddenOneIsAlreadyHiddenAndTheDrawnOneResolves() {
+      VSChartInfo info = boundInfo(true);
+      ChartVisibilityState.HiddenLegends hidden = hiddenOf(info, false, true);
+      ChartRegionResolver.Legends drawn = new ChartRegionResolver.Legends(
+         java.util.List.of(new ChartRegionResolver.LegendTarget(
+            "Customer:Region", "Color", java.util.List.of(), false)), true);
+
+      assertNotNull(ChartElementService.alreadyHidden(drawn, hidden, "Customer:Reseller"));
+      assertNull(ChartElementService.alreadyHidden(drawn, hidden, "Customer:Region"),
+                 "a drawn legend is left to the normal path");
+      assertDoesNotThrow(() -> ChartRegionResolver.requireLegendField(drawn, "Customer:Region"));
+   }
+
+   @Test
+   void aNameThatMatchesNoLegendAtAllIsStillRefused() {
+      ChartVisibilityState.HiddenLegends hidden = hiddenOf(boundInfo(false), true, true);
+
+      assertNull(ChartElementService.alreadyHidden(NO_DRAWN_LEGENDS, hidden, "Customer:Typo"));
+      assertThrows(IllegalArgumentException.class,
+                   () -> ChartRegionResolver.requireLegendField(NO_DRAWN_LEGENDS, "Customer:Typo"));
+      assertNull(ChartElementService.alreadyHidden(NO_DRAWN_LEGENDS,
+                                                   ChartVisibilityState.HiddenLegends.NONE,
+                                                   "Customer:Region"),
+                 "control: nothing hidden, so a missing legend stays 'no such legend'");
+   }
+
+   @Test
+   void serviceWritesNothingAndReportsAlreadyHiddenForAHiddenBoundLegend() throws Exception {
+      ChartVSAssembly chart = mock(ChartVSAssembly.class);
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getLegendsDescriptor().getColorLegendDescriptor().setVisible(false);
+      VSChartInfo info = boundInfo(false);
+      when(chart.getVSChartInfo()).thenReturn(info);
+      when(chart.getChartDescriptor()).thenReturn(desc);
+      Harness h = harness(chart);
+
+      List<String> out = h.service.setVisibility(
+         "tok", principal(), "Chart1", "legend", "Customer:Region", false, false, "");
+
+      assertEquals(1, out.size());
+      assertTrue(out.get(0).contains("already hidden"), out.get(0));
+      verifyNoInteractions(h.legends);
+      verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+   }
+
+   @Test
+   void serviceStillRefusesATypoNameWhenTheRealLegendIsHidden() {
+      ChartVSAssembly chart = mock(ChartVSAssembly.class);
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getLegendsDescriptor().getColorLegendDescriptor().setVisible(false);
+      when(chart.getVSChartInfo()).thenReturn(boundInfo(false));
+      when(chart.getChartDescriptor()).thenReturn(desc);
+      Harness h = harness(chart);
+
+      assertThrows(IllegalArgumentException.class, () -> h.service.setVisibility(
+         "tok", principal(), "Chart1", "legend", "Customer:Typo", false, false, ""));
+      verifyNoInteractions(h.legends);
+   }
+
+   @Test
+   void showingWithATargetIsStillRefusedSoThereIsNoVisibleTrueGap() {
+      ChartVSAssembly chart = mock(ChartVSAssembly.class);
+      Harness h = harness(chart);
+
+      assertThrows(IllegalArgumentException.class, () -> h.service.setVisibility(
+         "tok", principal(), "Chart1", "legend", "Customer:Region", true, false, ""));
    }
 
    // ── harness ───────────────────────────────────────────────────────────────

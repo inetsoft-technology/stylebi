@@ -24,10 +24,12 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.viewsheet.AbstractContainerVSAssembly;
 import inetsoft.uql.viewsheet.AbstractSelectionVSAssembly;
 import inetsoft.uql.viewsheet.CurrentSelectionVSAssembly;
 import inetsoft.uql.viewsheet.GroupContainerVSAssembly;
 import inetsoft.uql.viewsheet.LockableVSAssembly;
+import inetsoft.uql.viewsheet.SelectionVSAssembly;
 import inetsoft.uql.viewsheet.TableDataVSAssembly;
 import inetsoft.uql.viewsheet.TabVSAssembly;
 import inetsoft.uql.viewsheet.TitledVSAssembly;
@@ -37,6 +39,8 @@ import inetsoft.uql.viewsheet.internal.TabVSAssemblyInfo;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.util.Catalog;
 import inetsoft.web.wiz.WizUtil;
+import inetsoft.web.wiz.dispatch.AssetScriptFailureWarnings;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import inetsoft.web.composer.vs.event.CopyVSObjectsEvent;
 import inetsoft.web.composer.vs.objects.controller.ClipboardControllerService;
 import inetsoft.web.composer.vs.objects.controller.ComposerGroupService;
@@ -60,6 +64,7 @@ import org.springframework.stereotype.Service;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.security.Principal;
+import inetsoft.web.viewsheet.command.MessageCommand;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -70,6 +75,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 /**
  * Applies structural edits by delegating to the Composer's own services.
@@ -105,8 +111,9 @@ public class ViewsheetEditService {
    static final List<String> OPS = List.of(
       "move", "resize", "resize_title", "add", "remove", "rename", "copy", "cut", "paste",
       "set_z_index", "set_lock", "set_title", "group", "group_as_tab",
-      "group_as_selection_container", "ungroup", "move_from_container", "select_tab", "align",
-      "distribute", "refresh", "refresh_viewsheet");
+      "group_as_selection_container", "add_to_selection_container", "reorder_container_children",
+      "ungroup", "move_from_container", "select_tab", "align", "distribute", "resize_to", "refresh",
+      "refresh_viewsheet");
 
    /**
     * What an edit produced.
@@ -150,10 +157,14 @@ public class ViewsheetEditService {
       case "group_as_tab" -> groupAsTab(sessionToken, user, request, linkUri);
       case "group_as_selection_container" ->
          groupAsSelectionContainer(sessionToken, user, request, linkUri);
+      case "add_to_selection_container" ->
+         addToSelectionContainer(sessionToken, user, request, linkUri);
+      case "reorder_container_children" ->
+         reorderContainerChildren(sessionToken, user, request, linkUri);
       case "ungroup" -> ungroup(sessionToken, user, request, linkUri);
       case "select_tab" -> selectTab(sessionToken, user, request, linkUri);
       case "move_from_container" -> moveFromContainer(sessionToken, user, request, linkUri);
-      case "align", "distribute" -> arrange(sessionToken, user, request, linkUri, op);
+      case "align", "distribute", "resize_to" -> arrange(sessionToken, user, request, linkUri, op);
       case "refresh" -> refresh(sessionToken, user, request, linkUri);
       case "refresh_viewsheet" -> refreshWholeSheet(sessionToken, user, linkUri);
       default -> throw new IllegalArgumentException(
@@ -257,7 +268,8 @@ public class ViewsheetEditService {
 
       RenderWaitSupport.awaitOrRetry(() -> TableLensGuard.lensOrNull(box.get(), name, false),
          TABLE_WARM_MAX_ATTEMPTS * TABLE_WARM_RETRY_SLEEP_MS,
-         (int) Math.max(1, (TABLE_WARM_MAX_ATTEMPTS * TABLE_WARM_RETRY_SLEEP_MS) / 1000));
+         (int) Math.max(1, (TABLE_WARM_MAX_ATTEMPTS * TABLE_WARM_RETRY_SLEEP_MS) / 1000),
+         RenderNotReadyException.Subject.TABLE);
    }
 
    /**
@@ -306,6 +318,7 @@ public class ViewsheetEditService {
       }
 
       requireValues(request.op(), "x", request.x(), "y", request.y());
+      requireNonNegative(request.op(), "x", request.x(), "y", request.y());
 
       boolean resizeRequested = request.width() != null || request.height() != null;
 
@@ -363,6 +376,11 @@ public class ViewsheetEditService {
 
          if(name == null) {
             return;
+         }
+
+         if(rvs.getViewsheet() != null) {
+            // Bug #80479: keep the worksheet table an embedded table once it is bound
+            EmbeddedTableFlag.flag(rvs.getViewsheet().getAssembly(name));
          }
 
          if(request.assembly() != null && !request.assembly().isBlank()) {
@@ -565,6 +583,7 @@ public class ViewsheetEditService {
       throws Exception
    {
       requireValues(request.op(), "x", request.x(), "y", request.y());
+      requireNonNegative(request.op(), "x", request.x(), "y", request.y());
 
       return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
          clipboard.pasteObject(runtimeId, request.x(), request.y(), user, dispatcher, linkUri));
@@ -753,8 +772,8 @@ public class ViewsheetEditService {
 
    /**
     * Creates a Selection Container ({@code CurrentSelectionVSAssembly}) combining the given
-    * selection filters -- the container the native Composer's "combine filters into one
-    * compacted panel" gesture produces. Unlike {@link #groupAsTab}, {@code GroupingService}'s
+    * selection filters (one or more) -- the container the native Composer's "combine filters
+    * into one compacted panel" gesture produces. Unlike {@link #groupAsTab}, {@code GroupingService}'s
     * {@code selection=true} mode has no lazy-create fallback (it asserts the container already
     * exists), so the container is built here first via the same factory {@code add} already
     * uses, then each named filter is folded in with the same call
@@ -766,10 +785,16 @@ public class ViewsheetEditService {
    {
       List<String> names = request.assemblies();
 
-      if(names == null || names.size() < 2) {
+      if(names == null || names.isEmpty()) {
          throw new IllegalArgumentException(
-            "Edit op 'group_as_selection_container' requires 'assemblies' with at least two " +
-            "assembly names.");
+            "Edit op 'group_as_selection_container' requires 'assemblies' with at least one " +
+            "assembly name.");
+      }
+
+      if(new HashSet<>(names).size() != names.size()) {
+         throw new IllegalArgumentException(
+            "Edit op 'group_as_selection_container' requires distinct assembly names; got " +
+            names + ".");
       }
 
       return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
@@ -801,7 +826,287 @@ public class ViewsheetEditService {
          for(VSAssembly member : members) {
             grouping.groupComponents(rvs, container, member, true, linkUri, dispatcher);
          }
+
+         // groupComponents places each child at the container's bottom edge, i.e. outside the
+         // container's own box (a single filter included); reflow under the title row, as
+         // add_to_selection_container does.
+         container.layout();
+         coreLifecycleService.refreshVSAssembly(rvs, container, dispatcher);
       });
+   }
+
+   /**
+    * Adds existing selection filters to an EXISTING Selection Container, optionally at a position
+    * -- the native Composer's "drag a filter onto a container" gesture
+    * ({@code LayoutOptionDialogService}), with the container itself left alone: title, Show
+    * Current Selections, adhoc flag and every child's selected values are untouched, because
+    * {@code GroupingService.groupComponents(selection=true)} writes only the filter's own layout
+    * and the container's child list. {@code index} is the 0-based slot of the first added filter
+    * (omitted: append); the k-th added filter lands at {@code index + k}, the same move
+    * {@code VSBindingService.insertChild} makes.
+    *
+    * <p>Every check runs before the first mutation, so a bad later name never leaves the earlier
+    * ones already moved. {@code groupComponents} is deliberately never handed a filter that is
+    * already a child of this container: it would re-append it and drop the first occurrence,
+    * silently moving it to the end.
+    */
+   private List<String> addToSelectionContainer(String sessionToken, Principal user,
+                                                EditRequest request, String linkUri)
+      throws Exception
+   {
+      String containerName = containerName(request);
+      List<String> names = request.assemblies();
+
+      if(names == null || names.isEmpty()) {
+         throw new IllegalArgumentException(
+            "Edit op 'add_to_selection_container' requires 'assemblies' with at least one " +
+            "selection filter name to add.");
+      }
+
+      return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         Viewsheet vs = rvs.getViewsheet();
+         CurrentSelectionVSAssembly container = requireSelectionContainer(
+            rvs, vs, containerName, request.op());
+         List<String> current = childrenOf(container);
+         int size = current.size();
+         int index = request.index() == null ? size : request.index();
+
+         if(index < 0 || index > size) {
+            throw new IllegalArgumentException(
+               "'index' " + index + " is out of range for Selection Container '" + containerName +
+               "', which has " + size + " child" + (size == 1 ? "" : "ren") +
+               " -- use 0.." + size + " (" + size + " appends).");
+         }
+
+         List<VSAssembly> filters = new ArrayList<>();
+         Set<String> seen = new HashSet<>();
+
+         for(String name : names) {
+            if(name == null || name.isBlank()) {
+               throw new IllegalArgumentException(
+                  "Edit op 'add_to_selection_container' 'assemblies' contains a blank name.");
+            }
+
+            if(name.equals(container.getAbsoluteName())) {
+               throw new IllegalArgumentException(
+                  "Selection Container '" + name + "' cannot be added to itself -- 'assemblies' " +
+                  "lists the filters to add, 'assembly' names the container.");
+            }
+
+            if(!seen.add(name)) {
+               throw new IllegalArgumentException(
+                  "'" + name + "' is listed more than once in 'assemblies'.");
+            }
+
+            VSAssembly filter = requireVSAssembly(rvs, vs, name);
+
+            if(!(filter instanceof AbstractSelectionVSAssembly)) {
+               throw new IllegalArgumentException(
+                  "'" + name + "' is a " + filter.getClass().getSimpleName() + ", not a " +
+                  "selection filter -- edit(op:'add_to_selection_container') only adds " +
+                  "Selection List, Selection Tree, Time Slider or Calendar assemblies.");
+            }
+
+            if(current.contains(name) || current.contains(filter.getName())) {
+               throw new IllegalArgumentException(
+                  "'" + name + "' is already a child of Selection Container '" + containerName +
+                  "' -- to change its position use edit(op:'reorder_container_children').");
+            }
+
+            VSAssembly parent = filter.getContainer();
+
+            if(parent != null && !(parent instanceof CurrentSelectionVSAssembly)) {
+               throw new IllegalArgumentException(
+                  "'" + name + "' is inside " + parent.getClass().getSimpleName()
+                     .replace("VSAssembly", "") + " '" + parent.getAbsoluteName() + "' -- take " +
+                  "it out first with edit(op:'move_from_container'), then add it to the " +
+                  "Selection Container.");
+            }
+
+            filters.add(filter);
+         }
+
+         for(int k = 0; k < filters.size(); k++) {
+            grouping.groupComponents(rvs, container, filters.get(k), true, linkUri, dispatcher);
+
+            // groupComponents appends; move the filter from its appended slot to the requested
+            // one. A plain append needs no move.
+            if(index != size) {
+               container.update(size + k, index + k, false);
+            }
+         }
+
+         // The append path places a child at the container's bottom edge, the indexed path
+         // re-flows every child from the title rows; reflow on both so the result does not depend
+         // on whether an index was given.
+         container.layout();
+         coreLifecycleService.refreshVSAssembly(rvs, container, dispatcher);
+      });
+   }
+
+   /**
+    * Reorders the children of a Selection Container to the given complete order -- the native
+    * Composer's drag-reorder ({@code VSSelectionContainerService.applySelection} for a
+    * {@code MoveSelectionChildEvent}), applied as
+    * {@code CurrentSelectionVSAssembly.update(from, to, false)} moves. Declarative:
+    * {@code assemblies} must be a permutation of the current children, so a stale or partial list
+    * fails with the current order instead of guessing. Already in that order is a no-op.
+    */
+   private List<String> reorderContainerChildren(String sessionToken, Principal user,
+                                                 EditRequest request, String linkUri)
+      throws Exception
+   {
+      String containerName = containerName(request);
+      List<String> desired = request.assemblies();
+
+      if(desired == null || desired.isEmpty()) {
+         throw new IllegalArgumentException(
+            "Edit op 'reorder_container_children' requires 'assemblies' -- the container's " +
+            "complete children in the new order.");
+      }
+
+      return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         Viewsheet vs = rvs.getViewsheet();
+
+         if(requireVSAssembly(rvs, vs, containerName) instanceof TabVSAssembly tab) {
+            if(reorderTabPages(tab, desired)) {
+               coreLifecycleService.execute(
+                  rvs, tab.getAbsoluteName(), linkUri, VSAssembly.VIEW_CHANGED, dispatcher);
+            }
+
+            return;
+         }
+
+         CurrentSelectionVSAssembly container = requireSelectionContainer(
+            rvs, vs, containerName, request.op());
+         List<String> order = new ArrayList<>(childrenOf(container));
+
+         if(new HashSet<>(desired).size() != desired.size() || desired.size() != order.size() ||
+            !new HashSet<>(order).equals(new HashSet<>(desired)))
+         {
+            throw new IllegalArgumentException(
+               "'assemblies' must list every child of Selection Container '" + containerName +
+               "' exactly once, in the new order. Current children, in order: " + order + ".");
+         }
+
+         if(order.equals(desired)) {
+            return;
+         }
+
+         for(int p = 0; p < desired.size(); p++) {
+            int from = order.indexOf(desired.get(p));
+
+            if(from != p) {
+               container.update(from, p, false);
+               order.add(p, order.remove(from));
+            }
+         }
+
+         container.layout();
+         coreLifecycleService.refreshVSAssembly(rvs, container, dispatcher);
+      });
+   }
+
+   /**
+    * Puts the pages of a Tab in the given complete order, as the tab list dialog's move up/down
+    * does: the labels move with their pages (the dialog moves both lists by the same index), so
+    * a page keeps its label. A tab with no labels stays without. A page that had no label while
+    * others did gets its own name as its label, which is what the dialog stores on apply. The
+    * selected page is kept by name.
+    *
+    * @return false when the tab was already in that order and nothing changed.
+    */
+   private static boolean reorderTabPages(TabVSAssembly tab, List<String> desired) {
+      List<String> order = new ArrayList<>(childrenOf(tab));
+
+      if(new HashSet<>(desired).size() != desired.size() || desired.size() != order.size() ||
+         !new HashSet<>(order).equals(new HashSet<>(desired)))
+      {
+         throw new IllegalArgumentException(
+            "'assemblies' must list every page of Tab '" + tab.getAbsoluteName() +
+            "' exactly once, in the new order. Current pages, in order: " + order + ".");
+      }
+
+      if(order.equals(desired)) {
+         return false;
+      }
+
+      String[] labels = tab.getLabelsValue();
+      String[] moved = null;
+
+      if(labels != null && labels.length > 0) {
+         moved = new String[desired.size()];
+
+         for(int p = 0; p < moved.length; p++) {
+            int from = order.indexOf(desired.get(p));
+            String label = from < labels.length ? labels[from] : null;
+            moved[p] = label == null || label.isEmpty() ? desired.get(p) : label;
+         }
+      }
+
+      tab.setAssemblies(desired.toArray(new String[0]));
+
+      if(moved != null) {
+         tab.setLabelsValue(moved);
+      }
+
+      return true;
+   }
+
+   /** The container name: {@code assembly}, or its alias {@code container}; a conflict is loud. */
+   private static String containerName(EditRequest request) {
+      String assembly = request.assembly() == null || request.assembly().isBlank()
+         ? null : request.assembly();
+      String container = request.container() == null || request.container().isBlank()
+         ? null : request.container();
+
+      if(assembly != null && container != null && !assembly.equals(container)) {
+         throw new IllegalArgumentException(
+            "Edit op '" + request.op() + "' got 'assembly' '" + assembly + "' and 'container' '" +
+            container + "' -- they name the same thing (the Selection Container); pass one.");
+      }
+
+      if(assembly == null && container == null) {
+         throw new IllegalArgumentException(
+            "Edit op '" + request.op() + "' requires 'assembly' -- the Selection Container name.");
+      }
+
+      return assembly != null ? assembly : container;
+   }
+
+   private CurrentSelectionVSAssembly requireSelectionContainer(RuntimeViewsheet rvs, Viewsheet vs,
+                                                                String name, String op)
+   {
+      VSAssembly assembly = requireVSAssembly(rvs, vs, name);
+
+      if(!(assembly instanceof CurrentSelectionVSAssembly container)) {
+         VSAssembly parent = assembly.getContainer();
+         throw new IllegalArgumentException(
+            "'" + name + "' is a " + assembly.getClass().getSimpleName().replace("VSAssembly", "") +
+            ", not a Selection Container" +
+            (parent instanceof CurrentSelectionVSAssembly
+               ? " -- it is a child of Selection Container '" + parent.getAbsoluteName() +
+                  "', pass that name as 'assembly'"
+               : "") + ". edit(op:'" + op + "') works on a Selection Container " +
+            "(edit op 'add' type 'SelectionContainer', or group_as_selection_container)" +
+            ("reorder_container_children".equals(op) ? ", or on a Tab (group_as_tab)." : "."));
+      }
+
+      // groupComponents sends the filter to the GROUP when its target sits in one; a Tab is fine.
+      VSAssembly parent = container.getContainer();
+
+      if(parent != null && !(parent instanceof TabVSAssembly)) {
+         throw new IllegalArgumentException(
+            "Selection Container '" + name + "' is inside Group '" + parent.getAbsoluteName() +
+            "' -- take it out first with edit(op:'move_from_container'), then edit its children.");
+      }
+
+      return container;
+   }
+
+   private static List<String> childrenOf(AbstractContainerVSAssembly container) {
+      String[] children = container.getAssemblies();
+      return children == null ? List.of() : List.of(children);
    }
 
    private VSAssembly requireVSAssembly(RuntimeViewsheet rvs, Viewsheet vs, String name) {
@@ -845,9 +1150,27 @@ public class ViewsheetEditService {
                "'" + request.assembly() + "' is a Selection Container, not a Group -- " +
                "edit(op:'ungroup') only reverses the GroupContainer that group creates; it does " +
                "not undo a Selection Container created by group_as_selection_container. To take " +
-               "an assembly out of it, use edit(op:'move_from_container') on it instead -- " +
+               "an assembly out of it, use edit(op:'move_from_container') on it instead (to add " +
+               "one, edit(op:'add_to_selection_container'); to reorder, " +
+               "edit(op:'reorder_container_children')) -- " +
                "unlike a Tab or Group, the container is NOT removed automatically when it is " +
                "down to one member; remove it explicitly with edit(op:'remove') once empty.");
+         }
+
+         // ComposerGroupService.ungroup unwraps the assembly itself when it is a group, or its
+         // container when that is a group (a child of a group), and silently no-ops otherwise.
+         VSAssembly container = assembly == null ? null : assembly.getContainer();
+
+         if(assembly != null && !(assembly instanceof GroupContainerVSAssembly) &&
+            !(container instanceof GroupContainerVSAssembly))
+         {
+            throw new IllegalArgumentException(
+               "'" + request.assembly() + "' is not a Group and is not inside one, so there is " +
+               "nothing to ungroup -- edit(op:'ungroup') only reverses the GroupContainer that " +
+               "group creates." +
+               (container == null ? "" :
+                  " It is inside '" + container.getName() + "'; to take it out of that " +
+                  "container, use edit(op:'move_from_container') on it instead."));
          }
 
          groups.ungroup(runtimeId, request.assembly(), linkUri, user, dispatcher);
@@ -872,16 +1195,88 @@ public class ViewsheetEditService {
       // out to avoid a graph build per layout call.
       requireAssembly(request);
 
-      return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+      List<String> keptForms = new ArrayList<>();
+
+      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          requireExisting(rvs, request.assembly());
+         discardCachedSourceData(rvs, request.assembly());
          RefreshVSAssemblyEvent event = RefreshVSAssemblyEvent.builder()
             .vsRuntimeId(runtimeId)
             .assemblyName(request.assembly())
             .build();
-         ChartRenderCheck.guarded(
-            rvs, request.assembly(), dispatcher,
-            () -> refreshService.refreshVsAssembly(runtimeId, event, dispatcher, linkUri, user));
+         // Bug #80876: the re-execution calls ViewsheetSandbox.syncFormData for the assembly and
+         // everything that depends on it, which drops a Form table's pending edits. Protect them
+         // as refreshWholeSheet does (Bug #80482); a refresh changes no data or condition.
+         ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+         try {
+            if(box != null) {
+               keptForms.addAll(
+                  FormTableProtection.protectBuiltChangedFormTables(box, rvs.getViewsheet()));
+            }
+
+            ChartRenderCheck.guarded(
+               rvs, request.assembly(), dispatcher,
+               () -> refreshService.refreshVsAssembly(runtimeId, event, dispatcher, linkUri,
+                                                      user));
+         }
+         finally {
+            if(box != null) {
+               box.clearScriptChangedFormSet();
+            }
+         }
       });
+
+      if(keptForms.isEmpty()) {
+         return warnings;
+      }
+
+      List<String> result = new ArrayList<>(warnings == null ? List.of() : warnings);
+      result.add("Form table " + String.join(", ", keptForms) + " has pending (not yet applied) " +
+                 "row edits, which were kept, so it was NOT reloaded from its source by this " +
+                 "refresh. Commit the edits with form_table_apply and refresh again to reload it.");
+      return result;
+   }
+
+   /**
+    * Bug #80147: makes the per-assembly refresh read the worksheet source afresh. The sandbox
+    * serves a data-bound assembly's query result from a cache that is discarded only when the
+    * runtime's touch timestamp passes the entry's creation time, and {@code refreshVsAssembly}
+    * re-executes the assembly without ever advancing it, so a source changed after the first
+    * load (then {@code refresh_data} on the worksheet) kept coming back stale. The whole-sheet
+    * refresh advances both timestamps the same way. The timestamp is runtime-wide, so other
+    * assemblies' cached results are also dropped at their next read, which is harmless. A
+    * selection list/tree also keeps its values in per-table metadata that a timestamp does not
+    * clear, so the metadata of the tables the refreshed selection filters is dropped too.
+    */
+   private static void discardCachedSourceData(RuntimeViewsheet rvs, String assemblyName) {
+      Optional<ViewsheetSandbox> sandbox = rvs == null ? Optional.empty() : rvs.getViewsheetSandbox();
+
+      if(sandbox.isEmpty()) {
+         return;
+      }
+
+      ViewsheetSandbox box = sandbox.get();
+      box.lockWrite();
+
+      try {
+         long now = System.currentTimeMillis();
+         rvs.setTouchTimestamp(now);
+         box.setTouchTimestamp(now);
+         Viewsheet vs = rvs.getViewsheet();
+         VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+         if(assembly instanceof SelectionVSAssembly selection) {
+            List<String> tables = selection.getTableNames();
+
+            if(tables != null) {
+               tables.forEach(box::resetTableMetaData);
+            }
+         }
+      }
+      finally {
+         box.unlockWrite();
+      }
    }
 
    /**
@@ -896,9 +1291,37 @@ public class ViewsheetEditService {
    private List<String> refreshWholeSheet(String sessionToken, Principal user, String linkUri)
       throws Exception
    {
-      return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
-         refreshService.refreshViewsheet(runtimeId, VSRefreshEvent.builder().confirmed(false).build(),
-                                         user, dispatcher, linkUri));
+      // assembly scripts that fail during the reset only land in ASSET_EXCEPTIONS (Bug #79623)
+      // Bug #83824: a refresh is no edit, so it adds no undo checkpoint; otherwise each layout
+      // write (which refreshes the Composer) costs the user one invisible Ctrl+Z.
+      return AssetScriptFailureWarnings.collect(() ->
+         sessions.mutateWithoutCheckpoint(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+            // Bug #80482: the refresh calls ViewsheetSandbox.syncFormData for every Form table,
+            // which drops each table's pending edits. Protect them the way Bug #80034 does for a
+            // script run; a refresh changes no data or condition, so keeping them is sound.
+            ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+            try {
+               if(box != null) {
+                  FormTableProtection.protectBuiltChangedFormTables(box, rvs.getViewsheet());
+               }
+
+               refreshService.refreshViewsheet(
+                  runtimeId, VSRefreshEvent.builder().confirmed(false).build(), user, dispatcher,
+                  linkUri);
+
+               // Bug #81549: the Composer's Layout dropdown is filled only from
+               // SetViewsheetInfoCommand.layouts, which the sheet refresh does not resend, so a
+               // print/device layout written by the agent stayed unlisted until a save. The
+               // mutation dispatcher only captures commands, so push through the paired socket.
+               sessions.broadcastViewsheetInfo(rvs, runtimeId, user);
+            }
+            finally {
+               if(box != null) {
+                  box.clearScriptChangedFormSet();
+               }
+            }
+         }));
    }
 
    private List<String> moveFromContainer(String sessionToken, Principal user, EditRequest request,
@@ -906,6 +1329,7 @@ public class ViewsheetEditService {
    {
       requireAssembly(request);
       requireValues(request.op(), "x", request.x(), "y", request.y());
+      requireNonNegative(request.op(), "x", request.x(), "y", request.y());
 
       return sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          AssemblyNode current = requireExisting(rvs, request.assembly());
@@ -924,11 +1348,49 @@ public class ViewsheetEditService {
                ". Omit 'container' to move it out of whichever container it is in.");
          }
 
+         // Without a container the Composer service returns silently, so the call reported
+         // "Applied" for an assembly that was never in a container.
+         if(current.container() == null) {
+            throw new IllegalArgumentException(
+               "'" + request.assembly() + "' is not in any container, so there is nothing to " +
+               "move it out of. Use edit(op:'move') to reposition it.");
+         }
+
          MoveVSObjectEvent event = new MoveVSObjectEvent();
          event.setName(request.assembly());
          event.setxOffset(request.x());
          event.setyOffset(request.y());
          objects.moveFromContainer(runtimeId, event, user, dispatcher, linkUri);
+
+         // The Composer service treats a drop point inside the container's rectangle as "dropped
+         // back in" (java.awt.Rectangle.contains: left/top edges inside, right/bottom edges
+         // outside) and returns without removing anything or reporting it. Check the outcome
+         // rather than re-deriving the geometry, which can differ by layout.
+         AssemblyNode after = requireExisting(rvs, request.assembly());
+
+         if(current.container().equals(after.container())) {
+            boolean group = reader.read(rvs).assemblies().stream()
+               .anyMatch(n -> n.name().equals(current.container()) &&
+                         "GroupContainer".equals(n.type()));
+
+            if(!group) {
+               throw new IllegalArgumentException(
+                  "'" + request.assembly() + "' was not moved out of container '" +
+                  current.container() + "': the point (" + request.x() + ", " + request.y() +
+                  ") lies inside the container's rectangle, which the product treats as " +
+                  "dropping it back in. Choose a point outside that rectangle (its left/top " +
+                  "edges are inside, its right/bottom edges are outside).");
+            }
+
+            // Inside a Group container a drop only repositions the child within the group.
+            MessageCommand command = new MessageCommand();
+            command.setType(MessageCommand.Type.WARNING);
+            command.setMessage("'" + request.assembly() + "' is still in Group '" +
+               current.container() + "': the point lies inside the group, so it was only " +
+               "repositioned within it. Use a point outside the group to take it out, or " +
+               "edit(op:'ungroup') to dissolve the group.");
+            dispatcher.sendCommand(request.assembly(), command);
+         }
       });
    }
 
@@ -948,9 +1410,11 @@ public class ViewsheetEditService {
       }
 
       String axis = request.axis() == null ? "" : request.axis().trim().toLowerCase();
-      List<String> valid = "align".equals(op)
-         ? List.of("left", "right", "top", "bottom")
-         : List.of("horizontal", "vertical");
+      List<String> valid = switch(op) {
+         case "align" -> List.of("left", "right", "top", "bottom", "center", "middle");
+         case "resize_to" -> List.of("min_width", "max_width", "min_height", "max_height");
+         default -> List.of("horizontal", "vertical");
+      };
 
       if(!valid.contains(axis)) {
          throw new IllegalArgumentException(
@@ -990,8 +1454,7 @@ public class ViewsheetEditService {
          for(AssemblyNode node : targets) {
             VSAssembly assembly = vs == null ? null : vs.getAssembly(node.name());
 
-            boolean locked = assembly instanceof LockableVSAssembly lockable &&
-               Boolean.TRUE.equals(lockable.islocked());
+            boolean locked = isLocked(assembly);
             boolean inContainer = assembly != null && assembly.getContainer() != null;
 
             if(!locked && !inContainer) {
@@ -1012,6 +1475,11 @@ public class ViewsheetEditService {
                targets.size() + " qualify.");
          }
 
+         if("resize_to".equals(op)) {
+            resizeTo(rvs, runtimeId, dispatcher, user, linkUri, unlocked, axis);
+            return;
+         }
+
          MoveVSObjectEvent[] moves = "align".equals(op)
             ? alignMoves(unlocked, axis)
             : distributeMoves(unlocked, axis);
@@ -1029,8 +1497,56 @@ public class ViewsheetEditService {
       });
    }
 
+   /**
+    * Resizes every target to the smallest or largest width/height among them, mirroring
+    * composer-toolbar.component.ts's layoutResize. Each assembly keeps its current position.
+    */
+   private void resizeTo(RuntimeViewsheet rvs, String runtimeId,
+                         CapturingCommandDispatcher dispatcher, Principal user, String linkUri,
+                         List<AssemblyNode> targets, String axis)
+      throws Exception
+   {
+      boolean width = axis.endsWith("width");
+      boolean min = axis.startsWith("min");
+      IntStream sizes = targets.stream().mapToInt(n -> width ? n.width() : n.height());
+      int size = min ? sizes.min().orElseThrow() : sizes.max().orElseThrow();
+
+      for(AssemblyNode node : targets) {
+         requireOwnSize(rvs, node.name());
+         ensureTableDataReady(rvs, node.name());
+      }
+
+      for(AssemblyNode node : targets) {
+         int newWidth = width ? size : node.width();
+         int newHeight = width ? node.height() : size;
+
+         if(newWidth == node.width() && newHeight == node.height()) {
+            continue;
+         }
+
+         ResizeVSObjectEvent event = new ResizeVSObjectEvent();
+         event.setName(node.name());
+         event.setWidth(newWidth);
+         event.setHeight(newHeight);
+         // resizeObject also moves the assembly to the event's offset; seed the current position.
+         event.setxOffset(node.x());
+         event.setyOffset(node.y());
+         objects.resizeObject(runtimeId, event, user, dispatcher, linkUri);
+      }
+   }
+
    private static MoveVSObjectEvent[] alignMoves(List<AssemblyNode> targets, String axis) {
       int edge = switch(axis) {
+         case "center" -> {
+            int lo = targets.stream().mapToInt(AssemblyNode::x).min().orElseThrow();
+            int hi = targets.stream().mapToInt(n -> n.x() + n.width()).max().orElseThrow();
+            yield (lo + hi) / 2;
+         }
+         case "middle" -> {
+            int lo = targets.stream().mapToInt(AssemblyNode::y).min().orElseThrow();
+            int hi = targets.stream().mapToInt(n -> n.y() + n.height()).max().orElseThrow();
+            yield (lo + hi) / 2;
+         }
          case "left" -> targets.stream().mapToInt(AssemblyNode::x).min().orElseThrow();
          case "right" -> targets.stream().mapToInt(n -> n.x() + n.width()).max().orElseThrow();
          case "top" -> targets.stream().mapToInt(AssemblyNode::y).min().orElseThrow();
@@ -1045,11 +1561,13 @@ public class ViewsheetEditService {
                          switch(axis) {
                             case "left" -> edge;
                             case "right" -> edge - node.width();
+                            case "center" -> Math.max(0, edge - node.width() / 2);
                             default -> node.x();
                          },
                          switch(axis) {
                             case "top" -> edge;
                             case "bottom" -> edge - node.height();
+                            case "middle" -> Math.max(0, edge - node.height() / 2);
                             default -> node.y();
                          });
       }
@@ -1228,13 +1746,17 @@ public class ViewsheetEditService {
       Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
       VSAssembly assembly = vs == null ? null : vs.getAssembly(request.assembly());
 
-      if(assembly instanceof LockableVSAssembly lockable &&
-         Boolean.TRUE.equals(lockable.islocked()))
-      {
+      if(isLocked(assembly)) {
          throw new IllegalArgumentException(
             "Edit op '" + request.op() + "' cannot be applied to '" + request.assembly() +
             "' — it is locked. Use edit(op:'set_lock', locked:false) first.");
       }
+   }
+
+   /** Whether the assembly is a lockable one (image, line, oval, rectangle) that is locked. */
+   static boolean isLocked(VSAssembly assembly) {
+      return assembly instanceof LockableVSAssembly lockable &&
+         Boolean.TRUE.equals(lockable.islocked());
    }
 
    private AssemblyNode requireExisting(RuntimeViewsheet rvs, String name) {

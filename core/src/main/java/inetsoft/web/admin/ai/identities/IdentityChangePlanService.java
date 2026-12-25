@@ -17,11 +17,19 @@
  */
 package inetsoft.web.admin.ai.identities;
 
+import inetsoft.sree.PropertiesEngine;
+import inetsoft.uql.util.Identity;
 import inetsoft.web.admin.security.*;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.Organization;
 import inetsoft.sree.security.OrganizationManager;
+import inetsoft.sree.security.Permission;
+import inetsoft.sree.security.AuthenticationProvider;
+import inetsoft.sree.security.Group;
+import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.security.SecurityProvider;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.AdminIdentityRefs;
 import inetsoft.web.admin.ai.PlanChange;
@@ -54,10 +62,12 @@ import java.util.*;
 public class IdentityChangePlanService {
    @Autowired
    public IdentityChangePlanService(SecurityService securityService,
-                                    SecurityEngine securityEngine)
+                                    SecurityEngine securityEngine,
+                                    IdentityService identityService)
    {
       this.securityService = securityService;
       this.securityEngine = securityEngine;
+      this.identityService = identityService;
    }
 
    /**
@@ -88,13 +98,19 @@ public class IdentityChangePlanService {
       String currentOrgId = OrganizationManager.getInstance().getCurrentOrgID();
       List<PlanChange> changes = new ArrayList<>();
       Set<String> seenKeys = new HashSet<>();
+      // Bug #82074: the grantees earlier deletes of this plan remove, by identity type
+      Map<Integer, Set<Permission.PermissionIdentity>> deletedSoFar = new HashMap<>();
       // Bug #79016: hidden per-change hash input for a supplied user password (see hash()).
       Map<String, String> hiddenInputs = new LinkedHashMap<>();
+      MemberState members = new MemberState(plannedCreates(req, currentOrgId));
       int index = 0;
 
       for(IdentityChangeRequest change : req.getChanges()) {
          String label = "changes[" + index++ + "]";
-         changes.add(resolveOne(label, change, user, currentOrgId, seenKeys, hiddenInputs));
+         PlanChange resolved =
+            resolveOne(label, change, user, currentOrgId, seenKeys, hiddenInputs, deletedSoFar);
+         requireMembersResolvable(label, change, resolved, user, members);
+         changes.add(resolved);
       }
 
       // Every verb is risk:high, snapshotScope:storage, unconditionally (spec section 4/7).
@@ -105,7 +121,8 @@ public class IdentityChangePlanService {
 
    private PlanChange resolveOne(String label, IdentityChangeRequest change, Principal user,
                                  String currentOrgId, Set<String> seenKeys,
-                                 Map<String, String> hiddenInputs)
+                                 Map<String, String> hiddenInputs,
+                                 Map<Integer, Set<Permission.PermissionIdentity>> deletedSoFar)
       throws Exception
    {
       if(change == null) {
@@ -144,7 +161,7 @@ public class IdentityChangePlanService {
       }
 
       String id = requireNonBlank(label + ".id", change.getId());
-      return resolveDelete(label, unitType, id, user, currentOrgId, seenKeys);
+      return resolveDelete(label, unitType, id, user, currentOrgId, seenKeys, deletedSoFar);
    }
 
    // ---------------------------------------------------------------- create
@@ -179,13 +196,15 @@ public class IdentityChangePlanService {
    {
       String name = requireNonBlank(label + ".spec.name", spec.getName());
       requireNoReferenceSeparators(label + ".spec.name", name);
+      IdentityNameRules.requireUserName(label + ".spec.name", name);
       String orgId = blankToDefault(spec.getOrgId(), currentOrgId);
       IdentityID id = new IdentityID(name, orgId);
       String key = key(IdentityUnitType.USER, id.convertToKey());
       requireUnseen(label, key, seenKeys);
       requireNoBlankPassword(label, spec.getPassword());
+      IdentityNameRules.requireAliasOrOrgName(label + ".spec.alias", trimmed(spec.getAlias()));
       requireCreateIdFree(label, () -> securityService.getUser(id, user), key);
-      String proposed = IdentityProjection.projectUserSpec(id, spec);
+      String proposed = IdentityProjection.projectUserSpec(id, spec, newUserRoles(id, spec, user));
       // Bug #79016: the projection carries only pw:set, so two different passwords hashed alike.
       // The digest goes into the hash only (the apply-time read-back is masked and is compared
       // through the projection, never the hash). requireNoBlankPassword has already refused a
@@ -199,12 +218,28 @@ public class IdentityChangePlanService {
                             AdminChangeRecord.SCOPE_STORAGE, true, "create user " + id.getLabel());
    }
 
+   /** The roles the user will really hold once created (the defaults SecurityService seeds,
+    * or the explicit roles), so the plan matches the apply-time read-back. Roles and default
+    * flags of identities created earlier in the same plan are not visible here (not yet
+    * applied); that forward-reference gap is deliberately not solved here. */
+   private List<IdentityID> newUserRoles(IdentityID id, IdentitySpec spec, Principal user) {
+      List<IdentityID> requested = IdentityMerge.toIdentityIds(spec.getRoles(), id.getOrgID());
+
+      try {
+         return securityService.projectNewUserRoles(id, requested, user);
+      }
+      catch(Exception e) {
+         return requested;
+      }
+   }
+
    private PlanChange resolveCreateGroup(String label, IdentitySpec spec, Principal user,
                                          String currentOrgId, Set<String> seenKeys)
       throws Exception
    {
       String name = requireNonBlank(label + ".spec.name", spec.getName());
       requireNoReferenceSeparators(label + ".spec.name", name);
+      IdentityNameRules.requireGroupOrRoleName(label + ".spec.name", name);
       String orgId = blankToDefault(spec.getOrgId(), currentOrgId);
       IdentityID id = new IdentityID(name, orgId);
       String key = key(IdentityUnitType.GROUP, id.convertToKey());
@@ -221,11 +256,14 @@ public class IdentityChangePlanService {
    {
       String name = requireNonBlank(label + ".spec.name", spec.getName());
       requireNoReferenceSeparators(label + ".spec.name", name);
+      IdentityNameRules.requireGroupOrRoleName(label + ".spec.name", name);
       String orgId = blankToDefault(spec.getOrgId(), currentOrgId);
       IdentityID id = new IdentityID(name, orgId);
       String key = key(IdentityUnitType.ROLE, id.convertToKey());
       requireUnseen(label, key, seenKeys);
       requireCreateIdFree(label, () -> securityService.getRole(id, user), key);
+      requireRoleAdminFlagsExclusive(label, Boolean.TRUE.equals(spec.getSysAdmin()),
+                                     Boolean.TRUE.equals(spec.getOrgAdmin()), false);
       String proposed = IdentityProjection.projectRoleSpec(id, spec);
       return new PlanChange(key, orgId, null, proposed, AdminChangeRecord.RISK_HIGH,
                             AdminChangeRecord.SCOPE_STORAGE, true, "create role " + id.getLabel());
@@ -236,7 +274,10 @@ public class IdentityChangePlanService {
       throws Exception
    {
       String id = requireNonBlank(label + ".spec.id", spec.getId());
-      requireNonBlank(label + ".spec.orgName", spec.getOrgName());
+      String orgName = requireNonBlank(label + ".spec.orgName", spec.getOrgName());
+      IdentityNameRules.requireOrgId(label + ".spec.id", id);
+      IdentityNameRules.requireAliasOrOrgName(label + ".spec.orgName", orgName);
+      requireNoGlobalOnlyOrgProperties(label, id.trim(), spec.getProperties(), null);
       String key = key(IdentityUnitType.ORGANIZATION, id);
       requireUnseen(label, key, seenKeys);
       requireCreateIdFree(label, () -> securityService.getOrganization(id, user), key);
@@ -248,7 +289,8 @@ public class IdentityChangePlanService {
    // ---------------------------------------------------------------- delete
 
    private PlanChange resolveDelete(String label, IdentityUnitType unitType, String rawId,
-                                    Principal user, String currentOrgId, Set<String> seenKeys)
+                                    Principal user, String currentOrgId, Set<String> seenKeys,
+                                    Map<Integer, Set<Permission.PermissionIdentity>> deletedSoFar)
       throws Exception
    {
       switch(unitType) {
@@ -256,10 +298,12 @@ public class IdentityChangePlanService {
          IdentityID id = parseIdentityId(label, rawId, currentOrgId, unitType, directory());
          String key = key(unitType, id.convertToKey());
          requireUnseen(label, key, seenKeys);
+         requireNotDeletingCaller(label, id, user);
          SecurityUser existing = requireGet(label, () -> securityService.getUser(id, user), key);
          String before = IdentityProjection.projectUser(existing);
          return new PlanChange(key, id.getOrgID(), before, null, AdminChangeRecord.RISK_HIGH,
-                               AdminChangeRecord.SCOPE_STORAGE, true, "delete user " + id.getLabel());
+                               AdminChangeRecord.SCOPE_STORAGE, true,
+                               deleteDescription("delete user " + id.getLabel(), Identity.USER, id, deletedSoFar));
       }
       case GROUP: {
          IdentityID id = parseIdentityId(label, rawId, currentOrgId, unitType, directory());
@@ -268,7 +312,8 @@ public class IdentityChangePlanService {
          SecurityGroup existing = requireGet(label, () -> securityService.getGroup(id, user), key);
          String before = IdentityProjection.projectGroup(existing, id);
          return new PlanChange(key, id.getOrgID(), before, null, AdminChangeRecord.RISK_HIGH,
-                               AdminChangeRecord.SCOPE_STORAGE, true, "delete group " + id.getLabel());
+                               AdminChangeRecord.SCOPE_STORAGE, true,
+                               deleteDescription("delete group " + id.getLabel(), Identity.GROUP, id, deletedSoFar));
       }
       case ROLE: {
          IdentityID id = parseIdentityId(label, rawId, currentOrgId, unitType, directory());
@@ -277,7 +322,8 @@ public class IdentityChangePlanService {
          SecurityRole existing = requireGet(label, () -> securityService.getRole(id, user), key);
          String before = IdentityProjection.projectRole(existing, id);
          return new PlanChange(key, id.getOrgID(), before, null, AdminChangeRecord.RISK_HIGH,
-                               AdminChangeRecord.SCOPE_STORAGE, true, "delete role " + id.getLabel());
+                               AdminChangeRecord.SCOPE_STORAGE, true,
+                               deleteDescription("delete role " + id.getLabel(), Identity.ROLE, id, deletedSoFar));
       }
       default: {
          String organizationId = requireNonBlank(label + ".id", rawId);
@@ -291,6 +337,22 @@ public class IdentityChangePlanService {
                                AdminChangeRecord.SCOPE_STORAGE, true, "delete organization " + organizationId);
       }
       }
+   }
+
+   /**
+    * Bug #82074, appends the resources the delete leaves with an empty explicit permission set,
+    * the same advisory apply returns, so the reviewer sees it before signing off. The description
+    * is not part of the plan hash.
+    */
+   private String deleteDescription(String description, int type, IdentityID id,
+                                    Map<Integer, Set<Permission.PermissionIdentity>> deletedSoFar)
+   {
+      String advisory = IdentityChangesetApplyService.describeEmptiedPermissions(
+         identityService.findEmptiedPermissions(type, id, deletedSoFar));
+      deletedSoFar.computeIfAbsent(type, t -> new HashSet<>())
+         .add(new Permission.PermissionIdentity(id));
+
+      return advisory == null ? description : description + "; " + advisory;
    }
 
    // ---------------------------------------------------------------- update
@@ -327,11 +389,15 @@ public class IdentityChangePlanService {
    {
       IdentityID id =
          parseIdentityId(label, rawId, currentOrgId, IdentityUnitType.USER, directory());
+      requireNotDeactivatingCaller(label, spec, id, user);
       requireRenameFreeOfSeparators(label, spec, id);
+      requireRenamedNameLegal(label, spec, id, IdentityNameRules::requireUserName);
       String key = key(IdentityUnitType.USER, id.convertToKey());
       requireUnseen(label, key, seenKeys);
       normalizeMemberRefs(label, IdentityUnitType.USER, spec, id.getOrgID());
       SecurityUser existing = requireGet(label, () -> securityService.getUser(id, user), key);
+      requireChangedValueLegal(label + ".spec.alias", spec.getAlias(), existing.getAlias(),
+                               IdentityNameRules::requireAliasOrOrgName);
       String before = IdentityProjection.projectUser(existing);
       SecurityUser merged = IdentityMerge.mergeUser(existing, spec, id);
       String proposed = IdentityProjection.projectUser(merged);
@@ -346,6 +412,7 @@ public class IdentityChangePlanService {
       IdentityID id =
          parseIdentityId(label, rawId, currentOrgId, IdentityUnitType.GROUP, directory());
       requireRenameFreeOfSeparators(label, spec, id);
+      requireRenamedNameLegal(label, spec, id, IdentityNameRules::requireGroupOrRoleName);
       String key = key(IdentityUnitType.GROUP, id.convertToKey());
       requireUnseen(label, key, seenKeys);
       normalizeMemberRefs(label, IdentityUnitType.GROUP, spec, id.getOrgID());
@@ -357,6 +424,59 @@ public class IdentityChangePlanService {
                             AdminChangeRecord.SCOPE_STORAGE, true, "update group " + id.getLabel());
    }
 
+   /**
+    * Refuses {@code active=false} on the calling user. {@code SecurityService.updateUser} forces
+    * the status of the account whose identity key equals the principal name back to active, and
+    * the Enterprise Manager disables the checkbox for it, so the change would plan as applicable
+    * and then be silently undone. The comparison is that same exact key equality on the parsed
+    * (pre-rename) id: another user with the same bare name in another organization is not the
+    * caller.
+    */
+   private static void requireNotDeactivatingCaller(String label, IdentitySpec spec, IdentityID id,
+                                                    Principal user)
+   {
+      if(spec.getActive() != null && !spec.getActive() && user != null &&
+         id.convertToKey().equals(user.getName()))
+      {
+         throw new IllegalArgumentException(
+            label + ".spec.active: the calling user (" + id.getLabel() + ") cannot be " +
+            "deactivated; the Enterprise Manager forbids it and apply would force the account " +
+            "back to active");
+      }
+   }
+
+   /**
+    * Refuses deleting the calling user. The Enterprise Manager refuses it ("Cannot delete
+    * yourself.") and apply fails the change, so the plan must not be offered for sign-off. The
+    * test is the Enterprise Manager's own, {@link IdentityService#isSelfAndEMUser}, on the
+    * parsed id, so every id spelling resolves alike and the same bare name in another
+    * organization is not the caller.
+    */
+   private static void requireNotDeletingCaller(String label, IdentityID id, Principal user) {
+      if(user != null && IdentityService.isSelfAndEMUser(user, id, Identity.USER)) {
+         throw new IllegalArgumentException(
+            label + ".id: the calling user (" + id.getLabel() + ") cannot be deleted; the " +
+            "Enterprise Manager refuses it (\"Cannot delete yourself.\") and apply would fail " +
+            "this change");
+      }
+   }
+
+   /**
+    * Refuses a role whose effective flags become both system administrator and organization
+    * administrator. A role that already had both is not a new conflict, so unrelated edits and
+    * clearing one flag stay allowed. Flags inherited through role inheritance are not checked.
+    */
+   private static void requireRoleAdminFlagsExclusive(String label, boolean sysAdmin,
+                                                      boolean orgAdmin, boolean alreadyBoth)
+   {
+      if(sysAdmin && orgAdmin && !alreadyBoth) {
+         throw new IllegalArgumentException(
+            label + ".spec.sysAdmin and " + label + ".spec.orgAdmin are mutually exclusive: " +
+            "a role cannot be both a system administrator and an organization administrator " +
+            "(the resulting role, after merging this spec onto the existing role, would be both)");
+      }
+   }
+
    private PlanChange resolveUpdateRole(String label, String rawId, IdentitySpec spec,
                                         Principal user, String currentOrgId, Set<String> seenKeys)
       throws Exception
@@ -364,12 +484,17 @@ public class IdentityChangePlanService {
       IdentityID id =
          parseIdentityId(label, rawId, currentOrgId, IdentityUnitType.ROLE, directory());
       requireRenameFreeOfSeparators(label, spec, id);
+      requireRenamedNameLegal(label, spec, id, IdentityNameRules::requireGroupOrRoleName);
       String key = key(IdentityUnitType.ROLE, id.convertToKey());
       requireUnseen(label, key, seenKeys);
       normalizeMemberRefs(label, IdentityUnitType.ROLE, spec, id.getOrgID());
       SecurityRole existing = requireGet(label, () -> securityService.getRole(id, user), key);
       String before = IdentityProjection.projectRole(existing, id);
       SecurityRole merged = IdentityMerge.mergeRole(existing, spec, id);
+      requireRoleAdminFlagsExclusive(
+         label, Boolean.TRUE.equals(merged.getSysAdmin()),
+         Boolean.TRUE.equals(merged.getOrgAdmin()),
+         Boolean.TRUE.equals(existing.getSysAdmin()) && Boolean.TRUE.equals(existing.getOrgAdmin()));
       String proposed = IdentityProjection.projectRole(merged, merged.getIdentityID());
       return new PlanChange(key, id.getOrgID(), before, proposed, AdminChangeRecord.RISK_HIGH,
                             AdminChangeRecord.SCOPE_STORAGE, true, "update role " + id.getLabel());
@@ -385,6 +510,9 @@ public class IdentityChangePlanService {
       SecurityOrganization existing =
          requireGet(label, () -> securityService.getOrganization(organizationId, user), key);
 
+      requireNoGlobalOnlyOrgProperties(label, organizationId, spec.getProperties(),
+                                       existing.getProperties());
+
       if(!isAbsent(spec.getId())) {
          String proposedId = spec.getId().trim();
 
@@ -393,17 +521,73 @@ public class IdentityChangePlanService {
          // real rename there and must be gated here too. The guards themselves stay
          // case-insensitive -- see their own doc comments.
          if(!proposedId.equals(organizationId)) {
+            IdentityNameRules.requireOrgId(label + ".spec.id", proposedId);
             requireNotReservedOrganizationIdRename(label, organizationId, proposedId);
             requireNoDuplicateOrganizationId(label, organizationId, proposedId, user);
          }
       }
 
+      requireChangedValueLegal(label + ".spec.orgName", spec.getOrgName(), existing.getName(),
+                               IdentityNameRules::requireAliasOrOrgName);
       String before = IdentityProjection.projectOrganization(existing, organizationId);
       SecurityOrganization merged = IdentityMerge.mergeOrganization(existing, spec, organizationId);
       String proposed = IdentityProjection.projectOrganization(merged, merged.getId());
       return new PlanChange(key, organizationId, before, proposed, AdminChangeRecord.RISK_HIGH,
                             AdminChangeRecord.SCOPE_STORAGE, true,
                             "update organization " + organizationId);
+   }
+
+   /**
+    * Refuses a caller-supplied organization property that overrides a global-only setting
+    * (swapper, security.enabled, ...). Such an override is never read, so it only looks applied;
+    * Enterprise Manager and preview_changes (Bug #79888) refuse it too.
+    * <p>
+    * On update the list replaces the stored one, and {@code SecurityService
+    * .readOrganizationProperties} still returns an already-stored dead override, so an agent that
+    * re-submits the list it read would otherwise be newly refused. A name whose value is unchanged
+    * from {@code current} is therefore allowed (omitting it still removes it); a new name or a
+    * changed value is refused. Create passes {@code null} current, so any such name is refused.
+    * Identity specs cannot carry a null value, so the value is not consulted otherwise.
+    */
+   private static void requireNoGlobalOnlyOrgProperties(String label, String orgId,
+                                                        List<PropertyModel> properties,
+                                                        List<PropertyModel> current)
+   {
+      if(properties == null) {
+         return;
+      }
+
+      String prefix = PropertiesEngine.getOrgPropertyPrefix(orgId);
+
+      for(int j = 0; j < properties.size(); j++) {
+         PropertyModel property = properties.get(j);
+
+         if(property == null || property.name() == null
+            || !PropertiesEngine.isExcludedOrgProperty(prefix + property.name()))
+         {
+            continue;
+         }
+
+         boolean unchanged = false;
+
+         if(current != null) {
+            for(PropertyModel stored : current) {
+               if(stored != null && property.name().equals(stored.name())
+                  && Objects.equals(property.value(), stored.value()))
+               {
+                  unchanged = true;
+                  break;
+               }
+            }
+         }
+
+         if(!unchanged) {
+            throw new IllegalArgumentException(
+               label + ".spec.properties[" + j + "]: " + property.name() + " cannot be set for "
+               + "an organization. The setting applies to the whole server and is always read "
+               + "from its global property.");
+         }
+      }
    }
 
    /**
@@ -724,6 +908,328 @@ public class IdentityChangePlanService {
       }
    }
 
+
+   // ---------------------------------------------------------------- member resolvability
+
+   /** Identities the plan creates/deletes so far, and every create the plan lists (Bug #79562). */
+   private static final class MemberState {
+      MemberState(Set<String> allCreates) {
+         this.allCreates = allCreates;
+      }
+
+      final Set<String> allCreates;
+      final Set<String> createdSoFar = new HashSet<>();
+      final Set<String> deletedSoFar = new HashSet<>();
+      // Bug #80008: old name -> new name of identities an update renamed earlier in the plan
+      final java.util.Map<String, String> renamedAway = new java.util.HashMap<>();
+   }
+
+   private Set<String> plannedCreates(IdentityChangePlanRequest req, String currentOrgId) {
+      Set<String> result = new HashSet<>();
+
+      for(IdentityChangeRequest change : req.getChanges()) {
+         if(change == null || change.getSpec() == null ||
+            !IdentityChangeRequest.VERB_CREATE.equals(change.getVerb()))
+         {
+            continue;
+         }
+
+         try {
+            IdentityUnitType type = requireUnitType("changes", change.getUnitType());
+            String name = change.getSpec().getName();
+
+            if(type != IdentityUnitType.ORGANIZATION && name != null && !name.trim().isEmpty()) {
+               String org = blankToDefault(change.getSpec().getOrgId(), currentOrgId);
+               result.add(key(type, new IdentityID(name.trim(), org).convertToKey()));
+            }
+         }
+         catch(RuntimeException e) {
+            // reported by resolveOne with the right label
+         }
+      }
+
+      return result;
+   }
+
+   /**
+    * Bug #79562: apply hands membership lists to SecurityService, which silently drops every
+    * reference it cannot honour (nonexistent, not administrable by the caller, a system
+    * administrator role for a non-site-admin, a circular group). Refuse those at preview, naming
+    * the field, so the plan never shows a membership the apply cannot grant. Apply runs the
+    * changes in request order, so a reference to an identity created earlier in the plan is
+    * accepted and one created later is refused. On update only NEW references are checked for
+    * administrability, as apply keeps stored members the caller cannot administer. Roles are not
+    * ADMIN-checked by apply and are not here.
+    */
+   private void requireMembersResolvable(String label, IdentityChangeRequest request,
+                                         PlanChange resolved, Principal user, MemberState state)
+   {
+      IdentityUnitType unitType = requireUnitType(label, request.getUnitType());
+
+      if(unitType == IdentityUnitType.ORGANIZATION) {
+         return;
+      }
+
+      String property = resolved.property();
+      String verb = request.getVerb();
+      IdentityID self = IdentityID.getIdentityIDFromKey(property.substring(property.indexOf('|') + 1));
+
+      if(IdentityChangeRequest.VERB_DELETE.equals(verb)) {
+         state.deletedSoFar.add(property);
+         return;
+      }
+
+      boolean create = IdentityChangeRequest.VERB_CREATE.equals(verb);
+      IdentitySpec spec = request.getSpec();
+      Object existing = create ? null : loadExisting(unitType, self, user);
+
+      if(create && unitType != IdentityUnitType.ROLE && spec.getRoles() != null &&
+         !spec.getRoles().isEmpty() &&
+         !securityEngine.getSecurityProvider().checkPermission(
+            user, ResourceType.SECURITY_ROLE, SecurityService.getIdentityRootResorucePath(),
+            ResourceAction.ADMIN))
+      {
+         throw new IllegalArgumentException(
+            label + ".spec.roles: the calling user lacks the root role-administration permission, " +
+            "so apply ignores the whole roles list when creating a " + unitType.name().toLowerCase() +
+            " (only the default roles are assigned); drop spec.roles or have a role administrator " +
+            "make this change");
+      }
+
+      switch(unitType) {
+      case USER:
+         checkRefs(label, "groups", spec.getGroups(), AdminIdentityRefs.Kind.GROUP, self,
+                   existing == null ? null : ((SecurityUser) existing).getGroups(), user, state);
+         checkRefs(label, "roles", spec.getRoles(), AdminIdentityRefs.Kind.ROLE, self, null,
+                   user, state);
+         break;
+      case GROUP:
+         SecurityGroup g = (SecurityGroup) existing;
+         checkRefs(label, "parentGroups", spec.getParentGroups(), AdminIdentityRefs.Kind.GROUP,
+                   self, g == null ? null : g.getParentGroups(), user, state);
+         checkRefs(label, "memberUsers", spec.getMemberUsers(), AdminIdentityRefs.Kind.USER,
+                   self, g == null ? null : g.getMemberUsers(), user, state);
+         // Apply resolves create-group memberGroups in the CALLER's organization, not the
+         // group's own (SecurityService.filterMemberGroups); mirror exactly that lookup.
+         checkRefs(label, "memberGroups", spec.getMemberGroups(), AdminIdentityRefs.Kind.GROUP,
+                   create ? callerOrgOr(user, self) : self,
+                   g == null ? null : g.getMemberGroups(), user, state);
+         checkRefs(label, "roles", spec.getRoles(), AdminIdentityRefs.Kind.ROLE, self, null,
+                   user, state);
+         checkCircular(label, spec, self, g, create ? callerOrgOr(user, self) : self);
+         break;
+      default:
+         SecurityRole r = (SecurityRole) existing;
+         checkRefs(label, "inheritedRoles", spec.getInheritedRoles(), AdminIdentityRefs.Kind.ROLE,
+                   self, null, user, state);
+         checkRefs(label, "assignedUsers", spec.getAssignedUsers(), AdminIdentityRefs.Kind.USER,
+                   self, r == null ? null : r.getAssignedUsers(), user, state);
+         checkRefs(label, "assignedGroups", spec.getAssignedGroups(), AdminIdentityRefs.Kind.GROUP,
+                   self, r == null ? null : r.getAssignedGroups(), user, state);
+         break;
+      }
+
+      if(create) {
+         state.createdSoFar.add(property);
+      }
+
+      String newName = create || spec.getName() == null ? null : spec.getName().trim();
+
+      if(newName != null && !newName.isEmpty() && !newName.equals(self.getName())) {
+         // a renamed identity is live under its new name, so a rename onto a name another
+         // change renamed away frees that name again
+         state.renamedAway.remove(key(unitType, new IdentityID(newName, self.getOrgID()).convertToKey()));
+         state.renamedAway.put(property, newName);
+      }
+   }
+
+   /** {@code self} re-homed to the calling principal's organization, or {@code self}. */
+   private static IdentityID callerOrgOr(Principal user, IdentityID self) {
+      try {
+         String name = user == null ? null : user.getName();
+         IdentityID caller = name == null ? null : IdentityID.getIdentityIDFromKey(name);
+         return caller == null || caller.getOrgID() == null ? self :
+            new IdentityID(self.getName(), caller.getOrgID());
+      }
+      catch(RuntimeException e) {
+         return self;
+      }
+   }
+
+   private Object loadExisting(IdentityUnitType unitType, IdentityID id, Principal user) {
+      try {
+         switch(unitType) {
+         case USER:
+            return securityService.getUser(id, user);
+         case GROUP:
+            return securityService.getGroup(id, user);
+         default:
+            return securityService.getRole(id, user);
+         }
+      }
+      catch(Exception e) {
+         return null;
+      }
+   }
+
+   private void checkRefs(String label, String fieldName, List<String> values,
+                          AdminIdentityRefs.Kind kind, IdentityID self, List<String> stored,
+                          Principal user, MemberState state)
+   {
+      if(values == null) {
+         return;
+      }
+
+      IdentityUnitType type = IdentityUnitType.valueOf(kind.name());
+      SecurityProvider provider = securityEngine.getSecurityProvider();
+
+      for(int i = 0; i < values.size(); i++) {
+         String value = values.get(i);
+
+         if(value == null || value.trim().isEmpty()) {
+            continue;
+         }
+
+         String field = label + ".spec." + fieldName + "[" + i + "]";
+         IdentityID ref = new IdentityID(value.trim(), self.getOrgID());
+         String refKey = key(type, ref.convertToKey());
+         String what = "\"" + value.trim() + "\"";
+
+         if(state.deletedSoFar.contains(refKey)) {
+            throw new IllegalArgumentException(
+               field + ": " + what + " is deleted earlier in this plan, so apply cannot add it to " +
+               fieldName + "; reference an identity that will exist");
+         }
+
+         String renamedTo = state.renamedAway.get(refKey);
+
+         if(renamedTo != null) {
+            throw new IllegalArgumentException(
+               field + ": " + what + " is renamed earlier in this plan (to \"" + renamedTo +
+               "\"), so apply cannot add it to " + fieldName + "; reference the new name or " +
+               "move this change before the rename");
+         }
+
+         if(state.createdSoFar.contains(refKey)) {
+            continue;
+         }
+
+         // inheritedRoles is applied with an organization-scoped lookup (no global-role fallback).
+         boolean exists = "inheritedRoles".equals(fieldName) ?
+            provider.getAuthenticationProvider().getRole(ref) != null :
+            directory().exists(kind, ref);
+
+         if(!exists) {
+            if(state.allCreates.contains(refKey)) {
+               throw new IllegalArgumentException(
+                  field + ": " + what + " is created later in this plan, so it does not exist yet " +
+                  "when this change is applied (changes apply in the order listed) -- list the " +
+                  "create of " + what + " before this change");
+            }
+
+            throw new IllegalArgumentException(
+               field + ": " + what + " does not exist in organization \"" + self.getOrgID() +
+               "\"; apply would silently drop it from " + fieldName + " -- reference an existing " +
+               kind.name().toLowerCase() + " or create it earlier in this plan");
+         }
+
+         if(kind == AdminIdentityRefs.Kind.ROLE) {
+            if(!OrganizationManager.getInstance().isSiteAdmin(user) &&
+               SecurityService.isSystemAdminRoleAssignment(provider.getAuthenticationProvider(), ref))
+            {
+               throw new IllegalArgumentException(
+                  field + ": " + what + " is (or inherits) a system administrator role, which only a site " +
+                  "administrator may assign; apply would silently drop it from " + fieldName);
+            }
+
+            continue;
+         }
+
+         if(stored != null && stored.contains(ref.getName())) {
+            continue;
+         }
+
+         ResourceType resourceType = kind == AdminIdentityRefs.Kind.USER ?
+            ResourceType.SECURITY_USER : ResourceType.SECURITY_GROUP;
+
+         if(!provider.checkPermission(user, resourceType, ref.convertToKey(), ResourceAction.ADMIN)) {
+            throw new IllegalArgumentException(
+               field + ": " + what + " is not administrable by the calling user; apply would " +
+               "silently drop it from " + fieldName);
+         }
+      }
+   }
+
+   /** Mirrors the circular-membership drops of SecurityService.filterMemberGroups and
+    * updateParentGroups. */
+   private void checkCircular(String label, IdentitySpec spec, IdentityID self, SecurityGroup g,
+                              IdentityID memberLookup)
+   {
+      AuthenticationProvider auth = securityEngine.getSecurityProvider().getAuthenticationProvider();
+      List<String> parents = spec.getParentGroups() != null ? spec.getParentGroups() :
+         g == null ? null : g.getParentGroups();
+
+      if(spec.getParentGroups() != null) {
+         for(int i = 0; i < spec.getParentGroups().size(); i++) {
+            String parent = spec.getParentGroups().get(i);
+
+            if(parent != null && reaches(auth, self, parent.trim(), new HashSet<>())) {
+               throw new IllegalArgumentException(
+                  label + ".spec.parentGroups[" + i + "]: \"" + parent.trim() + "\" would make " +
+                  "the group a member of itself (circular); apply would silently drop it");
+            }
+         }
+      }
+
+      if(spec.getMemberGroups() != null && parents != null) {
+         for(int i = 0; i < spec.getMemberGroups().size(); i++) {
+            String member = spec.getMemberGroups().get(i);
+
+            if(member == null) {
+               continue;
+            }
+
+            IdentityID memberId = new IdentityID(member.trim(), memberLookup.getOrgID());
+
+            for(String parent : parents) {
+               if(parent != null && reaches(auth, memberId, parent, new HashSet<>())) {
+                  throw new IllegalArgumentException(
+                     label + ".spec.memberGroups[" + i + "]: \"" + member.trim() + "\" is " +
+                     "already an ancestor of \"" + parent + "\" (circular); apply would " +
+                     "silently drop it");
+               }
+            }
+         }
+      }
+   }
+
+   /** True when {@code target} is {@code start} itself or one of its ancestors. */
+   private static boolean reaches(AuthenticationProvider auth, IdentityID target, String start,
+                                  Set<String> visited)
+   {
+      if(start.equals(target.getName())) {
+         return true;
+      }
+
+      if(!visited.add(start)) {
+         return false;
+      }
+
+      Group group = auth.getGroup(new IdentityID(start, target.getOrgID()));
+
+      if(group == null || group.getGroups() == null) {
+         return false;
+      }
+
+      for(String parent : group.getGroups()) {
+         if(reaches(auth, target, parent, visited)) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    // ---------------------------------------------------------------- member/list references
 
    /**
@@ -922,6 +1428,29 @@ public class IdentityChangePlanService {
       }
    }
 
+   /** A rename gets the EM character check; an unchanged name (possibly external) does not. */
+   private static void requireRenamedNameLegal(String label, IdentitySpec spec, IdentityID id,
+                                               java.util.function.BiConsumer<String, String> check)
+   {
+      requireChangedValueLegal(label + ".spec.name", spec == null ? null : spec.getName(),
+                               id.getName(), check);
+   }
+
+   /** Applies {@code check} only when the trimmed new value differs from the existing one. */
+   private static void requireChangedValueLegal(String field, String proposed, String existing,
+                                                java.util.function.BiConsumer<String, String> check)
+   {
+      String value = trimmed(proposed);
+
+      if(value != null && !value.equals(existing)) {
+         check.accept(field, value);
+      }
+   }
+
+   private static String trimmed(String value) {
+      return value == null ? null : value.trim();
+   }
+
    static String requireNonBlank(String field, String value) {
       if(value == null || value.trim().isEmpty()) {
          throw new IllegalArgumentException(field + ": required");
@@ -998,4 +1527,5 @@ public class IdentityChangePlanService {
    private static final String NULL_MARKER = String.valueOf((char) 0x01);
    private final SecurityService securityService;
    private final SecurityEngine securityEngine;
+   private final IdentityService identityService;
 }

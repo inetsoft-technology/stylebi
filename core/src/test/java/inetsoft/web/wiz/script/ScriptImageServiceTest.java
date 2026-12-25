@@ -18,6 +18,12 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.XNodeMetaTable;
+import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.report.TableLens;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.asset.Worksheet;
@@ -25,6 +31,7 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.CurrentSelectionVSAssembly;
 import inetsoft.uql.viewsheet.GroupContainerVSAssembly;
+import inetsoft.uql.viewsheet.RectangleVSAssembly;
 import inetsoft.uql.viewsheet.SelectionListVSAssembly;
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly;
 import inetsoft.uql.viewsheet.TabVSAssembly;
@@ -39,6 +46,7 @@ import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.PopVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TabVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TipVSAssemblyInfo;
 import inetsoft.util.cachefs.BinaryTransfer;
 import inetsoft.web.service.BinaryTransferService;
@@ -58,6 +66,7 @@ import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.security.Principal;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -114,6 +123,28 @@ class ScriptImageServiceTest {
       }).when(exportService).exportViewsheet(
          any(), anyInt(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
          any(), anyBoolean(), any(ExportResponse.class), any());
+   }
+
+   /**
+    * The whole-sheet snapshot the agent takes to look at its own work is not a requested export:
+    * it opts out of the execution and Export History audit records.
+    */
+   @Test
+   void getViewsheetImageOptsOutOfExportAuditing() throws Exception {
+      RuntimeViewsheet rvs = viewsheetWithChart("Chart1");
+      VSExportService exportService = mock(VSExportService.class);
+      stubExport(exportService, fakePng(200, 150));
+
+      ScriptImageService svc = new ScriptImageService(
+         mock(AssemblyImageService.class), mock(BinaryTransferService.class), exportService);
+      svc.getViewsheetImage(rvs, null, null, TestPrincipals.user("alice", "host-org"));
+
+      org.mockito.ArgumentCaptor<ExportResponse> response =
+         org.mockito.ArgumentCaptor.forClass(ExportResponse.class);
+      verify(exportService).exportViewsheet(
+         any(), anyInt(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
+         any(), anyBoolean(), response.capture(), any());
+      assertFalse(response.getValue().isAuditExport());
    }
 
    @Test
@@ -375,6 +406,58 @@ class ScriptImageServiceTest {
       assertEquals(300, img.height());
       assertNotNull(img.note());
       assertTrue(img.note().contains("Table1"));
+   }
+
+   /**
+    * Bug #80498: the lightweight single-assembly render of a group container paints only the
+    * container's own background, never its members, and comes back as a full-size image, so the
+    * 1x1 placeholder check never fires and the caller got a blank image reported as success with
+    * no note. The stub below returns exactly that: a 200x100 image for the group. A group
+    * container must instead be sent to the whole-viewsheet render, and say so.
+    */
+   @Test
+   void fallsBackToTheWholeViewsheetForAGroupContainerWithMembers() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      RectangleVSAssembly rect = new RectangleVSAssembly(vs, "Rectangle1");
+      rect.setPixelOffset(new Point(40, 40));
+      rect.setPixelSize(new Dimension(200, 100));
+      vs.addAssembly(rect);
+      TextVSAssembly text = new TextVSAssembly(vs, "Text1");
+      text.setPixelOffset(new Point(60, 60));
+      text.setPixelSize(new Dimension(150, 30));
+      vs.addAssembly(text);
+      GroupContainerVSAssembly group = new GroupContainerVSAssembly(vs, "GroupContainer1");
+      group.setAssemblies(new String[] {"Rectangle1", "Text1"});
+      vs.addAssembly(group);
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+
+      BinaryTransfer transfer = mock(BinaryTransfer.class);
+      AssemblyImageService imageService = mock(AssemblyImageService.class);
+      when(imageService.processGetAssemblyImage(
+         eq(rvs), anyString(), anyDouble(), anyDouble(), anyDouble(), anyDouble(),
+         isNull(), eq(0), eq(0), eq(0), any(), eq(false), eq(true)))
+         .thenReturn(new AssemblyImageService.ImageRenderResult(true, transfer, 200, 100));
+
+      BinaryTransferService binaryTransferService = mock(BinaryTransferService.class);
+      when(binaryTransferService.getData(transfer)).thenReturn(fakePng(200, 100));
+
+      VSExportService exportService = mock(VSExportService.class);
+      stubExport(exportService, fakePng(400, 300));
+
+      ScriptImageService svc =
+         new ScriptImageService(imageService, binaryTransferService, exportService);
+      ScriptImageService.ChartImage img = svc.getAssemblyImage(
+         rvs, "GroupContainer1", null, null, TestPrincipals.user("alice", "host-org"));
+
+      assertTrue(img.isPng());
+      assertEquals(400, img.width(), "must be the whole-viewsheet image, not the group's own box");
+      assertEquals(300, img.height());
+      assertNotNull(img.note(), "a group container must never come back as a blank success");
+      assertTrue(img.note().contains("GroupContainer1"), img.note());
+      assertTrue(img.note().contains("group container"), img.note());
+      assertTrue(img.note().contains("whole viewsheet"), img.note());
    }
 
    /**
@@ -1099,6 +1182,13 @@ class ScriptImageServiceTest {
       // Downscaled to fit the default 800x600 cap, preserving the 4:3 aspect ratio.
       assertEquals(800, img.width());
       assertEquals(600, img.height());
+      // Bug #82612: the shrink is reported, not hidden.
+      assertEquals(3200, img.naturalWidth());
+      assertEquals(2400, img.naturalHeight());
+      assertEquals(0.25, img.scale(), 0.001);
+      assertNotNull(img.note());
+      assertTrue(img.note().contains("3200x2400"));
+      assertTrue(img.note().contains("1600"));
    }
 
    @Test
@@ -1115,6 +1205,9 @@ class ScriptImageServiceTest {
 
       assertEquals(200, img.width());
       assertEquals(150, img.height());
+      assertEquals(200, img.naturalWidth());
+      assertEquals(1.0, img.scale(), 0.0001);
+      assertNull(img.note());
    }
 
    /**
@@ -1150,13 +1243,13 @@ class ScriptImageServiceTest {
 
    /**
     * Bug #77597: the export {@code getViewsheetImage} stopped waiting for keeps running and keeps
-    * the Bug #77227 export claim. The next render of the same runtime viewsheet must be rejected
-    * as {@link ExportInProgressException}, which the wiz advice reports as a retryable 503, not a
-    * generic error. Uses the real {@link VSExportService#beginExport} rather than mocking the
+    * the Bug #77227 export claim. Since Bug #81364 the next render of the same runtime viewsheet
+    * by the same principal joins that export (a retryable not-ready) rather than starting one the
+    * claim would reject as {@link ExportInProgressException}. Uses the real {@link VSExportService#beginExport} rather than mocking the
     * export wholesale, which is what hid this interaction from the test above.
     */
    @Test
-   void aRenderWhileAnAbandonedExportStillRunsIsRejectedAsExportInProgress() throws Exception {
+   void aRetryWhileAnAbandonedExportStillRunsJoinsItInsteadOfStartingAnother() throws Exception {
       RuntimeViewsheet rvs = claimableViewsheetWithChart("Chart1");
       CountDownLatch release = new CountDownLatch(1);
       CountDownLatch firstEnded = new CountDownLatch(1);
@@ -1194,9 +1287,11 @@ class ScriptImageServiceTest {
       try {
          assertThrows(RenderNotReadyException.class,
                       () -> svc.getViewsheetImage(rvs, null, null, user));
-         // the first export is still blocked and still holds the claim
-         assertThrows(ExportInProgressException.class,
+         // the first export is still blocked. Bug #81364: a retry joins it (and times out
+         // waiting for it) instead of starting a second export that the claim would reject
+         assertThrows(RenderNotReadyException.class,
                       () -> svc.getViewsheetImage(rvs, null, null, user));
+         assertEquals(1, exports.get(), "the retry joined; it did not start another export");
       }
       finally {
          release.countDown();
@@ -1479,5 +1574,223 @@ class ScriptImageServiceTest {
       RuntimeViewsheet rvs = spy(new RuntimeViewsheet());
       doReturn(vs).when(rvs).getViewsheet();
       return rvs;
+   }
+
+   // Bug #80075 (5): exportTable is the agent per-target Excel export. A table whose live query
+   // failed is swallowed into a design-time sample row; the export must refuse it, not write it.
+
+   private static ScriptImageService exportTableService(AssemblyImageService images) {
+      return new ScriptImageService(images, mock(BinaryTransferService.class),
+                                    mock(VSExportService.class));
+   }
+
+   private static RuntimeViewsheet rvsWithTableLens(TableLens lens) throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getVSTableLens("T1", false)).thenReturn(new VSTableLens(lens));
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getID()).thenReturn("rt1");
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      return rvs;
+   }
+
+   @Test
+   void exportTableRefusesATableWhoseLiveQueryFailed() throws Exception {
+      DefaultTableLens failed = new DefaultTableLens(2, 1);
+      failed.setProperty(XNodeMetaTable.FAILED_QUERY_PROPERTY, "inconsistent datatypes");
+      AssemblyImageService images = mock(AssemblyImageService.class);
+      Principal user = TestPrincipals.user("alice", "host-org");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> exportTableService(images).exportTable(rvsWithTableLens(failed), "T1", null, user));
+
+      assertTrue(e.getMessage().contains("inconsistent datatypes"), e.getMessage());
+      verify(images, never()).exportViewsheetTable(any(), any(), any(), any());
+   }
+
+   @Test
+   void exportTableStillExportsATableThatRenderedRealData() throws Exception {
+      AssemblyImageService images = mock(AssemblyImageService.class);
+      Principal user = TestPrincipals.user("alice", "host-org");
+      AssemblyImageService.SheetExportResult expected =
+         new AssemblyImageService.SheetExportResult(new byte[] { 1 }, "f", "m", "xlsx");
+      when(images.exportViewsheetTable("rt1", "T1", null, user)).thenReturn(expected);
+
+      assertSame(expected, exportTableService(images).exportTable(
+         rvsWithTableLens(new DefaultTableLens(2, 1)), "T1", null, user));
+   }
+
+   @Test
+   void exportTableWithNoSandboxStillDelegates() throws Exception {
+      AssemblyImageService images = mock(AssemblyImageService.class);
+      Principal user = TestPrincipals.user("alice", "host-org");
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getID()).thenReturn("rt1");
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.empty());
+
+      assertNull(exportTableService(images).exportTable(rvs, "T1", null, user));
+      verify(images).exportViewsheetTable("rt1", "T1", null, user);
+   }
+
+   // Bug #83351: a Text whose HTML sets an inline style attribute is painted with it by the export
+   // but loses it in the Viewer, so the image note names it.
+
+   private static TextVSAssembly styledText(Viewsheet vs, String name, String html) {
+      TextVSAssembly text = new TextVSAssembly(vs, name);
+      text.setTextValue(html);
+      text.setPixelOffset(new Point(0, 0));
+      text.setPixelSize(new Dimension(150, 30));
+      vs.addAssembly(text);
+      return text;
+   }
+
+   private static String wholeSheetNoteFor(Viewsheet vs, ViewsheetSandbox box) throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.ofNullable(box));
+      VSExportService exportService = mock(VSExportService.class);
+      stubExport(exportService, fakePng(400, 300));
+      ScriptImageService svc = new ScriptImageService(
+         mock(AssemblyImageService.class), mock(BinaryTransferService.class), exportService);
+
+      return svc.getViewsheetImage(rvs, null, null, TestPrincipals.user("alice", "host-org")).note();
+   }
+
+   @Test
+   void notesATextWhoseHtmlSetsAnInlineStyle() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Styled", "<html><span style=\"color:#FF0000\">red</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Styled\" is a Text assembly"), note);
+      assertTrue(note.contains("removes style attributes"), note);
+   }
+
+   @Test
+   void notesAStyleOnANestedTagWithUpperCaseNameAndSpacesAroundEquals() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Nested",
+                 "<html><div><p>a</p><SPAN STYLE = \"color:red\">b</SPAN></div></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Nested\""), note);
+   }
+
+   @Test
+   void doesNotNoteTextWithoutAStyleAttribute() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Plain", "Revenue by region");
+      styledText(vs, "Font", "<html><font color=\"#FF0000\" size=\"5\"><b>x</b></font></html>");
+      styledText(vs, "DataAttr", "<html><span data-style=\"x\">x</span></html>");
+
+      assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   @Test
+   void doesNotNoteTheWordStyleInPlainTextOrInATextNode() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Prose", "Set style=bold to emphasise");
+      styledText(vs, "InNode", "<html><b>use style=\"x\" here</b></html>");
+      assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   // The regex matches here, but the first tag is not a bare letters-only tag, so VSTableLens.isHTML
+   // is false and the exporter does not paint the text through HTMLPresenter: no note.
+   @Test
+   void doesNotNoteAStyleWhenTheExporterDoesNotTreatTheTextAsHtml() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "NotHtml", "<span style=\"color:red\">x</span>");
+
+      assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   // Same style attribute, but the text is HTML because it opens with a bare tag: note.
+   @Test
+   void notesAStyleWhenTheTextOpensWithABareTag() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "BareFirst", "<b>x</b><span style=\"color:red\">y</span>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"BareFirst\""), note);
+   }
+
+   @Test
+   void doesNotNoteAHiddenStyledText() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly hidden =
+         styledText(vs, "Hidden", "<html><span style=\"color:red\">x</span></html>");
+      hidden.getVSAssemblyInfo().setVisibleValue("false");
+      styledText(vs, "Shown", "<html><span style=\"color:red\">x</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Shown\""), note);
+      assertFalse(note.contains("\"Hidden\""), note);
+   }
+
+   @Test
+   void readsTheRuntimeTextNotTheDesignValue() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly text = styledText(vs, "Scripted", "<html>plain</html>");
+      // what a script does: the runtime value replaces the design value and is what is painted
+      ((TextVSAssemblyInfo) text.getVSAssemblyInfo())
+         .setText("<html><span style=\"color:red\">x</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Scripted\""), note);
+   }
+
+   @Test
+   void readsTextAfterParameterSubstitution() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Param", "<html><span {parameter.attr}>x</span></html>");
+      VariableTable vars = new VariableTable();
+      vars.put("attr", "style=\"color:red\"");
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getVariableTable()).thenReturn(vars);
+
+      String note = wholeSheetNoteFor(vs, box);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Param\""), note);
+   }
+
+   @Test
+   void capsTheNamedStyledTexts() throws Exception {
+      Viewsheet vs = new Viewsheet();
+
+      for(int i = 1; i <= 8; i++) {
+         styledText(vs, "T" + i, "<html><span style=\"color:red\">x</span></html>");
+      }
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"T5\""), note);
+      assertFalse(note.contains("\"T6\""), note);
+      assertTrue(note.contains("and 3 more are Text assemblies"), note);
+   }
+
+   @Test
+   void joinsTheStyledTextNoteWithTheOtherNotes() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "DropList");
+      ((SelectionListVSAssemblyInfo) list.getVSAssemblyInfo())
+         .setShowType(SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
+      vs.addAssembly(list);
+      styledText(vs, "Styled", "<html><span style=\"color:red\">x</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertTrue(note.contains("\"DropList\""), note);
+      assertTrue(note.contains("\"Styled\""), note);
    }
 }

@@ -43,6 +43,7 @@ import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.tabular.PropertyMeta;
+import inetsoft.uql.tabular.SandboxSampleableQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularDataSource;
 import inetsoft.uql.tabular.TabularQuery;
@@ -52,9 +53,7 @@ import inetsoft.uql.tabular.TabularUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import inetsoft.util.Catalog;
-import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
-import inetsoft.util.UserMessage;
 import inetsoft.web.composer.ws.LayoutGraphService;
 import inetsoft.web.composer.ws.joins.InnerJoinService;
 import inetsoft.web.portal.controller.database.DataSourceService;
@@ -62,7 +61,9 @@ import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
+import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import inetsoft.web.wiz.worksheet.WorksheetEditService;
+import inetsoft.web.wiz.worksheet.WorksheetMutationSupport;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -162,6 +163,8 @@ public class WorksheetTableService {
 
       List<WorksheetTableResponse> results = new ArrayList<>();
       Set<String> failed = new HashSet<>();
+      // why each failed table failed, so a table built on it can say so (Bug #83813)
+      Map<String, String> failedCause = new HashMap<>();
       List<WorksheetTable> tables = request.getTables() != null
          ? request.getTables() : Collections.emptyList();
 
@@ -169,9 +172,16 @@ public class WorksheetTableService {
          String missing = firstMissingDependency(worksheet, table, failed);
 
          if(missing != null) {
+            String cause = failedCause.get(missing);
             results.add(failure(table.getTableName(),
-               "Depends on table \"" + missing + "\" which failed to create or does not exist."));
+               "Depends on table \"" + missing + "\" which failed to create" +
+               (cause == null ? " or does not exist." : " (" + cause + ").")));
             failed.add(table.getTableName());
+
+            if(cause != null) {
+               failedCause.put(table.getTableName(), cause);
+            }
+
             continue;
          }
 
@@ -197,8 +207,10 @@ public class WorksheetTableService {
                }
             }
 
-            results.add(failure(table.getTableName(), rootMessage(e)));
+            String cause = rootMessage(e);
+            results.add(failure(table.getTableName(), cause));
             failed.add(table.getTableName());
+            failedCause.put(table.getTableName(), cause);
          }
       }
 
@@ -462,11 +474,15 @@ public class WorksheetTableService {
          query = info.getQuery();
       }
 
-      // Selectable (file-shaped) only. Sampling here means running the table a second time, which
-      // is free for a local file and is a second metered call for anything else; a connector whose
-      // runner samples its own response still reports rows through that path, exactly as an
-      // endpoint does.
-      if(query == null || !SelectableTabularQuery.class.isAssignableFrom(query.getClass())) {
+      // Selectable (file-shaped), or a connector query that opted in with SandboxSampleableQuery.
+      // Sampling here means running the table a second time, which is free for a local file and
+      // one more bounded read of the source for an opted-in connector (bugs #82630/#82632: without
+      // it a database or API source gave annotation no sample values at all). Every other
+      // connector is still excluded; one whose runner samples its own response still reports rows
+      // through that path, exactly as an endpoint does.
+      if(query == null || !SelectableTabularQuery.class.isAssignableFrom(query.getClass()) &&
+         !(query instanceof SandboxSampleableQuery))
+      {
          return 0;
       }
 
@@ -525,13 +541,30 @@ public class WorksheetTableService {
     * <p>Deliberately identical to {@code WorksheetPreviewService.toJsonSafe}: both hand worksheet
     * cell values to the same caller, and two rules for the same value would mean a date that is a
     * string in one answer and an object in the other. Numbers, strings and booleans pass through as
-    * themselves; a date or {@code Temporal} becomes its {@code toString()} rather than a Jackson
+    * themselves, except a Long, BigInteger or BigDecimal that a double cannot hold exactly, which
+    * becomes its decimal String so a JSON reader cannot round it (Bug #82291); a date or {@code Temporal} becomes its {@code toString()} rather than a Jackson
     * object graph or an epoch number nothing labels; {@code byte[]} becomes a marker because a
     * base64 blob is never what a sample is read for.</p>
     */
    private static Object toSampleCell(Object value) {
       if(value == null) {
          return null;
+      }
+
+      if(value instanceof Long || value instanceof java.math.BigInteger) {
+         java.math.BigInteger big = value instanceof Long ?
+            java.math.BigInteger.valueOf((Long) value) : (java.math.BigInteger) value;
+         return big.abs().compareTo(java.math.BigInteger.ONE.shiftLeft(53)) > 0 ?
+            big.toString() : value;
+      }
+
+      if(value instanceof java.math.BigDecimal) {
+         java.math.BigDecimal dec = (java.math.BigDecimal) value;
+         double d = dec.doubleValue();
+         // BigDecimal.valueOf uses the shortest text of the double, which is what a JSON reader
+         // prints back, so 12.34 stays a number and only digits a double drops become text
+         return Double.isInfinite(d) || java.math.BigDecimal.valueOf(d).compareTo(dec) != 0 ?
+            dec.toPlainString() : value;
       }
 
       if(value instanceof String || value instanceof Number || value instanceof Boolean) {
@@ -627,10 +660,7 @@ public class WorksheetTableService {
 
       // 6. Ranking / top-N.
       if(request.getRankingCondition() != null && !request.getRankingCondition().isEmpty()) {
-         ConditionList rankList = buildRankingConditionList(
-            table.getColumnSelection(true), request.getRankingCondition(),
-            table.getColumnSelection(false));
-         table.setRankingConditionList(rankList);
+         applyRankingCondition(table, request.getRankingCondition());
       }
 
       // 7. Persist any synthetic date-part column(s) that a condition/ranking dateGroupLevel
@@ -653,7 +683,7 @@ public class WorksheetTableService {
       // still finds them — see WindowTableLens.getColumnIdentifier). The probe surfaces any
       // genuine render-time failure instead of letting it reach the viewer as an empty result.
       if(shouldProbe(request)) {
-         probeExecutable(worksheet, table, user);
+         probeExecutable(worksheet, table, user, probeCulprits(request));
       }
 
       // 9. Build the success response.
@@ -664,6 +694,7 @@ public class WorksheetTableService {
       response.setColumns(columns);
       applyResponseShape(response, table);
       applyResponseSampleRows(response, table);
+      applyColumnDiscoveryWarning(response, table);
 
       if(request.isAsPrimaryTable()) {
          String dbTableOverride = request.getPhysicalSource() != null
@@ -721,6 +752,39 @@ public class WorksheetTableService {
       if(query.isResponseShapeTruncated()) {
          response.setResponseSchemaTruncated(true);
       }
+   }
+
+   /**
+    * Say so when the columns were found in only the leading rows of a source that has more. A field
+    * that first appears after them is not a column, so its values cannot be reached from the
+    * worksheet, and without this nothing tells the caller. Only a connector that reports having
+    * stopped at the limit (see {@code TabularQuery.getColumnDiscoveryCappedAt}) produces it.
+    */
+   private void applyColumnDiscoveryWarning(WorksheetTableResponse response,
+                                            AbstractTableAssembly table)
+   {
+      if(table.getTableInfo() instanceof TabularTableAssemblyInfo info) {
+         response.setWarnings(columnDiscoveryWarnings(info.getQuery()));
+      }
+   }
+
+   /**
+    * The warnings for {@code query}'s last column discovery, or null when it read every row.
+    */
+   // Package-private for unit testing (WorksheetTableServiceColumnDiscoveryWarningTest).
+   static List<String> columnDiscoveryWarnings(TabularQuery query) {
+      if(query == null || query.getColumnDiscoveryCappedAt() <= 0) {
+         return null;
+      }
+
+      int rows = query.getColumnDiscoveryCappedAt();
+      String widen = rows >= TabularQuery.MAX_DISCOVERY_ROWS ? "" :
+         " Set maxRows to cover more rows (columns are read from up to " +
+         TabularQuery.MAX_DISCOVERY_ROWS + " rows).";
+      return List.of(
+         "The columns were found in the first " + rows + " rows only, and the data source has " +
+         "more rows. A field that first appears after row " + rows +
+         " is not a column of this table." + widen);
    }
 
    /**
@@ -793,8 +857,9 @@ public class WorksheetTableService {
 
    /**
     * Probe whether a freshly-built worksheet table can actually execute, without exporting any data.
-    * Runs the table in {@code LIVE_MODE} and forces the first data row so lazily-evaluated expression
-    * columns (notably JS) actually run, then inspects the result for a failed-query fallback lens.
+    * Runs the table in {@code LIVE_MODE} and reads up to {@link #PROBE_ROWS} rows so lazily-evaluated
+    * expression columns (JS, or a SQL expression the database evaluates per row) actually run, then
+    * inspects the result for a failed-query fallback lens or a recorded load failure.
     * Any failure propagates (the caller maps it to {@code success=false} + {@code errorMessage}).
     *
     * <p>Why {@code LIVE_MODE} rather than {@code RUNTIME_MODE}: a failed query is degraded to a
@@ -805,7 +870,8 @@ public class WorksheetTableService {
     * {@code getTableLens} (LIVE re-swallows it at doGetTableLens), so {@code checkFailedQuery} must
     * be called actively.
     */
-   private void probeExecutable(Worksheet worksheet, AbstractTableAssembly table, Principal user)
+   private void probeExecutable(Worksheet worksheet, AbstractTableAssembly table, Principal user,
+                                String culprits)
       throws Exception
    {
       AssetQuerySandbox box = new AssetQuerySandbox(worksheet);
@@ -815,16 +881,7 @@ public class WorksheetTableService {
          TableLens lens = box.getTableLens(table.getAbsoluteName(), AssetQuerySandbox.LIVE_MODE);
 
          if(lens != null) {
-            // Force the first data row (row 0 = header, row 1 = first data row) so lazily-evaluated
-            // expression columns actually run — a JS column only fails when a row is produced.
-            lens.moreRows(1);
-
-            // Throws IllegalArgumentException(raw cause) when the lens chain carries a failed-query
-            // fallback — the unified signal for SQL and expression failures alike. Pass false so the
-            // real cause is surfaced verbatim instead of the expression-specific failedQueryError
-            // message, which would misdirect for a raw SQL query table or an infra error.
-            // WizVsService is in this same package.
-            WizVsService.checkFailedQuery(lens, false);
+            readProbeRows(table.getName(), culprits, lens);
 
             // A query that runs is not yet a query that produces what this table promises — see
             // checkProducedColumns.
@@ -834,6 +891,76 @@ public class WorksheetTableService {
       finally {
          box.dispose();
       }
+   }
+
+   /**
+    * How many rows (header included) the execution probe reads. {@code createTables} runs the
+    * worksheet with an unlimited design row count, so the read is capped here: enough to reach a
+    * failure on any row of a realistic table without scanning a large one. A row that only fails
+    * beyond this cap is not seen at build time; the CSV export reports it with its cause.
+    */
+   static final int PROBE_ROWS = 10_000;
+
+   /**
+    * Reads the probe's rows and fails on what that read reveals. Package-private for unit testing.
+    */
+   static void readProbeRows(String tableName, String culprits, TableLens lens) {
+      // Read the rows (row 0 = header) so lazily-evaluated expression columns actually run: a JS
+      // column only fails when a row is produced, and a sql:true expression that is valid SQL but
+      // fails when the database evaluates a row (CAST of text to INTEGER, a division by zero)
+      // fails in the result set, not at prepare time. Reading one row would only see a failure on
+      // the first row and race the background loader for a later one (Bug #83813), hence
+      // PROBE_ROWS.
+      lens.moreRows(PROBE_ROWS);
+
+      // Throws IllegalArgumentException(raw cause) when the lens chain carries a failed-query
+      // fallback — the unified signal for SQL and expression failures alike. Pass false so the
+      // real cause is surfaced verbatim instead of the expression-specific failedQueryError
+      // message, which would misdirect for a raw SQL query table or an infra error.
+      // WizVsService is in this same package.
+      WizVsService.checkFailedQuery(lens, false);
+
+      // A database error raised while the rows are read does not throw out of moreRows or degrade
+      // to a failed-query lens: the lens just stops, with the error recorded.
+      checkLoadFailure(tableName, culprits, lens);
+   }
+
+   /**
+    * Fails the build when the rows the probe read stopped on a recorded load failure, naming the
+    * table, the columns that are evaluated at read time and the root cause.
+    */
+   static void checkLoadFailure(String tableName, String culprits, TableLens lens) {
+      String cause = RawDataService.loadFailureCause(lens);
+
+      if(cause != null) {
+         throw new IllegalArgumentException(
+            "Table '" + tableName + "' cannot be built: its query failed while its rows were " +
+            "being read" + (culprits.isEmpty() ? "" : " (evaluating " + culprits + ")") + ": " +
+            cause);
+      }
+   }
+
+   /** The read-time columns of a request, for the probe's failure message. */
+   static String probeCulprits(WorksheetTable request) {
+      List<String> names = new ArrayList<>();
+
+      if(request.getExpressionColumns() != null) {
+         for(WorksheetTable.ExpressionColumnInfo info : request.getExpressionColumns()) {
+            names.add("expression column '" + info.getName() + "'");
+         }
+      }
+
+      if(request.getWindowColumns() != null) {
+         for(WorksheetTable.WindowColumnInfo info : request.getWindowColumns()) {
+            names.add("window column '" + info.getName() + "'");
+         }
+      }
+
+      if("sql query table".equals(request.getTableType())) {
+         names.add("its SQL");
+      }
+
+      return String.join(", ", names);
    }
 
    /**
@@ -1046,10 +1173,14 @@ public class WorksheetTableService {
 
    /**
     * Reassigns the worksheet's primary table after its previous primary was deleted.
-    * Only acts when exactly one remaining table has no other remaining table depending
-    * on it (an unambiguous leaf) — mirrors the "don't guess" convention used when a
-    * batch's intended primary fails to build (see {@code addOneTable}): zero or multiple
-    * candidates leave the worksheet without a primary rather than silently picking one.
+    * A table with no other remaining table depending on it is a leaf. A single visible leaf
+    * becomes the primary. With several visible leaves (one terminal table per wiz generation)
+    * the leaf carrying the highest {@code _<n>} generation suffix wins, but only when exactly
+    * one leaf has that generation: a failed generation's tables are deleted, so the highest
+    * surviving generation is the last committed one and its terminal is the previous primary.
+    * Any other case (no suffixes, a tie, a hidden sole leaf) keeps the "don't guess"
+    * convention used when a batch's intended primary fails to build (see {@code addOneTable}):
+    * the worksheet is left without a primary.
     */
    // Package-private (not private) so WorksheetTableServiceDeleteTablesTest can exercise it
    // directly, mirroring the shouldProbe/applyWindowColumns test convention in this package.
@@ -1066,8 +1197,41 @@ public class WorksheetTableService {
          }
       }
 
+      // a primary is never hidden: if the sole leaf is hidden from viewsheets, leave the
+      // worksheet without a primary rather than creating a hidden one
       if(leaves.size() == 1) {
-         worksheet.setPrimaryAssembly(leaves.get(0));
+         if(((TableAssembly) worksheet.getAssembly(leaves.get(0))).isVisibleTable()) {
+            worksheet.setPrimaryAssembly(leaves.get(0));
+         }
+
+         return;
+      }
+
+      int top = -1;
+      String topLeaf = null;
+      boolean tie = false;
+
+      for(String leaf : leaves) {
+         Integer generation = MetadataApiService.parseGeneration(leaf);
+
+         if(generation == null ||
+            !((TableAssembly) worksheet.getAssembly(leaf)).isVisibleTable())
+         {
+            continue;
+         }
+
+         if(generation > top) {
+            top = generation;
+            topLeaf = leaf;
+            tie = false;
+         }
+         else if(generation == top) {
+            tie = true;
+         }
+      }
+
+      if(topLeaf != null && !tie) {
+         worksheet.setPrimaryAssembly(topLeaf);
       }
    }
 
@@ -1613,15 +1777,17 @@ public class WorksheetTableService {
       // extended into query.setMaxRows (see above). max(20, sampleRows) because a caller asking for
       // sample rows must actually get that many; the probe otherwise needs only enough rows to
       // resolve column structure, for which 20 is ample.
+      // The hint applies to connectors that return a table lens. A REST table is not bounded by it:
+      // it reads TabularQuery.getDiscoveryRows rows, which follows the maxRows persisted above.
       VariableTable probeVars = new VariableTable();
       probeVars.put(XQuery.HINT_MAX_ROWS,
                     String.valueOf(Math.max(20, src.getSampleRows() == null ? 0 : src.getSampleRows())));
 
       // Clear any user-message residue from an earlier table in this same batch. createTables loops
       // over every requested table on ONE thread and nothing clears CoreTool's per-thread message
-      // list between iterations (see recoveredExceptionDetail) — without this, a message left behind
+      // list between iterations (see TabularProbeCause) — without this, a message left behind
       // by an earlier table's connector could be read below and misattributed to THIS table's probe.
-      CoreTool.clearUserMessage();
+      TabularProbeCause.beginProbe();
 
       // A null QueryManager, matching what TabularTableAssembly.dependencyChanged passes and what
       // buildSqlTable uses for its own column resolution. Taking an AssetQuerySandbox instead would
@@ -1637,7 +1803,11 @@ public class WorksheetTableService {
       // the table and renders nothing.
       ColumnSelection columns = table.getColumnSelection(false);
 
-      if(columns == null || columns.getAttributeCount() == 0) {
+      // A failed probe is refused even when metadata-derived columns exist, so a request that
+      // never read data does not become a table of zero rows.
+      if(query.getProperty("wizLoadColumnsError") != null || columns == null ||
+         columns.getAttributeCount() == 0)
+      {
          throw new IllegalArgumentException(emptyColumnsMessage(query, dsName, probeDesc));
       }
 
@@ -1650,18 +1820,18 @@ public class WorksheetTableService {
     * non-null iff the request returned a parseable body (see {@link #applyResponseShape}, which
     * reads the same slot on the success path — the copy-back in {@code TabularHandler.execute} that
     * fills it runs unconditionally, before the success/failure branch). Both branches may carry an
-    * appended exception detail when the connector recovered one — see {@link #recoveredExceptionDetail}.
+    * appended exception detail when the connector recovered one — see {@link TabularProbeCause}.
     * The no-shape branch may also carry a {@code wizLoadColumnsError} clause (added by #5137,
     * {@code TabularTableAssembly.loadColumnSelection}'s own catch) — a disjoint third source: it
-    * fires when {@code loadOutputColumns} THROWS, {@code recoveredExceptionDetail}'s source fires
+    * fires when {@code loadOutputColumns} THROWS, {@code TabularProbeCause}'s source fires
     * when the REST runner's own fetch loop caught the exception internally and returned normally,
     * and the shape-present branch fires when nothing failed at all. All three are kept; see
-    * {@link #recoveredExceptionDetail}'s doc for what happens when the first two name the same
+    * {@link TabularProbeCause}'s doc for what happens when the first two name the same
     * underlying exception.
     *
     * <p>Sanitized ONCE, at this single return point, rather than ingredient-by-ingredient: every
     * piece assembled below can originate from data the connector or the caller controls — the
-    * response shape's own field NAMES (not just its leaf values — see {@link #singleArrayFieldHint}'s
+    * response shape's own field NAMES (not just its leaf values — see {@code singleArrayFieldHint}'s
     * sibling, {@code JsonShapeDistiller.objectShape}, which carries a response's real field names
     * through verbatim), the effective row path (a caller-supplied {@code jsonPath}), {@code
     * probeDesc} (caller-supplied parameter values), {@code wizLoadColumnsError} (also an unsanitized
@@ -1672,137 +1842,33 @@ public class WorksheetTableService {
     * adds; sanitizing each ingredient separately is right only until someone adds one more.</p>
     */
    private String emptyColumnsMessage(TabularQuery query, String dsName, String probeDesc) {
-      Object shape = query.getResponseShape();
       // Cleared before every attempt by TabularTableAssembly.loadColumnSelection (see that method),
       // so non-null here means loadOutputColumns actually threw during THIS probe, not a stale
       // value from an earlier call on a reused query instance.
       Object loadError = query.getProperty("wizLoadColumnsError");
-      String detail = recoveredExceptionDetail(loadError);
+      TabularProbeCause cause = TabularProbeCause.read(query, loadError);
+      String detail = cause.detail();
+      String zeroRows = TabularProbeCause.zeroRowsClause(query, loadError, cause);
       String message;
 
-      if(shape == null) {
+      if(zeroRows == null) {
          String loadErrorClause = loadError == null ? "" : " (" + loadError + ")";
 
          message = "The query on '" + dsName + "' returned no columns" + loadErrorClause +
             ". Parameters sent: " + probeDesc +
             ". Check them against GET /api/wiz/tabular/query-schema — in particular that each " +
-            "one applies to the others, since one that does not is stored and never read — and " +
-            "that the data source's credentials are valid; the underlying cause is in the " +
-            "server log for this request." + detail;
+            "one applies to the others, since one that does not is stored and never read" +
+            // when the connector named the cause, do not send the caller to credentials
+            (detail.isEmpty() ?
+               " — and that the data source's credentials are valid; the underlying cause is " +
+               "in the server log for this request." : ".") + detail;
       }
       else {
-         String rowPath = effectiveRowPath(query);
-         String rowPathClause = rowPath == null ? "" : " Rows were read from '" + rowPath + "'.";
-         String truncatedClause = query.isResponseShapeTruncated()
-            ? " (capped — some fields may be missing from this description)" : "";
-         String hint = singleArrayFieldHint(shape, rowPath);
-         String hintClause = hint == null ? "" : " The rows look like they belong at '" + hint + "'.";
-
-         message = "The query on '" + dsName + "' completed successfully and returned a response, " +
-            "but selected zero rows — for a JSON REST endpoint, columns are derived from the rows " +
-            "returned, so zero rows means zero columns." + rowPathClause + " The response's shape " +
-            "was: " + shape + truncatedClause + "." + hintClause + " Parameters sent: " + probeDesc +
-            ". This is not a connection or credentials problem — the request itself succeeded. If " +
-            "this is unexpected, check the parameters (especially any date range or id filter) " +
-            "against the endpoint's actual data." + detail;
+         message = "The query on '" + dsName + "' " + zeroRows + " Parameters sent: " + probeDesc +
+            "." + detail;
       }
 
-      return singleLine(message);
-   }
-
-   /**
-    * Collapse to one line. Applied exactly once, to the fully-assembled {@code
-    * emptyColumnsMessage} — see that method's doc for why sanitizing the whole is preferred over
-    * sanitizing each ingredient that might carry connector- or caller-controlled text.
-    */
-   private static String singleLine(String message) {
-      return message.replace('\n', ' ').replace('\r', ' ');
-   }
-
-   /**
-    * The connector's own answer to "where are the rows", when it has one — reflective, so core never
-    * imports a connector type such as {@code RestJsonQuery}. Returns null for any connector with no
-    * such method (ServerFile, a generic non-JSON connector, ...), which the caller must treat as
-    * "omit the clause," never as "assume '$'."
-    */
-   private String effectiveRowPath(TabularQuery query) {
-      try {
-         Object path = query.getClass().getMethod("getValidJsonPath").invoke(query);
-         return path instanceof String s && !s.isBlank() ? s : null;
-      }
-      catch(Exception ex) {
-         return null;
-      }
-   }
-
-   /**
-    * A best-effort suggestion for where rows actually are, used only when the response's shape
-    * names exactly one top-level field holding an array — an object with two or more array-valued
-    * fields, or none, is ambiguous and returns null rather than guess: a wrong guess is worse than
-    * no hint. Also null when the candidate is already what {@code rowPath} points to, since then
-    * there is nothing new to tell the caller.
-    */
-   private String singleArrayFieldHint(Object shape, String rowPath) {
-      if(shape instanceof List<?>) {
-         return "$".equals(rowPath) ? null : "$";
-      }
-
-      if(!(shape instanceof Map<?, ?> map)) {
-         return null;
-      }
-
-      String onlyArrayField = null;
-
-      for(Map.Entry<?, ?> entry : map.entrySet()) {
-         if(entry.getValue() instanceof List) {
-            if(onlyArrayField != null) {
-               return null;
-            }
-
-            onlyArrayField = String.valueOf(entry.getKey());
-         }
-      }
-
-      if(onlyArrayField == null) {
-         return null;
-      }
-
-      String candidate = "$." + onlyArrayField + "[*]";
-      return candidate.equals(rowPath) ? null : candidate;
-   }
-
-   /**
-    * The connector's own exception detail, if it recovered and reported one during the probe just
-    * run — see {@code AbstractQueryRunner.logException}, relayed onto this thread by
-    * {@code AbstractRestRuntime.runQuery}'s worker-thread handoff. {@code UserMessage.merge()} joins
-    * multiple recovered messages with '\n', so this can itself carry an embedded newline — left
-    * un-sanitized HERE deliberately: {@link #emptyColumnsMessage} sanitizes the whole assembled
-    * message exactly once, at its single return point, rather than each ingredient sanitizing
-    * itself.
-    *
-    * @param alreadyReported the {@code wizLoadColumnsError} value already folded into the message
-    *                        being assembled, or null. Both sources ultimately read
-    *                        {@code Throwable.getMessage()} off the same exception when {@code
-    *                        loadOutputColumns} itself throws (as opposed to the runner's own fetch
-    *                        loop swallowing it internally, which is the case this source exists
-    *                        for) — when {@code alreadyReported}'s text is already present in what
-    *                        this source recovered, the suffix is omitted so the same sentence is
-    *                        not printed twice.
-    */
-   private String recoveredExceptionDetail(Object alreadyReported) {
-      UserMessage msg = CoreTool.getUserMessage();
-
-      if(msg == null || msg.getMessage() == null || msg.getMessage().isBlank()) {
-         return "";
-      }
-
-      String oneLine = msg.getMessage().trim();
-
-      if(alreadyReported != null && oneLine.contains(String.valueOf(alreadyReported).trim())) {
-         return "";
-      }
-
-      return " The connector reported: " + oneLine;
+      return TabularProbeCause.singleLine(message);
    }
 
    /**
@@ -2666,6 +2732,10 @@ public class WorksheetTableService {
       ColumnSelection cs = table.getColumnSelection(true);
       ColumnSelection privateCs = table.getColumnSelection(false);
 
+      // Resolve every group/aggregate/secondary field BEFORE mutating the private selection, so a
+      // refused request leaves the table (and any column ref shared with its base) untouched.
+      requireAggregateFieldsResolve(cs, groups, aggregates);
+
       if(groups != null) {
          for(WorksheetTable.GroupByFieldInfo grp : groups) {
             DataRef ref = cs.getAttribute(grp.getFieldName());
@@ -2857,6 +2927,76 @@ public class WorksheetTableService {
       }
    }
 
+   /** Maximum number of available column names listed in an unresolved-field message. */
+   private static final int MAX_LISTED_COLUMNS = 30;
+
+   /**
+    * Fails when a group-by field, aggregate field or two-column secondary field of the request does
+    * not resolve in the table's column selection. Silently skipping it would build a table with no
+    * GROUP BY or no measure and report success. The message is a single line (a multi-line message
+    * is truncated downstream) and names the offending field as the caller spelled it.
+    */
+   private static void requireAggregateFieldsResolve(
+      ColumnSelection cs, List<WorksheetTable.GroupByFieldInfo> groups,
+      List<WorksheetTable.AggregateFieldInfo> aggregates)
+   {
+      if(groups != null) {
+         for(int i = 0; i < groups.size(); i++) {
+            String name = groups.get(i).getFieldName();
+
+            if(Tool.isEmptyString(name) || !(cs.getAttribute(name) instanceof ColumnRef)) {
+               throw unresolvedAggregateField("aggregateInfo.groups[" + i + "].fieldName", name, cs);
+            }
+         }
+      }
+
+      if(aggregates != null) {
+         for(int i = 0; i < aggregates.size(); i++) {
+            WorksheetTable.AggregateFieldInfo agg = aggregates.get(i);
+            String name = agg.getFieldName();
+
+            if(Tool.isEmptyString(name) || cs.getAttribute(name) == null) {
+               throw unresolvedAggregateField(
+                  "aggregateInfo.aggregates[" + i + "].fieldName", name, cs);
+            }
+
+            AggregateFormula formula = AggregateFormula.getFormula(agg.getFormula());
+            String secondary = agg.getSecondaryField();
+
+            if(formula != null && formula.isTwoColumns() && !Tool.isEmptyString(secondary) &&
+               cs.getAttribute(secondary) == null)
+            {
+               throw unresolvedAggregateField(
+                  "aggregateInfo.aggregates[" + i + "].secondaryField", secondary, cs);
+            }
+         }
+      }
+   }
+
+   private static IllegalArgumentException unresolvedAggregateField(
+      String where, String name, ColumnSelection cs)
+   {
+      StringBuilder available = new StringBuilder();
+      int count = cs.getAttributeCount();
+
+      for(int i = 0; i < count && i < MAX_LISTED_COLUMNS; i++) {
+         if(i > 0) {
+            available.append(", ");
+         }
+
+         available.append(cs.getAttribute(i).getName());
+      }
+
+      if(count > MAX_LISTED_COLUMNS) {
+         available.append(", ... (").append(count - MAX_LISTED_COLUMNS).append(" more)");
+      }
+
+      String shown = Tool.isEmptyString(name) ? "(empty)" : "'" + name + "'";
+      String message = where + " " + shown + " is not a column of this table, so the GROUP BY " +
+         "or measure would be dropped. Available columns: " + available;
+      return new IllegalArgumentException(message.replaceAll("[\r\n]+", " "));
+   }
+
    // ─── Condition list ───────────────────────────────────────────────────────
 
    /**
@@ -2918,6 +3058,24 @@ public class WorksheetTableService {
       return list;
    }
 
+   /**
+    * Applies a request's ranking condition. A lone leaf without {@code of} is the classic "rank
+    * this column by itself" shape. Anything else, a leaf with {@code of} or two or more leaves, goes
+    * through {@link #applyNestedRankings} and the shared evaluability guard: the engine applies only
+    * one of several independent rankings, so a list it would silently ignore is refused, naming
+    * {@code rankingCondition}, rather than stored.
+    */
+   void applyRankingCondition(TableAssembly table, List<WorksheetTable.ConditionItem> items) {
+      if(hasRankingOf(items) || items.size() >= 2) {
+         applyNestedRankings(table, items);
+      }
+      else {
+         ConditionList rankList = buildRankingConditionList(
+            table.getColumnSelection(true), items, table.getColumnSelection(false));
+         table.setRankingConditionList(rankList);
+      }
+   }
+
    // Package-private for unit testing (WorksheetTableServiceConditionTest).
    ConditionList buildRankingConditionList(ColumnSelection columns,
                                            List<WorksheetTable.ConditionItem> items,
@@ -2936,6 +3094,87 @@ public class WorksheetTableService {
       }
 
       return list;
+   }
+
+   private static boolean hasRankingOf(List<WorksheetTable.ConditionItem> items) {
+      return items.stream().anyMatch(i -> i.getOf() != null && !i.getOf().isBlank());
+   }
+
+   /**
+    * Ranking leaves that carry {@code of}: each ranks a group column by an aggregate, the shape
+    * {@code set_rankings} builds (GroupRef + AggregateRef). Routed through
+    * {@link WorksheetMutationSupport#setRankings} so the evaluability guard and the item
+    * construction are shared. Anything the engine would not apply is refused here, naming
+    * {@code rankingCondition}, rather than stored and silently ignored.
+    */
+   void applyNestedRankings(TableAssembly table,
+                                    List<WorksheetTable.ConditionItem> items)
+   {
+      List<WorksheetMutationSupport.RankingSpec> specs = new ArrayList<>();
+
+      for(int i = 0; i < items.size(); i++) {
+         WorksheetTable.ConditionItem item = items.get(i);
+         String at = "rankingCondition[" + i + "]";
+
+         if(item.getField() == null || item.getField().isBlank()) {
+            throw new IllegalArgumentException(at + ": 'field' (the group column) is required");
+         }
+
+         if(!"TOP_N".equals(item.getOperation()) && !"BOTTOM_N".equals(item.getOperation())) {
+            throw new IllegalArgumentException(
+               at + ": operation must be TOP_N or BOTTOM_N, got: " + item.getOperation());
+         }
+
+         if(item.getDateGroupLevel() != null) {
+            throw new IllegalArgumentException(
+               at + ": dateGroupLevel is not supported on a ranking with 'of'");
+         }
+
+         if(item.getConditionLevel() > 0) {
+            throw new IllegalArgumentException(
+               at + ": rankings with 'of' cannot be nested inside a condition group");
+         }
+
+         if("or".equalsIgnoreCase(item.getJunction())) {
+            throw new IllegalArgumentException(
+               at + ": rankings are always combined with 'and'; 'or' is not supported");
+         }
+
+         Object n = null;
+
+         if(item.getValues() != null && !item.getValues().isEmpty()) {
+            WorksheetTable.WorksheetConditionValue v = item.getValues().get(0);
+
+            if("VALUE".equals(v.getType()) && v.getValue() != null) {
+               n = v.getValue() instanceof Number num ? (Object) num.intValue() : v.getValue().toString();
+            }
+         }
+
+         if(n == null) {
+            throw new IllegalArgumentException(
+               at + ": N is required as values[0] {type:\"VALUE\", value:<integer>}");
+         }
+
+         specs.add(new WorksheetMutationSupport.RankingSpec(
+            item.getField(), n, item.getOperation(), false, item.getOf()));
+      }
+
+      String why = WorksheetMutationSupport.unevaluableRankingsReason(table, specs);
+
+      if(why != null) {
+         throw new IllegalArgumentException(
+            "rankingCondition: a ranking with 'of' is only supported on a grouped table with each " +
+            "ranking on a different group column and an 'of' aggregate (" + why + "). Use " +
+            "aggregateInfo to group the table, give every ranking a distinct group column and an " +
+            "'of' aggregate, or drop 'of' to rank a single column by itself.");
+      }
+
+      try {
+         WorksheetMutationSupport.setRankings(table, specs);
+      }
+      catch(IllegalArgumentException ex) {
+         throw new IllegalArgumentException("rankingCondition: " + ex.getMessage(), ex);
+      }
    }
 
    /** True if any item in {@code items} carries a {@code dateGroupLevel}. Null-safe. */
@@ -2998,14 +3237,21 @@ public class WorksheetTableService {
                                            ColumnSelection columns,
                                            ColumnSelection privateCs)
    {
+      // Fail loud like appendConditionItem: a silent skip left an empty ranking list (no
+      // ranking applied) or a dangling JunctionOperator, losing the caller's intent without a signal.
       if(item.getField() == null || item.getOperation() == null) {
-         return;
+         throw new IllegalArgumentException(
+            "rankingCondition is missing a field or operation (field=" + item.getField() +
+            ", operation=" + item.getOperation() + ").");
       }
 
       DataRef ref = columns.getAttribute(item.getField());
 
       if(ref == null) {
-         return;
+         throw new IllegalArgumentException(
+            "rankingCondition references column \"" + item.getField() + "\" which is not in " +
+            "the table's column selection. Reference a column or aggregate output exactly as it " +
+            "appears in the selection.");
       }
 
       ref = applyDateGroupLevel(ref, item.getDateGroupLevel(), privateCs);
@@ -3105,6 +3351,7 @@ public class WorksheetTableService {
       // level deeper so it forms a self-contained "(> OR =)" group. A single-op condition is
       // unchanged (keeps the item's level).
       int opLevel = ops.size() > 1 ? item.getConditionLevel() + 1 : item.getConditionLevel();
+
       boolean firstOp = true;
 
       for(int op : ops) {
@@ -3114,6 +3361,13 @@ public class WorksheetTableService {
          }
 
          firstOp = false;
+
+         if(op == XCondition.DATE_IN && isNamedRangeOperand(item)) {
+            list.append(new ConditionItem(
+               ref, resolveDateInRange(item, worksheet), opLevel));
+            continue;
+         }
+
          AssetCondition ac = new AssetCondition();
          ac.setOperation(op);
          ac.setType(dataType);
@@ -3126,6 +3380,55 @@ public class WorksheetTableService {
          }
 
          list.append(new ConditionItem(ref, ac, opLevel));
+      }
+   }
+
+   /**
+    * True when a DATE_IN condition names a date range (a VALUE label such as "Last year"), as
+    * opposed to an expression, session variable or other operand that has its own handling.
+    */
+   private static boolean isNamedRangeOperand(WorksheetTable.ConditionItem item) {
+      List<WorksheetTable.WorksheetConditionValue> values = item.getValues();
+
+      if(values == null || values.size() != 1) {
+         return true;
+      }
+
+      String type = values.get(0) == null ? null : values.get(0).getType();
+      return type == null || "VALUE".equals(type);
+   }
+
+   /**
+    * Resolves a DATE_IN label to the date condition that carries its relative meaning. A label
+    * stored as a plain string is converted to a timestamp on every XML read, so "Last year" and
+    * "This year" would both read back as the moment the worksheet was loaded.
+    *
+    * @throws IllegalArgumentException naming the field when the condition does not carry exactly
+    *                                  one label, or the label is not a known date range.
+    */
+   private static XCondition resolveDateInRange(WorksheetTable.ConditionItem item,
+                                                Worksheet worksheet)
+   {
+      List<WorksheetTable.WorksheetConditionValue> values = item.getValues();
+
+      if(values == null || values.size() != 1) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + item.getField() + "\": DATE_IN takes exactly one date range name " +
+            "(e.g. \"Last year\"), got " + (values == null ? 0 : values.size()) +
+            ". Use BETWEEN for an explicit from/to pair.");
+      }
+
+      Object label = values.get(0) == null ? null : values.get(0).getValue();
+
+      try {
+         XCondition resolved = DateInConditionResolver.resolve(
+            worksheet, label == null ? null : label.toString().trim());
+         resolved.setNegated(item.isNegated());
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + item.getField() + "\": " + e.getMessage());
       }
    }
 

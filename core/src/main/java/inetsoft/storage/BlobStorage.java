@@ -20,6 +20,7 @@ package inetsoft.storage;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.internal.cluster.DistributedLong;
+import inetsoft.sree.security.OrgIdChangeGuard;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
@@ -257,6 +258,24 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
    }
 
    /**
+    * Refuses a write to an organization whose id is being changed (Bug #79856). The blob stores
+    * of an organization are named {@code <org id>__<name>}, and the data space is one store with
+    * the organization's paths in it.
+    */
+   final void checkWritable(String path) {
+      if(DATA_SPACE_ID.equals(id)) {
+         OrgIdChangeGuard.checkWritablePath(path);
+      }
+      else {
+         int index = id.indexOf("__");
+
+         if(index > 0) {
+            OrgIdChangeGuard.checkWritable(id.substring(0, index));
+         }
+      }
+   }
+
+   /**
     * Copies an existing blob to a temporary file.
     *
     * @param blob the blob to copy.
@@ -276,6 +295,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
     * @throws IOException if an I/O error occurs.
     */
    public final void createDirectory(String path, T metadata) throws IOException {
+      checkWritable(path);
       Blob<T> blob = new Blob<>(path, null, 0L, Instant.now(), metadata);
 
       try {
@@ -334,6 +354,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
     * @throws IOException if an I/O error occurs.
     */
    public final void delete(String path) throws IOException {
+      checkWritable(path);
       BlobLock lock;
 
       try {
@@ -380,6 +401,10 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
          return;
       }
 
+      for(String path : paths) {
+         checkWritable(path);
+      }
+
       try {
          Set<String> digestsToDelete = cluster.submit(
             id, new DeleteAllBlobTask<T>(id, paths)).get(60L, TimeUnit.SECONDS);
@@ -402,6 +427,8 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
     * @throws IOException if an I/O error occurs.
     */
    public final void rename(String oldPath, String newPath) throws IOException {
+      checkWritable(oldPath);
+      checkWritable(newPath);
       try {
          cluster.submit(id, new RenameBlobTask<>(id, oldPath, newPath)).get(10L, TimeUnit.SECONDS);
       }
@@ -429,6 +456,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
     * @throws IOException if an I/O error occurs.
     */
    public final void copy(String oldPath, String newPath) throws IOException {
+      checkWritable(newPath);
       try {
          cluster.submit(id, new CopyBlobTask<>(id, oldPath, newPath)).get(10L, TimeUnit.SECONDS);
       }
@@ -626,7 +654,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
       eventExecutor.shutdown();
       // the events already queued still run after the shutdown, on the event thread, and are not
       // waited for here. The executor is kept until they have run, see awaitClosedEventExecutors()
-      CLOSED_EVENT_EXECUTORS.removeIf(ExecutorService::isTerminated);
+      CLOSED_EVENT_EXECUTORS.removeIf(ThreadPoolExecutor::isTerminated);
 
       if(!eventExecutor.isTerminated()) {
          CLOSED_EVENT_EXECUTORS.add(eventExecutor);
@@ -649,6 +677,16 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
    }
 
    /**
+    * Marks the key-value store of this storage as closed by the shutdown of the node, not by an
+    * eviction. Bug #81573, see {@link LocalKeyValueStorage#markShutdown()}.
+    */
+   void markShutdown() {
+      if(storage instanceof LocalKeyValueStorage<?> local) {
+         local.markShutdown();
+      }
+   }
+
+   /**
     * Waits until the event executors of the closed blob storages have run the events that were
     * queued when they were closed. Tests call it through {@code BlobStorageTestSupport} at a
     * Spring context boundary, so that a closed context's listeners cannot look up beans in the
@@ -663,12 +701,42 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
    static boolean awaitClosedEventExecutors(long timeout, TimeUnit unit)
       throws InterruptedException
    {
+      return awaitClosedEventExecutors(timeout, unit, null);
+   }
+
+   /**
+    * Bug #79131. Same as {@link #awaitClosedEventExecutors(long, TimeUnit)}, and gives a stuck
+    * executor a worker. A submit that races {@code shutdown()} can leave a shut-down executor with
+    * queued events and no worker (the submitter reserved the worker slot, the other submit queued
+    * without adding a worker, then {@code shutdown()} landed and the slot was released), which
+    * would never terminate. {@code prestartCoreThread()} starts the worker that drains the queue,
+    * and is repeated every slice because the slot may be reserved at that moment.
+    *
+    * @param stuck receives the {@code toString()} of the executors that did not terminate, may
+    *              be {@code null}.
+    */
+   static boolean awaitClosedEventExecutors(long timeout, TimeUnit unit, StringBuilder stuck)
+      throws InterruptedException
+   {
       long deadline = System.nanoTime() + unit.toNanos(timeout);
+      long slice = TimeUnit.MILLISECONDS.toNanos(50);
 
-      for(ExecutorService executor : CLOSED_EVENT_EXECUTORS) {
-         long remaining = Math.max(deadline - System.nanoTime(), 0L);
+      for(ThreadPoolExecutor executor : CLOSED_EVENT_EXECUTORS) {
+         boolean terminated;
 
-         if(!executor.awaitTermination(remaining, TimeUnit.NANOSECONDS)) {
+         do {
+            executor.prestartCoreThread();
+            long remaining = Math.max(deadline - System.nanoTime(), 0L);
+            terminated = executor.awaitTermination(Math.min(remaining, slice),
+                                                   TimeUnit.NANOSECONDS);
+         }
+         while(!terminated && System.nanoTime() < deadline);
+
+         if(!terminated) {
+            if(stuck != null) {
+               stuck.append(executor);
+            }
+
             CLOSED_EVENT_EXECUTORS.clear();
             return false;
          }
@@ -677,6 +745,14 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
       }
 
       return true;
+   }
+
+   private static ThreadPoolExecutor createEventExecutor() {
+      ThreadPoolExecutor executor = new ThreadPoolExecutor(
+         1, 1, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+         r -> new GroupedThread(r, "BlobStorageEvent"));
+      executor.allowCoreThreadTimeOut(true);
+      return executor;
    }
 
    /**
@@ -741,11 +817,15 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
       new ConcurrentSkipListSet<>(Comparator.comparing(Listener::hashCode));
    private final String lockHost;
    private volatile boolean isClosed = false;
-   private final ExecutorService eventExecutor =
-      Executors.newSingleThreadExecutor(r -> new GroupedThread(r, "BlobStorageEvent"));
+   // a ThreadPoolExecutor, not Executors.newSingleThreadExecutor(), so that a test barrier can
+   // call prestartCoreThread() (bug #79131). The core thread is not kept alive when idle, which
+   // also lets a storage that is never closed release its thread once it is unreachable (the
+   // newSingleThreadExecutor wrapper shut the pool down from a cleaner).
+   private final ThreadPoolExecutor eventExecutor = createEventExecutor();
    // the event executors of the closed storages that may still be running queued events
-   private static final Set<ExecutorService> CLOSED_EVENT_EXECUTORS =
+   private static final Set<ThreadPoolExecutor> CLOSED_EVENT_EXECUTORS =
       ConcurrentHashMap.newKeySet();
+   private static final String DATA_SPACE_ID = "dataSpace";
    private static final Logger LOG = LoggerFactory.getLogger(BlobStorage.class);
 
    private final KeyValueStorage.Listener<Blob<T>> listener = new KeyValueStorage.Listener<>() {

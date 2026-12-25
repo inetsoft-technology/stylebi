@@ -20,6 +20,8 @@ package inetsoft.web.admin.ai.dashboard;
 import inetsoft.sree.security.*;
 import inetsoft.sree.web.dashboard.*;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.util.DefaultIdentity;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.audit.AdminChangeRecord;
@@ -27,6 +29,7 @@ import inetsoft.web.admin.ai.AdminIdentityRefs;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.PlanHashInputs;
 import inetsoft.web.admin.ai.ResolvedPlan;
+import inetsoft.web.admin.ai.StorageBackupPolicy;
 import inetsoft.web.admin.ai.TaskAuditToken;
 import inetsoft.web.admin.content.repository.RepositoryDashboardService;
 import inetsoft.web.admin.content.repository.model.RepositoryDashboardSettingsModel;
@@ -140,7 +143,7 @@ public class DashboardChangePlanService {
       }
 
       List<PlanChange> changes = new ArrayList<>();
-      Set<String> seenKeys = new HashSet<>();
+      SeenKeys seenKeys = new SeenKeys();
       int index = 0;
 
       for(DashboardChangeRequest change : req.getChanges()) {
@@ -152,12 +155,24 @@ public class DashboardChangePlanService {
       boolean requiresAgentSignoff = changes.stream()
          .anyMatch(c -> AdminChangeRecord.RISK_HIGH.equals(c.risk()));
       String planHash = hash(changes);
-      return new ResolvedPlan(task, Collections.unmodifiableList(changes), true,
+      // requiresStorageBackup: every update, delete and folder reorder has a captured undo in
+      // DashboardChangesetApplyService (a delete re-creates the binding and its permissions), so
+      // the whole-storage snapshot adds nothing. A create is the exception: it appends to the
+      // identity's dashboard list, which its rollback does not undo, so any plan containing a
+      // create keeps the snapshot (Bug #80826, see StorageBackupPolicy).
+      boolean requiresBackup =
+         StorageBackupPolicy.requiresBackup(req.getChanges(), c -> !isCreate(c));
+      return new ResolvedPlan(task, Collections.unmodifiableList(changes), requiresBackup,
                               requiresAgentSignoff, planHash, TaskAuditToken.issue(planHash, task));
    }
 
+   private boolean isCreate(DashboardChangeRequest change) {
+      return DashboardChangeRequest.UNIT_DASHBOARD.equalsIgnoreCase(change.getUnitType().trim()) &&
+         DashboardChangeRequest.VERB_CREATE.equals(requireDashboardVerb("change", change.getVerb()));
+   }
+
    private PlanChange resolveOne(String label, DashboardChangeRequest change, Principal user,
-                                 Set<String> seenKeys) throws Exception
+                                 SeenKeys seenKeys) throws Exception
    {
       if(change == null) {
          throw new IllegalArgumentException(label + ": must not be null");
@@ -175,7 +190,7 @@ public class DashboardChangePlanService {
    // ---------------------------------------------------------------- dashboard
 
    private PlanChange resolveDashboard(String label, DashboardChangeRequest change, Principal user,
-                                       Set<String> seenKeys) throws Exception
+                                       SeenKeys seenKeys) throws Exception
    {
       String verb = requireDashboardVerb(label, change.getVerb());
       IdentityID owner = parseOwner(change.getOwner());
@@ -192,19 +207,32 @@ public class DashboardChangePlanService {
    }
 
    private PlanChange resolveDashboardCreate(String label, DashboardChangeRequest change,
-                                             IdentityID owner, Set<String> seenKeys)
+                                             IdentityID owner, SeenKeys seenKeys)
+      throws Exception
    {
       requireUnused(label, "oname", change.getOname());
       String name = requireNonBlank(label + ".name", change.getName());
       String viewsheet = requireNonBlank(label + ".viewsheet", change.getViewsheet());
-      requireValidAssetIdShape(label + ".viewsheet", viewsheet);
+      requireExistingViewsheet(label + ".viewsheet", viewsheet);
       String registryName = fixDashboardName(name, owner);
       String key = dashboardKey(registryName, owner);
 
       if(!seenKeys.add(key)) {
+         String claim = seenKeys.claimOf(key);
+
+         // Only a rename claim gets the "target of" wording; two creates of one name are a
+         // genuine same-unit duplicate and keep the duplicate-entry message below.
+         if(claim != null && claim.startsWith(RENAME_CLAIM)) {
+            throw new IllegalArgumentException(
+               label + ".name: dashboard \"" + name + "\" is already the target of " + claim +
+               ownerSuffix(owner));
+         }
+
          throw new IllegalArgumentException(
             label + ": duplicate entry for dashboard \"" + name + "\"; list each unit at most once");
       }
+
+      seenKeys.claim(key, "the create in " + label);
 
       if(registryFor(owner).getDashboard(registryName) != null) {
          throw new IllegalArgumentException(
@@ -220,7 +248,7 @@ public class DashboardChangePlanService {
    }
 
    private PlanChange resolveDashboardUpdate(String label, DashboardChangeRequest change,
-                                             IdentityID owner, Set<String> seenKeys, Principal user)
+                                             IdentityID owner, SeenKeys seenKeys, Principal user)
       throws Exception
    {
       String oname = requireNonBlank(label + ".oname", change.getOname());
@@ -254,12 +282,32 @@ public class DashboardChangePlanService {
       }
 
       RepositoryDashboardSettingsModel current = repositoryDashboardService.getSettings(oname, owner, user);
+
+      // Only a re-bind is checked: a dashboard whose stored binding already dangles must stay
+      // editable (name/description/enable) without being forced to fix the binding first.
+      if(viewsheet != null && !viewsheet.equals(current.viewsheet())) {
+         requireExistingViewsheet(label + ".viewsheet", viewsheet);
+      }
+
       String newDisplayName = name != null ? name : oname;
       String newRegistryName = fixDashboardName(newDisplayName, owner);
 
       if(!newRegistryName.equals(registryOldName) && registry.getDashboard(newRegistryName) != null) {
          throw new IllegalArgumentException(
             label + ".name: dashboard \"" + newDisplayName + "\" already exists" + ownerSuffix(owner));
+      }
+
+      if(!newRegistryName.equals(registryOldName) &&
+         !seenKeys.add(dashboardKey(newRegistryName, owner)))
+      {
+         String claim = seenKeys.claimOf(dashboardKey(newRegistryName, owner));
+         throw new IllegalArgumentException(
+            label + ".name: dashboard \"" + newDisplayName + "\" is already the target of " +
+            (claim != null ? claim : "another change in this plan") + ownerSuffix(owner));
+      }
+
+      if(!newRegistryName.equals(registryOldName)) {
+         seenKeys.claim(dashboardKey(newRegistryName, owner), RENAME_CLAIM + label);
       }
 
       String mergedDescription = newDescription != null ? blankToNull(newDescription) : current.description();
@@ -281,7 +329,7 @@ public class DashboardChangePlanService {
    }
 
    private PlanChange resolveDashboardDelete(String label, DashboardChangeRequest change,
-                                             IdentityID owner, Set<String> seenKeys, Principal user)
+                                             IdentityID owner, SeenKeys seenKeys, Principal user)
       throws Exception
    {
       requireUnused(label, "name", change.getName());
@@ -324,7 +372,7 @@ public class DashboardChangePlanService {
    // ---------------------------------------------------------------- dashboard folder
 
    private PlanChange resolveDashboardFolder(String label, DashboardChangeRequest change,
-                                             Principal user, Set<String> seenKeys) throws Exception
+                                             Principal user, SeenKeys seenKeys) throws Exception
    {
       requireFolderVerb(label, change.getVerb());
       IdentityID owner = parseOwner(change.getOwner());
@@ -524,6 +572,58 @@ public class DashboardChangePlanService {
       }
    }
 
+   /**
+    * Refuses a viewsheet id that is well-formed but does not name an existing viewsheet. The EM
+    * dashboard editor only lets an admin pick an existing viewsheet from the repository tree; the
+    * server-side save does not re-check, so without this a dashboard could be bound to nothing.
+    * The id carries its own scope/user/org, so the lookup covers global and user-scoped viewsheets
+    * for both global and owner-scoped dashboards.
+    * <p>
+    * {@code AssetRepository.getAssetEntry} is a folder-tree lookup, not an existence test: the
+    * engine returns its argument unchanged for QUERY scope (0) and for any root ("/") path, so it
+    * can never yield null for those ids. They are therefore refused up front: only a plain
+    * VIEWSHEET entry (not a snapshot) in GLOBAL or USER scope, with a non-root path and a valid
+    * shape, is looked up. The lookup itself stays permission-free so an owner-scoped dashboard can
+    * bind that owner's user-scope viewsheet.
+    */
+   private static void requireExistingViewsheet(String label, String assetId) throws Exception {
+      requireValidAssetIdShape(label, assetId);
+      AssetEntry entry = AssetEntry.createAssetEntry(assetId);
+      AssetEntry found = isLookupCandidate(entry) ?
+         AssetUtil.getAssetRepository(false).getAssetEntry(entry) : null;
+
+      if(found == null) {
+         throw new IllegalArgumentException(
+            label + ": no viewsheet found for \"" + assetId + "\" -- bind an existing viewsheet " +
+            "(see list_viewsheets)");
+      }
+   }
+
+   /**
+    * Whether the entry is of a kind the repository lookup can answer truthfully for a viewsheet.
+    */
+   private static boolean isLookupCandidate(AssetEntry entry) {
+      if(entry.getType() != AssetEntry.Type.VIEWSHEET) {
+         return false;
+      }
+
+      int scope = entry.getScope();
+
+      if(scope != AssetRepository.GLOBAL_SCOPE && scope != AssetRepository.USER_SCOPE) {
+         return false;
+      }
+
+      String path = entry.getPath();
+
+      if(path == null || path.trim().isEmpty() || entry.isRoot() ||
+         path.trim().replace("/", "").isEmpty())
+      {
+         return false;
+      }
+
+      return entry.isValid();
+   }
+
    private static String requireNonBlank(String label, String value) {
       String trimmed = blankToNull(value);
 
@@ -594,4 +694,22 @@ public class DashboardChangePlanService {
    private final RepositoryDashboardService repositoryDashboardService;
    private final DashboardRegistryManager dashboardRegistryManager;
    private final DashboardManager dashboardManager;
+
+   /**
+    * The unit keys already used by earlier changes in a plan, plus which entry claimed a name as
+    * a create or rename target so a later conflicting entry can name it.
+    */
+   private static final String RENAME_CLAIM = "the rename in ";
+
+   private static final class SeenKeys extends HashSet<String> {
+      String claimOf(String key) {
+         return claims.get(key);
+      }
+
+      void claim(String key, String claim) {
+         claims.put(key, claim);
+      }
+
+      private final java.util.Map<String, String> claims = new java.util.HashMap<>();
+   }
 }

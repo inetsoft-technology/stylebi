@@ -687,6 +687,46 @@ class WorksheetTableServicePermissionTest {
       assertEquals(7, WorksheetTableService.sandboxSampleLimit(worksheet, table, built()));
    }
 
+   /**
+    * Bugs #82630/#82632: a connector query that opted in with {@link
+    * inetsoft.uql.tabular.SandboxSampleableQuery} (MongoDB, OData, ...) is sampled like a file.
+    * Before, only file-shaped queries were, so these sources gave annotation no sample values.
+    */
+   @Test
+   void sampleLimitIsTheRequestedCountForAnOptedInConnectorQuery() throws Exception {
+      WorksheetTable table = tabular("""
+         { "tableName": "t1", "tableType": "tabular table",
+           "tabularSource": { "datasourcePath": "ds",
+                              "queryParams": { "queryString": "x" }, "sampleRows": 7 } }
+         """);
+      Worksheet worksheet = worksheetWith("t1", new FakeSampleableConnectorQuery());
+
+      assertEquals(7, WorksheetTableService.sandboxSampleLimit(worksheet, table, built()));
+   }
+
+   /** The deployment's rest.sample.rows ceiling binds an opted-in connector exactly as a file. */
+   @Test
+   void anOptedInConnectorQueryIsClampedByTheDeploymentCeiling() throws Exception {
+      WorksheetTable table = tabular("""
+         { "tableName": "t1", "tableType": "tabular table",
+           "tabularSource": { "datasourcePath": "ds",
+                              "queryParams": { "queryString": "x" }, "sampleRows": 50 } }
+         """);
+      Worksheet worksheet = worksheetWith("t1", new FakeSampleableConnectorQuery());
+      String original = SreeEnv.getProperty("rest.sample.rows");
+
+      try {
+         SreeEnv.setProperty("rest.sample.rows", "3");
+         assertEquals(3, WorksheetTableService.sandboxSampleLimit(worksheet, table, built()));
+
+         SreeEnv.setProperty("rest.sample.rows", "0");
+         assertEquals(0, WorksheetTableService.sandboxSampleLimit(worksheet, table, built()));
+      }
+      finally {
+         SreeEnv.setProperty("rest.sample.rows", original);
+      }
+   }
+
    /** Opt-in, unchanged: a caller that only wanted the column list runs no extra query. */
    @Test
    void sampleLimitIsZeroWhenNoRowsWereAskedFor() throws Exception {

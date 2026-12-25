@@ -33,6 +33,7 @@ import inetsoft.util.Tool;
 import inetsoft.web.admin.presentation.AISettingsService;
 import inetsoft.web.factory.RemainingPath;
 import inetsoft.web.portal.GlobalParameterProvider;
+import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.portal.model.*;
 import inetsoft.web.reportviewer.model.ParameterPageModel;
 import inetsoft.web.security.RequiredPermission;
@@ -75,7 +76,9 @@ public class PortalController {
    }
 
    @GetMapping("/api/portal/get-portal-model")
-   public PortalModel getUserPortal(Principal principal, @LinkUri String linkUri) throws Exception {
+   public PortalModel getUserPortal(Principal principal, @LinkUri String linkUri,
+                                    HttpServletRequest request) throws Exception
+   {
       PortalThemesManager manager = portalThemesManager;
       boolean accessible = "true".equalsIgnoreCase(SreeEnv.getProperty("accessibility.enabled"));
       String logoutUrl = SreeEnv.getProperty("sso.logout.url");
@@ -116,11 +119,23 @@ public class PortalController {
       boolean aiAssistantVisible = aiSettingsService.isAiAssistantVisible() &&
          securityEngine.checkPermission(principal, ResourceType.AI_ASSISTANT, "*", ResourceAction.ACCESS);
 
+      // The Wiz button has three states. Hidden: Wiz is not configured, or the user lacks the
+      // portal.tab.chat Wiz permission. Disabled: shown, but the user lacks Visual Composer >
+      // Viewsheet or Worksheet, both of which a chat turn needs to build its worksheet and chart.
+      // Enabled: the user holds all of them. A disabled button is not given the Wiz URL.
+      boolean wizVisible = WizPortalEntry.isVisible() && securityEngine.checkPermission(
+         principal, ResourceType.WIZ_PERMISSION, "portal.tab.chat", ResourceAction.ACCESS);
+      boolean wizEnabled = wizVisible && creationModel.newViewsheetEnabled() &&
+         creationModel.newWorksheetEnabled();
+
       return PortalModel.builder()
          .currentUser(getCurrentUser(principal))
          .helpVisible(manager.isButtonVisible(PortalThemesManager.HELP_BUTTON))
          .aiAssistantVisible(aiAssistantVisible)
          .aiAssistantVisible(aiAssistantVisible)
+         .wizVisible(wizVisible)
+         .wizEnabled(wizEnabled)
+         .wizUrl(wizEnabled ? WizPortalEntry.getUrl(request) : null)
          .preferencesVisible(manager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON))
          .logoutVisible(manager.isButtonVisible(PortalThemesManager.LOGOUT_BUTTON))
          .homeLink(homeLink)
@@ -230,8 +245,8 @@ public class PortalController {
       PortalThemesManager manager = portalThemesManager;
       List<PortalTabModel> portalTabModels = new ArrayList<>();
 
-      for(int i = 0; i < manager.getPortalTabsCount(); i++) {
-         PortalTab tab = (PortalTab) manager.getPortalTab(i).clone();
+      for(PortalTab portalTab : manager.getPortalTabsSnapshot()) {
+         PortalTab tab = (PortalTab) portalTab.clone();
          String name = tab.getName();
 
          if("Dashboard".equals(name)) {

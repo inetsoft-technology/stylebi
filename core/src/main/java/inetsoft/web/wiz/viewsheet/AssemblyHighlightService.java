@@ -17,22 +17,27 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
+import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.VSAQuery;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.filter.HighlightGroup;
+import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.CrosstabVSAssembly;
+import inetsoft.uql.viewsheet.ImageVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.XDimensionRef;
 import inetsoft.uql.viewsheet.TableDataVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
-import inetsoft.uql.viewsheet.internal.ImageVSAssemblyInfo;
-import inetsoft.uql.viewsheet.internal.OutputVSAssemblyInfo;
-import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.wiz.binding.VisualFrameAliases;
 import inetsoft.web.binding.drm.DataRefModel;
@@ -44,6 +49,7 @@ import inetsoft.web.composer.model.vs.HighlightModel;
 import inetsoft.web.composer.model.vs.VSConditionDialogModel;
 import inetsoft.web.composer.vs.dialog.HighlightDialogService;
 import inetsoft.web.service.HighlightService;
+import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -71,15 +77,16 @@ public class AssemblyHighlightService {
    /** Evaluates a highlight expression the way the renderer will. */
    @FunctionalInterface
    interface ExpressionChecker {
-      /** @return null when it evaluates, else the script error; throws if it does not compile. */
-      String check(String expression, boolean sql, ViewsheetSandbox box) throws Exception;
+      /** @return the script error (null if it evaluates) and the value; throws if it does not compile. */
+      VSAQuery.ExpressionResult check(String expression, boolean sql, ViewsheetSandbox box)
+         throws Exception;
    }
 
    @Autowired
    public AssemblyHighlightService(ViewsheetSessionService sessions,
                                    HighlightDialogService highlightService)
    {
-      this(sessions, highlightService, VSAQuery::checkHighlightExpression);
+      this(sessions, highlightService, VSAQuery::evaluateHighlightExpression);
    }
 
    AssemblyHighlightService(ViewsheetSessionService sessions,
@@ -91,7 +98,14 @@ public class AssemblyHighlightService {
    }
 
    /** The outcome of a highlight write: anything the caller should be told (bug #78567). */
-   public record SetResult(List<String> warnings) {}
+   public record SetResult(List<String> warnings, String appliedName, Integer appliedPosition) {
+      public SetResult(List<String> warnings) {
+         this(warnings, null, null);
+      }
+   }
+
+   /** {@code position} value meaning "after the last highlight of the same kind". */
+   public static final int LAST = -1;
 
    /** Where a highlight lives. All-defaults means the assembly itself. */
    public record Region(Integer row, Integer col, String colName, boolean axis, boolean text,
@@ -136,6 +150,7 @@ public class AssemblyHighlightService {
                                    Region region) throws Exception
    {
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
+      requireAssemblyExists(rvs, assemblyName);
       HighlightDialogModel model = read(rvs, assemblyName, region, user);
 
       Map<String, Object> out = new LinkedHashMap<>();
@@ -161,22 +176,33 @@ public class AssemblyHighlightService {
 
       // Additive (bug #79114): a colName-less read of a chart sees only the whole-chart group,
       // so say which measures hold highlights of their own rather than looking empty.
-      Map<String, List<String>> otherGroups = measureGroups(rvs, assemblyName, region);
+      // Highlights a chart type change left on a measure's own group are listed too, marked as
+      // not addressable by colName.
+      MeasureGroups groups = measureGroups(rvs, assemblyName, region);
+      List<Map<String, Object>> others = new ArrayList<>();
 
-      if(!otherGroups.isEmpty()) {
-         List<Map<String, Object>> others = new ArrayList<>();
+      for(Map.Entry<String, List<String>> entry : groups.reachable().entrySet()) {
+         others.add(otherGroup(entry));
+      }
 
-         for(Map.Entry<String, List<String>> entry : otherGroups.entrySet()) {
-            Map<String, Object> group = new LinkedHashMap<>();
-            group.put("colName", entry.getKey());
-            group.put("names", entry.getValue());
-            others.add(group);
-         }
+      for(Map.Entry<String, List<String>> entry : groups.orphaned().entrySet()) {
+         Map<String, Object> group = otherGroup(entry);
+         group.put("note", ORPHANED_NOTE);
+         others.add(group);
+      }
 
+      if(!others.isEmpty()) {
          out.put("otherGroups", others);
       }
 
       return out;
+   }
+
+   private static Map<String, Object> otherGroup(Map.Entry<String, List<String>> entry) {
+      Map<String, Object> group = new LinkedHashMap<>();
+      group.put("colName", entry.getKey());
+      group.put("names", entry.getValue());
+      return group;
    }
 
    /**
@@ -188,11 +214,44 @@ public class AssemblyHighlightService {
    public SetResult set(String sessionToken, Principal user, String assemblyName, Region region,
                         Highlight highlight, boolean replace, String linkUri) throws Exception
    {
+      return set(sessionToken, user, assemblyName, region, highlight, replace, linkUri, null, null);
+   }
+
+   /**
+    * Same as the seven-argument form, and with {@code replace} set it can also rename the
+    * highlight and move it within the list (bug #82309).
+    *
+    * <p>The highlight is still found by {@code highlight.name()}; {@code newName} is the name it is
+    * stored under afterwards (a case-only change of its own name is allowed; a name another
+    * highlight of the assembly already uses is refused). {@code position} is the 0-based index the
+    * highlight takes among the highlights of its own kind after the update ({@link #LAST} = at
+    * the end): cell-level and apply-to-row highlights are stored in separate lists, so an order
+    * across the two kinds does not exist. Both need {@code replace}. Still one
+    * {@code sessions.mutate}, so one undo checkpoint.
+    */
+   public SetResult set(String sessionToken, Principal user, String assemblyName, Region region,
+                        Highlight highlight, boolean replace, String linkUri, String newName,
+                        Integer position) throws Exception
+   {
       requireName(highlight);
+      requireReplaceForMove(replace, newName, position);
+      String storedName = newName == null ? highlight.name() : newName;
+      Highlight stored = newName == null ? highlight : new Highlight(
+         newName, highlight.foreground(), highlight.background(), highlight.font(),
+         highlight.conditions(), highlight.applyRow());
       List<String> warnings = new ArrayList<>();
+      int[] appliedPosition = {-1};
+
+      // Refuse before mutate(): a refused call inside it still costs an undo step and a revision.
+      // Checked again inside the mutation in case the assembly changed in between.
+      RuntimeViewsheet current = sessions.resolve(sessionToken, user);
+      requireAssemblyExists(current, assemblyName);
+      requireHighlightRenderable(current, assemblyName);
+      requireHighlightEffect(current, assemblyName, region, highlight);
 
       List<String> sessionWarnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          requireHighlightRenderable(rvs, assemblyName);
+         requireHighlightEffect(rvs, assemblyName, region, highlight);
          requireChartRegionDrawn(rvs, assemblyName, region);
          HighlightDialogModel model = read(rvs, assemblyName, region, user);
 
@@ -211,6 +270,9 @@ public class AssemblyHighlightService {
 
          List<HighlightModel> highlights = new ArrayList<>();
          boolean found = false;
+         int matched = -1;
+
+         requireNameFree(model, highlight.name(), newName, assemblyName);
 
          for(HighlightModel existing : model.getHighlights() == null
             ? new HighlightModel[0] : model.getHighlights())
@@ -228,11 +290,16 @@ public class AssemblyHighlightService {
                      "different name.");
                }
 
-               highlights.add(build(highlight, model));
+               matched = highlights.size();
+               highlights.add(build(stored, model));
             }
             else {
                highlights.add(existing);
             }
+         }
+
+         if(found && position != null) {
+            appliedPosition[0] = move(highlights, matched, position, assemblyName);
          }
 
          if(!found) {
@@ -259,6 +326,7 @@ public class AssemblyHighlightService {
          }
 
          checkExpressions(rvs, highlight, model, warnings);
+         checkVariables(rvs, highlight, model, warnings);
          model.setHighlights(highlights.toArray(new HighlightModel[0]));
          model.setRejectDerivedMeasure(true);
          ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
@@ -270,7 +338,94 @@ public class AssemblyHighlightService {
          warnings.addAll(sessionWarnings);
       }
 
-      return new SetResult(warnings);
+      return new SetResult(warnings, newName == null ? null : storedName,
+                           position == null ? null : appliedPosition[0]);
+   }
+
+   private static void requireReplaceForMove(boolean replace, String newName, Integer position) {
+      if(newName != null && newName.isBlank()) {
+         throw new IllegalArgumentException("'newName' must not be blank.");
+      }
+
+      if(!replace && (newName != null || position != null)) {
+         throw new IllegalArgumentException(
+            "'" + (newName != null ? "newName" : "position") + "' renames or moves an existing " +
+            "highlight, so it needs replace:true.");
+      }
+
+      if(position != null && position < LAST) {
+         throw new IllegalArgumentException(
+            "'position' must be a 0-based index (0 = first), got " + position + ".");
+      }
+   }
+
+   /** Refuses a rename onto a name another highlight already uses (names compare ignoring case). */
+   private static void requireNameFree(HighlightDialogModel model, String name, String newName,
+                                       String assemblyName)
+   {
+      if(newName == null || model.getHighlights() == null) {
+         return;
+      }
+
+      for(HighlightModel other : model.getHighlights()) {
+         if(other != null && newName.equalsIgnoreCase(other.getName()) &&
+            !name.equalsIgnoreCase(other.getName()))
+         {
+            throw new IllegalArgumentException(
+               "Cannot rename to '" + newName + "': '" + assemblyName + "' already has a " +
+               "highlight with that name.");
+         }
+      }
+   }
+
+   /**
+    * Moves the entry at {@code from} so it is the {@code position}th of its own kind (cell-level or
+    * apply-to-row), because the two kinds are persisted in separate lists.
+    *
+    * @return the index it now has among the highlights of its kind.
+    */
+   private static int move(List<HighlightModel> highlights, int from, int position,
+                           String assemblyName)
+   {
+      HighlightModel moving = highlights.remove(from);
+      List<Integer> sameKind = new ArrayList<>();
+
+      for(int i = 0; i < highlights.size(); i++) {
+         if(highlights.get(i) != null && highlights.get(i).isApplyRow() == moving.isApplyRow()) {
+            sameKind.add(i);
+         }
+      }
+
+      int target = position == LAST ? sameKind.size() : position;
+
+      if(target > sameKind.size()) {
+         throw new IllegalArgumentException(
+            "'position' " + position + " is out of range: '" + assemblyName + "' has " +
+            (sameKind.size() + 1) + " " + (moving.isApplyRow() ? "apply-to-row" : "cell-level") +
+            " highlights here, so the position is 0.." + sameKind.size() + ".");
+      }
+
+      int at = target < sameKind.size() ? sameKind.get(target)
+         : sameKind.isEmpty() ? highlights.size() : sameKind.get(sameKind.size() - 1) + 1;
+      highlights.add(at, moving);
+      return target;
+   }
+
+   /**
+    * Warns about a variable operand that cannot be compared with its column (bug #79535). A
+    * highlight that never matches is harmless and the variable may change, so nothing is refused.
+    */
+   private void checkVariables(RuntimeViewsheet rvs, Highlight highlight,
+                                HighlightDialogModel model, List<String> warnings)
+   {
+      ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+
+      if(box != null) {
+         VariableOperandCheck.check(
+            build(highlight, model).getVsConditionDialogModel().getConditionList(),
+            box.getAllVariables(), VariableOperandCheck.declaredNames(box), false,
+            warnings);
+      }
    }
 
    /**
@@ -303,10 +458,10 @@ public class AssemblyHighlightService {
 
             boolean sql = expression.getType() == ExpressionValueModel.SQL;
             String text = expression.getExpression();
-            String error;
+            VSAQuery.ExpressionResult result;
 
             try {
-               error = checker.check(text, sql, box);
+               result = checker.check(text, sql, box);
             }
             catch(Exception e) {
                throw new IllegalArgumentException(
@@ -314,7 +469,12 @@ public class AssemblyHighlightService {
                   e.getMessage() + " Nothing was changed.");
             }
 
-            if(error != null) {
+            String error = result.error();
+
+            if(error == null) {
+               ConditionVocabulary.requireScalarExpressionResult(condition, text, result.value());
+            }
+            else {
                warnings.add("The expression '" + text + "' threw: " + error +
                             "; the highlight never applies until it evaluates.");
             }
@@ -335,6 +495,10 @@ public class AssemblyHighlightService {
          throw new IllegalArgumentException("delete_highlight needs the highlight's 'name'.");
       }
 
+      // Refuse before mutate(): a refused call inside it still costs an undo step and a revision.
+      requireAssemblyExists(sessions.resolve(sessionToken, user), assemblyName);
+
+      List<String> orphanWarnings = new ArrayList<>();
       List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          HighlightDialogModel model = read(rvs, assemblyName, region, user);
          HighlightModel[] existing = model == null || model.getHighlights() == null
@@ -355,9 +519,19 @@ public class AssemblyHighlightService {
          }
 
          if(kept.size() == existing.length) {
-            throw new IllegalArgumentException(
-               "'" + assemblyName + "' has no highlight named '" + name + "'. " +
-               existingNames(names, rvs, assemblyName, region, name));
+            String holder = orphanHolder(rvs, assemblyName, region, name);
+
+            if(holder == null) {
+               throw new IllegalArgumentException(
+                  "'" + assemblyName + "' has no highlight named '" + name + "'. " +
+                  existingNames(names, rvs, assemblyName, region, name));
+            }
+
+            deleteOrphan(rvs, runtimeId, dispatcher, assemblyName, holder, name, linkUri, user);
+            orphanWarnings.add(
+               "Removed '" + name + "' from " + holder + "'s own highlight group, which " +
+               ORPHANED_NOTE + ".");
+            return;
          }
 
          model.setHighlights(kept.toArray(new HighlightModel[0]));
@@ -366,19 +540,127 @@ public class AssemblyHighlightService {
                                                      user, dispatcher));
       });
 
-      return warnings == null ? List.of() : warnings;
+      List<String> out = new ArrayList<>(warnings == null ? List.of() : warnings);
+      out.addAll(orphanWarnings);
+      return out;
+   }
+
+   /**
+    * The measure whose own group holds {@code name} when the whole-chart lookup missed it, for a
+    * chart type that reads one chart-wide group (highlights set while the chart was another type
+    * stay on the measures). Null when no such highlight exists; throws when it cannot be told
+    * which measure is meant.
+    *
+    * <p>With a colName only that measure's own group is searched, so a colName never removes
+    * another measure's highlight; without one, exactly one holder is removed and several are
+    * refused.
+    */
+   private static String orphanHolder(RuntimeViewsheet rvs, String assemblyName, Region region,
+                                      String name)
+   {
+      Map<String, List<String>> orphaned = measureGroups(rvs, assemblyName, region).orphaned();
+      List<String> holders = new ArrayList<>();
+
+      for(Map.Entry<String, List<String>> entry : orphaned.entrySet()) {
+         if(entry.getValue().stream().anyMatch(name::equalsIgnoreCase)) {
+            holders.add(entry.getKey());
+         }
+      }
+
+      if(holders.isEmpty()) {
+         return null;
+      }
+
+      if(hasColName(region)) {
+         String own = resolveMeasureName(rvs, assemblyName, region.colName());
+
+         if(own != null && holders.contains(own)) {
+            return own;
+         }
+
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' has no highlight named '" + name + "' on '" +
+            region.colName() + "'. '" + name + "' is held by " + String.join(", ", holders) +
+            "; pass that measure as colName to remove it.");
+      }
+
+      if(holders.size() > 1) {
+         throw new IllegalArgumentException(
+            "'" + assemblyName + "' has a highlight named '" + name + "' on more than one " +
+            "measure: " + String.join(", ", holders) + ". Pass the measure as colName to say " +
+            "which one to remove.");
+      }
+
+      return holders.get(0);
+   }
+
+   /**
+    * Removes {@code name} from {@code measure}'s own group, reading and writing that group rather
+    * than the chart-wide one so the other highlights on the measure are written back unchanged.
+    */
+   private void deleteOrphan(RuntimeViewsheet rvs, String runtimeId,
+                             CapturingCommandDispatcher dispatcher,
+                             String assemblyName, String measure, String name, String linkUri,
+                             Principal user) throws Exception
+   {
+      HighlightDialogModel own = highlightService.getRefLevelHighlightDialogModel(
+         runtimeId, assemblyName, null, null, measure, false, false, user);
+      List<HighlightModel> kept = new ArrayList<>();
+
+      for(HighlightModel highlight : own.getHighlights()) {
+         if(highlight != null && !name.equalsIgnoreCase(highlight.getName())) {
+            kept.add(highlight);
+         }
+      }
+
+      own.setHighlights(kept.toArray(new HighlightModel[0]));
+      own.setRefLevelGroup(true);
+      ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
+         highlightService.setHighlightDialogModel(runtimeId, assemblyName, own, linkUri, user,
+                                                  dispatcher));
+   }
+
+   /** The full name of the measure a colName addresses, resolved as the read and write do. */
+   private static String resolveMeasureName(RuntimeViewsheet rvs, String assemblyName,
+                                            String colName)
+   {
+      ChartVSAssemblyInfo info = chartInfo(rvs, assemblyName);
+      VSChartInfo chartInfo = info == null ? null : info.getVSChartInfo();
+      ChartRef ref = chartInfo == null ? null :
+         HighlightDialogService.resolveChartHighlightRef(chartInfo, colName, false, false);
+      return ref == null ? null : ref.getFullName();
+   }
+
+   private static ChartVSAssemblyInfo chartInfo(RuntimeViewsheet rvs, String assemblyName) {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+      return assembly != null && assembly.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo info
+         ? info : null;
+   }
+
+   private static boolean hasColName(Region region) {
+      return region != null && region.colName() != null && !region.colName().isBlank();
    }
 
    /**
     * The "It has: ..." half of a name-not-found refusal. On a chart addressed without a colName
     * the lookup sees only the whole-chart group, while a highlight set with a colName lives on
     * that measure's own group (bug #79114); when such a group holds highlights, say so and name
-    * the colName to pass, and do not claim "(none)" about a chart that has highlights.
+    * the colName to pass, and do not claim "(none)" about a chart that has highlights. On a chart
+    * type that reads one chart-wide group, colName cannot reach a measure's own group, so those
+    * highlights are listed without that advice.
     */
    private static String existingNames(List<String> names, RuntimeViewsheet rvs,
                                        String assemblyName, Region region, String missing)
    {
-      Map<String, List<String>> groups = measureGroups(rvs, assemblyName, region);
+      Map<String, List<String>> columns = otherColumnGroups(rvs, assemblyName, region, names);
+
+      if(!columns.isEmpty()) {
+         return tableHint(names, columns);
+      }
+
+      MeasureGroups all = measureGroups(rvs, assemblyName, region);
+      Map<String, List<String>> groups = all.reachable();
       boolean holdsName = false;
 
       for(List<String> group : groups.values()) {
@@ -387,16 +669,109 @@ public class AssemblyHighlightService {
          }
       }
 
+      StringBuilder out = new StringBuilder();
+
       // A non-empty whole-chart group that merely lacks the name only gets the hint when another
       // group holds that name; an empty one gets it whenever any group has highlights.
       if(groups.isEmpty() || !names.isEmpty() && !holdsName) {
-         return "It has: " + (names.isEmpty() ? "(none)" : String.join(", ", names)) + ".";
+         out.append("It has: ").append(names.isEmpty() ? "(none)" : String.join(", ", names))
+            .append(".");
+      }
+      else {
+         out.append(names.isEmpty() ? "The whole-chart group (no colName) has no highlights."
+                                    : "It has: " + String.join(", ", names) + ".");
+         out.append(" The chart has highlights on measures: ").append(describe(groups));
+         out.append(". A highlight set with a colName lives on that measure's group, so pass " +
+                    "colName; a call without colName reads only the whole-chart group.");
       }
 
+      if(!all.orphaned().isEmpty()) {
+         out.append(" The chart also has highlights on measures that ").append(ORPHANED_NOTE)
+            .append(": ").append(describe(all.orphaned())).append(".");
+      }
+
+      return out.toString();
+   }
+
+   /**
+    * The cell-level highlights held by the columns of a plain table other than the one that was
+    * read, keyed by column name (bug #79397). A cell-level highlight lives on its own column's
+    * data path, while a call that names no row/col/colName reads only the first data cell (that
+    * column's group plus the shared row-level group), so a highlight on any other column is
+    * invisible to it. Names in {@code readNames} (already reported) are left out.
+    *
+    * <p>Empty for anything but a plain table, and for a call that names a colName, row, col, axis
+    * or text, which addresses one cell and is never widened. Read-only.
+    */
+   private static Map<String, List<String>> otherColumnGroups(RuntimeViewsheet rvs,
+                                                              String assemblyName, Region region,
+                                                              List<String> readNames)
+   {
+      boolean located = region != null &&
+         (hasColName(region) || region.cellSupplied() || region.axis() || region.text());
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+      if(located || assembly == null ||
+         !(assembly.getVSAssemblyInfo() instanceof TableVSAssemblyInfo info))
+      {
+         return Map.of();
+      }
+
+      return columnGroups(info.getHighlightAttr(), readNames);
+   }
+
+   /** The non-row detail-cell groups of {@code attr}, minus {@code skip}, by column name. */
+   static Map<String, List<String>> columnGroups(TableHighlightAttr attr, Collection<String> skip) {
+      Map<String, List<String>> out = new LinkedHashMap<>();
+
+      if(attr == null) {
+         return out;
+      }
+
+      Enumeration<TableDataPath> paths = attr.getAllDataPaths();
+
+      while(paths.hasMoreElements()) {
+         TableDataPath path = paths.nextElement();
+         HighlightGroup group = path == null ? null : attr.getHighlight(path);
+
+         if(path == null || path.isRow() || path.getType() != TableDataPath.DETAIL ||
+            group == null || path.getPath() == null || path.getPath().length == 0)
+         {
+            continue;
+         }
+
+         List<String> held = new ArrayList<>();
+
+         for(String n : group.getNames()) {
+            if(skip.stream().noneMatch(n::equalsIgnoreCase)) {
+               held.add(n);
+            }
+         }
+
+         if(!held.isEmpty()) {
+            out.computeIfAbsent(path.getPath()[path.getPath().length - 1],
+                                k -> new ArrayList<>()).addAll(held);
+         }
+      }
+
+      return out;
+   }
+
+   /**
+    * The refusal text for a plain table whose first data cell lacks the name while other columns
+    * hold highlights. Keeps the "It has: ..." half, names the columns, and says to pass colName.
+    */
+   static String tableHint(List<String> names, Map<String, List<String>> columns) {
+      return (names.isEmpty() ? "The first data cell has no highlights of its own."
+                              : "It has: " + String.join(", ", names) + ".") +
+         " Other columns of the table hold highlights: " + describe(columns) +
+         ". A cell-level highlight lives on its column, so pass colName (or row/col) to address " +
+         "it; a call with no location reads only the first data cell.";
+   }
+
+   private static String describe(Map<String, List<String>> groups) {
       StringBuilder out = new StringBuilder();
-      out.append(names.isEmpty() ? "The whole-chart group (no colName) has no highlights."
-                                 : "It has: " + String.join(", ", names) + ".");
-      out.append(" The chart has highlights on measures: ");
       boolean first = true;
 
       for(Map.Entry<String, List<String>> entry : groups.entrySet()) {
@@ -405,41 +780,44 @@ public class AssemblyHighlightService {
          first = false;
       }
 
-      out.append(". A highlight set with a colName lives on that measure's group, so pass " +
-                 "colName; a call without colName reads only the whole-chart group.");
       return out.toString();
    }
 
+   static final String ORPHANED_NOTE = "cannot be addressed by colName on this chart type";
+
    /**
-    * The highlights held by each x/y measure of a chart, keyed by the exact colName that
-    * addresses that measure's group, for a call that names no colName (the whole-chart group).
-    * Empty for anything else: a non-chart, an axis or text region, a named colName, or a chart
-    * whose measures hold no highlights. Read-only.
+    * The highlights held by each x/y measure's own group, keyed by the exact colName that names
+    * the measure. {@code reachable} are the groups a colName reads on this chart type (listed for
+    * a call that names no colName, which reads the whole-chart group); {@code orphaned} are those
+    * on a chart type that reads one chart-wide group instead, e.g. highlights set while the chart
+    * was a bar and left behind by a change to a multi-measure radar.
     */
-   private static Map<String, List<String>> measureGroups(RuntimeViewsheet rvs,
-                                                          String assemblyName, Region region)
+   private record MeasureGroups(Map<String, List<String>> reachable,
+                                Map<String, List<String>> orphaned)
    {
-      Map<String, List<String>> groups = new LinkedHashMap<>();
+      static final MeasureGroups NONE = new MeasureGroups(Map.of(), Map.of());
+   }
 
-      if(region != null && (region.axis() || region.text() ||
-         region.colName() != null && !region.colName().isBlank()))
-      {
-         return groups;
+   /**
+    * Empty for anything but a mark region of a chart whose measures hold highlights of their own;
+    * {@code reachable} is also empty for a call that names a colName. Read-only.
+    */
+   private static MeasureGroups measureGroups(RuntimeViewsheet rvs, String assemblyName,
+                                              Region region)
+   {
+      if(region != null && (region.axis() || region.text())) {
+         return MeasureGroups.NONE;
       }
 
-      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
-      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
-
-      if(assembly == null || !(assembly.getVSAssemblyInfo() instanceof ChartVSAssemblyInfo info)) {
-         return groups;
-      }
-
-      VSChartInfo chartInfo = info.getVSChartInfo();
+      ChartVSAssemblyInfo info = chartInfo(rvs, assemblyName);
+      VSChartInfo chartInfo = info == null ? null : info.getVSChartInfo();
 
       if(chartInfo == null) {
-         return groups;
+         return MeasureGroups.NONE;
       }
 
+      Map<String, List<String>> reachable = new LinkedHashMap<>();
+      Map<String, List<String>> orphaned = new LinkedHashMap<>();
       List<VSDataRef> refs = new ArrayList<>(Arrays.asList(chartInfo.getXFields()));
       refs.addAll(Arrays.asList(chartInfo.getYFields()));
 
@@ -453,11 +831,15 @@ public class AssemblyHighlightService {
          String[] held = highlightRef.getHighlightGroup().getNames();
 
          if(held != null && held.length > 0) {
-            groups.putIfAbsent(chartRef.getFullName(), Arrays.asList(held));
+            // evaluated per measure, as the read and write of a chart highlight do
+            Map<String, List<String>> target =
+               HighlightDialogService.readsChartLevelGroup(chartInfo, chartRef, false)
+               ? orphaned : reachable;
+            target.putIfAbsent(chartRef.getFullName(), Arrays.asList(held));
          }
       }
 
-      return groups;
+      return new MeasureGroups(hasColName(region) ? Map.of() : reachable, orphaned);
    }
 
    // ── conversions ───────────────────────────────────────────────────────────
@@ -468,12 +850,54 @@ public class AssemblyHighlightService {
             "A highlight needs a 'name' — it is how the highlight is addressed for updates and " +
             "deletion.");
       }
+   }
 
-      if(highlight.foreground() == null && highlight.background() == null) {
+   /**
+    * Refuses a highlight that would be stored and render nothing on this target, which reads as a
+    * condition that never matched. What renders depends on the assembly: a Table, Crosstab,
+    * CalcTable or Text paints a colour or a font; an Image paints a foreground tint or a
+    * background, but not a font; on a
+    * Chart the axis and data-label text regions paint a colour or a font, while a mark is a
+    * colour frame and has nowhere to put a font.
+    */
+   private static void requireHighlightEffect(RuntimeViewsheet rvs, String assemblyName,
+                                              Region region, Highlight highlight)
+   {
+      boolean colour = highlight.foreground() != null || highlight.background() != null;
+      boolean font = highlight.font() != null && highlight.font().getFontFamily() != null &&
+         !highlight.font().getFontFamily().isBlank();
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
+
+      if(colour) {
+         return;
+      }
+
+      if(assembly instanceof ImageVSAssembly) {
          throw new IllegalArgumentException(
-            "Highlight '" + highlight.name() + "' sets no colour. A highlight with no " +
-            "foreground and no background is stored and renders nothing, which reads as a " +
-            "condition that never matched.");
+            "Highlight '" + highlight.name() + "' sets no foreground or background. An Image " +
+            "highlight paints only a foreground tint or a background; a font alone paints " +
+            "nothing on it.");
+      }
+
+      if(assembly instanceof ChartVSAssembly) {
+         if(font && region != null && (region.axis() || region.text())) {
+            return;
+         }
+
+         throw new IllegalArgumentException(
+            "Highlight '" + highlight.name() + "' sets no colour" + (font
+               ? ", and a font alone does not render on a chart mark. Set a foreground, or " +
+                 "pass text:true or axis:true with a colName to highlight the label font."
+               : ". A highlight with no foreground, no background and no font is stored and " +
+                 "renders nothing, which reads as a condition that never matched."));
+      }
+
+      if(!font) {
+         throw new IllegalArgumentException(
+            "Highlight '" + highlight.name() + "' sets no colour and no font. A highlight with " +
+            "no foreground, no background and no font family is stored and renders nothing, " +
+            "which reads as a condition that never matched.");
       }
    }
 
@@ -562,9 +986,23 @@ public class AssemblyHighlightService {
       }
    }
 
+   /**
+    * Refuses an assembly name the viewsheet does not hold. Without it the dialog service
+    * dereferences the missing assembly and throws a NullPointerException, which the agent error
+    * handler reports as an unexpected server error. Same wording as BindingReadService.
+    */
+   private static void requireAssemblyExists(RuntimeViewsheet rvs, String assemblyName) {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+
+      if(vs == null || vs.getAssembly(assemblyName) == null) {
+         throw new IllegalArgumentException("Unknown assembly '" + assemblyName + "'.");
+      }
+   }
+
    private HighlightDialogModel read(RuntimeViewsheet rvs, String assemblyName, Region region,
                                      Principal user) throws Exception
    {
+      requireAssemblyExists(rvs, assemblyName);
       String runtimeId = rvs.getID();
       requireTableRendered(rvs, assemblyName);
       Region target = region == null ? Region.whole() : renderedCell(rvs, assemblyName, region);
@@ -776,35 +1214,42 @@ public class AssemblyHighlightService {
    }
 
    /**
-    * Refuses a highlight on an output assembly that is not a Text or Image (Submit, Gauge,
-    * Cylinder, Thermometer, SlidingScale).
+    * Refuses a highlight on any assembly that does not render one. Only Table/Crosstab/CalcTable,
+    * Chart, Text and Image do; every other type (Submit, Gauge, Cylinder, Thermometer,
+    * SlidingScale, a Form input, a shape, a selection, a container) is refused.
     *
-    * <p>{@code HighlightDialogService} accepts every {@code OutputVSAssemblyInfo}, but an output's
-    * highlight colour/font is only ever applied for Text and Image ({@code VSFormatModel},
-    * {@code VSImage}); every other output is painted without it. The Composer offers no Highlight
-    * action for these types either. Without this the write reported success, read back correctly
-    * via list_highlights, and never rendered. An allow-list, so a future output type is refused
-    * until it renders highlights. Only {@code set} calls it, so a stray highlight already stored
-    * on such an assembly can still be listed and deleted.
+    * <p>{@code HighlightDialogService} accepts the info of any assembly, but a highlight colour or
+    * font is only ever applied for those four ({@code VSFormatModel}, {@code VSImage}, the table
+    * and chart renderers). The Composer offers no Highlight action for the other types either.
+    * Without this the write reported success, read back correctly via list_highlights, and never
+    * rendered, or fell through to a table-oriented field-lookup error. An allow-list on the
+    * assembly class, like {@code AssemblyHyperlinkService.requireHyperlinkable}, so a future type
+    * is refused until it renders highlights. Only {@code set} calls it, so a stray highlight
+    * already stored on such an assembly can still be listed and deleted.
     */
    private static void requireHighlightRenderable(RuntimeViewsheet rvs, String assemblyName) {
       Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
       VSAssembly assembly = vs == null ? null : vs.getAssembly(assemblyName);
 
-      if(assembly == null ||
-         !(assembly.getVSAssemblyInfo() instanceof OutputVSAssemblyInfo info) ||
-         info instanceof TextVSAssemblyInfo || info instanceof ImageVSAssemblyInfo)
+      if(assembly == null) {
+         return;
+      }
+
+      if(assembly instanceof TableDataVSAssembly || assembly instanceof ChartVSAssembly ||
+         assembly instanceof TextVSAssembly || assembly instanceof ImageVSAssembly)
       {
          return;
       }
 
-      String type = info.getClass().getSimpleName().replaceFirst("VSAssemblyInfo$", "");
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+      String type = (info == null ? assembly : info).getClass().getSimpleName()
+         .replaceFirst("VSAssembly(Info)?$", "");
 
       throw new IllegalArgumentException(
-         "'" + assemblyName + "' is a " + type + ", which does not render highlights -- only " +
-         "Text and Image outputs apply a highlight's colour or font, and the Composer offers no " +
-         "Highlight for this type. Highlight a Text, Image, Table, Crosstab or Chart instead " +
-         "(a Gauge-family assembly also has rangeValues/rangeColorValues for a similar effect).");
+         "'" + assemblyName + "' is a " + type + ", which does not render highlights -- the " +
+         "Composer offers no Highlight for this type and nothing paints one. Highlight a " +
+         "Text, Image, Table, Crosstab or Chart instead (a Gauge-family assembly also has " +
+         "rangeValues/rangeColorValues for a similar effect).");
    }
 
    /**
@@ -953,7 +1398,7 @@ public class AssemblyHighlightService {
    }
 
    /** The Composer refuses axis highlights on period regions and custom-merged DC refs. */
-   private static boolean isPeriodAxis(VSChartInfo info, ChartRef ref) {
+   public static boolean isPeriodAxis(VSChartInfo info, ChartRef ref) {
       String name = ref.getFullName();
 
       if(info.isPeriodRef(name) || info.isPeriodPartRef(name)) {
@@ -1122,7 +1567,7 @@ public class AssemblyHighlightService {
    static void requireNoDerivedConditionField(Highlight highlight,
                                               HighlightService.DateComparisonFields fields)
    {
-      requireNoDerivedConditionField(highlight, fields, Set.of());
+      requireNoDerivedConditionField(highlight, fields, fields.getDimensions());
    }
 
    /**
@@ -1139,10 +1584,9 @@ public class AssemblyHighlightService {
          return;
       }
 
-      int index = 0;
+      for(int index = 0; index < highlight.conditions().size(); index++) {
+         ConditionVocabulary.Clause clause = highlight.conditions().get(index);
 
-      for(ConditionVocabulary.Clause clause : highlight.conditions()) {
-         index++;
          if(clause == null) {
             continue;
          }

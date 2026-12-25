@@ -55,6 +55,7 @@ import java.util.*;
    @View1("endpoint"),
    @View1("parameters"),
    @View1("requestType"),
+   @View1("templateEndpt"),
    @View1("suffix"),
    @View1("jsonPath"),
    @View1("expanded"),
@@ -94,9 +95,14 @@ public class FakeNamedConnectorQuery extends TabularQuery {
    @Override
    public void loadOutputColumns(VariableTable vtable) throws Exception {
       capturedHintMaxRows = (String) vtable.get(XQuery.HINT_MAX_ROWS);
+      lastProbeVariables = vtable;
 
       if(shapeToReport != null) {
          setResponseShape(shapeToReport, shapeTruncated);
+      }
+
+      if(userMessageToReport != null) {
+         CoreTool.addUserMessage(userMessageToReport);
       }
 
       if(exceptionToReport != null) {
@@ -108,12 +114,23 @@ public class FakeNamedConnectorQuery extends TabularQuery {
       }
    }
 
+   /** The variable table the most recent probe (on any instance, clones included) ran with. */
+   public static VariableTable getLastProbeVariables() {
+      return lastProbeVariables;
+   }
+
+   public static void clearLastProbeVariables() {
+      lastProbeVariables = null;
+   }
+
+   private static volatile VariableTable lastProbeVariables;
+
    public String getCapturedHintMaxRows() {
       return capturedHintMaxRows;
    }
 
    /** Mirrors what a real connector's probe run leaves on {@code TabularQuery.getResponseShape()}. */
-   void reportResponseShape(Object shape, boolean truncated) {
+   public void reportResponseShape(Object shape, boolean truncated) {
       this.shapeToReport = shape;
       this.shapeTruncated = truncated;
    }
@@ -122,6 +139,13 @@ public class FakeNamedConnectorQuery extends TabularQuery {
     *  user-message list when the connector recovered a real exception during the probe. */
    void reportException(String message) {
       this.exceptionToReport = message;
+   }
+
+   /** Like {@link #reportException} but records {@code message} verbatim, as a connector that
+    *  writes its own user message (e.g. the Datagov runtime) does. Public for tests in other
+    *  packages. */
+   public void reportUserMessage(String message) {
+      this.userMessageToReport = message;
    }
 
    /** Mirrors {@code loadOutputColumns} itself throwing -- the case {@code
@@ -135,6 +159,7 @@ public class FakeNamedConnectorQuery extends TabularQuery {
    private Object shapeToReport;
    private boolean shapeTruncated;
    private String exceptionToReport;
+   private String userMessageToReport;
    private String exceptionToThrow;
 
    /** Mirrors {@code RestJsonQuery.getValidJsonPath()} exactly, so the reflective row-path lookup
@@ -213,6 +238,18 @@ public class FakeNamedConnectorQuery extends TabularQuery {
    public void setAdditionalParameters(HttpParameter[] additionalParameters) {
       this.additionalParameters = additionalParameters;
    }
+
+   /** Declared like the real REST connectors' templateEndpt: a plain string the dialog's button reads. */
+   @Property(label = "Template Endpoint")
+   public String getTemplateEndpt() {
+      return templateEndpt;
+   }
+
+   public void setTemplateEndpt(String templateEndpt) {
+      this.templateEndpt = templateEndpt;
+   }
+
+   private String templateEndpt;
 
    @Property(label = "Request Type")
    public String getRequestType() {

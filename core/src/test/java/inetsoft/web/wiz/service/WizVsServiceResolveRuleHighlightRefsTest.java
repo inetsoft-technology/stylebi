@@ -44,6 +44,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -133,14 +134,57 @@ class WizVsServiceResolveRuleHighlightRefsTest {
    }
 
    @Test
-   void aRuleNamingTheDimensionNarrowsToTheDimensionNotTheMeasure() {
-      // The other half of the bug: naming the dimension must colour the axis only, leaving the measure —
-      // and so the plot marks — untouched.
+   void aRuleNamingTheDimensionIsRetargetedToTheMeasureSoTheMarksAreColoured() {
+      // Bug #83782: a group on the dimension only colours the AXIS labels (HLColorFrame for a mark is keyed
+      // by the measure's full name, so the bars never match). The caller who names the dimension with a
+      // mark/label rule means "colour the bars whose <dimension> condition holds", so the rule moves to the
+      // measure; the condition stays on the dimension and is evaluated per row.
+      List<ApplyWarning> warnings = new ArrayList<>();
       List<HighlightRef> refs = service.resolveRuleHighlightRefs(
-         ruleOn(dim.getFullName()), allRefs, chartInfo, false, null);
+         ruleOn(dim.getFullName()), allRefs, chartInfo, false, warnings);
+
+      assertEquals(1, refs.size());
+      assertSame(agg, refs.get(0));
+      assertEquals(1, warnings.size());
+      assertEquals("highlight:" + dim.getFullName(), warnings.get(0).getOption());
+      assertTrue(warnings.get(0).getReason().contains(agg.getFullName()),
+                 "the warning must name the measure the rule was moved to");
+      assertTrue(warnings.get(0).getReason().contains("axis"),
+                 "the warning must say a dimension would only have coloured the axis labels");
+   }
+
+   @Test
+   void aDimensionRuleIsRetargetedToEveryMeasureOfAMultiMeasureChart() {
+      VSChartAggregateRef second = measure("Profit");
+      List<HighlightRef> refs = service.resolveRuleHighlightRefs(
+         ruleOn(dim.getName()), List.of(dim, agg, second), chartInfo, false, null);
+
+      assertEquals(List.of(agg, second), refs);
+   }
+
+   @Test
+   void aDimensionRuleOnAChartWithNoMeasureStaysOnTheDimension() {
+      // Nothing to retarget to: keep the previous behaviour rather than dropping the rule.
+      VSChartDimensionRef other = new VSChartDimensionRef();
+      other.setGroupColumnValue("City");
+      List<ApplyWarning> warnings = new ArrayList<>();
+      List<HighlightRef> refs = service.resolveRuleHighlightRefs(
+         ruleOn(dim.getFullName()), List.of(dim, other), chartInfo, false, warnings);
 
       assertEquals(1, refs.size());
       assertSame(dim, refs.get(0));
+      assertEquals(1, warnings.size(), "it must not stay silent: the rule only colors axis labels there");
+      assertTrue(warnings.get(0).getReason().contains("axis"));
+   }
+
+   @Test
+   void aDimensionRuleOnTheSpecialChartTypesIsNotRetargeted() {
+      // The dimension IS the highlightable ref there (word cloud text, treemap group, ...).
+      List<ApplyWarning> warnings = new ArrayList<>();
+
+      assertSame(allRefs, service.resolveRuleHighlightRefs(
+         ruleOn(dim.getFullName()), allRefs, chartInfo, true, warnings));
+      assertTrue(warnings.isEmpty());
    }
 
    @Test
@@ -270,5 +314,79 @@ class WizVsServiceResolveRuleHighlightRefsTest {
 
       assertSame(single, service.resolveRuleHighlightRefs(
          ruleOn("NoSuchColumn"), single, chartInfo, false, null));
+   }
+
+   // ---- applyArea "axis" (Bug #83782): the explicit route to the axis labels ----
+
+   private static ApplyHighlightModel.Highlight axisRuleOn(String field) {
+      ApplyHighlightModel.Highlight rule = ruleOn(field);
+      rule.setApplyArea("axis");
+      return rule;
+   }
+
+   @Test
+   void anAxisRuleAttachesToTheNamedAxisDimensionOnly() {
+      List<HighlightRef> refs = service.resolveAxisRuleRefs(axisRuleOn(dim.getName()), allRefs, chartInfo, false);
+
+      assertEquals(1, refs.size());
+      assertSame(dim, refs.get(0));
+   }
+
+   @Test
+   void anAxisRuleNamingANumericMeasureFailsLoud() {
+      // A real measure carries a numeric ColumnRef (without one getDataType() falls back to STRING).
+      inetsoft.uql.erm.AttributeRef attr = new inetsoft.uql.erm.AttributeRef(null, "Sales");
+      inetsoft.uql.erm.DataRef col = new inetsoft.uql.asset.ColumnRef(attr);
+      ((inetsoft.uql.asset.ColumnRef) col).setDataType(inetsoft.uql.schema.XSchema.DOUBLE);
+      agg.setDataRef(col);
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(agg.getFullName()), allRefs, chartInfo, false));
+      assertTrue(e.getMessage().contains("axis") && e.getMessage().contains("measure") &&
+                 e.getMessage().contains(dim.getFullName()), e.getMessage());
+   }
+
+   @Test
+   void anAxisRuleWithNoFieldOrAnUnboundFieldFailsLoud() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(null), allRefs, chartInfo, false));
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn("NoSuchColumn"), allRefs, chartInfo, false));
+   }
+
+   @Test
+   void anAxisRuleOnADimensionThatIsNotOnAnAxisFailsLoud() {
+      // A dimension bound only to a color shelf is highlightable but draws no axis labels.
+      VSChartDimensionRef colorDim = new VSChartDimensionRef();
+      colorDim.setGroupColumnValue("Region");
+
+      assertThrows(IllegalArgumentException.class, () -> service.resolveAxisRuleRefs(
+         axisRuleOn("Region"), List.of(dim, agg, colorDim), chartInfo, false));
+   }
+
+   @Test
+   void anAxisRuleOnAWordCloudFailsLoud() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(dim.getName()), allRefs, chartInfo, true));
+   }
+
+   @Test
+   void anAxisRuleOnADatePeriodAxisFailsLoud() {
+      // requireAxisField parity: a multi-date (comparison period) dimension is never drawn highlighted.
+      VSChartDimensionRef period = new VSChartDimensionRef();
+      period.setGroupColumnValue("Date");
+      period.setDates(new String[] { "a", "b" });
+      chartInfo.addXField(period);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         service.resolveAxisRuleRefs(axisRuleOn("Date"), List.of(dim, period, agg), chartInfo, false));
+      assertTrue(e.getMessage().contains("period") && e.getMessage().contains("axis"), e.getMessage());
+   }
+
+   @Test
+   void theGanttRefusalDoesNotClaimTheChartDrawsNoAxis() {
+      chartInfo.setChartType(GraphTypes.CHART_GANTT);
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(dim.getName()), allRefs, chartInfo, false));
+      assertTrue(!e.getMessage().contains("draws no x/y axis"), e.getMessage());
    }
 }

@@ -20,11 +20,14 @@ package inetsoft.web.wiz.service;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.graph.aesthetic.GShape;
 import inetsoft.graph.aesthetic.StaticShapeFrame;
+import inetsoft.graph.coord.GeoCoord;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.geo.solver.NameTable;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.internal.graph.ChangeChartProcessor;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.report.internal.graph.MapData;
 import inetsoft.report.internal.graph.MapHelper;
@@ -32,13 +35,18 @@ import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityException;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.XDimensionRef;
+import inetsoft.uql.viewsheet.graph.AestheticRef;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.PlotDescriptor;
 import inetsoft.uql.viewsheet.graph.FeatureMapping;
 import inetsoft.uql.viewsheet.graph.GeoRef;
 import inetsoft.uql.viewsheet.graph.GeographicOption;
@@ -54,15 +62,22 @@ import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSChartHandler;
+import inetsoft.web.viewsheet.controller.chart.VSChartMapService;
 import inetsoft.web.wiz.WizUtil;
+import inetsoft.web.wiz.binding.BindableColumns;
+import inetsoft.web.wiz.binding.BindableFieldsService;
+import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.binding.model.FieldRef;
 import inetsoft.web.wiz.model.GeoApplyRequest;
 import inetsoft.web.wiz.model.GeoApplyResponse;
 import inetsoft.web.wiz.model.GeoDetectRequest;
 import inetsoft.web.wiz.model.GeoDetectResponse;
+import inetsoft.web.wiz.model.MapViewResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.awt.geom.Rectangle2D;
 import java.security.Principal;
 import java.util.*;
 
@@ -82,11 +97,90 @@ import java.util.*;
 @Service
 public class WizGeoService {
    public WizGeoService(ViewsheetService viewsheetService, VSChartHandler chartHandler,
-                        SecurityEngine securityEngine)
+                        SecurityEngine securityEngine, BindableFieldsService fieldsService)
    {
       this.viewsheetService = viewsheetService;
       this.chartHandler = chartHandler;
       this.securityEngine = securityEngine;
+      this.fieldsService = fieldsService;
+   }
+
+   /**
+    * Resolves {@code column} against the columns of the chart's source: a name that only differs
+    * by case becomes the real spelling, an unknown one is refused. Runs before any chart change so
+    * a typo cannot leave a bogus geographic column behind. Fails open when the column listing is
+    * unavailable.
+    *
+    * @param runtimeId the live runtime id ({@code rvs.getID()}), not the id the client sent, which
+    *                  may belong to a reaped runtime.
+    */
+   private String resolveSourceColumn(String runtimeId, String assembly, String column,
+                                      Principal user)
+   {
+      try {
+         List<BindableTable> tables = fieldsService.list(runtimeId, assembly, user);
+         List<FieldRef> canonical = BindableColumns.canonicalize(
+            tables, assembly, null,
+            List.of(new FieldRef(column, "dimension", null, null, null, null, null, null,
+                                 null, null, null, null, null, null)));
+         String resolved = canonical.get(0).column();
+         BindableColumns.requireGeoColumns(tables, assembly, List.of(resolved));
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not list bindable columns for {}; skipping the geo column check",
+                   assembly, e);
+         return column;
+      }
+   }
+
+   /**
+    * Refuses a column the chart does not bind as a dimension (x/y/group, an aesthetic field or a
+    * map geo field). The chart's own data set only carries bound columns; an unbound source column
+    * is otherwise located through {@link GraphUtil#indexOfHeader}'s base-table fallback and the
+    * values of an unrelated column (typically the measure) get detected as geographic names.
+    * Decided from the binding, before any chart change, so a refusal leaves the chart untouched.
+    */
+   static void requireBoundDimension(VSChartInfo cinfo, String column, String assembly) {
+      List<Object> refs = new ArrayList<>();
+
+      if(cinfo != null) {
+         addAll(refs, cinfo.getBindingRefs(false));
+         addAll(refs, cinfo.getAestheticRefs(false));
+      }
+
+      for(Object o : refs) {
+         DataRef ref = o instanceof AestheticRef aref ? aref.getDataRef() : (DataRef) o;
+
+         if(ref instanceof XDimensionRef dim && (matches(dim.getName(), column) ||
+            ref instanceof VSDataRef vref && matches(vref.getFullName(), column)))
+         {
+            return;
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "Column '" + column + "' is not bound on chart '" + assembly + "', so its values are " +
+         "not in the chart's data. Bind it to the chart as a dimension first (viz-chat: " +
+         "update_binding; Composer: set_chart_shelf, or set_chart_geo_shelf with a layer on a map " +
+         "chart), then detect again.");
+   }
+
+   private static void addAll(List<Object> list, Object[] arr) {
+      if(arr != null) {
+         for(Object o : arr) {
+            if(o != null) {
+               list.add(o);
+            }
+         }
+      }
+   }
+
+   private static boolean matches(String name, String column) {
+      return name != null && name.equalsIgnoreCase(column);
    }
 
    /**
@@ -115,6 +209,9 @@ public class WizGeoService {
       if(Tool.isEmptyString(refName)) {
          throw new IllegalArgumentException("column is required");
       }
+
+      refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
+      requireBoundDimension(cinfo, refName, request.getAssemblyName());
 
       // 1. Mark the dimension geographic (adds a VSChartGeoRef to the design geo columns).
       chartHandler.changeGeographic(cinfo, refName, VSChartHandler.SET_GEOGRAPHIC, true);
@@ -240,6 +337,9 @@ public class WizGeoService {
          throw new IllegalArgumentException("column is required");
       }
 
+      refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
+      requireBoundDimension(cinfo, refName, request.getAssemblyName());
+
       // Refresh runtime geo columns + data so the geo ref and its mapping are available.
       chartHandler.updateAllGeoColumns(box, vs, chart);
       DataSet source = chartHandler.getChartData(box, chart);
@@ -269,11 +369,13 @@ public class WizGeoService {
       Set<String> originalUnmatched = new LinkedHashSet<>(MapHelper.getUnMatchedValues(
             source, GraphUtil.indexOfHeader(source, refName), mapping, cinfo).keySet());
 
-      // Apply each mapping. The supplied value is a geoCode; if a caller passed a display label,
-      // resolve it to a geoCode via getGeoCodeByLabel.
+      // Apply each mapping. The target is a geoCode, a short name or the composite label that
+      // detect lists; it is stored only when it resolves to a feature of this map type.
       Map<String, String> requested = request.getMappings() != null
          ? request.getMappings() : Collections.emptyMap();
       Map<String, String> applied = new LinkedHashMap<>();
+      List<GeoApplyResponse.RejectedTarget> rejected = new ArrayList<>();
+      WizGeoTargetResolver resolver = new WizGeoTargetResolver(type, layer);
 
       for(Map.Entry<String, String> e : requested.entrySet()) {
          String value = e.getKey();
@@ -283,9 +385,17 @@ public class WizGeoService {
             continue;
          }
 
-         String resolved = resolveGeoCode(type, layer, code);
-         mapping.addMapping(value, resolved);
-         applied.put(value, resolved);
+         WizGeoTargetResolver.Result resolved = resolver.resolve(code);
+
+         if(!resolved.accepted()) {
+            LOG.warn("Rejected geo target '{}' for '{}' (type={} layer={}): {}",
+                     code, value, type, layer, resolved.reason());
+            rejected.add(new GeoApplyResponse.RejectedTarget(value, code, resolved.reason()));
+            continue;
+         }
+
+         mapping.addMapping(value, resolved.id());
+         applied.put(value, resolved.id());
       }
 
       Set<String> dropped = request.getDrop() != null
@@ -297,6 +407,8 @@ public class WizGeoService {
       GeoApplyResponse response = new GeoApplyResponse();
       response.setStatus(stillUnmatched.isEmpty() ? GeoApplyResponse.STATUS_COMPLETE : GeoApplyResponse.STATUS_PARTIAL);
       response.setStillUnmatched(new ArrayList<>(stillUnmatched));
+      response.setApplied(applied.size());
+      response.setRejectedTargets(rejected);
 
       // If the runtime was reaped, getRuntimeViewsheet reopened it under a new id; echo it so the
       // client adopts the live runtime for its next edit (mirrors the create/modify path).
@@ -308,6 +420,211 @@ public class WizGeoService {
       persistViewsheet(vs, request.getViewsheetIdentifier(), user);
       return response;
    }
+
+   /**
+    * Removes the geographic mark from {@code column} (the Composer's "Clear Geographic"), the
+    * inverse of {@link #detect}. Mirrors {@code ChangeGeographicService}: refresh the runtime geo
+    * columns first (the clear branch of {@code changeGeographic} walks them by index), clear the
+    * design column, strip the same-name lat/lon refs and geo field, then fix the map frame. Fails
+    * loud when the column is not geographic or the clear changed nothing.
+    *
+    * <p>The response has the {@code detect} shape with empty detection results.
+    */
+   public GeoDetectResponse clear(RuntimeViewsheet rvs, String assemblyName, String column)
+      throws Exception
+   {
+      Viewsheet vs = rvs.getViewsheet();
+      ChartVSAssembly chart = getChart(vs, assemblyName);
+      ViewsheetSandbox box = getSandbox(rvs);
+
+      ChartVSAssemblyInfo ainfo = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      VSChartInfo cinfo = ainfo.getVSChartInfo();
+      String refName = column;
+
+      if(Tool.isEmptyString(refName)) {
+         throw new IllegalArgumentException("column is required");
+      }
+
+      chartHandler.updateGeoColumns(box, vs, chart, cinfo);
+      ColumnSelection rtCols = cinfo.getRTGeoColumns();
+      ColumnSelection designCols = cinfo.getGeoColumns();
+
+      if(rtCols == null || designCols == null ||
+         rtCols.getAttribute(refName) == null || designCols.getAttribute(refName) == null)
+      {
+         throw new IllegalArgumentException(
+            "Column '" + refName + "' is not geographic on chart '" + assemblyName +
+            "'; there is nothing to clear. Use set_chart_geo_shelf or detect_geographic to mark a column geographic.");
+      }
+
+      VSChartInfo before = (VSChartInfo) cinfo.clone();
+
+      try {
+         DataRef removed = chartHandler.changeGeographic(
+            cinfo, refName, VSChartHandler.CLEAR_GEOGRAPHIC, true);
+
+         if(removed == null || cinfo.getGeoColumns().getAttribute(refName) != null) {
+            throw new IllegalStateException(
+               "Failed to clear geographic column '" + refName + "': it is still geographic");
+         }
+
+         chartHandler.fixMapInfo(cinfo, refName, VSChartHandler.CLEAR_GEOGRAPHIC);
+         new ChangeChartProcessor().fixMapFrame(before, cinfo);
+         chart.setVSAssemblyInfo(ainfo);
+         box.updateAssembly(chart.getAbsoluteName());
+         chartHandler.updateGeoColumns(box, vs, chart, cinfo);
+      }
+      catch(Exception | Error ex) {
+         // changeGeographic mutates the design chart info in place; leave it untouched on failure
+         ainfo.setVSChartInfo(before);
+         chart.setVSAssemblyInfo(ainfo);
+         throw ex;
+      }
+
+      GeoDetectResponse response = new GeoDetectResponse();
+      String mapType = cinfo.getMeasureMapType();
+      response.setGeoType(mapType != null ? mapType : "");
+      response.setLayer(0);
+      response.setLayerName("");
+      response.setMatchedCount(0);
+      response.setUnmatched(new ArrayList<>());
+      response.setCandidateFeatures(new ArrayList<>());
+
+      return response;
+   }
+
+   /** Reads the saved zoom/pan of a map chart. */
+   public MapViewResponse getMapView(RuntimeViewsheet rvs, String assemblyName) {
+      return mapView(getMapChart(rvs.getViewsheet(), assemblyName));
+   }
+
+   /**
+    * Applies a relative zoom/pan, or resets the view, on a map chart's design descriptor via the
+    * same {@link VSChartMapService#applyZoomPan} the interactive map uses. Unlike the interactive
+    * path a failure (e.g. zoom out of range) is raised, not swallowed. The data-bbox anchor
+    * ({@code lonLat}) is not persisted by StyleBI, so a saved viewport is replayed against the
+    * current data's extent.
+    */
+   public MapViewResponse setMapView(RuntimeViewsheet rvs, String name, Integer zoomBy,
+                                     Double panX, Double panY, Boolean resetFlag)
+      throws Exception
+   {
+      boolean reset = Boolean.TRUE.equals(resetFlag);
+
+      if(reset && (zoomBy != null || panX != null || panY != null)) {
+         throw new IllegalArgumentException(
+            "reset cannot be combined with zoomBy, panX or panY");
+      }
+
+      if(!reset && zoomBy == null && panX == null && panY == null) {
+         throw new IllegalArgumentException(
+            "Nothing to set: pass zoomBy, panX/panY, or reset:true");
+      }
+
+      for(Double d : new Double[] { panX, panY }) {
+         if(d != null && (d.isNaN() || d.isInfinite())) {
+            throw new IllegalArgumentException("panX and panY must be finite numbers");
+         }
+      }
+
+      Viewsheet vs = rvs.getViewsheet();
+      ChartVSAssembly chart = getMapChart(vs, name);
+      ViewsheetSandbox box = getSandbox(rvs);
+      ChartDescriptor desc = chart.getChartDescriptor();
+      PlotDescriptor plot = desc.getPlotDescriptor();
+      List<String> warnings = new ArrayList<>();
+
+      if(reset) {
+         VSChartMapService.clearPanZoom(plot);
+      }
+      else {
+         ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+         double oldZoom = plot.getZoom();
+         int oldZoomLevel = plot.getZoomLevel();
+         double oldPanX = plot.getPanX();
+         double oldPanY = plot.getPanY();
+         Rectangle2D lonLat = plot.getLonLat();
+
+         try {
+            VGraphPair vpair = box.getVGraphPair(name, true, info.getMaxSize());
+
+            if(vpair == null) {
+               throw new IllegalStateException(
+                  "Chart '" + name + "' has not rendered, so its map view cannot be changed");
+            }
+
+            Rectangle2D bbox = ((GeoCoord) vpair.getRealSizeVGraph().getCoordinate()).getBBox();
+
+            VSChartMapService.applyZoomPan(
+               zoomBy == null ? 0 : zoomBy, panX == null ? 0 : panX, panY == null ? 0 : panY,
+               desc, vpair.getRealSizeVGraph(), vpair.getEGraph(), vpair.getData());
+
+            // pan is a fraction of the data bbox; GeoCoord.init() and applyZoomPan clamp it
+            warnings.addAll(clampWarnings(
+               "panX", (panX == null ? 0 : panX) * bbox.getWidth(), plot.getPanX() - oldPanX));
+            warnings.addAll(clampWarnings(
+               "panY", (panY == null ? 0 : panY) * bbox.getHeight(), plot.getPanY() - oldPanY));
+         }
+         catch(Exception ex) {
+            // applyZoomPan mutates the design plot step by step, so put every field back
+            plot.setZoom(oldZoom);
+            plot.setZoomLevel(oldZoomLevel);
+            plot.setPanX(oldPanX);
+            plot.setPanY(oldPanY);
+            plot.setLonLat(lonLat);
+            throw new IllegalArgumentException(
+               "Could not apply the map view to '" + name + "': " + ex.getMessage(), ex);
+         }
+      }
+
+      chart.getChartInfo().setRTChartDescriptor(null);
+      box.clearGraph(name);
+      MapViewResponse response = mapView(chart);
+      response.setClamped(!warnings.isEmpty());
+      response.setWarnings(warnings);
+      return response;
+   }
+
+   /**
+    * Compares a requested pan step with the step actually applied (both in map units). Returns a
+    * warning naming both when the applied step is smaller than requested beyond rounding, which
+    * means the map limit clamped it.
+    */
+   static List<String> clampWarnings(String axis, double requested, double applied) {
+      double tolerance = Math.max(1e-6, Math.abs(requested) * 1e-6);
+
+      if(Math.abs(requested - applied) <= tolerance) {
+         return List.of();
+      }
+
+      return List.of(String.format(
+         "%s was clamped at the map limit: requested a step of %.4f map units but %.4f was " +
+            "applied (the view may show no features at the limit)", axis, requested, applied));
+   }
+
+   private MapViewResponse mapView(ChartVSAssembly chart) {
+      PlotDescriptor plot = chart.getChartDescriptor().getPlotDescriptor();
+      MapViewResponse response = new MapViewResponse();
+      response.setZoom(plot.getZoom());
+      response.setZoomLevel(plot.getZoomLevel());
+      response.setPanX(plot.getPanX());
+      response.setPanY(plot.getPanY());
+      response.setWebMap(plot.isWebMap());
+      return response;
+   }
+
+   private ChartVSAssembly getMapChart(Viewsheet vs, String assemblyName) {
+      ChartVSAssembly chart = getChart(vs, assemblyName);
+      VSChartInfo info = chart.getVSChartInfo();
+
+      if(info == null || !GraphTypes.isGeo(info.getChartType())) {
+         throw new IllegalArgumentException(
+            "Chart '" + assemblyName + "' is not a map or map_contour chart, so it has no map view");
+      }
+
+      return chart;
+   }
+
 
    // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -555,24 +872,6 @@ public class WizGeoService {
       return ref instanceof VSChartGeoRef geoRef ? geoRef : null;
    }
 
-   /** Treats {@code code} as a geoCode; if it is a display label, resolves it to a geoCode. */
-   private String resolveGeoCode(String type, int layer, String code) {
-      NameTable names = MapData.getNameTable(layer);
-
-      if(names != null && names.getNames().contains(code)) {
-         // Already a valid geoCode.
-         return code;
-      }
-
-      String resolved = MapHelper.getGeoCodeByLabel(type, layer, code);
-
-      if(resolved == null) {
-         LOG.warn("Could not resolve '{}' to a geoCode for type={} layer={}; using as-is", code, type, layer);
-      }
-
-      return resolved != null ? resolved : code;
-   }
-
    /** Candidate feature display labels for the given layer's name table, capped at {@value MAX_CANDIDATES}. */
    private List<String> candidateFeatures(int layer) {
       NameTable names = MapData.getNameTable(layer);
@@ -592,6 +891,7 @@ public class WizGeoService {
    private final ViewsheetService viewsheetService;
    private final VSChartHandler chartHandler;
    private final SecurityEngine securityEngine;
+   private final BindableFieldsService fieldsService;
 
    private static final Logger LOG = LoggerFactory.getLogger(WizGeoService.class);
 }

@@ -30,6 +30,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssemblyInfo;
 import inetsoft.uql.asset.sync.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.VSBookmark.DefaultBookmark;
@@ -40,6 +41,7 @@ import inetsoft.util.audit.AuditRecordUtils;
 import inetsoft.util.audit.BookmarkRecord;
 import inetsoft.web.embed.EmbedAssemblyInfo;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.VSBookmarkService;
 import inetsoft.web.vswizard.model.recommender.VSTemporaryInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -477,16 +479,24 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       if(defBookmark != null && isViewer() && SecurityEngine.getSecurity().isSecurityEnabled()) {
          try {
-            if(getDefaultContainer(defBookmark) != null) {
-               VSBookmark cbookmark = getDefaultContainer(defBookmark);
+            VSBookmark cbookmark = getDefaultContainer(defBookmark);
+
+            if(cbookmark == null) {
+               // the default bookmark had been removed
+               setDefaultBookmark(null);
+            }
+            else if(isDefaultBookmarkVisible(defBookmark, cbookmark)) {
                vs = VSUtil.vsGotoBookmark(vs, cbookmark, defBookmark.getName(), rep, null);
                userDefined = true;
                VSBookmarkInfo dInfo = cbookmark.getBookmarkInfo(defBookmark.getName());
                setOpenedBookmark(dInfo);
             }
             else {
-               // the default bookmark had been removed
-               setDefaultBookmark(null);
+               // Bug #80642: the owner no longer shares the bookmark with this user. Open the
+               // home state instead, but keep the stored default because the owner may share
+               // the bookmark again (or the user may rejoin the owner's group).
+               LOG.debug("Default bookmark {} of user {} is not visible to {}, ignored",
+                         defBookmark.getName(), defBookmark.getOwner(), getUserName());
             }
          }
          catch(Exception ex) {
@@ -793,6 +803,33 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Apply the saved state of this viewsheet onto the specified viewsheet. Used by (Home) in a
+    * design-mode runtime, where no initial-state snapshot exists. Unsaved design edits that
+    * have no stored state (e.g. newly added assemblies) are left as they are.
+    *
+    * @param target the viewsheet (a clone of the live one) to apply the saved state onto.
+    */
+   private Viewsheet applySavedStateTo(Viewsheet target, String action) throws Exception {
+      if(entry == null || entry.getScope() == AssetRepository.TEMPORARY_SCOPE) {
+         throw new MessageException(
+            "Cannot " + action + " (Home): the viewsheet has not been saved yet, so there is no saved " +
+            "state to return to. Save the viewsheet first.");
+      }
+
+      AbstractSheet stored = rep.getSheet(entry, getUser(), false, AssetContent.ALL);
+
+      if(!(stored instanceof Viewsheet)) {
+         throw new MessageException(
+            "Cannot " + action + " (Home): the saved viewsheet '" + entry.toView() + "' was not found.");
+      }
+
+      VSBookmark initial = new VSBookmark();
+      initial.addBookmark(VSBookmark.INITIAL_STATE, (Viewsheet) stored.clone(),
+                          VSBookmarkInfo.PRIVATE, false, true);
+      return initial.getBookmark(VSBookmark.INITIAL_STATE, target);
+   }
+
+   /**
     * Go to bookmark.
     * @param name the specified bookmark name.
     * @return <tt>true</tt> if go to bookmark successfully, <tt>false</tt>
@@ -816,6 +853,11 @@ public class RuntimeViewsheet extends RuntimeSheet {
       // exist in the user's bookmarks, then just set to initial state.
       if(isHome && ibookmark != null) {
          processedViewsheet = ibookmark.getBookmark(VSBookmark.INITIAL_STATE, originalVs.clone());
+      }
+      else if(isHome && !isRuntime()) {
+         // A design-mode runtime (Composer) never captures an initial-state snapshot, so (Home)
+         // must return to the saved state. (Bug #79947)
+         processedViewsheet = applySavedStateTo((Viewsheet) vs.clone(), "go to");
       }
 
       // Process the bookmark that was found
@@ -994,7 +1036,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
       bm.setBookmarkData(name, data);
       bm.setBookmarkInfo(name, ninfo);
 
-      if(name.equals(VSBookmark.HOME_BOOKMARK) && confirmed) {
+      if(name.equals(VSBookmark.HOME_BOOKMARK) && confirmed && ibookmark != null) {
          ibookmark.setBookmarkData(VSBookmark.INITIAL_STATE, data);
          ibookmark.setBookmarkInfo(VSBookmark.INITIAL_STATE, ninfo);
       }
@@ -1096,9 +1138,23 @@ public class RuntimeViewsheet extends RuntimeSheet {
       Viewsheet processedViewsheet = vs.clone();
       // @by stephenwebster, For bug1428907012145, retrieve the proper
       // viewsheet representing the initial state for the home bookmark.
-      if(VSBookmark.HOME_BOOKMARK.equals(name)) {
+      if(VSBookmark.HOME_BOOKMARK.equals(name) && ibookmark != null) {
          processedViewsheet = ibookmark.getBookmark(VSBookmark.INITIAL_STATE,
                                                     processedViewsheet);
+      }
+      else if(VSBookmark.HOME_BOOKMARK.equals(name) && !isRuntime()) {
+         // A design-mode runtime (Composer) has no initial-state snapshot, so (Home) is the
+         // saved state, not the live (possibly unsaved) one. (Bug #79993)
+         try {
+            processedViewsheet = applySavedStateTo(processedViewsheet, "export");
+         }
+         catch(MessageException ex) {
+            throw ex;
+         }
+         catch(Exception ex) {
+            throw new MessageException("Cannot export (Home): failed to load the saved " +
+                                       "viewsheet state: " + ex.getMessage(), ex);
+         }
       }
 
       return VSUtil.vsGotoBookmark(processedViewsheet, bookmark, name, rep, user);
@@ -1139,6 +1195,33 @@ public class RuntimeViewsheet extends RuntimeSheet {
                                   VSBookmarkInfo.PRIVATE, false, true);
          }
 
+         String callerKey = getUserName();
+
+         if(callerKey != null && !user.convertToKey().equals(callerKey) &&
+            !VSBookmark.HOME_BOOKMARK.equals(name))
+         {
+            // Overwriting another user's bookmark: decide from the freshly loaded storage, not
+            // from the session cache, which may predate the owner's change (Bug #79737).
+            // A bookmark that no longer exists was deleted by its owner and is being re-added,
+            // so the values passed in are kept.
+            VSBookmarkInfo stored = bookmark.getBookmarkInfo(name);
+
+            if(stored != null) {
+               IdentityID caller = IdentityID.getIdentityIDFromKey(callerKey);
+
+               if(!VSBookmarkService.isBookmarkAccessAllowed(
+                  caller, user, stored, () -> isSameGroup(user, caller),
+                  VSBookmarkService.BookmarkAccess.WRITE))
+               {
+                  throw new BookmarkNotWritableException(name, user);
+               }
+
+               // the sharing type and read-only flag belong to the owner
+               type = stored.getType();
+               readOnly = stored.isReadOnly();
+            }
+         }
+
          bookmark.addBookmark(name, vs, type, readOnly, true);
          // update this RVS with the new bookmark
          bookmarksMap.put(user.convertToKey(), bookmark);
@@ -1151,6 +1234,15 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
       finally {
          cluster.unlockKey(lockKey);
+      }
+   }
+
+   /**
+    * Thrown when the owner of a bookmark no longer allows the current user to overwrite it.
+    */
+   public static class BookmarkNotWritableException extends Exception {
+      public BookmarkNotWritableException(String name, IdentityID owner) {
+         super("Bookmark '" + name + "' of user " + owner + " is not writable");
       }
    }
 
@@ -1477,7 +1569,9 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return;
       }
 
-      if(getDefaultContainer(defBookmark) != null) {
+      VSBookmark container = getDefaultContainer(defBookmark);
+
+      if(container != null && isDefaultBookmarkVisible(defBookmark, container)) {
          try {
             lockBookmark(defBookmark.getName(), defBookmark.getOwner());
          }
@@ -1519,6 +1613,37 @@ public class RuntimeViewsheet extends RuntimeSheet {
       }
 
       return null;
+   }
+
+   /**
+    * Check if the user may still see the default bookmark found in the specified container.
+    * The default only stores the bookmark name and owner, so the owner may have made another
+    * user's default private, or moved it to a group the user is not in, since it was set
+    * (Bug #80642). Uses the same rule as the bookmark list.
+    *
+    * @param def       the user defined default bookmark.
+    * @param container the container returned by getDefaultContainer.
+    */
+   private boolean isDefaultBookmarkVisible(DefaultBookmark def, VSBookmark container) {
+      IdentityID pId = user == null ? null : IdentityID.getIdentityIDFromKey(user.getName());
+      IdentityID defOwner = def.getOwner();
+      String defName = def.getName();
+
+      // the user's own default is always visible, whatever its type
+      if(pId != null && pId.equals(defOwner)) {
+         return true;
+      }
+
+      // another user's bookmark is only listed on a global viewsheet, and never their (Home)
+      if(entry == null || entry.getScope() != AssetRepository.GLOBAL_SCOPE ||
+         VSBookmark.HOME_BOOKMARK.equals(defName))
+      {
+         return false;
+      }
+
+      return VSBookmarkService.isBookmarkAccessAllowed(
+         pId, defOwner, container.getBookmarkInfo(defName), () -> isSameGroup(defOwner, pId),
+         VSBookmarkService.BookmarkAccess.READ);
    }
 
    /**
@@ -1892,7 +2017,13 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public void dispose() {
-      clearLock();
+      try {
+         clearLock();
+      }
+      catch(Exception ex) {
+         // a lock-store failure must not leave the sandbox and viewsheet undisposed
+         LOG.warn("Failed to clear bookmark locks of runtime viewsheet {}", getID(), ex);
+      }
 
       super.dispose();
 
@@ -1988,11 +2119,88 @@ public class RuntimeViewsheet extends RuntimeSheet {
       int current = getCurrent();
 
       if(current >= 0 && current < points.size()) {
+         Map<String, AssemblyInfo> loaded = loadedSelectionInfos();
          restoreCheckpoint0(current, false);
+         reattachSelectionData(loaded);
          return true;
       }
 
       return false;
+   }
+
+   /**
+    * The infos of the selection lists and trees of the live sheet that hold loaded data, by
+    * assembly name. A checkpoint is stored without that data
+    * ({@link Viewsheet#prepareCheckpoint()}), so restoring one leaves every selection list and
+    * tree empty and unselected until something reloads them; a caller that undoes a refused
+    * call must not take the user's filter data with it.
+    */
+   private Map<String, AssemblyInfo> loadedSelectionInfos() {
+      Map<String, AssemblyInfo> loaded = new HashMap<>();
+      Viewsheet vs = getViewsheet();
+
+      if(vs == null) {
+         return loaded;
+      }
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         AssemblyInfo info = assembly.getInfo();
+
+         if(info instanceof SelectionListVSAssemblyInfo list && list.getSelectionList() != null ||
+            info instanceof SelectionTreeVSAssemblyInfo tree &&
+               tree.getCompositeSelectionValue() != null)
+         {
+            loaded.put(assembly.getName(), info);
+         }
+      }
+
+      return loaded;
+   }
+
+   /**
+    * Puts the loaded selection data taken before a restore back on the restored sheet's
+    * assemblies, for each one whose binding the restore did not change. An assembly whose
+    * binding differs (the refused call had already edited it) keeps no data, because the old data
+    * belongs to the edit that was undone; it loads again from its restored binding.
+    */
+   private void reattachSelectionData(Map<String, AssemblyInfo> loaded) {
+      Viewsheet vs = getViewsheet();
+
+      if(vs == null || loaded.isEmpty()) {
+         return;
+      }
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         AssemblyInfo before = loaded.get(assembly.getName());
+         AssemblyInfo info = assembly.getInfo();
+
+         if(before instanceof SelectionListVSAssemblyInfo oldList &&
+            info instanceof SelectionListVSAssemblyInfo newList)
+         {
+            if(newList.getSelectionList() == null && sameSelectionBinding(oldList, newList)) {
+               newList.setSelectionList(oldList.getSelectionList());
+            }
+         }
+         else if(before instanceof SelectionTreeVSAssemblyInfo oldTree &&
+            info instanceof SelectionTreeVSAssemblyInfo newTree)
+         {
+            if(newTree.getCompositeSelectionValue() == null &&
+               sameSelectionBinding(oldTree, newTree) && oldTree.getMode() == newTree.getMode() &&
+               Objects.equals(oldTree.getIDValue(), newTree.getIDValue()) &&
+               Objects.equals(oldTree.getParentIDValue(), newTree.getParentIDValue()) &&
+               Objects.equals(oldTree.getLabelValue(), newTree.getLabelValue()))
+            {
+               newTree.setCompositeSelectionValue(oldTree.getCompositeSelectionValue());
+            }
+         }
+      }
+   }
+
+   private static boolean sameSelectionBinding(SelectionVSAssemblyInfo a,
+                                               SelectionVSAssemblyInfo b)
+   {
+      return Objects.equals(a.getTableName(), b.getTableName()) &&
+         Arrays.equals(a.getDataRefs(), b.getDataRefs());
    }
 
    /**
@@ -2670,8 +2878,51 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return false;
       }
 
+      // An export swaps a clone into this runtime and restores the original at the end, so an
+      // agent write still in flight would land on the original or the clone unpredictably. The
+      // write side increments before it checks the flag and this side sets the flag before it
+      // checks the counter, so at least one of the two always sees the other.
+      if(activeWrites.get() > 0) {
+         exporting.set(false);
+         return false;
+      }
+
       setProperty("__EXPORTING__", "true");
       return true;
+   }
+
+   /**
+    * Whether an export of this runtime viewsheet is in progress. While it is, the runtime's
+    * viewsheet is the export's working clone and an edit made to it is discarded when the
+    * export restores the original.
+    */
+   public boolean isExporting() {
+      return exporting.get();
+   }
+
+   /**
+    * Registers an agent write to this runtime viewsheet unless an export is in progress.
+    *
+    * @return <tt>true</tt> if an export is in progress and the write must be refused (nothing is
+    *         registered), <tt>false</tt> if the write may proceed and the caller must call
+    *         {@link #endWrite()} when done.
+    */
+   public boolean rejectWriteDuringExport() {
+      activeWrites.incrementAndGet();
+
+      if(exporting.get()) {
+         activeWrites.decrementAndGet();
+         return true;
+      }
+
+      return false;
+   }
+
+   /**
+    * Releases a write registered by {@link #rejectWriteDuringExport()}.
+    */
+   public void endWrite() {
+      activeWrites.decrementAndGet();
    }
 
    /**
@@ -3029,6 +3280,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // node-local, not part of the saved state: an export only runs on the node that owns
    // the runtime viewsheet, so a restored copy starts with no export in progress
    private final transient AtomicBoolean exporting = new AtomicBoolean();
+   private final transient java.util.concurrent.atomic.AtomicInteger activeWrites =
+      new java.util.concurrent.atomic.AtomicInteger();
    private int layoutPoint = -1;
    private VSTemporaryInfo temporaryInfo;
    private boolean wizardViewsheet = false;

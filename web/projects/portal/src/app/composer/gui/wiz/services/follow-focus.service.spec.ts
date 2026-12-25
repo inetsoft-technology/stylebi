@@ -98,6 +98,38 @@ describe("FollowFocusService", () => {
       });
    });
 
+   describe("reportPaneState (bug #81541)", () => {
+      const context: any = { kind: "calcField", assembly: "Orders", name: "Margin" };
+
+      it("sends the pane's switch for the given context, whether or not Follow Focus is on", () => {
+         service.reportPaneState("rt-1", mockSocketConnection, context, true);
+
+         expect(mockStompConnection.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/pane-state", {},
+            JSON.stringify({ runtimeId: "rt-1", editorContext: context, sql: true,
+                            aggregate: false }));
+      });
+
+      it("sends the dialog's unconfirmed return type when given one (bug #81789)", () => {
+         const wsContext: any = { kind: "worksheetExpression", assembly: "Orders", name: "REVENUE" };
+
+         service.reportPaneState("rt-1", mockSocketConnection, wsContext, false, false, "integer");
+
+         expect(mockStompConnection.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/pane-state", {},
+            JSON.stringify({ runtimeId: "rt-1", editorContext: wsContext, sql: false,
+                            aggregate: false, returnType: "integer" }));
+      });
+
+      it("is a no-op with no runtimeId, socket connection or editorContext", () => {
+         service.reportPaneState("", mockSocketConnection, context, true);
+         service.reportPaneState("rt-1", undefined as any, context, true);
+         service.reportPaneState("rt-1", mockSocketConnection, undefined as any, true);
+
+         expect(mockStompConnection.send).not.toHaveBeenCalled();
+      });
+   });
+
    describe("popFocus", () => {
       it("sends a pop request naming just the runtimeId", () => {
          service.setEnabled("rt-1", mockSocketConnection, true);
@@ -194,6 +226,101 @@ describe("FollowFocusService", () => {
             "rt-1", mockSocketConnection, { kind: "assemblyMain", assembly: "Chart2" });
 
          expect(pushed).toBe(false);
+      });
+   });
+
+   describe("switchPane", () => {
+      const script = { kind: "assemblyMain", assembly: "Submit1" };
+      const onClick = { kind: "assemblyOnClick", assembly: "Submit1" };
+
+      it("sends the from and to locations over the pane-switch destination", () => {
+         service.switchPane("rt-1", mockSocketConnection, script, onClick);
+
+         expect(mockStompConnection.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/pane-switch", {},
+            JSON.stringify({ runtimeId: "rt-1", from: script, to: onClick }));
+      });
+
+      it("sends nothing without a runtime, a connection or both locations", () => {
+         service.switchPane("", mockSocketConnection, script, onClick);
+         service.switchPane("rt-1", null as any, script, onClick);
+         service.switchPane("rt-1", mockSocketConnection, null as any, onClick);
+
+         expect(mockStompConnection.send).not.toHaveBeenCalled();
+      });
+
+      it("rewrites the pushed Follow Focus frame so the close-time check still matches", () => {
+         const error = vi.spyOn(console, "error").mockImplementation(() => {});
+         service.setEnabled("rt-1", mockSocketConnection, true);
+         service.pushFocus("rt-1", mockSocketConnection, script);
+
+         service.switchPane("rt-1", mockSocketConnection, script, onClick);
+         service.popFocus("rt-1", mockSocketConnection, onClick);
+
+         expect(error).not.toHaveBeenCalled();
+         error.mockRestore();
+      });
+   });
+
+   // Bug #80379: the checkbox also turns tab following on for the whole Composer
+   describe("isFollowTabsEnabled", () => {
+      it("defaults to off", () => {
+         expect(service.isFollowTabsEnabled()).toBe(false);
+      });
+
+      it("is Composer-wide: ticking it on one runtime applies to every sheet", () => {
+         service.setEnabled("rt-1", mockSocketConnection, true);
+
+         expect(service.isFollowTabsEnabled()).toBe(true);
+         // the per-runtime pane-retarget flag is unchanged: only rt-1 has it
+         expect(service.isEnabled("rt-1")).toBe(true);
+         expect(service.isEnabled("rt-2")).toBe(false);
+      });
+
+      it("follows the checkbox when it is unticked from another sheet", () => {
+         service.setEnabled("rt-1", mockSocketConnection, true);
+         service.setEnabled("rt-2", mockSocketConnection, false);
+
+         expect(service.isFollowTabsEnabled()).toBe(false);
+      });
+
+      it("is not changed by a call that is refused for lack of a runtime or socket", () => {
+         service.setEnabled("", mockSocketConnection, true);
+         service.setEnabled("rt-1", null, true);
+
+         expect(service.isFollowTabsEnabled()).toBe(false);
+      });
+
+      it("unticking on another sheet opts out everywhere: client and server flags of every ticked sheet", () => {
+         service.setEnabled("rt-A", mockSocketConnection, true);
+         mockStompConnection.send.mockClear();
+
+         service.setEnabled("rt-B", mockSocketConnection, false);
+
+         expect(service.isEnabled("rt-A")).toBe(false);
+         expect(service.isEnabled("rt-B")).toBe(false);
+         expect(service.pushFocus("rt-A", mockSocketConnection,
+                                  { kind: "assemblyMain", assembly: "C" } as any)).toBe(false);
+         expect(mockStompConnection.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/follow-focus", {},
+            JSON.stringify({ runtimeId: "rt-A", enabled: false }));
+         expect(mockStompConnection.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/follow-focus", {},
+            JSON.stringify({ runtimeId: "rt-B", enabled: false }));
+      });
+
+      it("unticking sends off only for sheets that were ticked (single sheet: one event)", () => {
+         service.setEnabled("rt-A", mockSocketConnection, true);
+         mockStompConnection.send.mockClear();
+
+         service.setEnabled("rt-A", mockSocketConnection, false);
+
+         expect(mockStompConnection.send).toHaveBeenCalledTimes(1);
+      });
+
+      it("sends nothing new to the server for tab following (protocol unchanged)", () => {
+         service.setEnabled("rt-1", mockSocketConnection, true);
+         expect(mockStompConnection.send).toHaveBeenCalledTimes(1);
       });
    });
 });

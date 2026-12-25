@@ -208,9 +208,31 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       return buffer.toString();
    }
 
+   /**
+    * Write a data or value string (input label, spinner value, calendar value). The text is
+    * always escaped.
+    */
    public void writeText(Writer writer, Rectangle2D bounds, VSCompositeFormat format,
                          String dispText, Hyperlink.Ref ref, boolean autoSize, Insets padding,
                          boolean shadow, int zIndex)
+   {
+      writeText(writer, bounds, format, dispText, ref, autoSize, padding, shadow, zIndex, false);
+   }
+
+   /**
+    * Write author-written text (Text assembly, chart title, warning text). Like the viewer,
+    * the text is treated as markup, see {@link HTMLEscape#markup}.
+    */
+   public void writeMarkupText(Writer writer, Rectangle2D bounds, VSCompositeFormat format,
+                               String dispText, Hyperlink.Ref ref, boolean autoSize,
+                               Insets padding, boolean shadow, int zIndex)
+   {
+      writeText(writer, bounds, format, dispText, ref, autoSize, padding, shadow, zIndex, true);
+   }
+
+   private void writeText(Writer writer, Rectangle2D bounds, VSCompositeFormat format,
+                          String dispText, Hyperlink.Ref ref, boolean autoSize, Insets padding,
+                          boolean shadow, int zIndex, boolean markup)
    {
       StringBuffer buf = new StringBuffer();
       buf.append("<div style='position:absolute;overflow:hidden;z-index:");
@@ -274,7 +296,8 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       buf.append("'>");
 
       if(dispText != null) {
-         buf.append(dispText.replaceAll("\n", "<br>"));
+         buf.append(markup ? HTMLEscape.markup(dispText) :
+                       HTMLEscape.text(dispText).replaceAll("\n", "<br>"));
       }
 
       buf.append("</div></div></div>");
@@ -427,8 +450,15 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       return styles.toString();
    }
 
+   /**
+    * Get the string a text input value is written as, before any password masking.
+    */
+   public String getTextInputString(TextInputVSAssembly assembly, Object value) {
+      return String.valueOf(getDataString(assembly.getDataType(), value));
+   }
+
    public void writeTextInput(Writer writer, Rectangle2D bounds, TextInputVSAssembly assembly,
-                              VSCompositeFormat format, Object value, int zIndex)
+                              VSCompositeFormat format, String text, int zIndex)
    {
       StringBuffer buf = new StringBuffer();
 
@@ -438,8 +468,8 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       buf.append(zIndex);
       buf.append("'>");
 
-      if(value != null) {
-         buf.append(value == null ? "" : getDataString(assembly.getDataType(), value));
+      if(text != null) {
+         buf.append(HTMLEscape.text(text));
       }
 
       buf.append("</textarea>");
@@ -448,7 +478,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          writer.write(buf.toString());
       }
       catch(Exception e) {
-         LOG.error("Failed to write textinput: " + value, e);
+         LOG.error("Failed to write textinput: " + assembly.getAbsoluteName(), e);
       }
    }
 
@@ -456,7 +486,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
                            String value, int zIndex)
    {
       try {
-         writer.write("<input type='button' value='" + value + "' style='");
+         writer.write("<input type='button' value='" + HTMLEscape.attribute(value) + "' style='");
          writer.write(getCSSStyles(bounds, fmt));
          writer.write(";z-index:");
          writer.write(String.valueOf(zIndex));
@@ -472,7 +502,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
    {
       try {
          writer.write("<input type='number' value='");
-         writer.write(Tool.toString(value));
+         writer.write(HTMLEscape.attribute(Tool.toString(value)));
          writer.write("' style='");
          writer.write(getCSSStyles(bounds, fmt));
          writer.write(";z-index:");
@@ -509,7 +539,8 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          options.append(";z-index:");
          options.append(info.getZIndex());
          options.append("' value='");
-         options.append((values[0] == null ? "" : getDataString(dataType, values[0])) + "'>");
+         options.append(
+            (values[0] == null ? "" : HTMLEscape.attribute(getDataString(dataType, values[0]))) + "'>");
       }
       else {
          options.append("<select style='");
@@ -521,7 +552,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
 
          for(int i = 0; i < values.length; i++) {
             Object valueStr = values[i] == null ? "" : values[i];
-            options.append("<option value='" + valueStr + "' ");
+            options.append("<option value='" + HTMLEscape.attribute(valueStr) + "' ");
 
             if(Tool.equals(values[i], value)) {
                options.append("selected='selected'");
@@ -529,13 +560,14 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
             }
 
             Object label = labels[i] == null ? "" : labels[i];
-            options.append(">" + labels[i] + "</option>");
+            options.append(">" + HTMLEscape.text(labels[i]) + "</option>");
          }
 
          if(!found) {
             Object valueStr = value == null ? "" : value;
             options.append(
-               "<option value='" + valueStr + "' selected='selected'>" + valueStr + "</option>");
+               "<option value='" + HTMLEscape.attribute(valueStr) + "' selected='selected'>" +
+                  HTMLEscape.text(valueStr) + "</option>");
          }
 
          options.append("</select>");
@@ -659,7 +691,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
                   buf.append(" checked");
                }
 
-               buf.append(">" + labels[count]);
+               buf.append(">" + HTMLEscape.text(labels[count]));
                buf.append("  </label>");
                buf.append(" </div>");
                buf.append("</td>");
@@ -935,11 +967,11 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       slist.append("'>");
       slist.append("  <div style='display:inline-block;overflow:hidden;width:" + ratio1 +
                       ";white-space:nowrap'>");
-      slist.append(title);
+      slist.append(HTMLEscape.markup(title));
       slist.append("  </div>");
       slist.append("  <div style='display:inline-block;overflow:hidden;width:" + ratio2 +
          ";white-space:nowrap'>");
-      slist.append(value);
+      slist.append(HTMLEscape.text(value));
       slist.append("  </div>");
       slist.append(" </div>");
       slist.append("</div>");
@@ -1000,7 +1032,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          titleStr.append("'>");
 
          if(title != null) {
-            titleStr.append(title);
+            titleStr.append(HTMLEscape.markup(title));
          }
 
          titleStr.append("</span></div>");
@@ -1021,7 +1053,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          titleStr.append("'>");
 
          if(title != null) {
-            titleStr.append(title);
+            titleStr.append(HTMLEscape.markup(title));
          }
 
          titleStr.append("</span></div>");
@@ -1125,7 +1157,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          }
 
          slist.append("'>");
-         slist.append(title);
+         slist.append(HTMLEscape.markup(title));
          slist.append("</span>");
       }
 
@@ -1141,7 +1173,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
          }
 
          slist.append("'>");
-         slist.append(containerTitle);
+         slist.append(HTMLEscape.text(containerTitle));
          slist.append("</span>");
          slist.append("</div>");
       }

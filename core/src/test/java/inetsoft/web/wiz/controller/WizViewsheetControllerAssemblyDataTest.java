@@ -23,6 +23,7 @@ import inetsoft.web.wiz.model.AssemblyDataRequest;
 import inetsoft.web.wiz.model.CreateViewsheetResult;
 import inetsoft.web.wiz.service.WizAutoBindingService;
 import inetsoft.web.wiz.service.WizGeoService;
+import inetsoft.web.wiz.service.WizHyperlinkService;
 import inetsoft.web.wiz.service.WizVsService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -57,7 +58,8 @@ import static org.mockito.Mockito.*;
 class WizViewsheetControllerAssemblyDataTest {
    private WizViewsheetController controller(WizVsService svc) {
       return new WizViewsheetController(
-         svc, mock(WizAutoBindingService.class), mock(WizGeoService.class));
+         svc, mock(WizAutoBindingService.class), mock(WizGeoService.class),
+         mock(WizHyperlinkService.class));
    }
 
    private AssemblyDataRequest request(String runtimeId, String assemblyName) {

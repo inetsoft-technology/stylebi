@@ -126,7 +126,7 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
          }
 
          for(RowData rowData : spreadsheet.getSheets().get(0).getData().get(0).getRowData()) {
-            if(rowData == null || rowData.getValues() == null) {
+            if(GDataRows.isBlank(rowData)) {
                continue;
             }
 
@@ -148,36 +148,7 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
                      data[c] = value;
                   }
                   else {
-                     NumberFormat format = cellData.getEffectiveFormat().getNumberFormat();
-
-                     if("DATE".equals(format.getType())) {
-                        long days = value.longValue();
-                        Instant instant = BASE_DATE
-                           .plus(days + 1, ChronoUnit.DAYS)
-                           .toInstant();
-                        data[c] = new Date(instant.toEpochMilli());
-                     }
-                     else if("DATE_TIME".equals(format.getType())) {
-                        long days = value.longValue();
-                        long time = (long) ((value - days) * 24 * 60 * 60 * 1e3 + .5);
-                        Instant instant = BASE_DATE
-                           .plus(days, ChronoUnit.DAYS)
-                           .plus(time, ChronoUnit.MILLIS)
-                           .minusSeconds(OffsetDateTime.now().getOffset().getTotalSeconds())
-                           .toInstant();
-                        data[c] = new Timestamp(instant.toEpochMilli());
-                     }
-                     else if("TIME".equals(format.getType())) {
-                        long time = (long) (value * 24 * 60 * 60 * 1e3 + 0.5);
-                        Instant instant = BASE_DATE
-                           .plus(time, ChronoUnit.MILLIS)
-                           .minusSeconds(OffsetDateTime.now().getOffset().getTotalSeconds())
-                           .toInstant();
-                        data[c] = new Time(instant.toEpochMilli());
-                     }
-                     else {
-                        data[c] = value;
-                     }
+                     data[c] = formatNumberValue(value, cellData.getEffectiveFormat().getNumberFormat());
                   }
                }
                else if(cellData.getEffectiveValue().getBoolValue() != null) {
@@ -261,11 +232,10 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
     * condition -- the loop stops on {@code nextPageToken == null}, so a large page size cannot
     * become a silent truncation cap (X3).
     *
-    * <p>The field mask requests only {@code id} (and {@code nextPageToken}) -- {@code name} is
-    * deliberately NOT fetched. Nothing in this connector reads {@code File.getName()}: a level-2
-    * failure for one spreadsheet propagates rather than being caught and logged per spreadsheet
-    * (A11 requires the propagation), so there is no per-spreadsheet log message that would need a
-    * human-readable handle.
+    * <p>The field mask requests {@code id} and {@code name} (plus {@code nextPageToken}): the
+    * spreadsheet's name is the first half of the human-readable title
+    * {@link GDataCatalog#listDatasets} puts on each dataset, so a caller can tell sheets of
+    * different spreadsheets apart without having to describe every id.
     *
     * <p>{@code setIncludeItemsFromAllDrives}/{@code setSupportsAllDrives} must be set together:
     * without both, a shared-drive spreadsheet is invisible, which is exactly the kind of silent
@@ -287,7 +257,7 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
       do {
          FileList response = drive.files().list()
             .setQ("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false")
-            .setFields("nextPageToken,files(id)")
+            .setFields("nextPageToken,files(id,name)")
             .setPageSize(1000)
             .setSpaces("drive")
             .setIncludeItemsFromAllDrives(true)
@@ -389,6 +359,38 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
 
    private static HttpRequestInitializer createInitializer(GDataDataSource ds, boolean saveTokens) {
       return new GDataRequestInitializer(ds, saveTokens);
+   }
+
+   /**
+    * Converts a Google Sheets serial number value into the Java type indicated by the cell's
+    * number format (DATE, DATE_TIME, TIME), or returns the raw numeric value unchanged.
+    */
+   private static Object formatNumberValue(Double value, NumberFormat format) {
+      if("DATE".equals(format.getType())) {
+         long days = value.longValue();
+         return Date.valueOf(BASE_DATE.toLocalDate().plusDays(days));
+      }
+      else if("DATE_TIME".equals(format.getType())) {
+         long days = value.longValue();
+         long time = (long) ((value - days) * 24 * 60 * 60 * 1e3 + .5);
+         Instant instant = BASE_DATE
+            .plus(days, ChronoUnit.DAYS)
+            .plus(time, ChronoUnit.MILLIS)
+            .minusSeconds(OffsetDateTime.now().getOffset().getTotalSeconds())
+            .toInstant();
+         return new Timestamp(instant.toEpochMilli());
+      }
+      else if("TIME".equals(format.getType())) {
+         long time = (long) (value * 24 * 60 * 60 * 1e3 + 0.5);
+         Instant instant = BASE_DATE
+            .plus(time, ChronoUnit.MILLIS)
+            .minusSeconds(OffsetDateTime.now().getOffset().getTotalSeconds())
+            .toInstant();
+         return new Time(instant.toEpochMilli());
+      }
+      else {
+         return value;
+      }
    }
 
    static String[][] listWorksheets(GDataDataSource ds, String spreadsheetId) throws IOException {

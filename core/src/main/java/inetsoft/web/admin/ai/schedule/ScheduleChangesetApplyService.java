@@ -89,7 +89,9 @@ public class ScheduleChangesetApplyService {
     *         never from this request's own (unverified) task field.
     * @throws Exception if the Tier-2 backup fails, in which case nothing was applied.
     */
-   public ApplyResult apply(ScheduleApplyRequest req, Principal user) throws Exception {
+   public ApplyResult apply(ScheduleApplyRequest req, Principal user, String linkURI)
+      throws Exception
+   {
       APPLY_LOCK.lock();
 
       try {
@@ -126,7 +128,7 @@ public class ScheduleChangesetApplyService {
          // partial-mutation risk that must force STATUS_ROLLBACK_FAILED on its own; a throw that
          // fires strictly before the mutating call means the item was never touched, so it must
          // not by itself override an otherwise fully-verified rollback (bug 76856, mirroring bug
-         // 76808's DataSourceChangesetApplyService fix).
+         // 76808's former DataSourceChangesetApplyService fix).
          boolean unknownStateMutationEntered = false;
 
          List<ScheduleChangeRequest> originals = req.getChanges();
@@ -136,14 +138,22 @@ public class ScheduleChangesetApplyService {
             ScheduleChangeRequest original = originals.get(i);
             String taskId = change.property();
             AtomicBoolean mutationEntered = new AtomicBoolean(false);
+            String stillChanged = null;
 
             try {
                if(ScheduleChangeRequest.VERB_CREATE.equals(original.getVerb())) {
-                  applyCreate(txId, reviewedTask, taskId, original.getSpec(), backupRef,
-                             req.getReviewOutcome(), user, results, undoable, mutationEntered);
+                  applyCreate(txId, reviewedTask, taskId, original.getSpec(), original.getPath(),
+                             original.getTimeZone(), original.getEmailZipPasswords(), backupRef,
+                             req.getReviewOutcome(), user, linkURI, results, undoable,
+                             mutationEntered);
+               }
+               else if(ScheduleChangeRequest.VERB_UPDATE.equals(original.getVerb())) {
+                  applyUpdate(txId, reviewedTask, taskId, original.getPatch(), change.proposedValue(),
+                              backupRef, req.getReviewOutcome(), user, linkURI, results, undoable,
+                              mutationEntered);
                }
                else {
-                  applyDelete(txId, reviewedTask, taskId, backupRef, req.getReviewOutcome(), user,
+                  stillChanged = applyDelete(txId, reviewedTask, taskId, backupRef, req.getReviewOutcome(), user,
                              results, undoable, mutationEntered);
                }
             }
@@ -162,6 +172,14 @@ public class ScheduleChangesetApplyService {
             }
 
             if(AdminChangeRecord.STATUS_FAILED.equals(lastStatus(results))) {
+               // A failed post-write check is only a clean "nothing happened" when the observed
+               // state still equals the pre-state; otherwise the write is still in place and no
+               // undo was queued for it, so it must not be reported as rolled back (bug #80355).
+               if(stillChanged != null) {
+                  unknownStateFailures.add(new RollbackFailure(taskId, stillChanged));
+                  unknownStateMutationEntered = true;
+               }
+
                failed = true;
                break;
             }
@@ -197,18 +215,35 @@ public class ScheduleChangesetApplyService {
    }
 
    private void applyCreate(String txId, String task, String taskId,
-                            CreateScheduleTaskRequest spec, String backupRef,
-                            String reviewOutcome, Principal user, List<ApplyOutcome> results,
-                            List<Undo> undoable, AtomicBoolean mutationEntered)
+                            CreateScheduleTaskRequest spec, String path, String timeZone,
+                            List<EmailZipPasswordSpec> emailZipPasswords, String backupRef,
+                            String reviewOutcome, Principal user, String linkURI,
+                            List<ApplyOutcome> results, List<Undo> undoable,
+                            AtomicBoolean mutationEntered)
       throws Exception
    {
       ScheduleTaskMetaData meta = new ScheduleTaskMetaData(spec.getName(),
                                                             spec.getOwner().convertToKey());
+      // Bug #79426, addScheduleTask refuses an owner/execute-as it can't accept before it writes
+      // anything, so run those checks first: a refusal here proves nothing was touched, and mustn't
+      // be reported as a rollback that failed.
+      scheduleGateway.checkAddScheduleTaskAllowed(spec.getOwner(), spec.getExecuteAsID(), user);
+      // Bug #79974, same for the refusals of the save itself (the run principal can't read an
+      // action viewsheet, org boundary, ...), which all precede its first write.
+      String link = linkURI == null ? null : Tool.replaceLocalhost(linkURI);
+      scheduleGateway.checkAddScheduleTaskSavable(meta, spec.isEnabled(),
+         spec.isDeleteIfNotScheduledToRun(), spec.getStartDate(), spec.getEndDate(),
+         spec.getDescription(), spec.getLocale(), spec.getExecuteAsID(), spec.getConditions(),
+         spec.getActions(), link, emailZipPasswords, user);
+      // the folder is resolved before the write, a refused folder proves nothing was touched
+      AssetEntry folder = scheduleGateway.resolveCreateFolder(path, user);
       mutationEntered.set(true);
+
+      // The create writes its own Task / create row, as EM's New Task does.
       scheduleGateway.addScheduleTask(meta, spec.isEnabled(), spec.isDeleteIfNotScheduledToRun(),
          spec.getStartDate(), spec.getEndDate(), spec.getDescription(), spec.getLocale(),
-         spec.getExecuteAsID(), spec.getConditions(), spec.getActions(), spec.getOwner().getOrgID(),
-         null, user);
+         spec.getExecuteAsID(), spec.getConditions(), spec.getActions(),
+         spec.getOwner().getOrgID(), link, folder, timeZone, emailZipPasswords, user);
 
       String after = ScheduleXmlProjection.project(scheduleManager.getScheduleTask(taskId));
       boolean verified = after != null;
@@ -220,11 +255,51 @@ public class ScheduleChangesetApplyService {
 
       if(verified) {
          undoable.add(new Undo(ScheduleChangeRequest.VERB_CREATE, taskId,
-                               spec.getOwner().getOrgID(), null, null, null));
+                               spec.getOwner().getOrgID(), null, null, null, null));
       }
    }
 
-   private void applyDelete(String txId, String task, String taskId, String backupRef,
+   /**
+    * Stores the update and checks the stored task is the one the plan showed. The pre-image is a
+    * deep copy of the stored task captured here, so the rollback restores every stored field,
+    * secrets included. The undo is queued once the write was entered, whatever the check says, so
+    * a task that came out different from the plan is restored too.
+    */
+   private void applyUpdate(String txId, String task, String taskId, ScheduleTaskPatch patch,
+                            String expected, String backupRef, String reviewOutcome,
+                            Principal user, String linkURI, List<ApplyOutcome> results,
+                            List<Undo> undoable, AtomicBoolean mutationEntered)
+      throws Exception
+   {
+      inetsoft.sree.schedule.ScheduleTask beforeTask = scheduleManager.getScheduleTask(taskId);
+      String before = ScheduleXmlProjection.project(beforeTask);
+      String orgId = beforeTask == null ? null : beforeTask.getOwner().getOrgID();
+      inetsoft.sree.schedule.ScheduleTask preImage = deepCopy(beforeTask);
+      String link = linkURI == null ? null : Tool.replaceLocalhost(linkURI);
+      // every refusal of the save precedes its first write
+      inetsoft.sree.schedule.ScheduleTask candidate =
+         scheduleGateway.buildUpdatedTask(taskId, patch, link, user);
+      scheduleManager.checkScheduleTaskSave(taskId, candidate, user);
+
+      mutationEntered.set(true);
+      scheduleGateway.storeUpdatedTask(taskId, candidate, link, user);
+      undoable.add(new Undo(ScheduleChangeRequest.VERB_UPDATE, taskId, orgId, beforeTask,
+                            preImage, null, before));
+
+      String after = ScheduleXmlProjection.project(scheduleManager.getScheduleTask(taskId));
+      // the plan is made without a request, so the link of the saving request is not compared
+      boolean verified = after != null && ScheduleXmlProjection.withoutLinkUris(after).equals(
+         ScheduleXmlProjection.withoutLinkUris(ScheduleChangePlanService.withoutZipPasswordToken(
+            expected)));
+      String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
+      results.add(new ApplyOutcome(taskId, before, after, status,
+                                   verified ? null :
+                                   "the stored task differs from the planned task after the update"));
+      writeAudit(txId, task, taskId, ActionRecord.ACTION_NAME_EDIT, AdminChangeRecord.ACTION_APPLY,
+                before, after, status, backupRef, reviewOutcome, user);
+   }
+
+   private String applyDelete(String txId, String task, String taskId, String backupRef,
                             String reviewOutcome, Principal user, List<ApplyOutcome> results,
                             List<Undo> undoable, AtomicBoolean mutationEntered)
       throws Exception
@@ -245,9 +320,25 @@ public class ScheduleChangesetApplyService {
       Permission permission = scheduleGateway.getTaskPermission(taskId);
 
       mutationEntered.set(true);
-      scheduleGateway.removeScheduleTask(taskId, orgId, user);
 
-      boolean verified = scheduleManager.getScheduleTask(taskId) == null;
+      try {
+         scheduleGateway.removeScheduleTask(taskId, orgId, user);
+      }
+      catch(Exception e) {
+         // EM records a failed delete in the finally block of its own delete
+         ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_DELETE, taskId, false, messageOf(e));
+         throw e;
+      }
+
+      inetsoft.sree.schedule.ScheduleTask afterTask = scheduleManager.getScheduleTask(taskId);
+      boolean verified = afterTask == null;
+      ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_DELETE, taskId, verified,
+                              "task still exists after delete");
+      // A surviving task that no longer matches the pre-state was already partly modified.
+      String stillChanged = !verified && !before.equals(ScheduleXmlProjection.project(afterTask))
+         ? "write took effect but its post-write check failed: the task still exists but " +
+            "was modified"
+         : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ApplyOutcome(taskId, before, null, status,
                                    verified ? null : "task still exists after delete"));
@@ -256,8 +347,10 @@ public class ScheduleChangesetApplyService {
 
       if(verified) {
          undoable.add(new Undo(ScheduleChangeRequest.VERB_DELETE, taskId, orgId, beforeTask,
-                               recreateTask, permission));
+                               recreateTask, permission, before));
       }
+
+      return stillChanged;
    }
 
    /** Undoes verified changes newest-first, attempting all of them and collecting any failures. */
@@ -274,6 +367,8 @@ public class ScheduleChangesetApplyService {
                // Undo a create: delete the task it created.
                scheduleGateway.removeScheduleTask(undo.taskId, undo.orgId, user);
                boolean verified = scheduleManager.getScheduleTask(undo.taskId) == null;
+               ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_DELETE, undo.taskId, verified,
+                                       "task still present after delete");
                writeAudit(txId, task, undo.taskId, ActionRecord.ACTION_NAME_DELETE,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
@@ -282,6 +377,25 @@ public class ScheduleChangesetApplyService {
                if(!verified) {
                   failures.add(new RollbackFailure(undo.taskId,
                      "rollback of create reported the task as still present after delete"));
+               }
+            }
+            else if(ScheduleChangeRequest.VERB_UPDATE.equals(undo.originalVerb)) {
+               // Undo an update: save the pre-image captured during apply back, in its folder.
+               scheduleManager.setScheduleTask(undo.taskId, undo.recreateTask,
+                                               getFolderEntry(undo.storedTask, undo.orgId), user,
+                                               undo.storedTask);
+               boolean verified = undo.beforeProjection != null && undo.beforeProjection.equals(
+                  ScheduleXmlProjection.project(scheduleManager.getScheduleTask(undo.taskId)));
+               ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_EDIT, undo.taskId, verified,
+                                       "task not restored as it was stored before");
+               writeAudit(txId, task, undo.taskId, ActionRecord.ACTION_NAME_EDIT,
+                         AdminChangeRecord.ACTION_ROLLBACK, null, null,
+                         verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
+                         backupRef, reviewOutcome, user);
+
+               if(!verified) {
+                  failures.add(new RollbackFailure(undo.taskId,
+                     "rollback of update did not restore the task as it was stored before"));
                }
             }
             else {
@@ -300,6 +414,8 @@ public class ScheduleChangesetApplyService {
                }
 
                boolean verified = scheduleManager.getScheduleTask(undo.taskId) != null;
+               ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_CREATE, undo.taskId, verified,
+                                       "task still missing after re-create");
                writeAudit(txId, task, undo.taskId, ActionRecord.ACTION_NAME_CREATE,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
@@ -312,6 +428,12 @@ public class ScheduleChangesetApplyService {
             }
          }
          catch(Exception e) {
+            // the undo write itself threw: a failed row for the action it attempted
+            String attempted = ScheduleChangeRequest.VERB_CREATE.equals(undo.originalVerb) ?
+               ActionRecord.ACTION_NAME_DELETE :
+               ScheduleChangeRequest.VERB_UPDATE.equals(undo.originalVerb) ?
+               ActionRecord.ACTION_NAME_EDIT : ActionRecord.ACTION_NAME_CREATE;
+            ScheduleTaskAudit.write(user, attempted, undo.taskId, false, messageOf(e));
             failures.add(new RollbackFailure(undo.taskId, messageOf(e)));
          }
       }
@@ -326,7 +448,7 @@ public class ScheduleChangesetApplyService {
     * {@code clone()} shares the conditions and actions with the stored task. Same as
     * {@code ScheduleTaskImportChangesetApplyService.deepCopy}.
     */
-   private static inetsoft.sree.schedule.ScheduleTask deepCopy(
+   static inetsoft.sree.schedule.ScheduleTask deepCopy(
       inetsoft.sree.schedule.ScheduleTask task) throws Exception
    {
       StringWriter buffer = new StringWriter();
@@ -404,8 +526,10 @@ public class ScheduleChangesetApplyService {
    private static final class Undo {
       Undo(String originalVerb, String taskId, String orgId,
            inetsoft.sree.schedule.ScheduleTask storedTask,
-           inetsoft.sree.schedule.ScheduleTask recreateTask, Permission permission)
+           inetsoft.sree.schedule.ScheduleTask recreateTask, Permission permission,
+           String beforeProjection)
       {
+         this.beforeProjection = beforeProjection;
          this.originalVerb = originalVerb;
          this.taskId = taskId;
          this.orgId = orgId;
@@ -417,7 +541,9 @@ public class ScheduleChangesetApplyService {
       final String originalVerb;
       final String taskId;
       final String orgId;
-      // The fields below are only set when originalVerb is delete.
+      /** The projection of the task before the change, for the verbs that restore it. */
+      final String beforeProjection;
+      // The fields below are only set when originalVerb is delete or update.
       /** The task as it was stored before the delete. */
       final inetsoft.sree.schedule.ScheduleTask storedTask;
       /** A deep copy of {@link #storedTask}, the task to re-create. */

@@ -196,6 +196,30 @@ public class VarSQL {
    }
 
    /**
+    * Set whether an unquoted {@link SQLType#STRING} placeholder whose String
+    * value is exactly a UUID (see {@link #UUID_STRING}) is emitted as is
+    * instead of as a quoted literal, for dialects where a bare UUID is a
+    * literal (CQL uuid and timeuuid). Any other String is still an escaped
+    * literal. Defaults to {@code false} (Bug #79597).
+    */
+   public void setRawUuidStrings(boolean rawUuidStrings) {
+      this.rawUuidStrings = rawUuidStrings;
+   }
+
+   /**
+    * Set whether an unquoted date, time or timestamp placeholder is emitted
+    * as a single-quoted ISO literal instead of a JDBC escape ({d '..'},
+    * {t '..'}, {ts '..'}), for dialects that run the text through a native
+    * driver that has no escape processing (CQL). A timestamp carries an
+    * explicit numeric offset so the instant does not depend on the server
+    * time zone. Defaults to {@code false}, which leaves the JDBC-escape output
+    * that JDBC-Statement-backed engines may honor unchanged (Bug #80174).
+    */
+   public void setQuotedDateLiterals(boolean quotedDateLiterals) {
+      this.quotedDateLiterals = quotedDateLiterals;
+   }
+
+   /**
     * Get the values of the parameters used in the SQL.
     */
    public List<Object> getParameterValues() {
@@ -559,6 +583,20 @@ public class VarSQL {
          return escapeBackslashStringValue(value);
       }
 
+      return escapeSQLLiteralValue(value, quoteChar, backslashIsEscapeChar);
+   }
+
+   /**
+    * Escape a value spliced into a SQL string literal delimited by
+    * {@code quoteChar}: doubles the quote character, and also doubles
+    * backslashes when {@code backslashIsEscapeChar} is set (see
+    * {@link #setBackslashIsEscapeChar}). This is the SQL-style escaping of
+    * {@link #replaceVariables}, for callers that splice a value into SQL text
+    * themselves (Bug #79742).
+    */
+   public static String escapeSQLLiteralValue(String value, char quoteChar,
+                                              boolean backslashIsEscapeChar)
+   {
       StringBuilder escaped = new StringBuilder(value.length());
 
       for(int i = 0; i < value.length(); i++) {
@@ -724,7 +762,15 @@ public class VarSQL {
    protected String toSQLConstant(Object val) {
       val = XUtil.toSQLValue(val, 0);
 
-      if(val instanceof java.util.Date) {
+      if(quotedDateLiterals && val instanceof java.util.Date) {
+         // digits, '-', ':', '.' and '+' only, so nothing can ride along
+         String pattern = val instanceof java.sql.Date ? "yyyy-MM-dd" :
+            val instanceof java.sql.Time ? "HH:mm:ss" : "yyyy-MM-dd HH:mm:ss.SSSZ";
+         // fresh formatter: 'Z' prints +0000 in UTC, and the shared CoreTool
+         // formatters are thread-local state that must not be changed here
+         return "'" + new java.text.SimpleDateFormat(pattern).format(val) + "'";
+      }
+      else if(val instanceof java.util.Date) {
          return AbstractCondition.getValueSQLString(val);
       }
       else if(val instanceof String && rawNumericStrings &&
@@ -732,6 +778,12 @@ public class VarSQL {
       {
          // a plain decimal number has no quote, comment or operator text, so
          // it is safe unquoted and keeps numeric positions working (Bug #78594)
+         return (String) val;
+      }
+      else if(val instanceof String && rawUuidStrings &&
+         UUID_STRING.matcher((String) val).matches())
+      {
+         // hex digits and hyphens only, so nothing can ride along (Bug #79597)
          return (String) val;
       }
       else if(val instanceof String) {
@@ -750,6 +802,8 @@ public class VarSQL {
    private boolean backtickIdentifiers = false;
    private CommentSyntax commentSyntax = CommentSyntax.SQL;
    private boolean rawNumericStrings = false;
+   private boolean rawUuidStrings = false;
+   private boolean quotedDateLiterals = false;
 
    /**
     * A String value emitted unquoted when {@link #setRawNumericStrings} is on:
@@ -757,6 +811,13 @@ public class VarSQL {
     * or other characters.
     */
    static final Pattern NUMERIC_STRING = Pattern.compile("[+-]?[0-9]+(\\.[0-9]+)?");
+
+   /**
+    * A String value emitted unquoted when {@link #setRawUuidStrings} is on:
+    * ASCII hex digits in the 8-4-4-4-12 layout, nothing else.
+    */
+   static final Pattern UUID_STRING = Pattern.compile(
+      "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
    private List<Object> params = new ArrayList();
    private List<String> names = new ArrayList();
    private static final Logger LOG = LoggerFactory.getLogger(VarSQL.class);

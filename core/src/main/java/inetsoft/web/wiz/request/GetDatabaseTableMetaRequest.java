@@ -51,6 +51,32 @@ public class GetDatabaseTableMetaRequest {
       this.schema = schema;
    }
 
+   /**
+    * Optional read option for a file-backed tabular target (ServerFile): the text encoding, a
+    * java charset name. Null (the default) lets the connector detect it. Ignored by JDBC sources.
+    */
+   public String getEncoding() {
+      return encoding;
+   }
+
+   public void setEncoding(String encoding) {
+      this.encoding = encoding;
+   }
+
+   /**
+    * Optional: whether the first row of a file-backed tabular target is the header. Null (the
+    * default) keeps the connector default (true). Ignored by JDBC sources.
+    */
+   public Boolean getFirstRowHeader() {
+      return firstRowHeader;
+   }
+
+   public void setFirstRowHeader(Boolean firstRowHeader) {
+      this.firstRowHeader = firstRowHeader;
+   }
+
+   private String encoding;
+   private Boolean firstRowHeader;
    private String dsName;
    private String tableName;
    private String catalog;

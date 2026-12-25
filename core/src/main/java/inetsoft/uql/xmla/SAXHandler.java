@@ -76,7 +76,7 @@ public class SAXHandler extends DefaultHandler {
          String error = pparser.getAttributeValue("Description");
 
          if(error != null && error.trim().length() > 0) {
-            throw new RuntimeException(error);
+            throw new XMLAHandler.EndpointErrorException(error);
          }
       }
    }
@@ -99,7 +99,7 @@ public class SAXHandler extends DefaultHandler {
     */
    public void characters() {
       if("faultstring".equals(lastTag)) {
-         throw new RuntimeException(getText());
+         throw new XMLAHandler.EndpointErrorException(getText());
       }
    }
 

@@ -18,9 +18,13 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.web.wiz.service.GenerateWsService;
+import inetsoft.web.wiz.service.WizVisualizationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -511,4 +515,229 @@ public final class WizUtil {
    public static final String WIZ_DASH_WS_PREFIX = "__wiz_ws__";
 
    private static final Logger LOG = LoggerFactory.getLogger(WizUtil.class);
+
+   // ---------------------------------------------------------------------------
+   // Conversation working copies
+   // ---------------------------------------------------------------------------
+
+   /**
+    * Folder of the viewsheets a chat turn builds. The UUID suffix prevents a collision with a
+    * folder a user created.
+    */
+   public static final String SESSION_VISUALIZATION_FOLDER =
+      "visualizations-593bb4a4-fd6d-4178-b3f0-c89dad407f02";
+
+   /** Folder of the worksheets a chat turn builds. */
+   public static final String SESSION_WORKSHEET_FOLDER =
+      "worksheets-7a3f9c2e-8b5d-4f6a-b1c4-3e7d0a9f2b8c";
+
+   /**
+    * Whether {@code entry} is one of the two folders that hold conversation working copies
+    * ({@link #SESSION_VISUALIZATION_FOLDER}, {@link #SESSION_WORKSHEET_FOLDER}). Only the folder
+    * itself matches, not the resources inside it.
+    */
+   public static boolean isSessionRootFolder(AssetEntry entry) {
+      if(entry == null || entry.getScope() != AssetRepository.GLOBAL_SCOPE ||
+         !(entry.isFolder() || entry.isRepositoryFolder()))
+      {
+         return false;
+      }
+
+      String path = entry.getPath();
+      return SESSION_VISUALIZATION_FOLDER.equals(path) || SESSION_WORKSHEET_FOLDER.equals(path);
+   }
+
+   /**
+    * Server property that shows the Wiz session working copies in the repository trees. Absent or
+    * false hides them.
+    */
+   public static final String SESSION_COPIES_VISIBLE_PROPERTY = "wiz.session.copies.visible";
+
+   /**
+    * Name of the folder, directly under the visualization components and worksheet components
+    * roots, that holds the session scoped saved visualizations. Must equal
+    * {@code SESSION_SCOPED_FOLDER} in wiz-services {@code savedVizScopeService.ts}.
+    */
+   public static final String SESSION_SAVED_SUBFOLDER = "Wiz Sessions";
+
+   /**
+    * Whether the Wiz session working copies are shown in the repository trees. Read on every call
+    * so a change of the property takes effect without a restart.
+    */
+   public static boolean isSessionCopiesVisible() {
+      return SreeEnv.getBooleanProperty(SESSION_COPIES_VISIBLE_PROPERTY);
+   }
+
+   /**
+    * Whether a global scope path lies in one of the Wiz session areas: the two session root
+    * folders, and the {@link #SESSION_SAVED_SUBFOLDER} folder directly under the visualization
+    * components and worksheet components roots, each with everything inside. The components roots
+    * themselves and every other folder under them are not session areas. The match is on whole
+    * path segments.
+    *
+    * @param path               the asset path.
+    * @param keepChatViewsheets true to leave {@link #SESSION_VISUALIZATION_FOLDER} out (the
+    *                           Composer shared component tree uses it as its save root).
+    */
+   public static boolean isSessionAreaPath(String path, boolean keepChatViewsheets) {
+      if(path == null) {
+         return false;
+      }
+
+      return (!keepChatViewsheets && isUnder(path, SESSION_VISUALIZATION_FOLDER)) ||
+         isUnder(path, SESSION_WORKSHEET_FOLDER) ||
+         isUnder(path, WizVisualizationService.VISUALIZATION_COMPONENTS_FOLDER_PATH + "/" +
+            SESSION_SAVED_SUBFOLDER) ||
+         isUnder(path, GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/" +
+            SESSION_SAVED_SUBFOLDER);
+   }
+
+   private static boolean isUnder(String path, String folder) {
+      return path.equals(folder) || path.startsWith(folder + "/");
+   }
+
+   /**
+    * Whether a tree builder should leave {@code entry} out: the property is off and the entry is a
+    * global scope entry in a Wiz session area.
+    */
+   public static boolean isHiddenSessionCopy(AssetEntry entry) {
+      return isHiddenSessionCopy(entry, false);
+   }
+
+   /**
+    * Whether a repository tree (the Portal Dashboards tree) should leave out the global scope
+    * repository path: the property is off and the path is in a Wiz session area.
+    */
+   public static boolean isHiddenSessionCopyPath(String path) {
+      return isSessionAreaPath(path, false) && !isSessionCopiesVisible();
+   }
+
+   /**
+    * @param keepChatViewsheets see {@link #isSessionAreaPath(String, boolean)}.
+    */
+   public static boolean isHiddenSessionCopy(AssetEntry entry, boolean keepChatViewsheets) {
+      return entry != null && entry.getScope() == AssetRepository.GLOBAL_SCOPE &&
+         isSessionAreaPath(entry.getPath(), keepChatViewsheets) && !isSessionCopiesVisible();
+   }
+
+   /**
+    * Whether a permission resource is a conversation working copy, a direct child of one of the
+    * two session root folders ({@link #SESSION_VISUALIZATION_FOLDER} holds viewsheets, a REPORT
+    * permission; {@link #SESSION_WORKSHEET_FOLDER} holds worksheets, an ASSET permission). The
+    * folder itself and anything nested deeper do not match.
+    *
+    * @param type the resource type of the permission.
+    * @param path the resource path of the permission.
+    */
+   public static boolean isSessionWorkingCopyPath(ResourceType type, String path) {
+      if(path == null) {
+         return false;
+      }
+
+      String folder;
+
+      if(type == ResourceType.REPORT) {
+         folder = SESSION_VISUALIZATION_FOLDER;
+      }
+      else if(type == ResourceType.ASSET) {
+         folder = SESSION_WORKSHEET_FOLDER;
+      }
+      else {
+         return false;
+      }
+
+      String prefix = folder + "/";
+      return path.length() > prefix.length() && path.startsWith(prefix) &&
+         path.indexOf('/', prefix.length()) < 0;
+   }
+
+   /**
+    * Creates one of the two session root folders when it does not exist yet. Creating a folder
+    * under the global root checks WRITE on {@code "/"}, which an ordinary user does not hold. The
+    * path is a constant of this class, never taken from a request, so the check is skipped for
+    * this one call; everything created inside the folder is still checked and permissioned.
+    *
+    * @param repository the asset repository.
+    * @param folder     the session root folder entry.
+    * @param user       the user whose chat creates it.
+    */
+   public static void ensureSessionRootFolder(AssetRepository repository, AssetEntry folder,
+                                              Principal user)
+      throws Exception
+   {
+      if(!isSessionRootFolder(folder)) {
+         throw new IllegalArgumentException("Not a session root folder: " + folder);
+      }
+
+      if(repository.containsEntry(folder)) {
+         return;
+      }
+
+      Boolean previous = AssetRepository.IGNORE_PERM.get();
+      AssetRepository.IGNORE_PERM.set(true);
+
+      try {
+         repository.addFolder(folder, user);
+      }
+      catch(Exception e) {
+         // created concurrently by another request
+         if(!repository.containsEntry(folder)) {
+            throw e;
+         }
+
+         LOG.debug("Exception during folder creation (folder now exists, proceeding): {}",
+                   e.getMessage());
+      }
+      finally {
+         AssetRepository.IGNORE_PERM.set(previous);
+      }
+   }
+
+   /**
+    * Gives {@code creator}, and nobody else, access to a conversation working copy that is about
+    * to be created. This writes the same resource permission the Enterprise Manager writes from the
+    * Security page of a repository resource with "Derive Permissions from Parent" cleared and one
+    * user added with ADMIN (which implies READ, WRITE, DELETE and SHARE): the resource no longer
+    * inherits from its folder, so no other user, role or group reaches it until an administrator
+    * adds one.
+    *
+    * <p>Written before the entry itself, so a resource never exists without it: until the entry is
+    * written nothing is reachable through the permission, and if writing the entry fails the
+    * caller removes the permission again with {@link #revokeCreatorOnly}.
+    *
+    * @param entry   the entry that is about to be created.
+    * @param creator the user that creates it.
+    */
+   public static void grantCreatorOnly(AssetEntry entry, Principal creator) {
+      SecurityEngine security = SecurityEngine.getSecurity();
+      IdentityID user = creator == null ? null :
+         IdentityID.getIdentityIDFromKey(creator.getName());
+
+      if(user == null || user.name == null) {
+         LOG.warn("No creator to grant {} to", entry.getPath());
+         return;
+      }
+
+      String orgId = entry.getOrgID();
+      ResourceType type = entry.isViewsheet() || entry.isRepositoryFolder() ?
+         ResourceType.REPORT : ResourceType.ASSET;
+
+      Permission permission = new Permission();
+      permission.setUserGrantsForOrg(ResourceAction.ADMIN, Set.of(user.name), orgId);
+      permission.updateGrantAllByOrg(orgId, true);
+      security.setPermission(type, entry.getPath(), permission);
+      SecurityEngine.touch();
+   }
+
+   /** Removes the permission {@link #grantCreatorOnly} wrote, after the entry could not be created. */
+   public static void revokeCreatorOnly(AssetEntry entry) {
+      try {
+         ResourceType type = entry.isViewsheet() || entry.isRepositoryFolder() ?
+            ResourceType.REPORT : ResourceType.ASSET;
+         SecurityEngine.getSecurity().removePermission(type, entry.getPath());
+      }
+      catch(RuntimeException e) {
+         LOG.warn("Failed to remove the permission of {}", entry.getPath(), e);
+      }
+   }
 }

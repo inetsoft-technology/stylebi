@@ -30,6 +30,7 @@ import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
+import inetsoft.uql.jdbc.ConnectionPoolFactory;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.util.JDBCUtil;
 import inetsoft.uql.util.*;
@@ -160,6 +161,9 @@ public class DataSourceRegistry implements MessageListener {
             continue;
          }
 
+         // the id of the system the document came from does not identify anything here; the
+         // id of the data source already stored at the path, or a new one, is set when it is saved
+         source.setId(null);
          String[] parents = source.getFullName().split("/");
          String parent = "";
 
@@ -205,6 +209,10 @@ public class DataSourceRegistry implements MessageListener {
             AdditionalConnectionDataSource<?> additional =
                (AdditionalConnectionDataSource<?>) parseXDataSource2(item, true);
             String parentName = Tool.getAttribute(item, "parent");
+
+            if(additional != null) {
+               additional.setId(null);
+            }
 
             if(Objects.equals(parentName, source.getFullName())) {
                ((AdditionalConnectionDataSource<?>) source).addDatasource(additional);
@@ -1141,6 +1149,12 @@ public class DataSourceRegistry implements MessageListener {
          String dxname = dx.getFullName();
          boolean existing = containDatasource(dxname);
 
+         // a data source keeps its id for its whole life: a form built object that has none
+         // takes the stored one, so that an edit does not give the data source a new identity
+         if(dx.getId() == null) {
+            dx.setId(resolveDataSourceId(dxname, existing));
+         }
+
          if(existing) {
             boolean write = checkPermission(ResourceType.DATA_SOURCE, dxname, ResourceAction.WRITE);
             boolean delete = checkPermission(ResourceType.DATA_SOURCE, dxname, ResourceAction.DELETE);
@@ -1242,14 +1256,10 @@ public class DataSourceRegistry implements MessageListener {
             "Permission denied to overwrite datasource folder"));
       }
 
-      try {
-         AssetEntry entry = new AssetEntry(AssetRepository.QUERY_SCOPE,
-                                           AssetEntry.Type.DATA_SOURCE_FOLDER, name, null);
-         setObject(entry, folder);
-      }
-      catch(Exception e) {
-         LOG.error("Failed to set datasource folder: " + folder.getFullName(), e);
-      }
+      AssetEntry entry = new AssetEntry(AssetRepository.QUERY_SCOPE,
+                                        AssetEntry.Type.DATA_SOURCE_FOLDER, name, null);
+      // Bug #82094, a failed save is thrown to the caller
+      setObjectOrThrow(entry, folder, true);
    }
 
    /**
@@ -1269,6 +1279,13 @@ public class DataSourceRegistry implements MessageListener {
       // Bug #77820, one that can't be told apart from a data source above is left: nothing that
       // may be that data source's is lost, and a delete of both sides at its path removes it
       AssetEntry[] children = getDataSourceEntries(dxname, dxname + "/", null, true, false);
+
+      // Bug #82097, read before the data source is removed
+      // (an unreadable data source is treated as pooled, closing the pools of a node is cheap)
+      XDataSource removed = getDataSource(dxname);
+      boolean pooled = removed == null || removed instanceof JDBCDataSource ||
+         removed instanceof AdditionalConnectionDataSource;
+      boolean removedObject = false;
 
       try {
          // read before the data source and its additional connections are removed. The test
@@ -1290,7 +1307,9 @@ public class DataSourceRegistry implements MessageListener {
             resources.add(dxname);
          }
 
+         boolean existed = containObject(entry);
          removeObject(entry);
+         removedObject = existed;
          removeObjects(children);
          removeObject(new AssetEntry(AssetRepository.QUERY_SCOPE,
             AssetEntry.Type.DATA_MODEL, dxname, null));
@@ -1301,6 +1320,15 @@ public class DataSourceRegistry implements MessageListener {
       catch(Exception e) {
          LOG.error(
             "Failed to remove data source: " + dxname, e);
+      }
+      finally {
+         // Bug #82097, the connection pools of the removed data source are otherwise kept open
+         // on every node until restart. Done even if a later step of the removal failed, the
+         // data source is already gone then.
+         if(pooled && removedObject) {
+            closeConnectionPoolsOfRemovedSource();
+            fireConnectionChangeEvent();
+         }
       }
    }
 
@@ -1321,12 +1349,151 @@ public class DataSourceRegistry implements MessageListener {
       // while the data source is still there
       AssetEntry[] domains =
          getDataSourceEntries(dxname, dxname + "/", AssetEntry.Type.DOMAIN, true);
+      // the data source is removed and parsed again, it keeps the id it has at this path
+      String retainedId = readStoredDataSourceId(dxname);
       removeObject(new AssetEntry(AssetRepository.QUERY_SCOPE,
                                   AssetEntry.Type.DATA_SOURCE, dxname, null));
       removeObjects(domains);
       parseDomain(elem);
-      parseXDataSource(elem, isImport);
+      RETAINED_ID.set(retainedId);
+
+      try {
+         parseXDataSource(elem, isImport);
+      }
+      finally {
+         RETAINED_ID.remove();
+      }
+
       parseDataModel(dxname, elem);
+   }
+
+   /**
+    * Gets the id of a data source, assigning one to a data source stored by an older version.
+    * The id is only written to the stored object: the index entry, the last modified time of the
+    * data source and the modified event are left as they are, as the data source did not change.
+    * The stored object is read again under the cluster lock, so nodes that backfill at the same
+    * time agree on one id.
+    *
+    * @param fullName the full name of the data source.
+    *
+    * @return the id, or null if the data source can not be loaded (e.g. its connector is not
+    *         installed), is an additional connection, or the id could not be stored.
+    */
+   public String ensureDataSourceId(String fullName) {
+      if(fullName == null) {
+         return null;
+      }
+
+      AssetEntry entry = new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, fullName, null);
+
+      try {
+         XDataSourceWrapper wrapper = (XDataSourceWrapper) getObject(entry, true, false);
+         XDataSource source = wrapper == null ? null : wrapper.getSource();
+
+         if(source == null) {
+            return null;
+         }
+
+         if(source.getId() != null) {
+            return source.getId();
+         }
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read the id of data source {}", fullName, e);
+         return null;
+      }
+
+      return backfillDataSourceId(entry);
+   }
+
+   private synchronized String backfillDataSourceId(AssetEntry entry) {
+      String fullName = entry.getPath();
+
+      // an additional connection is stored under its parent and has no identity of its own
+      for(int idx = fullName.indexOf('/'); idx > 0; idx = fullName.indexOf('/', idx + 1)) {
+         if(containObject(new AssetEntry(AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE,
+                                         fullName.substring(0, idx), null)))
+         {
+            return null;
+         }
+      }
+
+      try {
+         String id;
+         Lock lock = lockRoot();
+
+         try {
+            // not the cache, another node may have assigned the id since it was loaded
+            XDataSource stored = readStoredDataSource(entry);
+
+            if(stored == null) {
+               return null;
+            }
+
+            id = stored.getId();
+
+            if(id == null) {
+               id = UUID.randomUUID().toString();
+               stored.setId(id);
+               indexedStorage.putXMLSerializable(
+                  entry.toIdentifier(), new XDataSourceWrapper(stored));
+               LOG.info("Assigned id {} to data source {}", id, fullName);
+            }
+         }
+         finally {
+            unlockRoot(lock);
+            indexedStorage.close();
+         }
+
+         cachemap.remove(entry);
+         clearCache2();
+         sendClearDataSourceCacheEvent();
+         return id;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to assign an id to data source {}", fullName, e);
+         cachemap.remove(entry);
+         clearCache2();
+         return null;
+      }
+   }
+
+   /**
+    * Reads a data source from the storage, not the cache.
+    */
+   private XDataSource readStoredDataSource(AssetEntry entry) {
+      try {
+         XMLSerializable obj = indexedStorage.getXMLSerializable(entry.toIdentifier(), null);
+         return obj instanceof XDataSourceWrapper wrapper ? wrapper.getSource() : null;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read data source {}", entry.getPath(), e);
+         return null;
+      }
+      finally {
+         indexedStorage.close();
+      }
+   }
+
+   private String readStoredDataSourceId(String fullName) {
+      XDataSource stored = readStoredDataSource(new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, fullName, null));
+      return stored == null ? null : stored.getId();
+   }
+
+   /**
+    * Gets the id for a data source that is saved without one: the id stored at its path, the id
+    * the data source had before it was replaced by an import, or a new id.
+    */
+   private String resolveDataSourceId(String fullName, boolean existing) {
+      String id = existing ? readStoredDataSourceId(fullName) : null;
+
+      if(id == null) {
+         id = RETAINED_ID.get();
+      }
+
+      return id != null ? id : UUID.randomUUID().toString();
    }
 
    private synchronized void parseDataModel(String dxname, Element elem) throws Exception {
@@ -3011,34 +3178,39 @@ public class DataSourceRegistry implements MessageListener {
    /**
     * Fire event.
     */
-   protected synchronized void fireEvent(StorageRefreshEvent e) {
+   protected void fireEvent(StorageRefreshEvent e) {
       long nts = e.getLastModified();
-      long currts;
-      if(ts.containsKey(OrganizationManager.getInstance().getCurrentOrgID())) {
-         currts = ts.get(OrganizationManager.getInstance().getCurrentOrgID());
-      }
-      else {
-         currts = 0;
-      }
+      String orgID = OrganizationManager.getInstance().getCurrentOrgID();
+      Long cur = ts.get(orgID);
+      long currts = cur != null ? cur : 0;
 
       if(nts != 0 && nts != currts && currts < nts) {
+         // Do not hold the registry monitor while querying the storage. The query may block
+         // on a cluster load, and every synchronized registry method would queue behind it
+         // (Bug #79879).
          long actual = indexedStorage.lastModified(datasourceFilter);
 
-         if(currts < actual) {
-            clearCache();
-            ts.put(OrganizationManager.getInstance().getCurrentOrgID(), nts);
-            PropertyChangeEvent event =
-               new PropertyChangeEvent(this, "DataSourceRegistry", null, null);
-            final List<PropertyChangeListener> refreshedListeners =
-               new ArrayList<>(this.refreshedListeners);
+         synchronized(this) {
+            cur = ts.get(orgID);
+            currts = cur != null ? cur : 0;
 
-            (new GroupedThread() {
-               protected void doRun() {
-                  for(PropertyChangeListener listener : refreshedListeners) {
-                     listener.propertyChange(event);
+            // re-check under the monitor, a concurrent event may have already handled this change
+            if(currts < actual && currts < nts) {
+               clearCache();
+               ts.put(orgID, nts);
+               PropertyChangeEvent event =
+                  new PropertyChangeEvent(this, "DataSourceRegistry", null, null);
+               final List<PropertyChangeListener> refreshedListeners =
+                  new ArrayList<>(this.refreshedListeners);
+
+               (new GroupedThread() {
+                  protected void doRun() {
+                     for(PropertyChangeListener listener : refreshedListeners) {
+                        listener.propertyChange(event);
+                     }
                   }
-               }
-            }).start();
+               }).start();
+            }
          }
       }
    }
@@ -3097,6 +3269,19 @@ public class DataSourceRegistry implements MessageListener {
    }
 
    /**
+    * Closes the connection pools of this node at once, without waiting for the cluster message
+    * (which is debounced and handled after the handlers are reset) to come back.
+    */
+   protected void closeConnectionPoolsOfRemovedSource() {
+      try {
+         ConnectionPoolFactory.getInstance().closeAllConnectionsPools();
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to close the connection pools of a removed data source", e);
+      }
+   }
+
+   /**
     * Fire a connection event.
     */
    protected void fireConnectionChangeEvent() {
@@ -3141,22 +3326,40 @@ public class DataSourceRegistry implements MessageListener {
     */
    public void setObject(AssetEntry entry, XMLSerializable obj, boolean fireEvent) {
       try {
-         AssetFolder root = getRoot(entry.getOrgID());
+         setObjectOrThrow(entry, obj, fireEvent);
+      }
+      catch(Exception e) {
+         LOG.error("Failed to set object: " + entry.getPath(), e);
+      }
+   }
 
-         if(root != null && root.containsEntry(entry)) {
-            entry = root.getEntry(entry);
-            root.removeEntry(entry);
-         }
+   /**
+    * Stores an object like {@link #setObject(AssetEntry, XMLSerializable, boolean)}, but a
+    * failure of the storage is thrown instead of logged, for a caller that must not go on as
+    * if the object was saved. A failed save leaves no changed root in the cache.
+    *
+    * @param entry AssetEntry that describes the object
+    * @param obj   the Object to be stored
+    * @param fireEvent whether to fire an event after storing the object
+    *
+    * @throws DataSourceStorageException if the object could not be stored
+    */
+   public void setObjectOrThrow(AssetEntry entry, XMLSerializable obj, boolean fireEvent) {
+      try {
+         // Bug #82094, the object is written first and the index is the commit point
+         entry = writeObject(entry, obj);
+      }
+      catch(Exception e) {
+         throw new DataSourceStorageException(
+            "The object " + entry.getPath() + " was not saved because the storage failed or " +
+            "did not respond in time; retry the same call", e);
+      }
+      finally {
+         indexedStorage.close();
+      }
 
-         AssetUtil.updateMetaData(
-            entry, ThreadContext.getContextPrincipal(), System.currentTimeMillis());
-
-         if(root != null) {
-            root.addEntry(entry);
-            setRoot(root);
-         }
-
-         indexedStorage.putXMLSerializable(entry.toIdentifier(), obj);
+      // the object is stored, a failed notification is not a failed save
+      try {
          clearCache2();
          sendClearDataSourceCacheEvent();
 
@@ -3173,10 +3376,78 @@ public class DataSourceRegistry implements MessageListener {
          }
       }
       catch(Exception e) {
-         LOG.error("Failed to set object: " + entry.getPath(), e);
+         LOG.error("Failed to notify after setting object: " + entry.getPath(), e);
       }
-      finally {
-         indexedStorage.close();
+   }
+
+   /**
+    * Saves an object and then the index entry that lists it. If either write fails, the cached
+    * index is left as it was, a new object is removed again, and the failure is thrown.
+    *
+    * @return the entry that the index lists.
+    */
+   private AssetEntry writeObject(AssetEntry entry, XMLSerializable obj) {
+      String path = entry.getPath();
+
+      try {
+         // Bug #81435, the root is read, changed and written back under the cluster lock
+         Lock lock = lockRoot();
+
+         try {
+            AssetFolder root = getRoot(entry.getOrgID());
+            AssetEntry previous = root == null ? null : root.getEntry(entry);
+
+            if(previous != null) {
+               // change a copy, the cached index keeps the old entry until the index is saved
+               entry = (AssetEntry) previous.clone();
+            }
+
+            AssetUtil.updateMetaData(
+               entry, ThreadContext.getContextPrincipal(), System.currentTimeMillis());
+
+            // Bug #82094, write the object first, the index is the commit point (as #77704)
+            indexedStorage.putXMLSerializable(entry.toIdentifier(), obj);
+
+            if(root != null) {
+               root.removeEntry(entry);
+               root.addEntry(entry);
+
+               try {
+                  setRoot(root);
+               }
+               catch(Exception e) {
+                  root.removeEntry(entry);
+
+                  if(previous != null) {
+                     root.addEntry(previous);
+                  }
+                  else {
+                     // an unlisted object would block its name, see isDataSourcePathInUse
+                     removeStoredObject(entry);
+                  }
+
+                  throw e;
+               }
+            }
+
+            return entry;
+         }
+         catch(Exception e) {
+            // the cached root is shared and was changed before it was written, a later
+            // successful save would store the entry of an object that was never written; it is
+            // dropped while the lock is held so no other writer can store it first
+            evictCachedRoot(entry.getOrgID());
+            throw e;
+         }
+         finally {
+            unlockRoot(lock);
+         }
+      }
+      catch(RuntimeException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         throw new RuntimeException("Failed to set object: " + path, e);
       }
    }
 
@@ -3633,33 +3904,40 @@ public class DataSourceRegistry implements MessageListener {
     * is restored too.
     */
    private void updateRoot(List<AssetEntry> removed, List<AssetEntry> added) throws Exception {
-      AssetFolder root = getRoot();
-      Map<AssetEntry, AssetEntry> previous = new HashMap<>();
-
-      for(AssetEntry entry : removed) {
-         previous.put(entry, root.getEntry(entry));
-      }
-
-      for(AssetEntry entry : added) {
-         previous.put(entry, root.getEntry(entry));
-      }
-
-      removed.forEach(root::removeEntry);
-      added.forEach(root::addEntry);
+      Lock lock = lockRoot();
 
       try {
-         setRoot(root);
+         AssetFolder root = getRoot();
+         Map<AssetEntry, AssetEntry> previous = new HashMap<>();
+
+         for(AssetEntry entry : removed) {
+            previous.put(entry, root.getEntry(entry));
+         }
+
+         for(AssetEntry entry : added) {
+            previous.put(entry, root.getEntry(entry));
+         }
+
+         removed.forEach(root::removeEntry);
+         added.forEach(root::addEntry);
+
+         try {
+            setRoot(root);
+         }
+         catch(Exception e) {
+            previous.forEach((entry, stored) -> {
+               root.removeEntry(entry);
+
+               if(stored != null) {
+                  root.addEntry(stored);
+               }
+            });
+
+            throw e;
+         }
       }
-      catch(Exception e) {
-         previous.forEach((entry, stored) -> {
-            root.removeEntry(entry);
-
-            if(stored != null) {
-               root.addEntry(stored);
-            }
-         });
-
-         throw e;
+      finally {
+         unlockRoot(lock);
       }
    }
 
@@ -3797,7 +4075,35 @@ public class DataSourceRegistry implements MessageListener {
          return;
       }
 
+      ClearDataSourceCacheEvent cevent = (ClearDataSourceCacheEvent) event.getMessage();
+
+      if(cevent.isOrgDeleted() && cevent.getOrgID() != null) {
+         // the org was deleted on another node: drop only that org's cached state, and let the
+         // next login re-run init() so the re-created org gets its root
+         clearCache(cevent.getOrgID());
+         indexedStorage.resetInitialized(cevent.getOrgID());
+         return;
+      }
+
       clearCache();
+   }
+
+   /**
+    * Called when an organization is deleted. Clears the organization's cached state on this
+    * node and on every other node of the cluster.
+    */
+   public void orgDeleted(String orgID) throws Exception {
+      clearCache(orgID);
+      indexedStorage.resetInitialized(orgID);
+
+      // the local clear is done; a failed broadcast must not abort the rest of the org delete
+      try {
+         Cluster.getInstance().sendMessage(new ClearDataSourceCacheEvent(orgID, true));
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to notify the cluster that organization {} was deleted; other nodes " +
+                  "may keep its data source cache until restarted", orgID, e);
+      }
    }
 
    public void removeCacheEntry(Object key) {
@@ -3917,10 +4223,18 @@ public class DataSourceRegistry implements MessageListener {
     */
    public void removeObject(AssetEntry entry) {
       try {
-         AssetFolder root = getRoot();
-         root.removeEntry(entry);
-         setRoot(root);
-         indexedStorage.remove(entry.toIdentifier(), true);
+         Lock lock = lockRoot();
+
+         try {
+            AssetFolder root = getRoot();
+            root.removeEntry(entry);
+            setRoot(root);
+            indexedStorage.remove(entry.toIdentifier(), true);
+         }
+         finally {
+            unlockRoot(lock);
+         }
+
          clearCache2();
          sendClearDataSourceCacheEvent();
 
@@ -3947,18 +4261,29 @@ public class DataSourceRegistry implements MessageListener {
     */
    public void removeObjects(AssetEntry[] entries) {
       try {
-         AssetFolder root = getRoot();
+         Lock lock = lockRoot();
 
-         for(AssetEntry entry : entries) {
-            root.removeEntry(entry);
-            indexedStorage.remove(entry.toIdentifier(), true);
-            Resource resource = AssetUtil.getSecurityResource(entry);
-            updatePermission(resource.getType(), resource.getPath(), null);
-            clearCache2();
+         try {
+            AssetFolder root = getRoot();
+
+            for(AssetEntry entry : entries) {
+               root.removeEntry(entry);
+               indexedStorage.remove(entry.toIdentifier(), true);
+            }
+
+            setRoot(root);
+         }
+         finally {
+            unlockRoot(lock);
          }
 
+         for(AssetEntry entry : entries) {
+            Resource resource = AssetUtil.getSecurityResource(entry);
+            updatePermission(resource.getType(), resource.getPath(), null);
+         }
+
+         clearCache2();
          sendClearDataSourceCacheEvent();
-         setRoot(root);
       }
       catch(Exception e) {
          LOG.error(
@@ -4082,7 +4407,17 @@ public class DataSourceRegistry implements MessageListener {
       clearCache2(null);
    }
 
+   /**
+    * Clears everything cached on this node for one organization: the loaded objects, the
+    * last modified timestamp and the name indexes.
+    */
    public void clearCache(String orgId) {
+      if(orgId != null) {
+         cachemap.keySet().removeIf(
+            k -> k instanceof AssetEntry && orgId.equalsIgnoreCase(((AssetEntry) k).getOrgID()));
+         ts.keySet().removeIf(orgId::equalsIgnoreCase);
+      }
+
       clearCache2(orgId);
    }
 
@@ -4132,7 +4467,17 @@ public class DataSourceRegistry implements MessageListener {
          initLastModified();
 
          if(!indexedStorage.contains(getRootIdentifier())) {
-            setRoot(new AssetFolder());
+            Lock lock = lockRoot();
+
+            try {
+               // another node may have created the root while waiting for the lock
+               if(!indexedStorage.contains(getRootIdentifier())) {
+                  setRoot(new AssetFolder());
+               }
+            }
+            finally {
+               unlockRoot(lock);
+            }
          }
       }
       finally {
@@ -4140,6 +4485,85 @@ public class DataSourceRegistry implements MessageListener {
       }
 
       reportDataSourcePathClashes();
+   }
+
+   /**
+    * Locks the registry root of the current organization across the cluster. Bug #81435, the root
+    * is read, changed and written back as a whole and each node has its own cache, so changes
+    * made on two nodes at the same time dropped one of them. Like
+    * {@code AbstractAssetEngine.lockWrite}, the lock is reentrant and is only taken around the
+    * root and object writes, never around listeners, permission or message calls. The cached
+    * root is dropped once the lock is held, so that the change starts from the stored root.
+    *
+    * @return the locked lock, or {@code null} if there is no cluster (tests).
+    */
+   private Lock lockRoot() {
+      if(cluster == null) {
+         return null;
+      }
+
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
+      Lock lock = cluster.getLock(
+         DataSourceRegistry.class.getName() + ".root." + (orgId == null ? "" : orgId.toLowerCase()));
+      // a cluster without locks (tests with a mock) is only locked in its own JVM
+      if(lock == null) {
+         return null;
+      }
+
+      lock.lock();
+
+      try {
+         // another node may have replaced the root, read it again under the lock
+         dropCachedRootIfStale();
+      }
+      catch(RuntimeException | Error e) {
+         lock.unlock();
+         throw e;
+      }
+
+      return lock;
+   }
+
+   private void unlockRoot(Lock lock) {
+      if(lock != null) {
+         lock.unlock();
+      }
+   }
+
+   /**
+    * Drops the cached root of an organization so that the next read loads it from the storage.
+    */
+   private void evictCachedRoot(String orgId) {
+      AssetEntry plain = getRootEntry();
+      AssetEntry withOrg = getRootEntry();
+      withOrg.setOrgID(orgId);
+      cachemap.remove(plain);
+      cachemap.remove(withOrg);
+   }
+
+   /**
+    * Drops the cached root if the stored root was changed after it was cached, so that the next
+    * read loads it from the storage. The registry timestamp that {@code getCachedObject} checks
+    * first is only moved by an asynchronous event from the other node, so it is not used here.
+    * A cached root that a failed save left changed is dropped by {@link #setObjectOrThrow}.
+    */
+   private void dropCachedRootIfStale() {
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
+      AssetEntry plain = getRootEntry();
+      AssetEntry withOrg = getRootEntry();
+      withOrg.setOrgID(orgId);
+
+      for(AssetEntry entry : List.of(plain, withOrg)) {
+         CachedObject cached = cachemap.get(entry);
+
+         if(cached != null) {
+            long stored = indexedStorage.lastModified(entry.toIdentifier(), entry.getOrgID());
+
+            if(stored > cached.timeTS || stored == 0) {
+               cachemap.remove(entry);
+            }
+         }
+      }
    }
 
    /**
@@ -4350,6 +4774,7 @@ public class DataSourceRegistry implements MessageListener {
 
    private static final IndexedStorage.Filter datasourceFilter =
       DataSourceRegistry::matchesDataSourceFilter;
+   private static final ThreadLocal<String> RETAINED_ID = new ThreadLocal<>();
    public static final ThreadLocal<Boolean> IGNORE_GLOBAL_SHARE = ThreadLocal.withInitial(() -> false);
 
 }

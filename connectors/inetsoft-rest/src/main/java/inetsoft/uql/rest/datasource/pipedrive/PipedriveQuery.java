@@ -120,7 +120,7 @@ public class PipedriveQuery extends EndpointJsonQuery<PipedriveEndpoint> {
             .pageOffsetParamToRead(PaginationParamType.JSON_PATH, "$.additional_data.next_cursor")
             .pageOffsetParamToWrite(PaginationParamType.QUERY, "cursor")
             .maxResultsPerPageParam(PaginationParamType.QUERY, "limit")
-            .maxResultsPerPage(500)
+            .maxResultsPerPage(pageLimit(endpoint))
             .build();
       }
       else {
@@ -131,9 +131,18 @@ public class PipedriveQuery extends EndpointJsonQuery<PipedriveEndpoint> {
             .pageOffsetParamToRead(PaginationParamType.JSON_PATH, "$.additional_data.pagination.next_start")
             .pageOffsetParamToWrite(PaginationParamType.QUERY, "start")
             .maxResultsPerPageParam(PaginationParamType.QUERY, "limit")
-            .maxResultsPerPage(500)
+            .maxResultsPerPage(pageLimit(endpoint))
             .build();
       }
+   }
+
+   /**
+    * The page size an endpoint is read with. Pipedrive's list endpoints accept up to
+    * {@link #DEFAULT_PAGE_LIMIT}, but its search endpoints reject anything above 100, so an
+    * endpoint that is stricter declares its own limit in endpoints.json.
+    */
+   private static int pageLimit(PipedriveEndpoint endpoint) {
+      return endpoint.getPageLimit() > 0 ? endpoint.getPageLimit() : DEFAULT_PAGE_LIMIT;
    }
 
    /**
@@ -164,4 +173,5 @@ public class PipedriveQuery extends EndpointJsonQuery<PipedriveEndpoint> {
     }
 
    static final String VERSION_2_PREFIX = "/api/v2/";
+   static final int DEFAULT_PAGE_LIMIT = 500;
 }

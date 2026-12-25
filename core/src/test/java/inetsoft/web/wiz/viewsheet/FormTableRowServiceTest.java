@@ -19,6 +19,7 @@ package inetsoft.web.wiz.viewsheet;
 
 import inetsoft.report.composition.FormTableLens;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.report.composition.FormTableRow;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
@@ -684,6 +685,16 @@ class FormTableRowServiceTest {
       verify(h.forms).deleteRows(eq("rt1"), any(), eq(""), any(), any());
    }
 
+   /** Bug #79324: a refused set_cell is decided before mutate, so it opens no undo checkpoint. */
+   @Test
+   void setCellRefusalOpensNoCheckpoint() throws Exception {
+      Harness h = threeRowHarness();
+
+      assertRefused(h, () -> h.service.setCell("tok", principal(), "Table1", 99, 0, "x", ""),
+                    "'row' 99");
+      verify(h.sessions, never()).mutate(anyString(), any(Principal.class), any());
+   }
+
    @Test
    void setCellRefusesOutOfRangeRowOrColumn() {
       Harness h = threeRowHarness();
@@ -795,7 +806,7 @@ class FormTableRowServiceTest {
    // ── fixtures ──────────────────────────────────────────────────────────────
 
    private record Harness(FormTableRowService service, VSFormTableService forms,
-                          CapturingCommandDispatcher dispatcher) {}
+                          CapturingCommandDispatcher dispatcher, ViewsheetSessionService sessions) {}
 
    private static TableVSAssembly tableWith(boolean form, boolean insert, boolean del,
                                             boolean writeBack)
@@ -807,6 +818,20 @@ class FormTableRowServiceTest {
       when(info.isInsert()).thenReturn(insert);
       when(info.isDel()).thenReturn(del);
       when(info.isWriteBack()).thenReturn(writeBack);
+      // setCell also runs the column option's own validation, which reads the bound columns
+      when(assembly.getInfo()).thenReturn(info);
+      when(info.clone(anyBoolean())).thenReturn(info);
+      ColumnSelection columns = new ColumnSelection();
+
+      for(String name : new String[] { "c0", "c1" }) {
+         FormRef ref = new FormRef();
+         ref.setDataRef(new AttributeRef(null, name));
+         ref.setDataType("string");
+         ref.setOption(new TextColumnOption(null, "refused: {0}", true));
+         columns.addAttribute(ref);
+      }
+
+      when(info.getColumnSelection()).thenReturn(columns);
       return assembly;
    }
 
@@ -878,6 +903,7 @@ class FormTableRowServiceTest {
       ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
 
       try {
+         when(sessions.resolve(anyString(), any(Principal.class))).thenReturn(rvs);
          doAnswer(invocation -> {
             ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
             mutation.run(rvs, "rt1", dispatcher);
@@ -888,7 +914,7 @@ class FormTableRowServiceTest {
          throw new IllegalStateException(e);
       }
 
-      return new Harness(new FormTableRowService(sessions, forms), forms, dispatcher);
+      return new Harness(new FormTableRowService(sessions, forms), forms, dispatcher, sessions);
    }
 
    private static ViewsheetSandbox sandboxWith(FormTableLens lens) {
@@ -920,6 +946,7 @@ class FormTableRowServiceTest {
       when(lens.isEdit()).thenReturn(edit);
       when(lens.rows()).thenReturn(rows);
       when(lens.getRowCount()).thenReturn(rows.length);
+      when(lens.getColType(anyInt())).thenReturn((Class) String.class);
       ColumnSelection visible = mock(ColumnSelection.class);
       when(visible.getAttributeCount()).thenReturn(2);
       when(lens.getVisibleColumns()).thenReturn(visible);

@@ -82,24 +82,29 @@ import java.util.List;
  *                         percent, compound growth, or a custom expression), measures only —
  *                         mirrors the Composer binding pane's own Calculator button. An
  *                         <em>omitted</em> key leaves it unchanged; an <em>explicit JSON
- *                         {@code null}</em> clears it (bug #78865). Jackson maps both to a Java
+ *                         {@code null}</em> clears it (bug #78865). "Unchanged" holds while the
+ *                         measure's column and formula are unchanged: a shelf write identifies a
+ *                         measure by (column, formula), so a formula change builds a new measure,
+ *                         resets the calculator and says so in a {@code Binding reset:} note.
+ *                         Jackson maps both to a Java
  *                         {@code null} on a record component, so the explicit null is bound to a
  *                         private sentinel by {@link CalculateInfoDeserializer}, and
  *                         {@link #calculateInfo()} hides that sentinel (it reads {@code null})
- *                         while {@link #clearsCalculateInfo()} reports it. Changing
- *                         {@code aggregate} alone never clears one;
+ *                         while {@link #clearsCalculateInfo()} reports it. The model setters
  *                         {@code BAggregateRefModel.setFormula}/
  *                         {@code ChartAggregateRefModel.setFormula} only ever touch the formula
- *                         field, never {@code calculateInfo}.
+ *                         field, never {@code calculateInfo}; that is a property of the setter,
+ *                         not of a shelf write (see above).
  * @param label            this field's header alias, table/crosstab shelves only — {@code
  *                         set_column_labels}' read side. {@code null} means no label is set, not
  *                         that it is unknown; a crosstab whose label could not be resolved (no
  *                         rendered lens available at read time) also reports {@code null} rather
  *                         than a stale or guessed value.
  * @param secondaryY       plot the measure on the secondary Y axis, measures only -- mutually
- *                         exclusive with the (currently unexposed on this path) discrete flag.
- *                         {@code null}/absent means "not specified", applied as {@code false} on
- *                         write.
+ *                         exclusive with {@code discrete}. {@code null}/absent means "not
+ *                         specified", applied as {@code false} on write (a previous ref's value is
+ *                         kept on an omitted write, see
+ *                         {@link inetsoft.web.wiz.binding.ChartBindingMutator}).
  * @param visible          whether this field's column renders on a viewsheet Table's details
  *                         shelf -- {@code null} where hide/show state is not (yet) tracked for
  *                         this shelf/assembly kind (e.g. Crosstab). Read-only here; write it with
@@ -131,6 +136,20 @@ import java.util.List;
  *                         round-trips. Reported only for those four formulas. {@code null}/absent
  *                         means "not specified": a matched previous ref's operand is kept, and a
  *                         fresh N/P aggregate with none is refused rather than rendering as N=1.
+ * @param discrete         the Composer "Discrete" checkbox ({@code VSChartAggregateRef#isDiscrete}):
+ *                         the measure is grouped and drawn like a dimension (categorical axis /
+ *                         legend). Chart measures only -- {@code null} on dimensions, table and
+ *                         crosstab refs. Mutually exclusive with {@code secondaryY}.
+ *                         {@code null}/absent on write means "not specified": a matched previous
+ *                         ref's value is kept.
+ * @param allRows          the Composer Field Option "Include all rows": every row of this field's
+ *                         source table (logical-model entity) is kept, outer joined to the other
+ *                         tables, even when no row of them matches. Table and crosstab fields
+ *                         only. It is a property of the field's <em>table</em>, so every field of
+ *                         one table reads back the same value and fields of one table that
+ *                         disagree in one write are refused. {@code null}/absent on write means
+ *                         "not specified": the table's current setting is kept; reads report
+ *                         {@code true} only for a table that includes all rows.
  */
 public record FieldRef(String column, String type, String aggregate, String dateLevel,
                        String namedGroup, Integer chartType, Integer runtimeChartType,
@@ -140,7 +159,39 @@ public record FieldRef(String column, String type, String aggregate, String date
                        CalculateInfo calculateInfo,
                        String label, Boolean secondaryY, Boolean visible, Boolean timeSeries,
                        String secondaryColumn,
-                       @JsonProperty("n") String operand) {
+                       @JsonProperty("n") String operand, Boolean discrete, Boolean allRows) {
+   /**
+    * The shape before {@code allRows} was added -- kept so that addition did not touch every call
+    * site that already named {@code discrete} (this was the record's own canonical constructor
+    * before {@code allRows} was appended).
+    */
+   public FieldRef(String column, String type, String aggregate, String dateLevel,
+                   String namedGroup, Integer chartType, Integer runtimeChartType,
+                   NamedGroupValues namedGroupValues, CalculateInfo calculateInfo, String label,
+                   Boolean secondaryY, Boolean visible, Boolean timeSeries,
+                   String secondaryColumn, String operand, Boolean discrete)
+   {
+      this(column, type, aggregate, dateLevel, namedGroup, chartType, runtimeChartType,
+           namedGroupValues, calculateInfo, label, secondaryY, visible, timeSeries,
+           secondaryColumn, operand, discrete, null);
+   }
+
+   /**
+    * The shape before {@code discrete} was added -- kept so that addition did not touch every call
+    * site that already named {@code operand} (this was the record's own canonical constructor
+    * before {@code discrete} was appended).
+    */
+   public FieldRef(String column, String type, String aggregate, String dateLevel,
+                   String namedGroup, Integer chartType, Integer runtimeChartType,
+                   NamedGroupValues namedGroupValues, CalculateInfo calculateInfo, String label,
+                   Boolean secondaryY, Boolean visible, Boolean timeSeries,
+                   String secondaryColumn, String operand)
+   {
+      this(column, type, aggregate, dateLevel, namedGroup, chartType, runtimeChartType,
+           namedGroupValues, calculateInfo, label, secondaryY, visible, timeSeries,
+           secondaryColumn, operand, null, null);
+   }
+
    /**
     * The shape before {@code operand} was added -- kept so that addition did not touch every call
     * site that already named {@code secondaryColumn} (this was the record's own canonical
@@ -154,7 +205,7 @@ public record FieldRef(String column, String type, String aggregate, String date
    {
       this(column, type, aggregate, dateLevel, namedGroup, chartType, runtimeChartType,
            namedGroupValues, calculateInfo, label, secondaryY, visible, timeSeries,
-           secondaryColumn, null);
+           secondaryColumn, null, null, null);
    }
 
    /**
@@ -183,14 +234,14 @@ public record FieldRef(String column, String type, String aggregate, String date
    public FieldRef withLabel(String label) {
       return new FieldRef(column, type, aggregate, dateLevel, namedGroup, chartType,
                           runtimeChartType, namedGroupValues, calculateInfo, label, secondaryY,
-                          visible, timeSeries, secondaryColumn, operand);
+                          visible, timeSeries, secondaryColumn, operand, discrete, allRows);
    }
 
    /** A copy with the visible flag replaced and every other component, any clear included. */
    public FieldRef withVisible(Boolean visible) {
       return new FieldRef(column, type, aggregate, dateLevel, namedGroup, chartType,
                           runtimeChartType, namedGroupValues, calculateInfo, label, secondaryY,
-                          visible, timeSeries, secondaryColumn, operand);
+                          visible, timeSeries, secondaryColumn, operand, discrete, allRows);
    }
 
    /**
@@ -201,7 +252,14 @@ public record FieldRef(String column, String type, String aggregate, String date
    public FieldRef withColumns(String column, String secondaryColumn) {
       return new FieldRef(column, type, aggregate, dateLevel, namedGroup, chartType,
                           runtimeChartType, namedGroupValues, calculateInfo, label, secondaryY,
-                          visible, timeSeries, secondaryColumn, operand);
+                          visible, timeSeries, secondaryColumn, operand, discrete, allRows);
+   }
+
+   /** A copy with the allRows flag replaced and every other component, any clear included. */
+   public FieldRef withAllRows(Boolean allRows) {
+      return new FieldRef(column, type, aggregate, dateLevel, namedGroup, chartType,
+                          runtimeChartType, namedGroupValues, calculateInfo, label, secondaryY,
+                          visible, timeSeries, secondaryColumn, operand, discrete, allRows);
    }
 
    /** Whether the caller sent an explicit {@code calculateInfo: null}, asking to remove it. */

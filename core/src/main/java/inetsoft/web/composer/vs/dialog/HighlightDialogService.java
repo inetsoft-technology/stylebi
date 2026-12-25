@@ -30,8 +30,10 @@ import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphTypeUtil;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.filter.CrossFilter;
 import inetsoft.report.filter.Highlight;
 import inetsoft.report.filter.HighlightGroup;
+import inetsoft.report.internal.binding.Field;
 import inetsoft.report.internal.table.RuntimeCalcTableLens;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.sree.security.ResourceAction;
@@ -50,6 +52,7 @@ import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.binding.model.*;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.model.condition.ConditionUtil;
+import inetsoft.web.composer.model.condition.ConditionModel;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
 import inetsoft.web.composer.vs.objects.controller.VSTrapService;
@@ -59,6 +62,7 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.*;
+import java.util.function.Supplier;
 
 @Service
 @ClusterProxy
@@ -82,6 +86,30 @@ public class HighlightDialogService {
    public HighlightDialogModel getHighlightDialogModel(@ClusterProxyKey String runtimeId, String objectId, Integer row, Integer col, String colName, boolean isAxis, boolean isText, Principal principal)
       throws Exception
    {
+      return readHighlightDialogModel(runtimeId, objectId, row, col, colName, isAxis, isText,
+                                      false, principal);
+   }
+
+   /**
+    * Same read as {@link #getHighlightDialogModel}, but a chart mark highlight for a named
+    * measure is read from that measure's own group even where the chart type reads one chart-wide
+    * group. That is where highlights set while the chart was another type stay behind; the model
+    * returned holds them, so a write-back with {@link HighlightDialogModel#setRefLevelGroup}
+    * set replaces the same group it read.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public HighlightDialogModel getRefLevelHighlightDialogModel(
+      @ClusterProxyKey String runtimeId, String objectId, Integer row, Integer col,
+      String colName, boolean isAxis, boolean isText, Principal principal) throws Exception
+   {
+      return readHighlightDialogModel(runtimeId, objectId, row, col, colName, isAxis, isText,
+                                      true, principal);
+   }
+
+   private HighlightDialogModel readHighlightDialogModel(
+      String runtimeId, String objectId, Integer row, Integer col, String colName,
+      boolean isAxis, boolean isText, boolean refLevelGroup, Principal principal) throws Exception
+   {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
       Viewsheet viewsheet = rvs.getViewsheet();
@@ -99,9 +127,17 @@ public class HighlightDialogService {
          if(assembly instanceof CrosstabVSAssembly) {
             VSCrosstabInfo cinfo = ((CrosstabVSAssembly) assembly).getVSCrosstabInfo();
             boolean cellSupplied = row != null || col != null;
-            int[] resolved = resolveStackedMeasureCell(cinfo.getRuntimeAggregates(),
+            DataRef[] aggregates = cinfo.getRuntimeAggregates();
+            Object tableData = box.get().getData(objectId);
+            VSTableLens vsLens = lens;
+            Supplier<String[]> listedNames = memoize(
+               () -> listedMeasureNames(
+                  tableData, vsLens.getTableDataPath(vsLens.getHeaderRowCount(),
+                                                     vsLens.getHeaderColCount()),
+                  aggregates.length));
+            int[] resolved = resolveStackedMeasureCell(aggregates,
                cinfo.isSummarySideBySide(), lens.getHeaderRowCount(), lens.getHeaderColCount(),
-               colName, cellSupplied);
+               colName, cellSupplied, listedNames);
 
             if(resolved != null) {
                row = resolved[0];
@@ -109,9 +145,10 @@ public class HighlightDialogService {
             }
             else if(colName != null && !cellSupplied) {
                throw new IllegalArgumentException(
-                  "colName '" + colName + "' does not name a measure of '" + objectId +
-                  "' that resolves to a data cell; use row/col to address header or dimension " +
-                  "cells.");
+                  "colName '" + colName + "' is not one of the measures of '" + objectId +
+                  "' that resolve to a data cell (" +
+                  String.join(", ", resolvableMeasureNames(aggregates, listedNames)) +
+                  "); use row/col to address header, dimension or total cells.");
             }
          }
          else if(colName != null) {
@@ -256,6 +293,7 @@ public class HighlightDialogService {
       }
       else {
          HighlightGroup highlightGroup = null;
+         boolean unboundCheck = false;
 
          if(assemblyInfo instanceof ChartVSAssemblyInfo) {
             model.setChartAssembly(true);
@@ -268,7 +306,6 @@ public class HighlightDialogService {
                (HighlightRef) getMeasure(chartInfo, colName, true, isAxis, isText);
             boolean wordCloud = GraphTypeUtil.isWordCloud(chartInfo);
             boolean boxplot = colName != null && colName.startsWith(BoxDataSet.MAX_PREFIX);
-            boolean geo = GraphTypes.isGeo(chartInfo.getChartType());
 
             if(highlightRef instanceof VSChartDimensionRef ||
                highlightRef instanceof VSChartAggregateRef &&
@@ -280,11 +317,8 @@ public class HighlightDialogService {
             if(isText && highlightRef != null) {
                highlightGroup = GraphUtil.getTextHighlightGroup(highlightRef, chartInfo);
             }
-            else if(highlightRef == null ||
-               (chartInfo instanceof MergedVSChartInfo &&
-                  !GraphTypes.isRadarOne(chartInfo)) &&
-                  !GraphTypes.isGantt(chartInfo.getChartType()) &&
-                  (((ChartRef) highlightRef).isMeasure() || geo))
+            else if(readsChartLevelGroup(chartInfo, (ChartRef) highlightRef,
+                                         refLevelGroup && !isAxis))
             {
                if(isText) {
                   highlightGroup = chartInfo.getTextHighlightGroup();
@@ -295,6 +329,8 @@ public class HighlightDialogService {
             }
             else {
                highlightGroup = highlightRef.getHighlightGroup();
+               unboundCheck = isUnboundCheckApplicable(
+                  chartInfo, highlightRef, isAxis, isText, boxplot, wordCloud);
             }
 
             boolean refOnAxis = Arrays.stream(chartInfo.getRTAxisFields())
@@ -386,6 +422,7 @@ public class HighlightDialogService {
 
          if(highlightGroup != null && !highlightGroup.isEmpty()) {
             String[] names = highlightGroup.getNames();
+            final boolean checkUnbound = unboundCheck;
 
             for(String name : names) {
                Highlight highlight = highlightGroup.getHighlight(name);
@@ -394,6 +431,12 @@ public class HighlightDialogService {
                   .getVsConditionDialogModel();
                vsConditionDialogModel.setFields(fields);
                vsConditionDialogModel.setTableName(tableName);
+
+               if(checkUnbound) {
+                  vsConditionDialogModel.setUnboundFields(
+                     findUnboundFields(vsConditionDialogModel.getConditionList(), fields));
+               }
+
                highlightModelList.add(highlightModel);
             }
          }
@@ -451,6 +494,26 @@ public class HighlightDialogService {
                                           int headerRowCount, int headerColCount, String colName,
                                           boolean cellSupplied)
    {
+      return resolveStackedMeasureCell(runtimeAggregates, summarySideBySide, headerRowCount,
+                                       headerColCount, colName, cellSupplied, null);
+   }
+
+   /**
+    * @param listedNames the names the rendered lens lists for the measures, one per runtime
+    *                    aggregate and in the same order (see {@link #listedMeasureNames}), or
+    *                    {@code null} when unavailable. A measure whose lens name differs from its
+    *                    runtime ref's own name -- one with a calculator ("Change from previous
+    *                    year of ...: Sum(X).1"), or a duplicate of an earlier measure ("Sum(X).1") --
+    *                    is the name {@code list_highlights} advertises, so it is matched too, but
+    *                    only after no runtime ref name matched, so a {@code colName} accepted
+    *                    without it resolves exactly as before. A {@code colName} naming two
+    *                    measures' lens names is refused as ambiguous rather than resolved to the
+    *                    first (bug 81483).
+    */
+   static int[] resolveStackedMeasureCell(DataRef[] runtimeAggregates, boolean summarySideBySide,
+                                          int headerRowCount, int headerColCount, String colName,
+                                          boolean cellSupplied, Supplier<String[]> listedNames)
+   {
       if(colName == null || runtimeAggregates == null || runtimeAggregates.length == 0 ||
          runtimeAggregates.length < 2 && cellSupplied)
       {
@@ -474,6 +537,26 @@ public class HighlightDialogService {
          }
       }
 
+      if(index < 0 && listedNames != null) {
+         String[] listed = listedNames.get();
+
+         if(listed != null && listed.length == runtimeAggregates.length) {
+            for(int i = 0; i < listed.length; i++) {
+               if(runtimeAggregates[i] instanceof VSAggregateRef &&
+                  !VSUtil.isFake(runtimeAggregates[i]) && Tool.equals(listed[i], colName))
+               {
+                  if(index >= 0) {
+                     throw new IllegalArgumentException(
+                        "colName '" + colName + "' names more than one measure of the crosstab; " +
+                        "use row/col to address the cell.");
+                  }
+
+                  index = i;
+               }
+            }
+         }
+      }
+
       if(index < 0) {
          return null;
       }
@@ -481,6 +564,88 @@ public class HighlightDialogService {
       return summarySideBySide
          ? new int[] { headerRowCount, headerColCount + index }
          : new int[] { headerRowCount + index, headerColCount };
+   }
+
+   /**
+    * The names the crosstab lens lists for its measures -- the names {@code list_highlights}
+    * advertises -- one per measure, in measure order, read from the first data cell. {@code null}
+    * when the lens does not list exactly {@code aggregateCount} measures there (an active date
+    * comparison inserts columns the runtime aggregates do not map to one by one), so no name can be
+    * paired with a measure by position.
+    */
+   static String[] listedMeasureNames(Object tableData, TableDataPath firstDataCell,
+                                      int aggregateCount)
+   {
+      if(!(tableData instanceof TableLens)) {
+         return null;
+      }
+
+      TableLens table = (TableLens) tableData;
+      CrossFilter cross = Util.getCrossFilter(table);
+
+      if(cross == null || cross.getDataIndexes() == null ||
+         cross.getDataIndexes().length != aggregateCount)
+      {
+         return null;
+      }
+
+      Field[] fields = TableHighlightAttr.getAvailableFields(table, firstDataCell);
+
+      // the measures are listed last, after the row and column headers of the cell
+      if(fields == null || fields.length < aggregateCount) {
+         return null;
+      }
+
+      String[] names = new String[aggregateCount];
+
+      for(int i = 0; i < aggregateCount; i++) {
+         names[i] = fields[fields.length - aggregateCount + i].getName();
+      }
+
+      return names;
+   }
+
+   /**
+    * The measure names a crosstab {@code colName} resolves to a data cell, for an error message.
+    * When the lens lists one name per runtime aggregate these are the names
+    * {@code list_highlights} advertises; a runtime aggregate's own full name is then not offered,
+    * as it wraps the already-aggregated column again ("Sum(Sum(X))"). Without that listing the
+    * full name is the only spelling that addresses a calculator copy, so it stays.
+    */
+   static List<String> resolvableMeasureNames(DataRef[] runtimeAggregates,
+                                              Supplier<String[]> listedNames)
+   {
+      Set<String> names = new LinkedHashSet<>();
+      String[] listed = listedNames == null ? null : listedNames.get();
+      boolean useListed = listed != null && runtimeAggregates != null &&
+         listed.length == runtimeAggregates.length;
+
+      for(int i = 0; runtimeAggregates != null && i < runtimeAggregates.length; i++) {
+         if(runtimeAggregates[i] instanceof VSAggregateRef &&
+            !VSUtil.isFake(runtimeAggregates[i]))
+         {
+            names.add("'" + (useListed ? listed[i]
+               : ((VSAggregateRef) runtimeAggregates[i]).getFullName()) + "'");
+         }
+      }
+
+      return new ArrayList<>(names);
+   }
+
+   private static <T> Supplier<T> memoize(Supplier<T> supplier) {
+      Object[] holder = new Object[1];
+      boolean[] done = new boolean[1];
+
+      return () -> {
+         if(!done[0]) {
+            holder[0] = supplier.get();
+            done[0] = true;
+         }
+
+         @SuppressWarnings("unchecked")
+         T value = (T) holder[0];
+         return value;
+      };
    }
 
    /**
@@ -582,6 +747,81 @@ public class HighlightDialogService {
       VSTableLens lens = box.get().getVSTableLens(objectId, false);
       TableDataPath dataPath = lens == null ? null : lens.getTableDataPath(row, col);
       return highlightService.getDateComparisonFields(rvs, assembly, dataPath);
+   }
+
+   /**
+    * Check if the field list of the highlight dialog is the authoritative list of the bound
+    * fields, so that a condition on a field outside of it can be reported as unbound. This is
+    * only true for the highlight of a measure in the plot area of a bar/line/area chart whose
+    * highlights are stored on the measure itself. Everything else uses a narrower or reshaped
+    * field list (axis, text, boxplot, discrete measure, shared group of a merged chart, map,
+    * treemap, relation, sunburst, icicle, gantt, radar, word cloud, multi-style/aesthetic
+    * charts), where a valid condition may be absent from the list. (81634)
+    */
+   static boolean isUnboundCheckApplicable(ChartInfo chartInfo, HighlightRef highlightRef,
+                                           boolean isAxis, boolean isText, boolean boxplot,
+                                           boolean wordCloud)
+   {
+      if(isAxis || isText || boxplot || wordCloud || chartInfo == null ||
+         !(highlightRef instanceof VSChartAggregateRef) ||
+         ((VSChartAggregateRef) highlightRef).isDiscrete() ||
+         chartInfo instanceof MergedVSChartInfo || chartInfo.isMultiStyles() ||
+         chartInfo.isMultiAesthetic())
+      {
+         return false;
+      }
+
+      int type = chartInfo.getRTChartType();
+
+      return GraphTypes.isBar(type) || GraphTypes.isLine(type) || GraphTypes.isArea(type);
+   }
+
+   /**
+    * Find the condition fields that are not in the field list. The match is the same as the one
+    * used by the condition field combo box on the client: same view, or same attribute, entity
+    * and type.
+    *
+    * @return the views of the unbound fields, or null if the list can't be used for the check.
+    */
+   static String[] findUnboundFields(Object[] conditionList, DataRefModel[] fields) {
+      if(conditionList == null || fields == null || fields.length == 0) {
+         return null;
+      }
+
+      Set<String> unbound = new LinkedHashSet<>();
+
+      for(Object item : conditionList) {
+         if(!(item instanceof ConditionModel) || ((ConditionModel) item).getField() == null) {
+            continue;
+         }
+
+         DataRefModel field = ((ConditionModel) item).getField();
+
+         if(field.getView() != null && !isInFields(field, fields)) {
+            unbound.add(field.getView());
+         }
+      }
+
+      return unbound.toArray(new String[0]);
+   }
+
+   private static boolean isInFields(DataRefModel field, DataRefModel[] fields) {
+      for(DataRefModel ref : fields) {
+         if(Tool.equals(ref.getView(), field.getView())) {
+            return true;
+         }
+      }
+
+      for(DataRefModel ref : fields) {
+         if(Tool.equals(ref.getAttribute(), field.getAttribute()) &&
+            Tool.equals(ref.getEntity(), field.getEntity()) &&
+            ref.getClass() == field.getClass())
+         {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    private boolean listContainsCol(List<DataRefModel> list, DataRef ref) {
@@ -735,6 +975,26 @@ public class HighlightDialogService {
    }
 
    /**
+    * True when a chart highlight for {@code ref} lives in the chart-wide group rather than in the
+    * ref's own group. That is the case for no ref at all, and for a measure (or any ref of a geo
+    * chart) on a merged chart that is not a single-measure radar or a gantt.
+    *
+    * @param refLevelGroup true to address a resolved {@code ref}'s own group regardless; ignored
+    *                      when {@code ref} is null, as there is no group of its own to address.
+    */
+   public static boolean readsChartLevelGroup(ChartInfo chartInfo, ChartRef ref,
+                                              boolean refLevelGroup)
+   {
+      if(ref == null) {
+         return true;
+      }
+
+      return !refLevelGroup && chartInfo instanceof MergedVSChartInfo &&
+         !GraphTypes.isRadarOne(chartInfo) && !GraphTypes.isGantt(chartInfo.getChartType()) &&
+         (ref.isMeasure() || GraphTypes.isGeo(chartInfo.getChartType()));
+   }
+
+   /**
     * Writes the dialog's highlights onto the chart. While a date comparison is active the measure
     * resolves to a runtime clone, which is dropped whenever the runtime refs are replaced
     * (clear / option switch), so the design-time ref is written too (set and delete both flow
@@ -753,12 +1013,9 @@ public class HighlightDialogService {
       HighlightRef persistedRef = highlightRef == null ? null :
          (HighlightRef) getMeasure(chartInfo, model.getMeasure(), false,
                                    model.isAxis(), model.isText(), false);
-      boolean geo = GraphTypes.isGeo(chartInfo.getChartType());
       // true to use highlight in chartInfo.
-      boolean infoHL = highlightRef == null || (chartInfo instanceof MergedVSChartInfo &&
-         !GraphTypes.isRadarOne(chartInfo) &&
-         !GraphTypes.isGantt(chartInfo.getChartType())) &&
-         (((ChartRef) highlightRef).isMeasure() || geo);
+      boolean infoHL = readsChartLevelGroup(chartInfo, (ChartRef) highlightRef,
+                                            model.isRefLevelGroup() && !model.isAxis());
 
       // A measure the date comparison derives (e.g. "Change from previous year of ...: Sum(X)")
       // is a runtime aggregate carrying a calculator with no design-time field behind it, so a
@@ -897,6 +1154,8 @@ public class HighlightDialogService {
          }
       }
 
+      boolean textResolved = false;
+
       // relation highlights defined on source/target instead of textfield, which is
       // shared by source and target.
       if(ref != null && (GraphTypeUtil.isWordCloud(chartInfo) || isText)) {
@@ -911,10 +1170,12 @@ public class HighlightDialogService {
 
          if(aref != null && (aref.getFullName().equals(colName) || isText)) {
             ref = (ChartRef) aref.getDataRef();
+            // a text highlight belongs to the bound text field, don't override it below. (81499, 81501)
+            textResolved = isText;
          }
       }
 
-      if(GraphTypes.isTreemap(chartInfo.getRTChartType()) && !isAxis) {
+      if(GraphTypes.isTreemap(chartInfo.getRTChartType()) && !isAxis && !textResolved) {
          ChartRef[] groups = chartInfo.getGroupFields();
 
          if(groups != null) {

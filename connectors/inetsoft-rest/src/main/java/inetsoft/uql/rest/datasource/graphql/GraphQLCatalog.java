@@ -155,8 +155,11 @@ final class GraphQLCatalog {
       // keyColumns is always empty: vanilla introspection declares no primary key, and guessing
       // an ID-kind field is "the" key by name/position would be the exact inference the SPI
       // forbids when the source itself does not say so.
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId, List.copyOf(columns), List.of(), params, false,
-         description);
+         description, true);
    }
 
    // ===================================================================================
@@ -172,6 +175,16 @@ final class GraphQLCatalog {
 
       if(fieldName == null) {
          return FieldAnalysis.columnsOnly(List.of());
+      }
+
+      String requiredArg = requiredArgument(field);
+
+      if(requiredArg != null) {
+         // A field that needs an argument cannot be selected as written in a query, so a column
+         // (or relationship) built from it would make every query for the described columns
+         // fail at the source.
+         return FieldAnalysis.withClause(List.of(), fieldName + " -> dropped: requires argument '" +
+            requiredArg + "'");
       }
 
       Unwrapped u = unwrap(field.path("type"));
@@ -357,6 +370,14 @@ final class GraphQLCatalog {
             continue;
          }
 
+         String innerRequiredArg = requiredArgument(inner);
+
+         if(innerRequiredArg != null) {
+            LOG.debug("Dropping field '{}.{}' on value object '{}' -- it requires argument '{}'",
+               fieldName, innerName, valueTypeName, innerRequiredArg);
+            continue;
+         }
+
          Unwrapped iu = unwrap(inner.path("type"));
          String innerDescription = emptyToNull(inner.path("description").asText(null));
 
@@ -384,12 +405,38 @@ final class GraphQLCatalog {
       return result;
    }
 
+   /**
+    * Returns the name of the first argument of {@code field} that a query must supply -- its
+    * outermost type kind is {@code NON_NULL} and it has no {@code defaultValue} (GraphQL spec:
+    * only then must the caller pass it) -- or {@code null} when the field can be selected without
+    * arguments. A server that omits {@code type} or {@code defaultValue} from the introspection
+    * answer leaves the argument "not required", so one non-conforming server cannot empty a
+    * whole catalog.
+    */
+   static String requiredArgument(JsonNode field) {
+      for(JsonNode arg : field.path("args")) {
+         boolean nonNull = "NON_NULL".equals(arg.path("type").path("kind").asText(null));
+         boolean hasDefault = !arg.path("defaultValue").isMissingNode() &&
+            !arg.path("defaultValue").isNull();
+
+         if(nonNull && !hasDefault) {
+            return arg.path("name").asText("?");
+         }
+      }
+
+      return null;
+   }
+
    private static String findToOneBackReference(String childTypeName, String parentTypeName,
                                                  SchemaIndex index)
    {
       JsonNode childType = index.typesByName.get(childTypeName);
 
       for(JsonNode field : fieldsOf(childType)) {
+         if(requiredArgument(field) != null) {
+            continue;
+         }
+
          Unwrapped u = unwrap(field.path("type"));
 
          if("OBJECT".equals(u.kind()) && !u.isList() && parentTypeName.equals(u.name())) {
@@ -408,6 +455,10 @@ final class GraphQLCatalog {
       JsonNode type = index.typesByName.get(typeName);
 
       for(JsonNode field : fieldsOf(type)) {
+         if(requiredArgument(field) != null) {
+            continue;
+         }
+
          Unwrapped u = unwrap(field.path("type"));
 
          if("SCALAR".equals(u.kind()) && "ID".equals(u.name())) {
@@ -478,13 +529,18 @@ final class GraphQLCatalog {
       // isn't there: a wrong paginationVariable would make every query built off this catalog
       // entry fail at bind time, which is worse than omitting pagination. See design doc §7.2 /
       // charter G21.
-      if(connectionShaped) {
+      // Cursor pagination is offered only when the connection exposes a cursor to continue from
+      // (pageInfo.endCursor, else the last edge's cursor); a connection with neither falls through
+      // to the offset check below, then to no pagination.
+      String cursorPathSuffix = index.datasetCursorPathSuffix.get(datasetId);
+
+      if(connectionShaped && cursorPathSuffix != null) {
          for(String argName : argNames) {
             if(CURSOR_ARG_PATTERN.matcher(argName).matches()) {
                usePagination = true;
                cursorPagination = true;
                paginationVariable = argName;
-               paginationCountPath = "$.data." + datasetId + ".pageInfo.endCursor";
+               paginationCountPath = "$.data." + datasetId + cursorPathSuffix;
                break;
             }
          }
@@ -604,13 +660,26 @@ final class GraphQLCatalog {
       return new Unwrapped(null, null, isList);
    }
 
-   private record ConnectionInfo(String nodeTypeName) {}
+   /**
+    * @param cursorPathSuffix the JSONPath tail (appended to {@code $.data.<field>}) that yields the
+    *                         cursor of the page just fetched, or null when this connection exposes
+    *                         no cursor to continue from.
+    */
+   private record ConnectionInfo(String nodeTypeName, String cursorPathSuffix) {}
+
+   private static final String PAGE_INFO_CURSOR_PATH = ".pageInfo.endCursor";
+   // A definite path (never a slice such as [-1:]): the cursor iterator accepts only a String or
+   // an array result, and a slice resolves to a List.
+   private static final String LAST_EDGE_CURSOR_PATH = ".edges[-1].cursor";
 
    /**
     * Structural (never name-based) test for "is {@code objectTypeName} a Relay-style connection":
     * does it have an {@code edges} field whose item type has a {@code node} field. {@code
     * pageInfo} is corroborating when present, never required -- requiring it would exclude a
-    * connection-shaped-but-not-strictly-Relay-compliant field for no contract reason.
+    * connection-shaped-but-not-strictly-Relay-compliant field for no contract reason. What the
+    * connection exposes to continue a cursor walk is reported separately as {@link
+    * ConnectionInfo#cursorPathSuffix}: {@code pageInfo.endCursor} when the connection declares it,
+    * otherwise the last edge's {@code cursor}, otherwise none.
     */
    private static ConnectionInfo detectConnectionShape(String objectTypeName,
                                                          Map<String, JsonNode> typesByName)
@@ -651,7 +720,26 @@ final class GraphQLCatalog {
          return null;
       }
 
-      return new ConnectionInfo(nodeUnwrapped.name());
+      return new ConnectionInfo(nodeUnwrapped.name(),
+         cursorPathSuffix(typeNode, edgeType, typesByName));
+   }
+
+   private static String cursorPathSuffix(JsonNode connectionType, JsonNode edgeType,
+                                          Map<String, JsonNode> typesByName)
+   {
+      JsonNode pageInfoField = findField(connectionType, "pageInfo");
+
+      if(pageInfoField != null) {
+         Unwrapped pageInfo = unwrap(pageInfoField.path("type"));
+
+         if("OBJECT".equals(pageInfo.kind()) && pageInfo.name() != null &&
+            findField(typesByName.get(pageInfo.name()), "endCursor") != null)
+         {
+            return PAGE_INFO_CURSOR_PATH;
+         }
+      }
+
+      return findField(edgeType, "cursor") != null ? LAST_EDGE_CURSOR_PATH : null;
    }
 
    private static JsonNode findField(JsonNode typeNode, String name) {
@@ -704,12 +792,14 @@ final class GraphQLCatalog {
       final Map<String, String> datasetNodeType;
       final Map<String, JsonNode> datasetQueryField;
       final Map<String, Boolean> datasetIsConnection;
+      final Map<String, String> datasetCursorPathSuffix;
       final Map<String, List<String>> nodeTypeToDatasetIds;
 
       private SchemaIndex(Map<String, JsonNode> typesByName, List<String> datasetOrder,
                            Map<String, String> datasetNodeType,
                            Map<String, JsonNode> datasetQueryField,
                            Map<String, Boolean> datasetIsConnection,
+                           Map<String, String> datasetCursorPathSuffix,
                            Map<String, List<String>> nodeTypeToDatasetIds)
       {
          this.typesByName = typesByName;
@@ -717,6 +807,7 @@ final class GraphQLCatalog {
          this.datasetNodeType = datasetNodeType;
          this.datasetQueryField = datasetQueryField;
          this.datasetIsConnection = datasetIsConnection;
+         this.datasetCursorPathSuffix = datasetCursorPathSuffix;
          this.nodeTypeToDatasetIds = nodeTypeToDatasetIds;
       }
 
@@ -764,6 +855,7 @@ final class GraphQLCatalog {
          Map<String, String> datasetNodeType = new LinkedHashMap<>();
          Map<String, JsonNode> datasetQueryField = new LinkedHashMap<>();
          Map<String, Boolean> datasetIsConnection = new LinkedHashMap<>();
+         Map<String, String> datasetCursorPathSuffix = new LinkedHashMap<>();
 
          // Field-declaration order is preserved (LinkedHashMap + a straight iteration) so
          // TabularCatalog.datasets() comes back in the source's own order, per the SPI contract --
@@ -784,6 +876,7 @@ final class GraphQLCatalog {
 
             String nodeTypeName;
             boolean isConnection;
+            String cursorPathSuffix = null;
 
             if(u.isList()) {
                nodeTypeName = u.name();
@@ -798,12 +891,17 @@ final class GraphQLCatalog {
 
                nodeTypeName = connection.nodeTypeName();
                isConnection = true;
+               cursorPathSuffix = connection.cursorPathSuffix();
             }
 
             datasetOrder.add(fieldName);
             datasetNodeType.put(fieldName, nodeTypeName);
             datasetQueryField.put(fieldName, field);
             datasetIsConnection.put(fieldName, isConnection);
+
+            if(cursorPathSuffix != null) {
+               datasetCursorPathSuffix.put(fieldName, cursorPathSuffix);
+            }
          }
 
          Map<String, List<String>> nodeTypeToDatasetIds = new LinkedHashMap<>();
@@ -814,7 +912,7 @@ final class GraphQLCatalog {
          }
 
          return new SchemaIndex(typesByName, List.copyOf(datasetOrder), datasetNodeType,
-            datasetQueryField, datasetIsConnection, nodeTypeToDatasetIds);
+            datasetQueryField, datasetIsConnection, datasetCursorPathSuffix, nodeTypeToDatasetIds);
       }
    }
 

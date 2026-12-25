@@ -203,6 +203,9 @@ class SharepointOnlineCatalogTest {
             SharepointOnlineCatalog.describeDataset(fakeDataSource(), datasetId);
 
          assertEquals(Map.of("site", "root", "list", "list-1"), schema.params());
+         assertTrue(schema.sampleable(), "bug #82632");
+         // The flag only yields rows if core may sample this query class too.
+         assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(SharepointOnlineQuery.class));
       }
    }
 

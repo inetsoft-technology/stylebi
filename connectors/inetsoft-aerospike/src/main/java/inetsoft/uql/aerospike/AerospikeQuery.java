@@ -31,7 +31,9 @@ import java.io.PrintWriter;
    @View1(type=ViewType.LABEL, value="queryString", font="Default-BOLD-11"),
    @View1(type=ViewType.EDITOR, value="queryString"),
 })
-public class AerospikeQuery extends TabularQuery{
+// Opted into sandbox sampling (bug #82630): its catalog marks datasets sampleable and its
+// runtime bounds the read. See SandboxSampleableQuery.
+public class AerospikeQuery extends TabularQuery implements SandboxSampleableQuery {
    public AerospikeQuery() {super(AerospikeDataSource.TYPE);}
 
    /**

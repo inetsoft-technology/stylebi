@@ -33,6 +33,6 @@ public class MixpanelRuntime extends EndpointJsonRuntime {
          dataSource.setDataPipelineApi(true);
       }
 
-      return super.runQuery(query, params);
+      return runQueryCopy(tabularQuery, query, params);
    }
 }

@@ -29,6 +29,7 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.Tool;
 import inetsoft.web.viewsheet.service.ExportResponse;
 import inetsoft.web.viewsheet.service.VSExportService;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.model.WizExportReportEvent;
 import inetsoft.web.wiz.service.PptxDeckMerger;
 import inetsoft.web.wiz.service.WizPrintLayoutBuilder;
@@ -112,6 +113,13 @@ public class WizViewsheetExportController {
          runtimeId = viewsheetService.openViewsheet(entry, principal, true);
       }
       catch(Exception e) {
+         // a refusal is not a failure to export: answer it as the 403 it is
+         ResponseEntity<Map<String, Object>> denied = WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to open composed dashboard for export: {}", event.getDashboardId(), e);
          return ResponseEntity.status(404).body(Map.of("error", "Dashboard not found: " + event.getDashboardId()));
       }
@@ -179,6 +187,13 @@ public class WizViewsheetExportController {
          return ResponseEntity.status(400).body(Map.of("error", String.valueOf(e.getMessage())));
       }
       catch(Exception e) {
+         // a refusal is not a failure to export: answer it as the 403 it is
+         ResponseEntity<Map<String, Object>> denied = WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to export board PDF for dashboard {}", event.getDashboardId(), e);
          return ResponseEntity.status(500).body(Map.of("error", "Failed to export board PDF"));
       }
@@ -245,6 +260,13 @@ public class WizViewsheetExportController {
          return null;
       }
       catch(Exception e) {
+         // a refusal is not a failure to export: answer it as the 403 it is
+         ResponseEntity<Map<String, Object>> denied = WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to merge pptx deck", e);
          return ResponseEntity.status(500).body(Map.of("error", "Failed to export board PowerPoint"));
       }

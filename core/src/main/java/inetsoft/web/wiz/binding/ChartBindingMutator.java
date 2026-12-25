@@ -39,10 +39,14 @@ import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.wiz.binding.model.FieldRef;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Read-modify-write over {@code ChartBindingModel}.
@@ -134,6 +138,10 @@ public final class ChartBindingMutator {
       // be circular here -- secondaryY is one of the fields this fix itself restores).
       List<ChartAggregateRefModel> unconsumedAggregates = new ArrayList<>();
 
+      // Incoming measures that inherited nothing and named no calculator: the only ones a
+      // vanished calculator can be reported against (bug #80648).
+      List<Object[]> freshAggregates = new ArrayList<>();
+
       // Same pool for dimensions, matched by identity (column + date level), not by index.
       List<ChartDimensionRefModel> unconsumedDimensions = new ArrayList<>();
 
@@ -146,9 +154,20 @@ public final class ChartBindingMutator {
          }
       }
 
+      // Incoming keyless dimensions that matched no old dimension (index -> new ref); resolved
+      // after the loop so they cannot take state a later same-column+level field claims.
+      Map<Integer, ChartDimensionRefModel> levelChangeCandidates = new LinkedHashMap<>();
+
       for(int i = 0; i < fieldList.size(); i++) {
          FieldRef field = fieldList.get(i);
-         ChartRefModel ref = FieldRefFactory.toChartRef(field, model, rvs, source, refModelService);
+         // Bug #79342: a worksheet-local group read back as "Custom" is accepted as an echo of
+         // the previous dimension's stored group (judged over the whole previous shelf so two
+         // indistinguishable placeholders are refused).
+         ChartRefModel ref = FieldRefFactory.toChartRef(
+            field, model, rvs, source, refModelService,
+            FieldRefFactory.findExpertPlaceholder(field, oldRefs));
+         requireDiscreteAllowed(model, name, field, ref);
+         requireDiscreteAllowedForCalcField(model, rvs, source, field, ref, oldRefs);
 
          if(ref instanceof ChartDimensionRefModel dimension) {
             ChartDimensionRefModel previous = null;
@@ -166,6 +185,14 @@ public final class ChartBindingMutator {
             if(previous != null) {
                unconsumedDimensions.remove(previous);
                preserveDimensionState(previous, dimension, field);
+               // Bug #81636: the axis descriptor (rotation, alias, label side, line color,
+               // ticks, label format) lives on the design ref, not in this model, so a fresh ref
+               // renders with defaults. Point the model at the old ref (the Composer's own edit
+               // path) and pasteChartRef reuses it.
+               dimension.setOriginal(previous.getOriginal());
+            }
+            else if(field.timeSeries() == null) {
+               levelChangeCandidates.put(i, dimension);
             }
          }
 
@@ -183,11 +210,21 @@ public final class ChartBindingMutator {
                unconsumedAggregates.remove(previousAgg);
                preserveAggregateState(previousAgg, aggregate, field);
                preserveAggregateFrames(previousAgg, aggregate);
+               // Bug #80669: a multi-style chart's per-measure colour/shape/size/text fields
+               // live on the measure ref, which toChartRef rebuilds, so a same-measure resend
+               // used to drop them. Same-measure only (column + formula): a different measure,
+               // or Sum -> Average on one column, starts fresh like the frames above.
+               copyAggregateAestheticFields(previousAgg, aggregate);
+            }
+            else if(field.calculateInfo() == null && !field.clearsCalculateInfo()) {
+               freshAggregates.add(new Object[] { field, aggregate });
             }
          }
 
          refs.add(ref);
       }
+
+      noteResetCalculators(unconsumedAggregates, freshAggregates);
 
       // Only x/y ever carry a per-measure chartType (multi-style) -- group's aggregates have
       // none to lose, so this is skipped there rather than harmlessly doing nothing every call.
@@ -195,23 +232,73 @@ public final class ChartBindingMutator {
          preserveChartTypes(oldRefs, refs);
       }
 
+      // Judged on the pre-write model: a stored true that was in force and is made outer by this
+      // write is not an echo (bug #79757).
+      ChartTimeSeriesGuard.Place guardPlace = switch(name) {
+         case "x" -> ChartTimeSeriesGuard.Place.X;
+         case "y" -> ChartTimeSeriesGuard.Place.Y;
+         default -> ChartTimeSeriesGuard.Place.GROUP;
+      };
+      Set<ChartRefModel> effectiveBefore = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(int i = 0; i < oldRefs.size(); i++) {
+         if(oldRefs.get(i) instanceof ChartDimensionRefModel old &&
+            ChartTimeSeriesGuard.isEffective(model, guardPlace, name, i, old))
+         {
+            effectiveBefore.add(old);
+         }
+      }
+
       assignShelf(model, name, refs);
+
+      // Bug #79917: a date-level change (month -> quarter) misses matches(), so the omitted
+      // timeSeries would fall to the fresh-ref default false. Carry only that flag from a
+      // same-column old dimension that no incoming field claimed by identity; sort/ranking state
+      // is level-specific and stays behind. Positional (same index) first, so a Year > Quarter
+      // drill of one column does not cross-wire. Judged on the post-write model (final dimension
+      // order) and only where the guard would accept the flag: a slot that cannot be time series
+      // (outer dimension ...) keeps the false the base produced, so no write the base accepted
+      // can start failing, and the old flag stays available to a later candidate.
+      for(Map.Entry<Integer, ChartDimensionRefModel> entry : levelChangeCandidates.entrySet()) {
+         int i = entry.getKey();
+         ChartDimensionRefModel dimension = entry.getValue();
+         FieldRef field = fieldList.get(i);
+         ChartDimensionRefModel levelChanged = null;
+
+         if(i < oldRefs.size() && oldRefs.get(i) instanceof ChartDimensionRefModel at &&
+            unconsumedDimensions.contains(at) && sameColumn(at, field))
+         {
+            levelChanged = at;
+         }
+
+         if(levelChanged == null) {
+            for(ChartDimensionRefModel candidate : unconsumedDimensions) {
+               if(sameColumn(candidate, field)) {
+                  levelChanged = candidate;
+                  break;
+               }
+            }
+         }
+
+         if(levelChanged != null && levelChanged.isTimeSeries() &&
+            ChartTimeSeriesGuard.unsupportedReason(model, guardPlace, name, i,
+                                                   dimension, false) == null)
+         {
+            unconsumedDimensions.remove(levelChanged);
+            dimension.setTimeSeries(true);
+         }
+      }
 
       // Checked on the post-write model (bug #78214); the shelf is put back on a refusal so the
       // caller's in-memory model is not left holding a write that was rejected.
       try {
-         ChartTimeSeriesGuard.Place place = switch(name) {
-            case "x" -> ChartTimeSeriesGuard.Place.X;
-            case "y" -> ChartTimeSeriesGuard.Place.Y;
-            default -> ChartTimeSeriesGuard.Place.GROUP;
-         };
-
          for(int i = 0; i < refs.size(); i++) {
             if(refs.get(i) instanceof ChartDimensionRefModel dimension) {
-               // A stored true carried by a keyless resend is kept even where the dimension
-               // became outer (#78214's tolerance); only a new explicit true is refused here.
-               ChartTimeSeriesGuard.require(model, place, name, i, dimension, fieldList.get(i),
-                                            oldRefs);
+               // A stored true carried by a keyless resend is kept where it was already
+               // dormant (#78214's tolerance); a new explicit true, or an explicit or carried
+               // one that makes a previously effective true outer (#79757, #80060), is refused.
+               ChartTimeSeriesGuard.require(model, guardPlace, name, i, dimension, fieldList.get(i),
+                                            oldRefs, effectiveBefore);
             }
          }
 
@@ -353,7 +440,9 @@ public final class ChartBindingMutator {
          // Prefer column+aggregate+secondaryY, so a same-identity pair (differing only by
          // secondaryY) each restore onto their own match rather than either onto both.
          for(ChartAggregateRefModel old : survivors) {
-            if(sameMeasure(old, newAggregate) && old.isSecondaryY() == newAggregate.isSecondaryY()) {
+            if(sameMeasure(old, newAggregate) && old.isSecondaryY() == newAggregate.isSecondaryY() &&
+               old.isDiscrete() == newAggregate.isDiscrete())
+            {
                matched = old;
                break;
             }
@@ -373,6 +462,89 @@ public final class ChartBindingMutator {
             survivors.remove(matched);
          }
       }
+   }
+
+   /**
+    * Refuses {@code discrete:true} where the Composer disables its Discrete checkbox and the
+    * server would otherwise clear or ignore it silently (bug #80330): a boxplot, gantt, candle,
+    * stock or mekko chart (candle/stock/mekko have no discrete measure; boxplot and gantt cannot
+    * enable it), the high/low/open/close shelves, and the size channel of an interval chart.
+    * Cube sources and node/group channels are not judged here. A dimension or a non-true flag is
+    * left to {@code FieldRefFactory.toChartRef}.
+    *
+    * @param slot the shelf or aesthetic channel the field is written to.
+    */
+   static void requireDiscreteAllowed(ChartBindingModel model, String slot, FieldRef field,
+                                      ChartRefModel ref)
+   {
+      // A null field clears the shelf (set_chart_single_shelf field:null), so there is nothing to judge.
+      if(field == null || !Boolean.TRUE.equals(field.discrete()) ||
+         !(ref instanceof ChartAggregateRefModel))
+      {
+         return;
+      }
+
+      int type = model.getChartType();
+      String reason = null;
+
+      if(GraphTypes.isCandle(type) || GraphTypes.isStock(type) || GraphTypes.isMekko(type) ||
+         GraphTypes.isBoxplot(type) || GraphTypes.isGantt(type))
+      {
+         reason = "this chart type does not support a discrete measure (candle, stock, mekko, " +
+            "boxplot and gantt charts)";
+      }
+      else if(slot != null && List.of("high", "low", "open", "close").contains(slot)) {
+         reason = "the '" + slot + "' shelf takes a plain measure";
+      }
+      else if("size".equals(slot) && GraphTypes.isInterval(type)) {
+         reason = "the 'size' channel of an interval chart takes a plain measure";
+      }
+
+      if(reason != null) {
+         throw new IllegalArgumentException(
+            "Measure '" + field.column() + "' cannot be discrete: " + reason +
+            ". Omit 'discrete' or set it to false.");
+      }
+   }
+
+   /**
+    * Refuses {@code discrete:true} on an aggregate calc field ({@code baseOnDetail} false) whatever
+    * its aggregate (bug #80504): the Composer disables Discrete for it (the discrete join cannot
+    * do the two-stage grouping), but only an omitted aggregate resolved to none was refused, so an
+    * explicit {@code Sum} was accepted. Skipped without {@code rvs}.
+    *
+    * <p>The write is a read-modify-write, so an untouched field is resent with the
+    * {@code discrete:true} it read back. A chart that already holds such a measure (written
+    * before this guard) must stay editable, so the refusal is skipped when {@code previousRefs}
+    * already holds that column as a discrete measure: it judges what a write <em>newly</em>
+    * turns on, not what was already stored.
+    *
+    * @param previousRefs what the slot held before this write (may contain nulls).
+    */
+   static void requireDiscreteAllowedForCalcField(ChartBindingModel model, RuntimeViewsheet rvs,
+                                                  SourceInfo source, FieldRef field,
+                                                  ChartRefModel ref,
+                                                  List<? extends ChartRefModel> previousRefs)
+   {
+      if(field == null || !Boolean.TRUE.equals(field.discrete()) ||
+         !(ref instanceof ChartAggregateRefModel) ||
+         FieldRefFactory.aggregateCalcField(model, rvs, source, field.column()) == null)
+      {
+         return;
+      }
+
+      for(ChartRefModel previous : previousRefs == null ? List.<ChartRefModel>of() : previousRefs) {
+         if(previous instanceof ChartAggregateRefModel aggregate && aggregate.isDiscrete() &&
+            equalsIgnoreCaseOrBothNull(aggregate.getColumnValue(), field.column()))
+         {
+            return;
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "Measure '" + field.column() + "' cannot be discrete: it is an aggregate calc field " +
+         "(computed from other aggregates), and the Composer disables Discrete for it whatever " +
+         "its aggregate. Omit 'discrete' or set it to false.");
    }
 
    private static boolean sameMeasure(ChartAggregateRefModel a, ChartAggregateRefModel b) {
@@ -417,8 +589,14 @@ public final class ChartBindingMutator {
          aggregate.setNumValue(previous.getNumValue());
       }
 
-      if(field.secondaryY() == null) {
+      // Discrete and Secondary Axis exclude each other (the Composer switches the other off), so
+      // an omitted one is restored only while the other is not being turned on by this write.
+      if(field.secondaryY() == null && !Boolean.TRUE.equals(field.discrete())) {
          aggregate.setSecondaryY(previous.isSecondaryY());
+      }
+
+      if(field.discrete() == null && !Boolean.TRUE.equals(field.secondaryY())) {
+         aggregate.setDiscrete(previous.isDiscrete());
       }
 
       if(field.secondaryColumn() == null) {
@@ -449,6 +627,53 @@ public final class ChartBindingMutator {
    }
 
    /**
+    * Carries a replaced Gantt start/milestone measure's aesthetic channel bindings
+    * ({@code colorField}/{@code shapeField}/{@code sizeField}/{@code textField}) onto its
+    * replacement (bug #79256). Since bug #78918 a Gantt chart's colour/size/text field lives on
+    * these shelves' own measures ({@code ChartAestheticMutator.ganttFieldTargets}), so a rewrite
+    * of the shelf dropped the binding even when the same measure was resent. Unlike {@link
+    * #preserveAggregateFrames} this is not gated on {@link #sameMeasure}: the channel is a
+    * property of the shelf, bound to a dimension independent of the measure, and carries its own
+    * frame with it, so a different measure or date column keeps it too. The carried
+    * {@code AestheticInfo} is shared with {@code previous}, which the shelf no longer holds.
+    */
+   private static void preserveAggregateAestheticFields(ChartAggregateRefModel previous,
+                                                         ChartAggregateRefModel aggregate)
+   {
+      aggregate.setColorField(previous.getColorField());
+      aggregate.setShapeField(previous.getShapeField());
+      aggregate.setSizeField(previous.getSizeField());
+      aggregate.setTextField(previous.getTextField());
+   }
+
+   /**
+    * Same-measure counterpart of {@link #preserveAggregateAestheticFields} for the x/y/group
+    * shelf rewrite: each carried {@code AestheticInfo} is copied, not shared, because the
+    * previous ref stays referenced by the pre-write model until the caller replaces the shelf.
+    * The frame and data ref are shared, as {@link #preserveAggregateFrames} already does.
+    */
+   private static void copyAggregateAestheticFields(ChartAggregateRefModel previous,
+                                                     ChartAggregateRefModel aggregate)
+   {
+      aggregate.setColorField(copyOf(previous.getColorField()));
+      aggregate.setShapeField(copyOf(previous.getShapeField()));
+      aggregate.setSizeField(copyOf(previous.getSizeField()));
+      aggregate.setTextField(copyOf(previous.getTextField()));
+   }
+
+   private static AestheticInfo copyOf(AestheticInfo info) {
+      if(info == null) {
+         return null;
+      }
+
+      AestheticInfo copy = new AestheticInfo();
+      copy.setFullName(info.getFullName());
+      copy.setDataInfo(info.getDataInfo());
+      copy.setFrame(info.getFrame());
+      return copy;
+   }
+
+   /**
     * Carries a matched dimension's sort/ranking state across a shelf rewrite -- porting VTB-004
     * (Redmine #76574, {@code TableBindingMutator.dimensions()}'s own {@code matches()}/{@code
     * copyOf()}) to the chart x/y/group path, which never had it (bug #76881). {@code
@@ -464,12 +689,17 @@ public final class ChartBindingMutator {
     * secondaryY} (bug #77021; an unconditional copy here previously clobbered an explicit
     * {@code timeSeries} on every rebind).
     *
-    * <p>{@code order} is copied forward too, but only when the incoming field does not itself
-    * carry a named group -- an incoming {@code namedGroupValues}/{@code namedGroup} already won
-    * that field via {@code toChartRef}'s own forced {@code SORT_SPECIFIC}, and copying over it
-    * here would silently discard what the caller just asked for. When {@code order} IS copied
-    * forward, it can carry a stray {@code SORT_SPECIFIC} bit from a matched previous ref whose
-    * named group this incoming field no longer supplies -- stripped by the same self-heal
+    * <p>{@code order} is copied forward too, with one exception: an incoming field that
+    * carries a named group ({@code namedGroupValues}/{@code namedGroup}) was given {@code
+    * toChartRef}'s forced {@code SORT_SPECIFIC}, and that stands when the group is new -- the
+    * matched previous ref had no real named group, so the caller just turned grouping on and
+    * the dimension reads manual. When the previous ref already had a real named group, the
+    * group is being re-sent (a read-then-write echo, or a changed member list), not added, so
+    * the previous {@code order} is copied back and the user's {@code asc}/{@code desc} survives
+    * (bug #79314); this mirrors {@code TableBindingMutator.dimensions()}'s {@code hadGroup}
+    * rule from stylebi#7101 (bug #78937). When the incoming field supplies no group, {@code
+    * order} is copied forward and can carry a stray {@code SORT_SPECIFIC} bit from a previous
+    * ref whose named group this incoming field no longer supplies -- stripped by the same self-heal
     * {@code TableBindingMutator.dimensions()} applies, mirroring {@code
     * BDimensionRefModel.createDataRef()}'s own conversion-time self-heal.
     */
@@ -492,7 +722,13 @@ public final class ChartBindingMutator {
       boolean incomingSuppliesGroup =
          field.namedGroupValues() != null || field.namedGroup() != null;
 
-      if(!incomingSuppliesGroup) {
+      boolean hadGroup = previous.getNamedGroupInfo() != null &&
+         previous.getNamedGroupInfo().getType() != 0;
+
+      if(incomingSuppliesGroup && hadGroup) {
+         dimension.setOrder(previous.getOrder());
+      }
+      else if(!incomingSuppliesGroup) {
          dimension.setOrder(previous.getOrder());
 
          if((dimension.getOrder() & XConstants.SORT_SPECIFIC) != 0 &&
@@ -504,9 +740,8 @@ public final class ChartBindingMutator {
       }
    }
 
-   /** Whether {@code previous} is the same occurrence of the same column as {@code field} --
-    *  same identity {@code TableBindingMutator.dimensions()}'s own {@code matches()} uses. */
-   static boolean matches(BDimensionRefModel previous, FieldRef field) {
+   /** Whether {@code previous} binds the same column as {@code field}, at any date level. */
+   static boolean sameColumn(BDimensionRefModel previous, FieldRef field) {
       if(previous == null || field.column() == null) {
          return false;
       }
@@ -514,7 +749,13 @@ public final class ChartBindingMutator {
       String previousColumn = previous.getColumnValue() == null
          ? previous.getName() : previous.getColumnValue();
 
-      if(previousColumn == null || !previousColumn.equalsIgnoreCase(field.column())) {
+      return previousColumn != null && previousColumn.equalsIgnoreCase(field.column());
+   }
+
+   /** Whether {@code previous} is the same occurrence of the same column as {@code field} --
+    *  same identity {@code TableBindingMutator.dimensions()}'s own {@code matches()} uses. */
+   static boolean matches(BDimensionRefModel previous, FieldRef field) {
+      if(!sameColumn(previous, field)) {
          return false;
       }
 
@@ -544,6 +785,9 @@ public final class ChartBindingMutator {
    public static final List<String> SINGLE_SHELVES =
       List.of("open", "high", "low", "close", "path", "source", "target",
               "start", "end", "milestone");
+
+   /** The Gantt shelves whose measure carries the chart's colour/shape/size/text fields. */
+   private static final List<String> GANTT_AESTHETIC_SHELVES = List.of("start", "milestone");
 
    /**
     * Sets one single-field shelf. A null {@code field} clears it.
@@ -593,8 +837,14 @@ public final class ChartBindingMutator {
          requireShelfSupportedByChartType(chartInfo, name);
       }
 
-      ChartRefModel ref = field == null
-         ? null : FieldRefFactory.toChartRef(field, model, rvs, source, refModelService);
+      ChartRefModel ref = field == null ? null : FieldRefFactory.toChartRef(
+         field, model, rvs, source, refModelService,
+         FieldRefFactory.findExpertPlaceholder(
+            field, Collections.singletonList(readSingleShelf(model, name))));
+
+      requireDiscreteAllowed(model, name, field, ref);
+      requireDiscreteAllowedForCalcField(
+         model, rvs, source, field, ref, Collections.singletonList(readSingleShelf(model, name)));
 
       // After toChartRef so a missing/invalid 'type' keeps the type error, and before
       // assignSingleShelf so a refusal leaves the shelf and any prior binding untouched.
@@ -602,6 +852,12 @@ public final class ChartBindingMutator {
 
       ChartRefModel previous = readSingleShelf(model, name);
       carryForwardSameField(previous, ref, field);
+
+      if(GANTT_AESTHETIC_SHELVES.contains(name) && ref instanceof ChartAggregateRefModel aggregate &&
+         previous instanceof ChartAggregateRefModel previousAgg)
+      {
+         preserveAggregateAestheticFields(previousAgg, aggregate);
+      }
 
       assignSingleShelf(model, name, ref);
 
@@ -741,12 +997,81 @@ public final class ChartBindingMutator {
          preserveDimensionState(previousDim, dimension, field);
       }
       else if(ref instanceof ChartAggregateRefModel aggregate &&
-              previous instanceof ChartAggregateRefModel previousAgg &&
-              sameMeasure(previousAgg, aggregate))
+              previous instanceof ChartAggregateRefModel previousAgg)
       {
-         preserveAggregateState(previousAgg, aggregate, field);
-         preserveAggregateFrames(previousAgg, aggregate);
+         if(sameMeasure(previousAgg, aggregate)) {
+            preserveAggregateState(previousAgg, aggregate, field);
+            preserveAggregateFrames(previousAgg, aggregate);
+         }
+         else if(field.calculateInfo() == null && !field.clearsCalculateInfo() &&
+                 previousAgg.getCalculateInfo() != null &&
+                 columnOf(previousAgg).equalsIgnoreCase(columnOf(aggregate)))
+         {
+            noteReset(previousAgg, aggregate, field);
+         }
       }
+   }
+
+   /**
+    * A measure whose formula changes is a new measure, so the old one's calculator has nothing to
+    * land on and is reset. That is the same contract as a table, and like a table it must be
+    * said: a caller who changed Sum to Average would otherwise read plain averages as a
+    * percentage. Each vanished calculator is paired, per column and in order, with a fresh
+    * same-column measure that named no calculateInfo; a vanished one with no such partner (a
+    * removed measure) is not reported. Bug #80648.
+    */
+   private static void noteResetCalculators(List<ChartAggregateRefModel> vanished,
+                                            List<Object[]> fresh)
+   {
+      for(ChartAggregateRefModel old : vanished) {
+         if(old.getCalculateInfo() == null) {
+            continue;
+         }
+
+         for(int j = 0; j < fresh.size(); j++) {
+            ChartAggregateRefModel candidate = (ChartAggregateRefModel) fresh.get(j)[1];
+
+            if(columnOf(candidate).equalsIgnoreCase(columnOf(old))) {
+               noteReset(old, candidate, (FieldRef) fresh.get(j)[0]);
+               fresh.remove(j);
+               break;
+            }
+         }
+      }
+   }
+
+   private static void noteReset(ChartAggregateRefModel old, ChartAggregateRefModel replacement,
+                                 FieldRef field)
+   {
+      String change = field.aggregate() == null
+         ? "to the default formula" : "to " + field.aggregate();
+      String name = old.getCalculateInfo().getClass().getSimpleName();
+      name = name.endsWith("CalcInfo")
+         ? name.substring(0, name.length() - "CalcInfo".length()).toUpperCase() : name;
+      NOTES.get().add(NOTE_PREFIX + "the calculator on '" + columnOf(old) + "' (" + name +
+         ") was removed, because its formula changed from " + old.getFormula() + " " + change +
+         " and this write did not name calculateInfo. Send calculateInfo to set one.");
+   }
+
+   private static String columnOf(ChartAggregateRefModel agg) {
+      String column = agg.getColumnValue() != null ? agg.getColumnValue() : agg.getName();
+      return column == null ? "" : column;
+   }
+
+   /** Prefix of every message {@link #drainNotes} returns; the plugin splits on it. */
+   public static final String NOTE_PREFIX = TableBindingMutator.NOTE_PREFIX;
+
+   private static final ThreadLocal<List<String>> NOTES = ThreadLocal.withInitial(ArrayList::new);
+
+   /**
+    * The messages about state this thread's last chart shelf/aesthetic writes reset on their own
+    * (a calculator dropped by a formula change), cleared as they are read. The service relays
+    * them; call it once before a mutation to drop any left over.
+    */
+   public static List<String> drainNotes() {
+      List<String> out = new ArrayList<>(NOTES.get());
+      NOTES.get().clear();
+      return out;
    }
 
    /**
@@ -821,6 +1146,25 @@ public final class ChartBindingMutator {
       return refs == null ? List.of() : refs;
    }
 
+   /**
+    * The shelf a ranking call addresses: x/y/group, plus {@code geo} on a map. Kept apart from
+    * {@link #readShelf} and {@link #SHELVES} so a map's geo dimension never becomes a writable
+    * list shelf; the Composer offers Top N on a geo field but not Sort (bug #80334).
+    */
+   private static List<ChartRefModel> readRankableShelf(ChartBindingModel model, String shelf) {
+      if(shelf == null || !"geo".equals(shelf.trim().toLowerCase())) {
+         return readShelf(model, shelf);
+      }
+
+      if(!GraphTypes.isGeo(model.getChartType())) {
+         throw new IllegalArgumentException(
+            "The 'geo' shelf only exists on a map or map_contour chart; this chart is not a map.");
+      }
+
+      List<ChartRefModel> refs = model.getGeoFields();
+      return refs == null ? List.of() : refs;
+   }
+
    // ── per-dimension sort/ranking (bug #76350, PCB-001) ──────────────────────────────────────
    //
    // ChartDimensionRefModel extends BDimensionRefModel — the same base class TableBindingMutator
@@ -842,7 +1186,7 @@ public final class ChartBindingMutator {
          return requireAestheticDimension(model, shelf.trim().toLowerCase(), column);
       }
 
-      List<ChartRefModel> refs = readShelf(model, shelf);
+      List<ChartRefModel> refs = readRankableShelf(model, shelf);
       List<String> present = new ArrayList<>();
       Map<Integer, BDimensionRefModel> matches = new LinkedHashMap<>();
 
@@ -905,12 +1249,41 @@ public final class ChartBindingMutator {
                                       Integer index, DimensionSortRanking.Sort sort,
                                       boolean multiAesthetic)
    {
+      return setSort(model, shelf, column, index, sort, multiAesthetic, null, null);
+   }
+
+   /**
+    * @param forMeasure the measure of a multi-style chart whose own colour/shape/size/text field
+    *                   is sorted, which is what the Composer's Edit Dimension popup does with a
+    *                   measure selected in the Aesthetic pane; blank for every other sort.
+    * @param perMeasureFrameChannels the channels the chart renders per measure
+    *                   ({@code ChartAestheticAgentService.perMeasureFrameChannels}).
+    */
+   public static List<String> setSort(ChartBindingModel model, String shelf, String column,
+                                      Integer index, DimensionSortRanking.Sort sort,
+                                      boolean multiAesthetic, String forMeasure,
+                                      Collection<String> perMeasureFrameChannels)
+   {
+      if(shelf != null && "geo".equals(shelf.trim().toLowerCase())) {
+         throw new IllegalArgumentException(
+            "Sorting the 'geo' shelf is not supported: the Composer does not offer a sort on a " +
+            "geographic field. Use set_chart_field_ranking with shelf 'geo' to keep the top or " +
+            "bottom N regions.");
+      }
+
       if(sort != null && sort.sortByField() != null && !sort.sortByField().isBlank()) {
          requireUnambiguousMeasure(model, sort.sortByField(), "sortByField");
       }
 
-      requireNotMultiAestheticChannel(shelf, multiAesthetic);
-      BDimensionRefModel dimension = requireDimension(model, shelf, column, index);
+      BDimensionRefModel perMeasure = requirePerMeasureDimension(
+         model, shelf, column, multiAesthetic, forMeasure, perMeasureFrameChannels);
+
+      if(perMeasure == null) {
+         requireNotMultiAestheticChannel(model, shelf, multiAesthetic);
+      }
+
+      BDimensionRefModel dimension =
+         perMeasure != null ? perMeasure : requireDimension(model, shelf, column, index);
 
       if(!isAestheticChannel(shelf)) {
          releaseTimeSeriesForSort(model, shelf, dimension, sort);
@@ -923,6 +1296,11 @@ public final class ChartBindingMutator {
       }
 
       DimensionSortRanking.applySort(dimension, sort);
+
+      if(perMeasure != null) {
+         return new ArrayList<>();
+      }
+
       return mirrorToAesthetics(model, shelf, dimension, multiAesthetic,
                                 target -> DimensionSortRanking.applySort(target, sort), "order",
                                 sort);
@@ -994,13 +1372,34 @@ public final class ChartBindingMutator {
                                          Integer index, DimensionSortRanking.Ranking ranking,
                                          boolean multiAesthetic)
    {
+      return setRanking(model, shelf, column, index, ranking, multiAesthetic, null, null);
+   }
+
+   /** @see #setSort(ChartBindingModel, String, String, Integer, DimensionSortRanking.Sort, boolean, String, Collection) */
+   public static List<String> setRanking(ChartBindingModel model, String shelf, String column,
+                                         Integer index, DimensionSortRanking.Ranking ranking,
+                                         boolean multiAesthetic, String forMeasure,
+                                         Collection<String> perMeasureFrameChannels)
+   {
       if(ranking != null && ranking.measure() != null && !ranking.measure().isBlank()) {
          requireUnambiguousMeasure(model, ranking.measure(), "measure");
       }
 
-      requireNotMultiAestheticChannel(shelf, multiAesthetic);
-      BDimensionRefModel dimension = requireDimension(model, shelf, column, index);
+      BDimensionRefModel perMeasure = requirePerMeasureDimension(
+         model, shelf, column, multiAesthetic, forMeasure, perMeasureFrameChannels);
+
+      if(perMeasure == null) {
+         requireNotMultiAestheticChannel(model, shelf, multiAesthetic);
+      }
+
+      BDimensionRefModel dimension =
+         perMeasure != null ? perMeasure : requireDimension(model, shelf, column, index);
       DimensionSortRanking.applyRanking(dimension, ranking);
+
+      if(perMeasure != null) {
+         return new ArrayList<>();
+      }
+
       return mirrorToAesthetics(model, shelf, dimension, multiAesthetic,
                                 target -> DimensionSortRanking.applyRanking(target, ranking),
                                 "ranking", null);
@@ -1044,14 +1443,69 @@ public final class ChartBindingMutator {
       return shelf != null && AestheticChannels.FIELD_CHANNELS.contains(shelf.trim().toLowerCase());
    }
 
-   private static void requireNotMultiAestheticChannel(String shelf, boolean multiAesthetic) {
-      if(multiAesthetic && isAestheticChannel(shelf)) {
-         throw new IllegalArgumentException(
-            "This chart renders per-measure aesthetic frames (multi-style), so sort/ranking on " +
-            "the " + shelf.trim().toLowerCase() + " channel is not supported yet: the " +
-            "per-measure bindings are what the legend reads, and a write to the channel-level " +
-            "field would be stored without taking effect.");
+   private static void requireNotMultiAestheticChannel(ChartBindingModel model, String shelf,
+                                                       boolean multiAesthetic)
+   {
+      if(!multiAesthetic || !isAestheticChannel(shelf)) {
+         return;
       }
+
+      String channel = shelf.trim().toLowerCase();
+
+      if(GraphTypes.isGantt(model.getChartType())) {
+         throw new IllegalArgumentException(
+            "A Gantt chart draws the " + channel + " channel from its start and milestone " +
+            "measures, never from the chart as a whole, so sort/ranking on the " + channel +
+            " channel is not supported on a Gantt chart.");
+      }
+
+      throw new IllegalArgumentException(
+         "This chart renders per-measure aesthetic frames (multi-style), so the " + channel +
+         " channel has no chart-level sort/ranking: a write there would be stored without " +
+         "taking effect. Pass 'forMeasure' with the measure whose " + channel + " field to " +
+         "order (as the Composer does with a measure selected in the Aesthetic pane). Measures " +
+         "with a " + channel + " field: " +
+         ChartAestheticMutator.describeMeasuresWithField(model, channel) + ".");
+   }
+
+   /**
+    * The dimension a per-measure sort/ranking ({@code forMeasure}) addresses, or {@code null}
+    * when {@code forMeasure} is blank. The argument is refused by name wherever it would be
+    * ignored: a shelf that is not an aesthetic channel, a chart with chart-level channels, and a
+    * Gantt chart (it is always multi-aesthetic, and its start/milestone measures are not ordered
+    * per measure).
+    */
+   private static BDimensionRefModel requirePerMeasureDimension(
+      ChartBindingModel model, String shelf, String column, boolean multiAesthetic,
+      String forMeasure, Collection<String> perMeasureFrameChannels)
+   {
+      if(forMeasure == null || forMeasure.isBlank()) {
+         return null;
+      }
+
+      if(!isAestheticChannel(shelf)) {
+         throw new IllegalArgumentException(
+            "'forMeasure' applies to the color, shape, size and text channels only, not to the '" +
+            shelf + "' shelf. Omit 'forMeasure'.");
+      }
+
+      String channel = shelf.trim().toLowerCase();
+
+      if(GraphTypes.isGantt(model.getChartType())) {
+         throw new IllegalArgumentException(
+            "'forMeasure' is not supported on a Gantt chart: it draws the " + channel +
+            " channel from its start and milestone measures, and their order is not set per " +
+            "measure.");
+      }
+
+      if(!multiAesthetic) {
+         throw new IllegalArgumentException(
+            "'forMeasure' is for multi-style charts, where each measure has its own " + channel +
+            " field. This chart has one chart-level " + channel + " field: omit 'forMeasure'.");
+      }
+
+      return ChartAestheticMutator.requireMeasureDimension(
+         model, channel, forMeasure, column, perMeasureFrameChannels);
    }
 
    private static BDimensionRefModel requireAestheticDimension(ChartBindingModel model,
@@ -1166,6 +1620,17 @@ public final class ChartBindingMutator {
     * {@code "<column> [<channel>]"} so it never collides with the same column's shelf entry.
     */
    public static Map<String, Object> describeAestheticSorts(ChartBindingModel model) {
+      return describeAestheticSorts(model, false);
+   }
+
+   /**
+    * @param multiAesthetic whether the chart renders per-measure aesthetic frames: each measure's
+    *        own dimension field is then reported too, keyed
+    *        {@code "<column> [<channel>:<measure>]"}.
+    */
+   public static Map<String, Object> describeAestheticSorts(ChartBindingModel model,
+                                                            boolean multiAesthetic)
+   {
       Map<String, Object> out = new LinkedHashMap<>();
 
       for(String channel : AestheticChannels.FIELD_CHANNELS) {
@@ -1174,6 +1639,17 @@ public final class ChartBindingMutator {
          if(info != null && info.getDataInfo() instanceof BDimensionRefModel dimension) {
             out.put(refColumn(dimension) + " [" + channel + "]",
                     DimensionSortRanking.describe(dimension));
+         }
+
+         if(multiAesthetic && !AestheticChannels.NODE_CHANNELS.contains(channel)) {
+            for(Map.Entry<String, AestheticInfo> e :
+               ChartAestheticMutator.measureFields(model, channel).entrySet())
+            {
+               if(e.getValue().getDataInfo() instanceof BDimensionRefModel dimension) {
+                  out.put(refColumn(dimension) + " [" + channel + ":" + e.getKey() + "]",
+                          DimensionSortRanking.describe(dimension));
+               }
+            }
          }
       }
 

@@ -35,10 +35,25 @@ import java.util.List;
  * adds up. {@code NON_NULL} and deliberately not {@code NON_EMPTY}: an empty {@code sources} or
  * {@code joins} list is a meaningful answer ("built on nothing", "no predicates") and must stay on
  * the wire.</p>
+ *
+ * <p>Any assembly kind can be the worksheet's primary assembly. Tables, variables, named groups
+ * and mirrors each carry an always-emitted {@code primary} flag; {@code primaryAssembly} names the
+ * primary assembly of any kind, including a kind not listed here (a condition or date range that
+ * is not a mirror), and is omitted when the worksheet has no primary assembly.</p>
+ *
+ * @param primaryAssembly name of the worksheet's primary assembly, whatever its kind
+ * @param maxColumns      the organization's column limit: the number of visible columns a
+ *                        table shows when it is previewed or viewed as live data, whatever
+ *                        its own width. A table can be built, and read back by this model,
+ *                        with more columns than that and nothing in the table says so, so a
+ *                        reader compares a table's visible columns against this value.
+ *                        Always present on a server that has the field; absent from an
+ *                        older server's answer
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record WorksheetModel(List<TableModel> tables, List<VariableModel> variables,
-                             List<NamedGroupModel> namedGroups, List<MirrorModel> mirrors) {
+                             List<NamedGroupModel> namedGroups, List<MirrorModel> mirrors,
+                             String primaryAssembly, Integer maxColumns) {
 
    /**
     * A non-table mirror assembly -- a variable, named group, condition or date range mirrored from
@@ -55,12 +70,28 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     *                    {@code "date range"}
     * @param source      the source worksheet path for an outer mirror, otherwise the name of the
     *                    mirrored assembly in this worksheet; {@code null} when unknown
+    * @param sourceScope {@code "global"} or {@code "user"}: the repository scope of the source
+    *                    worksheet for an outer mirror (the same path can exist in both scopes);
+    *                    omitted when the source is in this worksheet
     * @param outerMirror whether the source is another worksheet
     * @param autoUpdate  whether the mirror follows its source automatically
+    * @param primary     {@code true} if this is the worksheet's primary assembly; always emitted
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
-   public record MirrorModel(String name, String kind, String source, boolean outerMirror,
-                             boolean autoUpdate) {}
+   public record MirrorModel(String name, String kind, String source, String sourceScope,
+                             boolean outerMirror, boolean autoUpdate, boolean primary) {}
+
+   /**
+    * The saved worksheet a visible cross-worksheet table mirror was copied from. This locates a
+    * worksheet, not an assembly: a mirror made by {@code add_mirror(path)} or by dropping a
+    * worksheet on the canvas always mirrors that worksheet's primary table.
+    *
+    * @param path  the source worksheet's repository path
+    * @param scope {@code "global"} or {@code "user"}; the same path can exist in both
+    * @param owner the owning user, for {@code "user"} scope only; omitted otherwise
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record MirrorOf(String path, String scope, String owner) {}
 
    /**
     * A single table assembly inside the worksheet.
@@ -156,6 +187,12 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     * @param hidden             {@code true} for a hidden copy that backs a mirror (see
     *                           {@link MirrorModel}); {@code null} otherwise. Such a copy is not
     *                           user content: it cannot be edited, renamed or deleted directly
+    * @param mirrorOf           for a visible table mirror copied from another saved worksheet, the
+    *                           worksheet it was copied from (path, scope, and owner for user
+    *                           scope); {@code null} for every other table, including a mirror of
+    *                           a table in this same worksheet and a mirror's hidden copies. It
+    *                           locates a worksheet, not an assembly: such a mirror always mirrors
+    *                           the source worksheet's primary table
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record TableModel(
@@ -188,7 +225,8 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
       List<FilterModel> mvDeletePreConditions,
       List<FilterModel> mvDeletePostConditions,
       boolean mvForceAppendUpdates,
-      Boolean hidden
+      Boolean hidden,
+      MirrorOf mirrorOf
    ) {}
 
    /**
@@ -209,10 +247,36 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     *                    match — so anything comparing column counts has to filter on this rather
     *                    than take the list length, and anything comparing the model against real
     *                    rows has to expect hidden columns to be missing from the data.
+    * @param rangeOptions the Numeric Range dialog's checkboxes, for a numeric range column only;
+    *                     {@code null} (absent from the JSON) for every other column
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record ColumnModel(String name, String type, String alias, String expression,
-                             String description, boolean visible) {}
+                             String description, boolean visible, RangeOptionsModel rangeOptions)
+   {
+      public ColumnModel(String name, String type, String alias, String expression,
+                         String description, boolean visible)
+      {
+         this(name, type, alias, expression, description, visible, null);
+      }
+   }
+
+   /**
+    * A numeric range column's bucket options, as {@code add_numeric_range_column}/
+    * {@code edit_numeric_range_column} take them.
+    *
+    * @param lessThanMin    the "Less Than Min" bucket (below the first boundary) is shown
+    * @param greaterThanMax the "Greater Than Max" bucket (above the last boundary) is shown
+    * @param upperInclusive {@code true} when buckets include their upper bound
+    *                       ({@code InclusiveType.UPPER}); {@code false} for lower-inclusive
+    * @param inclusiveType  the raw {@code InclusiveType} name, present only for {@code "NONE"}
+    *                       (reachable from a saved file, never from the Composer dialog or these
+    *                       tools), where {@code upperInclusive == false} would otherwise be read
+    *                       as lower-inclusive
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record RangeOptionsModel(boolean lessThanMin, boolean greaterThanMax,
+                                   boolean upperInclusive, String inclusiveType) {}
 
    /**
     * A join predicate between two tables.
@@ -247,8 +311,8 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     *                       {@code "MixedValuesProbe.B"} for a field reference), left there
     *                       unchanged for backward compatibility.
     * @param valueType      {@code "field"}, {@code "expression"} or {@code "subquery"}. A
-    *                       {@code "subquery"} entry is a read-only marker: the write tools
-    *                       cannot create or carry a sub query value.
+    *                       {@code "subquery"} entry is written back by the condition-tree
+    *                       tools, not by add_filter/edit_condition.
     * @param field          the referenced column's qualified name (or bare alias, when the
     *                       column has a display alias); set only when valueType is
     *                       {@code "field"}
@@ -383,9 +447,21 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
        * @param namedGroup name of the named group assembly governing this group-by field, same
        *                   as set_group_aggregate's {@code namedGroup} option; {@code null} when
        *                   no named group is applied
+       * @param column     the group key's actual column name in the table's grouped output, read
+       *                   only: {@code "Year(D)"} for a group on a date-range column (whether made
+       *                   with {@code dateLevel} or put directly on an existing range column),
+       *                   {@code "D"} for a raw group, in the same qualification style as
+       *                   {@code field}. {@code field} reports the wrapped base column for a
+       *                   range-column group, so it cannot tell {@code D} from {@code Year(D)}
        */
       @JsonInclude(JsonInclude.Include.NON_NULL)
-      public record GroupModel(String field, String dateLevel, boolean timeSeries, String namedGroup) {}
+      public record GroupModel(String field, String dateLevel, boolean timeSeries,
+                               String namedGroup, String column)
+      {
+         public GroupModel(String field, String dateLevel, boolean timeSeries, String namedGroup) {
+            this(field, dateLevel, timeSeries, namedGroup, null);
+         }
+      }
 
       /**
        * A single aggregate measure.
@@ -395,9 +471,16 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
        * @param alias   output alias; may be {@code null}
        * @param n       the N/P operand for a parametrized formula (e.g. {@code "NthLargest"},
        *                {@code "PthPercentile"}); {@code null} when the formula doesn't take one
+       * @param percentageOf the Percentage setting, in set_group_aggregate's own vocabulary:
+       *                {@code "group"} (Sub Total) or {@code "grand_total"}; {@code null} when
+       *                the aggregate is not shown as a percentage
+       * @param secondaryColumn the By column of First/Last or the With column of Correlation,
+       *                Covariance and Weighted Average, as set_group_aggregate's
+       *                {@code secondaryColumn}; {@code null} for a one-column formula
        */
       @JsonInclude(JsonInclude.Include.NON_NULL)
-      public record AggregateRefModel(String column, String formula, String alias, Integer n) {}
+      public record AggregateRefModel(String column, String formula, String alias, Integer n,
+                                      String percentageOf, String secondaryColumn) {}
    }
 
    /**
@@ -421,10 +504,24 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     *                     empty/default {@code ChoicesModel}
     * @param hidden       {@code true} for a hidden copy that backs a mirror (see
     *                     {@link MirrorModel}); {@code null} otherwise
+    * @param defaultValueType {@code "value"} or {@code "expression"}; present only when the
+    *                     variable has a default. For {@code "expression"}, {@code defaultValue}
+    *                     is the JavaScript source
+    * @param none         {@code true} when the variable has no default (no value node, or one
+    *                     holding no value -- both are the Composer dialog's "None"); absent
+    *                     otherwise
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record VariableModel(String name, String label, String type, String defaultValue,
-                               ChoicesModel choices, Boolean hidden) {}
+                               ChoicesModel choices, Boolean hidden,
+                               boolean primary, String defaultValueType, Boolean none)
+   {
+      public VariableModel(String name, String label, String type, String defaultValue,
+                           ChoicesModel choices, Boolean hidden, boolean primary)
+      {
+         this(name, label, type, defaultValue, choices, hidden, primary, null, null);
+      }
+   }
 
    /**
     * A variable's enumerated "Values" picker, mirroring
@@ -472,6 +569,7 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
     * @param groupOthers {@code true} if unmapped values are grouped as "Others"
     * @param hidden      {@code true} for a hidden copy that backs a mirror (see
     *                    {@link MirrorModel}); {@code null} otherwise
+    * @param primary     {@code true} if this is the worksheet's primary assembly; always emitted
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record NamedGroupModel(
@@ -485,7 +583,8 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
       String type,
       List<GroupMappingModel> groupMappings,
       boolean groupOthers,
-      Boolean hidden
+      Boolean hidden,
+      boolean primary
    ) {}
 
    /**

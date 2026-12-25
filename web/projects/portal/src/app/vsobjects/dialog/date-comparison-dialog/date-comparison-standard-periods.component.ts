@@ -55,6 +55,8 @@ export class DateComparisonStandardPeriodsComponent implements OnChanges {
    @Input() toDateDisabled: boolean = false;
    @Input() intervalEndDate: any = null;
    @Input() weekly: boolean = false;
+   @Input() assemblyName: string;
+   @Input() runtimeId: string;
    @Output() validChange = new EventEmitter<boolean>();
    mode: ValueMode = ValueMode.NUMBER;
    standardPeriodLevels = [{
@@ -262,16 +264,17 @@ export class DateComparisonStandardPeriodsComponent implements OnChanges {
    }
 
    isValid(): boolean {
-      return !this.isInvalidStandardPeriodPreCount() && this.isValidStandardPeriodEndDay();
+      return DateComparisonUtil.isValidStandardPeriod(this.standardPeriodPaneModel,
+                                                      this.dateComparisonService);
    }
 
    isInvalidStandardPeriodPreCount(): boolean {
-      return parseInt(this.standardPeriodPaneModel.preCount.value, 10) < 0 &&
-         !Tool.isDynamic(this.standardPeriodPaneModel.preCount.value);
+      return DateComparisonUtil.isInvalidStandardPeriodPreCount(this.standardPeriodPaneModel);
    }
 
    isValidStandardPeriodEndDay(): boolean {
-      return this.standardPeriodPaneModel.toDayAsEndDay || this.verifyEndDate();
+      return DateComparisonUtil.isValidStandardPeriodEndDay(this.standardPeriodPaneModel,
+                                                            this.dateComparisonService);
    }
 
    verifyEndDate(): boolean {

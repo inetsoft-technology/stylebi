@@ -328,6 +328,144 @@ class ConditionTest {
       assertFalse(cond.evaluate(9));
    }
 
+   // ---- ONE_OF on integer-family columns whose stored values are Strings (bug #80356) ----------
+
+   private static Condition oneOf(String type, boolean negated, Object... vals) {
+      Condition cond = new Condition(type);
+      cond.setOperation(XCondition.ONE_OF);
+      cond.setNegated(negated);
+
+      for(Object v : vals) {
+         cond.addValue(v);
+      }
+
+      return cond;
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_nineAndTwentyFour_allMatch() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+      assertFalse(cond.evaluate(7));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_threeValues_allMatch() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "24", "9", "5");
+      assertTrue(cond.evaluate(24));
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(5));
+      assertFalse(cond.evaluate(7));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_longerList() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24", "5", "7", "100", "12");
+
+      for(int i : new int[] { 9, 24, 5, 7, 100, 12 }) {
+         assertTrue(cond.evaluate(i), "expected match for " + i);
+      }
+
+      assertFalse(cond.evaluate(8));
+      assertFalse(cond.evaluate(1));
+   }
+
+   @Test
+   void oneOf_longType_stringValues_allMatch() {
+      Condition cond = oneOf(XSchema.LONG, false, "9", "24");
+      assertTrue(cond.evaluate(9L));
+      assertTrue(cond.evaluate(24L));
+      assertFalse(cond.evaluate(5L));
+   }
+
+   @Test
+   void oneOf_shortType_stringValues_allMatch() {
+      Condition cond = oneOf(XSchema.SHORT, false, "9", "24");
+      assertTrue(cond.evaluate((short) 9));
+      assertTrue(cond.evaluate((short) 24));
+      assertFalse(cond.evaluate((short) 5));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_negated() {
+      Condition cond = oneOf(XSchema.INTEGER, true, "9", "24");
+      assertFalse(cond.evaluate(9));
+      assertFalse(cond.evaluate(24));
+      assertTrue(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_integerType_stringValues_withNonNumericAndEmpty() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "abc", "", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_integerType_sameConditionProbedRepeatedly() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+
+      for(int round = 0; round < 3; round++) {
+         assertTrue(cond.evaluate(9));
+         assertTrue(cond.evaluate(24));
+         assertFalse(cond.evaluate(5));
+      }
+   }
+
+   @Test
+   void oneOf_integerType_sameConditionDifferentProbeTypes() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24L));
+      assertTrue(cond.evaluate(9));
+      assertFalse(cond.evaluate(5L));
+   }
+
+   @Test
+   void oneOf_integerType_stringProbeThenIntegerProbe_sameCondition() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "24");
+      assertTrue(cond.evaluate("9"));
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_longType_stringProbeThenLongProbe_sameCondition() {
+      Condition cond = oneOf(XSchema.LONG, false, "9", "24");
+      assertTrue(cond.evaluate("24"));
+      assertTrue(cond.evaluate(9L));
+      assertTrue(cond.evaluate(24L));
+      assertFalse(cond.evaluate(5L));
+   }
+
+   @Test
+   void oneOf_integerType_unparseableNumericLookingString_fallsBackToLinear() {
+      Condition cond = oneOf(XSchema.INTEGER, false, "9", "0x10", "24");
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_integerType_integerValues_unchanged() {
+      Condition cond = oneOf(XSchema.INTEGER, false, 9, 24);
+      assertTrue(cond.evaluate(9));
+      assertTrue(cond.evaluate(24));
+      assertFalse(cond.evaluate(5));
+   }
+
+   @Test
+   void oneOf_stringType_numericLookingStrings_unchanged() {
+      Condition cond = oneOf(XSchema.STRING, false, "9", "24");
+      assertTrue(cond.evaluate("9"));
+      assertTrue(cond.evaluate("24"));
+      assertFalse(cond.evaluate("5"));
+   }
+
    // ---- STARTING_WITH / CONTAINS / LIKE: wildcard semantics (case-sensitivity is Section 2c) --
 
    @Test
@@ -379,11 +517,84 @@ class ConditionTest {
    }
 
    @Test
+   void like_underscoreWildcard_matchesSingleChar() {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setOperation(XCondition.LIKE);
+      cond.addValue("hell_");
+      assertTrue(cond.evaluate("hello"));
+      assertFalse(cond.evaluate("hell"));
+      assertFalse(cond.evaluate("helloo"));
+   }
+
+   @Test
    void like_questionMarkWildcard_matchesSingleChar() {
       Condition cond = new Condition(XSchema.STRING);
       cond.setOperation(XCondition.LIKE);
       cond.addValue("hell?");
       assertTrue(cond.evaluate("hello"));
+      assertTrue(cond.evaluate("hell?"));
+      assertFalse(cond.evaluate("hell"));
+      assertFalse(cond.evaluate("helloo"));
+   }
+
+   // Bug #81114: '%' any string, '_' and '?' each one char (same rows on the SQL path, where
+   // '?' is translated to '_').
+   private static java.util.List<String> likeRows(String pattern, boolean negated) {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setOperation(XCondition.LIKE);
+      cond.setNegated(negated);
+      cond.addValue(pattern);
+      java.util.List<String> rows = new java.util.ArrayList<>();
+
+      for(String row : new String[] { "a?c", "a_c", "abc", "axc", "ac", "abbc" }) {
+         if(cond.evaluate(row)) {
+            rows.add(row);
+         }
+      }
+
+      return rows;
+   }
+
+   @Test
+   void like_underscore_matchesExactlyOneChar() {
+      assertEquals(java.util.List.of("a?c", "a_c", "abc", "axc"), likeRows("a_c", false));
+   }
+
+   @Test
+   void like_questionMark_matchesExactlyOneChar_sameRowsAsUnderscore() {
+      assertEquals(java.util.List.of("a?c", "a_c", "abc", "axc"), likeRows("a?c", false));
+      assertEquals(likeRows("a_c", false), likeRows("a?c", false));
+   }
+
+   @Test
+   void like_percentAndUnderscoreCombined() {
+      assertEquals(java.util.List.of("a?c", "a_c", "abc", "axc", "abbc"), likeRows("a%_c", false));
+      assertEquals(java.util.List.of("ac"), likeRows("a%_c", true));
+   }
+
+   @Test
+   void like_negated_invertsUnderscoreAndQuestionMarkMatch() {
+      assertEquals(java.util.List.of("ac", "abbc"), likeRows("a_c", true));
+      assertEquals(java.util.List.of("ac", "abbc"), likeRows("a?c", true));
+   }
+
+   @Test
+   void like_regexMetacharsStayLiteral() {
+      for(String lit : new String[] { "a.c", "a+c", "a*c", "(x)", "[x]", "^$", "a|c", "a{1}c" }) {
+         Condition cond = new Condition(XSchema.STRING);
+         cond.setOperation(XCondition.LIKE);
+         cond.addValue(lit);
+         assertTrue(cond.evaluate(lit), lit);
+         assertFalse(cond.evaluate("abc"), lit);
+      }
+   }
+
+   @Test
+   void like_nullValue_neverMatches() {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setOperation(XCondition.LIKE);
+      cond.addValue("a_c");
+      assertFalse(cond.evaluate(null));
    }
 
    @Test
@@ -413,10 +624,19 @@ class ConditionTest {
    }
 
    @Test
+   void getLikePattern_underscoreBecomesSingleCharWildcard() {
+      java.util.regex.Pattern p = Condition.getLikePattern("a_b", true);
+      assertTrue(p.matcher("axb").find());
+      assertFalse(p.matcher("ab").find());
+   }
+
+   @Test
    void getLikePattern_questionMarkBecomesSingleCharWildcard() {
       java.util.regex.Pattern p = Condition.getLikePattern("a?b", true);
       assertTrue(p.matcher("axb").find());
+      assertTrue(p.matcher("a?b").find());
       assertFalse(p.matcher("ab").find());
+      assertFalse(p.matcher("axxb").find());
    }
 
    // ---- NULL: value nullity/emptiness, independent of any comparer -----------------------------

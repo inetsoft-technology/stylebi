@@ -18,7 +18,9 @@
 package inetsoft.web.wiz.dispatch;
 
 import inetsoft.uql.viewsheet.ColumnNotFoundException;
+import inetsoft.util.Catalog;
 import inetsoft.util.MessageException;
+import inetsoft.web.binding.command.VSBindingTrapCommand;
 import inetsoft.web.messaging.MessageAttributes;
 import inetsoft.web.messaging.MessageContextHolder;
 import inetsoft.web.viewsheet.command.MessageCommand;
@@ -26,6 +28,7 @@ import inetsoft.web.viewsheet.command.ViewsheetCommand;
 import inetsoft.web.viewsheet.controller.table.BaseTableService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CommandDispatcherService;
+import inetsoft.web.wiz.viewsheet.AgentTrapWarning;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
@@ -134,6 +137,7 @@ public final class CapturingCommandDispatcher extends CommandDispatcher {
       }
       finally {
          MessageContextHolder.setMessageAttributes(previousAttributes);
+         ConsoleMessageCapture.recordCommands(dispatcher.captured);
       }
    }
 
@@ -193,14 +197,73 @@ public final class CapturingCommandDispatcher extends CommandDispatcher {
    }
 
    /**
+    * Messages from captured {@code MessageCommand}s of {@code Type.CONFIRM}, in dispatch order. A
+    * script's {@code confirm()} dispatches one and waits for an answer nobody gives here, so the
+    * script's confirmed branch has not run; callers report these rather than answer them.
+    */
+   public List<String> getConfirmMessages() {
+      return messagesOfType(MessageCommand.Type.CONFIRM);
+   }
+
+   /**
     * Messages from captured {@code MessageCommand}s of {@code Type.WARNING}, in dispatch order,
     * followed by any script-execution failure (see {@link #getScriptFailures}). Warnings do not
     * fail the call -- the caller decides whether to relay them.
     */
    public List<String> getWarnings() {
-      List<String> warnings = messagesOfType(MessageCommand.Type.WARNING);
+      List<String> warnings = collapseTrapWarnings(messagesOfType(MessageCommand.Type.WARNING));
       warnings.addAll(getScriptFailures());
       return warnings;
+   }
+
+   /**
+    * Bug #80476: at most one {@code Data-model trap:} warning per call. A binding write sends a
+    * {@code VSBindingTrapCommand} (post-apply) whose model is non-null only when the write
+    * introduced a NEW trap; Composer shows its alert on exactly that, and an unchanged or
+    * pre-existing trap is silent. The command carries only the grayed-out fields, not the tables
+    * forming the trap, so its warning is generic and yields to a table-naming one already present
+    * (from the {@code VSObjectPropertyService} hook). One call can send several such commands
+    * (multi-step chart writes); each step is compared with its predecessor, so a trap introduced
+    * by step 1 and undone by step 2 still warns, and one introduced by step 2 after step 1
+    * trapped is silent. {@code ChangeChartRefService} checks only for a non-zero change hint, so
+    * a hint-0 chart binding write is never reported.
+    */
+   private List<String> collapseTrapWarnings(List<String> warnings) {
+      boolean seen = false;
+
+      for(int i = 0; i < warnings.size(); ) {
+         if(AgentTrapWarning.isTrapWarning(warnings.get(i))) {
+            if(seen) {
+               warnings.remove(i);
+               continue;
+            }
+
+            seen = true;
+         }
+
+         i++;
+      }
+
+      if(!seen && newBindingTrap()) {
+         warnings.add(AgentTrapWarning.genericTrap());
+      }
+
+      return warnings;
+   }
+
+   private boolean newBindingTrap() {
+      for(Command command : captured) {
+         if(command.getCommand() instanceof VSBindingTrapCommand trap && trap.getModel() != null) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   @Override
+   public boolean reportsModelTrap() {
+      return true;
    }
 
    /**
@@ -211,22 +274,68 @@ public final class CapturingCommandDispatcher extends CommandDispatcher {
     */
    public List<String> getScriptFailures() {
       List<String> messages = new ArrayList<>();
+      java.util.Set<String> seen = new java.util.HashSet<>();
 
       for(Command command : captured) {
          if(command.getCommand() instanceof MessageCommand message &&
             message.getType() == MessageCommand.Type.INFO && message.getMessage() != null &&
             message.getMessage().startsWith(BaseTableService.SCRIPT_FAILURE_PREFIX))
          {
-            String text = CommandErrorException.messageOf(message.getMessage()) + SCRIPT_FAILURE_NOTE;
+            String text = CommandErrorException.messageOf(message.getMessage());
 
-            if(!messages.contains(text)) {
-               messages.add(text);
+            if(seen.add(failureKey(text))) {
+               messages.add(text + SCRIPT_FAILURE_NOTE);
             }
          }
       }
 
       return messages;
    }
+
+   /**
+    * The same failure reaches the dispatcher from the table path (with a "To fix" hint) and from
+    * the property path (without one), so two reports are one failure when they name the same
+    * assembly and carry the same engine error. The key is the first line plus the text after the
+    * last "Script failed:" line, which ignores only the hint.
+    */
+   private static String failureKey(String text) {
+      int nl = text.indexOf('\n');
+      String head = nl < 0 ? text : text.substring(0, nl);
+      int body = text.lastIndexOf(SCRIPT_FAILED_MARKER);
+      return head + '\n' + (body < 0 ? "" : text.substring(body + SCRIPT_FAILED_MARKER.length()));
+   }
+
+   /**
+    * Length of the localized "Script failed" label that {@code VSObjectPropertyService} puts in
+    * front of an assembly-script failure, or -1 if the message is not one.
+    */
+   private static int scriptFailedLabelLength(String message) {
+      String label = Catalog.getCatalog().getString("Script failed");
+
+      if(message.startsWith(label + BaseTableService.SCRIPT_FAILURE_PREFIX)) {
+         return label.length();
+      }
+
+      // The catalog is read on this thread; a message produced under another locale carries the
+      // English label.
+      if(message.startsWith(ENGLISH_LABEL + BaseTableService.SCRIPT_FAILURE_PREFIX)) {
+         return ENGLISH_LABEL.length();
+      }
+
+      return -1;
+   }
+
+   /**
+    * {@code message} without the "Script failed" label in front of an assembly-script failure
+    * (which {@code VGraphPair} and {@code VSObjectPropertyService} add), else unchanged.
+    */
+   static String withoutScriptFailedLabel(String message) {
+      int label = scriptFailedLabelLength(message);
+      return label < 0 ? message : message.substring(label);
+   }
+
+   private static final String ENGLISH_LABEL = "Script failed:";
+   private static final String SCRIPT_FAILED_MARKER = "Script failed:\n";
 
    private static final String SCRIPT_FAILURE_NOTE =
       "\nThe table may show no data; the failure can predate this call.";
@@ -244,12 +353,49 @@ public final class CapturingCommandDispatcher extends CommandDispatcher {
    }
 
    /**
+    * Bug #80820: reclassifies the ERROR {@code VSObjectPropertyService.editObjectProperty} sends
+    * for a failing assembly script ({@code "Script failed:" + "Script execution error in
+    * assembly: ..."}) as the INFO the table path already uses, so {@link #getScriptFailures}
+    * reports it as a warning instead of {@link #getErrors} failing the write. This is the #78378
+    * contract: the failure comes from a script the change merely re-ran and may predate it.
+    *
+    * <p>The seam is here, not in {@code VSObjectPropertyService}, because the Composer UI shares
+    * that service and must keep its error dialog. The effect reaches every wiz write that goes
+    * through it: set_calendar_display, set_assembly_properties, /edit (rename, paste, cut),
+    * set_selection_layout and set_chart_element_visibility now return ok plus a warning where
+    * they used to throw. Only messages that start with the exact label and assembly-script prefix
+    * are touched; any other ERROR still fails the call.
+    *
+    * <p>Caveats: the label is localized through the Catalog of the sending thread, so an ERROR
+    * produced under another locale is matched by its English label only. The match is on text, so a
+    * script failure whose cause is a {@code TableLoadException} (Bug #78071) is downgraded too,
+    * although {@code BaseTableService} still reports that one as an error.
+    */
+   private static ViewsheetCommand downgradeScriptFailure(ViewsheetCommand command) {
+      if(command instanceof MessageCommand m && m.getType() == MessageCommand.Type.ERROR &&
+         m.getMessage() != null)
+      {
+         int label = scriptFailedLabelLength(m.getMessage());
+
+         if(label >= 0) {
+            MessageCommand info = new MessageCommand();
+            info.setMessage(m.getMessage().substring(label));
+            info.setType(MessageCommand.Type.INFO);
+            return info;
+         }
+      }
+
+      return command;
+   }
+
+   /**
     * Captures the command rather than transmitting it. Deliberately does not call
     * {@code super}, which would engage the debounce/flush machinery that needs a real STOMP
     * session.
     */
    @Override
    public void sendCommand(String assemblyName, ViewsheetCommand command) {
+      command = downgradeScriptFailure(command);
       captured.add(new Command(assemblyName, commandTypeOf(command), command));
    }
 
@@ -294,6 +440,36 @@ public final class CapturingCommandDispatcher extends CommandDispatcher {
    @Override
    public void flush() {
       // NO-OP — nothing is transmitted, so there is nothing to flush.
+   }
+
+   /** The number of commands captured so far, as a mark for {@link #consumeErrorsSince}. */
+   public int capturedCount() {
+      return captured.size();
+   }
+
+   /**
+    * Removes the captured {@code Type.ERROR} messages dispatched after {@code mark} (a value from
+    * {@link #capturedCount}) and returns their text. The post-check in
+    * {@link #withCapturingDispatcher} fails the whole call on any remaining ERROR, so a caller
+    * that has already made an irreversible write and wants to report an error instead of failing
+    * takes it here. Errors dispatched before the mark are left for that post-check.
+    */
+   public List<String> consumeErrorsSince(int mark) {
+      List<String> messages = new ArrayList<>();
+
+      for(int i = Math.max(mark, 0); i < captured.size(); ) {
+         if(captured.get(i).getCommand() instanceof MessageCommand message &&
+            message.getType() == MessageCommand.Type.ERROR)
+         {
+            messages.add(CommandErrorException.messageOf(message.getMessage()));
+            captured.remove(i);
+         }
+         else {
+            i++;
+         }
+      }
+
+      return messages;
    }
 
    /** Every command the wrapped call dispatched, in order. */

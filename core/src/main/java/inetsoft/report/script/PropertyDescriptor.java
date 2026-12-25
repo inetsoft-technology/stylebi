@@ -40,6 +40,7 @@ import java.awt.*;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Describe a property as a pair of getter and setter methods.
@@ -184,6 +185,13 @@ public class PropertyDescriptor {
    }
 
    /**
+    * Check if this property can be set (has a setter method).
+    */
+   public boolean hasSetter() {
+      return setter != null;
+   }
+
+   /**
     * Get the type of this property.
     */
    public Class getType() {
@@ -284,13 +292,16 @@ public class PropertyDescriptor {
                }
             }
             else if(JSObject.isObject(val)) {
-               String link = (String) JSObject.get(val, "link");
-               String target = (String) JSObject.get(val, "target");
-               String tooltip = (String) JSObject.get(val, "tooltip");
+               // script values arrive as host String/Boolean/Double/null, so convert
+               // instead of casting (a number tooltip or a 'true' flag used to throw)
+               String link = Objects.toString(JSObject.get(val, "link"), null);
+               String target = Objects.toString(JSObject.get(val, "target"), null);
+               String tooltip = Objects.toString(JSObject.get(val, "tooltip"), null);
                // report, web, archive
-               String ltype = (String) JSObject.get(val, "type");
-               Boolean sendParams = (Boolean)
-                  JSObject.get(val, "sendReportParameters");
+               String ltype = Objects.toString(JSObject.get(val, "type"), null);
+               Object sendParamsVal = JSObject.get(val, "sendReportParameters");
+               Boolean sendParams = sendParamsVal == null ? null :
+                  Boolean.valueOf(Hyperlink.Ref.isTrue(sendParamsVal));
                Object[] ids = JSObject.getIds(val);
                Hyperlink hyper = new Hyperlink(link, true);
 
@@ -368,13 +379,16 @@ public class PropertyDescriptor {
                }
             }
             else if(JSObject.isObject(val)) {
-               String link = (String) JSObject.get(val, "link");
-               String target = (String) JSObject.get(val, "target");
-               String tooltip = (String) JSObject.get(val, "tooltip");
+               // script values arrive as host String/Boolean/Double/null, so convert
+               // instead of casting (a number tooltip or a 'true' flag used to throw)
+               String link = Objects.toString(JSObject.get(val, "link"), null);
+               String target = Objects.toString(JSObject.get(val, "target"), null);
+               String tooltip = Objects.toString(JSObject.get(val, "tooltip"), null);
                // report, web, archive
-               String ltype = (String) JSObject.get(val, "type");
-               Boolean sendParams = (Boolean)
-                  JSObject.get(val, "sendReportParameters");
+               String ltype = Objects.toString(JSObject.get(val, "type"), null);
+               Object sendParamsVal = JSObject.get(val, "sendReportParameters");
+               Boolean sendParams = sendParamsVal == null ? null :
+                  Boolean.valueOf(Hyperlink.Ref.isTrue(sendParamsVal));
                Object[] ids = JSObject.getIds(val);
                Hyperlink.Ref hyper = new Hyperlink.Ref(link, true);
 
@@ -579,11 +593,48 @@ public class PropertyDescriptor {
       }
       catch(Exception ex) {
          LOG.error("Failed to covert " + val + " to type " + type, ex);
-         throw new RuntimeException("Can't convert (" + val + ") to [" + type +
-                                    "]");
+         // shown to the script author (VSAScriptable.reportPutFailure): no Java names
+         throw new RuntimeException(
+            JSObject.getConvertFailureMessage(val, describeType(type)), ex);
       }
 
       return val;
+   }
+
+   /**
+    * Describe a conversion target type in words a script author understands.
+    */
+   private static String describeType(Class<?> type) {
+      if(type == Position.class) {
+         return "a position (two numbers: x and y, e.g. [1, 2])";
+      }
+      else if(type == Size.class) {
+         return "a size (two numbers: width and height, e.g. [3, 2])";
+      }
+      else if(type == BorderColors.class) {
+         return "border colors (four colors: top, left, bottom and right, " +
+            "e.g. ['red', 'red', 'blue', 'blue'])";
+      }
+      else if(type == Hyperlink.class || type == Hyperlink.Ref.class) {
+         return "a hyperlink";
+      }
+      else if(type == XFormatInfo.class) {
+         return "a format (e.g. ['DecimalFormat', '#,##0'])";
+      }
+      else if(type == GradientColor.class) {
+         return "a gradient color";
+      }
+      else if(type == ShapeShadow.class) {
+         return "a shadow";
+      }
+      else if(type == PresenterRef.class || type == Presenter.class) {
+         return "a presenter";
+      }
+      else if(type == TableLens.class || type == DataSet.class) {
+         return "a table";
+      }
+
+      return JSObject.describeType(type);
    }
 
    private static Integer parseObjToInteger(Object obj) {

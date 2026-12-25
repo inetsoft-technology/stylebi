@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -87,6 +88,33 @@ class MVActionTest {
       verify(future).cancel(true);
    }
 
+   @Test
+   void waitsForTheConfiguredNumberOfMillisecondsWhenTimeoutPropertyIsPositive()
+      throws Throwable
+   {
+      Future<String> future = mockFuture();
+      when(future.get(1500L, TimeUnit.MILLISECONDS)).thenReturn(null);
+
+      invokeCreateMV("1500", future);
+
+      verify(future).get(1500L, TimeUnit.MILLISECONDS);
+      verify(future, never()).get();
+   }
+
+   @Test
+   void timeoutErrorNamesTheMvAndReportsTheTimeoutInWholeSeconds() throws Throwable {
+      Future<String> future = mockFuture();
+      TimeoutException timeoutException = new TimeoutException("simulated timeout");
+      when(future.get(2000L, TimeUnit.MILLISECONDS)).thenThrow(timeoutException);
+
+      RuntimeException thrown = assertThrows(
+         RuntimeException.class, () -> invokeCreateMV("2000", future));
+
+      assertEquals("MV creation timed out after 2s: mv1", thrown.getMessage());
+      assertSame(timeoutException, thrown.getCause());
+      verify(future).cancel(true);
+   }
+
    @ParameterizedTest(name = "timeout property [{0}] falls back to unbounded wait")
    @ValueSource(strings = { "0", "-5" })
    void waitsWithoutATimeoutWhenTimeoutPropertyIsNotPositive(String propertyValue)
@@ -99,6 +127,43 @@ class MVActionTest {
 
       verify(future).get();
       verify(future, never()).get(anyLong(), any());
+   }
+
+   /**
+    * Bug #78643: the clone sent to the scheduler node must drop its worksheet (plugin classes
+    * cannot be unmarshalled there); the original definition must be left alone.
+    */
+   @Test
+   void detachesWorksheetOnlyOnTheClonedMvBeforeDispatch() throws Throwable {
+      Future<String> future = mockFuture();
+      when(future.get(600000L, TimeUnit.MILLISECONDS)).thenReturn(null);
+
+      MVDef original = mock(MVDef.class);
+      MVDef copy = mock(MVDef.class);
+      when(original.getName()).thenReturn("mv1");
+      when(original.clone()).thenReturn(copy);
+      when(copy.getName()).thenReturn("mv1");
+      when(copy.hasData()).thenReturn(false);
+
+      MVAction action = new MVAction(original);
+
+      try(MockedStatic<SreeEnv> sreeEnvStatic = mockStatic(SreeEnv.class);
+          MockedStatic<Cluster> clusterStatic = mockStatic(Cluster.class))
+      {
+         sreeEnvStatic.when(() -> SreeEnv.getProperty("schedule.task.timeout")).thenReturn(null);
+         Cluster cluster = mock(Cluster.class);
+         when(cluster.isSchedulerRunning()).thenReturn(true);
+         when(cluster.<String>submit(any(), eq(true))).thenReturn(future);
+         clusterStatic.when(Cluster::getInstance).thenReturn(cluster);
+
+         Method method =
+            MVAction.class.getDeclaredMethod("createMV", Principal.class, MVDef.class);
+         method.setAccessible(true);
+         method.invoke(action, (Principal) null, original);
+      }
+
+      verify(copy).detachWorksheetForDispatch();
+      verify(original, never()).detachWorksheetForDispatch();
    }
 
    @SuppressWarnings("unchecked")

@@ -25,10 +25,9 @@ import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.VSFormat;
+import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -112,8 +111,8 @@ class SetTableHeaderAliasHandlerTest {
 
       VSDimensionRef dimension = new VSDimensionRef();
 
-      assertSame(col1, SetTableHeaderAliasHandler.findHeaderPath(lens, dimension, 1));
-      assertSame(col0, SetTableHeaderAliasHandler.findHeaderPath(lens, dimension, 0));
+      assertSame(col1, SetTableHeaderAliasHandler.findHeaderPath(lens, dimension, 1, 0));
+      assertSame(col0, SetTableHeaderAliasHandler.findHeaderPath(lens, dimension, 0, 0));
    }
 
    /**
@@ -138,14 +137,14 @@ class SetTableHeaderAliasHandlerTest {
       VSDimensionRef dimension = new VSDimensionRef();
 
       SetTableHeaderAliasHandler.HeaderCell cell1 =
-         SetTableHeaderAliasHandler.findHeaderCell(lens, dimension, 1);
+         SetTableHeaderAliasHandler.findHeaderCell(lens, dimension, 1, 0);
       assertNotNull(cell1);
       assertSame(col1, cell1.path());
       assertEquals(0, cell1.row());
       assertEquals(1, cell1.col());
 
       SetTableHeaderAliasHandler.HeaderCell cell0 =
-         SetTableHeaderAliasHandler.findHeaderCell(lens, dimension, 0);
+         SetTableHeaderAliasHandler.findHeaderCell(lens, dimension, 0, 0);
       assertNotNull(cell0);
       assertSame(col0, cell0.path());
       assertEquals(0, cell0.row());
@@ -163,7 +162,7 @@ class SetTableHeaderAliasHandlerTest {
 
       VSDimensionRef dimension = new VSDimensionRef();
 
-      assertNull(SetTableHeaderAliasHandler.findHeaderCell(lens, dimension, 5));
+      assertNull(SetTableHeaderAliasHandler.findHeaderCell(lens, dimension, 5, 0));
    }
 
    @Test
@@ -177,7 +176,7 @@ class SetTableHeaderAliasHandlerTest {
 
       VSDimensionRef dimension = new VSDimensionRef();
 
-      assertNull(SetTableHeaderAliasHandler.findHeaderPath(lens, dimension, 5));
+      assertNull(SetTableHeaderAliasHandler.findHeaderPath(lens, dimension, 5, 0));
    }
 
    /**
@@ -213,42 +212,65 @@ class SetTableHeaderAliasHandlerTest {
       VSAggregateRef aggregate = mock(VSAggregateRef.class);
       when(aggregate.getFullName()).thenReturn("Sum(PAID)");
 
-      assertSame(aggHeader, SetTableHeaderAliasHandler.findHeaderPath(lens, aggregate, 0));
-   }
-
-   private static VSAggregateRef revenueAggregate() {
-      VSAggregateRef aggregate = mock(VSAggregateRef.class);
-      when(aggregate.getFullName()).thenReturn("Sum(REVENUE)");
-      return aggregate;
+      assertSame(aggHeader, SetTableHeaderAliasHandler.findHeaderPath(lens, aggregate, 0, 0));
    }
 
    /**
-    * Bug #79249: a stacked crosstab (rows Year/Quarter, subtotal on) puts the measure-name cell
-    * of the detail rows, the Year subtotal rows and the grand-total row in the SAME lens column,
-    * each under a different path. A per-column de-duplication would return only the detail path.
+    * Bug #79249: a stacked-measure crosstab renders one aggregate header under a different
+    * TableDataPath per nesting level; {@code findHeaderPaths} returns each distinct one (not
+    * just the first), in scan order, and skips the other aggregate's.
     */
    @Test
-   void findHeaderPathsReturnsEveryStackedVariantEvenThoughTheyShareOneColumn() {
-      VSTableLens lens = mock(VSTableLens.class);
-      when(lens.getHeaderRowCount()).thenReturn(1);
-      when(lens.getHeaderColCount()).thenReturn(3);
-      when(lens.getColCount()).thenReturn(4);
-      when(lens.getRowCount()).thenReturn(6);
+   void findHeaderPathsReturnsEveryNestingLevelOfAStackedAggregate() {
+      VSTableLens lens = stackedLens(
+         headerPath("Year", "Quarter", "Sum(REV)"), headerPath("Year", "Quarter", "Count(ID)"),
+         headerPath("Year", "Quarter", "Sum(REV)"), headerPath("Year", "Sum(REV)"),
+         headerPath("ROW_GRAND_TOTAL", "Sum(REV)"));
 
-      TableDataPath detail = headerPath("Year", "Quarter", "Sum(REVENUE)");
-      TableDataPath subtotal = headerPath("Year", "Sum(REVENUE)");
-      TableDataPath grand = headerPath("ROW_GRAND_TOTAL", "Sum(REVENUE)");
-      when(lens.getTableDataPath(1, 2)).thenReturn(detail);
-      when(lens.getTableDataPath(2, 2)).thenReturn(detail);
-      when(lens.getTableDataPath(3, 2)).thenReturn(subtotal);
-      when(lens.getTableDataPath(4, 2)).thenReturn(headerPath("Year", "Quarter", "Sum(REVENUE)"));
-      when(lens.getTableDataPath(5, 2)).thenReturn(grand);
+      List<TableDataPath> paths = SetTableHeaderAliasHandler.findHeaderPaths(
+         lens, aggregate("Sum(REV)"), 0, 0);
 
-      List<TableDataPath> paths =
-         SetTableHeaderAliasHandler.findHeaderPaths(lens, revenueAggregate(), 0);
+      assertEquals(List.of(headerPath("Year", "Quarter", "Sum(REV)"),
+                           headerPath("Year", "Sum(REV)"),
+                           headerPath("ROW_GRAND_TOTAL", "Sum(REV)")), paths);
+      assertEquals(SetTableHeaderAliasHandler.findHeaderPath(lens, aggregate("Sum(REV)"), 0, 0),
+                   paths.get(0), "element 0 is findHeaderPath's own result");
+   }
 
-      assertEquals(List.of(detail, subtotal, grand), paths);
-      assertEquals(detail, SetTableHeaderAliasHandler.findHeaderPath(lens, revenueAggregate(), 0));
+   @Test
+   void findHeaderPathsIsEmptyWhenTheAggregateDoesNotRender() {
+      VSTableLens lens = stackedLens(headerPath("Year", "Count(ID)"));
+
+      assertTrue(SetTableHeaderAliasHandler.findHeaderPaths(
+         lens, aggregate("Sum(REV)"), 0, 0).isEmpty());
+   }
+
+   /** Only the detail level renders: the subtotal and grand-total levels are synthesized. */
+   @Test
+   void withUnrenderedLevelsAddsSubtotalAndGrandTotalPathsForStackedMeasures() {
+      List<TableDataPath> all = SetTableHeaderAliasHandler.withUnrenderedLevels(
+         List.of(headerPath("Year", "Quarter", "Sum(REV)")), false);
+
+      assertEquals(List.of(headerPath("Year", "Quarter", "Sum(REV)"),
+                           headerPath("Year", "Sum(REV)"),
+                           headerPath("ROW_GRAND_TOTAL", "Sum(REV)")), all);
+   }
+
+   @Test
+   void withUnrenderedLevelsUsesTheColumnGrandTotalMarkerForSideBySideMeasures() {
+      List<TableDataPath> all = SetTableHeaderAliasHandler.withUnrenderedLevels(
+         List.of(headerPath("Region", "Sum(REV)")), true);
+
+      assertEquals(List.of(headerPath("Region", "Sum(REV)"),
+                           headerPath("COL_GRAND_TOTAL", "Sum(REV)")), all);
+   }
+
+   @Test
+   void withUnrenderedLevelsLeavesAnAggregateWithNoDimensionChainAlone() {
+      List<TableDataPath> only = List.of(headerPath("Sum(REV)"));
+
+      assertEquals(only, SetTableHeaderAliasHandler.withUnrenderedLevels(only, false));
+      assertEquals(List.of(), SetTableHeaderAliasHandler.withUnrenderedLevels(List.of(), false));
    }
 
    /** Side-by-side: the column-side variants (column dimension and column grand total). */
@@ -260,26 +282,35 @@ class SetTableHeaderAliasHandlerTest {
       when(lens.getColCount()).thenReturn(5);
       when(lens.getRowCount()).thenReturn(4);
 
-      TableDataPath region = headerPath("Region", "Sum(REVENUE)");
-      TableDataPath grand = headerPath("COL_GRAND_TOTAL", "Sum(REVENUE)");
+      TableDataPath region = headerPath("Region", "Sum(REV)");
+      TableDataPath grand = headerPath("COL_GRAND_TOTAL", "Sum(REV)");
       when(lens.getTableDataPath(1, 1)).thenReturn(region);
-      when(lens.getTableDataPath(1, 2)).thenReturn(headerPath("Region", "Sum(REVENUE)"));
+      when(lens.getTableDataPath(1, 2)).thenReturn(headerPath("Region", "Sum(REV)"));
       when(lens.getTableDataPath(1, 3)).thenReturn(grand);
 
       assertEquals(List.of(region, grand),
-                   SetTableHeaderAliasHandler.findHeaderPaths(lens, revenueAggregate(), 0));
+                   SetTableHeaderAliasHandler.findHeaderPaths(lens, aggregate("Sum(REV)"), 0, 0));
    }
 
-   @Test
-   void findHeaderPathsIsEmptyWhenTheMeasureDoesNotRender() {
+   private static VSAggregateRef aggregate(String fullName) {
+      // A mock for the same reason as above: a real VSAggregateRef needs a Spring context.
+      VSAggregateRef aggregate = mock(VSAggregateRef.class);
+      when(aggregate.getFullName()).thenReturn(fullName);
+      return aggregate;
+   }
+
+   /** One header row, three header columns; the measure-name column (2) holds {@code cells}. */
+   private static VSTableLens stackedLens(TableDataPath... cells) {
       VSTableLens lens = mock(VSTableLens.class);
       when(lens.getHeaderRowCount()).thenReturn(1);
-      when(lens.getHeaderColCount()).thenReturn(1);
-      when(lens.getColCount()).thenReturn(1);
-      when(lens.getRowCount()).thenReturn(1);
-      when(lens.getTableDataPath(0, 0)).thenReturn(headerPath("Cell [0,0]"));
+      when(lens.getHeaderColCount()).thenReturn(3);
+      when(lens.getColCount()).thenReturn(4);
+      when(lens.getRowCount()).thenReturn(1 + cells.length);
 
-      assertTrue(SetTableHeaderAliasHandler.findHeaderPaths(lens, revenueAggregate(), 0)
-                    .isEmpty());
+      for(int i = 0; i < cells.length; i++) {
+         when(lens.getTableDataPath(i + 1, 2)).thenReturn(cells[i]);
+      }
+
+      return lens;
    }
-}
+}

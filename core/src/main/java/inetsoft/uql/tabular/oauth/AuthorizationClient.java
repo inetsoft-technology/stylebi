@@ -20,6 +20,7 @@ package inetsoft.uql.tabular.oauth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.SreeEnv;
+import inetsoft.uql.XDataSource;
 import inetsoft.util.*;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
@@ -154,8 +155,16 @@ public class AuthorizationClient {
                "Failed to refresh token, server responded with null response body.");
          }
 
+         // RFC 6749 section 6: a rotated refresh token replaces the old one, but a response that
+         // omits it means the existing one stays valid. Dropping it would leave the data source
+         // with no refresh token, so the next expiry could neither refresh nor re-grant.
+         final String newRefreshToken = result.getRefreshToken();
+         final String carriedRefreshToken =
+            newRefreshToken == null || newRefreshToken.isEmpty() ? refreshToken : newRefreshToken;
+
          return Tokens.builder()
             .accessToken(result.getAccessToken())
+            .refreshToken(carriedRefreshToken)
             .issued(null)
             .expiration(expiresInToExpiration(result.getExpiresIn()))
             .scope(result.getScope())
@@ -400,7 +409,11 @@ public class AuthorizationClient {
       }
       catch(Exception e) {
          LOG.error("Failed to refresh access token", e);
-         return null;
+         // Bug #82260, null means no refresh was needed, a failed refresh must not look like that
+         // to the caller, which would go on with the stale access token
+         final String name = (dataSource instanceof XDataSource xds && xds.getName() != null) ?
+            xds.getName() : dataSource.getServiceName();
+         throw new TokenRefreshException(name, e);
       }
 
       return tokens;

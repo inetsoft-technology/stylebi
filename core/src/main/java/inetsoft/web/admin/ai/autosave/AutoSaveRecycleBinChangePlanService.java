@@ -37,8 +37,9 @@ import java.util.*;
  *
  * <p>{@code restore}'s own risk shape mirrors {@code RecycleBinChangePlanService} exactly: a
  * destination collision is refused loud unless {@code overwrite: true}, in which case the entry is
- * accepted but classified {@code RISK_HIGH} (restoring over an existing asset permanently destroys
- * it). {@code delete}, by contrast, is ALWAYS {@code RISK_HIGH} unconditionally -- matching Script
+ * accepted but classified {@code RISK_HIGH} (restoring over an existing same-type sheet permanently
+ * destroys it; a folder or viewsheet snapshot occupant is refused regardless, see
+ * {@link #requireOverwritable}). {@code delete}, by contrast, is ALWAYS {@code RISK_HIGH} unconditionally -- matching Script
  * Library's own "delete is always high risk, regardless of what turns out to depend on it or not"
  * convention rather than a collision-dependent split -- even though (see
  * {@code AutoSaveRecycleBinChangesetApplyService}) its content is fully recoverable via rollback:
@@ -121,13 +122,34 @@ public class AutoSaveRecycleBinChangePlanService {
       String assetName = change.getAssetName() == null || change.getAssetName().isBlank() ?
          entry.path() : change.getAssetName();
       boolean overwrite = Boolean.TRUE.equals(change.getOverwrite());
-      boolean collides = autoSaveRecycleBinService.wouldCollide(entry, assetName, user);
+      // Only an explicitly supplied name is checked: the default (the draft's own path) is what
+      // EM restores to unprompted, so it is never refused.
+      boolean explicitName = change.getAssetName() != null && !change.getAssetName().isBlank();
+
+      if(explicitName) {
+         requireValidAssetName(label, assetName);
+      }
+
+      if(explicitName && assetName.indexOf('/') >= 0 &&
+         !autoSaveRecycleBinService.parentFolderExists(entry, assetName, user))
+      {
+         throw new IllegalArgumentException(
+            label + ".assetName: the destination folder \"" +
+            assetName.substring(0, assetName.lastIndexOf('/')) + "\" does not exist -- EM's " +
+            "restore dialog can only pick an existing folder; create the folder first or choose " +
+            "an existing one");
+      }
+
+      AutoSaveRecycleBinService.Occupant occupant =
+         autoSaveRecycleBinService.occupantOf(entry, assetName, user);
+      requireOverwritable(label + ".assetName", assetName, occupant, entry.type());
+      boolean collides = occupant.occupied();
 
       if(collides && !overwrite) {
          throw new IllegalArgumentException(
             label + ".overwrite: the destination \"" + assetName + "\" is already occupied by an " +
             "existing " + entry.type() + " -- set overwrite: true to replace it (this permanently " +
-            "deletes whatever currently occupies that path), or choose a different assetName; " +
+            "deletes that " + entry.type() + "), or choose a different assetName; " +
             "refusing rather than silently doing nothing");
       }
 
@@ -135,13 +157,71 @@ public class AutoSaveRecycleBinChangePlanService {
       String description = collides ?
          "restore the auto-saved " + entry.type() + " draft at \"" + entry.path() + "\" to \"" +
             assetName + "\" (overwrite: true -- this PERMANENTLY DESTROYS the existing " +
-            entry.type() + " currently at that path before the restore proceeds)" :
+            entry.type() + " currently at that path before the restore proceeds; only a " +
+            "same-type sheet is replaced)" :
          "restore the auto-saved " + entry.type() + " draft at \"" + entry.path() + "\" to \"" +
             assetName + "\"" + (overwrite ?
                " (overwrite: true has no effect -- nothing currently occupies the destination)" : "");
       return new PlanChange(key, null, project(entry), "(restored to \"" + assetName + "\")", risk,
                             AdminChangeRecord.SCOPE_STORAGE, true, description);
    }
+
+   /**
+    * A folder or viewsheet snapshot at the destination is never overwritable: the restore does not
+    * remove it, it would just create a same-named sheet beside it, which the product's own
+    * save/create/rename paths refuse. Refused regardless of {@code overwrite}.
+    */
+   static void requireOverwritable(String label, String assetName,
+                                   AutoSaveRecycleBinService.Occupant occupant, String draftType)
+   {
+      if(occupant.occupied() && !occupant.overwritable()) {
+         throw new IllegalArgumentException(
+            label + ": the destination \"" + assetName + "\" is occupied by a " +
+            occupant.describe(draftType) + ", not by another " + draftType + " -- a " + draftType +
+            " cannot share a name with a " + occupant.describe(draftType) + ", and overwrite: true " +
+            "only replaces a " + draftType + " (a folder or viewsheet snapshot is never replaced " +
+            "and is left in place); choose a different assetName");
+      }
+   }
+
+   /**
+    * Mirrors EM's restore dialog name rules: {@code FormValidators.assetEntryBannedCharacters}
+    * (backslash, double quote, {@code < % ^ ~}) and {@code assetNameStartWithCharDigit} on the file
+    * name. "/" separates folders, so it is only banned as an empty segment.
+    */
+   static void requireValidAssetName(String label, String assetName) {
+      String[] segments = assetName.split("/", -1);
+
+      for(String segment : segments) {
+         if(segment.isEmpty()) {
+            throw new IllegalArgumentException(
+               label + ".assetName: \"" + assetName + "\" has an empty path segment (leading, " +
+               "trailing or double \"/\")");
+         }
+
+         for(char c : segment.toCharArray()) {
+            if(BANNED_NAME_CHARS.indexOf(c) >= 0) {
+               throw new IllegalArgumentException(
+                  label + ".assetName: segment \"" + segment + "\" contains the character '" + c +
+                  "', which is not allowed (backslash and \" < % ^ ~ are banned; use \"/\" only " +
+                  "to separate folders)");
+            }
+         }
+      }
+
+      String fileName = segments[segments.length - 1];
+      char first = fileName.charAt(0);
+
+      if(!(first >= 'a' && first <= 'z' || first >= 'A' && first <= 'Z' ||
+           first >= '0' && first <= '9' || first >= 'À' && first <= 'ɏ' ||
+           first >= '一' && first <= '龥'))
+      {
+         throw new IllegalArgumentException(
+            label + ".assetName: file name \"" + fileName + "\" must start with a letter or digit");
+      }
+   }
+
+   private static final String BANNED_NAME_CHARS = "\\\"<%^~";
 
    static String requireVerb(String label, String verb) {
       String trimmed = verb == null ? "" : verb.trim();

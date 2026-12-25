@@ -113,7 +113,11 @@ public class ODataRuntime extends TabularRuntime implements TabularCatalogProvid
                InvokeRequestFactory requestFactory = client.getInvokeRequestFactory();
                req = requestFactory.getFunctionInvokeRequest(uri, ClientEntitySet.class);
                setHeaders(isV4, req, true);
-               req.setAccept("*/*");
+
+               if(!isV4) {
+                  req.setAccept("*/*");
+               }
+
                ODataInvokeResponse res = req.execute();
                return new OEntityTable((ClientEntitySet) res.getBody(), query);
             }
@@ -158,6 +162,7 @@ public class ODataRuntime extends TabularRuntime implements TabularCatalogProvid
             URI uri = builder.build();
 
             boolean isV4 = isOdataV4(ds);
+            TabularDatasetSchema typedSchema = getTypedSchema(ds, query);
             ODataEntitySetIteratorRequest<ClientEntitySet,ClientEntity> req;
             RetrieveRequestFactory requestFactory = client.getRetrieveRequestFactory();
             req = requestFactory.getEntitySetIteratorRequest(uri);
@@ -167,22 +172,77 @@ public class ODataRuntime extends TabularRuntime implements TabularCatalogProvid
                res = req.execute();
             ClientEntitySetIterator<ClientEntitySet, ClientEntity> iter = res.getBody();
 
-            return new OEntityTable(iter, requestFactory, isV4, query);
+            return new OEntityTable(iter, requestFactory, isV4, query, typedSchema);
          }
       }
       catch(Exception ex) {
          LOG.warn("Failed to execute OData query: " + query.getName(), ex);
-         Tool.addUserMessage("Failed to execute OData query: " + query.getName() +
-                             " (" + ex.getMessage() + ")");
-         handleError(params, ex, () -> null);
+         String message = "Failed to execute OData query: " + query.getName() +
+            " (" + ex.getMessage() + ")";
+         Tool.addUserMessage(message);
+
+         // Returning null made TabularHandler substitute an empty table, so a failed request
+         // read as "no data". Raise for every caller; handleError itself already throws for the
+         // scheduler. The message is flattened to one line because a multi-line message is
+         // truncated where it is reported.
+         handleError(params, ex, () -> {
+            throw new RuntimeException(singleLine(message), ex);
+         });
       }
 
       return null;
    }
 
+   /**
+    * @return the {@code $metadata} schema of the query's entity set when the query is
+    *         {@link ODataQuery#isTypedByMetadata() typed by metadata}, or {@code null} when it is
+    *         not, or when the schema cannot be read: a data query must not start failing because
+    *         {@code $metadata} is unreachable, so it then builds from the returned values only.
+    */
+   private static TabularDatasetSchema getTypedSchema(ODataDataSource ds, ODataQuery query) {
+      if(!query.isTypedByMetadata() || query.getEntity() == null) {
+         return null;
+      }
+
+      try {
+         TabularDatasetSchema schema =
+            ODataCatalogCache.snapshot(ds).schemasByEntitySet().get(query.getEntity());
+
+         if(schema == null) {
+            LOG.warn("Entity set '{}' not found in the metadata of '{}', building query '{}' " +
+                     "without metadata typing", query.getEntity(), ds.getName(), query.getName());
+         }
+
+         return schema;
+      }
+      catch(Exception ex) {
+         LOG.warn("Could not read the metadata of '{}', building query '{}' without metadata " +
+                  "typing", ds.getName(), query.getName(), ex);
+         return null;
+      }
+   }
+
    public void testDataSource(TabularDataSource ds0, VariableTable params) {
       ODataDataSource ds = (ODataDataSource) ds0;
       getEntities(ds, false);
+   }
+
+   /**
+    * Accept value for V4 requests that parse entities. With the default minimal metadata a
+    * service omits the media read link of an entity's stream property (it sends only
+    * {@code Photo@odata.mediaEtag}) and Olingo fails the whole response with "Null link
+    * provided"; full metadata carries the link. The wildcard keeps a server that cannot honour
+    * the explicit media type answering as before.
+    */
+   static final String V4_ENTITY_ACCEPT = "application/json;odata.metadata=full, */*;q=0.1";
+
+   /**
+    * Joins the lines of a message into one, since a multi-line message is truncated where
+    * it is reported.
+    */
+   static String singleLine(String message) {
+      return message.lines().map(String::trim).filter(l -> !l.isEmpty())
+         .collect(java.util.stream.Collectors.joining(" "));
    }
 
    static boolean isOdataV4(ODataDataSource ds) {
@@ -229,7 +289,7 @@ public class ODataRuntime extends TabularRuntime implements TabularCatalogProvid
          req.setAccept(format.toString());
       }
       else {
-         req.setAccept("*/*");
+         req.setAccept(V4_ENTITY_ACCEPT);
       }
    }
 
@@ -550,26 +610,59 @@ public class ODataRuntime extends TabularRuntime implements TabularCatalogProvid
          return null;
       }
 
-      NodeList nodes = metadata.getElementsByTagName("edmx:Edmx");
+      Node schema = getSchemaNode(metadata);
 
-      if(nodes.getLength() > 0) {
-         Node elem = nodes.item(0);
-
-         if(elem != null) {
-            elem = Tool.getChildNodeByTagName(elem, "edmx:DataServices");
-
-            if(elem != null) {
-               elem = Tool.getChildNodeByTagName(elem, "Schema");
-
-               if(elem != null) {
-                  return elem;
-               }
-            }
-         }
+      if(schema != null) {
+         return schema;
       }
 
       LOG.warn("Could not get schema for datasource: " + ds.getName());
       return null;
+   }
+
+   /**
+    * The {@code <Schema>} content of a {@code $metadata} document, as ONE node.
+    *
+    * <p>A service may split its model across several {@code <Schema>} elements under
+    * {@code edmx:DataServices} — the public Northwind service declares its entity types in
+    * {@code NorthwindModel} and its {@code EntityContainer} in a second schema. Reading only the
+    * first one found no container, so such a service listed no entity sets at all and could not be
+    * annotated (bug #82619 item P1-4 / #82631). Every caller resolves types by their simple name
+    * and looks for {@code EntityType}/{@code EntityContainer}/{@code Function} children, so the
+    * schemas are merged into one detached copy of the first {@code <Schema>}: same tag, same
+    * attributes (its {@code Namespace} is what {@link ODataQuery#getNameSpace} reported before),
+    * with the children of every schema appended in document order.</p>
+    *
+    * <p>A document with a single {@code <Schema>} returns that element itself, unchanged.</p>
+    *
+    * @return null when the document has no {@code <Schema>} under {@code edmx:DataServices}.
+    */
+   static Node getSchemaNode(Document metadata) {
+      NodeList nodes = metadata.getElementsByTagName("edmx:Edmx");
+      Node dataServices = nodes.getLength() > 0 && nodes.item(0) != null ?
+         Tool.getChildNodeByTagName(nodes.item(0), "edmx:DataServices") : null;
+
+      if(dataServices == null) {
+         return null;
+      }
+
+      NodeList schemas = Tool.getChildNodesByTagName(dataServices, "Schema");
+
+      if(schemas.getLength() <= 1) {
+         return schemas.getLength() == 1 ? schemas.item(0) : null;
+      }
+
+      Node merged = schemas.item(0).cloneNode(false);
+
+      for(int i = 0; i < schemas.getLength(); i++) {
+         NodeList children = schemas.item(i).getChildNodes();
+
+         for(int j = 0; j < children.getLength(); j++) {
+            merged.appendChild(children.item(j).cloneNode(true));
+         }
+      }
+
+      return merged;
    }
 
    private static boolean isUsingBasicAuth(ODataDataSource ds) {

@@ -107,6 +107,37 @@ public class JsonRowSamplerTest {
    }
 
    @Test
+   public void samplesTheRecordsNestedInAnEnvelopeObject() {
+      // A paginated list response, as Harvest returns it, selected at "$".
+      Object envelope = parse("{\"invoices\":[{\"id\":1,\"subject\":\"A\"},"
+         + "{\"id\":2,\"subject\":\"B\"}],\"per_page\":100,\"links\":{\"next\":null}}");
+      JsonRowSampler.Result result = JsonRowSampler.sample(envelope, 20);
+
+      assertEquals(2, result.getRows().size());
+      assertEquals(1.0, row(result.getRows(), 0).get("id"));
+      assertEquals("B", row(result.getRows(), 1).get("subject"));
+      assertFalse(result.isTruncated());
+   }
+
+   @Test
+   public void envelopeWithNoRecordArrayYieldsNoRows() {
+      Map<String, Object> envelope = map("tags", List.of("a", "b"), "page", 1, "invoices", List.of());
+      JsonRowSampler.Result result = JsonRowSampler.sample(envelope, 20);
+
+      assertTrue(result.getRows().isEmpty());
+   }
+
+   @Test
+   public void envelopeWithSeveralRecordArraysSamplesTheFirstAndReportsTruncation() {
+      Map<String, Object> envelope = map("a", List.of(map("x", 1)), "b", List.of(map("y", 2)));
+      JsonRowSampler.Result result = JsonRowSampler.sample(envelope, 20);
+
+      assertEquals(1, result.getRows().size());
+      assertEquals(1, row(result.getRows(), 0).get("x"));
+      assertTrue(result.isTruncated());
+   }
+
+   @Test
    public void keepsScalarRows() {
       // A bare array of scalars is a legitimate response, and skipping non-object elements would
       // silently make "20 rows" mean fewer than 20.

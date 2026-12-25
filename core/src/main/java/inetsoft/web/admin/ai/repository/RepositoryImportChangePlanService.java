@@ -24,6 +24,7 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.web.admin.ai.TaskAuditToken;
 import inetsoft.web.admin.content.repository.ImportAssetServiceProxy;
+import inetsoft.web.admin.content.repository.StagedImportNotFoundException;
 import inetsoft.web.admin.content.repository.model.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -42,12 +43,13 @@ import java.util.stream.Collectors;
  * inetsoft.web.admin.ai.AdminChangePlanService} (03-reconcile.md: adopts the full planHash/
  * taskToken discipline over a leaner acknowledgement-only alternative).
  *
- * <p><b>Disclosed limitation</b>: {@code willOverwrite}/{@code willCreate} are computed against
- * each entity's ORIGINAL recorded path ({@code SelectedAssetModel.path()}), not a retargeted
- * destination -- {@code DeployService.getJarFileInfo}'s own retargeting computation ({@code
- * DeployManagerService.getChangeRootFolderAsset}) is a private implementation detail not exposed
- * as a reusable method, so this preview cannot model "will overwrite AT THE NEW target" when
- * {@code targetFolderPath} is supplied. Only {@code VIEWSHEET}/{@code WORKSHEET} entries are
+ * <p>{@code willOverwrite}/{@code willCreate} are computed against the destination the import
+ * really writes to: when {@code targetFolderPath} is supplied, {@code DeployService.getJarFileInfo}
+ * reports it as {@code SelectedAssetModel.appliedTargetPath()}/{@code appliedTargetUser()} (from
+ * {@code DeployManagerService.getChangeRootFolderAsset}); without a retarget the recorded
+ * {@code path()}/{@code user()} are used. Each entry's {@code path}/{@code user} name that same destination
+ * (the retargeted path and its owner when retargeted, the recorded ones otherwise; {@code user}
+ * is null for the global scope). {@code label} is the recorded label, not the destination label. Dependent assets are not classified here. Only {@code VIEWSHEET}/{@code WORKSHEET} entries are
  * classified at all (this track's own scope, 03-reconcile.md) -- any other asset type present in
  * an uploaded jar (e.g. a data source or script from a jar built outside this plugin) is left out
  * of both lists.
@@ -62,6 +64,22 @@ public class RepositoryImportChangePlanService {
       this.assetRepository = assetRepository;
    }
 
+   private static IllegalArgumentException unknownStagingToken() {
+      return new IllegalArgumentException(
+         "stagingToken: no staged import found for this token -- it may have expired or " +
+         "already been applied/discarded; call stage_repository_import again");
+   }
+
+   private static boolean isStagedImportNotFound(Throwable e) {
+      for(Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         if(t instanceof StagedImportNotFoundException) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    public RepositoryImportPlan resolve(RepositoryImportRequest req, Principal principal)
       throws Exception
    {
@@ -72,27 +90,33 @@ public class RepositoryImportChangePlanService {
       Integer locationType = null;
       ExportedAssetsModel info;
 
-      if(targetFolderPath != null) {
-         ExportedAssetsModel base = importService.getJarFileInfo(stagingToken, principal);
+      try {
+         if(targetFolderPath != null) {
+            ExportedAssetsModel base = importService.getJarFileInfo(stagingToken, principal);
 
-         if(base == null) {
-            throw new IllegalArgumentException(
-               "stagingToken: no staged import found for this token -- it may have expired or " +
-               "already been applied/discarded; call stage_repository_import again");
+            if(base == null) {
+               throw unknownStagingToken();
+            }
+
+            locationType = computeLocationType(base.selectedEntities());
+            info = importService.updateImportInfo(
+               stagingToken, targetFolderPath, locationType, targetOwner, principal);
+         }
+         else {
+            info = importService.getJarFileInfo(stagingToken, principal);
+         }
+      }
+      catch(RuntimeException e) {
+         // the import service throws rather than returning null for an unknown/expired token
+         if(isStagedImportNotFound(e)) {
+            throw unknownStagingToken();
          }
 
-         locationType = computeLocationType(base.selectedEntities());
-         info = importService.updateImportInfo(
-            stagingToken, targetFolderPath, locationType, targetOwner, principal);
-      }
-      else {
-         info = importService.getJarFileInfo(stagingToken, principal);
+         throw e;
       }
 
       if(info == null) {
-         throw new IllegalArgumentException(
-            "stagingToken: no staged import found for this token -- it may have expired or " +
-            "already been applied/discarded; call stage_repository_import again");
+         throw unknownStagingToken();
       }
 
       List<String> ignoreAssetNames = req.getIgnoreAssetNames() == null
@@ -101,6 +125,7 @@ public class RepositoryImportChangePlanService {
 
       List<BookmarkConflict> bookmarkConflicts = importService.getBookmarkConflicts(
          stagingToken, targetFolderPath, locationType, targetOwner, true, ignoreList, principal);
+      validateBookmarkResolutions(req.getBookmarkResolutions(), bookmarkConflicts);
 
       List<AssetExistenceEntry> willOverwrite = new ArrayList<>();
       List<AssetExistenceEntry> willCreate = new ArrayList<>();
@@ -112,7 +137,9 @@ public class RepositoryImportChangePlanService {
             continue;
          }
 
-         AssetExistenceEntry entry = new AssetExistenceEntry(model.path(), model.label(), null);
+         Destination dest = destination(model);
+         AssetExistenceEntry entry = new AssetExistenceEntry(
+            dest.path(), dest.userKey(), model.label(), null);
 
          if(alreadyExists(model)) {
             willOverwrite.add(entry);
@@ -129,13 +156,34 @@ public class RepositoryImportChangePlanService {
 
       return new RepositoryImportPlan(stagingToken, info, willOverwrite, willCreate,
          bookmarkConflicts == null ? Collections.emptyList() : bookmarkConflicts,
+         // overwrite exists only on the apply request, so preview cannot know whether a snapshot
+         // will be taken; apply (overwrite flag) is the authority, this stays true.
          acknowledgeOverwriteRequired, true, true, planHash, taskToken);
    }
 
-   private boolean alreadyExists(SelectedAssetModel model) {
-      String unscoped = SUtil.getUnscopedPath(model.path());
-      IdentityID user = model.user();
+   /** The destination the import writes to: the retargeted path/user when one was applied,
+    * otherwise the recorded ones. Shared by the entry naming and {@link #alreadyExists} so the
+    * reported name and the existence classification cannot diverge. A null or {@code __NULL__}
+    * user is the global scope. */
+   private static Destination destination(SelectedAssetModel model) {
+      boolean retargeted = model.appliedTargetPath() != null;
+      String path = retargeted ? model.appliedTargetPath() : model.path();
+      IdentityID user = retargeted ? model.appliedTargetUser() : model.user();
       boolean isUserScope = user != null && !"__NULL__".equals(user.name);
+      return new Destination(path, isUserScope ? user : null);
+   }
+
+   private record Destination(String path, IdentityID user) {
+      String userKey() {
+         return user == null ? null : user.convertToKey();
+      }
+   }
+
+   private boolean alreadyExists(SelectedAssetModel model) {
+      Destination dest = destination(model);
+      String unscoped = SUtil.getUnscopedPath(dest.path());
+      IdentityID user = dest.user();
+      boolean isUserScope = user != null;
       int scope = isUserScope ? AssetRepository.USER_SCOPE : AssetRepository.GLOBAL_SCOPE;
       AssetEntry.Type type = model.type() == RepositoryEntry.WORKSHEET
          ? AssetEntry.Type.WORKSHEET : AssetEntry.Type.VIEWSHEET;
@@ -163,15 +211,73 @@ public class RepositoryImportChangePlanService {
    static List<String> ignoreListIndices(List<RequiredAssetModel> dependentAssets,
                                          List<String> ignoreAssetNames)
    {
-      if(dependentAssets == null || ignoreAssetNames == null || ignoreAssetNames.isEmpty()) {
+      if(ignoreAssetNames == null || ignoreAssetNames.isEmpty()) {
          return Collections.emptyList();
       }
 
       Set<String> wanted = new HashSet<>(ignoreAssetNames);
-      return dependentAssets.stream()
+      List<RequiredAssetModel> assets = dependentAssets == null
+         ? Collections.emptyList() : dependentAssets;
+      Set<String> valid = assets.stream()
+         .map(RequiredAssetModel::name)
+         .collect(Collectors.toCollection(TreeSet::new));
+      List<String> unknown = wanted.stream().filter(n -> !valid.contains(n)).sorted()
+         .collect(Collectors.toList());
+
+      if(!unknown.isEmpty()) {
+         throw new IllegalArgumentException(
+            "ignoreAssetNames: the staged package has no dependent asset named: " +
+            String.join(", ", unknown) + " (valid names: " +
+            (valid.isEmpty() ? "none" : String.join(", ", valid)) + ")");
+      }
+
+      return assets.stream()
          .filter(a -> wanted.contains(a.name()))
          .map(a -> Integer.toString(a.index()))
          .collect(Collectors.toList());
+   }
+
+   /**
+    * Refuses every {@code bookmarkResolutions} entry that matches none of the bookmark conflicts
+    * computed for this same request (same target folder/owner/ignore list). The import keys a
+    * resolution by the exact string {@code viewsheetPath|user|bookmarkName} (no trimming or case
+    * folding, {@code user} being the {@link BookmarkConflict#user()} identity key rather than
+    * its label), so an entry that does not match a conflict key is silently dropped and the
+    * imported bookmark wins. Entries with {@code keepImported} true are validated too, since
+    * they are equally a no-op typo. Shared by preview and apply through {@link #resolve}.
+    */
+   static void validateBookmarkResolutions(
+      List<RepositoryImportRequest.BookmarkResolutionEntry> resolutions,
+      List<BookmarkConflict> conflicts)
+   {
+      if(resolutions == null || resolutions.isEmpty()) {
+         return;
+      }
+
+      Set<String> valid = new TreeSet<>();
+
+      if(conflicts != null) {
+         for(BookmarkConflict c : conflicts) {
+            valid.add(c.viewsheetPath() + "|" + c.user() + "|" + c.bookmarkName());
+         }
+      }
+
+      for(int i = 0; i < resolutions.size(); i++) {
+         RepositoryImportRequest.BookmarkResolutionEntry r = resolutions.get(i);
+
+         if(r == null || !valid.contains(
+            r.getViewsheetPath() + "|" + r.getUser() + "|" + r.getBookmarkName()))
+         {
+            throw new IllegalArgumentException(
+               "bookmarkResolutions[" + i + "]: no bookmark conflict for viewsheetPath=" +
+               (r == null ? null : r.getViewsheetPath()) + ", user=" +
+               (r == null ? null : r.getUser()) + ", bookmarkName=" +
+               (r == null ? null : r.getBookmarkName()) +
+               " (user must be the conflict's user key, not userLabel; valid conflicts as " +
+               "viewsheetPath|user|bookmarkName: " +
+               (valid.isEmpty() ? "none" : String.join("; ", valid)) + ")");
+         }
+      }
    }
 
    private static String requireNonBlank(String field, String value) {
@@ -228,11 +334,15 @@ public class RepositoryImportChangePlanService {
       }
 
       for(AssetExistenceEntry entry : willOverwrite) {
-         canonical.append("overwrite:").append(entry.path()).append(SEP);
+         canonical.append("overwrite:").append(entry.path());
+         appendUser(canonical, entry);
+         canonical.append(SEP);
       }
 
       for(AssetExistenceEntry entry : willCreate) {
-         canonical.append("create:").append(entry.path()).append(SEP);
+         canonical.append("create:").append(entry.path());
+         appendUser(canonical, entry);
+         canonical.append(SEP);
       }
 
       try {
@@ -248,6 +358,13 @@ public class RepositoryImportChangePlanService {
       }
       catch(NoSuchAlgorithmException e) {
          throw new IllegalStateException("SHA-256 is required to hash a repository import plan", e);
+      }
+   }
+
+   /** Global-scope entries (null user) hash exactly as before the user was reported. */
+   private static void appendUser(StringBuilder canonical, AssetExistenceEntry entry) {
+      if(entry.user() != null) {
+         canonical.append("|user:").append(entry.user());
       }
    }
 

@@ -18,16 +18,48 @@
 package inetsoft.web.wiz.binding;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.Hyperlink;
+import inetsoft.uql.Condition;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.report.TableDataPath;
+import inetsoft.report.filter.ColumnHighlight;
+import inetsoft.report.filter.HighlightGroup;
+import inetsoft.report.internal.table.TableHighlightAttr;
+import inetsoft.report.internal.table.TableHyperlinkAttr;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.test.*;
+import inetsoft.uql.XCondition;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.AggregateFormula;
+import inetsoft.uql.asset.AggregateInfo;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AggregateRef;
+import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.report.Hyperlink;
+import inetsoft.report.internal.table.TableHyperlinkAttr;
 import inetsoft.uql.viewsheet.CalculateRef;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.TableVSAssembly;
+import inetsoft.uql.viewsheet.VSDataRef;
+import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.VSAestheticRef;
+import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.CrosstabVSAssembly;
+import inetsoft.uql.viewsheet.VSAggregateRef;
+import inetsoft.uql.viewsheet.VSCrosstabInfo;
+import inetsoft.uql.viewsheet.VSDimensionRef;
+import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.web.binding.controller.ModifyCalculateFieldServiceProxy;
 import inetsoft.web.binding.drm.CalculateRefModel;
@@ -36,6 +68,7 @@ import inetsoft.web.binding.model.ExpressionRefModel;
 import inetsoft.web.wiz.binding.CalcFieldAgentService.CalcFieldRequest;
 import inetsoft.web.wiz.binding.model.BindableField;
 import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.script.ScriptTarget;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -46,6 +79,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -93,6 +127,8 @@ class CalcFieldAgentServiceTest {
       when(netTotal.getName()).thenReturn("NetTotal");
       when(vs.getCalcField(eq("ORDERS"), eq("NetTotal"))).thenReturn(netTotal);
       when(vs.getCalcFields(eq("ORDERS"))).thenReturn(new CalculateRef[] { netTotal });
+      // a mode flip looks for the assemblies bound to the field; none here
+      when(vs.getAssemblies()).thenReturn(new Assembly[0]);
       return sessionsRunningAgainstRt1(vs);
    }
 
@@ -423,6 +459,90 @@ class CalcFieldAgentServiceTest {
       assertEquals("NetAfterDiscount", expr.getName());
    }
 
+   /**
+    * Bug #80447, review round 1: the new {@code broadcastScriptRefresh} wiring had zero test
+    * assertions -- a dropped call, or the rename-skip condition below inverted, would still pass
+    * the whole suite. Asserts a successful create fires the push with the written table/name/
+    * expression.
+    */
+   @Test
+   void createFiresBroadcastScriptRefreshWithTheWrittenExpression() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      ViewsheetSessionService sessions = sessionsRunningAgainstRt1();
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessions, fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+      Principal agent = principal();
+
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Fresh", null,
+         "field['Total']*(1-field['Discount'])", "double", false, true, false, true);
+
+      service.modify("tok", agent, req, "");
+
+      verify(sessions).broadcastScriptRefresh(any(), eq("rt1"), eq(agent),
+         eq(ScriptTarget.Kind.CALC_FIELD.wireName()), eq("ORDERS"), eq("Fresh"),
+         eq("field['Total']*(1-field['Discount'])"));
+   }
+
+   /** Same as the create case above, for a successful edit whose name is unchanged. */
+   @Test
+   void editWithUnchangedNameFiresBroadcastScriptRefresh() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      ViewsheetSessionService sessions = sessionsRunningAgainstRt1();
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessions, fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+      Principal agent = principal();
+
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "NetTotal", null,
+         "field['Total']*0.9", "double", false, true, false, false);
+
+      service.modify("tok", agent, req, "");
+
+      verify(sessions).broadcastScriptRefresh(any(), eq("rt1"), eq(agent),
+         eq(ScriptTarget.Kind.CALC_FIELD.wireName()), eq("ORDERS"), eq("NetTotal"),
+         eq("field['Total']*0.9"));
+   }
+
+   /**
+    * The one piece of real business logic this fix adds on the calc-field side: a rename must
+    * NOT fire the push, since an open dialog's editorContext still names the OLD field and a
+    * push addressed under the new name could never match it (see the call site's own comment in
+    * {@code CalcFieldAgentService.modify}). This is the condition the review flagged as easiest
+    * to accidentally invert or drop in a future refactor.
+    */
+   @Test
+   void editWithNewNameRenameDoesNotFireBroadcastScriptRefresh() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      ViewsheetSessionService sessions = sessionsRunningAgainstRt1();
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessions, fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+      Principal agent = principal();
+
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "NetTotal", "NetAfterDiscount",
+         "field['Total']*0.9", "double", false, true, false, false);
+
+      service.modify("tok", agent, req, "");
+
+      verify(sessions, never()).broadcastScriptRefresh(
+         any(), any(), any(), any(), any(), any(), any());
+   }
+
+   /** A remove has no expression to push, and must not fire the broadcast either. */
+   @Test
+   void removeDoesNotFireBroadcastScriptRefresh() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      ViewsheetSessionService sessions = sessionsRunningAgainstRt1();
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessions, fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+
+      CalcFieldRequest req = new CalcFieldRequest(
+         "ORDERS", null, "NetTotal", null, null, null, null, null, true, false);
+
+      service.modify("tok", principal(), req, "");
+
+      verify(sessions, never()).broadcastScriptRefresh(
+         any(), any(), any(), any(), any(), any(), any());
+   }
+
    @Test
    void removeSendsNoCalculateRefAndSkipsExpressionValidation() throws Exception {
       ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
@@ -610,6 +730,57 @@ class CalcFieldAgentServiceTest {
       verify(proxy).modifyCalculateField(eq("rt1"), captor.capture(), eq(agent), any(), eq(""));
 
       assertFalse(captor.getValue().calculateRef().isBaseOnDetail());
+   }
+
+   /**
+    * Bug #80441: add_calc_field/edit_calc_field never consulted native's trap check before
+    * writing, so a calc field whose expression mixed columns across a data-model trap was
+    * written silently. {@code modify()} must call the proxy's {@code checkTrap(...)} before the
+    * write -- mirroring {@code ModifyCalculateFieldController.checkTrap}'s own call -- and report
+    * a positive result, without refusing the write (native Composer's Trap dialog warns, it does
+    * not refuse).
+    */
+   @Test
+   void reportsTrapDetectedWhenTheProxyChecksPositive() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      when(proxy.checkTrap(eq("rt1"), eq("ORDERS"), eq("Fresh"), eq("true"), any(), any()))
+         .thenReturn("true");
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessionsRunningAgainstRt1(), fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Fresh", null,
+         "field['Total']*(1-field['Discount'])", "double", false, null, false, true);
+
+      assertTrue(service.modify("tok", principal(), req, "").trapDetected());
+      // The write still proceeds -- a detected trap is a warning, not a refusal.
+      verify(proxy).modifyCalculateField(eq("rt1"), any(), any(), any(), eq(""));
+   }
+
+   @Test
+   void trapDetectedIsFalseWhenTheProxyChecksNegative() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      when(proxy.checkTrap(any(), any(), any(), any(), any(), any())).thenReturn("false");
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessionsRunningAgainstRt1(), fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Fresh", null,
+         "field['Total']*(1-field['Discount'])", "double", false, null, false, true);
+
+      assertFalse(service.modify("tok", principal(), req, "").trapDetected());
+   }
+
+   /** A remove has no CalculateRef to check a trap against. */
+   @Test
+   void removeNeverCallsCheckTrapAndReportsNoTrap() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldAgentService service = new CalcFieldAgentService(
+         sessionsRunningAgainstRt1(), fieldsServiceWithOrdersTable(), proxy, allowingSecurityEngine());
+
+      CalcFieldRequest req = new CalcFieldRequest(
+         "ORDERS", null, "NetTotal", null, null, null, null, null, true, false);
+
+      assertFalse(service.modify("tok", principal(), req, "").trapDetected());
+      verify(proxy, never()).checkTrap(any(), any(), any(), any(), any(), any());
    }
 
    private static CalculateRef calc(String name, String expression, boolean baseOnDetail) {
@@ -848,6 +1019,13 @@ class CalcFieldAgentServiceTest {
       assertEquals(List.of("Amb"),
          serviceOver(vs, mock(ModifyCalculateFieldServiceProxy.class))
             .modify("tok", principal(), req, "").rewrittenDependents());
+   }
+
+   private static Hyperlink webLink(String link) {
+      Hyperlink hyperlink = new Hyperlink();
+      hyperlink.setLinkType(Hyperlink.WEB_LINK);
+      hyperlink.setLink(link);
+      return hyperlink;
    }
 
    private CalcFieldAgentService serviceOver(Viewsheet vs, ModifyCalculateFieldServiceProxy proxy)
@@ -1229,10 +1407,728 @@ class CalcFieldAgentServiceTest {
       }
    }
 
+   // =========================================================================
+   // Bug #79289 (VCF-037): a valid per-row <-> aggregate flip of a BOUND calc field made
+   // ModifyCalculateFieldService drop it from the crosstab/table binding, and the agent got
+   // ok:true with no word of it. The flip stays allowed; the result must name what it removed.
+   // =========================================================================
+
+   /** A crosstab "AovCat" on ORDERS whose aggregates shelf holds the calc field "Avg Order Value". */
+   private static Viewsheet vsWithBoundAggregateCalc() {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Avg Order Value",
+         "field['Sum(Total)'] / field['Sum(Discount)']", false));
+
+      CrosstabVSAssembly cross = new CrosstabVSAssembly(vs, "AovCat");
+      cross.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSAggregateRef aggr = new VSAggregateRef();
+      aggr.setColumnValue("Avg Order Value");
+      aggr.setFormulaValue("None");
+      VSCrosstabInfo cinfo = new VSCrosstabInfo();
+      cinfo.setDesignAggregates(new DataRef[] { aggr });
+      // an executed crosstab also carries runtime refs, which a design-time removal leaves alone
+      cinfo.setRuntimeAggregates(new DataRef[] { (DataRef) aggr.clone() });
+      cinfo.setAggregateInfo(new AggregateInfo());
+      cross.setVSCrosstabInfo(cinfo);
+      vs.addAssembly(cross);
+      return vs;
+   }
+
+   /** The flip still goes through, but the result names the binding it removes. */
+   @Test
+   void reportsTheBindingAFlipRemovesFromACrosstab() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Avg Order Value", null,
+         "field['Total']", "double", false, true, false, false);
+
+      Viewsheet vs = vsWithBoundAggregateCalc();
+      List<String> warnings = serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+
+      verify(proxy).modifyCalculateField(eq("rt1"), any(), any(), any(), eq(""));
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.get(0).contains("'Avg Order Value'") &&
+                 warnings.get(0).contains("'AovCat'") && warnings.get(0).contains("REMOVED"),
+                 warnings.get(0));
+      // the dry run must not have touched the real binding (the proxy here is a mock)
+      assertEquals(1, ((CrosstabVSAssembly) vs.getAssembly("AovCat")).getVSCrosstabInfo()
+         .getDesignAggregates().length);
+   }
+
+   @Test
+   void reportsTheBindingTheFlipInTheOtherDirectionRemoves() throws Exception {
+      Viewsheet vs = vsWithBoundAggregateCalc();
+      vs.addCalcField("ORDERS", scriptCalc("Avg Order Value", "field['Total']", true));
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Avg Order Value", null,
+         "field['Sum(Total)'] / field['Sum(Discount)']", "double", false, false, false, false);
+
+      List<String> warnings = serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+
+      verify(proxy).modifyCalculateField(eq("rt1"), any(), any(), any(), eq(""));
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'AovCat'") && w.contains("REMOVED")),
+                 warnings.toString());
+   }
+   // Bug #80504 (item 2): a flip of a calc field that a chart references only as the second column
+   // of a Correlation (or as a ranking / sort-by measure) used to replace the whole chart field
+   // with a plain measure of the flipped field, and nothing said so.
+
+   /** Chart "CorrFlip": REGION on x, Sum(REVENUE) and Correlation(REVENUE, FlipB) on y. */
+   private static Viewsheet vsWithCorrelationChart(boolean rankedDimension) {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("FlipB", "field['Total']", true));
+
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "CorrFlip");
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSChartInfo info = new VSChartInfo();
+      VSChartDimensionRef region = new VSChartDimensionRef();
+      region.setGroupColumnValue("REGION");
+
+      if(rankedDimension) {
+         region.setRankingOptionValue(String.valueOf(XCondition.TOP_N));
+         region.setRankingNValue("3");
+         region.setRankingColValue("Sum(FlipB)");
+      }
+
+      VSChartAggregateRef sum = new VSChartAggregateRef();
+      sum.setColumnValue("REVENUE");
+      sum.setFormulaValue("Sum");
+      VSChartAggregateRef corr = new VSChartAggregateRef();
+      corr.setColumnValue("REVENUE");
+      corr.setFormulaValue("Correlation");
+      corr.setSecondaryColumnValue("FlipB");
+      info.addXField(region);
+      info.addYField(sum);
+
+      if(!rankedDimension) {
+         info.addYField(corr);
+      }
+
+      chart.setVSChartInfo(info);
+      vs.addAssembly(chart);
+      return vs;
+   }
+
+   private List<String> flipFlipBToAggregate(Viewsheet vs) throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "FlipB", null,
+         "field['Sum(Total)'] / field['Sum(Discount)']", "double", false, false, false, false);
+      return serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+   }
+
+   @Test
+   void disclosesTheCorrelationAFlipReplacesInAChart() throws Exception {
+      Viewsheet vs = vsWithCorrelationChart(false);
+      List<String> warnings = flipFlipBToAggregate(vs);
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'CorrFlip'") &&
+                 w.contains("Correlation(REVENUE, FlipB)") && w.contains("second column") &&
+                 w.contains("became 'FlipB'")), warnings.toString());
+      // the dry run must not have touched the real chart
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("CorrFlip")).getVSChartInfo();
+      assertEquals(2, info.getYFieldCount());
+      assertEquals("Correlation", ((VSChartAggregateRef) info.getYField(1)).getFormulaValue());
+   }
+
+   @Test
+   void disclosesTheDimensionAFlipReplacesBecauseItIsRankedByTheField() throws Exception {
+      List<String> warnings = flipFlipBToAggregate(vsWithCorrelationChart(true));
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'CorrFlip'") &&
+                 w.contains("x field 'REGION'") && w.contains("ranking measure")),
+                 warnings.toString());
+   }
+
+   /**
+    * A chart that binds the flipped field as its own plain measure keeps an identical field after
+    * the real flip (plain FlipB, aggregate none), so there is nothing to disclose.
+    */
+   @Test
+   void staysSilentForAFlippedFieldBoundAsAChartsPrimaryMeasure() throws Exception {
+      Viewsheet vs = vsWithCorrelationChart(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("CorrFlip")).getVSChartInfo();
+      info.removeYField(1);
+      VSChartAggregateRef own = new VSChartAggregateRef();
+      own.setColumnValue("FlipB");
+      own.setFormulaValue("None");
+      info.addYField(own);
+
+      List<String> warnings = flipFlipBToAggregate(vs);
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("CorrFlip")), warnings.toString());
+   }
+
+   /** A Correlation whose FIRST column is the flipped field is replaced too: formula and 2nd column lost. */
+   @Test
+   void disclosesACorrelationWhosePrimaryColumnIsTheFlippedField() throws Exception {
+      Viewsheet vs = vsWithCorrelationChart(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("CorrFlip")).getVSChartInfo();
+      info.removeYField(1);
+      VSChartAggregateRef corr = new VSChartAggregateRef();
+      corr.setColumnValue("FlipB");
+      corr.setFormulaValue("Correlation");
+      corr.setSecondaryColumnValue("QUANTITY");
+      info.addYField(corr);
+
+      List<String> warnings = flipFlipBToAggregate(vs);
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'CorrFlip'") &&
+                 w.contains("Correlation(FlipB, QUANTITY)") && w.contains("was its column") &&
+                 w.contains("became 'FlipB'")), warnings.toString());
+   }
+
+   /** A Correlation on the COLOR channel whose second column is the flipped field. */
+   @Test
+   void disclosesACorrelationOnAnAestheticChannelThatTheFlipReplaces() throws Exception {
+      Viewsheet vs = vsWithCorrelationChart(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("CorrFlip")).getVSChartInfo();
+      info.removeYField(1);
+      VSChartAggregateRef corr = new VSChartAggregateRef();
+      corr.setColumnValue("REVENUE");
+      corr.setFormulaValue("Correlation");
+      corr.setSecondaryColumnValue("FlipB");
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(corr);
+      info.setColorField(color);
+
+      List<String> warnings = flipFlipBToAggregate(vs);
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'CorrFlip'") &&
+                 w.contains("color channel field 'Correlation(REVENUE, FlipB)'") &&
+                 w.contains("second column") && w.contains("became 'FlipB'")),
+                 warnings.toString());
+   }
+
+   /** An aesthetic channel on a field that has nothing to do with the flipped one stays silent. */
+   @Test
+   void staysSilentForAnAestheticChannelOnAnUnrelatedField() throws Exception {
+      Viewsheet vs = vsWithCorrelationChart(false);
+      VSChartInfo info = ((ChartVSAssembly) vs.getAssembly("CorrFlip")).getVSChartInfo();
+      info.removeYField(1);
+      VSChartAggregateRef other = new VSChartAggregateRef();
+      other.setColumnValue("REVENUE");
+      other.setFormulaValue("Correlation");
+      other.setSecondaryColumnValue("QUANTITY");
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(other);
+      info.setColorField(color);
+
+      List<String> warnings = flipFlipBToAggregate(vs);
+
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("CorrFlip")), warnings.toString());
+   }
+
+   private List<String> flipToDetail(Viewsheet vs, String name) throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, name, null,
+         "field['Total']", "double", false, true, false, false);
+      return serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+   }
+
+   /** A plain dimension column re-typed to a measure by the flip loses nothing: silent. */
+   @Test
+   void staysSilentWhenAFlipOnlyRetypesAPlainDimensionColumn() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("FlipB", "field['Total']", true));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "PlainDim");
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSChartInfo info = new VSChartInfo();
+      VSChartDimensionRef own = new VSChartDimensionRef();
+      own.setGroupColumnValue("FlipB");
+      info.addXField(own);
+      chart.setVSChartInfo(info);
+      vs.addAssembly(chart);
+
+      List<String> warnings = flipFlipBToAggregate(vs);
+
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("PlainDim")), warnings.toString());
+   }
+
+   /** The other direction: a plain measure re-typed to a dimension loses nothing: silent. */
+   @Test
+   void staysSilentWhenAFlipOnlyRetypesAPlainMeasureColumn() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("FlipA", "field['Sum(Total)']", false));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "PlainMeasure");
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSChartInfo info = new VSChartInfo();
+      VSChartAggregateRef own = new VSChartAggregateRef();
+      own.setColumnValue("FlipA");
+      own.setFormulaValue("None");
+      info.addYField(own);
+      chart.setVSChartInfo(info);
+      vs.addAssembly(chart);
+
+      List<String> warnings = flipToDetail(vs, "FlipA");
+
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("PlainMeasure")), warnings.toString());
+   }
+
+   /** Aggregate to per-row: a Correlation that used the field as second column really loses it. */
+   @Test
+   void disclosesACorrelationAFlipToDetailReplaces() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("FlipA", "field['Sum(Total)']", false));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "CorrBack");
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSChartInfo info = new VSChartInfo();
+      VSChartAggregateRef corr = new VSChartAggregateRef();
+      corr.setColumnValue("REVENUE");
+      corr.setFormulaValue("Correlation");
+      corr.setSecondaryColumnValue("FlipA");
+      info.addYField(corr);
+      chart.setVSChartInfo(info);
+      vs.addAssembly(chart);
+
+      List<String> warnings = flipToDetail(vs, "FlipA");
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'CorrBack'") &&
+                 w.contains("Correlation(REVENUE, FlipA)") && w.contains("second column")),
+                 warnings.toString());
+   }
+
+   /** A flip of a field no chart references as a secondary column stays silent. */
+   @Test
+   void staysSilentWhenTheFlippedFieldIsNotTheSecondColumn() throws Exception {
+      Viewsheet vs = vsWithCorrelationChart(false);
+      vs.addCalcField("ORDERS", scriptCalc("Other", "field['Total']", true));
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Other", null,
+         "field['Sum(Total)'] / field['Sum(Discount)']", "double", false, false, false, false);
+
+      List<String> warnings = serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("CorrFlip")), warnings.toString());
+   }
+
+   /** A flip is only a problem for a field something is bound to. */
+   @Test
+   void allowsTheFlipOfAFieldNothingIsBoundTo() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Avg Order Value",
+         "field['Sum(Total)'] / field['Sum(Discount)']", false));
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Avg Order Value", null,
+         "field['Total']", "double", false, true, false, false);
+
+      List<String> warnings = serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+
+      verify(proxy).modifyCalculateField(eq("rt1"), any(), any(), any(), eq(""));
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("REMOVED")), warnings.toString());
+   }
+
+   /**
+    * A crosstab's AggregateInfo lists every column of its table, not just the bound ones, so a
+    * field that is only listed there is not bound and its flip must not be reported as a loss.
+    */
+   @Test
+   void allowsTheFlipOfAFieldThatIsOnlyListedInACrosstabsAggregateInfo() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Avg Order Value",
+         "field['Sum(Total)'] / field['Sum(Discount)']", false));
+      CrosstabVSAssembly cross = new CrosstabVSAssembly(vs, "Other");
+      cross.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSCrosstabInfo cinfo = new VSCrosstabInfo();
+      cinfo.setDesignAggregates(new DataRef[0]);
+      AggregateInfo ainfo = new AggregateInfo();
+      ainfo.addAggregate(new AggregateRef(
+         new AttributeRef(null, "Avg Order Value"), AggregateFormula.SUM));
+      cinfo.setAggregateInfo(ainfo);
+      cross.setVSCrosstabInfo(cinfo);
+      vs.addAssembly(cross);
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Avg Order Value", null,
+         "field['Total']", "double", false, true, false, false);
+
+      List<String> warnings = serviceOver(vs, proxy).modify("tok", principal(), req, "").warnings();
+
+      verify(proxy).modifyCalculateField(eq("rt1"), any(), any(), any(), eq(""));
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("REMOVED")), warnings.toString());
+   }
+
+   /** Editing the expression or renaming a bound field, without flipping its mode, is untouched. */
+   @Test
+   void allowsAnEditOfABoundFieldThatKeepsItsMode() throws Exception {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      CalcFieldRequest req = new CalcFieldRequest("ORDERS", null, "Avg Order Value",
+         "Avg Order Value 2", "field['Sum(Total)'] / field['Sum(Discount)'] * 2", "double", false,
+         null, false, false);
+
+      List<String> warnings = serviceOver(vsWithBoundAggregateCalc(), proxy)
+         .modify("tok", principal(), req, "").warnings();
+
+      verify(proxy).modifyCalculateField(eq("rt1"), any(), any(), any(), eq(""));
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("REMOVED")), warnings.toString());
+   }
+
+   /** A crosstab of "Net Sales" by category, sorted, ranked, highlighted and linked on the measure. */
+   private static CrosstabVSAssembly netSalesCrosstab(Viewsheet vs, String name, String measure,
+                                                      boolean decorate)
+   {
+      CrosstabVSAssembly cross = new CrosstabVSAssembly(vs, name);
+      cross.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      VSAggregateRef aggr = new VSAggregateRef();
+      aggr.setColumnValue(measure);
+      aggr.setFormulaValue("Sum");
+      VSDimensionRef dim = new VSDimensionRef();
+      dim.setGroupColumnValue("Category");
+      dim.setOrder(XConstants.SORT_VALUE_DESC);
+      dim.setSortByColValue("Sum(" + measure + ")");
+      dim.setRankingOptionValue(String.valueOf(XCondition.TOP_N));
+      dim.setRankingNValue("5");
+      dim.setRankingColValue("Sum(" + measure + ")");
+      VSCrosstabInfo cinfo = new VSCrosstabInfo();
+      cinfo.setDesignAggregates(new DataRef[] { aggr });
+      cinfo.setDesignRowHeaders(new DataRef[] { dim });
+      cinfo.setDesignColHeaders(new DataRef[0]);
+      cinfo.setAggregateInfo(new AggregateInfo());
+      cross.setVSCrosstabInfo(cinfo);
+
+      if(decorate) {
+         TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) cross.getVSAssemblyInfo();
+         HighlightGroup group = new HighlightGroup();
+         Condition cond = new Condition();
+         cond.addValue(3000000);
+         cond.setOperation(XCondition.GREATER_THAN);
+         ConditionList conditions = new ConditionList();
+         conditions.append(new ConditionItem(new ColumnRef(new AttributeRef(measure)), cond, 0));
+         ColumnHighlight highlight = new ColumnHighlight();
+         highlight.setConditionGroup(conditions);
+         highlight.setBackground(java.awt.Color.RED);
+         group.addHighlight("Above3M", highlight);
+         TableHighlightAttr hl = new TableHighlightAttr();
+         hl.setHighlight(new TableDataPath("Sum(" + measure + ")"), group);
+         info.setHighlightAttr(hl);
+         TableHyperlinkAttr hattr = new TableHyperlinkAttr();
+         hattr.setHyperlink(new TableDataPath("Sum(" + measure + ")"), new Hyperlink());
+         info.setHyperlinkAttr(hattr);
+      }
+
+      vs.addAssembly(cross);
+      return cross;
+   }
+
+   /** The proxy runs the real native binding removal, like ModifyCalculateFieldService does. */
+   private static ModifyCalculateFieldServiceProxy proxyRemovingBindings(Viewsheet vs, String name)
+      throws Exception
+   {
+      ModifyCalculateFieldServiceProxy proxy = mock(ModifyCalculateFieldServiceProxy.class);
+      doAnswer(invocation -> {
+         for(Assembly a : vs.getAssemblies()) {
+            if(a instanceof inetsoft.uql.viewsheet.BindableVSAssembly &&
+               !(a instanceof inetsoft.uql.viewsheet.InputVSAssembly))
+            {
+               ((inetsoft.uql.viewsheet.BindableVSAssembly) a).removeBindingCol(name);
+            }
+         }
+
+         return null;
+      }).when(proxy).modifyCalculateField(any(), any(), any(), any(), any());
+      return proxy;
+   }
+
+   /** Bug #79651: removing a calc field resets the sort and ranking that name it and says so. */
+   @Test
+   void removeClearsSortAndRankingAndReportsTheDeletedHighlightAndHyperlink() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Net Sales", "field['Total']", true));
+      CrosstabVSAssembly cross = netSalesCrosstab(vs, "NetByCategory", "Net Sales", true);
+      CrosstabVSAssembly control = netSalesCrosstab(vs, "Control", "Total", true);
+      CalcFieldRequest req = new CalcFieldRequest(
+         "ORDERS", null, "Net Sales", null, null, null, null, null, true, false);
+
+      List<String> warnings = serviceOver(vs, proxyRemovingBindings(vs, "Net Sales"))
+         .modify("tok", principal(), req, "").warnings();
+
+      VSDimensionRef dim = (VSDimensionRef) cross.getVSCrosstabInfo().getDesignRowHeaders()[0];
+      assertNull(dim.getSortByColValue());
+      assertEquals(XConstants.SORT_ASC, dim.getOrder());
+      assertNull(dim.getRankingColValue());
+      assertEquals(String.valueOf(XCondition.NONE), dim.getRankingOptionValue());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("NetByCategory") &&
+         w.contains("sorted by 'Sum(Net Sales)'")), warnings.toString());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("NetByCategory") &&
+         w.contains("ranked by 'Sum(Net Sales)'")), warnings.toString());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'Above3M'") &&
+         w.contains("DELETED")), warnings.toString());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("hyperlink") &&
+         w.contains("DELETED")), warnings.toString());
+
+      // a crosstab bound to another field keeps its sort and ranking, and says nothing
+      VSDimensionRef other = (VSDimensionRef) control.getVSCrosstabInfo().getDesignRowHeaders()[0];
+      assertEquals("Sum(Total)", other.getSortByColValue());
+      assertEquals(XConstants.SORT_VALUE_DESC, other.getOrder());
+      assertEquals("Sum(Total)", other.getRankingColValue());
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("Control")), warnings.toString());
+   }
+
+   @Test
+   void removeOfAFieldNothingSortsOrDecoratesAddsNoWarnings() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Net Sales", "field['Total']", true));
+      netSalesCrosstab(vs, "Control", "Total", false);
+      CalcFieldRequest req = new CalcFieldRequest(
+         "ORDERS", null, "Net Sales", null, null, null, null, null, true, false);
+
+      List<String> warnings = serviceOver(vs, proxyRemovingBindings(vs, "Net Sales"))
+         .modify("tok", principal(), req, "").warnings();
+
+      assertTrue(warnings == null || warnings.isEmpty(), String.valueOf(warnings));
+   }
+
    /** A word boundary: an identifier that merely ends in "field" is not a field access. */
    @Test
    void anIdentifierEndingInFieldIsNotAFieldAccess() {
       assertDoesNotThrow(() -> CalcFieldAgentService.checkAggregateReferences(
          "C", "subfield['X'] + field['Sum(X)']"));
+   }
+
+   /**
+    * Bug #79650: a rename leaves a chart measure link's parameter, a table's row link parameter and
+    * a "hyperlink:<field>" web link on the old name; every one of them must follow the rename,
+    * wrapped (Sum(...)) and bare spellings alike, and links to other fields stay untouched.
+    */
+   @Test
+   void renameRewritesChartParamRowLinkParamAndFieldWebLink() throws Exception {
+      Hyperlink measureLink = webLink("https://x");
+      measureLink.setParameterField("net", "Sum(Net Revenue)");
+      measureLink.setParameterField("other", "Sum(Tax)");
+      Hyperlink fieldLink = webLink("hyperlink:Net Revenue");
+      Hyperlink wrappedFieldLink = webLink("hyperlink:Sum(Net Revenue)");
+      Hyperlink otherLink = webLink("hyperlink:Tax");
+      Hyperlink rowLink = webLink("https://x");
+      rowLink.setParameterField("net", "Net Revenue");
+
+      ChartVSAssemblyInfo chartInfo = mock(ChartVSAssemblyInfo.class);
+      VSChartInfo cinfo = mock(VSChartInfo.class);
+      VSChartAggregateRef measure = mock(VSChartAggregateRef.class);
+      when(measure.getHyperlink()).thenReturn(measureLink);
+      when(cinfo.getFields()).thenReturn(new VSDataRef[] { measure });
+      when(chartInfo.getVSChartInfo()).thenReturn(cinfo);
+      when(chartInfo.getTitleLinkValue()).thenReturn(fieldLink);
+      when(chartInfo.getEmptyPlotLinkValue()).thenReturn(otherLink);
+      ChartVSAssembly chart = mock(ChartVSAssembly.class);
+      when(chart.getTableName()).thenReturn("ORDERS");
+      when(chart.getVSAssemblyInfo()).thenReturn(chartInfo);
+
+      TableVSAssemblyInfo tableInfo = mock(TableVSAssemblyInfo.class);
+      when(tableInfo.getRowHyperlink()).thenReturn(rowLink);
+      TableVSAssembly table = mock(TableVSAssembly.class);
+      when(table.getTableName()).thenReturn("ORDERS");
+      when(table.getVSAssemblyInfo()).thenReturn(tableInfo);
+      TableVSAssemblyInfo wrappedInfo = mock(TableVSAssemblyInfo.class);
+      TableHyperlinkAttr attr = mock(TableHyperlinkAttr.class);
+      when(attr.getAllHyperlinks()).thenReturn(Collections.enumeration(List.of(wrappedFieldLink)));
+      when(wrappedInfo.getHyperlinkAttr()).thenReturn(attr);
+      TableVSAssembly wrappedTable = mock(TableVSAssembly.class);
+      when(wrappedTable.getTableName()).thenReturn("ORDERS");
+      when(wrappedTable.getVSAssemblyInfo()).thenReturn(wrappedInfo);
+
+      ChartVSAssembly elsewhere = mock(ChartVSAssembly.class);
+      when(elsewhere.getTableName()).thenReturn("OTHER");
+      Hyperlink untouched = webLink("hyperlink:Net Revenue");
+      ChartVSAssemblyInfo elsewhereInfo = mock(ChartVSAssemblyInfo.class);
+      when(elsewhereInfo.getTitleLinkValue()).thenReturn(untouched);
+      when(elsewhere.getVSAssemblyInfo()).thenReturn(elsewhereInfo);
+
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssemblies()).thenReturn(
+         new Assembly[] { chart, table, wrappedTable, elsewhere });
+
+      CalcFieldAgentService.renameHyperlinkReferences(vs, "ORDERS", "Net Revenue", "Net Sales");
+
+      assertEquals("Sum(Net Sales)", measureLink.getParameterField("net"));
+      assertEquals("Sum(Tax)", measureLink.getParameterField("other"));
+      assertEquals("hyperlink:Net Sales", fieldLink.getLink());
+      assertEquals("hyperlink:Tax", otherLink.getLink());
+      assertEquals("Net Sales", rowLink.getParameterField("net"));
+      assertEquals("hyperlink:Sum(Net Sales)", wrappedFieldLink.getLink());
+      assertEquals("hyperlink:Net Revenue", untouched.getLink());
+   }
+
+   private static ConditionList netSalesConditions(boolean alsoTotal) {
+      Condition big = new Condition();
+      big.addValue(3000000);
+      big.setOperation(XCondition.GREATER_THAN);
+      ConditionList conditions = new ConditionList();
+      conditions.append(new ConditionItem(new ColumnRef(new AttributeRef("Net Sales")), big, 0));
+
+      if(alsoTotal) {
+         Condition small = new Condition();
+         small.addValue(10);
+         small.setOperation(XCondition.GREATER_THAN);
+         conditions.append(new inetsoft.uql.JunctionOperator(
+            inetsoft.uql.JunctionOperator.AND, 0));
+         conditions.append(new ConditionItem(new ColumnRef(new AttributeRef("Total")), small, 0));
+      }
+
+      return conditions;
+   }
+
+   private static HighlightGroup highlightGroup(String name, ConditionList conditions) {
+      ColumnHighlight highlight = new ColumnHighlight();
+      highlight.setConditionGroup(conditions);
+      highlight.setBackground(java.awt.Color.RED);
+      HighlightGroup group = new HighlightGroup();
+      group.addHighlight(name, highlight);
+      return group;
+   }
+
+   private static VSChartAggregateRef chartMeasure(String column) {
+      VSChartAggregateRef aggr = new VSChartAggregateRef();
+      aggr.setDataRef(new AttributeRef(column));
+      aggr.setColumnValue(column);
+      aggr.setFormulaValue("Sum");
+      return aggr;
+   }
+
+   private List<String> removeNetSales(Viewsheet vs) throws Exception {
+      CalcFieldRequest req = new CalcFieldRequest(
+         "ORDERS", null, "Net Sales", null, null, null, null, null, true, false);
+      return serviceOver(vs, proxyRemovingBindings(vs, "Net Sales"))
+         .modify("tok", principal(), req, "").warnings();
+   }
+
+   /** Bug #80052 P1: highlights and links that die with a chart measure/dimension are disclosed. */
+   @Test
+   void removeReportsChartMeasureHighlightAndHyperlinkAndDimensionHyperlink() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Net Sales", "field['Total']", true));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "NetChart");
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      inetsoft.uql.viewsheet.graph.VSChartInfo cinfo =
+         new inetsoft.uql.viewsheet.graph.DefaultVSChartInfo();
+      inetsoft.uql.viewsheet.graph.VSChartDimensionRef dim =
+         new inetsoft.uql.viewsheet.graph.VSChartDimensionRef();
+      dim.setDataRef(new AttributeRef("Category"));
+      dim.setGroupColumnValue("Category");
+      cinfo.addXField(dim);
+      VSChartAggregateRef total = chartMeasure("Total");
+      VSChartAggregateRef net = chartMeasure("Net Sales");
+      net.setHighlightGroup(highlightGroup("ChartHL", netSalesConditions(false)));
+      net.setHyperlink(webLink("https://x"));
+      cinfo.addYField(total);
+      cinfo.addYField(net);
+      chart.setVSChartInfo(cinfo);
+      vs.addAssembly(chart);
+
+      List<String> warnings = removeNetSales(vs);
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("NetChart") &&
+         w.contains("'ChartHL'") && w.contains("DELETED")), warnings.toString());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("NetChart") &&
+         w.contains("hyperlink") && w.contains("DELETED")), warnings.toString());
+   }
+
+   @Test
+   void removeReportsChartDimensionHyperlink() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Net Sales", "field['Total']", true));
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "NetChart");
+      chart.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      inetsoft.uql.viewsheet.graph.VSChartInfo cinfo =
+         new inetsoft.uql.viewsheet.graph.DefaultVSChartInfo();
+      inetsoft.uql.viewsheet.graph.VSChartDimensionRef dim =
+         new inetsoft.uql.viewsheet.graph.VSChartDimensionRef();
+      dim.setDataRef(new AttributeRef("Net Sales"));
+      dim.setGroupColumnValue("Net Sales");
+      dim.setHyperlink(webLink("https://x"));
+      cinfo.addXField(dim);
+      cinfo.addYField(chartMeasure("Total"));
+      chart.setVSChartInfo(cinfo);
+      vs.addAssembly(chart);
+
+      List<String> warnings = removeNetSales(vs);
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("NetChart") &&
+         w.contains("hyperlink") && w.contains("DELETED")), warnings.toString());
+   }
+
+   /**
+    * Bug #80052 P2: a highlight on another column whose conditions name the field is disclosed;
+    * one left with no condition (which would match nothing) is deleted, one that keeps another
+    * condition is kept and reported, and one on untouched fields says nothing.
+    */
+   @Test
+   void removeReportsHighlightsOnOtherColumnsThatLostTheirConditions() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Net Sales", "field['Total']", true));
+      CrosstabVSAssembly cross = netSalesCrosstab(vs, "NetByCategory", "Total", false);
+      TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) cross.getVSAssemblyInfo();
+      HighlightGroup group = highlightGroup("OnlyNet", netSalesConditions(false));
+      group.addHighlight("NetAndTotal",
+         highlightGroup("x", netSalesConditions(true)).getHighlight("x"));
+      Condition cond = new Condition();
+      cond.addValue(5);
+      cond.setOperation(XCondition.GREATER_THAN);
+      ConditionList plain = new ConditionList();
+      plain.append(new ConditionItem(new ColumnRef(new AttributeRef("Total")), cond, 0));
+      group.addHighlight("Untouched", highlightGroup("x", plain).getHighlight("x"));
+      TableHighlightAttr hl = new TableHighlightAttr();
+      hl.setHighlight(new TableDataPath("Sum(Total)"), group);
+      info.setHighlightAttr(hl);
+
+      List<String> warnings = removeNetSales(vs);
+
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'OnlyNet'") &&
+         w.contains("DELETED")), warnings.toString());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("'NetAndTotal'") &&
+         w.contains("lost their condition")), warnings.toString());
+      assertTrue(warnings.stream().noneMatch(w -> w.contains("'Untouched'")), warnings.toString());
+      HighlightGroup left = info.getHighlightAttr().getHighlight(new TableDataPath("Sum(Total)"));
+      assertEquals(
+         java.util.Set.of("NetAndTotal", "Untouched"),
+         new java.util.HashSet<>(java.util.Arrays.asList(left.getNames())));
+   }
+
+   /** Bug #80052 P3: a plain table's sort on the removed column goes, other sorts stay. */
+   @Test
+   void removeDropsAPlainTableSortOnTheRemovedColumn() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.addCalcField("ORDERS", scriptCalc("Net Sales", "field['Total']", true));
+      TableVSAssembly table = new TableVSAssembly(vs, "Detail");
+      table.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "ORDERS"));
+      inetsoft.uql.asset.SortInfo sorts = new inetsoft.uql.asset.SortInfo();
+      inetsoft.uql.asset.SortRef netSort =
+         new inetsoft.uql.asset.SortRef(new ColumnRef(new AttributeRef("Net Sales")));
+      netSort.setOrder(XConstants.SORT_DESC);
+      inetsoft.uql.asset.SortRef catSort =
+         new inetsoft.uql.asset.SortRef(new ColumnRef(new AttributeRef("Category")));
+      catSort.setOrder(XConstants.SORT_ASC);
+      sorts.addSort(netSort);
+      sorts.addSort(catSort);
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setSortInfo(sorts);
+      inetsoft.uql.ColumnSelection cols = new inetsoft.uql.ColumnSelection();
+      cols.addAttribute(new ColumnRef(new AttributeRef("Net Sales")));
+      cols.addAttribute(new ColumnRef(new AttributeRef("Category")));
+      table.setColumnSelection(cols);
+      vs.addAssembly(table);
+
+      List<String> warnings = removeNetSales(vs);
+
+      inetsoft.uql.asset.SortInfo after = ((TableVSAssemblyInfo) table.getVSAssemblyInfo())
+         .getSortInfo();
+      assertEquals(1, after.getSortCount());
+      assertEquals("Category", after.getSorts()[0].getName());
+      assertTrue(warnings.stream().anyMatch(w -> w.contains("Detail") && w.contains("sort") &&
+         w.contains("Net Sales")), warnings.toString());
+   }
+
+   /** Bug #80052 P4: a gauge's "hyperlink:<field>" web link follows an edit_calc_field rename. */
+   @Test
+   void renameRewritesAGaugeFieldWebLink() {
+      Viewsheet vs = new Viewsheet();
+      inetsoft.uql.viewsheet.GaugeVSAssembly gauge =
+         new inetsoft.uql.viewsheet.GaugeVSAssembly(vs, "NetGauge");
+      gauge.setScalarBindingInfo(new inetsoft.uql.viewsheet.ScalarBindingInfo());
+      gauge.setTableName("ORDERS");
+      Hyperlink link = webLink("hyperlink:Net Revenue");
+      link.setParameterField("p", "Net Revenue");
+      gauge.getVSAssemblyInfo().setHyperlinkValue(link);
+      vs.addAssembly(gauge);
+
+      CalcFieldAgentService.renameHyperlinkReferences(vs, "ORDERS", "Net Revenue", "Net Sales");
+
+      assertEquals("hyperlink:Net Sales", gauge.getVSAssemblyInfo().getHyperlinkValue().getLink());
+      assertEquals("Net Sales", gauge.getVSAssemblyInfo().getHyperlinkValue()
+         .getParameterField("p"));
    }
 }

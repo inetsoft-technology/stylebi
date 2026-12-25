@@ -502,6 +502,115 @@ class WindowExpressionRefTest {
       assertEquals("GROUPS", ref.getFrameMode());
    }
 
+   // ---- Bug #83423: a RANGE frame with a value offset takes exactly one ORDER BY key ---------
+
+   @Test
+   void rangeDateOffsetFrame_emitsSingleOrderByKey() {
+      // PostgreSQL/Oracle/MySQL reject "RANGE with offset PRECEDING/FOLLOWING" unless the window
+      // has exactly one ORDER BY key, so the synthetic NULLS-LAST CASE key must not be emitted.
+      WindowExpressionRef ref = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("payment_date", XConstants.SORT_ASC)));
+      ref.setFrame("RANGE", "PRECEDING", 7, "CURRENT_ROW", 0, "day");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY field['payment_date'] ASC "
+         + "RANGE BETWEEN __WIZ_WINFRAME_INTERVAL(7,day) PRECEDING AND CURRENT ROW)",
+         ref.getExpression());
+   }
+
+   @Test
+   void rangeNumericOffsetFrame_emitsSingleOrderByKey() {
+      WindowExpressionRef ref = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(new AttributeRef("staff_id")),
+         List.of(sort("amount", XConstants.SORT_DESC)));
+      ref.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "FOLLOWING", 1, null);
+      assertEquals(
+         "SUM(field['amount']) OVER (PARTITION BY field['staff_id'] ORDER BY field['amount'] DESC "
+         + "RANGE BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
+         ref.getExpression());
+   }
+
+   // ---- Bug #83731: the single-key offset RANGE frame must place NULLs last on PostgreSQL ----
+
+   @Test
+   void rangeOffsetFrame_postgresqlAppendsNullsLast() {
+      // PostgreSQL defaults to NULLS FIRST for DESC, which put NULL-key rows at the opposite end
+      // from the CASE-key columns of the same table. NULLS LAST keeps one ORDER BY expression.
+      WindowExpressionRef desc = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("d", XConstants.SORT_DESC)));
+      desc.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "FOLLOWING", 1, "day");
+      desc.setDBType("postgresql");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY field['d'] DESC NULLS LAST "
+         + "RANGE BETWEEN UNBOUNDED PRECEDING AND __WIZ_WINFRAME_INTERVAL(1,day) FOLLOWING)",
+         desc.getExpression());
+
+      WindowExpressionRef asc = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("d", XConstants.SORT_ASC)));
+      asc.setFrame("RANGE", "PRECEDING", 2, "CURRENT_ROW", 0, null);
+      asc.setDBType("postgresql");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY field['d'] ASC NULLS LAST "
+         + "RANGE BETWEEN 2 PRECEDING AND CURRENT ROW)",
+         asc.getExpression());
+   }
+
+   @Test
+   void rangeOffsetFrame_otherDialectsKeepBareKey() {
+      for(String type : new String[] { null, "default", "mysql", "sqlserver", "oracle", "db2" }) {
+         WindowExpressionRef ref = new WindowExpressionRef(
+            "SUM", new AttributeRef("amount"), 0, List.of(),
+            List.of(sort("d", XConstants.SORT_DESC)));
+         ref.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "FOLLOWING", 1, null);
+         ref.setDBType(type);
+         assertEquals(
+            "SUM(field['amount']) OVER (ORDER BY field['d'] DESC "
+            + "RANGE BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
+            ref.getExpression(), "dbType=" + type);
+      }
+   }
+
+   @Test
+   void nonOffsetFrames_postgresqlKeepCaseKeyWithoutNullsLast() {
+      WindowExpressionRef ref = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("d", XConstants.SORT_DESC)));
+      ref.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "CURRENT_ROW", 0, null);
+      ref.setDBType("postgresql");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY "
+         + "CASE WHEN field['d'] IS NULL THEN 1 ELSE 0 END, field['d'] DESC "
+         + "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
+         ref.getExpression());
+   }
+
+   @Test
+   void offsetFreeRangeAndGroupsFrames_keepNullsLastKey() {
+      // Only a value-offset RANGE frame is limited to one sort key; every other frame keeps the
+      // portable NULLS-LAST guard.
+      WindowExpressionRef range = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("payment_date", XConstants.SORT_ASC)));
+      range.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "CURRENT_ROW", 0, null);
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY "
+         + "CASE WHEN field['payment_date'] IS NULL THEN 1 ELSE 0 END, field['payment_date'] ASC "
+         + "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
+         range.getExpression());
+
+      WindowExpressionRef groups = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("payment_date", XConstants.SORT_ASC)));
+      groups.setFrame("GROUPS", "PRECEDING", 2, "CURRENT_ROW", 0, null);
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY "
+         + "CASE WHEN field['payment_date'] IS NULL THEN 1 ELSE 0 END, field['payment_date'] ASC "
+         + "GROUPS BETWEEN 2 PRECEDING AND CURRENT ROW)",
+         groups.getExpression());
+   }
+
    @Test
    void rowsFrame_byteParityWithPhase3() {
       // mode omitted / legacy 4-arg overload -- ROWS output must be byte-identical to Phase 3.

@@ -22,13 +22,14 @@ import inetsoft.report.filter.ConditionGroup;
 import inetsoft.report.internal.binding.AssetNamedGroupInfo;
 import inetsoft.report.internal.binding.SummaryAttr;
 import inetsoft.uql.ColumnSelection;
-import inetsoft.uql.XCondition;
 import inetsoft.uql.XConstants;
-import inetsoft.uql.JunctionOperator;
+import inetsoft.uql.asset.AggregateFormula;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.DefaultNamedGroupAssembly;
 import inetsoft.uql.asset.SNamedGroupInfo;
 import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.AttributeRef;
@@ -52,9 +53,6 @@ import inetsoft.web.binding.model.graph.ChartDimensionRefModel;
 import inetsoft.web.binding.model.graph.ChartRefModel;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.model.condition.ConditionExpression;
-import inetsoft.web.composer.model.condition.ConditionModel;
-import inetsoft.web.composer.model.condition.ConditionValueModel;
-import inetsoft.web.composer.model.condition.JunctionOperatorModel;
 import inetsoft.web.composer.model.condition.ConditionUtil;
 import inetsoft.web.wiz.binding.model.FieldRef;
 
@@ -63,9 +61,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -119,9 +116,39 @@ public final class FieldRefFactory {
                                           DataRefModelFactoryService refModelService)
       throws Exception
    {
+      return toChartRef(field, model, rvs, source, refModelService, null);
+   }
+
+   /**
+    * As {@link #toChartRef(FieldRef, BindingModel, RuntimeViewsheet, SourceInfo,
+    * DataRefModelFactoryService)}, accepting the read-back placeholder "Custom" (bug #79342).
+    * A worksheet-local group whose conditions are not a plain membership list reads back as
+    * "Custom", which names no group, so resending it fails by-name resolution. Resolution is
+    * still tried first (a real group literally named "Custom" wins, as in bug #78362); only when
+    * it throws {@code IllegalArgumentException} and {@code echoOf} is given is the group
+    * carried over from {@code echoOf}. Without {@code echoOf} the error is rethrown unchanged.
+    *
+    * @param echoOf the placeholder echo (see {@link #findExpertPlaceholder}),
+    *               or {@code null} if the field does not echo one.
+    */
+   public static ChartRefModel toChartRef(FieldRef field, BindingModel model,
+                                          RuntimeViewsheet rvs, SourceInfo source,
+                                          DataRefModelFactoryService refModelService,
+                                          PlaceholderEcho echoOf)
+      throws Exception
+   {
       requireType(field);
 
       if(MEASURE.equalsIgnoreCase(field.type())) {
+         // The Composer's Discrete and Secondary Axis checkboxes switch each other off, so a
+         // write that sets both is ambiguous; an omitted one is resolved by the shelf mutators.
+         if(Boolean.TRUE.equals(field.discrete()) && Boolean.TRUE.equals(field.secondaryY())) {
+            throw new IllegalArgumentException(
+               "Measure '" + field.column() + "' sets both discrete:true and secondaryY:true. " +
+               "They are mutually exclusive (a discrete measure is drawn as categories on the " +
+               "primary axis) -- send only one of them as true.");
+         }
+
          ChartAggregateRefModel ref = new ChartAggregateRefModel();
          ref.setColumnValue(field.column());
          ref.setName(field.column());
@@ -156,7 +183,28 @@ public final class FieldRefFactory {
 
          ref.setSecondaryY(Boolean.TRUE.equals(field.secondaryY()));
 
+         if(Boolean.TRUE.equals(field.discrete())) {
+            // Judged on the RESOLVED formula (an omitted aggregate was defaulted above, and an
+            // aggregate-based calc field resolves to None): the Composer disables Discrete for
+            // formula None, which is also why such a measure cannot be grouped like a dimension.
+            if(NONE.equalsIgnoreCase(ref.getFormula())) {
+               throw new IllegalArgumentException(
+                  "Measure '" + field.column() + "' cannot be discrete: its aggregate resolves " +
+                  "to 'none' (an unaggregated measure, or an aggregate-based calculated " +
+                  "field). Discrete needs a real aggregate such as Sum or Count.");
+            }
+
+            ref.setDiscrete(true);
+         }
+
          return ref;
+      }
+
+      if(Boolean.TRUE.equals(field.discrete())) {
+         throw new IllegalArgumentException(
+            "'" + field.column() + "' is a dimension; 'discrete' applies to measures only " +
+            "(a dimension is already drawn as categories). Omit 'discrete' or set it to " +
+            "false/null.");
       }
 
       refuseAggregateCalcFieldAsChartDimension(field, model, rvs, source);
@@ -170,11 +218,35 @@ public final class FieldRefFactory {
       }
 
       String dimensionType = dimensionDataType(model, rvs, source, field.column());
-      refuseNamedGroupOnDateDimension(field, dimensionType);
-      NamedGroupInfoModel namedGroupInfo =
-         resolveNamedGroupInfo(field, rvs, source, refModelService, dimensionType);
 
-      if(namedGroupInfo != null) {
+      // An echoed stored group is not a new write; only a group the request itself defines or
+      // names is refused on a date column.
+      if(echoOf == null || echoOf.refusal() != null) {
+         refuseNamedGroupOnDateDimension(field, dimensionType);
+      }
+
+      NamedGroupInfoModel namedGroupInfo = null;
+      boolean echoed = false;
+
+      try {
+         namedGroupInfo = resolveNamedGroupInfo(field, rvs, source, refModelService, dimensionType);
+      }
+      catch(IllegalArgumentException e) {
+         if(echoOf == null) {
+            throw e; // preserve the loud, field-named message as-is
+         }
+
+         if(echoOf.refusal() != null) {
+            throw new IllegalArgumentException(echoOf.refusal());
+         }
+
+         echoed = true;
+      }
+
+      if(echoed) {
+         carryEchoedGroup(echoOf.previous(), ref);
+      }
+      else if(namedGroupInfo != null) {
          ref.setNamedGroupInfo(namedGroupInfo);
          ref.setOrder(XConstants.SORT_SPECIFIC);
       }
@@ -184,6 +256,83 @@ public final class FieldRefFactory {
       }
 
       return ref;
+   }
+
+   /**
+    * Whether {@code previous} holds a worksheet-local (expert) group that the read reports as
+    * {@code name} -- the placeholder "Custom" (bug #79342).
+    */
+   static boolean isExpertPlaceholder(BDimensionRefModel previous, String name) {
+      NamedGroupInfoModel group = previous.getNamedGroupInfo();
+      return group != null && group.getType() == XNamedGroupInfo.EXPERT_NAMEDGROUP_INFO &&
+         name != null && name.equals(group.getName());
+   }
+
+   /**
+    * Copies the whole stored group (conditions included, never flattened into a membership
+    * list) from a previous dimension. Used only when a placeholder echo was recognised, so a
+    * group the caller deliberately cleared (bug #79017) is never resurrected.
+    */
+   static void carryEchoedGroup(BDimensionRefModel previous, BDimensionRefModel target) {
+      target.setNamedGroupInfo(previous.getNamedGroupInfo());
+      target.setCustomNamedGroupInfo(previous.getCustomNamedGroupInfo());
+      target.setDataRefModel(previous.getDataRefModel());
+   }
+
+   /**
+    * Finds the previous dimension a chart field's {@code namedGroup} placeholder echoes: the
+    * first candidate that matches the field's column and date level and holds an expert group
+    * read back as that name. Applies only to a {@code namedGroup} sent without
+    * {@code namedGroupValues}.
+    *
+    * @param candidates the previous dimensions on the shelf or channel being written.
+    * @return the echo, or {@code null} if the field is not an echo. Two or more previous
+    *         dimensions sharing the field's column and date level that all read as the
+    *         placeholder cannot be told apart (pairing by order could silently swap their
+    *         groups), which is reported as a refusal on the result.
+    */
+   static PlaceholderEcho findExpertPlaceholder(
+      FieldRef field, List<? extends ChartRefModel> candidates)
+   {
+      if(field.namedGroup() == null || field.namedGroupValues() != null ||
+         !DIMENSION.equalsIgnoreCase(field.type()))
+      {
+         return null;
+      }
+
+      ChartDimensionRefModel found = null;
+      int count = 0;
+
+      for(ChartRefModel candidate : candidates) {
+         if(candidate instanceof ChartDimensionRefModel dimension &&
+            ChartBindingMutator.matches(dimension, field) &&
+            isExpertPlaceholder(dimension, field.namedGroup()))
+         {
+            count++;
+
+            if(found == null) {
+               found = dimension;
+            }
+         }
+      }
+
+      if(count > 1) {
+         return new PlaceholderEcho(null,
+            "Several fields on '" + field.column() + "' read as '" + field.namedGroup() +
+            "' (worksheet-local condition groups), so their identity cannot be told apart -- " +
+            "resend each with 'namedGroup' set to its real group name from list_named_groups.");
+      }
+
+      return found == null ? null : new PlaceholderEcho(found, null);
+   }
+
+   /**
+    * A recognised placeholder echo: the previous dimension to carry the group from, or a
+    * {@code refusal} when the previous shelf holds indistinguishable placeholders. The refusal is
+    * raised by {@code toChartRef} only after by-name resolution has failed, so a real group
+    * named like the placeholder still wins.
+    */
+   record PlaceholderEcho(ChartDimensionRefModel previous, String refusal) {
    }
 
    /**
@@ -700,11 +849,13 @@ public final class FieldRefFactory {
       if(ref instanceof BAggregateRefModel aggregate) {
          Boolean secondaryY = aggregate instanceof ChartAggregateRefModel chartAggregate
             ? chartAggregate.isSecondaryY() : null;
+         Boolean discrete = aggregate instanceof ChartAggregateRefModel chartAggregate
+            ? chartAggregate.isDiscrete() : null;
 
          return new FieldRef(aggregate.getColumnValue(), MEASURE, aggregate.getFormula(),
                              null, null, null, null, null, aggregate.getCalculateInfo(),
                              null, secondaryY, null, null, aggregate.getSecondaryColumnValue(),
-                             operandOf(aggregate));
+                             operandOf(aggregate), discrete);
       }
 
       if(ref instanceof BDimensionRefModel dimension) {
@@ -763,104 +914,24 @@ public final class FieldRefFactory {
 
    /**
     * The {name, values} clauses of an EXPERT group whose every group is a plain membership
-    * list -- positive EQUAL_TO / NULL ("" member) / ONE_OF conditions on the dimension's own
-    * column, OR-joined at level 0 -- or null when the group is anything else (or in any doubt),
-    * so the caller keeps reporting it as the placeholder. Values come from the conditions, as
-    * the flat {@code groups} list drops the "" member.
+    * list (see {@link NamedGroupInfoModel#plainMembership}), or null when the group is anything
+    * else, so the caller keeps reporting it as the placeholder.
     */
    private static List<FieldRef.NamedGroupValues.Clause> inlineClauses(
       NamedGroupInfoModel ngInfo, BDimensionRefModel dimension)
    {
-      if(ngInfo == null || ngInfo.getType() != XNamedGroupInfo.EXPERT_NAMEDGROUP_INFO ||
-         ngInfo.getConditions() == null || ngInfo.getConditions().isEmpty() ||
-         dimension.getColumnValue() == null)
-      {
+      Map<String, List<Object>> membership =
+         ngInfo == null ? null : ngInfo.plainMembership(dimension.getColumnValue());
+
+      if(membership == null) {
          return null;
       }
 
       List<FieldRef.NamedGroupValues.Clause> clauses = new ArrayList<>();
-
-      for(ConditionExpression ce : ngInfo.getConditions()) {
-         Object[] list = ce == null ? null : ce.getList();
-
-         if(ce == null || ce.getName() == null || list == null || list.length == 0 ||
-            list.length % 2 == 0)
-         {
-            return null;
-         }
-
-         List<Object> values = new ArrayList<>();
-
-         for(int i = 0; i < list.length; i++) {
-            if(i % 2 == 1) {
-               if(!(list[i] instanceof JunctionOperatorModel junction) ||
-                  junction.getType() != JunctionOperator.OR || junction.getLevel() != 0)
-               {
-                  return null;
-               }
-
-               continue;
-            }
-
-            if(!(list[i] instanceof ConditionModel cond) || cond.isNegated() ||
-               cond.getLevel() != 0 || cond.getField() == null ||
-               !dimension.getColumnValue().equals(cond.getField().getName()))
-            {
-               return null;
-            }
-
-            ConditionValueModel[] cvs = cond.getValues();
-
-            if(cond.getOperation() == XCondition.NULL) {
-               if(cvs != null && cvs.length > 0) {
-                  return null;
-               }
-
-               values.add("");
-            }
-            else if(cond.getOperation() == XCondition.EQUAL_TO ||
-                    cond.getOperation() == XCondition.ONE_OF)
-            {
-               if(cvs == null || cvs.length == 0 ||
-                  cond.getOperation() == XCondition.EQUAL_TO && cvs.length != 1)
-               {
-                  return null;
-               }
-
-               for(ConditionValueModel cv : cvs) {
-                  if(cv == null || !ConditionValueModel.VALUE.equals(cv.getType())) {
-                     return null;
-                  }
-
-                  values.add(plainValue(cv.getValue()));
-               }
-            }
-            else {
-               return null;
-            }
-         }
-
-         clauses.add(new FieldRef.NamedGroupValues.Clause(ce.getName(), values));
-      }
-
+      membership.forEach((name, values) ->
+         clauses.add(new FieldRef.NamedGroupValues.Clause(name, values)));
       return clauses;
    }
-
-   /** Strips the JDBC date/time escape ({d '..'}, {t '..'}, {ts '..'}) a date member reads as. */
-   private static Object plainValue(Object value) {
-      if(value instanceof String str) {
-         Matcher matcher = JDBC_ESCAPE.matcher(str.trim());
-
-         if(matcher.matches()) {
-            return matcher.group(1);
-         }
-      }
-
-      return value;
-   }
-
-   private static final Pattern JDBC_ESCAPE =
-      Pattern.compile("\\{(?:d|t|ts)\\s+'([^']*)'\\}");
 
    /**
     * Fails loud when the discriminator is absent or unrecognized. Never defaults it: a ref
@@ -979,6 +1050,15 @@ public final class FieldRefFactory {
          return;
       }
 
+      if(ref.getFormula() == null && found == null) {
+         String modelFormula = modelDefaultFormula(rvs, effectiveSource(model, source), column);
+
+         if(modelFormula != null) {
+            ref.setFormula(modelFormula);
+            return;
+         }
+      }
+
       if(ref.getFormula() == null) {
          // A detail calc field is not in the worksheet column list dataTypeOf reads, so its own
          // declared type is the only place its numeric-ness is recorded.
@@ -994,6 +1074,78 @@ public final class FieldRefFactory {
 
          ref.setFormula(dataType != null && NUMERIC_TYPES.contains(dataType) ? SUM : COUNT);
       }
+   }
+
+   /**
+    * Bug #82446: the formula a logical-model measure is defined with, as the Composer applies it
+    * when the measure is dropped on an aggregate shelf ({@code AssetUtil#getDefaultFormula}), or
+    * {@code null} when the column is not a model measure carrying a usable one.
+    *
+    * <p>The model attribute's formula and ref type travel on the bound table's public column
+    * selection ({@code AttributeRef#getDefaultFormula()}), which {@code SourceTableColumn} does
+    * not reproduce, so the table is read from the viewsheet's base worksheet. A formula that
+    * needs a second column or an N ({@code isTwoColumns()}/{@code hasN()}) cannot be expressed
+    * by a bare column binding and falls back to the data-type default; so does a name
+    * {@code AggregateFormula} does not know, and {@code None}, which is how an unset formula
+    * reads.
+    *
+    * @param table the bound table's name, or the source naming it.
+    */
+   private static String modelDefaultFormula(RuntimeViewsheet rvs, String table, String column) {
+      Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
+      Worksheet ws = vs == null ? null : vs.getBaseWorksheet();
+
+      if(ws == null || table == null || column == null) {
+         return null;
+      }
+
+      String formula = null;
+
+      // read under the worksheet lock: running queries change these tables in place under it
+      synchronized(ws) {
+         for(String name : new String[] { table, Assembly.TABLE_VS + table }) {
+            if(!(ws.getAssembly(name) instanceof TableAssembly assembly)) {
+               continue;
+            }
+
+            ColumnSelection columns = assembly.getColumnSelection(true);
+
+            for(int i = 0; columns != null && i < columns.getAttributeCount(); i++) {
+               DataRef ref = columns.getAttribute(i);
+
+               if(sameColumn(ref.getName(), column)) {
+                  formula = ref.getRefType() == DataRef.MEASURE ? ref.getDefaultFormula() : null;
+                  break;
+               }
+            }
+
+            if(formula != null) {
+               break;
+            }
+         }
+      }
+
+      if(formula == null || formula.isBlank()) {
+         return null;
+      }
+
+      AggregateFormula resolved = AggregateFormula.getFormula(formula.trim());
+
+      // None is how a measure with no formula reads here: a model cannot store a None formula,
+      // so it means "unset" and takes the data-type default like any other measure
+      if(resolved == null || resolved == AggregateFormula.NONE || resolved.isTwoColumns() ||
+         resolved.hasN())
+      {
+         return null;
+      }
+
+      return resolved.getFormulaName();
+   }
+
+   private static boolean sameColumn(String name, String column) {
+      return column.equalsIgnoreCase(name) ||
+         TableBindingService.unqualified(column).equalsIgnoreCase(name) ||
+         column.equalsIgnoreCase(TableBindingService.unqualified(name));
    }
 
    /**
@@ -1224,14 +1376,8 @@ public final class FieldRefFactory {
          return null;
       }
 
-      String bareColumn = TableBindingService.unqualified(column);
-
       for(BindingModel.SourceTableColumn col : table.getColumns()) {
-         String name = col.getName();
-
-         if(column.equalsIgnoreCase(name) || bareColumn.equalsIgnoreCase(name) ||
-            column.equalsIgnoreCase(TableBindingService.unqualified(name)))
-         {
+         if(sameColumn(col.getName(), column)) {
             return col;
          }
       }

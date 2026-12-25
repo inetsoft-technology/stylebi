@@ -127,6 +127,9 @@ class WorksheetTableServiceEmptyResultMessageTest {
     * takes pre-built fixtures because the whole point here is to control what a real connector's
     * probe would have left on the query BEFORE {@code loadOutputColumns} runs.
     */
+   /** Extra members of every table in {@link #build}, e.g. {@code , "preAggregateCondition": [...]}. */
+   private String tableExtraJson = "";
+
    private WorksheetTablesResponse build(FakeNamedConnectorQuery... queries) throws Exception {
       SecurityEngine securityEngine = mock(SecurityEngine.class);
       DataSourceService dataSourceService = mock(DataSourceService.class);
@@ -150,8 +153,8 @@ class WorksheetTableServiceEmptyResultMessageTest {
 
          tablesJson.append("""
             { "tableName": "t%d", "tableType": "tabular table",
-              "tabularSource": { "datasourcePath": "myds", "queryParams": { "endpoint": "Repos" } } }
-            """.formatted(i + 1));
+              "tabularSource": { "datasourcePath": "myds", "queryParams": { "endpoint": "Repos" } }%s }
+            """.formatted(i + 1, tableExtraJson));
       }
 
       WorksheetTableRequest request =
@@ -322,6 +325,20 @@ class WorksheetTableServiceEmptyResultMessageTest {
          "a shape that is itself a top-level array must hint the root path: " + message);
    }
 
+   @Test
+   void anEmptyArrayAtTheRowPathIsReportedAsEmptyWithoutAHint() throws Exception {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      query.reportResponseShape(Map.of("data", List.of()), false);
+      query.setJsonPath("$.data");
+
+      String message = only(build(query)).getErrorMessage();
+
+      assertFalse(message.contains("belong at"),
+         "the row path already names the array and the array is empty, so no other path helps: " +
+            message);
+      assertTrue(message.contains("The array at '$.data' is empty"), message);
+   }
+
    // ─── A2: shape absent -> unchanged wording ─────────────────────────────────────────────────
 
    @Test
@@ -461,6 +478,18 @@ class WorksheetTableServiceEmptyResultMessageTest {
       assertFalse(message.contains("\r"), message);
    }
 
+   /** Bug #81825: once the connector names the cause, the message must not blame credentials. */
+   @Test
+   void knownConnectorCauseDoesNotPointAtCredentials() throws Exception {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      query.reportException("dataset not found (HTTP 404)");
+
+      String message = only(build(query)).getErrorMessage();
+
+      assertTrue(message.contains("dataset not found (HTTP 404)"), message);
+      assertFalse(message.contains("credentials"), message);
+   }
+
    @Test
    void exceptionDetailReachesTheShapePresentMessageToo() throws Exception {
       FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
@@ -538,5 +567,50 @@ class WorksheetTableServiceEmptyResultMessageTest {
       assertNull(response.getErrorMessage());
       assertNotNull(response.getColumns());
       assertEquals(1, response.getColumns().size());
+   }
+
+   // ─── a probe that threw is refused even when metadata columns exist (Bug #80962) ──────────
+
+   @Test
+   void failedProbeIsRefusedEvenWhenMetadataColumnsExist() throws Exception {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      XTypeNode idColumn = XSchema.createPrimitiveType(XSchema.STRING);
+      idColumn.setName("id");
+      query.setOutputColumns(new XTypeNode[] { idColumn });
+      query.reportThrownException("Null link provided");
+
+      WorksheetTableResponse response = only(build(query));
+
+      assertFalse(response.isSuccess(),
+         "a probe that threw must not become a table of described columns and zero rows");
+      assertTrue(response.getErrorMessage().contains("Null link provided"),
+         "the refusal must name the cause: " + response.getErrorMessage());
+      assertEquals(1, response.getErrorMessage().lines().count(), response.getErrorMessage());
+   }
+
+   // ─── #83612: a DATE_IN condition's failure reaches the response naming the FIELD ──────────
+   // createTables reports rootMessage(e), the message of the innermost cause, so a wrapper that kept
+   // the resolver's exception as its cause lost the field name on the real path while the direct
+   // calls to buildConditionList still showed it.
+
+   @Test
+   void unknownDateInLabelFailureNamesTheFieldInTheResponse() throws Exception {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      XTypeNode orderDate = XSchema.createPrimitiveType(XSchema.TIME_INSTANT);
+      orderDate.setName("ORDER_DATE");
+      query.setOutputColumns(new XTypeNode[] { orderDate });
+      tableExtraJson = """
+         , "preAggregateCondition": [
+           { "field": "ORDER_DATE", "operation": "DATE_IN", "dateGroupLevel": "day",
+             "values": [{ "type": "VALUE", "value": "Sometime ago" }] } ]
+         """;
+
+      WorksheetTableResponse response = only(build(query));
+
+      assertFalse(response.isSuccess(), "an unknown date range must fail the table");
+      assertTrue(response.getErrorMessage().contains("ORDER_DATE"),
+         "the response must name the field: " + response.getErrorMessage());
+      assertTrue(response.getErrorMessage().contains("Sometime ago"),
+         "the response must name the label: " + response.getErrorMessage());
    }
 }

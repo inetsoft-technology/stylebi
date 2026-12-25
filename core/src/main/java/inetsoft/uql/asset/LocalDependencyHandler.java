@@ -97,11 +97,28 @@ public class LocalDependencyHandler implements DependencyHandler {
     */
    @Override
    public boolean updateDependencies(AssetObject oentry, AssetObject nentry) {
+      return updateDependencies(Collections.singletonMap(oentry, nentry));
+   }
+
+   /**
+    * Replace the old entries with the new ones in a single pass over the dependency storage.
+    * Every list element is replaced at most once, by looking up its original identifier.
+    */
+   @Override
+   public boolean updateDependencies(Map<AssetObject, AssetObject> renames) {
+      Map<String, AssetObject> byId = new HashMap<>();
+
+      for(Map.Entry<AssetObject, AssetObject> rename : renames.entrySet()) {
+         if(rename.getKey() instanceof AssetEntry) {
+            byId.put(((AssetEntry) rename.getKey()).toIdentifier(), rename.getValue());
+         }
+      }
+
       DependencyStorageService service = DependencyStorageService.getInstance();
       Set<String> keys = service.getKeys(null);
 
       for(String key: keys) {
-         renameDependencyToFile(key, oentry, nentry);
+         renameDependencyToFile(key, byId);
       }
 
       return true;
@@ -503,7 +520,7 @@ public class LocalDependencyHandler implements DependencyHandler {
             return;
          }
 
-         infos.remove(entry);
+         boolean changed = infos.remove(entry);
 
          for(int i = 0; i < infos.size(); i++) {
             AssetObject asset = infos.get(i);
@@ -518,11 +535,15 @@ public class LocalDependencyHandler implements DependencyHandler {
 
             if(Tool.equals(removeId, assetId)) {
                infos.remove(i);
+               changed = true;
                break;
             }
          }
 
-         service.put(id, info);
+         // deleteDependencies visits every key; only write back the ones that listed the entry
+         if(changed) {
+            service.put(id, info);
+         }
       }
       catch(Exception e) {
          LOG.warn("Failed to update the dependencies to file.", e);
@@ -627,9 +648,8 @@ public class LocalDependencyHandler implements DependencyHandler {
       }
    }
 
-   private void renameDependencyToFile(String id, AssetObject oentry, AssetObject nentry) {
+   private void renameDependencyToFile(String id, Map<String, AssetObject> byId) {
       DependencyStorageService service = DependencyStorageService.getInstance();
-      String oAssetId = oentry instanceof AssetEntry ? ((AssetEntry)oentry).toIdentifier() : null;
 
       try {
          RenameTransformObject obj = service.get(id);
@@ -646,8 +666,8 @@ public class LocalDependencyHandler implements DependencyHandler {
             return;
          }
 
-         boolean changed = updateDependenciesInfo(infos, false, oAssetId, nentry);
-         changed |= updateDependenciesInfo(embedDependencies, false, oAssetId, nentry);
+         boolean changed = updateDependenciesInfo(infos, byId);
+         changed |= updateDependenciesInfo(embedDependencies, byId);
 
          if(changed) {
             service.put(id, dinfo);
@@ -658,30 +678,25 @@ public class LocalDependencyHandler implements DependencyHandler {
       }
    }
 
-   private boolean updateDependenciesInfo(List<AssetObject> infos, boolean isReport,
-                                                 String oAssetId, AssetObject nentry)
-   {
+   private boolean updateDependenciesInfo(List<AssetObject> infos, Map<String, AssetObject> byId) {
       if(infos == null) {
          return false;
       }
 
       boolean changed = false;
 
-       for(int i = 0; i < infos.size(); i++) {
+      for(int i = 0; i < infos.size(); i++) {
          AssetObject asset = infos.get(i);
-         String assetId;
 
-         if(asset instanceof AssetEntry) {
-            assetId = ((AssetEntry) asset).toIdentifier();
-         }
-         else {
+         if(!(asset instanceof AssetEntry)) {
             continue;
          }
 
-         if(Tool.equals(oAssetId, assetId)) {
-            infos.set(i, nentry);
+         AssetObject replacement = byId.get(((AssetEntry) asset).toIdentifier());
+
+         if(replacement != null) {
+            infos.set(i, replacement);
             changed = true;
-            break;
          }
       }
 
@@ -953,6 +968,16 @@ public class LocalDependencyHandler implements DependencyHandler {
       }
    }
 
+   /**
+    * Whether the viewsheet base entry is a logical model. Entries built by the Composer tree carry
+    * the "mainType" property, entries built by other callers (e.g. the wiz plugin) only carry the
+    * entry type, so both are accepted.
+    */
+   private static boolean isLogicalModelBase(AssetEntry base) {
+      return base.getType() == AssetEntry.Type.LOGIC_MODEL ||
+         ObjectInfo.LOGICAL_MODEL.equals(base.getProperty("mainType"));
+   }
+
    private void collectOuterDependencySources(Viewsheet vs, Map<String, Set<String>> models,
                                               Set<String> dataSources)
    {
@@ -966,8 +991,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       if(base.getType() == AssetEntry.Type.PHYSICAL_TABLE) {
          dataSources.add(prefix);
       }
-      else if(ObjectInfo.LOGICAL_MODEL.equals(base.getProperty("mainType")) &&
-         base.getProperty("source") != null)
+      else if(isLogicalModelBase(base) && base.getProperty("source") != null)
       {
          models.computeIfAbsent(prefix, k -> new LinkedHashSet<>())
             .add(base.getProperty("source"));
@@ -1060,11 +1084,14 @@ public class LocalDependencyHandler implements DependencyHandler {
       Assembly[] arr = ws.getAssemblies();
 
       for(Assembly assembly : arr) {
-         if(assembly instanceof MirrorTableAssembly &&
-            ((MirrorTableAssembly) assembly).isOuterMirror())
-         {
-            AssetEntry dep = ((MirrorTableAssembly) assembly).getEntry();
-            updateEmbedWSSourceDependency(dep.toIdentifier(), entry, add, cache);
+         // every outer mirror (table, variable, named group, condition, date range) depends
+         // on the worksheet it mirrors, the same set Worksheet.getOuterDependents() walks
+         if(assembly instanceof MirrorAssembly mirror && mirror.isOuterMirror()) {
+            AssetEntry dep = mirror.getEntry();
+
+            if(dep != null) {
+               updateEmbedWSSourceDependency(dep.toIdentifier(), entry, add, cache);
+            }
          }
 
          // Check formula columns for script dependencies in all table assembly types.
@@ -1232,6 +1259,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       AssetEntry base = vs.getBaseEntry();
       updateRunQueryDependencies(vs, entry, add, cache);
       updateScriptDependencies(vs, entry, add, cache);
+      updateViewsheetScriptDependencies(vs, entry, add, cache);
       updateDeviceDependencies(vs, entry, add, cache);
 
       if(!vs.getCalcFieldSources().isEmpty()) {
@@ -1253,6 +1281,7 @@ public class LocalDependencyHandler implements DependencyHandler {
          updateHyperlinkDependencies(assembly, entry, add, cache);
          updateCubeSourceDependencies(assembly, entry, add, cache);
          updateCalcTableNamedGroupDependencies(assembly, entry, add, cache);
+         updateCalcTableFormulaDependencies(assembly, entry, add, cache);
       }
 
       if(base == null) {
@@ -1294,7 +1323,7 @@ public class LocalDependencyHandler implements DependencyHandler {
       }
 
       // worksheet dependencies have already be done in AbstractAssetEngine.
-      if(!ObjectInfo.LOGICAL_MODEL.equals(base.getProperty("mainType"))) {
+      if(!isLogicalModelBase(base) || base.getProperty("prefix") == null) {
          return;
       }
 
@@ -1545,6 +1574,21 @@ public class LocalDependencyHandler implements DependencyHandler {
       updateScriptDependencies(script, entry, add, cache);
    }
 
+   /**
+    * Register the functions called from the onInit and onLoad scripts of the viewsheet. An
+    * embedded viewsheet is not covered, its own onInit and onLoad scripts are not run.
+    */
+   private void updateViewsheetScriptDependencies(Viewsheet vs, AssetEntry entry,
+                                                  boolean add, boolean cache)
+   {
+      ViewsheetInfo vinfo = vs.getViewsheetInfo();
+
+      if(vinfo != null) {
+         updateScriptDependencies(vinfo.getOnInit(), entry, add, cache);
+         updateScriptDependencies(vinfo.getOnLoad(), entry, add, cache);
+      }
+   }
+
    private void updateScriptDependencies(Viewsheet vs, String tname, AssetEntry entry,
                                          boolean add, boolean cache)
    {
@@ -1756,6 +1800,30 @@ public class LocalDependencyHandler implements DependencyHandler {
     * @param add whether add.
     * @param cache whether update cache.
     */
+   private void updateCalcTableFormulaDependencies(Assembly assembly, AssetEntry entry,
+                                                   boolean add, boolean cache)
+   {
+      if(!(assembly instanceof CalcTableVSAssembly)) {
+         return;
+      }
+
+      List<CellBindingInfo> cellInfos =
+         ((CalcTableVSAssembly) assembly).getTableLayout().getCellInfos(true);
+
+      if(cellInfos == null) {
+         return;
+      }
+
+      for(CellBindingInfo cellInfo : cellInfos) {
+         if(cellInfo instanceof TableLayout.TableCellBindingInfo tableCellInfo &&
+            tableCellInfo.getCellBinding() != null &&
+            tableCellInfo.getCellBinding().getType() == TableCellBinding.BIND_FORMULA)
+         {
+            updateScriptDependencies(tableCellInfo.getCellBinding().getValue(), entry, add, cache);
+         }
+      }
+   }
+
    private void updateCalcTableNamedGroupDependencies(Assembly assembly, AssetEntry entry,
                                                              boolean add, boolean cache)
    {

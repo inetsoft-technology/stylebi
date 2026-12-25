@@ -39,6 +39,7 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class ScheduleCycleService {
@@ -248,6 +249,11 @@ public class ScheduleCycleService {
                "em.scheduler.emptyCycleName"));
          }
 
+         // Bug #79236, the conditions are built, and so range checked, before anything is
+         // removed or moved, so a refused condition leaves the stored cycle untouched
+         List<ScheduleCondition> conditions =
+            getCycleConditions(model.conditionPaneModel().conditions());
+
          if(!oldName.equals(newName) && dataCycleManager.hasPregeneratedDependency(oldName)) {
             throw new Exception(catalog.getString("em.scheduler.renameCycleError"));
          }
@@ -275,7 +281,7 @@ public class ScheduleCycleService {
          }
 
          boolean enabled = dataCycleManager.isEnable(oldName, orgId);
-         dataCycleManager.setConditions(newName, orgId, getCycleConditions(model.conditionPaneModel().conditions()));
+         dataCycleManager.setConditions(newName, orgId, conditions);
          dataCycleManager.setEnable(newName, orgId, enabled);
          DataCycleManager.CycleInfo cycleInfo = model.cycleInfo();
 
@@ -337,9 +343,22 @@ public class ScheduleCycleService {
                                           Principal principal)
       throws Exception
    {
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID(principal);
+
+      for(DataCycleInfo info : dataCycleInfoList) {
+         String name = info.getName();
+
+         if(name != null && !securityEngine.checkPermission(
+            principal, ResourceType.SCHEDULE_CYCLE, getCyclePermissionID(name, orgId),
+            ResourceAction.ACCESS))
+         {
+            throw new SecurityException(catalog.getString("em.scheduler.cycle.unauthorized", name));
+         }
+      }
+
       String errmsg = dataCycleInfoList.stream().map(DataCycleInfo::getName)
          .filter(dataCycleManager::hasPregeneratedDependency)
-         .reduce("", String::concat);
+         .collect(Collectors.joining(", "));
 
       if(errmsg.length() > 0) {
          throw new Exception(catalog.getString("em.scheduler.deleteCyclesError", errmsg));

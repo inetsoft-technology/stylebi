@@ -24,16 +24,23 @@ import inetsoft.report.style.XTableStyle;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.tablestyle.TableStyleFormatModel;
 import inetsoft.web.composer.tablestyle.service.TableStyleService;
 import inetsoft.web.wiz.service.WizTableStylePreviewRenderer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -686,11 +693,460 @@ class WizTableStyleControllerTest {
       }
    }
 
+   // ---- Bug #79529: style/folder share one full-name namespace; blank/edge-space folders ----
+
+   private static void assertNothingWritten(Fixture fixture) {
+      verify(fixture.lib, never()).setTableStyle(any(), any());
+      verify(fixture.lib, never()).renameTableStyle(any(), any(), any());
+      verify(fixture.lib, never()).addTableStyleFolder(anyString());
+   }
+
+   private WizTableStyleController.TableStyleDetail createNamed(Fixture fixture, String name,
+                                                                String folder, Boolean createFolders)
+      throws Exception
+   {
+      return fixture.controller.create(
+         new WizTableStyleController.CreateTableStyleRequest(name, folder, null, createFolders),
+         fixture.principal);
+   }
+
+   @Test
+   void create_refusesAStyleNamedLikeASiblingFolder() {
+      Fixture fixture = new Fixture();
+      registerFolders(fixture, "P", "P~X");
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> createNamed(fixture, "X", "P", null));
+
+      assertTrue(thrown.getMessage().contains("'X'") && thrown.getMessage().contains("folder"),
+                 thrown.getMessage());
+      assertFalse(thrown.getMessage().contains("\n"));
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void create_refusesAStyleNamedLikeAFolderAtTheRoot() {
+      Fixture fixture = new Fixture();
+      registerFolders(fixture, "X");
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> createNamed(fixture, "X", null, null));
+
+      assertTrue(thrown.getMessage().contains("'X'") && thrown.getMessage().contains("folder"),
+                 thrown.getMessage());
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void create_createFoldersRefusesAFolderNamedLikeAnExistingStyle() {
+      Fixture fixture = new Fixture();
+      registerFolders(fixture, "P");
+      when(fixture.tableStyleService.containsTableStyle("P~X")).thenReturn(true);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> createNamed(fixture, "Z", "P/X", true));
+
+      assertTrue(thrown.getMessage().contains("'X'") && thrown.getMessage().contains("table style"),
+                 thrown.getMessage());
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void create_createFoldersRefusesAnIntermediateFolderNamedLikeAnExistingStyle() {
+      Fixture fixture = new Fixture();
+      registerFolders(fixture, "P");
+      when(fixture.tableStyleService.containsTableStyle("P~S")).thenReturn(true);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+                                      () -> createNamed(fixture, "Z", "P/S/Q", true));
+
+      assertTrue(thrown.getMessage().contains("'S'"), thrown.getMessage());
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void create_refusesBlankFolderVariantsWithAndWithoutCreateFolders() {
+      for(String folder : new String[] { "  ", "\t", "\u0001", " / ", "/ ", "  /", "\u3000",
+                                         "\u2003", "\u3000/", " \u3000 / " }) {
+         for(Boolean createFolders : new Boolean[] { null, true }) {
+            Fixture fixture = new Fixture();
+            assertFolderRefused(() -> createIn(fixture, folder, createFolders), fixture);
+         }
+      }
+   }
+
+   @Test
+   void create_refusesNewFolderSegmentsWithEdgeWhitespaceOrControlChars() {
+      for(String folder : new String[] { "Bands/ x /", "Bands/ x", "Bands/\u00a0x", "Bands/x\u00a0",
+                                         "Bands/\u3000x\u3000", "Bands/  /y", "Bands/a\u0001b" })
+      {
+         Fixture fixture = new Fixture();
+         registerFolders(fixture, "Bands");
+         assertFolderRefused(() -> createIn(fixture, folder, true), fixture);
+      }
+   }
+
+   @Test
+   void create_reusesAnExistingEdgeSpaceFolderWithoutRegisteringATwin() throws Exception {
+      Fixture fixture = new Fixture();
+      registerFolders(fixture, "RUN", "RUN~t ", "RUN~t ~y");
+
+      createIn(fixture, "RUN/t /y", true);
+
+      verify(fixture.tableStyleService).getTableStyleLabel("RUN~t ~y", "X");
+      verify(fixture.lib, never()).addTableStyleFolder(anyString());
+      verify(fixture.lib).setTableStyle(any(), any());
+   }
+
+   @Test
+   void update_refusesRenamingToASiblingFoldersName() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+      registerFolders(fixture, "User Defined", "User Defined~Taken");
+
+      Exception thrown = assertThrows(IllegalArgumentException.class, () -> fixture.controller.update(
+         "1001", new WizTableStyleController.UpdateTableStyleRequest("Taken", null, null, null),
+         fixture.principal));
+
+      assertTrue(thrown.getMessage().contains("'Taken'") && thrown.getMessage().contains("folder"),
+                 thrown.getMessage());
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void update_refusesMovingIntoAFolderHoldingASameNamedFolder() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+      registerFolders(fixture, "Sales", "Sales~BorderedBands");
+
+      Exception thrown = assertThrows(IllegalArgumentException.class, () -> fixture.controller.update(
+         "1001", new WizTableStyleController.UpdateTableStyleRequest(null, "Sales", null, null),
+         fixture.principal));
+
+      assertTrue(thrown.getMessage().contains("'BorderedBands'"), thrown.getMessage());
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void update_createFoldersRefusesAFolderNamedLikeAnExistingStyle() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+      registerFolders(fixture, "Sales");
+      when(fixture.tableStyleService.containsTableStyle("Sales~New")).thenReturn(true);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class, () -> fixture.controller.update(
+         "1001", new WizTableStyleController.UpdateTableStyleRequest(null, "Sales/New", null, true),
+         fixture.principal));
+
+      assertTrue(thrown.getMessage().contains("'New'"), thrown.getMessage());
+      assertNothingWritten(fixture);
+   }
+
+   @Test
+   void update_movingAStyleIntoANewFolderWithItsOwnNameIsAllowed() throws Exception {
+      Fixture fixture = new Fixture();
+      XTableStyle moving = newStyle("1002", "RUN~S");
+      when(fixture.lib.getTableStyle("1002")).thenReturn(moving);
+      registerFolders(fixture, "RUN");
+      when(fixture.tableStyleService.containsTableStyle("RUN~S")).thenReturn(true);
+
+      fixture.controller.update(
+         "1002", new WizTableStyleController.UpdateTableStyleRequest(null, "RUN/S", null, true),
+         fixture.principal);
+
+      verify(fixture.lib).addTableStyleFolder("RUN~S");
+      verify(fixture.lib).renameTableStyle("RUN~S", "RUN~S~S", "1002");
+   }
+
+   @Test
+   void update_refusesBlankFolderVariants() {
+      for(String folder : new String[] { "  ", "\t", " / ", "\u0001", "\u3000", "\u2003", "\u3000/" }) {
+         Fixture fixture = new Fixture();
+         when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+         assertFolderRefused(() -> fixture.controller.update("1001",
+            new WizTableStyleController.UpdateTableStyleRequest(null, folder, null, null),
+            fixture.principal), fixture);
+      }
+   }
+
+   @Test
+   void update_refusesNewEdgeSpaceFolderSegments() {
+      Fixture fixture = new Fixture();
+      when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+      registerFolders(fixture, "Bands");
+
+      assertFolderRefused(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest(null, "Bands/ x ", null, true),
+         fixture.principal), fixture);
+   }
+
    private static XTableStyle newStyle(String id, String name) {
       XTableStyle style = new XTableStyle(new DefaultTableLens());
       style.setID(id);
       style.setName(name);
       return style;
+   }
+
+
+   private static Fixture auditFixture() {
+      Fixture fixture = new Fixture();
+      when(fixture.tableStyleService.getObjectName(anyString())).thenAnswer(
+         inv -> "TableStyle/" + inv.<String>getArgument(0).replace(LibManager.SEPARATOR, "/"));
+      when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+      return fixture;
+   }
+
+   @Test
+   void create_writesACreateRecordNamedAsTheComposerNamesIt() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture, "Bands");
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "Bands", null));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "TableStyle/Bands/X", "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void create_withCreateFoldersWritesAFolderCreateRecordPerImplicitFolder() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture);
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "New/Deep", true));
+
+      assertEquals(List.of("create", "create", "create"),
+                   records.stream().map(ActionRecord::getActionName).toList());
+      assertRecord(records.get(0), "create", "TableStyle/New/Deep/X", "table style",
+                   ActionRecord.ACTION_STATUS_SUCCESS);
+      assertRecord(records.get(1), "create", "Table Styles/New", "folder",
+                   ActionRecord.ACTION_STATUS_SUCCESS);
+      assertRecord(records.get(2), "create", "Table Styles/New/Deep", "folder",
+                   ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void create_withoutMissingFoldersWritesNoFolderRecord() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture, "Bands");
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "Bands", true));
+
+      assertEquals(1, records.size());
+      assertEquals("table style", records.get(0).getObjectType());
+   }
+
+   @Test
+   void create_refusedWithoutCreateFoldersWritesNoFolderRecord() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture);
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "New/Deep", null));
+
+      assertEquals(0, records.stream().filter(r -> "folder".equals(r.getObjectType())).count());
+   }
+
+   @Test
+   void update_aMoveIntoNewFoldersWritesAFolderCreateRecordPerImplicitFolder() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture);
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest(null, "New/Deep", null, true),
+         fixture.principal));
+
+      assertEquals(List.of("Table Styles/New", "Table Styles/New/Deep"),
+                   records.stream().filter(r -> "folder".equals(r.getObjectType()))
+                      .map(ActionRecord::getObjectName).toList());
+   }
+
+   @Test
+   void create_deniedAndDuplicateWriteAFailureRecordButABlankNameWritesNone() throws Exception {
+      Fixture denied = auditFixture();
+      when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),
+                                                 nullable(String.class), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+      List<ActionRecord> deniedRecords = audited(() -> createIn(denied, null, null));
+      assertEquals(1, deniedRecords.size());
+      assertRecord(deniedRecords.get(0), "create", "TableStyle/X", "table style", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(deniedRecords.get(0).getActionError().contains("No WRITE permission"));
+
+      Fixture duplicate = auditFixture();
+      when(duplicate.tableStyleService.contains(null, "X")).thenReturn(true);
+      List<ActionRecord> duplicateRecords = audited(() -> createIn(duplicate, null, null));
+      assertEquals(1, duplicateRecords.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, duplicateRecords.get(0).getActionStatus());
+      assertTrue(duplicateRecords.get(0).getActionError().contains("already exists"));
+
+      Fixture blank = auditFixture();
+      assertEquals(0, audited(() -> blank.controller.create(
+         new WizTableStyleController.CreateTableStyleRequest(" ", null, null, null),
+         blank.principal)).size());
+   }
+
+   @Test
+   void create_anAuditFailureNeverReplacesTheOutcomeOfTheWrite() throws Exception {
+      Fixture fixture = auditFixture();
+      Audit audit = mock(Audit.class);
+      doThrow(new IllegalStateException("audit down")).when(audit)
+         .auditAction(any(ActionRecord.class), any());
+
+      try(MockedStatic<Audit> mocked = Mockito.mockStatic(Audit.class);
+          MockedStatic<SUtil> records = actionRecords())
+      {
+         mocked.when(Audit::getInstance).thenReturn(audit);
+         assertEquals("X", createIn(fixture, null, null).name());
+      }
+
+      verify(fixture.lib).save();
+   }
+
+   @Test
+   void update_aRenameWritesARenameRecordNamingTheTargetOnce() throws Exception {
+      Fixture fixture = auditFixture();
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", null, null, null),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "rename", "Table Styles/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertEquals("Target Entry: Table Styles/User Defined/Renamed", records.get(0).getActionError());
+   }
+
+   @Test
+   void update_aMoveAndARenameWithAFormatWriteOneRecordPerKindOfChange() throws Exception {
+      Fixture fixture = auditFixture();
+      TableStyleFormatModel format = new TableStyleFormatModel(fixture.existingStyle);
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", "Sales", format, null),
+         fixture.principal));
+
+      assertEquals(List.of("rename", "move", "edit"),
+                   records.stream().map(ActionRecord::getActionName).toList());
+      assertEquals("Target Entry: Table Styles/Sales/Renamed", records.get(0).getActionError());
+      assertEquals("Target Entry: Table Styles/Sales/Renamed", records.get(1).getActionError());
+      assertRecord(records.get(2), "edit", "TableStyle/Sales/Renamed", "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertTrue(records.get(2).getActionError() == null || records.get(2).getActionError().isEmpty());
+   }
+
+   @Test
+   void update_aFormatOnlyChangeWritesAnEditRecord() throws Exception {
+      Fixture fixture = auditFixture();
+      TableStyleFormatModel format = new TableStyleFormatModel(fixture.existingStyle);
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest(null, null, format, null),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "edit", "TableStyle/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void update_deniedAndCollidingWriteAFailureRecordButAnInvalidNameWritesNone() throws Exception {
+      Fixture denied = auditFixture();
+      when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),
+                                                 nullable(String.class), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+      List<ActionRecord> deniedRecords = audited(() -> denied.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", null, null, null),
+         denied.principal));
+      assertEquals(1, deniedRecords.size());
+      assertRecord(deniedRecords.get(0), "rename", "Table Styles/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(deniedRecords.get(0).getActionError().contains("No WRITE permission"));
+      assertTrue(deniedRecords.get(0).getActionError()
+                    .endsWith("Target Entry: Table Styles/User Defined/Renamed"));
+
+      Fixture collide = auditFixture();
+      when(collide.tableStyleService.contains("User Defined", "Renamed")).thenReturn(true);
+      List<ActionRecord> collideRecords = audited(() -> collide.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", null, null, null),
+         collide.principal));
+      assertEquals(1, collideRecords.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, collideRecords.get(0).getActionStatus());
+
+      Fixture invalid = auditFixture();
+      assertEquals(0, audited(() -> invalid.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("A~B", null, null, null),
+         invalid.principal)).size());
+      assertEquals(0, audited(() -> invalid.controller.update("missing",
+         new WizTableStyleController.UpdateTableStyleRequest("A", null, null, null),
+         invalid.principal)).size());
+   }
+
+   @Test
+   void delete_writesADeleteRecordAndADeniedDeleteWritesAFailureRecord() throws Exception {
+      Fixture fixture = auditFixture();
+
+      List<ActionRecord> records = audited(() -> fixture.controller.delete("1001", fixture.principal));
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Table Styles/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+
+      Fixture denied = auditFixture();
+      when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),
+                                                 nullable(String.class), eq(ResourceAction.DELETE)))
+         .thenReturn(false);
+      List<ActionRecord> deniedRecords = audited(() -> denied.controller.delete("1001", denied.principal));
+      assertEquals(1, deniedRecords.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, deniedRecords.get(0).getActionStatus());
+      verify(denied.lib, never()).removeTableStyle(anyString());
+
+      assertEquals(0, audited(() -> fixture.controller.delete("missing", fixture.principal)).size());
+   }
+
+   // ---- Bug #83316: every change is written to the Modification History ----
+
+   private static List<ActionRecord> audited(Executable call) {
+      Audit audit = mock(Audit.class);
+
+      try(MockedStatic<Audit> mocked = Mockito.mockStatic(Audit.class);
+          MockedStatic<SUtil> records = actionRecords())
+      {
+         mocked.when(Audit::getInstance).thenReturn(audit);
+
+         try {
+            call.execute();
+         }
+         catch(Throwable ignored) {
+            // the refusal itself is asserted by the caller, here only the records matter
+         }
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(audit, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   /**
+    * {@code SUtil.getActionRecord} needs the server's Spring context (host name, current
+    * organization), which these controller tests do not start, so it builds a plain record here.
+    */
+   private static MockedStatic<SUtil> actionRecords() {
+      MockedStatic<SUtil> records = Mockito.mockStatic(SUtil.class, CALLS_REAL_METHODS);
+      records.when(() -> SUtil.getActionRecord(
+         any(Principal.class), any(), any(), any())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
+      return records;
+   }
+
+   private static void assertRecord(ActionRecord record, String action, String objectName,
+                                    String objectType, String status)
+   {
+      assertEquals(action, record.getActionName());
+      assertEquals(objectName, record.getObjectName());
+      assertEquals(objectType, record.getObjectType());
+      assertEquals(status, record.getActionStatus());
    }
 
    /** The controller with every collaborator mocked, and every permission granted by default. */
@@ -715,8 +1171,10 @@ class WizTableStyleControllerTest {
          }
 
          when(libManagerProvider.getManager(any(Principal.class))).thenReturn(lib);
-         // Every folder is registered unless a test says otherwise.
-         when(lib.containsFolder(anyString())).thenReturn(true);
+         // Every folder is registered unless a test says otherwise -- except the full names the
+         // tests below give to styles, since a style and a folder cannot share a full name.
+         when(lib.containsFolder(anyString()))
+            .thenAnswer(inv -> !styleFullNames.contains(inv.<String>getArgument(0)));
          when(lib.getTableStyleFolders(nullable(String.class), anyBoolean())).thenReturn(new String[0]);
          when(tableStyleService.getTableStyleLabel(nullable(String.class), anyString()))
             .thenAnswer(inv -> inv.getArgument(0) == null ? inv.getArgument(1) :
@@ -734,6 +1192,9 @@ class WizTableStyleControllerTest {
       final WizTableStylePreviewRenderer previewRenderer =
          mock(WizTableStylePreviewRenderer.class);
       final LibManager lib = mock(LibManager.class);
+      final Set<String> styleFullNames = Set.of(
+         "X", "BorderedBands", "Renamed", "User Defined~Renamed", "Sales~Renamed",
+         "Sales~BorderedBands", "Audit~Bands");
       final Principal principal = mock(Principal.class);
       final WizTableStyleController controller;
       final XTableStyle existingStyle = newStyle("1001", "User Defined~BorderedBands");

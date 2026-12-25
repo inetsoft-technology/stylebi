@@ -19,6 +19,7 @@ package inetsoft.web.wiz.binding;
 
 import inetsoft.report.CellBinding;
 import inetsoft.report.GroupableCellBinding;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.AggregateRef;
 import inetsoft.uql.erm.AttributeRef;
@@ -187,6 +188,97 @@ class CalcCellVocabularyTest {
       assertEquals("Region", described.get("value"));
       assertFalse(described.containsKey("type"), "the ambiguous keys must not come back out");
       assertFalse(described.containsKey("btype"));
+   }
+
+   /**
+    * Bug #81438: on a formula cell getFormula() is leftover aggregate-name metadata (a summary
+    * cell switched to a formula keeps it), so it is reported for column cells only.
+    */
+   @Test
+   void reportsTheAggregateFormulaOnlyForAColumnCell() {
+      CellBindingInfo summary = new CellBindingInfo();
+      summary.setType(CellBinding.BIND_COLUMN);
+      summary.setBtype(CellBinding.SUMMARY);
+      summary.setValue("Total");
+      summary.setFormula("Sum");
+
+      CellBindingInfo formula = new CellBindingInfo();
+      formula.setType(CellBinding.BIND_FORMULA);
+      formula.setBtype(CellBinding.SUMMARY);
+      formula.setValue("sum(data['Total'])");
+      formula.setFormula("Sum");
+
+      assertEquals("Sum", CalcCellVocabulary.describe(summary).get("formula"));
+      assertNull(CalcCellVocabulary.describe(formula).get("formula"));
+   }
+
+   /**
+    * Bug #79251: a formula group cell is ordered only by its script's toList options, so its
+    * stored sort is not reported. Bug #79330: its stored topn limits neither its list nor
+    * dependent summary cells, so it is not reported either (this also covers layouts stored
+    * before the write side cleared it). dateLevel and namedGroup stay. A column group cell is the
+    * control and still reports its sort and topn.
+    */
+   @Test
+   void aFormulaGroupCellOmitsItsInertSortAndTopnButKeepsDateLevelAndNamedGroup() {
+      NamedGroupInfoModel info = new NamedGroupInfoModel();
+      info.setType(XNamedGroupInfo.ASSET_NAMEDGROUP_INFO);
+      info.setName("Tiers");
+      CellBindingInfo cell = new CellBindingInfo();
+      cell.setType(CellBinding.BIND_FORMULA);
+      cell.setBtype(CellBinding.GROUP);
+      cell.setValue("toList(data['Region'])");
+      cell.getOrder().setType(XConstants.SORT_DESC);
+      cell.getOrder().setOption(XConstants.NONE_DATE_GROUP);
+      cell.getOrder().setInfo(info);
+      cell.getTopn().setType(XCondition.TOP_N);
+      cell.getTopn().setTopn(3);
+
+      Map<String, Object> described = CalcCellVocabulary.describe(cell);
+
+      assertFalse(described.containsKey("sort"));
+      assertFalse(described.containsKey("topn"));
+      assertEquals("none", described.get("dateLevel"));
+      assertEquals("Tiers", described.get("namedGroup"));
+   }
+
+   @Test
+   void aColumnGroupCellStillReportsItsSortAndTopn() {
+      CellBindingInfo cell = groupCell(null, false);
+      cell.getOrder().setType(XConstants.SORT_DESC);
+      cell.getOrder().setOption(XConstants.NONE_DATE_GROUP);
+      cell.getTopn().setType(XCondition.TOP_N);
+      cell.getTopn().setTopn(3);
+
+      Map<String, Object> described = CalcCellVocabulary.describe(cell);
+
+      assertEquals("desc", ((Map<?, ?>) described.get("sort")).get("direction"));
+      assertEquals("none", described.get("dateLevel"));
+      assertEquals("top", ((Map<?, ?>) described.get("topn")).get("mode"));
+      assertEquals(3, ((Map<?, ?>) described.get("topn")).get("n"));
+   }
+
+   /** Bug #81643: a group cell's topn reports its Others option. */
+   @Test
+   void aColumnGroupCellReportsItsTopnOthersOption() {
+      CellBindingInfo cell = groupCell(null, false);
+      cell.getTopn().setType(XCondition.TOP_N);
+      cell.getTopn().setTopn(3);
+      cell.getTopn().setOthers(true);
+
+      Map<String, Object> described = CalcCellVocabulary.describe(cell);
+
+      assertEquals(true, ((Map<?, ?>) described.get("topn")).get("others"));
+   }
+
+   @Test
+   void refusesANonBooleanTopnOthers() {
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> CalcCellVocabulary.validate(spec(
+            "content", "text", "value", "x", "topn", spec("mode", "top", "others", "yes"))));
+
+      assertTrue(thrown.getMessage().contains("topn.others"));
    }
 
    // -- bug #76814: the named group a group cell carries is read back in the write vocabulary --

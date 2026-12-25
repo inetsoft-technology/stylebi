@@ -1783,6 +1783,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          cinfo.setUnitHeightRatio(1);
          cinfo.setWidthResized(false);
          cinfo.setHeightResized(false);
+         cinfo.setUnitWidthRatioPercent(0);
+         cinfo.setUnitHeightRatioPercent(0);
       }
 
       if(!Tool.equals(drillFilter, ninfo.getDrillFilterInfo())) {
@@ -2462,6 +2464,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       flyoverValue.setRValue(null);
       flyClickValue.setRValue(null);
       tipClickValue.setRValue(null);
+      alphaValue.setRValue(null);
       summarySortCol.setRValue(null);
       summarySortVal.setRValue(null);
 

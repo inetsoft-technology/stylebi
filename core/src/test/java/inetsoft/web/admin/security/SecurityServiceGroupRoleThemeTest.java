@@ -30,7 +30,9 @@ import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomTheme;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.*;
+import inetsoft.uql.util.Identity;
 import inetsoft.util.audit.Audit;
+import inetsoft.util.audit.IdentityInfoRecord;
 import inetsoft.web.admin.general.LocalizationSettingsService;
 import inetsoft.web.admin.security.action.ActionPermissionService;
 import inetsoft.web.admin.security.user.*;
@@ -121,6 +123,8 @@ class SecurityServiceGroupRoleThemeTest {
          mock(ActionPermissionService.class), mock(LocalizationSettingsService.class),
          new IdentityThemeService(customThemesManager), mock(SystemAdminService.class),
          mock(UserTreeService.class, withSettings().lenient()), customThemesManager);
+      // Bug #80954/#80955, no Spring context here, a JVM-local lock stands in for the cluster's
+      service.setPermissionLockFactory(name -> new java.util.concurrent.locks.ReentrantLock());
    }
 
    @AfterEach
@@ -145,6 +149,31 @@ class SecurityServiceGroupRoleThemeTest {
       verify(editableProvider).addGroup(any(FSGroup.class));
       assertEquals(List.of("g1"), theme("t1").getGroups(),
                    "createGroup with theme t1 must add the group to t1's groups");
+   }
+
+   // a group has no active/inactive state; the EM UI audits its create as STATE_NONE
+   @Test
+   void createGroup_auditsIdentityInfoWithStateNone() throws Exception {
+      SecurityGroup request = new SecurityGroup();
+      request.setIdentityID(new IdentityID("g1", "org1"));
+      request.setOrgID("org1");
+      service.createGroup(request, null, principal);
+
+      sUtilStatic.verify(() -> SUtil.getIdentityInfoRecord(
+         eq(new IdentityID("g1", "org1")), eq(Identity.GROUP),
+         eq(IdentityInfoRecord.ACTION_TYPE_CREATE), isNull(), eq(IdentityInfoRecord.STATE_NONE)));
+   }
+
+   // a role has no active/inactive state; the EM UI audits its create as STATE_NONE
+   @Test
+   void createRole_auditsIdentityInfoWithStateNone() throws Exception {
+      SecurityRole request = new SecurityRole();
+      request.setIdentityID(new IdentityID("r1", "org1"));
+      service.createRole(request, null, principal);
+
+      sUtilStatic.verify(() -> SUtil.getIdentityInfoRecord(
+         eq(new IdentityID("r1", "org1")), eq(Identity.ROLE),
+         eq(IdentityInfoRecord.ACTION_TYPE_CREATE), isNull(), eq(IdentityInfoRecord.STATE_NONE)));
    }
 
    @Test

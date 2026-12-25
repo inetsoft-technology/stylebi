@@ -63,6 +63,39 @@ class BindableColumnsTest {
       new BindableTable("Products", false,
                         List.of(new BindableField("PRODUCT_NAME", null, null))));
 
+   @Test
+   void geoColumnMissingFromTheCurrentSourceIsRefusedAsNotFound() {
+      for(String column : new String[] { "NoSuchCol", " PRICE" }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+            BindableColumns.requireGeoColumns(BOUND_TO_QUERY1, "M", List.of(column)));
+
+         assertTrue(e.getMessage().contains("'" + column + "'"), e.getMessage());
+         assertTrue(e.getMessage().contains("not found in the source of M ('Query1')"),
+                    e.getMessage());
+      }
+   }
+
+   @Test
+   void geoColumnOfAnotherTableIsRefusedWhenASourceIsCurrent() {
+      assertThrows(IllegalArgumentException.class, () ->
+         BindableColumns.requireGeoColumns(BOUND_TO_QUERY1, "M", List.of("PRODUCT_NAME")));
+   }
+
+   @Test
+   void geoColumnsInTheSourceAndDynamicOnesPass() {
+      assertDoesNotThrow(() -> BindableColumns.requireGeoColumns(
+         BOUND_TO_QUERY1, "M", List.of("PRICE", "=expr()", "$(Combo1)")));
+   }
+
+   @Test
+   void geoCheckFailsOpenWhenTheCurrentTableCarriesWarnings() {
+      List<BindableTable> warned = List.of(
+         new BindableTable("Query1", true, List.of(), List.of("script failed"), null));
+
+      assertDoesNotThrow(() ->
+         BindableColumns.requireGeoColumns(warned, "M", List.of("ANYTHING")));
+   }
+
    private static FieldRef dim(String column) {
       return new FieldRef(column, "dimension", null, null, null);
    }
@@ -231,6 +264,40 @@ class BindableColumnsTest {
 
       assertTrue(thrown.getMessage().contains("NOPE"));
       assertTrue(thrown.getMessage().contains("Query1"), "list what it can bind to");
+   }
+
+   /**
+    * {@code requireKnownTable} is {@code requireSource}'s bare-repoint counterpart (no fields
+    * written at all, e.g. {@code set_chart_source}), so it must refuse the same way.
+    */
+   @Test
+   void requireKnownTableRefusesATableThatIsNotListedAtAll() {
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> BindableColumns.requireKnownTable(NO_SOURCE, "Chart1", "NOPE"));
+
+      assertTrue(thrown.getMessage().contains("NOPE"));
+      assertTrue(thrown.getMessage().contains("Query1"), "list what it can bind to");
+   }
+
+   /** Bug #80810: set_table_source (table, crosstab, calc table) shares the bare-repoint check. */
+   @Test
+   void requireKnownTableRefusesAnUnlistedTableForTableCrosstabAndCalcTable() {
+      for(String assembly : List.of("Table1", "Crosstab1", "CalcTable1")) {
+         Exception thrown = assertThrows(
+            IllegalArgumentException.class,
+            () -> BindableColumns.requireKnownTable(NO_SOURCE, assembly, "Query1_O"));
+         assertTrue(thrown.getMessage().contains("Query1_O"));
+         assertTrue(thrown.getMessage().contains("Query1"));
+         assertDoesNotThrow(
+            () -> BindableColumns.requireKnownTable(NO_SOURCE, assembly, "Query1"));
+      }
+   }
+
+   @Test
+   void requireKnownTableAcceptsAListedTableOrNoRequestAtAll() {
+      assertDoesNotThrow(() -> BindableColumns.requireKnownTable(NO_SOURCE, "Chart1", "Query1"));
+      assertDoesNotThrow(() -> BindableColumns.requireKnownTable(NO_SOURCE, "Chart1", null));
    }
 
    /** Already sourced: nothing to establish, and the column check stays narrowed to it. */

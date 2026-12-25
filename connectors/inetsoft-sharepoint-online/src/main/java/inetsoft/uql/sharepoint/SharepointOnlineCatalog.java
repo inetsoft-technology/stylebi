@@ -116,9 +116,12 @@ final class SharepointOnlineCatalog {
       XTypeNode[] columns =
          SharepointOnlineRuntime.getListColumns(ds, parsed.site(), parsed.list());
 
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId,
          Arrays.stream(columns).map(n -> new TabularColumn(n.getName(), n.getType())).toList(),
          List.of(),        // keyColumns — no system key column surfaces through getListColumns
-         Map.of("site", parsed.site(), "list", parsed.list()));
+         Map.of("site", parsed.site(), "list", parsed.list()), false, null, true);
    }
 }

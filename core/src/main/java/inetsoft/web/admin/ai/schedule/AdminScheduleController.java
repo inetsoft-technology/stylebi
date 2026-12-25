@@ -25,6 +25,7 @@ import inetsoft.web.admin.ai.ResolvedPlan;
 import inetsoft.web.admin.schedule.model.TaskListModel;
 import inetsoft.web.security.RequiredPermission;
 import inetsoft.web.security.Secured;
+import inetsoft.web.viewsheet.service.LinkUri;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -52,7 +53,8 @@ public class AdminScheduleController {
                                   ScheduleFolderChangesetApplyService folderApplyService,
                                   AdminScheduleCycleGateway cycleGateway,
                                   ScheduleCycleChangePlanService cyclePlanService,
-                                  ScheduleCycleChangesetApplyService cycleApplyService)
+                                  ScheduleCycleChangesetApplyService cycleApplyService,
+                                  ScheduleRedistributionService redistributionService)
    {
       this.scheduleGateway = scheduleGateway;
       this.planService = planService;
@@ -63,6 +65,7 @@ public class AdminScheduleController {
       this.cycleGateway = cycleGateway;
       this.cyclePlanService = cyclePlanService;
       this.cycleApplyService = cycleApplyService;
+      this.redistributionService = redistributionService;
    }
 
    @Secured(@RequiredPermission(
@@ -85,11 +88,15 @@ public class AdminScheduleController {
       throws Exception
    {
       requireSiteAdmin(user);
+      List<ActionIssueView> actionIssues = new ArrayList<>();
       return new ScheduleTaskView(taskId,
          scheduleGateway.getScheduleTaskPath(taskId, user),
+         scheduleGateway.getScheduleTaskTimeZone(taskId, user),
          scheduleGateway.getScheduleTask(taskId, null, user),
          scheduleGateway.getTaskConditionsLenient(taskId, null, user),
-         scheduleGateway.getTaskActionsLenient(taskId, null, user));
+         scheduleGateway.getTaskActionsLenient(taskId, null, user, actionIssues),
+         scheduleGateway.getScheduleTaskEmailZipPasswords(taskId, user),
+         actionIssues);
    }
 
    /**
@@ -116,9 +123,11 @@ public class AdminScheduleController {
       resourceType = ResourceType.EM_COMPONENT, resource = "settings/schedule/tasks",
       actions = ResourceAction.ACCESS))
    @PostMapping("/api/wiz/v1/admin/schedule/apply")
-   public ApplyResult apply(@RequestBody ScheduleApplyRequest req, Principal user) throws Exception {
+   public ApplyResult apply(@RequestBody ScheduleApplyRequest req, @LinkUri String linkURI,
+                            Principal user) throws Exception
+   {
       requireSiteAdmin(user);
-      return applyService.apply(req, user);
+      return applyService.apply(req, user, linkURI);
    }
 
    /**
@@ -167,6 +176,24 @@ public class AdminScheduleController {
       }
 
       return new ScheduleActionResult(outcomes);
+   }
+
+   /**
+    * Works out what Enterprise Manager's Balance Tasks would do to the named tasks, without
+    * saving anything: the new conditions of every task that changes, and the tasks left out with
+    * the reason. The caller turns each task into an update of the {@link #preview}/{@link #apply}
+    * plan, which supplies the preview, sign-off, drift check and rollback. See {@link
+    * ScheduleRedistributionService}.
+    */
+   @Secured(@RequiredPermission(
+      resourceType = ResourceType.EM_COMPONENT, resource = "settings/schedule/tasks",
+      actions = ResourceAction.ACCESS))
+   @PostMapping("/api/wiz/v1/admin/schedule/redistribute-plan")
+   public RedistributePlan redistributePlan(@RequestBody RedistributePlanRequest req,
+                                            Principal user) throws Exception
+   {
+      requireSiteAdmin(user);
+      return redistributionService.plan(req);
    }
 
    /**
@@ -331,4 +358,5 @@ public class AdminScheduleController {
    private final AdminScheduleCycleGateway cycleGateway;
    private final ScheduleCycleChangePlanService cyclePlanService;
    private final ScheduleCycleChangesetApplyService cycleApplyService;
+   private final ScheduleRedistributionService redistributionService;
 }

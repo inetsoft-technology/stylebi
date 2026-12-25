@@ -57,6 +57,12 @@ public final class ConditionVocabulary {
    /** Operator tokens, with the aliases an agent naturally reaches for. */
    private static final Map<String, Integer> OPERATORS = operators();
 
+   /** Operator tokens that are a base operation plus the equal flag ({@code >=}, {@code <=}). */
+   private static final Set<String> EQUAL_TOKENS = Set.of(">=", "<=");
+
+   /** Operator tokens that are a base operation plus the negated flag ({@code !=}, {@code <>}). */
+   private static final Set<String> NEGATED_TOKENS = Set.of("!=", "<>");
+
    /** Operators that take no values at all. */
    private static final Set<String> VALUELESS = Set.of("null", "is_null");
 
@@ -64,7 +70,7 @@ public final class ConditionVocabulary {
    private static final Set<String> PAIRED = Set.of("between");
 
    /** Operations that take exactly one value (Condition.evaluate reads only the first). */
-   private static final Set<Integer> SINGLE_VALUED = Set.of(
+   static final Set<Integer> SINGLE_VALUED = Set.of(
       XCondition.EQUAL_TO, XCondition.LESS_THAN, XCondition.GREATER_THAN,
       XCondition.STARTING_WITH, XCondition.CONTAINS, XCondition.LIKE, XCondition.DATE_IN);
 
@@ -220,11 +226,46 @@ public final class ConditionVocabulary {
       List<Object> values = clause.values() == null ? List.of() : clause.values();
       requireValueArity(operator, operation, values, index);
 
+      if(operation == XCondition.DATE_IN) {
+         String fieldType = field.getDataType();
+
+         if(!XSchema.DATE.equals(fieldType) && !XSchema.TIME_INSTANT.equals(fieldType)) {
+            throw new IllegalArgumentException(
+               "Condition " + index + " uses date_in on field '" + field.getName() +
+               "', which is a " + fieldType + " field. date_in applies only to date and " +
+               "timeInstant fields; for a text field use equals, one_of, starts_with or contains.");
+         }
+      }
+
       ConditionModel condition = new ConditionModel();
       condition.setField(field);
       condition.setOperation(operation);
-      condition.setNegated(clause.negated());
-      condition.setEqual(clause.equal());
+      boolean negated = clause.negated();
+      boolean equal = clause.equal();
+
+      if(EQUAL_TOKENS.contains(operator)) {
+         if(negated) {
+            throw new IllegalArgumentException(
+               "Condition " + index + " uses '" + operator + "', which already means " +
+               "greater/less than with equal=true; it conflicts with negated=true. Drop " +
+               "'negated', or use less_than/greater_than with the equal and negated flags.");
+         }
+
+         equal = true;
+      }
+      else if(NEGATED_TOKENS.contains(operator)) {
+         if(negated || equal) {
+            throw new IllegalArgumentException(
+               "Condition " + index + " uses '" + operator + "', which already means equals " +
+               "with negated=true; it conflicts with " + (negated ? "negated=true" : "equal=true") +
+               ". Drop the '" + (negated ? "negated" : "equal") + "' flag.");
+         }
+
+         negated = true;
+      }
+
+      condition.setNegated(negated);
+      condition.setEqual(equal);
       condition.setLevel(clause.level());
 
       if(operation == XCondition.TOP_N || operation == XCondition.BOTTOM_N) {
@@ -271,6 +312,99 @@ public final class ConditionVocabulary {
       }
    }
 
+   /**
+    * An expression that evaluates to a list only works under one_of: every other operator reads
+    * just the first element (Condition.normalizeValue), so the condition silently compares
+    * against one value. The list is detected the way ConditionGroup does at refresh time, as an
+    * {@code Object[]}. An empty list is refused too, since it matches nothing under those
+    * operators; a one-element list is the same as its element and passes. This checks the value
+    * the expression has now, so an expression that is a list only later is not caught.
+    *
+    * @param value the value the expression evaluated to at set time.
+    * @throws IllegalArgumentException when the operator would use only part of the list.
+    */
+   public static void requireScalarExpressionResult(ConditionModel condition, String expression,
+                                                    Object value)
+   {
+      int operation = condition.getOperation();
+
+      if(!(value instanceof Object[] list) || list.length == 1 ||
+         !SINGLE_VALUED.contains(operation) && operation != XCondition.BETWEEN)
+      {
+         return;
+      }
+
+      String field = condition.getField() == null ? "" : " on field '" +
+         condition.getField().getName() + "'";
+      String operator = operatorToken(operation);
+
+      throw new IllegalArgumentException(
+         "The expression '" + expression + "'" + field + " currently evaluates to " +
+         (list.length == 0 ? "an empty list" : "a list of " + list.length + " values " +
+            Arrays.toString(list)) + ", but '" + operator + "' uses only the first value of a " +
+         "list, so the condition would silently compare against one value. Use operator " +
+         "one_of to match every value, or make the expression return a single value. " +
+         "Nothing was changed.");
+   }
+
+   /**
+    * True when a successfully evaluated expression produced nothing to compare against. The
+    * script engine maps JS null/undefined and NaN/Infinity to a Java null, so a null here covers
+    * all of them; a one-element list holding null is the same.
+    */
+   public static boolean isNullExpressionResult(Object value) {
+      return value == null ||
+         value instanceof Object[] list && list.length == 1 && list[0] == null;
+   }
+
+   /** The parameter an expression reads (parameter.X, or $(X) for sql), or null. */
+   public static String referencedParameter(String exp, boolean sql) {
+      if(exp == null) {
+         return null;
+      }
+
+      String name;
+
+      if(sql) {
+         int idx1 = exp.indexOf("$(");
+         int idx2 = exp.indexOf(")");
+
+         if(idx1 < 0 || idx2 <= idx1 + 2) {
+            return null;
+         }
+
+         name = exp.substring(idx1 + 2, idx2);
+      }
+      else {
+         int idx1 = exp.indexOf("parameter.");
+
+         if(idx1 < 0) {
+            return null;
+         }
+
+         String rest = exp.substring(idx1 + 10);
+         int j = 0;
+
+         while(j < rest.length() &&
+            (Character.isLetterOrDigit(rest.charAt(j)) || rest.charAt(j) == '_'))
+         {
+            j++;
+         }
+
+         name = rest.substring(0, j);
+      }
+
+      return name.isEmpty() ? null : name;
+   }
+
+   /** The warning for an expression that evaluated without throwing to null/NaN/undefined. */
+   public static String nullExpressionResultWarning(String expression) {
+      return "The expression '" + expression + "' evaluated to null/NaN (no value), so the " +
+         "condition has nothing to compare against and the table may show no rows. Check the " +
+         "names it reads (for example the table suffix of a runQuery result); a script that " +
+         "already hit its error limit also yields null silently.";
+   }
+
    private static final String DATE_FORMS_HINT =
       "Pass a date string such as '2024-01-01', '2024-01-01 00:00:00', {d '2024-01-01'}, " +
       "{ts '2024-01-01 00:00:00'} or {t '12:30:00'}.";
@@ -288,7 +422,7 @@ public final class ConditionVocabulary {
                                             DataRefModel targetField, int operation)
    {
       if(raw instanceof Map<?, ?> map && map.get("type") instanceof String typeToken) {
-         return typedValue(typeToken, map, index, fields);
+         return typedValue(typeToken, map, index, fields, targetField, operation);
       }
 
       String fieldType = targetField.getDataType();
@@ -388,6 +522,22 @@ public final class ConditionVocabulary {
       return value;
    }
 
+   /**
+    * Why {@code raw} would be refused as a literal value for {@code field} under {@code operation},
+    * or {@code null} when it fits. Runs the same checks {@link #value} applies to a literal, so a
+    * variable's resolved value is judged by one rule set (bug #79535). The leading
+    * {@code Condition N's} of the refusal text is dropped: the caller words its own prefix.
+    */
+   static String literalMismatch(Object raw, DataRefModel field, int operation) {
+      try {
+         value(raw, 0, Map.of(), field, operation);
+         return null;
+      }
+      catch(IllegalArgumentException e) {
+         return e.getMessage().replaceFirst("^Condition 0's ", "");
+      }
+   }
+
    private static String rawToString(Object raw) {
       if(raw instanceof Number number) {
          double d = number.doubleValue();
@@ -454,7 +604,8 @@ public final class ConditionVocabulary {
    }
 
    private static ConditionValueModel typedValue(String typeToken, Map<?, ?> map, int index,
-                                                  Map<String, DataRefModel> fields)
+                                                  Map<String, DataRefModel> fields,
+                                                  DataRefModel targetField, int operation)
    {
       String type = typeToken.trim().toLowerCase();
       ConditionValueModel value = new ConditionValueModel();
@@ -470,6 +621,7 @@ public final class ConditionVocabulary {
                   "assembly cannot filter on. Available fields: " + fieldList(fields) + ".");
             }
 
+            requireFieldOperand(index, targetField, resolved, operation);
             value.setValue(resolved);
             value.setType(ConditionValueModel.FIELD);
          }
@@ -524,6 +676,65 @@ public final class ConditionVocabulary {
       }
 
       return value;
+   }
+
+   /**
+    * The Composer's condition dialog offers a Field value only for equals, one_of, less_than,
+    * greater_than and between (vs-condition-item-pane-provider); any other operator stores a
+    * condition that matches nothing. A column is also refused against a column of a different type
+    * family, which the query engine rejects at run time ("Comparisons between 'CHAR' and
+    * 'NUMERIC' are not supported"). An unknown type on either side is accepted.
+    */
+   private static void requireFieldOperand(int index, DataRefModel targetField,
+                                           DataRefModel operand, int operation)
+   {
+      if(operation == XCondition.STARTING_WITH || operation == XCondition.CONTAINS ||
+         operation == XCondition.LIKE || operation == XCondition.DATE_IN)
+      {
+         throw new IllegalArgumentException(
+            "Condition " + index + " uses '" + operatorToken(operation) + "', which does not " +
+            "accept a field-typed value. A field value is accepted only with equals, one_of, " +
+            "less_than, greater_than and between; use a literal value, variable or expression " +
+            "instead.");
+      }
+
+      String targetType = targetField.getDataType();
+      String operandType = operand.getDataType();
+      String targetFamily = typeFamily(targetType);
+      String operandFamily = typeFamily(operandType);
+
+      if(targetFamily != null && operandFamily != null && !targetFamily.equals(operandFamily)) {
+         throw new IllegalArgumentException(
+            "Condition " + index + " compares field '" + targetField.getName() + "' (" +
+            targetType + ") with field '" + operand.getName() + "' (" + operandType +
+            "), which are different types (" + targetFamily + " vs " + operandFamily +
+            ") and cannot be compared. Pick a field of the same type.");
+      }
+   }
+
+   /** The comparable family of a data type, or null when it is unknown. */
+   private static String typeFamily(String dataType) {
+      if(dataType == null) {
+         return null;
+      }
+
+      if(XSchema.STRING.equals(dataType) || XSchema.CHAR.equals(dataType) ||
+         XSchema.CHARACTER.equals(dataType))
+      {
+         return "text";
+      }
+
+      if(XSchema.isNumericType(dataType) || XSchema.DECIMAL.equals(dataType)) {
+         return "numeric";
+      }
+
+      if(XSchema.DATE.equals(dataType) || XSchema.TIME.equals(dataType) ||
+         XSchema.TIME_INSTANT.equals(dataType))
+      {
+         return "date";
+      }
+
+      return XSchema.BOOLEAN.equals(dataType) ? "boolean" : null;
    }
 
    private static String requireString(Object raw, int index, String fieldName) {
@@ -614,7 +825,9 @@ public final class ConditionVocabulary {
       if(!OPERATORS.containsKey(name)) {
          throw new IllegalArgumentException(
             "Condition " + index + " has operator '" + operator + "'. Valid operators: " +
-            new TreeSet<>(OPERATORS.keySet()) + ".");
+            new TreeSet<>(OPERATORS.keySet()) + ". Other comparisons are expressed with the " +
+            "'equal' flag (>=, <= : greater_than/less_than with equal=true) and the 'negated' " +
+            "flag (not equals, not one_of, not between, ... : negated=true).");
       }
 
       return name;
@@ -757,7 +970,7 @@ public final class ConditionVocabulary {
       return value.getValue();
    }
 
-   private static String variableName(Object value) {
+   static String variableName(Object value) {
       if(value instanceof String str && str.startsWith("$(") && str.endsWith(")")) {
          return str.substring(2, str.length() - 1);
       }
@@ -766,7 +979,7 @@ public final class ConditionVocabulary {
    }
 
    /** An unmapped operation reads back as itself rather than as a guessed token. */
-   private static String operatorToken(int operation) {
+   static String operatorToken(int operation) {
       for(Map.Entry<String, Integer> entry : OPERATORS.entrySet()) {
          if(entry.getValue() == operation && !isAlias(entry.getKey())) {
             return entry.getKey();
@@ -802,6 +1015,10 @@ public final class ConditionVocabulary {
       map.put("<", XCondition.LESS_THAN);
       map.put("greater_than", XCondition.GREATER_THAN);
       map.put(">", XCondition.GREATER_THAN);
+      map.put(">=", XCondition.GREATER_THAN);
+      map.put("<=", XCondition.LESS_THAN);
+      map.put("!=", XCondition.EQUAL_TO);
+      map.put("<>", XCondition.EQUAL_TO);
       map.put("between", XCondition.BETWEEN);
       map.put("starts_with", XCondition.STARTING_WITH);
       map.put("startswith", XCondition.STARTING_WITH);

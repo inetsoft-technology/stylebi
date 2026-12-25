@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -172,6 +173,45 @@ class SelectionPropertyGuardsTest {
       Object result = AssemblyPropertyService.requireKnownSingleSelectionLevels(model);
 
       assertEquals(List.of("State", "Region"), PropertyPath.get(result, LEVELS));
+   }
+
+   // bug #80659: the read must not list levels the write refuses on an ID-mode tree
+
+   @Test
+   void idModeSingleSelectTreeReadsNoLevels() {
+      SelectionTreePropertyDialogModel model = tree(
+         true, SelectionTreeVSAssemblyInfo.ID, List.of("PARENT_ID", "ID", "NAME"), "PARENT_ID",
+         "ID", "NAME");
+
+      Object read = AssemblyPropertyService.hideIdModeSingleSelectionLevels("selectiontree", model);
+
+      assertNull(PropertyPath.get(read, LEVELS));
+      assertEquals(Boolean.TRUE,
+                   PropertyPath.get(read, "selectionGeneralPaneModel.singleSelection"));
+   }
+
+   @Test
+   void columnModeTreeStillReadsItsLevels() {
+      SelectionTreePropertyDialogModel model = tree(
+         true, SelectionTreeVSAssemblyInfo.COLUMN, List.of("Region", "State"), "Region", "State");
+
+      Object read = AssemblyPropertyService.hideIdModeSingleSelectionLevels("selectiontree", model);
+
+      assertEquals(List.of("Region", "State"), PropertyPath.get(read, LEVELS));
+   }
+
+   @Test
+   void nonTreeModelIsReturnedUntouched() {
+      RangeSliderPropertyDialogModel model = slider(false, 0, false);
+
+      assertSame(model, AssemblyPropertyService.hideIdModeSingleSelectionLevels("rangeslider", model));
+   }
+
+   @Test
+   void idModeLevelsWriteIsStillRefused() {
+      assertTrue(levelsRefusal(
+         tree(true, SelectionTreeVSAssemblyInfo.ID, List.of("PARENT_ID", "ID", "NAME"),
+              "PARENT_ID", "ID", "NAME")).contains("ID-mode"));
    }
 
    // P4: range slider applicability
@@ -393,6 +433,41 @@ class SelectionPropertyGuardsTest {
          paths("B"), paths("A1"), List.of(List.of("B")), List.of(), true, true));
       assertTrue(SelectionRuntimeService.reselectedBySetSelection(
          paths("B"), paths("B"), List.of(List.of("A", "B")), List.of(), true, true).isEmpty());
+   }
+
+   // bug-79904: a requested path the single-select tree applied deeper is disclosed
+
+   @Test
+   void requestedPathExtendedByTheTreeIsReportedAsExtended() {
+      List<Map<String, Object>> extended = SelectionRuntimeService.extendedBySetSelection(
+         List.of(List.of("USA East")), List.of(List.of("USA East", "CT")));
+
+      assertEquals(1, extended.size());
+      assertEquals(List.of("USA East"), extended.get(0).get("requested"));
+      assertEquals(List.of("USA East", "CT"), extended.get(0).get("applied"));
+      // reselectedBySetSelection treats the same after-path as the request, which is the gap
+      assertTrue(SelectionRuntimeService.reselectedBySetSelection(
+         List.of(), List.of(List.of("USA East", "CT")), List.of(List.of("USA East")),
+         List.of(), true, false).isEmpty());
+   }
+
+   @Test
+   void pathAppliedAsRequestedOrLeftUnextendedIsNotAnExtension() {
+      assertTrue(SelectionRuntimeService.extendedBySetSelection(
+         List.of(List.of("USA East", "MA")), List.of(List.of("USA East", "MA"))).isEmpty());
+      assertTrue(SelectionRuntimeService.extendedBySetSelection(
+         List.of(List.of("USA East")), List.of(List.of("USA East"))).isEmpty());
+      assertTrue(SelectionRuntimeService.extendedBySetSelection(
+         List.of(List.of("USA East")), List.of(List.of("USA West", "CA"))).isEmpty());
+      assertTrue(SelectionRuntimeService.extendedBySetSelection(
+         List.of(), List.of(List.of("USA East", "CT"))).isEmpty());
+   }
+
+   @Test
+   void duplicateRequestedPathsAreReportedOnce() {
+      assertEquals(1, SelectionRuntimeService.extendedBySetSelection(
+         List.of(List.of("USA East"), List.of("USA East")),
+         List.of(List.of("USA East", "CT"))).size());
    }
 
    @Test

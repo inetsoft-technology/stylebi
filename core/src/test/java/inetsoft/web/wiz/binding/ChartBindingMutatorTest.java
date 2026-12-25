@@ -17,6 +17,20 @@
  */
 package inetsoft.web.wiz.binding;
 
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.uql.Condition;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
+import inetsoft.uql.asset.Assembly;
+import inetsoft.uql.asset.AttachedAssembly;
+import inetsoft.uql.asset.DefaultNamedGroupAssembly;
+import inetsoft.uql.asset.NamedGroupInfo;
+import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.asset.Worksheet;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.web.binding.drm.DataRefModel;
+import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.viewsheet.graph.AbstractCalc;
@@ -30,8 +44,12 @@ import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSMapInfo;
 import inetsoft.web.binding.model.BindingModel;
 import inetsoft.web.binding.model.ChartBindingModel;
+import inetsoft.web.binding.model.graph.AestheticInfo;
 import inetsoft.web.binding.model.graph.ChartAggregateRefModel;
 import inetsoft.web.binding.model.graph.ChartDimensionRefModel;
+import inetsoft.web.binding.model.graph.ChartGeoRefModel;
+import inetsoft.web.binding.model.graph.ChartRefModel;
+import inetsoft.web.binding.model.graph.OriginalDescriptor;
 import inetsoft.web.binding.model.graph.aesthetic.StaticColorModel;
 import inetsoft.web.binding.model.graph.aesthetic.StaticLineModel;
 import inetsoft.web.binding.model.graph.aesthetic.StaticShapeModel;
@@ -45,11 +63,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @WizAgentTestSupport
 @Tag("core")
@@ -319,6 +341,89 @@ class ChartBindingMutatorTest {
       assertEquals("Sales", region.get("rankingMeasure"));
    }
 
+   /** Bug #82314: a "=script" mode/N/measure passes the ambiguity check and is stored verbatim. */
+   @Test
+   void ranksADimensionByAScriptModeNAndMeasure() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(new FieldRef("Region", "dimension", null, null, null)));
+
+      ChartBindingMutator.setRanking(model, "x", "Region", null,
+         new DimensionSortRanking.Ranking("=Mode.value", "=Spin.value", "=Combo.selectedObject",
+                                          null), true);
+
+      Map<String, Object> described = ChartBindingMutator.describeSorts(model, "x");
+      Map<?, ?> region = (Map<?, ?>) described.get("Region");
+      assertEquals("=Mode.value", region.get("ranking"));
+      assertEquals("=Spin.value", region.get("rankingN"));
+      assertEquals("=Combo.selectedObject", region.get("rankingMeasure"));
+   }
+
+   // ── ranking on a map's geo shelf (bug #80334) ─────────────────────────────
+
+   private static ChartBindingModel mapWithGeoState(int chartType) {
+      ChartBindingModel model = new ChartBindingModel();
+      model.setChartType(chartType);
+      ChartGeoRefModel geo = new ChartGeoRefModel();
+      geo.setName("State");
+      model.setGeoFields(new ArrayList<>(List.of(geo)));
+      return model;
+   }
+
+   @Test
+   void ranksAGeoDimensionOnAMap() {
+      ChartBindingModel model = mapWithGeoState(GraphTypes.CHART_MAP);
+
+      ChartBindingMutator.setRanking(model, "geo", "State", null,
+         new DimensionSortRanking.Ranking("top", 3, "Sales", null));
+
+      Map<?, ?> state = (Map<?, ?>) ChartBindingMutator.describeSorts(model.getGeoFields())
+         .get("State");
+      assertEquals("top", state.get("ranking"));
+      assertEquals("3", state.get("rankingN"));
+      assertEquals("Sales", state.get("rankingMeasure"));
+   }
+
+   @Test
+   void ranksAGeoDimensionOnAMapContour() {
+      ChartBindingModel model = mapWithGeoState(GraphTypes.CHART_MAP_CONTOUR);
+
+      assertDoesNotThrow(() -> ChartBindingMutator.setRanking(model, "geo", "State", null,
+         new DimensionSortRanking.Ranking("bottom", 2, "Sales", null)));
+   }
+
+   @Test
+   void refusesSortingTheGeoShelfWithANamedMessage() {
+      ChartBindingModel model = mapWithGeoState(GraphTypes.CHART_MAP);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> ChartBindingMutator.setSort(model, "geo", "State", null,
+            new DimensionSortRanking.Sort("asc", null, null)));
+
+      assertTrue(thrown.getMessage().contains("'geo'"));
+      assertTrue(thrown.getMessage().contains("ranking"));
+   }
+
+   @Test
+   void refusesRankingTheGeoShelfOfANonMapChart() {
+      ChartBindingModel model = mapWithGeoState(GraphTypes.CHART_BAR);
+
+      Exception thrown = assertThrows(IllegalArgumentException.class,
+         () -> ChartBindingMutator.setRanking(model, "geo", "State", null,
+            new DimensionSortRanking.Ranking("top", 3, "Sales", null)));
+
+      assertTrue(thrown.getMessage().contains("map"));
+   }
+
+   @Test
+   void geoIsStillNotAWritableShelf() {
+      ChartBindingModel model = mapWithGeoState(GraphTypes.CHART_MAP);
+
+      assertThrows(IllegalArgumentException.class,
+         () -> ChartBindingMutator.setShelf(model, "geo",
+            List.of(new FieldRef("State", "dimension", null, null, null))));
+   }
+
    /**
     * A bare {@code sortByField}/{@code measure} that names a column bound as a measure more than
     * once (under different aggregates) used to silently resolve to whichever binding came first,
@@ -455,6 +560,65 @@ class ChartBindingMutatorTest {
    // path. Matches a new field to the shelf's own previous list by same absolute index + same
    // column (case-insensitive) + same date level, mirroring dimensions()'s matches()/copyOf().
 
+   // Bug #81636: a rewritten dimension was built as a fresh ref, so its axis descriptor
+   // (rotation, alias, label side, line color, ticks, label format) rendered at defaults.
+   // A dimension that matches a previous one must keep pointing at that ref via `original`.
+   @Test
+   void resubmittedDimensionKeepsItsOriginalRefSoAxisSettingsSurvive() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Region", "dimension", null, null, null),
+         new FieldRef("State", "dimension", null, null, null)));
+      List<ChartRefModel> before = ChartBindingMutator.readShelf(model, "x");
+      before.get(0).setOriginal(new OriginalDescriptor(OriginalDescriptor.X_AXIS, 0));
+      before.get(1).setOriginal(new OriginalDescriptor(OriginalDescriptor.X_AXIS, 1));
+
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Region", "dimension", null, null, null),
+         new FieldRef("State", "dimension", null, null, null)));
+
+      List<ChartRefModel> after = ChartBindingMutator.readShelf(model, "x");
+      assertEquals(1, after.get(1).getOriginal().getIndex());
+      assertEquals(OriginalDescriptor.X_AXIS, after.get(1).getOriginal().getSource());
+      assertEquals(0, after.get(0).getOriginal().getIndex());
+   }
+
+   @Test
+   void reorderedDimensionFollowsItsOwnOriginalNotItsPosition() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Region", "dimension", null, null, null),
+         new FieldRef("State", "dimension", null, null, null)));
+      List<ChartRefModel> before = ChartBindingMutator.readShelf(model, "x");
+      before.get(0).setOriginal(new OriginalDescriptor(OriginalDescriptor.X_AXIS, 0));
+      before.get(1).setOriginal(new OriginalDescriptor(OriginalDescriptor.X_AXIS, 1));
+
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("State", "dimension", null, null, null),
+         new FieldRef("Region", "dimension", null, null, null)));
+
+      List<ChartRefModel> after = ChartBindingMutator.readShelf(model, "x");
+      assertEquals(1, after.get(0).getOriginal().getIndex(), "State keeps its own old ref");
+      assertEquals(0, after.get(1).getOriginal().getIndex(), "Region keeps its own old ref");
+   }
+
+   @Test
+   void newDimensionGetsNoOriginalSoItStartsWithDefaultAxisSettings() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Region", "dimension", null, null, null)));
+      ChartBindingMutator.readShelf(model, "x").get(0)
+         .setOriginal(new OriginalDescriptor(OriginalDescriptor.X_AXIS, 0));
+
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Region", "dimension", null, null, null),
+         new FieldRef("State", "dimension", null, null, null)));
+
+      List<ChartRefModel> after = ChartBindingMutator.readShelf(model, "x");
+      assertEquals(0, after.get(0).getOriginal().getIndex());
+      assertNull(after.get(1).getOriginal());
+   }
+
    @Test
    void resubmittingTheIdenticalXShelfPreservesSortAndRanking() {
       ChartBindingModel model = new ChartBindingModel();
@@ -589,6 +753,338 @@ class ChartBindingMutatorTest {
          "order must not be left with the SORT_SPECIFIC bit set once the named group backing " +
          "it is dropped");
       assertNull(dimension.getNamedGroupInfo());
+   }
+
+   // -- bug #79314: re-sending an already-grouped dimension keeps its sort direction ----------
+   //
+   // toChartRef forces SORT_SPECIFIC on every freshly built ref that carries a group, and
+   // preserveDimensionState used to skip the order copy whenever the incoming field carried a
+   // group, so a read-then-write echo of {State, group, desc} read back "manual". The rule now
+   // mirrors TableBindingMutator.dimensions() (stylebi#7101, bug #78937): a previous ref that
+   // already had a real group keeps its order; a first-time group stays SORT_SPECIFIC.
+
+   private static FieldRef.NamedGroupValues westGroup(String... members) {
+      return new FieldRef.NamedGroupValues(
+         List.of(new FieldRef.NamedGroupValues.Clause("West", List.of(members))), null);
+   }
+
+   private static FieldRef groupedRegion(FieldRef.NamedGroupValues group) {
+      return new FieldRef("Region", "dimension", null, null, null, null, null, group);
+   }
+
+   private static ChartDimensionRefModel xDimension(ChartBindingModel model) {
+      return (ChartDimensionRefModel) model.getXFields().get(0);
+   }
+
+   @Test
+   void resendingTheSameGroupedDimensionKeepsItsDescSort() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+      ChartBindingMutator.setSort(model, "x", "Region", null, sortOf("desc"));
+      assertEquals(XConstants.SORT_DESC, xDimension(model).getOrder());
+
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+
+      assertEquals(XConstants.SORT_DESC, xDimension(model).getOrder());
+      assertEquals("desc",
+         ((Map<?, ?>) ChartBindingMutator.describeSorts(model, "x").get("Region"))
+            .get("direction"));
+      assertNotNull(xDimension(model).getNamedGroupInfo());
+   }
+
+   @Test
+   void resendingAGroupedDimensionWithChangedMembersKeepsItsDescSort() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+      ChartBindingMutator.setSort(model, "x", "Region", null, sortOf("desc"));
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(groupedRegion(westGroup("CA", "OR", "WA"))));
+
+      assertEquals(XConstants.SORT_DESC, xDimension(model).getOrder());
+      assertNotNull(xDimension(model).getNamedGroupInfo());
+   }
+
+   @Test
+   void resendingAGroupedDimensionKeepsAnExplicitAscSort() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+      ChartBindingMutator.setSort(model, "x", "Region", null, sortOf("asc"));
+      assertEquals(XConstants.SORT_ASC, xDimension(model).getOrder());
+
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+
+      assertEquals(XConstants.SORT_ASC, xDimension(model).getOrder());
+   }
+
+   @Test
+   void addingAGroupToAnUngroupedDimensionStillReadsManual() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(new FieldRef("Region", "dimension", null, null, null)));
+      ChartBindingMutator.setSort(model, "x", "Region", null, sortOf("desc"));
+      assertEquals(XConstants.SORT_DESC, xDimension(model).getOrder());
+
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+
+      assertEquals(XConstants.SORT_SPECIFIC, xDimension(model).getOrder());
+      assertEquals("manual",
+         ((Map<?, ?>) ChartBindingMutator.describeSorts(model, "x").get("Region"))
+            .get("direction"));
+   }
+
+   @Test
+   void aFirstTimeGroupOnAFreshShelfStillReadsManual() {
+      ChartBindingModel model = new ChartBindingModel();
+
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+
+      assertEquals(XConstants.SORT_SPECIFIC, xDimension(model).getOrder());
+   }
+
+   @Test
+   void resendingAManualGroupedDimensionKeepsItsManualOrder() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+      ChartBindingMutator.setSort(model, "x", "Region", null,
+         new DimensionSortRanking.Sort("manual", null, List.of("West", "Other")));
+      List<String> manualOrder = new ArrayList<>(xDimension(model).getManualOrder());
+      assertFalse(manualOrder.isEmpty());
+
+      ChartBindingMutator.setShelf(model, "x", List.of(groupedRegion(westGroup("CA", "OR"))));
+
+      assertEquals(XConstants.SORT_SPECIFIC, xDimension(model).getOrder());
+      assertEquals(manualOrder, xDimension(model).getManualOrder());
+   }
+
+   @Test
+   void resendingAGroupedDimensionOnTheYAndGroupShelvesKeepsItsDescSort() {
+      for(String shelf : List.of("y", "group")) {
+         ChartBindingModel model = new ChartBindingModel();
+         ChartBindingMutator.setShelf(model, shelf, List.of(groupedRegion(westGroup("CA", "OR"))));
+         ChartBindingMutator.setSort(model, shelf, "Region", null, sortOf("desc"));
+
+         ChartBindingMutator.setShelf(model, shelf, List.of(groupedRegion(westGroup("CA", "OR"))));
+
+         List<?> fields = "y".equals(shelf) ? model.getYFields() : model.getGroupFields();
+         assertEquals(XConstants.SORT_DESC, ((ChartDimensionRefModel) fields.get(0)).getOrder(),
+                      shelf);
+      }
+   }
+
+   @Test
+   void resendingAGroupedDimensionByWorksheetLocalNameKeepsItsDescSort() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      Condition condition = mock(Condition.class);
+      when(condition.getOperation()).thenReturn(Condition.EQUAL_TO);
+      when(condition.getValues()).thenReturn(List.of("CA"));
+      ConditionList conditionList = new ConditionList();
+      conditionList.append(new ConditionItem(new AttributeRef(null, "Region"), condition, 0));
+      NamedGroupInfo namedGroupInfo = new NamedGroupInfo();
+      namedGroupInfo.setGroupCondition("West", conditionList);
+
+      DefaultNamedGroupAssembly ngAssembly = mock(DefaultNamedGroupAssembly.class);
+      when(ngAssembly.getName()).thenReturn("Coastal");
+      when(ngAssembly.getAttachedType()).thenReturn(AttachedAssembly.COLUMN_ATTACHED);
+      when(ngAssembly.getAttachedSource()).thenReturn(source);
+      when(ngAssembly.getAttachedAttribute()).thenReturn(new AttributeRef(null, "Region"));
+      when(ngAssembly.getNamedGroupInfo()).thenReturn(namedGroupInfo);
+
+      Worksheet ws = mock(Worksheet.class);
+      when(ws.getAssemblies()).thenReturn(new Assembly[]{ ngAssembly });
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getBaseWorksheet()).thenReturn(ws);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      DataRefModelFactoryService refModelService = mock(DataRefModelFactoryService.class);
+      when(refModelService.createDataRefModel(any())).thenReturn(mock(DataRefModel.class));
+
+      FieldRef byName = new FieldRef("Region", "dimension", null, null, "Coastal");
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(byName), rvs, source, refModelService);
+      assertEquals(XConstants.SORT_SPECIFIC, xDimension(model).getOrder());
+      ChartBindingMutator.setSort(model, "x", "Region", null, sortOf("desc"));
+      assertEquals(XConstants.SORT_DESC, xDimension(model).getOrder());
+
+      ChartBindingMutator.setShelf(model, "x", List.of(byName), rvs, source, refModelService);
+
+      assertEquals(XConstants.SORT_DESC, xDimension(model).getOrder());
+      assertNotNull(xDimension(model).getNamedGroupInfo());
+   }
+
+   // -- bug #79342: a worksheet-local group read back as "Custom" is accepted as an echo ------
+
+   private static DefaultNamedGroupAssembly worksheetGroup(String name, SourceInfo source,
+                                                           int operation, String value)
+   {
+      Condition condition = mock(Condition.class);
+      when(condition.getOperation()).thenReturn(operation);
+      when(condition.getValues()).thenReturn(List.of(value));
+      ConditionList conditionList = new ConditionList();
+      conditionList.append(new ConditionItem(new AttributeRef(null, "STATE"), condition, 0));
+      NamedGroupInfo namedGroupInfo = new NamedGroupInfo();
+      namedGroupInfo.setGroupCondition("M states", conditionList);
+
+      DefaultNamedGroupAssembly ngAssembly = mock(DefaultNamedGroupAssembly.class);
+      when(ngAssembly.getName()).thenReturn(name);
+      when(ngAssembly.getAttachedType()).thenReturn(AttachedAssembly.COLUMN_ATTACHED);
+      when(ngAssembly.getAttachedSource()).thenReturn(source);
+      when(ngAssembly.getAttachedAttribute()).thenReturn(new AttributeRef(null, "STATE"));
+      when(ngAssembly.getNamedGroupInfo()).thenReturn(namedGroupInfo);
+      return ngAssembly;
+   }
+
+   private static RuntimeViewsheet rvsWith(DefaultNamedGroupAssembly... groups) {
+      Worksheet ws = mock(Worksheet.class);
+      when(ws.getAssemblies()).thenReturn(groups);
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getBaseWorksheet()).thenReturn(ws);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      return rvs;
+   }
+
+   private static DataRefModelFactoryService refModels() {
+      DataRefModelFactoryService refModelService = mock(DataRefModelFactoryService.class);
+      when(refModelService.createDataRefModel(any())).thenReturn(mock(DataRefModel.class));
+      return refModelService;
+   }
+
+   private static final FieldRef BY_NG1 = new FieldRef("STATE", "dimension", null, null, "Ng1");
+   private static final FieldRef CUSTOM = new FieldRef("STATE", "dimension", null, null, "Custom");
+
+   /** Stores Ng1 on x, then renames the stored group to the read-back placeholder. */
+   private static ChartBindingModel modelReadingBackCustom(
+      RuntimeViewsheet rvs, SourceInfo source, int fields)
+      throws Exception
+   {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", Collections.nCopies(fields, BY_NG1),
+                                   rvs, source, refModels());
+
+      for(Object ref : model.getXFields()) {
+         ((ChartDimensionRefModel) ref).getNamedGroupInfo().setName("Custom");
+      }
+
+      return model;
+   }
+
+   private static org.mockito.MockedStatic<inetsoft.uql.asset.internal.AssetUtil> noRepository() {
+      org.mockito.MockedStatic<inetsoft.uql.asset.internal.AssetUtil> assetUtil =
+         org.mockito.Mockito.mockStatic(inetsoft.uql.asset.internal.AssetUtil.class);
+      assetUtil.when(() -> inetsoft.uql.asset.internal.AssetUtil.getAssetRepository(false))
+         .thenReturn(null);
+      return assetUtil;
+   }
+
+   @Test
+   void aCustomEchoOnAChartShelfKeepsTheStoredGroupAndItsConditions() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      RuntimeViewsheet rvs =
+         rvsWith(worksheetGroup("Ng1", source, Condition.STARTING_WITH, "M"));
+
+      try(var ignored = noRepository()) {
+         ChartBindingModel model = modelReadingBackCustom(rvs, source, 1);
+         var before = xDimension(model).getNamedGroupInfo();
+         assertFalse(before.getConditions().isEmpty());
+
+         ChartBindingMutator.setShelf(model, "x", List.of(CUSTOM), rvs, source, refModels());
+
+         var after = xDimension(model).getNamedGroupInfo();
+         assertNotNull(after);
+         assertEquals(inetsoft.uql.util.XNamedGroupInfo.EXPERT_NAMEDGROUP_INFO, after.getType());
+         // Carried whole: the per-group conditions survive, not a flattened membership list.
+         assertSame(before.getConditions(), after.getConditions());
+      }
+   }
+
+   @Test
+   void aCustomWithNoPreviousExpertGroupStillThrowsTheFieldNamedError() {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      RuntimeViewsheet rvs =
+         rvsWith(worksheetGroup("Ng1", source, Condition.STARTING_WITH, "M"));
+
+      try(var ignored = noRepository()) {
+         ChartBindingModel model = new ChartBindingModel();
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> ChartBindingMutator.setShelf(model, "x", List.of(CUSTOM), rvs, source,
+                                               refModels()));
+
+         assertTrue(
+            thrown.getMessage().contains("'Custom' is not a named group on column 'STATE'"));
+      }
+   }
+
+   @Test
+   void twoSameColumnCustomPlaceholdersAreRefusedWithAListNamedGroupsHint() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      RuntimeViewsheet rvs =
+         rvsWith(worksheetGroup("Ng1", source, Condition.STARTING_WITH, "M"));
+
+      try(var ignored = noRepository()) {
+         ChartBindingModel model = modelReadingBackCustom(rvs, source, 2);
+
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> ChartBindingMutator.setShelf(model, "x", List.of(CUSTOM, CUSTOM), rvs, source,
+                                               refModels()));
+
+         assertTrue(thrown.getMessage().contains("list_named_groups"));
+      }
+   }
+
+   @Test
+   void clearingTheGroupWithNullValuesIsNotResurrectedByTheEchoPath() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      RuntimeViewsheet rvs =
+         rvsWith(worksheetGroup("Ng1", source, Condition.STARTING_WITH, "M"));
+
+      try(var ignored = noRepository()) {
+         ChartBindingModel model = modelReadingBackCustom(rvs, source, 1);
+         FieldRef clear = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+            "{\"column\":\"STATE\",\"type\":\"dimension\",\"namedGroupValues\":null}",
+            FieldRef.class);
+
+         ChartBindingMutator.setShelf(model, "x", List.of(clear), rvs, source, refModels());
+
+         assertNull(xDimension(model).getNamedGroupInfo());
+      }
+   }
+
+   @Test
+   void aRealWorksheetGroupNamedCustomWinsOverTheEcho() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      RuntimeViewsheet rvs = rvsWith(
+         worksheetGroup("Ng1", source, Condition.STARTING_WITH, "M"),
+         worksheetGroup("Custom", source, Condition.STARTING_WITH, "N"));
+
+      try(var ignored = noRepository()) {
+         ChartBindingModel model = modelReadingBackCustom(rvs, source, 1);
+         var before = xDimension(model).getNamedGroupInfo();
+
+         ChartBindingMutator.setShelf(model, "x", List.of(CUSTOM), rvs, source, refModels());
+
+         assertNotSame(before.getConditions(),
+                       xDimension(model).getNamedGroupInfo().getConditions());
+      }
+   }
+
+   @Test
+   void aRealGroupNamedCustomWinsEvenWhenTwoPreviousPlaceholdersAreAmbiguous() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.ASSET, null, "Query1");
+      RuntimeViewsheet rvs = rvsWith(
+         worksheetGroup("Ng1", source, Condition.STARTING_WITH, "M"),
+         worksheetGroup("Custom", source, Condition.STARTING_WITH, "N"));
+
+      try(var ignored = noRepository()) {
+         ChartBindingModel model = modelReadingBackCustom(rvs, source, 2);
+         var before = xDimension(model).getNamedGroupInfo();
+
+         ChartBindingMutator.setShelf(model, "x", List.of(CUSTOM), rvs, source, refModels());
+
+         assertNotSame(before.getConditions(),
+                       xDimension(model).getNamedGroupInfo().getConditions());
+      }
    }
 
    // ── measure calculateInfo/secondaryY survive a shelf rewrite (bug #76896) ────────────────
@@ -894,6 +1390,140 @@ class ChartBindingMutatorTest {
 
       assertFalse(((ChartDimensionRefModel) model.getXFields().get(0)).isTimeSeries(),
          "an explicit false must clear a previously-true timeSeries, not be treated as omitted");
+   }
+
+   // ── timeSeries survives a date-level change (bug #79917) ─────────────────────────────────
+
+   private static ChartDimensionRefModel tsDim(ChartBindingModel model, int i) {
+      return (ChartDimensionRefModel) model.getXFields().get(i);
+   }
+
+   private static ChartBindingModel xTimeSeries(String column, String level) {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries(column, level, true)));
+      return model;
+   }
+
+   @Test
+   void keylessDateLevelChangeCarriesTimeSeries() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(new FieldRef("Order Date", "dimension", null, "quarter", null)));
+
+      assertTrue(tsDim(model, 0).isTimeSeries(),
+         "omitted timeSeries must survive month -> quarter, not reset to false");
+   }
+
+   @Test
+   void explicitFalseAtNewLevelStaysFalse() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Order Date", "quarter", false)));
+
+      assertFalse(tsDim(model, 0).isTimeSeries());
+   }
+
+   @Test
+   void dateLevelChangeToPartLevelDoesNotCarryTimeSeries() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(new FieldRef("Order Date", "dimension", null, "month_of_year", null)));
+
+      assertFalse(tsDim(model, 0).isTimeSeries(),
+         "a part-of-date level has no time axis, so true must not be carried onto it");
+   }
+
+   @Test
+   void keylessOuterQuarterAboveExistingMonthKeepsMonthTimeSeriesAndDoesNotThrow() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Order Date", "dimension", null, "quarter", null),
+         new FieldRef("Order Date", "dimension", null, "month", null)));
+
+      assertFalse(tsDim(model, 0).isTimeSeries(), "outer quarter was never set, stays false");
+      assertTrue(tsDim(model, 1).isTimeSeries(), "the matching month keeps its stored true");
+   }
+
+   @Test
+   void keylessMonthThenQuarterRefusesOuterMonthLikeBefore() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      // Unchanged from #80060: the matching month keeps true and is now outer.
+      assertThrows(IllegalArgumentException.class, () ->
+         ChartBindingMutator.setShelf(model, "x", List.of(
+            new FieldRef("Order Date", "dimension", null, "month", null),
+            new FieldRef("Order Date", "dimension", null, "quarter", null))));
+   }
+
+   @Test
+   void levelChangeIsNotCarriedOntoAnOuterDimensionAndTheWriteStaysAccepted() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      // The base accepted this write (quarter=false); the carry must not turn it into a refusal.
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Order Date", "dimension", null, "quarter", null),
+         new FieldRef("Order Date", "dimension", null, "week", null)));
+
+      assertFalse(tsDim(model, 0).isTimeSeries(), "outer quarter cannot be time series");
+      assertTrue(tsDim(model, 1).isTimeSeries(), "the innermost replacement takes the flag");
+   }
+
+   @Test
+   void aMatchedDormantOuterDimensionDoesNotMakeTheWriteFail() {
+      ChartBindingModel model = new ChartBindingModel();
+      model.setChartType(GraphTypes.CHART_LINE);
+      ChartBindingMutator.setShelf(model, "x", List.of(date("quarter", false), date("month", false)));
+      dimAt(model.getXFields(), 0).setTimeSeries(true);
+      dimAt(model.getXFields(), 1).setTimeSeries(true);
+
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Order Date", "dimension", null, "quarter", null),
+         new FieldRef("Order Date", "dimension", null, "month", null)));
+
+      assertTrue(tsDim(model, 1).isTimeSeries());
+   }
+
+   @Test
+   void dateLevelChangeOnADifferentColumnDoesNotCarryTimeSeries() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(new FieldRef("Ship Date", "dimension", null, "quarter", null)));
+
+      assertFalse(tsDim(model, 0).isTimeSeries());
+   }
+
+   @Test
+   void dateLevelChangeDoesNotCarrySortState() {
+      ChartBindingModel model = xTimeSeries("Order Date", "month");
+      tsDim(model, 0).setManualOrder(new java.util.ArrayList<>(List.of("a", "b")));
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(new FieldRef("Order Date", "dimension", null, "quarter", null)));
+
+      assertTrue(tsDim(model, 0).isTimeSeries());
+      assertTrue(tsDim(model, 0).getManualOrder() == null || tsDim(model, 0).getManualOrder().isEmpty(),
+         "level-specific sort state must not cross a level change");
+   }
+
+   @Test
+   void drillOfOneColumnCarriesTimeSeriesByPosition() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         dimensionWithTimeSeries("Order Date", "year", false),
+         dimensionWithTimeSeries("Order Date", "month", true)));
+
+      ChartBindingMutator.setShelf(model, "x", List.of(
+         new FieldRef("Order Date", "dimension", null, "quarter", null),
+         new FieldRef("Order Date", "dimension", null, "week", null)));
+
+      assertFalse(tsDim(model, 0).isTimeSeries(), "outer year slot had false");
+      assertTrue(tsDim(model, 1).isTimeSeries(), "inner month slot had true");
    }
 
    // ── secondaryColumn survives a shelf rewrite (bug #77014, VCS-020) ────────────────────────
@@ -1208,6 +1838,199 @@ class ChartBindingMutatorTest {
       ChartBindingMutator.setSingleShelf(
          gantt, "start", measure("Price"), null, null, null, new GanttVSChartInfo());
       assertNotNull(ChartBindingMutator.readSingleShelf(gantt, "start"));
+   }
+
+   // ── Gantt start/milestone aesthetic fields (#79256) ───────────────────────
+
+   /** A shelf measure with colour/size/text fields, as {@code set_aesthetic_field} leaves it. */
+   private static AestheticInfo aestheticOn(String column) {
+      AestheticInfo info = new AestheticInfo();
+      info.setFullName(column);
+      return info;
+   }
+
+   private static ChartAggregateRefModel boundWithAesthetics(
+      ChartBindingModel model, String shelf, FieldRef field)
+   {
+      ChartBindingMutator.setSingleShelf(model, shelf, field);
+      ChartAggregateRefModel ref =
+         (ChartAggregateRefModel) ChartBindingMutator.readSingleShelf(model, shelf);
+      ref.setColorField(aestheticOn("PHASE"));
+      ref.setSizeField(aestheticOn("OWNER"));
+      ref.setTextField(aestheticOn("TASK"));
+      return ref;
+   }
+
+   private static void assertAestheticsCarried(
+      ChartAggregateRefModel before, ChartAggregateRefModel after)
+   {
+      assertNotSame(before, after);
+      assertSame(before.getColorField(), after.getColorField());
+      assertSame(before.getSizeField(), after.getSizeField());
+      assertSame(before.getTextField(), after.getTextField());
+      assertEquals("PHASE", after.getColorField().getFullName());
+   }
+
+   @Test
+   void replacingTheGanttStartMeasureKeepsItsAestheticFields() {
+      for(FieldRef replacement : List.of(
+         new FieldRef("START_DATE", "measure", "Max", null, null),
+         new FieldRef("START_DATE", "measure", "Min", null, null),
+         new FieldRef("OTHER_DATE", "measure", "Min", null, null)))
+      {
+         ChartBindingModel model = new ChartBindingModel();
+         ChartAggregateRefModel before = boundWithAesthetics(
+            model, "start", new FieldRef("START_DATE", "measure", "Min", null, null));
+
+         ChartBindingMutator.setSingleShelf(model, "start", replacement);
+
+         assertAestheticsCarried(
+            before, (ChartAggregateRefModel) ChartBindingMutator.readSingleShelf(model, "start"));
+      }
+   }
+
+   @Test
+   void replacingTheGanttMilestoneMeasureKeepsItsAestheticFields() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartAggregateRefModel before = boundWithAesthetics(
+         model, "milestone", new FieldRef("DUE", "measure", "Min", null, null));
+
+      ChartBindingMutator.setSingleShelf(
+         model, "milestone", new FieldRef("DUE", "measure", "Max", null, null));
+
+      assertAestheticsCarried(
+         before, (ChartAggregateRefModel) ChartBindingMutator.readSingleShelf(model, "milestone"));
+   }
+
+   @Test
+   void replacingTheGanttEndMeasureLeavesItsRefFresh() {
+      ChartBindingModel model = new ChartBindingModel();
+      boundWithAesthetics(model, "end", new FieldRef("END_DATE", "measure", "Max", null, null));
+
+      ChartBindingMutator.setSingleShelf(
+         model, "end", new FieldRef("END_DATE", "measure", "Min", null, null));
+
+      ChartAggregateRefModel after =
+         (ChartAggregateRefModel) ChartBindingMutator.readSingleShelf(model, "end");
+      assertNull(after.getColorField(), "only start and milestone carry aesthetic fields");
+   }
+
+   @Test
+   void replacingABarYMeasureStillStartsFreshOnAestheticFields() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(new FieldRef("Sales", "measure", "Sum", null, null)));
+      ((ChartAggregateRefModel) model.getYFields().get(0)).setColorField(aestheticOn("PHASE"));
+
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(new FieldRef("Orders", "measure", "Count", null, null)));
+
+      assertNull(((ChartAggregateRefModel) model.getYFields().get(0)).getColorField());
+   }
+
+   // ── per-measure aesthetic fields survive a same-measure resend (#80669) ────
+
+   private static ChartAggregateRefModel withAllAestheticFields(ChartAggregateRefModel ref) {
+      ref.setColorField(aestheticOn("PHASE"));
+      ref.setShapeField(aestheticOn("REGION"));
+      ref.setSizeField(aestheticOn("OWNER"));
+      ref.setTextField(aestheticOn("TASK"));
+      return ref;
+   }
+
+   private static ChartAggregateRefModel agg(ChartBindingModel model, String shelf, int i) {
+      List<ChartRefModel> refs = "x".equals(shelf) ? model.getXFields() : model.getYFields();
+      return (ChartAggregateRefModel) refs.get(i);
+   }
+
+   @Test
+   void sameMeasureYResendKeepsPerMeasureAestheticFields() {
+      ChartBindingModel model = new ChartBindingModel();
+      FieldRef sales = new FieldRef("Sales", "measure", "Sum", null, null);
+      ChartBindingMutator.setShelf(model, "y", List.of(sales));
+      ChartAggregateRefModel before = withAllAestheticFields(agg(model, "y", 0));
+
+      ChartBindingMutator.setShelf(model, "y", List.of(sales));
+
+      ChartAggregateRefModel after = agg(model, "y", 0);
+      assertNotSame(before, after);
+      assertEquals("PHASE", after.getColorField().getFullName());
+      assertEquals("REGION", after.getShapeField().getFullName());
+      assertEquals("OWNER", after.getSizeField().getFullName());
+      assertEquals("TASK", after.getTextField().getFullName());
+   }
+
+   @Test
+   void carriedAestheticFieldIsACopyNotTheSharedInstance() {
+      ChartBindingModel model = new ChartBindingModel();
+      FieldRef sales = new FieldRef("Sales", "measure", "Sum", null, null);
+      ChartBindingMutator.setShelf(model, "y", List.of(sales));
+      ChartAggregateRefModel before = withAllAestheticFields(agg(model, "y", 0));
+      AestheticInfo oldColor = before.getColorField();
+
+      ChartBindingMutator.setShelf(model, "y", List.of(sales));
+
+      assertNotNull(agg(model, "y", 0).getColorField());
+      assertNotSame(oldColor, agg(model, "y", 0).getColorField());
+   }
+
+   @Test
+   void sameMeasureXResendKeepsPerMeasureAestheticFields() {
+      ChartBindingModel model = new ChartBindingModel();
+      FieldRef sales = new FieldRef("Sales", "measure", "Sum", null, null);
+      ChartBindingMutator.setShelf(model, "x", List.of(sales));
+      withAllAestheticFields(agg(model, "x", 0));
+
+      ChartBindingMutator.setShelf(model, "x", List.of(sales));
+
+      assertEquals("TASK", agg(model, "x", 0).getTextField().getFullName());
+      assertEquals("PHASE", agg(model, "x", 0).getColorField().getFullName());
+   }
+
+   @Test
+   void twoMeasuresKeepTheirOwnAestheticFieldsInOrder() {
+      ChartBindingModel model = new ChartBindingModel();
+      FieldRef sales = new FieldRef("Sales", "measure", "Sum", null, null);
+      FieldRef qty = new FieldRef("Qty", "measure", "Sum", null, null);
+      ChartBindingMutator.setShelf(model, "y", List.of(sales, qty));
+      agg(model, "y", 0).setColorField(aestheticOn("A"));
+      agg(model, "y", 1).setTextField(aestheticOn("B"));
+
+      ChartBindingMutator.setShelf(model, "y", List.of(sales, qty));
+
+      assertEquals("A", agg(model, "y", 0).getColorField().getFullName());
+      assertNull(agg(model, "y", 0).getTextField());
+      assertNull(agg(model, "y", 1).getColorField());
+      assertEquals("B", agg(model, "y", 1).getTextField().getFullName());
+   }
+
+   @Test
+   void insertingADimensionAheadOfAMeasureKeepsItsAestheticFields() {
+      ChartBindingModel model = new ChartBindingModel();
+      FieldRef sales = new FieldRef("Sales", "measure", "Sum", null, null);
+      ChartBindingMutator.setShelf(model, "y", List.of(sales));
+      withAllAestheticFields(agg(model, "y", 0));
+
+      ChartBindingMutator.setShelf(model, "y", List.of(dimension("Region"), sales));
+
+      ChartAggregateRefModel after = agg(model, "y", 1);
+      assertEquals("PHASE", after.getColorField().getFullName());
+      assertEquals("TASK", after.getTextField().getFullName());
+   }
+
+   @Test
+   void changingTheFormulaOnTheSameColumnStartsFreshOnAestheticFields() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(new FieldRef("Sales", "measure", "Sum", null, null)));
+      withAllAestheticFields(agg(model, "y", 0));
+
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(new FieldRef("Sales", "measure", "Average", null, null)));
+
+      ChartAggregateRefModel after = agg(model, "y", 0);
+      assertNull(after.getColorField());
+      assertNull(after.getTextField());
    }
 
    // ── single shelf field kind (#78360) ──────────────────────────────────────
@@ -2235,8 +3058,9 @@ class ChartBindingMutatorTest {
       ChartBindingMutator.setShelf(model, "x", List.of(date("month", true)));
       ChartBindingMutator.setShelf(model, "y",
          List.of(new FieldRef("Total", "measure", "Sum", null, null)));
-      ChartBindingMutator.setShelf(model, "x", List.of(date("month", null), date("month", false)));
-      assertTrue(dimAt(model.getXFields(), 0).isTimeSeries(), "occurrence 0 carries its true");
+      // A dormant true on the outer occurrence, as native drag-and-drop leaves it.
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", false), date("month", false)));
+      dimAt(model.getXFields(), 0).setTimeSeries(true);
       ChartBindingMutator.setSort(model, "x", "Order Date", 1, sortOf("desc"));
 
       IllegalArgumentException e = refused(() -> ChartBindingMutator.setShelf(model, "x",
@@ -2274,26 +3098,153 @@ class ChartBindingMutatorTest {
    }
 
    @Test
-   void appendingADimensionAfterKeepsACarriedTimeSeriesPerIssue78214Tolerance() {
+   void appendingADimensionAfterARefusedCarriedTimeSeriesPerIssue80060() {
       ChartBindingModel model = xWithYearTimeSeries();
-      ChartBindingMutator.setShelf(model, "x",
-         List.of(dimensionWithTimeSeries("Order Date", "year", null),
-                 dimensionWithTimeSeries("Region", null, null)));
 
-      assertTrue(xDim(model, 0).isTimeSeries(), "a carried true is kept even though year is now outer");
+      IllegalArgumentException e = refused(() -> ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Order Date", "year", null),
+                 dimensionWithTimeSeries("Region", null, null))));
+
+      assertTrue(e.getMessage().contains("outer"), e.getMessage());
+      assertEquals(1, model.getXFields().size());
+      assertTrue(xDim(model, 0).isTimeSeries());
    }
 
    @Test
-   void swappingOrderKeepsACarriedTimeSeriesPerIssue78214Tolerance() {
+   void swappingOrderOfACarriedTimeSeriesIsRefusedPerIssue80060() {
       ChartBindingModel model = new ChartBindingModel();
       ChartBindingMutator.setShelf(model, "x",
          List.of(dimensionWithTimeSeries("Region", null, null),
                  dimensionWithTimeSeries("Order Date", "year", true)));
-      ChartBindingMutator.setShelf(model, "x",
-         List.of(dimensionWithTimeSeries("Order Date", "year", null),
-                 dimensionWithTimeSeries("Region", null, null)));
 
-      assertTrue(xDim(model, 0).isTimeSeries());
+      refused(() -> ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Order Date", "year", null),
+                 dimensionWithTimeSeries("Region", null, null))));
+
+      assertEquals("Region", xDim(model, 0).getColumnValue());
+      assertTrue(xDim(model, 1).isTimeSeries());
+   }
+
+   @Test
+   void echoingAnEffectiveTimeSeriesWhileMakingItOuterIsRefusedPerIssue79757() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", true)));
+      assertTrue(dimAt(model.getXFields(), 0).isTimeSeries());
+
+      IllegalArgumentException e = refused(() -> ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", true), dimensionWithTimeSeries("Region", null, null))));
+
+      assertTrue(e.getMessage().contains("outer"), e.getMessage());
+      assertTrue(e.getMessage().contains("put the date dimension last"), e.getMessage());
+      assertEquals(1, model.getXFields().size(), "the refused write leaves the shelf untouched");
+      assertTrue(dimAt(model.getXFields(), 0).isTimeSeries());
+   }
+
+   @Test
+   void echoingAnEffectiveTimeSeriesWhileKeepingItInnermostIsAccepted() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", true)));
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Region", null, null), date("month", true)));
+
+      assertTrue(dimAt(model.getXFields(), 1).isTimeSeries());
+   }
+
+   @Test
+   void echoingAnAlreadyDormantTimeSeriesStaysAcceptedPerIssue79757() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      // A dormant true as native drag-and-drop leaves it: stored on an already outer dimension.
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Region", null, null), date("month", false)));
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", false), dimensionWithTimeSeries("Region", null, null)));
+      dimAt(model.getXFields(), 0).setTimeSeries(true);
+      assertTrue(dimAt(model.getXFields(), 0).isTimeSeries());
+
+      // A verbatim get_binding read-back of that dormant true is not a new request for it.
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", true), dimensionWithTimeSeries("Region", null, null)));
+
+      assertTrue(dimAt(model.getXFields(), 0).isTimeSeries());
+   }
+
+   @Test
+   void keylessAppendOfAnEffectiveTimeSeriesIsRefusedPerIssue80060() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", true)));
+
+      IllegalArgumentException e = refused(() -> ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", null), dimensionWithTimeSeries("Region", null, null))));
+
+      assertTrue(e.getMessage().contains("outer"), e.getMessage());
+      assertTrue(e.getMessage().contains("timeSeries:false"), e.getMessage());
+      assertFalse(e.getMessage().contains("timeSeries:true is refused"), e.getMessage());
+      assertEquals(1, model.getXFields().size(), "the refused write leaves the shelf untouched");
+      assertTrue(dimAt(model.getXFields(), 0).isTimeSeries());
+   }
+
+   @Test
+   void keylessReorderOfAnEffectiveTimeSeriesIsRefusedPerIssue80060() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Region", null, null), date("month", true)));
+      assertTrue(dimAt(model.getXFields(), 1).isTimeSeries());
+
+      IllegalArgumentException e = refused(() -> ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", null), dimensionWithTimeSeries("Region", null, null))));
+
+      assertTrue(e.getMessage().contains("outer"), e.getMessage());
+      assertEquals("Region", dimAt(model.getXFields(), 0).getColumnValue(),
+                   "the refused write leaves the shelf untouched");
+      assertTrue(dimAt(model.getXFields(), 1).isTimeSeries());
+   }
+
+   @Test
+   void keylessWriteKeepingTheTimeSeriesInnermostIsAcceptedPerIssue80060() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", true)));
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(dimensionWithTimeSeries("Region", null, null), date("month", null)));
+
+      assertTrue(dimAt(model.getXFields(), 1).isTimeSeries());
+   }
+
+   @Test
+   void firstKeylessWriteOfADateShelfIsAcceptedPerIssue80060() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      model.setXFields(new java.util.ArrayList<>());
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", null), dimensionWithTimeSeries("Region", null, null)));
+
+      assertFalse(dimAt(model.getXFields(), 0).isTimeSeries());
+   }
+
+   @Test
+   void keylessAppendOfATimeSeriesThatWasNeverEffectiveIsAcceptedPerIssue80060() {
+      ChartBindingModel model = new ChartBindingModel();
+      model.setChartType(GraphTypes.CHART_PIE);
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", false)));
+      dimAt(model.getXFields(), 0).setTimeSeries(true);
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", null), dimensionWithTimeSeries("Region", null, null)));
+
+      assertEquals(2, model.getXFields().size());
+   }
+
+   @Test
+   void explicitFalseAppendClearsTheTimeSeriesPerIssue80060() {
+      ChartBindingModel model = lineMonthOnXWithSum();
+      ChartBindingMutator.setShelf(model, "x", List.of(date("month", true)));
+
+      ChartBindingMutator.setShelf(model, "x",
+         List.of(date("month", false), dimensionWithTimeSeries("Region", null, null)));
+
+      assertEquals(2, model.getXFields().size());
+      assertFalse(dimAt(model.getXFields(), 0).isTimeSeries());
    }
 
    @Test
@@ -2483,5 +3434,145 @@ class ChartBindingMutatorTest {
       ChartBindingModel model = monthOnX();
       assertDoesNotThrow(() -> ChartBindingMutator.setShelf(model, "y",
          List.of(runningMeasure(false, "Order Date"))));
+   }
+
+   // ── a formula change resets the calculator and says so (bug #80648) ────────────────────
+
+   private static FieldRef calcOn(String column, String aggregate) {
+      return measureWithCalc(column, aggregate, runningTotal(aggregate));
+   }
+
+   private static FieldRef plain(String column, String aggregate) {
+      return new FieldRef(column, "measure", aggregate, null, null);
+   }
+
+   private static ChartBindingModel yWith(FieldRef... fields) {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setShelf(model, "y", List.of(fields));
+      ChartBindingMutator.drainNotes();
+      return model;
+   }
+
+   private static ChartAggregateRefModel y(ChartBindingModel model, int index) {
+      return (ChartAggregateRefModel) model.getYFields().get(index);
+   }
+
+   private static void assertOneResetNote(List<String> notes, String column, String change) {
+      assertEquals(1, notes.size(), notes.toString());
+      assertTrue(notes.get(0).startsWith(ChartBindingMutator.NOTE_PREFIX), notes.get(0));
+      assertTrue(notes.get(0).startsWith("Binding reset: "), notes.get(0));
+      assertTrue(notes.get(0).contains("'" + column + "'") &&
+                 notes.get(0).contains("RUNNINGTOTAL") && notes.get(0).contains(change) &&
+                 notes.get(0).contains("calculateInfo"), notes.get(0));
+      assertEquals(1, notes.get(0).split("did not name", -1).length - 1, notes.get(0));
+   }
+
+   @Test
+   void aChartFormulaChangeThatDropsACalculatorSaysSo() {
+      ChartBindingModel model = yWith(calcOn("Sales", "Sum"));
+
+      ChartBindingMutator.setShelf(model, "y", List.of(plain("Sales", "Average")));
+
+      assertNull(y(model, 0).getCalculateInfo());
+      assertOneResetNote(ChartBindingMutator.drainNotes(), "Sales", "Sum to Average");
+   }
+
+   @Test
+   void aChartMeasureBoundTwiceThatLosesItsCalculatorSaysSo() {
+      ChartBindingModel model = yWith(calcOn("Sales", "Sum"), plain("Sales", "Average"));
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(plain("Sales", "Average"), plain("Sales", "Average")));
+      assertNull(y(model, 0).getCalculateInfo());
+      assertNull(y(model, 1).getCalculateInfo());
+      assertOneResetNote(ChartBindingMutator.drainNotes(), "Sales", "Sum to Average");
+
+      model = yWith(plain("Sales", "Sum"), calcOn("Sales", "Sum"));
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(plain("Sales", "Sum"), plain("Sales", "Average")));
+      assertNull(y(model, 1).getCalculateInfo());
+      assertOneResetNote(ChartBindingMutator.drainNotes(), "Sales", "Sum to Average");
+   }
+
+   @Test
+   void aChartCalculatorThatPairsWithASurvivingMeasureIsKeptWithNoNote() {
+      ChartBindingModel model = yWith(calcOn("Sales", "Sum"), plain("Sales", "Sum"));
+
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(plain("Sales", "Average"), plain("Sales", "Sum")));
+
+      assertNull(y(model, 0).getCalculateInfo());
+      assertNotNull(y(model, 1).getCalculateInfo());
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+   }
+
+   @Test
+   void aChartResendWithTheSameFormulaOrAnExplicitCalculateInfoRaisesNoResetNote()
+      throws Exception
+   {
+      ChartBindingModel model = yWith(calcOn("Sales", "Sum"));
+      ChartBindingMutator.setShelf(model, "y", List.of(plain("Sales", "Sum")));
+      assertNotNull(y(model, 0).getCalculateInfo());
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+
+      ChartBindingMutator.setShelf(model, "y", List.of(calcOn("Sales", "Average")));
+      assertNotNull(y(model, 0).getCalculateInfo());
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+
+      model = yWith(calcOn("Sales", "Sum"));
+      ChartBindingMutator.setShelf(model, "y",
+         List.of(new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+            "{\"column\":\"Sales\",\"type\":\"measure\",\"aggregate\":\"Average\"," +
+            "\"calculateInfo\":null}", FieldRef.class)));
+      assertNull(y(model, 0).getCalculateInfo());
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+   }
+
+   @Test
+   void aRemovedChartMeasureIsNotReportedAsAFormulaChange() {
+      ChartBindingModel model = yWith(calcOn("Sales", "Sum"), plain("Cost", "Sum"));
+
+      ChartBindingMutator.setShelf(model, "y", List.of(plain("Cost", "Sum")));
+
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+   }
+
+   @Test
+   void aSingleShelfFormulaChangeThatDropsACalculatorSaysSo() {
+      ChartBindingModel model = new ChartBindingModel();
+      ChartBindingMutator.setSingleShelf(model, "close", calcOn("Price", "Sum"));
+      ChartBindingMutator.drainNotes();
+
+      ChartBindingMutator.setSingleShelf(model, "close", plain("Price", "Average"));
+
+      assertNull(((ChartAggregateRefModel)
+         ChartBindingMutator.readSingleShelf(model, "close")).getCalculateInfo());
+      assertOneResetNote(ChartBindingMutator.drainNotes(), "Price", "Sum to Average");
+   }
+
+   @Test
+   void anAestheticCarryOfAChangedFormulaSaysSoAndASameFormulaDoesNot() {
+      ChartAggregateRefModel previous = new ChartAggregateRefModel();
+      previous.setColumnValue("Sales");
+      previous.setFormula("Sum");
+      previous.setCalculateInfo(runningTotal("Sum"));
+      ChartAggregateRefModel same = new ChartAggregateRefModel();
+      same.setColumnValue("Sales");
+      same.setFormula("Sum");
+      ChartAggregateRefModel changed = new ChartAggregateRefModel();
+      changed.setColumnValue("Sales");
+      changed.setFormula("Average");
+      ChartAggregateRefModel otherColumn = new ChartAggregateRefModel();
+      otherColumn.setColumnValue("Cost");
+      otherColumn.setFormula("Average");
+      ChartBindingMutator.drainNotes();
+
+      ChartBindingMutator.carryForwardSameField(previous, same, plain("Sales", "Sum"));
+      ChartBindingMutator.carryForwardSameField(previous, otherColumn, plain("Cost", "Average"));
+      assertNotNull(same.getCalculateInfo());
+      assertTrue(ChartBindingMutator.drainNotes().isEmpty());
+
+      ChartBindingMutator.carryForwardSameField(previous, changed, plain("Sales", "Average"));
+      assertNull(changed.getCalculateInfo());
+      assertOneResetNote(ChartBindingMutator.drainNotes(), "Sales", "Sum to Average");
    }
 }

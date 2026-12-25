@@ -28,6 +28,7 @@ import inetsoft.web.wiz.script.ScriptGrammar;
 import inetsoft.web.wiz.script.ScriptTarget;
 import inetsoft.web.wiz.script.model.ScriptInfo;
 import inetsoft.web.wiz.script.model.ScriptTargetsResponse;
+import inetsoft.web.wiz.script.model.ScriptWriteResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -128,33 +129,28 @@ public class WorksheetScriptController {
     * WorksheetScriptService#write} -- the ONLY mutating call this endpoint makes; the actual
     * write always lands via {@link WorksheetAgentController#editOp}.
     *
-    * <p>{@code type}/{@code sql}/{@code newName}, when present, are forwarded as {@code extras}
-    * so {@link WorksheetScriptService#write} refuses them loudly (redirecting to worksheet-chat)
-    * rather than this controller silently dropping them on the floor -- exactly the tool-misuse
-    * failure mode an LLM caller sending a few fields too many must not trigger silently.
+    * <p>{@code sql} (SQL/Script switch) and {@code type} (return data type) draft the open
+    * formula dialog's own state through {@link WorksheetScriptService#write(JoinSession,
+    * Principal, ScriptTarget, String, Boolean, String, Map)}. {@code newName}, when present, is
+    * forwarded as {@code extras} so the service refuses it loudly (redirecting to worksheet-chat)
+    * rather than this controller silently dropping it -- exactly the tool-misuse failure mode an
+    * LLM caller sending a field too many must not trigger silently.
     */
    @PostMapping("/api/wiz/v1/agent/worksheet/{sessionToken}/script")
-   public void writeScript(@PathVariable String sessionToken,
-                           @RequestBody WriteScriptRequest req, Principal user)
+   public ScriptWriteResult writeScript(@PathVariable String sessionToken,
+                                        @RequestBody WriteScriptRequest req, Principal user)
       throws Exception
    {
       requireEnabled();
       JoinSession session = resolveSession(sessionToken, user);
       ScriptTarget t = ScriptTarget.resolve(null, req.id(), req.kind(), req.assembly(), req.name(),
                                             req.target());
-      scriptService.write(session, user, t, req.text(), extras(req));
+      return scriptService.write(session, user, t, req.text(), req.sql(), req.type(),
+                                 extras(req));
    }
 
    private static Map<String, Object> extras(WriteScriptRequest req) {
       Map<String, Object> extras = new LinkedHashMap<>();
-
-      if(req.type() != null) {
-         extras.put("type", req.type());
-      }
-
-      if(req.sql() != null) {
-         extras.put("sql", req.sql());
-      }
 
       if(req.newName() != null) {
          extras.put("newName", req.newName());
@@ -179,8 +175,8 @@ public class WorksheetScriptController {
       JoinSession session = sessionService.resolve(sessionToken, agentKey(user));
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessionService, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return session;
@@ -204,7 +200,8 @@ public class WorksheetScriptController {
       HttpStatus status = switch(e.getKind()) {
          case SESSION_EXPIRED  -> HttpStatus.NOT_FOUND;
          case USER_MISMATCH,
-              FEATURE_DISABLED -> HttpStatus.FORBIDDEN;
+              FEATURE_DISABLED,
+              VIEWER_MODE      -> HttpStatus.FORBIDDEN;
          case RATE_LIMITED     -> HttpStatus.TOO_MANY_REQUESTS;
          case INTERNAL        -> HttpStatus.INTERNAL_SERVER_ERROR;
          default              -> HttpStatus.BAD_REQUEST;

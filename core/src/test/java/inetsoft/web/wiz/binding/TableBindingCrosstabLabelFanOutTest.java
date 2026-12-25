@@ -47,13 +47,13 @@ import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -70,7 +70,6 @@ import static org.mockito.Mockito.*;
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 @Tag("core")
 class TableBindingCrosstabLabelFanOutTest {
@@ -163,7 +162,8 @@ class TableBindingCrosstabLabelFanOutTest {
    private static boolean isLabelled(FormatInfo formatInfo, TableDataPath p) {
       VSCompositeFormat format = formatInfo.getFormat(p);
       return format != null && format.getUserDefinedFormat() != null &&
-         java.util.Objects.equals(VSFormat.MESSAGE_FORMAT, format.getUserDefinedFormat().getFormatValue());
+         Objects.equals(VSFormat.MESSAGE_FORMAT,
+                        format.getUserDefinedFormat().getFormatValue());
    }
 
    private static void assertLabelled(FormatInfo formatInfo, TableDataPath p, String label) {

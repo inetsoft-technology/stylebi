@@ -111,7 +111,10 @@ class SheetJoinServiceTest {
 
    @BeforeEach
    void setUp() {
-      pairing  = new SheetPairingService(() -> FIXED_NOW);
+      // the minting node sees every viewsheet as a Composer one (the join-side lookup stays null)
+      pairing  = new SheetPairingService(() -> FIXED_NOW, id -> null,
+                                         id -> org.mockito.Mockito.mock(
+                                            inetsoft.report.composition.RuntimeViewsheet.class));
       sessions = new SheetSessionService(() -> FIXED_NOW);
       svc      = new SheetJoinService(pairing, sessions, feature, runtimeAccess, broadcast);
    }
@@ -748,6 +751,61 @@ class SheetJoinServiceTest {
       PairingException ex = assertThrows(PairingException.class, () -> svc.peek(code, alice));
       assertEquals(PairingException.Kind.FEATURE_DISABLED, ex.getKind());
       assertNotNull(pairing.peek(code));
+   }
+
+   // Bug #80140: a null code is rejected like an unknown code, and is NOT counted toward the
+   // per-user lockout (a client that drops the code must not lock the user out).
+   @Test
+   void nullCodeOnJoinIsSessionExpiredAndNotCounted() throws PairingException {
+      when(feature.isEnabled()).thenReturn(true);
+      Principal alice = TestPrincipals.user("alice", "host-org");
+
+      for(int i = 0; i < 10; i++) {
+         PairingException ex = assertThrows(PairingException.class, () -> svc.join(null, alice));
+         assertEquals(PairingException.Kind.SESSION_EXPIRED, ex.getKind());
+         assertEquals("Invalid or expired pairing code", ex.getMessage());
+      }
+
+      // never locked out: a blank code is still a plain failed lookup, not RATE_LIMITED
+      PairingException blank = assertThrows(PairingException.class, () -> svc.join("", alice));
+      assertEquals(PairingException.Kind.SESSION_EXPIRED, blank.getKind());
+   }
+
+   @Test
+   void nullCodeOnPeekIsSessionExpiredAndNotCounted() throws PairingException {
+      when(feature.isEnabled()).thenReturn(true);
+      Principal alice = TestPrincipals.user("alice", "host-org");
+
+      for(int i = 0; i < 10; i++) {
+         PairingException ex = assertThrows(PairingException.class, () -> svc.peek(null, alice));
+         assertEquals(PairingException.Kind.SESSION_EXPIRED, ex.getKind());
+      }
+
+      String code = pairing.mint("Worksheet/null-1", ALICE_KEY, "sock-1", null,
+                                 SheetType.WORKSHEET, null);
+      assertEquals("Worksheet/null-1", svc.peek(code, alice).runtimeId());
+   }
+
+   @Test
+   void blankCodeIsStillCountedTowardLockout() {
+      when(feature.isEnabled()).thenReturn(true);
+      Principal alice = TestPrincipals.user("alice", "host-org");
+
+      for(int i = 0; i < 8; i++) {
+         assertThrows(PairingException.class, () -> svc.join("  ", alice));
+      }
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.join("  ", alice));
+      assertEquals(PairingException.Kind.RATE_LIMITED, ex.getKind());
+   }
+
+   @Test
+   void nullCodeWithFeatureOffStillReportsFeatureDisabled() {
+      when(feature.isEnabled()).thenReturn(false);
+      Principal alice = TestPrincipals.user("alice", "host-org");
+
+      PairingException ex = assertThrows(PairingException.class, () -> svc.join(null, alice));
+      assertEquals(PairingException.Kind.FEATURE_DISABLED, ex.getKind());
    }
 
    @Test

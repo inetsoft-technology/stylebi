@@ -18,7 +18,9 @@
 package inetsoft.uql.tabular;
 
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XNode;
 import inetsoft.uql.XQuery;
+import inetsoft.uql.XTableNode;
 import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.*;
 import inetsoft.uql.tabular.impl.TabularHandler;
@@ -40,20 +42,101 @@ public abstract class TabularQuery extends XQuery {
       super(type);
    }
 
+   /**
+    * Get the number of rows read to find the columns of a query whose own row limit is
+    * {@code storedMaxRows}. A query without a row limit reads {@link #DEFAULT_DISCOVERY_ROWS}. A
+    * query with one reads every row it will read at render time, so that a field first appearing
+    * after row {@link #DEFAULT_DISCOVERY_ROWS} is still a column, up to
+    * {@link #MAX_DISCOVERY_ROWS} so that a very large limit does not make every column refresh read
+    * that many rows.
+    */
+   public static int getDiscoveryRows(int storedMaxRows) {
+      return Math.min(MAX_DISCOVERY_ROWS, Math.max(DEFAULT_DISCOVERY_ROWS, storedMaxRows));
+   }
+
+   /**
+    * Load the output columns of this query from the rows it returns. This does not apply to a
+    * connector that overrides this method or sets its own output columns.
+    *
+    * <p>Only the first {@link #getDiscoveryRows} rows are read, so a field that first appears after
+    * them is not a column. {@link #getColumnDiscoveryCappedAt()} says when that happened.</p>
+    */
    public void loadOutputColumns(VariableTable vtable) throws Exception {
       TabularHandler handler = new TabularHandler();
-      int maxRows = getMaxRows();
-      setMaxRows(100);
+      // The limit stored on the query, not getMaxRows(): that one folds in the server-wide limit,
+      // which would both widen the discovery to it and be written back into the query below.
+      int storedMaxRows = getStoredMaxRows();
+      int discoveryRows = getDiscoveryRows(storedMaxRows);
+      setMaxRows(discoveryRows);
+      columnDiscoveryCappedAt = 0;
+      setRowLimitProbe(true);
+
+      XNode result = null;
 
       try {
          // not need to get most up-to-date data for refreshing columns.
          vtable.put(XQuery.HINT_PREVIEW, "true");
-         handler.execute(this, vtable, null, null);
+         result = handler.execute(this, vtable, null, null);
+
+         if(rowLimitReached) {
+            columnDiscoveryCappedAt = discoveryRows;
+         }
       }
       finally {
+         // only the columns are needed, so release any connection the unread result holds
+         if(result instanceof XTableNode) {
+            ((XTableNode) result).close();
+         }
+
          vtable.remove(XQuery.HINT_PREVIEW);
-         setMaxRows(maxRows);
+         setRowLimitProbe(false);
+         setMaxRows(storedMaxRows);
       }
+   }
+
+   /**
+    * The number of rows the last {@link #loadOutputColumns} read before it stopped with more rows
+    * left unread, or 0 if it read every row there was (or has not run). A field that first appears
+    * in the rows it did not read is not a column.
+    *
+    * <p>Set only by a connector that reports it, which today is the REST connectors. Describes the
+    * last column discovery, so {@link #clone()} clears it and it is never written to XML.</p>
+    */
+   public int getColumnDiscoveryCappedAt() {
+      return columnDiscoveryCappedAt;
+   }
+
+   /**
+    * Whether the connector should report, through {@link #setRowLimitReached}, that it stopped
+    * reading at this query's row limit with rows left unread. An INPUT, set only while
+    * {@link #loadOutputColumns} runs: finding out costs the connector a request it would not
+    * otherwise make, so an ordinary render does not ask. Like {@link #getSampleRowLimit} it is not
+    * cleared by {@link #clone()}, because the clone is the object that executes, and it is never
+    * written to XML.
+    */
+   public boolean isRowLimitProbe() {
+      return rowLimitProbe;
+   }
+
+   public void setRowLimitProbe(boolean rowLimitProbe) {
+      this.rowLimitProbe = rowLimitProbe;
+   }
+
+   /**
+    * Whether this query's last execution stopped reading at its row limit with rows left unread.
+    * Only a connector that reports it sets it, and only while {@link #isRowLimitProbe()} is true.
+    *
+    * <p>The same kind of slot as {@link #getTimedOutSeconds}: it describes ONE EXECUTION, so
+    * {@link #clone()} clears it and {@code TabularHandler.execute} copies it back across the clone,
+    * and it is never written to XML. It is true only when a row or a further page was seen beyond
+    * the limit, never because the row count merely equals the limit.</p>
+    */
+   public boolean isRowLimitReached() {
+      return rowLimitReached;
+   }
+
+   public void setRowLimitReached(boolean rowLimitReached) {
+      this.rowLimitReached = rowLimitReached;
    }
 
    /**
@@ -320,8 +403,8 @@ public abstract class TabularQuery extends XQuery {
 
          for(int i = 0; i < list.getLength(); i++) {
             Element node = (Element) list.item(i);
-            fmtmap.put(Tool.getChildValueByTagName(node, "name"),
-                       Tool.getChildValueByTagName(node, "FormatExtent"));
+            extentmap.put(Tool.getChildValueByTagName(node, "name"),
+                          Tool.getChildValueByTagName(node, "FormatExtent"));
          }
       }
    }
@@ -357,6 +440,50 @@ public abstract class TabularQuery extends XQuery {
    public void setResponseShape(Object shape, boolean truncated) {
       this.responseShape = shape;
       this.responseShapeTruncated = truncated;
+   }
+
+   /**
+    * How many seconds the connector's per-query timeout allowed before it cancelled this query's
+    * last execution, or 0 if that execution was not cut off by a timeout.
+    *
+    * <p>The same kind of slot as {@link #getResponseShape}, on the same terms: core defines it,
+    * only a connector fills it (the REST connectors, via {@code AbstractRestRuntime}), it describes
+    * ONE EXECUTION so {@link #clone()} clears it and {@code TabularHandler.execute} copies it back
+    * across the clone, and it is never written to XML. It is the EFFECTIVE limit, which for a REST
+    * query with lookup queries is the configured timeout multiplied by {@code lookups * 2 + 1}.
+    * A cancelled preview otherwise returns an empty table with only a thread-local user message to
+    * say why, which a caller cannot tell apart from other failures without matching localized
+    * text.</p>
+    */
+   public int getTimedOutSeconds() {
+      return timedOutSeconds;
+   }
+
+   public void setTimedOutSeconds(int timedOutSeconds) {
+      this.timedOutSeconds = timedOutSeconds;
+   }
+
+   /**
+    * Whether this query's last execution ran to completion: the connector's runtime handed back a
+    * table (possibly empty) rather than null, or the runtime set the flag itself on the query it
+    * ran (a runtime that collapses an empty result to null, e.g. Rest.XML, may do so once it has
+    * received and parsed a response). A runtime that fails (connect, authentication, parse) reports it
+    * through a thread-local user message and returns null; a request that ran and matched nothing
+    * returns an empty, non-null table. That is the only success signal available for connectors
+    * that record no response shape, so it is the one a refusal can use to say "ran, selected zero
+    * rows" instead of blaming credentials.
+    *
+    * <p>The same kind of slot as {@link #getResponseShape}, on the same terms: it describes ONE
+    * EXECUTION, so {@link #clone()} clears it, {@code TabularHandler.execute} copies it back across
+    * the clone, and it is never written to XML. It is not proof of success by itself: a caller must
+    * also see no load error, no connector message and no timeout.</p>
+    */
+   public boolean isRunCompleted() {
+      return runCompleted;
+   }
+
+   public void setRunCompleted(boolean runCompleted) {
+      this.runCompleted = runCompleted;
    }
 
    /**
@@ -460,6 +587,10 @@ public abstract class TabularQuery extends XQuery {
       // data, so a clone inheriting them would report one execution's data as another's.
       copy.sampleRows = null;
       copy.sampleRowsTruncated = false;
+      copy.timedOutSeconds = 0;
+      copy.runCompleted = false;
+      copy.rowLimitReached = false;
+      copy.columnDiscoveryCappedAt = 0;
 
       return copy;
    }
@@ -482,6 +613,16 @@ public abstract class TabularQuery extends XQuery {
     */
    private List<?> sampleRows;
    private boolean sampleRowsTruncated;
+   /** See {@link #getTimedOutSeconds}. Cleared by {@link #clone()}. */
+   private int timedOutSeconds;
+   /** See {@link #isRunCompleted}. Cleared by {@link #clone()}. */
+   private boolean runCompleted;
+   /** See {@link #isRowLimitReached}. Cleared by {@link #clone()}. */
+   private boolean rowLimitReached;
+   /** See {@link #getColumnDiscoveryCappedAt}. Cleared by {@link #clone()}. */
+   private int columnDiscoveryCappedAt;
+   /** See {@link #isRowLimitProbe}. Deliberately NOT cleared by {@link #clone()}. */
+   private boolean rowLimitProbe;
    /**
     * See {@link #getSampleRowLimit}. Deliberately NOT cleared by {@link #clone()} — it is the
     * caller's request rather than an execution's result, and the clone is what executes.
@@ -491,6 +632,13 @@ public abstract class TabularQuery extends XQuery {
    private Map<String, String> fmtmap = new HashMap<>();
    private Map<String, String> extentmap = new HashMap<>();
    private VariableTable variableTable;
+   /** Rows read to find the columns of a query that has no row limit of its own. */
+   public static final int DEFAULT_DISCOVERY_ROWS = 100;
+   /**
+    * The most rows read to find the columns, whatever the query's row limit. The REST tables
+    * themselves read no more than this many rows to build their headers and types.
+    */
+   public static final int MAX_DISCOVERY_ROWS = 10000;
    public static final String OUTER_TABLE_NAME_PROPERTY_PREFIX = "outer.table.name.";
    public static final String IS_OUTER_TABLE = "__is_outer_table__";
 }

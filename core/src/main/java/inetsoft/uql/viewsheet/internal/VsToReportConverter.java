@@ -177,6 +177,19 @@ public class VsToReportConverter {
          }
       }
 
+      // a component script the export skipped while reading the data above (Bug #81796)
+      if(box.getExportSkippedScript() != null) {
+         if(warningText == null) {
+            warningText = vs0.getWarningTextAssembly();
+         }
+
+         if(warningText != null) {
+            AbstractVSExporter.addWarningMessage(
+               warningText, inetsoft.util.Catalog.getCatalog().getString(
+                  "vs.export.componentScriptFailed"));
+         }
+      }
+
       if(warningText != null) {
          VSUtil.setAutoSizeTextHeight(warningText.getInfo(), vs0);
 
@@ -728,7 +741,8 @@ public class VsToReportConverter {
             Rectangle textInputBounds = addInputLabel(assembly, sectionName);
             Object value = ((TextInputVSAssemblyInfo) info).getValue();
             if(value != null) {
-               addTextBoxElement0(info, null, value + "", textInputBounds, sectionName);
+               String inputText = ((TextInputVSAssemblyInfo) info).getExportText(value + "");
+               addTextBoxElement0(info, null, inputText, textInputBounds, sectionName);
             }
             break;
          case AbstractSheet.SUBMIT_ASSET:

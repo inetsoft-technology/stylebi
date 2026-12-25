@@ -78,6 +78,12 @@ public class SheetRuntimeAccess {
       this.viewsheetAccessor = viewsheetAccessor;
    }
 
+   /** Why a sheet operation refuses a Composer session token (Bug #82242). */
+   public static final String COMPOSER_SESSION_TEXT =
+      "This is a Composer session, which connects the Composer but no sheet. Open or attach a " +
+      "sheet first (open_viewsheet, open_worksheet, create_viewsheet, create_worksheet or " +
+      "attach_open_sheet) and use that sheet's session.";
+
    /**
     * Fetch the RuntimeSheet for pairing-authorized access, bypassing matches().
     * Touches the runtime (access(true)) and audits the access.
@@ -91,6 +97,9 @@ public class SheetRuntimeAccess {
       RuntimeSheet sheet = switch (sheetType) {
          case WORKSHEET -> getWorksheetForPairing(runtimeId, agentUser);
          case VIEWSHEET -> getViewsheetForPairing(runtimeId, agentUser);
+         // A Composer session (Bug #82242) names no runtime: refuse it cleanly, never NPE.
+         case COMPOSER -> throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                                      COMPOSER_SESSION_TEXT);
       };
 
       grantOwnershipBypass(sheet == null ? null : sheet.getUser(), runtimeId, agentUser);
@@ -191,7 +200,39 @@ public class SheetRuntimeAccess {
       return switch (sheetType) {
          case WORKSHEET -> worksheetAccessor.getSheetDirect(runtimeId);
          case VIEWSHEET -> viewsheetAccessor.getSheetDirect(runtimeId);
+         case COMPOSER -> null;
       };
+   }
+
+   /**
+    * Refreshes only the heartbeat of a paired runtime that is resident on this node
+    * ({@code access(false)}), so an idle paired session is not reaped by the heartbeat timeout.
+    *
+    * <p>Deliberately does nothing else: it does not reset the idle clock (the server's idle limit
+    * stays the safety net for an abandoned runtime), does not mutate or render, does not grant the
+    * {@link #PAIRED_AGENT} bypass, and looks the runtime up in local memory only, so it can neither
+    * create a copy of another node's runtime nor revive one that was disposed.
+    *
+    * @throws PairingException SESSION_EXPIRED if the runtime is not local or is the wrong type.
+    */
+   public void keepAlive(SheetType sheetType, String runtimeId) throws PairingException {
+      SheetDirectAccessor accessor = switch(sheetType) {
+         case WORKSHEET -> worksheetAccessor;
+         case VIEWSHEET -> viewsheetAccessor;
+         case COMPOSER -> throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                                      COMPOSER_SESSION_TEXT);
+      };
+      RuntimeSheet rs = accessor.getSheetLocal(runtimeId);
+      boolean typeOk = sheetType == SheetType.WORKSHEET ? rs instanceof RuntimeWorksheet
+                                                         : rs instanceof RuntimeViewsheet;
+
+      if(!typeOk) {
+         String label = sheetType == SheetType.WORKSHEET ? "Worksheet" : "Viewsheet";
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    label + " runtime not found or expired: " + runtimeId);
+      }
+
+      rs.access(false);
    }
 
    private RuntimeWorksheet getWorksheetForPairing(String runtimeId, Principal agentUser)

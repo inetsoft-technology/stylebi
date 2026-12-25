@@ -30,12 +30,14 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetObject;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.sync.DependencyTool;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.ai.AdminIdentityRefs;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
+import inetsoft.web.admin.ai.StorageBackupPolicy;
 import inetsoft.web.admin.ai.TaskAuditToken;
 import inetsoft.sree.security.ResourceAction;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,7 +52,7 @@ import java.util.*;
 /**
  * Resolves a requested list of viewsheet/folder changes into a {@link ResolvedPlan} and hashes it
  * -- the viewsheets analog of {@code inetsoft.web.admin.ai.AdminChangePlanService} and (within this
- * run) {@code DataSourceChangePlanService}/{@code ProviderChangePlanService}/etc, replicated rather
+ * run) {@code former DataSourceChangePlanService}/{@code ProviderChangePlanService}/etc, replicated rather
  * than shared (01-spec.md section 6, carry-forward item 5).
  *
  * <p>The genuine novelty this area introduces (01-spec.md section 4/7, 03-reconcile.md): risk
@@ -59,22 +61,30 @@ import java.util.*;
  * touch, move, or delete any viewsheet, since {@code RepletRegistry} is a metadata label layer
  * decoupled from {@code AssetRepository}'s own storage). Folder delete and rename do NOT share that
  * property: {@code RepletRegistry.removeFolder}'s own {@code REMOVE_FOLDER_EVENT} is listened to by
- * {@code RepletEngine}, whose handler recursively hard-deletes every viewsheet/worksheet actually
- * stored under the folder via {@code AbstractAssetEngine#removeFolder0}/{@code removeSheet0} --
- * permanently, with no recycle bin and no undo (bug #76469) -- so {@link #resolveFolderDelete
- * resolveFolderDelete} now walks the real {@link AssetRepository} contents of the target path
+ * {@code RepletEngine}, whose handler recursively hard-deletes every viewsheet actually stored
+ * under the folder via {@code AbstractAssetEngine#removeFolder0}/{@code removeSheet0} --
+ * permanently, with no recycle bin and no undo (bug #76469). Worksheets live in a separate folder
+ * namespace that this cascade never reaches (and a worksheet can be shared by many viewsheets), so
+ * a folder delete leaves them in place and the plan lists them separately as kept (bug #79871).
+ * So {@link #resolveFolderDelete resolveFolderDelete} now walks the real {@link AssetRepository} contents of the target path
  * (mirroring {@link #resolveViewsheetDelete resolveViewsheetDelete}'s own dependency preflight) and
  * requires {@code force: true} whenever the folder is non-empty, classifying the entry {@code
  * RISK_HIGH} in that case; folder rename similarly recursively rewrites the path/asset-identifier of
- * every viewsheet and worksheet stored under the renamed folder (including nested folders), as
+ * every viewsheet/dashboard entry stored under the renamed folder (including nested folders); worksheets
+ * live in the separate namespace and are not moved (they keep their old path), as
  * {@link #resolveFolderRename resolveFolderRename}'s own {@code PlanChange} description discloses,
  * though it is not yet force-gated the way delete now is (a known, separate gap, not fixed here).
+ * Folder create/rename destinations are probed with the same predicates the service refuses on
+ * ({@link #requireFolderCreateTargetFree}/{@link #requireFolderRenameTargetFree}, bug #80190), and
+ * apply re-runs them before entering the mutating call.
  * No {@code RISK_MEDIUM} constant exists on {@link AdminChangeRecord} (only {@code RISK_LOW}/{@code
  * RISK_HIGH}) -- folder create and an empty-folder delete use {@code RISK_LOW}, the closest existing
  * constant for a genuinely metadata-only change; a non-empty-folder delete uses {@code RISK_HIGH},
  * matching viewsheet delete's own classification for the same reason (a real, irreversible
- * AssetRepository deletion). {@code requiresStorageBackup} is {@code true} unconditionally for every
- * verb regardless of risk (snapshotScope is independent of risk, AREA-SPEC-GUIDE.md section 2.3).
+ * AssetRepository deletion). {@code requiresStorageBackup} is {@code true} for every verb except a
+ * pure folder create (a new registry label with a live undo); a plan skips the snapshot only when
+ * every change is one (Bug #80650, see {@link StorageBackupPolicy}). snapshotScope is independent of
+ * risk (AREA-SPEC-GUIDE.md section 2.3).
  *
  * <p>Delete's own dependency preflight (section 0.2) reads {@code
  * DependencyTool.getDependencies}, the canonical reverse-dependency index, rather than {@code
@@ -131,8 +141,30 @@ public class ViewsheetChangePlanService {
       boolean requiresAgentSignoff = changes.stream()
          .anyMatch(c -> AdminChangeRecord.RISK_HIGH.equals(c.risk()));
       String planHash = hash(changes, auxProjections);
-      return new ResolvedPlan(task, Collections.unmodifiableList(changes), true,
+      boolean requiresBackup = StorageBackupPolicy.requiresBackup(
+         req.getChanges(), ViewsheetChangePlanService::hasExactUndo);
+      return new ResolvedPlan(task, Collections.unmodifiableList(changes), requiresBackup,
                               requiresAgentSignoff, planHash, TaskAuditToken.issue(planHash, task));
+   }
+
+   /**
+    * Only a folder create and a folder update have an exact undo (Bug #80650, #81072). A create
+    * refuses an existing folder and its undo removes the new leaf; a folder update only runs
+    * setFolderDescription/setFolderAlias and saves the registry, and its rollback writes the old
+    * alias and description back. A viewsheet/worksheet update is NOT in this set: it re-saves the
+    * whole sheet, which stamps modified metadata and may rewrite other sheets' dependency
+    * back-edges that the rollback does not restore. Renames and deletes rewrite dependents and
+    * asset ids. The decision varies with unitType and verb only. Re-normalized with the same
+    * helpers resolveOne used, since the raw request accepts case/alias variants.
+    */
+   private static boolean hasExactUndo(ViewsheetChangeRequest change) {
+      if(!ViewsheetChangeRequest.UNIT_FOLDER.equals(requireUnitType("", change.getUnitType()))) {
+         return false;
+      }
+
+      String verb = requireFolderVerb("", change.getVerb());
+      return ViewsheetChangeRequest.VERB_CREATE.equals(verb) ||
+         ViewsheetChangeRequest.VERB_UPDATE.equals(verb);
    }
 
    private PlanChange resolveOne(String label, ViewsheetChangeRequest change, Principal user,
@@ -193,8 +225,12 @@ public class ViewsheetChangePlanService {
 
       Sheet current = findViewsheetById(user, assetId);
 
+      if(!ViewsheetChangeRequest.VERB_DELETE.equals(verb)) {
+         requireUnused(label, "toRecycleBin", change.getToRecycleBin());
+      }
+
       if(ViewsheetChangeRequest.VERB_RENAME.equals(verb)) {
-         return resolveViewsheetRename(label, key, assetId, current, change);
+         return resolveViewsheetRename(label, key, assetId, current, change, user, seenKeys);
       }
 
       if(ViewsheetChangeRequest.VERB_UPDATE.equals(verb)) {
@@ -246,8 +282,107 @@ public class ViewsheetChangePlanService {
       return null;
    }
 
+   /** Bug #79898: refuses a rename whose destination is occupied -- the storage layer would
+    * silently overwrite it. Package-visible so apply re-checks fresh at apply time. */
+   void requireViewsheetRenameTargetFree(String label, String assetId, String newPath,
+                                         boolean global, IdentityID owner, Principal user)
+      throws Exception
+   {
+      if(viewsheetApiService.isRenameTargetTaken(assetId, newPath, global, owner, user)) {
+         throw new IllegalArgumentException(
+            label + ".newPath: \"" + newPath + "\" is already used by another viewsheet, " +
+            "snapshot or folder in this scope; the rename would overwrite it -- choose a free " +
+            "path or delete the destination first");
+      }
+   }
+
+   /**
+    * Bug #80355: the repository-state probe above cannot see an earlier rename in the SAME plan
+    * that is about to land on the same path, so two renames to one path both preview clean and the
+    * second one fails at apply. The landing location (unit kind, scope, org, path) is claimed here
+    * so the duplicate is refused at preview. Viewsheet and worksheet keep distinct prefixes (they
+    * do not collide with each other); sharing the key with folder create/rename landings is not
+    * done because folder keys use a different path normalization.
+    */
+   private static void claimRenameLanding(String label, String unit, String assetId, String newPath,
+                                          boolean global, IdentityID owner, Set<String> seenKeys)
+   {
+      String orgId = AssetEntry.createAssetEntry(assetId).getOrgID();
+      String scope = global ? "global" : "user:" + ViewsheetFolderService.ownerKey(owner);
+      String key = unit + "-landing:" + scope + "|" + orgId + "|" + newPath;
+
+      if(!seenKeys.add(key)) {
+         throw new IllegalArgumentException(
+            label + ".newPath: duplicate entry for \"" + newPath + "\"; another " + unit +
+            " rename in this submission already targets it -- a path may appear once per " +
+            "submission, counting a rename's target");
+      }
+   }
+
+   /**
+    * Bug #80190: refuses a folder rename whose destination is occupied by a folder or a
+    * viewsheet, using the same predicate {@code renameFolder} refuses on. Package-visible so apply
+    * re-checks before entering the mutating call (a refusal after that point is reported as
+    * rollback-failed). A worksheet at the path is not a collision: worksheets live in a separate
+    * namespace that the folder rename never touches.
+    */
+   void requireFolderRenameTargetFree(String label, String normalizedNew, IdentityID owner)
+      throws Exception
+   {
+      if(folderService.getFolder(normalizedNew, owner).found() ||
+         viewsheetApiService.isFolderRenameTargetTaken(normalizedNew, owner))
+      {
+         throw new IllegalArgumentException(
+            label + ".newPath: \"" + normalizedNew + "\" already exists as a folder or " +
+            "viewsheet in this scope; the rename would collide with it -- choose a free path " +
+            "or delete the destination first");
+      }
+   }
+
+   /** Bug #80190: folder-create twin of {@link #requireFolderRenameTargetFree}. */
+   void requireFolderCreateTargetFree(String label, String fullPath, IdentityID owner)
+      throws Exception
+   {
+      if(folderService.getFolder(fullPath, owner).found() ||
+         viewsheetApiService.isFolderCreateTargetTaken(fullPath, owner))
+      {
+         throw new IllegalArgumentException(
+            label + ": \"" + fullPath + "\" already exists as a folder or viewsheet in this " +
+            "scope -- choose a free path");
+      }
+   }
+
+   /** Worksheet twin of {@link #requireViewsheetRenameTargetFree}. */
+   void requireWorksheetRenameTargetFree(String label, String assetId, String newPath,
+                                         boolean global, IdentityID owner, Principal user)
+      throws Exception
+   {
+      if(worksheetApiService.isRenameTargetTaken(assetId, newPath, global, owner, user)) {
+         throw new IllegalArgumentException(
+            label + ".newPath: \"" + newPath + "\" is already used by another worksheet or " +
+            "folder in this scope; the rename would overwrite it -- choose a free path or " +
+            "delete the destination first");
+      }
+   }
+
+   /** A rename with global=false places the asset in that owner's user tree. Only the calling
+    * user's own tree is visible to this area (see {@link ViewsheetService#getViewsheets}), so a
+    * move into another user's tree could not be verified, listed or undone afterwards. */
+   private static void requireOwnerIsCaller(String label, IdentityID owner, Principal user) {
+      IdentityID caller =
+         user == null ? null : IdentityID.getIdentityIDFromKey(user.getName());
+
+      if(owner != null && !owner.equals(caller)) {
+         throw new IllegalArgumentException(
+            label + ".owner: \"" + owner.getLabel() + "\" is not the calling user; moving a " +
+            "dashboard or worksheet into another user's tree is not supported (admin-chat " +
+            "cannot read, list or undo it there). Use global=true or your own identity.");
+      }
+   }
+
    private PlanChange resolveViewsheetRename(String label, String key, String assetId,
-                                             Sheet current, ViewsheetChangeRequest change)
+                                             Sheet current, ViewsheetChangeRequest change,
+                                             Principal user, Set<String> seenKeys)
       throws Exception
    {
       requireUnused(label, "force", change.getForce());
@@ -277,6 +412,7 @@ public class ViewsheetChangePlanService {
       }
 
       IdentityID owner = global ? null : ViewsheetFolderService.parseOwner(ownerRaw);
+      requireOwnerIsCaller(label, owner, user);
       String newPath = requireNonBlank(label + ".newPath", change.getNewPath());
 
       if(current == null) {
@@ -285,6 +421,8 @@ public class ViewsheetChangePlanService {
             "or may already have been deleted/renamed");
       }
 
+      requireViewsheetRenameTargetFree(label, assetId, newPath, global, owner, user);
+      claimRenameLanding(label, "viewsheet", assetId, newPath, global, owner, seenKeys);
       String beforeProjection = ViewsheetProjection.projectViewsheet(current);
       String proposedProjection = ViewsheetProjection.projectProposedRename(newPath, global, owner);
       String orgId = AssetEntry.createAssetEntry(assetId).getOrgID();
@@ -318,17 +456,32 @@ public class ViewsheetChangePlanService {
 
       boolean force = Boolean.TRUE.equals(change.getForce());
       AssetEntry entry = AssetEntry.createAssetEntry(assetId);
+      boolean recycle = isToRecycleBin(change);
+
+      if(recycle) {
+         requireRecyclable(label, entry);
+      }
+
+      // Bug #82281: the server's own delete refuses a dashboard a scheduled task uses, and
+      // force cannot bypass it. Ask that question first (before the force gate, so the no-force
+      // message never points at a flag that cannot help) and refuse at preview.
+      requireNoScheduledTaskUse(label, entry);
       AssetEntry[] dependencies = findDependencies(entry, user);
-      requireForceIfDependent(label, assetId, dependencies, force);
+      requireForceIfDependent(
+         label, ViewsheetChangeRequest.UNIT_VIEWSHEET, assetId, dependencies, force);
 
       String beforeProjection = ViewsheetProjection.projectViewsheet(current);
       auxProjections.put(key, ViewsheetProjection.projectDependencies(dependencies));
-      String description = dependencies.length == 0
+      String description = recycle
+         ? recycleDescription("viewsheet", current.getPath(), dependencies.length,
+                              auxProjections.get(key))
+         : dependencies.length == 0
          ? "delete viewsheet \"" + current.getPath() + "\""
          : "delete viewsheet \"" + current.getPath() + "\" (force: true, " + dependencies.length +
            " dependent asset(s): " +
            auxProjections.get(key) + ")";
-      return new PlanChange(key, entry.getOrgID(), beforeProjection, null,
+      return new PlanChange(key, entry.getOrgID(), beforeProjection,
+                            recycle ? RECYCLE_PROPOSED_VALUE : null,
                             AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_STORAGE, true,
                             description);
    }
@@ -398,8 +551,12 @@ public class ViewsheetChangePlanService {
 
       Sheet current = findWorksheetById(user, assetId);
 
+      if(!ViewsheetChangeRequest.VERB_DELETE.equals(verb)) {
+         requireUnused(label, "toRecycleBin", change.getToRecycleBin());
+      }
+
       if(ViewsheetChangeRequest.VERB_RENAME.equals(verb)) {
-         return resolveWorksheetRename(label, key, assetId, current, change);
+         return resolveWorksheetRename(label, key, assetId, current, change, user, seenKeys);
       }
 
       if(ViewsheetChangeRequest.VERB_UPDATE.equals(verb)) {
@@ -492,7 +649,8 @@ public class ViewsheetChangePlanService {
    }
 
    private PlanChange resolveWorksheetRename(String label, String key, String assetId,
-                                             Sheet current, ViewsheetChangeRequest change)
+                                             Sheet current, ViewsheetChangeRequest change,
+                                             Principal user, Set<String> seenKeys)
       throws Exception
    {
       requireUnused(label, "force", change.getForce());
@@ -522,6 +680,7 @@ public class ViewsheetChangePlanService {
       }
 
       IdentityID owner = global ? null : ViewsheetFolderService.parseOwner(ownerRaw);
+      requireOwnerIsCaller(label, owner, user);
       String newPath = requireNonBlank(label + ".newPath", change.getNewPath());
 
       if(current == null) {
@@ -530,6 +689,8 @@ public class ViewsheetChangePlanService {
             "or may already have been deleted/renamed");
       }
 
+      requireWorksheetRenameTargetFree(label, assetId, newPath, global, owner, user);
+      claimRenameLanding(label, "worksheet", assetId, newPath, global, owner, seenKeys);
       String beforeProjection = ViewsheetProjection.projectWorksheet(current);
       String proposedProjection =
          ViewsheetProjection.projectProposedWorksheetRename(newPath, global, owner);
@@ -568,17 +729,28 @@ public class ViewsheetChangePlanService {
 
       boolean force = Boolean.TRUE.equals(change.getForce());
       AssetEntry entry = AssetEntry.createAssetEntry(assetId);
+      boolean recycle = isToRecycleBin(change);
+
+      if(recycle) {
+         requireRecyclable(label, entry);
+      }
+
       AssetEntry[] dependencies = findDependencies(entry, user);
-      requireForceIfDependent(label, assetId, dependencies, force);
+      requireForceIfDependent(
+         label, ViewsheetChangeRequest.UNIT_WORKSHEET, assetId, dependencies, force);
 
       String beforeProjection = ViewsheetProjection.projectWorksheet(current);
       auxProjections.put(key, ViewsheetProjection.projectDependencies(dependencies));
-      String description = dependencies.length == 0
+      String description = recycle
+         ? recycleDescription("worksheet", current.getPath(), dependencies.length,
+                              auxProjections.get(key))
+         : dependencies.length == 0
          ? "delete worksheet \"" + current.getPath() + "\""
          : "delete worksheet \"" + current.getPath() + "\" (force: true, " + dependencies.length +
            " dependent asset(s): " +
            auxProjections.get(key) + ")";
-      return new PlanChange(key, entry.getOrgID(), beforeProjection, null,
+      return new PlanChange(key, entry.getOrgID(), beforeProjection,
+                            recycle ? RECYCLE_PROPOSED_VALUE : null,
                             AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_STORAGE, true,
                             description);
    }
@@ -629,7 +801,7 @@ public class ViewsheetChangePlanService {
     * AbstractAssetEngine.changeSheetDependents} (Redmine #76459 Part 2; not fixed here, out of scope
     * for this plugin-support service -- see 03-fix.md). {@code DependencyTool.getDependencies} is
     * the established pattern for this exact preflight ({@code
-    * DataSourceChangePlanService.findDependencies}, {@code
+    * former DataSourceChangePlanService.findDependencies}, {@code
     * RepositoryObjectService.checkAssetEntryDependencies}) and, like those callers, is used
     * unfiltered here. Package-visible so {@link ViewsheetChangesetApplyService} re-runs it at apply
     * time (a concurrent change between preview and apply could add a new dependency). */
@@ -641,13 +813,88 @@ public class ViewsheetChangePlanService {
          .toArray(AssetEntry[]::new);
    }
 
+   /**
+    * Bug #82281: refuses a viewsheet delete when a scheduled task uses the dashboard, by calling
+    * the exact predicate the server's {@code ViewsheetService.deleteViewsheet} refuses on
+    * ({@link RecycleUtils#checkScheduledTasks}), so the two cannot drift. That guard throws before
+    * anything is removed and {@code force} is not an input to it. The {@code MessageException} is
+    * converted to an {@code IllegalArgumentException} because the admin controller answers only
+    * that one with a 400 (an unconverted one is a 500 the plugin classifies as a server error).
+    * Package-visible so apply re-checks before entering the mutating call: a refusal after that
+    * point is reported as rollback-failed although nothing was written.
+    */
+   static void requireNoScheduledTaskUse(String label, AssetEntry entry) {
+      try {
+         RecycleUtils.checkScheduledTasks(entry);
+      }
+      catch(MessageException e) {
+         throw new IllegalArgumentException(
+            label + ".assetId: " + e.getMessage() + " -- force: true does not bypass this guard; " +
+            "remove the dashboard from the scheduled task's action(s) first (preview/apply a " +
+            "schedule task change), then delete the dashboard");
+      }
+   }
+
+   /** Bug #82461: the {@code proposedValue} of a recycle delete. A permanent delete keeps {@code
+    * null}, so the plan hash separates the two and flipping {@code toRecycleBin} between preview
+    * and apply is a hash conflict. The plugin recognises the prefix "(moved to the Recycle Bin"
+    * to detect a server that ignores the field. */
+   static final String RECYCLE_PROPOSED_VALUE = "(moved to the Recycle Bin)";
+
+   static boolean isToRecycleBin(ViewsheetChangeRequest change) {
+      return Boolean.TRUE.equals(change.getToRecycleBin());
+   }
+
+   /** Bug #82461: refuses a recycle the server cannot do correctly, at preview and again at apply
+    * (before anything is moved). */
+   static void requireRecyclable(String label, AssetEntry entry) {
+      if(RecycleUtils.isInRecycleBin(entry.getPath())) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: this sheet is already in the Recycle Bin -- use " +
+            "apply_recycle_bin_changes (purge to remove it for good, restore to bring it back)");
+      }
+
+      if(entry.getType() == AssetEntry.Type.VIEWSHEET_SNAPSHOT) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: not supported for a viewsheet snapshot -- omit toRecycleBin " +
+            "for a permanent delete");
+      }
+
+      String currentOrg = OrganizationManager.getInstance().getCurrentOrgID();
+
+      if(entry.getOrgID() != null && currentOrg != null && !entry.getOrgID().equals(currentOrg)) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: recycling is only supported for a sheet of the current " +
+            "organization (this sheet belongs to \"" + entry.getOrgID() + "\", the current " +
+            "organization is \"" + currentOrg + "\") -- switch_organization first, or omit " +
+            "toRecycleBin for a permanent delete");
+      }
+   }
+
+   private static String recycleDescription(String unitLabel, String path, int dependents,
+                                            String dependentProjection)
+   {
+      String text = "move " + unitLabel + " \"" + path + "\" to the Recycle Bin (recoverable: " +
+         "list_recycle_bin_entries shows it and apply_recycle_bin_changes restores it; its " +
+         "bookmarks are kept and restored with it, a shared materialized view is removed and is " +
+         "not rebuilt on restore";
+
+      if(dependents > 0) {
+         text += "; force: true, " + dependents + " dependent asset(s): " + dependentProjection +
+            " -- their references are re-pointed at the recycled copy and re-pointed back on " +
+            "restore";
+      }
+
+      return text + ")";
+   }
+
    /** Package-visible for the same apply-time re-check reason as {@link #findDependencies}. */
-   static void requireForceIfDependent(String label, String assetId, AssetEntry[] dependencies,
-                                       boolean force)
+   static void requireForceIfDependent(String label, String unitKind, String assetId,
+                                       AssetEntry[] dependencies, boolean force)
    {
       if(dependencies.length > 0 && !force) {
          throw new IllegalArgumentException(
-            label + ": viewsheet \"" + assetId + "\" is referenced by " + dependencies.length +
+            label + ": " + unitKind + " \"" + assetId + "\" is referenced by " + dependencies.length +
             " other asset(s) (" + ViewsheetProjection.projectDependencies(dependencies) + ") -- " +
             "refusing to delete without force: true (section 0.2: the wrapped Public API's own " +
             "deleteViewsheet has no way to opt into this check at all -- this area's own preflight " +
@@ -662,6 +909,13 @@ public class ViewsheetChangePlanService {
       throws Exception
    {
       String verb = requireFolderVerb(label, change.getVerb());
+
+      if(change.getToRecycleBin() != null) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: not supported for unitType=\"folder\" -- a folder delete is " +
+            "permanent; toRecycleBin is supported only on a viewsheet or worksheet delete");
+      }
+
       IdentityID owner = resolveOwner(change.getOwner());
 
       if(ViewsheetChangeRequest.VERB_CREATE.equals(verb)) {
@@ -704,9 +958,7 @@ public class ViewsheetChangePlanService {
 
       GetViewsheetFolderResult current = folderService.getFolder(fullPath, owner);
 
-      if(current.found()) {
-         throw new IllegalArgumentException(label + ": folder \"" + fullPath + "\" already exists");
-      }
+      requireFolderCreateTargetFree(label, fullPath, owner);
 
       // Track B/Redmine #76604 Gap5: RepletRegistryService.addRepositoryFolder already accepts
       // alias/description at creation time -- these are optional, may be null/omitted.
@@ -815,30 +1067,77 @@ public class ViewsheetChangePlanService {
       String orgId = orgIdFor(owner);
       String risk;
       String description;
+      String keptNote = keptWorksheetsNote(findFolderWorksheets(normalizedPath, owner, user), user);
 
       if(contents.length == 0) {
          risk = AdminChangeRecord.RISK_LOW;
          description = "delete folder \"" + normalizedPath + "\" -- the folder currently contains " +
-            "no viewsheet or worksheet, so this only removes the empty registry folder label";
+            "no viewsheet, so this only removes the empty registry folder label" +
+            (keptNote.isEmpty() ? "" : " -- " + keptNote);
       }
       else {
          risk = AdminChangeRecord.RISK_HIGH;
+         AssetEntry[] external = findExternalDependents(contents, user);
          description = "delete folder \"" + normalizedPath + "\" -- this PERMANENTLY AND " +
-            "IRRECOVERABLY deletes " + contents.length + " contained viewsheet/worksheet(s) " +
+            "IRRECOVERABLY deletes " + contents.length + " contained viewsheet(s) " +
             "(force: true), recursively including nested folders, with no recycle bin and no undo: " +
             "RepletRegistry.removeFolder's own REMOVE_FOLDER_EVENT is handled by RepletEngine, which " +
             "calls AbstractAssetEngine#removeFolder0/#removeSheet0 to hard-delete every contained " +
-            "asset from storage (bug #76469) -- re-creating the folder afterward only restores an " +
-            "empty label, never the deleted content: " +
-            ViewsheetProjection.projectVisibleContents(contents, visibleContents);
+            "viewsheet from storage (bug #76469) -- re-creating the folder afterward only restores " +
+            "an empty label, never the deleted content: " +
+            ViewsheetProjection.projectVisibleContents(contents, visibleContents) +
+            externalDependentsWarning(external) +
+            (keptNote.isEmpty() ? "" : " -- " + keptNote);
       }
 
       return new PlanChange(key, orgId, beforeProjection, null, risk,
                             AdminChangeRecord.SCOPE_STORAGE, true, description);
    }
 
+   /** Assets OUTSIDE {@code contents} that depend on a contained viewsheet and would be left
+    * broken by a folder delete (the per-asset delete runs the same preflight; the folder cascade
+    * does not). Package-visible so the apply step can repeat it. */
+   AssetEntry[] findExternalDependents(AssetEntry[] contents, Principal user) throws Exception {
+      Set<String> inside = new HashSet<>();
+
+      for(AssetEntry entry : contents) {
+         inside.add(entry.toIdentifier());
+      }
+
+      List<AssetEntry> external = new ArrayList<>();
+
+      for(AssetEntry entry : contents) {
+         for(AssetEntry dep : findDependencies(entry, user)) {
+            if(!inside.contains(dep.toIdentifier())) {
+               external.add(dep);
+            }
+         }
+      }
+
+      return external.toArray(new AssetEntry[0]);
+   }
+
+   static String externalDependentsWarning(AssetEntry[] external) {
+      return external.length == 0 ? "" :
+         " -- WARNING: " + external.length + " asset(s) outside this folder reference contained " +
+         "viewsheets and will be left broken: " + ViewsheetProjection.projectDependencies(external);
+   }
+
+   /** Plain-wording note listing worksheets stored under the same path: a folder delete does not
+    * touch them because a worksheet can be shared by many viewsheets (bug #79871). */
+   String keptWorksheetsNote(AssetEntry[] worksheets, Principal user) {
+      if(worksheets.length == 0) {
+         return "";
+      }
+
+      return worksheets.length + " worksheet(s) stored under the same path are NOT deleted " +
+         "and are kept in place (worksheets can be shared by other viewsheets): " +
+         ViewsheetProjection.projectVisibleContents(worksheets,
+                                                    visibleFolderContents(worksheets, user));
+   }
+
    /** Walks the real {@link AssetRepository} contents of a (registry-normalized) folder path,
-    * recursively, for every viewsheet/worksheet actually stored under it -- the same content
+    * recursively, for every viewsheet actually stored under it -- the same content
     * {@code RepletEngine}'s {@code REMOVE_FOLDER_EVENT} listener destroys when the folder is
     * deleted (bug #76469; {@code RepletRegistry} itself is only a metadata label layer and cannot
     * answer this question on its own). Mirrors the scope/path conversion {@code RepletEngine}
@@ -862,6 +1161,22 @@ public class ViewsheetChangePlanService {
    AssetEntry[] findFolderContents(String normalizedPath, IdentityID owner, Principal user)
       throws Exception
    {
+      return findFolderEntries(normalizedPath, owner, user, AssetEntry.Type.VIEWSHEET);
+   }
+
+   /** Worksheets stored under the same (registry-normalized) folder path. A folder delete does NOT
+    * remove these (a worksheet can be shared by many viewsheets); they are only listed so the plan
+    * and advisory can say they are kept in place (bug #79871). */
+   AssetEntry[] findFolderWorksheets(String normalizedPath, IdentityID owner, Principal user)
+      throws Exception
+   {
+      return findFolderEntries(normalizedPath, owner, user, AssetEntry.Type.WORKSHEET);
+   }
+
+   private AssetEntry[] findFolderEntries(String normalizedPath, IdentityID owner, Principal user,
+                                          AssetEntry.Type type)
+      throws Exception
+   {
       String assetPath = owner != null && normalizedPath.startsWith(Tool.MY_DASHBOARD + "/")
          ? normalizedPath.substring(Tool.MY_DASHBOARD.length() + 1) : normalizedPath;
       int scope = owner != null ? AssetRepository.USER_SCOPE : AssetRepository.GLOBAL_SCOPE;
@@ -872,13 +1187,19 @@ public class ViewsheetChangePlanService {
       try {
          AssetRepository.IGNORE_PERM.set(true);
          entries = assetRepository.getAllEntries(root, user, ResourceAction.READ,
-            new AssetEntry.Selector(AssetEntry.Type.VIEWSHEET, AssetEntry.Type.WORKSHEET));
+            new AssetEntry.Selector(type));
       }
       finally {
          AssetRepository.IGNORE_PERM.remove();
       }
 
-      return entries == null ? new AssetEntry[0] : entries;
+      if(entries == null) {
+         return new AssetEntry[0];
+      }
+
+      return Arrays.stream(entries)
+         .filter(e -> type == AssetEntry.Type.VIEWSHEET ? e.isViewsheet() : e.isWorksheet())
+         .toArray(AssetEntry[]::new);
    }
 
    /** Filters an {@link #findFolderContents} result down to the subset the calling principal can
@@ -919,10 +1240,10 @@ public class ViewsheetChangePlanService {
       if(contents.length > 0 && !force) {
          throw new IllegalArgumentException(
             label + ": folder \"" + normalizedPath + "\" contains " + contents.length +
-            " viewsheet/worksheet(s) (" +
+            " viewsheet(s) (" +
             ViewsheetProjection.projectVisibleContents(contents, visibleContents) +
             ") -- refusing to delete without force: true (folder delete recursively and " +
-            "permanently deletes every contained viewsheet/worksheet, with no recycle bin and no " +
+            "permanently deletes every contained viewsheet, with no recycle bin and no " +
             "undo; bug #76469)");
       }
    }
@@ -958,6 +1279,18 @@ public class ViewsheetChangePlanService {
             label + ": folder \"" + normalizedOld + "\" does not exist");
       }
 
+      // Bug #80355: the rename's landing path is claimed like an entry's own path, and an
+      // already-existing destination is refused (renameFolder has no apply-side guard).
+      if(!normalizedNew.equals(normalizedOld)) {
+         requireFolderRenameTargetFree(label, normalizedNew, owner);
+
+         if(!seenKeys.add(folderKey(normalizedNew, owner))) {
+            throw new IllegalArgumentException(
+               label + ".newPath: duplicate entry for folder \"" + normalizedNew +
+               "\"; a path may appear once per submission, counting a rename's target");
+         }
+      }
+
       GetViewsheetFolderResult proposed = new GetViewsheetFolderResult(
          true, normalizedNew, ViewsheetFolderService.ownerKey(owner), current.alias(),
          current.description());
@@ -965,10 +1298,13 @@ public class ViewsheetChangePlanService {
       String proposedProjection = ViewsheetProjection.projectFolder(proposed);
       String orgId = orgIdFor(owner);
       String description = "rename folder \"" + normalizedOld + "\" to \"" + normalizedNew +
-         "\" -- this rewrites the path/asset-identifier of every viewsheet and worksheet " +
+         "\" -- this rewrites the path/asset-identifier of every viewsheet " +
          "currently stored under this folder (recursively, including nested folders) to match " +
-         "the new folder path; any external reference to those viewsheets by full path or " +
-         "asset-id can go stale as a result";
+         "the new folder path. Worksheets stored under the same folder path are not moved and " +
+         "keep their old path (same as folder delete). StyleBI re-points schedule-task viewsheet actions to the new " +
+         "asset id (ScheduleManager.assetRenamed), so scheduled tasks follow the rename; only " +
+         "references held outside StyleBI (saved URLs, external links or scripts, other " +
+         "automation) that name the old full path or asset-id can go stale as a result";
       return new PlanChange(key, orgId, beforeProjection, proposedProjection,
                             AdminChangeRecord.RISK_LOW, AdminChangeRecord.SCOPE_STORAGE, true,
                             description);

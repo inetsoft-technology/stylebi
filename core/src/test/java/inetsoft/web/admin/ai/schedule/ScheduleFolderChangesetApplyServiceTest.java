@@ -151,7 +151,7 @@ class ScheduleFolderChangesetApplyServiceTest {
    @Test void appliesACreateAndReportsApplied() throws Exception {
       when(folderGateway.folderExists("NewFolder")).thenReturn(false);
       when(folderGateway.findFolder("NewFolder")).thenReturn(new AssetFolder());
-      when(backupService.backup(anyString())).thenReturn("snap-ref");
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
 
       ResolvedPlan preview = planService.resolve(planRequest(createChange(null, "NewFolder")), user);
       ScheduleFolderApplyRequest req =
@@ -161,7 +161,9 @@ class ScheduleFolderChangesetApplyServiceTest {
       ApplyResult result = service.apply(req, user);
 
       assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
-      assertEquals("snap-ref", result.backupRef());
+      // Bug #80650: a create-only plan takes no whole-storage snapshot.
+      assertNull(result.backupRef());
+      verify(backupService, never()).backup(anyString());
       verify(folderGateway).createFolder(eq("NewFolder"), eq(user), any(AtomicBoolean.class));
    }
 
@@ -197,6 +199,47 @@ class ScheduleFolderChangesetApplyServiceTest {
       verify(folderGateway).createFolder(eq("NewFolder"), eq(user), any(AtomicBoolean.class));
       verify(folderGateway).deleteFolder("Missing", user);
       verify(folderGateway).deleteFolder("NewFolder", user);
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #81072: an empty folder delete with an exact undo takes no snapshot
+   // -------------------------------------------------------------------------
+
+   private ApplyResult applyEmptyFolderDelete(boolean ownerInherited) throws Exception {
+      AtomicBoolean deleted = new AtomicBoolean();
+      when(folderGateway.findFolder("A"))
+         .thenAnswer(inv -> deleted.get() ? null : new AssetFolder());
+      when(folderGateway.countChildEntries("A")).thenReturn(0);
+      when(folderGateway.hasExplicitFolderPermission("A")).thenReturn(false);
+      when(folderGateway.isOwnerInherited("A")).thenReturn(ownerInherited);
+      doAnswer(inv -> {
+         deleted.set(true);
+         return null;
+      }).when(folderGateway).deleteFolder("A", user);
+
+      ScheduleFolderChangeRequest delete = deleteChange("A");
+      ResolvedPlan preview = planService.resolve(planRequest(delete), user);
+      ScheduleFolderApplyRequest req =
+         applyRequest(preview.planHash(), preview.taskToken(), delete);
+      req.setReviewOutcome("approved");
+      return service.apply(req, user);
+   }
+
+   @Test void anEmptyInheritedOwnerFolderDeleteTakesNoSnapshot() throws Exception {
+      ApplyResult result = applyEmptyFolderDelete(true);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertNull(result.backupRef());
+      verify(backupService, never()).backup(anyString());
+   }
+
+   @Test void anEmptyFolderDeleteWithoutAProvableUndoStillTakesTheSnapshot() throws Exception {
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      ApplyResult result = applyEmptyFolderDelete(false);
+
+      assertEquals("snap-ref", result.backupRef());
+      verify(backupService).backup(anyString());
    }
 
    // -------------------------------------------------------------------------
@@ -455,13 +498,14 @@ class ScheduleFolderChangesetApplyServiceTest {
          new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER, "Parent",
                         null).toIdentifier()))
          .thenReturn(parentFolder);
-      // The first two calls succeed (folder reports empty, so the plan does not require force):
-      // once for this test's own explicit preview resolve, once for apply()'s own internal
-      // re-resolve of the same plan. The third call -- applyDelete's own re-run of the same
-      // preflight, inside the apply loop -- throws, strictly before deleteFolder's own mutating
-      // call (scheduleService.removeScheduleFolders).
+      // The first four calls succeed (folder reports empty, so the plan does not require force):
+      // each resolve walks the child twice (count, then the waiting-task id collection of bug
+      // #82556), once for this test's own explicit preview resolve and once for apply()'s own
+      // internal re-resolve of the same plan. The fifth call -- applyDelete's own re-run of the
+      // same count preflight, inside the apply loop -- throws, strictly before deleteFolder's own
+      // mutating call (scheduleService.removeScheduleFolders).
       when(realTaskFolderService.getTaskFolder(childEntry.toIdentifier()))
-         .thenReturn(new AssetFolder(), new AssetFolder())
+         .thenReturn(new AssetFolder(), new AssetFolder(), new AssetFolder(), new AssetFolder())
          .thenThrow(new RuntimeException("storage layer failure"));
       when(backupService.backup(anyString())).thenReturn("snap-ref");
 
@@ -577,6 +621,107 @@ class ScheduleFolderChangesetApplyServiceTest {
    }
 
    // -------------------------------------------------------------------------
+   // bug #80085: a verb whose mutating call returned normally but whose post-write check failed
+   // must not be reported as rolled back when the observed state differs from the pre-state.
+   // -------------------------------------------------------------------------
+
+   private ApplyResult applyOne(ScheduleFolderChangeRequest change) throws Exception {
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      ResolvedPlan preview = planService.resolve(planRequest(change), user);
+      ScheduleFolderApplyRequest req = applyRequest(preview.planHash(), preview.taskToken(), change);
+      req.setReviewOutcome("approved");
+      return service.apply(req, user);
+   }
+
+   private static void assertStillChanged(ApplyResult result, String property) {
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(AdminChangeRecord.STATUS_FAILED, result.results().get(0).status());
+      assertNotNull(result.rollbackFailures());
+      assertEquals(property, result.rollbackFailures().get(0).property());
+   }
+
+   @Test void renameWhoseReadBackFailsButSourceIsGoneReportsRollbackFailed() throws Exception {
+      // Preview, apply re-resolve and before-capture see the source; afterwards it is gone and
+      // nothing exists at the requested path (the folder really landed elsewhere).
+      when(folderGateway.findFolder("SRC")).thenReturn(new AssetFolder(), new AssetFolder(),
+                                                       new AssetFolder(), (AssetFolder) null);
+
+      assertStillChanged(applyOne(renameChange("SRC", "PARENT/NEW")), "SRC");
+   }
+
+   @Test void renameWhoseReadBackFailsWithSourceStillInPlaceStaysRolledBack() throws Exception {
+      when(folderGateway.findFolder("SRC")).thenReturn(new AssetFolder());
+
+      ApplyResult result = applyOne(renameChange("SRC", "PARENT/NEW"));
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      assertNull(result.rollbackFailures());
+   }
+
+   @Test void moveWhoseReadBackFailsButSourceIsGoneReportsRollbackFailed() throws Exception {
+      when(folderGateway.folderExists("Target")).thenReturn(true);
+      when(folderGateway.findFolder("Svc")).thenReturn(new AssetFolder(), new AssetFolder(),
+                                                       new AssetFolder(), (AssetFolder) null);
+
+      assertStillChanged(applyOne(moveChange("Svc", "Target")), "Svc");
+   }
+
+   @Test void moveWhoseReadBackFailsWithSourceStillInPlaceStaysRolledBack() throws Exception {
+      when(folderGateway.folderExists("Target")).thenReturn(true);
+      when(folderGateway.findFolder("Svc")).thenReturn(new AssetFolder());
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK,
+                   applyOne(moveChange("Svc", "Target")).status());
+   }
+
+   @Test void createWhoseReadBackFailsAfterTheMutationWasEnteredReportsRollbackFailed()
+      throws Exception
+   {
+      doAnswer(inv -> {
+         ((AtomicBoolean) inv.getArgument(2)).set(true);
+         return null;
+      }).when(folderGateway).createFolder(eq("NewFolder"), eq(user), any(AtomicBoolean.class));
+
+      assertStillChanged(applyOne(createChange(null, "NewFolder")), "NewFolder");
+   }
+
+   @Test void createWhoseReadBackFailsBeforeAnyMutationStaysRolledBack() throws Exception {
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK,
+                   applyOne(createChange(null, "NewFolder")).status());
+   }
+
+   @Test void moveTaskThatLandedInAnotherFolderReportsRollbackFailed() throws Exception {
+      when(folderGateway.taskExists("task1")).thenReturn(true);
+      when(folderGateway.folderExists("Target")).thenReturn(true);
+      when(folderGateway.getTaskPath("task1")).thenReturn("Old", "Old", "Old", "Elsewhere");
+
+      assertStillChanged(applyOne(moveTaskChange("task1", "Target")), "task1");
+   }
+
+   @Test void moveTaskToRootWithNullReadBackPathIsVerified() throws Exception {
+      when(folderGateway.taskExists("task1")).thenReturn(true);
+      when(folderGateway.getTaskPath("task1")).thenReturn("Old", "Old", "Old", (String) null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED,
+                   applyOne(moveTaskChange("task1", "/")).status());
+   }
+
+   @Test void deleteThatLeavesTheFolderWithFewerTasksReportsRollbackFailed() throws Exception {
+      when(folderGateway.findFolder("Gone")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("Gone")).thenReturn(3, 3, 3, 1);
+
+      assertStillChanged(applyOne(deleteChangeForce("Gone")), "Gone");
+   }
+
+   private static ScheduleFolderChangeRequest moveChange(String path, String targetPath) {
+      ScheduleFolderChangeRequest change = new ScheduleFolderChangeRequest();
+      change.setVerb(ScheduleFolderChangeRequest.VERB_MOVE);
+      change.setPath(path);
+      change.setTargetPath(targetPath);
+      return change;
+   }
+
+   // -------------------------------------------------------------------------
    // helpers
    // -------------------------------------------------------------------------
 
@@ -619,6 +764,13 @@ class ScheduleFolderChangesetApplyServiceTest {
       change.setVerb(ScheduleFolderChangeRequest.VERB_CREATE);
       change.setParentPath(parentPath);
       change.setFolderName(folderName);
+      return change;
+   }
+
+   private static ScheduleFolderChangeRequest deleteChange(String path) {
+      ScheduleFolderChangeRequest change = new ScheduleFolderChangeRequest();
+      change.setVerb(ScheduleFolderChangeRequest.VERB_DELETE);
+      change.setPath(path);
       return change;
    }
 

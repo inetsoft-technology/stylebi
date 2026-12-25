@@ -18,7 +18,18 @@
 package inetsoft.web.wiz.binding;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.graph.calc.ValueOfCalc;
+import inetsoft.report.internal.Util;
+import inetsoft.uql.viewsheet.graph.AbstractCalc;
+import inetsoft.web.binding.model.graph.calc.PercentCalcInfo;
+import inetsoft.web.binding.model.graph.calc.ValueOfCalcInfo;
 import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.erm.DataRef;
+import inetsoft.web.composer.vs.dialog.HideColumnsDialogService;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.TableVSAssembly;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.web.binding.model.BindingModel;
 import inetsoft.web.binding.drm.AttributeRefModel;
@@ -135,6 +146,8 @@ public final class TableBindingMutator {
                                DataRefModelFactoryService refModelService)
       throws Exception
    {
+      requireColumnLimit(rvs, model, requireShelf(model, shelf),
+                         fields == null ? 0 : fields.size());
       setShelf(model, shelf, fields, null, null, rvs, source, refModelService);
    }
 
@@ -209,6 +222,7 @@ public final class TableBindingMutator {
          }
       }
 
+      TableAllRows.apply(model, refs, rvs, source);
       pruneOrphanedSuppression(model);
    }
 
@@ -276,6 +290,49 @@ public final class TableBindingMutator {
       }
    }
 
+   /**
+    * Refuses a shelf write that would push the table's or crosstab's total column count past
+    * {@code Util.getOrganizationMaxColumn()}, the limit a drag-drop add already enforces
+    * ({@code VSTableDndService}, {@code VSCrosstabDndService}). The total is the shown details
+    * of a table, or rows + cols + aggregates of a crosstab, as in the drag-drop count.
+    *
+    * <p>Only the public {@code setShelf} and {@code addField} call this, never {@code moveField}
+    * (total-neutral) or {@code removeField}, and it fires only on net growth of the edited shelf,
+    * so a table already over the limit can still be shrunk or reshuffled. {@code rvs == null}
+    * skips the check: there is no live viewsheet to enforce it for, the same as
+    * {@code ChartBindingMutator.requireColumnLimit} with no {@code chartInfo}.
+    */
+   private static void requireColumnLimit(RuntimeViewsheet rvs, BaseTableBindingModel model,
+                                          String shelf, int newShelfCount)
+   {
+      if(rvs == null) {
+         return;
+      }
+
+      int oldShelfCount = read(model, shelf).size();
+
+      if(newShelfCount <= oldShelfCount) {
+         return;
+      }
+
+      int total = newShelfCount - oldShelfCount;
+
+      if(model instanceof CrosstabBindingModel crosstab) {
+         total += size(crosstab.getRows()) + size(crosstab.getCols()) + size(model.getAggregates());
+      }
+      else {
+         total += size(((TableBindingModel) model).getDetails());
+      }
+
+      if(total > Util.getOrganizationMaxColumn()) {
+         throw new IllegalArgumentException(Util.getColumnLimitMessage());
+      }
+   }
+
+   private static int size(List<?> list) {
+      return list == null ? 0 : list.size();
+   }
+
    public static void addField(BaseTableBindingModel model, String shelf, FieldRef field,
                                Integer position)
    {
@@ -313,6 +370,7 @@ public final class TableBindingMutator {
             current.size() + " field(s). Valid positions are 0 to " + current.size() + ".");
       }
 
+      requireColumnLimit(rvs, model, name, current.size() + 1);
       current.add(index, field);
       List<BDimensionRefModel> carried = carriedModels(model, name);
       List<BAggregateRefModel> carriedAggregates = carriedAggregateModels(model, name);
@@ -645,7 +703,7 @@ public final class TableBindingMutator {
          }
       }
 
-      return out;
+      return TableAllRows.report(model, out);
    }
 
    // ── validation ────────────────────────────────────────────────────────────
@@ -678,6 +736,17 @@ public final class TableBindingMutator {
          throw new IllegalArgumentException(
             "Field '" + field.column() + "' carries an aggregate, and the details shelf holds " +
             "ungrouped columns. Put it on the aggregates shelf instead.");
+      }
+
+      // A table's details are plain columns of the base table: the column is looked up by its
+      // literal name at execute time and removed when absent, so a dynamic reference ('=expr' or
+      // '$(X)') would be reported as set and then silently dropped (bug #79256), the same
+      // outcome refuseAggregateCalcFieldOnDetailShelf (#78530) refuses for an aggregate calc field.
+      if("details".equals(shelf) && BindableColumns.isDynamicColumn(field.column())) {
+         throw new IllegalArgumentException(
+            "Field '" + field.column() + "' is a dynamic column reference ('=...' or '$(...)'), " +
+            "and the details shelf binds literal columns only - it would be dropped from the " +
+            "table. Bind a column by its name instead.");
       }
    }
 
@@ -775,7 +844,8 @@ public final class TableBindingMutator {
             }
 
             for(int j = 0; j < previous.size(); j++) {
-               if(!consumed[j] && isExpertPlaceholder(previous.get(j), field.namedGroup()) &&
+               if(!consumed[j] &&
+                  FieldRefFactory.isExpertPlaceholder(previous.get(j), field.namedGroup()) &&
                   matches(previous.get(j), field))
                {
                   consumed[j] = true;
@@ -966,13 +1036,6 @@ public final class TableBindingMutator {
       return -1;
    }
 
-   /** Whether {@code previous} holds an expert group that the read reports as {@code name}. */
-   private static boolean isExpertPlaceholder(BDimensionRefModel previous, String name) {
-      NamedGroupInfoModel group = previous.getNamedGroupInfo();
-      return group != null && group.getType() == XNamedGroupInfo.EXPERT_NAMEDGROUP_INFO &&
-         name.equals(group.getName());
-   }
-
    /** Whether {@code previous} is the same occurrence of the same column as {@code field}. */
    private static boolean matches(BDimensionRefModel previous, FieldRef field) {
       if(previous == null || field.column() == null) {
@@ -1144,10 +1207,84 @@ public final class TableBindingMutator {
             }
          }
 
+         // The legacy percentage was copied from the match above; once the calculator is final,
+         // a nonzero value with no PercentCalcInfo is stale (the factory persists NONE for it) and
+         // would still make isPercent warn about a percent that is gone (bug #79453).
+         if(!(ref.getCalculateInfo() instanceof
+            inetsoft.web.binding.model.graph.calc.PercentCalcInfo))
+         {
+            ref.setPercentage("0");
+         }
+
          out.add(ref);
       }
 
+      if(carried == null) {
+         noteResetCalculators(fields, previous, out);
+      }
+
       return out;
+   }
+
+   /**
+    * A wholesale replace that changes a measure's formula leaves the new measure with no
+    * calculator, because matching is by (column, formula) and the old calculator has no
+    * counterpart to copy from. That reset is the documented contract, but it was silent: say so,
+    * so a caller who changed Sum to Average does not read plain averages as a percentage.
+    *
+    * <p>A previous calculator-bearing (column, formula) that no new aggregate still binds is
+    * paired, per column and in order, with a fresh same-column aggregate that supplied neither
+    * calculateInfo nor an explicit null (the caller named nothing, so the loss is theirs to be
+    * told about). Multi-argument and dynamic formulas are included; only the wording differs.
+    * A calculator that vanishes with no same-column replacement (a removed measure), or a second
+    * vanished calculator with only one fresh aggregate, is not reported here.
+    * Bug #80339.
+    */
+   private static void noteResetCalculators(List<FieldRef> fields,
+                                            List<BAggregateRefModel> previous,
+                                            List<BAggregateRefModel> out)
+   {
+      // The same pairing the carry loop used, so "vanished" and "fresh" cannot disagree with
+      // what was actually inherited when a (column, formula) is bound more than once (#80648).
+      int[] pairs = pairByOccurrence(previous, out);
+      boolean[] claimed = new boolean[previous.size()];
+      List<Integer> fresh = new ArrayList<>();
+
+      for(int i = 0; i < out.size(); i++) {
+         FieldRef field = fields.get(i);
+
+         if(pairs[i] >= 0) {
+            claimed[pairs[i]] = true;
+         }
+         else if(field.calculateInfo() == null && !field.clearsCalculateInfo()) {
+            fresh.add(i);
+         }
+      }
+
+      for(int p = 0; p < previous.size(); p++) {
+         BAggregateRefModel old = previous.get(p);
+
+         if(claimed[p] || old.getCalculateInfo() == null) {
+            continue;
+         }
+
+         for(int j = 0; j < fresh.size(); j++) {
+            int at = fresh.get(j);
+
+            if(!columnOf(out.get(at)).equalsIgnoreCase(columnOf(old))) {
+               continue;
+            }
+
+            fresh.remove(j);
+            String raw = fields.get(at).aggregate();
+            String change = raw == null ? "to the default formula" : "to " + raw;
+            notes().add(NOTE_PREFIX + "the calculator on '" + columnOf(old) + "' (" +
+               calculatorName(old.getCalculateInfo()) + ") was removed, because its formula " +
+               "changed from " + old.getFormula() + " " + change + " and this write did not " +
+               "name calculateInfo. Send calculateInfo to set one.");
+            break;
+         }
+      }
    }
 
    /** Whether {@code previous} is the same occurrence of the same measure as {@code field}. */
@@ -1245,6 +1382,30 @@ public final class TableBindingMutator {
                                                         List<BAggregateRefModel> incoming,
                                                         int index)
    {
+      int at = partnerIndex(previous, incoming, index);
+      return at < 0 ? null : previous.get(at);
+   }
+
+   /**
+    * For each incoming aggregate, the index of the previous aggregate it is the same occurrence
+    * of, or -1 when it has none. Stateless: the k-th incoming duplicate of a (column, formula)
+    * pairs with the k-th previous one, so carrying state and reporting a loss share one rule.
+    */
+   static int[] pairByOccurrence(List<BAggregateRefModel> previous,
+                                 List<BAggregateRefModel> incoming)
+   {
+      int[] pairs = new int[incoming.size()];
+
+      for(int i = 0; i < pairs.length; i++) {
+         pairs[i] = partnerIndex(previous, incoming, i);
+      }
+
+      return pairs;
+   }
+
+   private static int partnerIndex(List<BAggregateRefModel> previous,
+                                   List<BAggregateRefModel> incoming, int index)
+   {
       BAggregateRefModel field = incoming.get(index);
       int occurrence = 0;
 
@@ -1254,13 +1415,13 @@ public final class TableBindingMutator {
          }
       }
 
-      for(BAggregateRefModel candidate : previous) {
-         if(matches(candidate, field) && occurrence-- == 0) {
-            return candidate;
+      for(int p = 0; p < previous.size(); p++) {
+         if(matches(previous.get(p), field) && occurrence-- == 0) {
+            return p;
          }
       }
 
-      return null;
+      return -1;
    }
 
    private static boolean sameMeasure(BAggregateRefModel a, BAggregateRefModel b) {
@@ -1377,6 +1538,112 @@ public final class TableBindingMutator {
       }
 
       return formula + "(" + column + ")";
+   }
+
+   /**
+    * Marks each {@code details} shelf {@link FieldRef} with whether its column currently renders,
+    * per {@link TableVSAssemblyInfo#getHiddenColumns()} -- the read side of {@link
+    * #setFieldVisibility}. {@code get_table_binding} was blind to this state before (see
+    * bug-76807): {@link #read} only ever reads {@code
+    * TableBindingModel.getDetails()}, which has no visibility concept of its own.
+    *
+    * <p>A hidden column is <em>absent</em> from {@code details} to begin with -- {@link
+    * TableBindingModel}'s constructor builds it only from {@link
+    * TableVSAssembly#getColumnSelection()}, the shown side, disjoint by construction from {@code
+    * getHiddenColumns()}. So this does not just re-mark the existing list: it merges in every
+    * hidden column {@code details} is missing, at the position {@link
+    * HideColumnsDialogService#getOrderedColumns} recorded for it. Without this merge a hidden
+    * field vanishes from {@code get_table_binding} instead of reporting {@code visible: false}
+    * -- the exact silent-disappearance class of bug bug-76807 exists to close, just reopened on
+    * the read side.
+    *
+    * <p>The resulting {@code details} index is the column's slot in the <em>full</em> (shown and
+    * hidden) order, and {@code addField}'s {@code position} on a Table reads the same order, so
+    * an index read here and written back names the same slot. Hidden positions are absolute
+    * indexes into that order: they are re-stamped by {@code addField} and {@code removeField} but not
+    * when shown columns are reordered, inserted or removed by other writes, so a column shown again later may land beside a
+    * different neighbour than the one it was hidden next to.
+    */
+   static void enrichTableVisibility(TableVSAssembly table,
+                                     Map<String, List<FieldRef>> shelfFields,
+                                     DataRefModelFactoryService refModelService)
+   {
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) table.getVSAssemblyInfo();
+      ColumnSelection hiddenCols = info.getHiddenColumns();
+      Set<String> hidden = new HashSet<>();
+      Enumeration<DataRef> refs = hiddenCols.getAttributes();
+
+      while(refs.hasMoreElements()) {
+         DataRef href = refs.nextElement();
+         hidden.add(refKey(href));
+      }
+
+      List<FieldRef> details = shelfFields.get("details");
+      List<FieldRef> enriched = details == null ? new ArrayList<>() : new ArrayList<>(details);
+      Set<String> present = new HashSet<>();
+
+      for(int i = 0; i < enriched.size(); i++) {
+         FieldRef field = enriched.get(i);
+         present.add(field.column());
+         enriched.set(i, field.withVisible(!hidden.contains(field.column())));
+      }
+
+      Map<String, FieldRef> hiddenFields = new LinkedHashMap<>();
+      Enumeration<DataRef> hiddenRefs = hiddenCols.getAttributes();
+
+      while(hiddenRefs.hasMoreElements()) {
+         DataRef ref = hiddenRefs.nextElement();
+
+         if(present.contains(refKey(ref))) {
+            continue;
+         }
+
+         ColumnRef col = (ColumnRef) ref.clone();
+         col.setApplyingAlias(false);
+         ColumnRefModel model = (ColumnRefModel) refModelService.createDataRefModel(col);
+         hiddenFields.put(refKey(ref),
+                          fieldOf(model, "details").withVisible(false));
+      }
+
+      // a hidden column reads back at the position it will return to when shown
+      List<FieldRef> ordered = new ArrayList<>();
+      Map<String, FieldRef> byName = new HashMap<>();
+
+      for(FieldRef field : enriched) {
+         byName.put(field.column(), field);
+      }
+
+      for(DataRef ref : HideColumnsDialogService.getOrderedColumns(info.getColumnSelection(),
+                                                                   hiddenCols))
+      {
+         FieldRef field = byName.remove(refKey(ref));
+
+         if(field == null) {
+            field = hiddenFields.remove(refKey(ref));
+         }
+
+         if(field != null) {
+            ordered.add(field);
+         }
+      }
+
+      for(FieldRef field : enriched) {
+         if(byName.containsKey(field.column())) {
+            ordered.add(field);
+         }
+      }
+
+      ordered.addAll(hiddenFields.values());
+      shelfFields.put("details", ordered);
+   }
+
+   /**
+    * The key {@link FieldRef#column()} reports a Table column under: the column's own name,
+    * entity-qualified when it has an entity, never its alias.
+    */
+   static String refKey(DataRef ref) {
+      return ref instanceof ColumnRef column && column.getDataRef() != null
+         ? column.getDataRef().getName() : ref.getName();
    }
 
    static FieldRef fieldOf(DataRefModel ref, String shelf) {
@@ -1558,7 +1825,7 @@ public final class TableBindingMutator {
       BDimensionRefModel dimension = requireDimension(model, shelf, column, index);
 
       if(sort != null && !blank(sort.sortByField())) {
-         requireKnownMeasure(model, sort.sortByField(), "sortByField");
+         requireKnownMeasure(model, sort.sortByField(), "sortByField", false);
       }
 
       if(dimension.isTimeSeries() && ChartBindingMutator.overridesAscending(sort) &&
@@ -1587,7 +1854,14 @@ public final class TableBindingMutator {
       if(ranking != null && !"none".equalsIgnoreCase(ranking.mode()) &&
          !blank(ranking.measure()))
       {
-         requireKnownMeasure(model, ranking.measure(), "measure");
+         requireKnownMeasure(model, ranking.measure(), "measure", true);
+
+         String canonical = canonicalRankingMeasure(model, ranking.measure());
+
+         if(!canonical.equals(ranking.measure())) {
+            ranking = new DimensionSortRanking.Ranking(
+               ranking.mode(), ranking.n(), canonical, ranking.others());
+         }
       }
 
       DimensionSortRanking.applyRanking(dimension, ranking);
@@ -1747,6 +2021,195 @@ public final class TableBindingMutator {
       return null;
    }
 
+   /**
+    * Bug #79450: refuses a CHANGE / VALUE-OF calculator whose target dimension a crosstab cannot
+    * compute, instead of letting the engine throw "Error loading data" for it. Run on the final
+    * model of a write, so a write that repairs the shape passes. Only shapes demonstrated to fail
+    * are refused; a target that cannot be classified is never refused.
+    *
+    * <ul>
+    *   <li>from 4-7 (Previous Year/Quarter/Week/Month), target a date part level
+    *       (month_of_year, ...) or a non-date dimension, on rows or cols: the engine throws.
+    *   <li>rows only, from 4 on a year target followed by a month dimension: every cell is blank.
+    *   <li>on rows or cols, a shift that is not a whole number of the target's buckets (Bug
+    *       #80016): the engine looks the shifted date up among the target's own values, which are
+    *       one bucket apart, so no key matches and every cell is blank. That is year with from
+    *       5/6/7, quarter with from 6/7, and month with from 6. Week and finer are never refused.
+    * </ul>
+    *
+    * A full-date target nested under an outer full-date dimension with from 4/5 is probably
+    * blank too (the lookup keeps the outer value) but that is not verified, so it only adds a
+    * warning to {@link #drainNotes}.
+    *
+    * @throws IllegalArgumentException naming the field, the calculator and the level
+    */
+   public static void refuseUnsupportedCalculatorTarget(BaseTableBindingModel model) {
+      if(!(model instanceof CrosstabBindingModel crosstab) || crosstab.getAggregates() == null) {
+         return;
+      }
+
+      List<BDimensionRefModel> rows = crosstab.getRows() == null ? List.of() : crosstab.getRows();
+      List<BDimensionRefModel> cols = crosstab.getCols() == null ? List.of() : crosstab.getCols();
+
+      for(BAggregateRefModel agg : crosstab.getAggregates()) {
+         if(!(agg.getCalculateInfo() instanceof ValueOfCalcInfo calc) ||
+            calc.getFrom() < ValueOfCalc.PREVIOUS_YEAR || calc.getFrom() > ValueOfCalc.PREVIOUS_MONTH)
+         {
+            continue;
+         }
+
+         List<BDimensionRefModel> axis = null;
+         int index = -1;
+         String target = calc.getColumnName();
+
+         if(target == null || target.isBlank()) {
+            axis = !rows.isEmpty() ? rows : cols;
+            index = axis.size() - 1;
+         }
+         else if(AbstractCalc.ROW_INNER.equals(target.trim())) {
+            axis = rows;
+            index = rows.size() - 1;
+         }
+         else if(AbstractCalc.COLUMN_INNER.equals(target.trim())) {
+            axis = cols;
+            index = cols.size() - 1;
+         }
+         else {
+            for(List<BDimensionRefModel> candidate : List.of(rows, cols)) {
+               for(int i = 0; i < candidate.size(); i++) {
+                  if(target.trim().equalsIgnoreCase(candidate.get(i).getFullName())) {
+                     axis = candidate;
+                     index = i;
+                  }
+               }
+            }
+         }
+
+         if(axis == null || index < 0) {
+            continue;
+         }
+
+         BDimensionRefModel dim = axis.get(index);
+         int level = calculatorTargetLevel(dim);
+
+         if(level == LEVEL_UNKNOWN) {
+            continue;
+         }
+
+         String name = agg.getFullName() != null ? agg.getFullName() : agg.getColumnValue();
+         String where = "'" + (dim.getFullName() != null ? dim.getFullName() : dim.getColumnValue()) + "'";
+         boolean onRows = axis == rows;
+         String reason = null;
+         String advice = null;
+
+         if(level == LEVEL_NON_DATE) {
+            reason = where + " is not a date";
+         }
+         else if((level & XConstants.PART_DATE_GROUP) != 0) {
+            reason = where + " is bound at " + DateLevels.name(String.valueOf(level)) +
+               ", a date part";
+         }
+         else if(CalculatorShift.smallerThanBucket(level, calc.getFrom())) {
+            reason = where + " is bound at " + DateLevels.name(String.valueOf(level)) +
+               ", a bucket the " + CalculatorShift.previousName(calc.getFrom()) + " shift does not land on, so " +
+               "every cell would be blank";
+            advice = CalculatorShift.advice(calc.getFrom());
+         }
+         else if(onRows && level == XConstants.YEAR_DATE_GROUP &&
+            calc.getFrom() == ValueOfCalc.PREVIOUS_YEAR && followedByMonth(axis, index))
+         {
+            reason = where + " is bound at year with a month dimension after it, so every " +
+               "cell would be blank";
+         }
+
+         if(reason != null) {
+            throw new IllegalArgumentException(
+               "calculateInfo.from " + calc.getFrom() + " (" + CalculatorShift.previousName(calc.getFrom()) +
+               ") on " + name + " cannot be computed: its calculator dimension " + reason +
+               (advice != null ? ". " + advice :
+                  ". Use a flat full-date level that matches the calculator (for Previous " +
+                  "Month, rows = [the date field at month level], which compares January with " +
+                  "the previous December) or remove the calculateInfo."));
+         }
+
+         warnNestedFullDateTarget(name, calc.getFrom(), axis, index, level, where);
+      }
+   }
+
+   /**
+    * Warns, without refusing, about a quarter or month target with from 4/5 that sits after an
+    * outer full-date dimension: the previous-period lookup replaces only the target value of the
+    * tuple, so the shifted date probably has no key. Inferred from the year + month rule, not
+    * verified live. From 7 on an inner month is deliberately not warned (it computes, with a
+    * blank January).
+    */
+   private static void warnNestedFullDateTarget(String name, int from, List<BDimensionRefModel> axis,
+                                                int index, int level, String where)
+   {
+      if((level != XConstants.QUARTER_DATE_GROUP && level != XConstants.MONTH_DATE_GROUP) ||
+         from != ValueOfCalc.PREVIOUS_YEAR && from != ValueOfCalc.PREVIOUS_QUARTER)
+      {
+         return;
+      }
+
+      for(int i = 0; i < index; i++) {
+         int outer = calculatorTargetLevel(axis.get(i));
+
+         if(outer != LEVEL_UNKNOWN && outer != LEVEL_NON_DATE &&
+            (outer & XConstants.PART_DATE_GROUP) == 0 && outer != XConstants.NONE_DATE_GROUP)
+         {
+            notes().add(WARNING_PREFIX + "calculateInfo.from " + from + " (" + CalculatorShift.previousName(from) +
+               ") on " + name + " may render blank: " + where + " is a full-date dimension " +
+               "nested under another full-date dimension, and the previous-period lookup keeps " +
+               "the outer value. Check the result; a flat date dimension computes.");
+            return;
+         }
+      }
+   }
+
+   private static final int LEVEL_UNKNOWN = Integer.MIN_VALUE;
+   private static final int LEVEL_NON_DATE = Integer.MIN_VALUE + 1;
+
+   /** The numeric date level of a calculator target, LEVEL_NON_DATE, or LEVEL_UNKNOWN. */
+   private static int calculatorTargetLevel(BDimensionRefModel dim) {
+      String level = dim.getDateLevel() == null ? null : dim.getDateLevel().trim();
+
+      if(level != null && !level.isEmpty() && !DateLevels.isDynamicValue(level)) {
+         try {
+            int value = Integer.parseInt(level);
+
+            if(value >= 0) {
+               return value;
+            }
+         }
+         catch(NumberFormatException ignored) {
+            return LEVEL_UNKNOWN;
+         }
+      }
+      else if(level != null && !level.isEmpty()) {
+         return LEVEL_UNKNOWN;
+      }
+
+      String type = dim.getDataType();
+
+      if(type == null || type.isEmpty()) {
+         return LEVEL_UNKNOWN;
+      }
+
+      // no level (or none): the raw value, a Date for a date column
+      return XSchema.isDateType(type) ? XConstants.NONE_DATE_GROUP : LEVEL_NON_DATE;
+   }
+
+   private static boolean followedByMonth(List<BDimensionRefModel> axis, int index) {
+      for(int i = index + 1; i < axis.size(); i++) {
+         if(calculatorTargetLevel(axis.get(i)) == XConstants.MONTH_DATE_GROUP) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    private static boolean isPercent(BAggregateRefModel agg) {
       if(agg.getCalculateInfo() instanceof inetsoft.web.binding.model.graph.calc.PercentCalcInfo) {
          return true;
@@ -1792,7 +2255,7 @@ public final class TableBindingMutator {
             continue;
          }
 
-         if(field.column().equalsIgnoreCase(measure)) {
+         if(field.column().equalsIgnoreCase(measure) || namesRankableCalculator(field, measure)) {
             return true;
          }
 
@@ -1843,6 +2306,64 @@ public final class TableBindingMutator {
       "nthmostfrequent", "pthpercentile", "first", "last");
 
    /**
+    * The name {@code VSAggregateRef.getFullName(true)} renders for a measure whose calculator
+    * is percent of total, up to but not including the closing parenthesis, or {@code null} for
+    * any other measure. A ranking is kept by {@code VSAssemblyInfoHandler.validateTopN} only when
+    * it equals this name (case-sensitively); any other spelling silently falls back to the first
+    * aggregate. The prefix depends on the crosstab's current {@code percentageBy}, so it is read
+    * from the live calculator, never assumed. Limited to percent of total, the one calculator
+    * proven against a rendered result; the previous-period "value of" calculators also sort by
+    * value but are not covered.
+    */
+   private static String rankableCalculatorBase(FieldRef field) {
+      CalculateInfo calc = field.calculateInfo();
+
+      return calc instanceof PercentCalcInfo && calc.isSupportSortByValue() &&
+         !blank(calc.getPrefix()) &&
+         field.aggregate() != null && field.column() != null
+         ? calc.getPrefix() + field.aggregate() + "(" + field.column() : null;
+   }
+
+   /** Whether {@code measure} is the calculator-prefixed full name of {@code field}. */
+   private static boolean namesRankableCalculator(FieldRef field, String measure) {
+      String base = rankableCalculatorBase(field);
+
+      return base != null && measure != null &&
+         ((base + ")").equalsIgnoreCase(measure) ||
+          MULTI_ARG_FORMULA_NAMES.contains(field.aggregate().toLowerCase()) &&
+          measure.regionMatches(true, 0, base + ", ", 0, base.length() + 2) &&
+          measure.trim().endsWith(")"));
+   }
+
+   /**
+    * The spelling {@code validateTopN} compares a ranking measure with, when {@code measure}
+    * names the calculator-prefixed full name of a bound measure in any case, or {@code measure}
+    * unchanged. {@code validateTopN} compares with a case-sensitive {@code equals}, so storing the
+    * typed text would let a mis-cased name pass the check above and then fall back to the first
+    * aggregate silently. A two-column form keeps its second column as typed: {@code FieldRef}
+    * carries no second column to rebuild it from.
+    */
+   private static String canonicalRankingMeasure(BaseTableBindingModel model, String measure) {
+      if(measure == null) {
+         return null;
+      }
+
+      for(FieldRef field : read(model, "aggregates")) {
+         if(!namesRankableCalculator(field, measure)) {
+            continue;
+         }
+
+         String base = rankableCalculatorBase(field);
+         String typed = measure.trim();
+
+         return (base + ")").equalsIgnoreCase(typed) ? base + ")"
+            : base + ", " + typed.substring(base.length() + 2);
+      }
+
+      return measure;
+   }
+
+   /**
     * Refuses a {@code sortByField}/{@code measure} that names no aggregate bound on this
     * assembly's aggregates shelf. Ranking or sorting by an unresolvable measure is accepted
     * silently downstream and renders a plausible-but-arbitrary result (the ranking condition
@@ -1856,18 +2377,26 @@ public final class TableBindingMutator {
     * FieldRef} carries no second-column or N value to reconstruct the exact full name the
     * product would render.
     *
+    * <p>A fourth shape is accepted for {@code ranking} only: the calculator-prefixed full name
+    * of a measure whose calculator sorts by value (e.g. {@code "% of total by row: Sum(Qty)"},
+    * see {@link #rankableCalculatorBase}), the one spelling {@code validateTopN} keeps. A sort
+    * resolves the plain column name instead, so the prefixed name is refused there with that
+    * hint.
+    *
     * <p>A {@code "$(ComponentName)"} dynamic value (bug #76766) is exempt from all of this: it
     * resolves against a live Form component's value at render time, not against this assembly's
     * bound aggregates now, and {@code BDimensionRefModel.createDataRef()} already writes it into
     * {@code VSDimensionRef}'s own dynamic-value-aware setters unconditionally. Checked with
-    * {@link #isVariableValue}, matching {@code VSUtil.isVariableValue}'s own narrower shape
-    * rather than also allowing a {@code "=script"} expression ({@code VSUtil.isDynamicValue}):
-    * the plugin surface calling this endpoint only ever sends the {@code "$(...)"} form for
-    * {@code sortByField}/{@code measure} today, so accepting only that form keeps this gate
-    * catching an accidental {@code "="}-prefixed value the same way it always has.
+    * {@link #isVariableValue}, matching {@code VSUtil.isVariableValue}'s own narrower shape.
+    *
+    * <p>A {@code "=script"} expression (bug #82314) is exempt too, for a {@code ranking} measure
+    * only: the Composer's ranking pane offers Value/Variable/Expression on the ranking measure,
+    * and the viewsheet sandbox evaluates the script at render time, so it cannot be checked
+    * against the bound aggregates now. {@code sortByField} stays {@code "$(...)"}-only, so this
+    * gate keeps catching an accidental {@code "="}-prefixed sort measure the way it always has.
     */
    private static void requireKnownMeasure(BaseTableBindingModel model, String measure,
-                                           String param)
+                                           String param, boolean ranking)
    {
       if(!shelvesOf(model).contains("aggregates")) {
          throw new IllegalArgumentException(
@@ -1892,9 +2421,27 @@ public final class TableBindingMutator {
                multiArgPrefixes.add(field.aggregate() + "(" + field.column() + ",");
             }
          }
+
+         String calculatorBase = rankableCalculatorBase(field);
+
+         if(calculatorBase != null && ranking) {
+            known.add(calculatorBase + ")");
+
+            if(MULTI_ARG_FORMULA_NAMES.contains(field.aggregate().toLowerCase())) {
+               multiArgPrefixes.add(calculatorBase + ", ");
+            }
+         }
+         else if(calculatorBase != null && namesRankableCalculator(field, measure)) {
+            throw new IllegalArgumentException(
+               "'" + param + "' is '" + measure + "', the calculator-prefixed name of a bound " +
+               "measure, which is accepted for a ranking. A sort takes the column name '" +
+               field.column() + "'.");
+         }
       }
 
-      if(isVariableValue(measure)) {
+      if(isVariableValue(measure) ||
+         ranking && measure != null && measure.trim().startsWith("=") && measure.trim().length() > 1)
+      {
          return;
       }
 

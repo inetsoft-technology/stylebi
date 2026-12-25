@@ -22,6 +22,7 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.TextInputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.web.wiz.pairing.EditorContext;
@@ -156,9 +157,14 @@ class ScriptReadServiceTest {
       // G2 Task 8 gave worksheetExpression/worksheetCondition real Locations (served by
       // WorksheetScriptService), so they now belong in this list alongside calcField.
       // worksheetConditionValue (stylebi#4654's second review, finding 1) is the same story.
+      // vsConditionValue and dynamicValue (Bug #80459) are served by the draft-push path of the
+      // viewsheet script API. worksheetVariableDefault, vsHyperlinkExpression and
+      // worksheetSqlQuery are the three draft-only dialog kinds added last in that bug.
       assertEquals(List.of("viewsheetOnInit", "viewsheetOnLoad", "assemblyMain", "assemblyOnClick",
                            "calcField", "worksheetExpression", "worksheetCondition",
-                           "worksheetConditionValue"),
+                           "worksheetConditionValue", "vsConditionValue", "dynamicValue",
+                           "worksheetVariableDefault", "vsHyperlinkExpression",
+                           "worksheetSqlQuery"),
                    ScriptGrammar.supportedKinds());
    }
 
@@ -307,6 +313,29 @@ class ScriptReadServiceTest {
    }
 
    /**
+    * An ordinary session cannot read_script a calc field, so its current expression has to ride on
+    * the list entry -- edit_calc_field replaces the whole formula and the caller must see it first.
+    */
+   @Test
+   void aCalcFieldTargetCarriesItsExpression() {
+      List<ScriptTargetInfo> all = service.list(runtimeWithSqlAndJsCalcFields());
+
+      assertEquals("field['PRICE'] - field['COST']", calcNamed(all, "Margin").expression());
+      assertEquals("PRICE * 0.2", calcNamed(all, "TaxRate").expression());
+   }
+
+   @Test
+   void everyNonCalcTargetReportsNoExpression() {
+      List<ScriptTargetInfo> others = service.list(runtimeWithSqlAndJsCalcFields()).stream()
+         .filter(t -> !"calcField".equals(t.kind()))
+         .toList();
+
+      assertFalse(others.isEmpty(), "the fixture must carry non-calc targets to discriminate");
+      assertTrue(others.stream().allMatch(t -> t.expression() == null),
+                 "expression must be absent: " + others);
+   }
+
+   /**
     * Neither flag is meaningful off a calc field, so the other four kinds report null rather than
     * a default that reads as an answer — {@code sql=false} on an onInit script would claim the
     * viewsheet's initializer is "JavaScript, not SQL", which is not a distinction it has.
@@ -376,5 +405,28 @@ class ScriptReadServiceTest {
       JoinSession wholeSheet = paneSession(null);
 
       assertEquals(service.list(rvs).size(), service.list(rvs, wholeSheet).size());
+   }
+
+   /** Bug #83617: a TextInput's onClick script is the Script tab's onEnter, and says so. */
+   @Test
+   void textInputOnClickTargetIsNamedAfterItsOnEnterScript() {
+      TextInputVSAssembly input = mock(TextInputVSAssembly.class);
+      TextInputVSAssemblyInfo inputInfo = new TextInputVSAssemblyInfo();
+      inputInfo.setOnClick("go()");
+      when(input.getName()).thenReturn("TextInput1");
+      when(input.getVSAssemblyInfo()).thenReturn(inputInfo);
+
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getViewsheetInfo()).thenReturn(new ViewsheetInfo());
+      when(vs.getAssemblies()).thenReturn(new Assembly[]{ input });
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+
+      ScriptTargetInfo target = find(service.list(rvs), "assemblyOnClick", "TextInput1");
+
+      assertTrue(target.label().contains("onEnter"), target.label());
+      assertTrue(target.runsWhen().contains("onEnter"), target.runsWhen());
+      assertEquals("TextInput1 onClick", find(service.list(runtime()), "assemblyOnClick", "Text1")
+         .label().replace("Text1", "TextInput1"), "a plain Text keeps the onClick wording");
    }
 }

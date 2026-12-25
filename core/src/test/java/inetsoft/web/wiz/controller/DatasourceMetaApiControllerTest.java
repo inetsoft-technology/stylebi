@@ -17,7 +17,14 @@
  */
 package inetsoft.web.wiz.controller;
 
+import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.SRPrincipal;
 import inetsoft.uql.XRepository;
+import inetsoft.uql.util.XSessionService;
+import inetsoft.web.composer.model.LoadAssetTreeNodesEvent;
+import inetsoft.web.composer.model.LoadAssetTreeNodesValidator;
+import inetsoft.web.composer.model.TreeNodeModel;
+import inetsoft.sree.security.ResourceAction;
 import inetsoft.web.portal.controller.database.DataSourceService;
 import inetsoft.web.wiz.model.FkIntegrityResponse;
 import inetsoft.web.wiz.model.osi.OsiDataset;
@@ -28,11 +35,18 @@ import inetsoft.web.wiz.service.MetadataApiService;
 import inetsoft.web.wiz.service.UnsupportedDatasourceException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import java.security.Principal;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mockStatic;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -46,6 +60,67 @@ import static org.mockito.Mockito.when;
  */
 @Tag("core")
 class DatasourceMetaApiControllerTest {
+
+   /**
+    * {@code /v1/datasources} answers "which datasources may this user read" -- wiz-services' whole
+    * datasource ACL is built on it. The check is made with the request principal, which carries
+    * the real user's roles and groups, so a datasource the user cannot read is not listed.
+    */
+   @Test
+   void listDatasources_listsOnlyWhatTheRequestPrincipalMayRead() throws Exception {
+      try(MockedStatic<XSessionService> session = mockSessionService()) {
+         XRepository xrepository = mock(XRepository.class);
+         DataSourceService dataSourceService = mock(DataSourceService.class);
+         DatasourceMetaApiController controller = new DatasourceMetaApiController(
+            mock(MetadataApiService.class), xrepository, dataSourceService, mock(FkIntegrityService.class));
+         SRPrincipal wiz = wizPrincipal();
+
+         when(xrepository.getDataSourceFullNames()).thenReturn(new String[] { "Open", "Locked" });
+         when(dataSourceService.checkPermission(any(String.class), eq(ResourceAction.READ), any(Principal.class)))
+            .thenAnswer(inv -> "Open".equals(inv.getArgument(0)));
+
+         List<Map<String, String>> result = controller.listDatasources(wiz);
+
+         assertEquals(List.of("Open"), result.stream().map(e -> e.get("name")).toList());
+         ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
+         verify(dataSourceService).checkPermission(eq("Locked"), eq(ResourceAction.READ), asked.capture());
+         assertSame(wiz, asked.getValue());
+      }
+   }
+
+   /** The annotation picker's tree, {@code /datasets/asset_tree}, is built for the request principal too. */
+   @Test
+   void getNodes_buildsTheTreeForTheRequestPrincipal() throws Exception {
+      try(MockedStatic<XSessionService> session = mockSessionService()) {
+         MetadataApiService metadataService = mock(MetadataApiService.class);
+         DatasourceMetaApiController controller = new DatasourceMetaApiController(
+            metadataService, mock(XRepository.class), mock(DataSourceService.class), mock(FkIntegrityService.class));
+         SRPrincipal wiz = wizPrincipal();
+         TreeNodeModel tree = TreeNodeModel.builder().build();
+         LoadAssetTreeNodesValidator validator = mock(LoadAssetTreeNodesValidator.class);
+         when(validator.treeNodeModel()).thenReturn(tree);
+         when(metadataService.getNodes(any(), any())).thenReturn(validator);
+
+         assertSame(tree, controller.getNodes(LoadAssetTreeNodesEvent.builder().build(), wiz));
+
+         ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
+         verify(metadataService).getNodes(any(), asked.capture());
+         assertSame(wiz, asked.getValue());
+      }
+   }
+
+   private static SRPrincipal wizPrincipal() {
+      SRPrincipal principal = new SRPrincipal(
+         new IdentityID("alice", "host-org"), new IdentityID[0], new String[0], "host-org", 7L);
+      principal.setProperty("wiz", "true");
+      return principal;
+   }
+
+   private static MockedStatic<XSessionService> mockSessionService() {
+      MockedStatic<XSessionService> mocked = mockStatic(XSessionService.class);
+      mocked.when(XSessionService::getService).thenReturn(new XSessionService());
+      return mocked;
+   }
 
    @Test
    void getDatabaseTableMeta_passesRequestAndPrincipalThroughUnchanged() throws Exception {

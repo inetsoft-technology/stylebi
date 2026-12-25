@@ -105,6 +105,8 @@ import { TabularQueryDialog } from "../../dialog/ws/tabular-query-dialog.compone
 import { SQLQueryDialog } from "../../../widget/dialog/sql-query-dialog/sql-query-dialog.component";
 import { ImportCSVDialog } from "../../dialog/ws/import-csv-dialog.component";
 import { ConnectToClaudeComponent } from "../wiz/connect-to-claude.component";
+import { ComposerClientService } from "../composer-client.service";
+import { SqlAgentPairing } from "../wiz/editor-context";
 import { FormsModule } from "@angular/forms";
 import { ToolbarGroup } from "../../../widget/toolbar/toolbar-group/toolbar-group.component";
 
@@ -160,6 +162,15 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @Input() showHelpButton = false;
    @Input() wsWizard: boolean;
    @Input() focusedTab: ComposerTabModel;
+   /**
+    * The page's Composer connection, which the link icon's pairing is minted on (Bug #82242): one
+    * code pairs the whole Composer tab, with or without open sheets.
+    */
+   @Input() composerClient: ComposerClientService;
+   /** Whether an agent is connected to this Composer tab (Bug #82242). */
+   @Input() composerAgentConnected: boolean = false;
+   /** Who the connected agent acts as, for the link icon's tooltip. */
+   @Input() composerAgentOwner: string | null = null;
    @Output() onCopy: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onCut: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onPaste: EventEmitter<Sheet> = new EventEmitter<Sheet>();
@@ -205,6 +216,8 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    @ViewChild("vpmPrincipalDialog") vpmPrincipalDialog: TemplateRef<any>;
    @ViewChild("newWSDialog") newWSDialog: TemplateRef<any>;
    @ViewChildren(NgbDropdown) dropdowns: QueryList<NgbDropdown>;
+   @ViewChild("wizConnectDropdown") wizConnectDropdown: NgbDropdown;
+   @ViewChild(ConnectToClaudeComponent) connectToClaude: ConnectToClaudeComponent;
    scriptTreeModel: ScriptPaneTreeModel;
    variableInputDialogModel: VariableInputDialogModel;
    tabularDataSourceTypes: TabularDataSourceTypeModel[];
@@ -213,6 +226,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    selectedDatabaseDataSource: string;
    selectDataSourceModel: SelectDataSourceDialogModel;
    newTableName: string;
+   private _sqlAgentPairing: SqlAgentPairing | null = null;
    editCollapsed: boolean = false;
    previewCollapsed: boolean = false;
    fullScreen: boolean = false;
@@ -348,6 +362,22 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
                }
             });
       });
+   }
+
+   get connectedTooltipText(): string {
+      return this.composerAgentOwner
+         ? `_#(js:AI connected) (${this.composerAgentOwner})`
+         : "_#(js:AI connected)";
+   }
+
+   get connectAriaLabel(): string {
+      return this.composerAgentConnected ? this.connectedTooltipText : "_#(js:Connect AI)";
+   }
+
+   /** The sheet the user is looking at, sent with a Composer pairing mint (Bug #82242). */
+   get focusedRuntimeId(): string | null {
+      return (this.isWorksheet || this.isViewsheet) && this.sheet?.runtimeId
+         ? this.sheet.runtimeId : null;
    }
 
    ngOnDestroy(): void {
@@ -995,6 +1025,32 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
 
             this.onOpenImportDialog.emit(false);
          });
+   }
+
+   /**
+    * The pairing of a NEW database query dialog: the pre-assigned table name, still to be created.
+    * Memoized on (runtimeId, newTableName): the dialog sits in an ng-template, so a fresh object per
+    * change-detection pass would raise ExpressionChangedAfterItHasBeenChecked.
+    */
+   get sqlAgentPairing(): SqlAgentPairing | null {
+      const runtimeId = this.sheet?.runtimeId;
+      const socketConnection = this.sheet?.socketConnection;
+
+      if(!runtimeId || !socketConnection || !this.newTableName) {
+         return null;
+      }
+
+      const current = this._sqlAgentPairing;
+
+      if(!current || current.runtimeId !== runtimeId || current.table !== this.newTableName ||
+         current.socketConnection !== socketConnection)
+      {
+         this._sqlAgentPairing = {
+            runtimeId, socketConnection, table: this.newTableName, pending: true
+         };
+      }
+
+      return this._sqlAgentPairing;
    }
 
    newDatabaseQuery(dataSource: string, showMashUp: boolean , successCallback?: (model?: any) => void,

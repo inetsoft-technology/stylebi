@@ -300,6 +300,13 @@ public class DataCycleManager
             }
 
             DataCycleId cycle = new DataCycleId(asset.getName(), asset.getOrgId());
+
+            // the cycle was deleted after the key listing; skip it rather than build a task
+            // for a cycle that no longer exists (Bug #79265)
+            if(!storage.contains(assetId, orgId)) {
+               continue;
+            }
+
             IdentityID identityID = new IdentityID(XPrincipal.SYSTEM, orgId);
             ScheduleTask task = new ScheduleTask(
                TASK_PREFIX + cycle.name, ScheduleTask.Type.CYCLE_TASK);
@@ -307,10 +314,18 @@ public class DataCycleManager
             task.setRemovable(false);
             task.setEnabled(asset.isEnabled());
             task.setOwner(identityID);
-            task.setCycleInfo(getCycleInfo(cycle.name, cycle.orgId));
 
-            for(int i = 0; i < getConditionCount(cycle.name, cycle.orgId); i++) {
-               task.addCondition(getCondition(cycle.name, cycle.orgId, i));
+            // Take the cycle info and conditions from the asset read above. Re-reading them
+            // per call (getCycleInfo/getConditionCount/getCondition each hit storage) lets a
+            // concurrent removeDataCycle empty the conditions between the count and the
+            // indexed read, which threw ArrayIndexOutOfBoundsException "0 >= 0" and aborted
+            // the whole regeneration (Bug #79265).
+            task.setCycleInfo(asset.getInfo());
+
+            if(asset.getConditions() != null) {
+               for(ScheduleCondition condition : asset.getConditions()) {
+                  task.addCondition(condition);
+               }
             }
 
             generateMVActions(task, cycle.name, tasks, orgId);
@@ -381,7 +396,6 @@ public class DataCycleManager
       task2.setOwner(task.getOwner());
       CycleInfo cycleInfo = task.getCycleInfo();
       task2.setCycleInfo(cycleInfo);
-      task2.addCondition(new CompletionCondition(task.getTaskId()));
 
       for(MVDef def : mvs) {
          if(!cycle.equals(def.getCycle())) {
@@ -401,6 +415,18 @@ public class DataCycleManager
       }
 
       if(task2.getActionCount() > 0) {
+         if(task.getActionCount() == 0) {
+            // No base MV in this cycle, so Stage 1 is never registered and a completion
+            // condition on it could never be met. Fire Stage 2 at the cycle's own time
+            // (Bug #81817).
+            for(int i = 0; i < task.getConditionCount(); i++) {
+               task2.addCondition(task.getCondition(i));
+            }
+         }
+         else {
+            task2.addCondition(new CompletionCondition(task.getTaskId()));
+         }
+
          tasks.add(task2);
       }
    }
@@ -810,6 +836,14 @@ public class DataCycleManager
    }
 
    /**
+    * Check if the specified data cycle exists. A stored data cycle without any condition exists
+    * too, so this checks the storage entry rather than the conditions.
+    */
+   public boolean containsDataCycle(String name, String orgId) {
+      return getIndexedStorage().contains(getCycleEntry(name, orgId).toIdentifier(), orgId);
+   }
+
+   /**
     * Get the total number of the data cycles.
     */
    public int getDataCycleCount() {
@@ -1148,8 +1182,18 @@ public class DataCycleManager
          null, orgId);
    }
 
+   /**
+    * Called when the shared indexed storage changed, possibly by another cluster node. The
+    * extension tasks held by {@link ScheduleManager} are node-local, so when a data cycle changed
+    * (deleted, renamed, conditions/enabled/notification edited) the changed org's extension
+    * tasks must be regenerated and reloaded here, otherwise this node keeps listing stale cycle
+    * tasks until a local reload happens (Bug #81275).
+    */
    @Override
    public void storageRefreshed(StorageRefreshEvent event) {
+      // use the org id of the changed key itself (not the thread's current org, which is
+      // lower-cased), one reload per org even if the event carries several changes
+      Set<String> orgIds = new LinkedHashSet<>();
       boolean changed = false;
 
       for(TimestampIndexChange change : event.getChanges()) {
@@ -1158,12 +1202,39 @@ public class DataCycleManager
 
             if(entry != null && entry.getType() == AssetEntry.Type.DATA_CYCLE) {
                changed = true;
+
+               if(entry.getOrgID() != null) {
+                  orgIds.add(entry.getOrgID());
+               }
             }
          }
       }
 
-      if(changed) {
-         refresh();
+      if(!changed) {
+         return;
+      }
+
+      // cloud-runner nodes are short-lived task executors; their Ignite client may be shutting
+      // down (see propertyChange)
+      if(System.getProperty("ScheduleTaskRunner") != null) {
+         return;
+      }
+
+      // never let an exception escape into the storage event dispatch
+      try {
+         if(orgIds.isEmpty()) {
+            generateTasks(null, null, true, false);
+         }
+         else {
+            for(String orgId : orgIds) {
+               generateTasks(null, new Organization(new IdentityID(orgId, orgId)), true, false);
+            }
+         }
+
+         mvManager.setDefaultCycle(getDefaultCycle());
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to refresh data cycle tasks after storage change", ex);
       }
    }
 

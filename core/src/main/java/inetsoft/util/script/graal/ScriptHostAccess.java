@@ -158,6 +158,16 @@ public final class ScriptHostAccess {
       "java.lang.Package",
       "java.lang.Compiler",
       "java.util.ServiceLoader",
+      // Bug #79846: Formatter(String fileName) creates/truncates a server file with
+      // script-chosen content, and out() hands back the raw java.io Writer. Use
+      // String.format instead. The type deny also covers Formatter instances.
+      "java.util.Formatter",
+      // Bug #79846: ICC_Profile.write(String) creates/overwrites a server file and
+      // getInstance(String) opens any path (existence oracle). The type deny covers
+      // subclass instances; the subclass names are listed so lookups fail by name too.
+      "java.awt.color.ICC_Profile",
+      "java.awt.color.ICC_ProfileRGB",
+      "java.awt.color.ICC_ProfileGray",
       "java.awt.Desktop",
       // Bug #78490: Toolkit.getImage/createImage(String) read a local image file
       "java.awt.Toolkit",
@@ -239,8 +249,33 @@ public final class ScriptHostAccess {
    // be a type Java.type returned. The wrappers use only what they captured when
    // installed, so a script that changes a built-in prototype cannot change them.
    private static final String TYPE_LOOKUP_CHECK_JS =
-      "(function(allowed) {" +
+      "(function(allowed, guarded, ops) {" +
       "  var J = Java, javaType = J.type, javaTo = J.to, isType = J.isType, TE = TypeError;" +
+      // Bug #79860: a class that declares JVM-global mutators is handed to the script
+      // as a stand-in that omits them. Everything the stand-in code uses is captured here
+      // as a value, and the host class is held only by the Java function inv, never passed
+      // to a function a script can replace, so no script-visible built-in is a way to it.
+      "  var hasInst = Symbol.hasInstance, defProp = Object.defineProperty;" +
+      "  var freeze = Object.freeze;" +
+      "  var cache = Object.create(null);" +
+      "  var guard = function(members, inv) {" +
+      "     var F = function() { return inv(2, '', ...arguments); };" +
+      "     var method = function(k) {" +
+      "        defProp(F, k, {value: function() { return inv(0, k, ...arguments); }," +
+      "           enumerable: true});" +
+      "     };" +
+      "     var member = function(k) {" +
+      "        defProp(F, k, {get: function() { return inv(1, k); }, enumerable: true});" +
+      "     };" +
+      "     for(var i = 0; i < members.length; i++) {" +
+      "        var m = members[i];" +
+      "        if(m.charAt(0) === 'm') { method(m.substring(2)); } else { member(m.substring(2)); }" +
+      "     }" +
+      "     defProp(F, hasInst, {value: function(x) { return inv(3, '', x); }});" +
+      // the stand-in is cached per context, so keep scripts from adding state to it
+      "     freeze(F.prototype); freeze(F);" +
+      "     return F;" +
+      "  };" +
       "  var check = function(name) {" +
       "     if(typeof name !== 'string') {" +
       "        throw new TE('Java.type expects one string argument');" +
@@ -250,8 +285,12 @@ public final class ScriptHostAccess {
       "     }" +
       "  };" +
       "  Object.defineProperty(J, 'type', {value: function type(name) {" +
-      "     check(name); return javaType(name); }," +
-      "     writable: false, configurable: false, enumerable: false});" +
+      "     check(name); var c = cache[name];" +
+      "     if(c !== undefined) { return c; }" +
+      "     var m = guarded(name);" +
+      "     if(m === null) { return javaType(name); }" +
+      "     return (cache[name] = guard(m, ops(name, javaType))); }," +
+      "writable: false, configurable: false, enumerable: false});" +
       "  Object.defineProperty(J, 'to', {value: function to(value, name) {" +
       "     if(arguments.length < 2) { return javaTo(value); }" +
       "     if(!isType(name)) { check(name); }" +
@@ -668,6 +707,48 @@ public final class ScriptHostAccess {
                                      b -> b != null,
                                      ScriptFunction::toStringValue,
                                      HostAccess.TargetMappingPrecedence.LOWEST)
+                  // Rhino parity: a script value bound to a boolean parameter was
+                  // coerced via ScriptRuntime.toBoolean (JS truthiness), so scripts
+                  // pass 1/0, a string or an object where a boolean is declared --
+                  // e.g. table.setActionVisible('Edit', 1). GraalJS accepts only a
+                  // JS boolean for a boolean parameter (primitive or Boolean
+                  // wrapper alike). ScriptFunction.coerce restores this for our own
+                  // scriptable dispatch, but a raw host object, host constructor and
+                  // HostBeanProxy setter go through GraalJS interop, so the same
+                  // coercion is declared here and shares
+                  // ScriptFunction.toBooleanValue. Rhino truthiness applies, so the
+                  // string 'false' is true. (Bug #81683)
+                  //
+                  // NON-null sources only, all at LOWEST (the last pass of overload
+                  // selection). Never LOW: that is the loose tier where the default
+                  // Object conversion lives, so a LOW mapping would re-target
+                  // foo(Object) calls to foo(boolean). There is deliberately no null
+                  // mapping either: it would turn a null/undefined bound to a Boolean
+                  // wrapper (null = "unset", e.g. IntervalElement.setVisualStacked)
+                  // into false. So null/undefined bound to a primitive boolean on
+                  // this path still throws, as before; the omitted-argument-is-false
+                  // behaviour (#75525) stays specific to ScriptFunction.
+                  //
+                  // Accepted consequence, same as the Double -> Integer mapping
+                  // below: a numeric argument to a type declaring both a boolean and
+                  // a String (or int, for a fractional number) overload of the same
+                  // arity now reports "Multiple applicable overloads" instead of
+                  // quietly binding to the String/int one, because the mappings
+                  // land on this same final tier and neither is more specific.
+                  .targetTypeMapping(Number.class, Boolean.class,
+                                     n -> n != null,
+                                     ScriptFunction::toBooleanValue,
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(String.class, Boolean.class,
+                                     str -> str != null,
+                                     ScriptFunction::toBooleanValue,
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  // objects, arrays, dates and host values: always truthy
+                  .targetTypeMapping(Value.class, Boolean.class,
+                                     v -> v != null && !v.isNull() && !v.isBoolean()
+                                        && !v.isNumber() && !v.isString(),
+                                     v -> Boolean.TRUE,
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
                   // Rhino parity: Rhino narrowed a JS number to whatever primitive
                   // the selected overload declared, so a script could build a Java
                   // object from a computed, non-integral value. GraalJS refuses
@@ -746,7 +827,121 @@ public final class ScriptHostAccess {
                   .targetTypeMapping(Double.class, Long.class,
                                      ScriptHostAccess::isFractional,
                                      Double::longValue,
-                                     HostAccess.TargetMappingPrecedence.LOWEST);
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  // Rhino parity: a script string bound to a numeric parameter was
+                  // coerced via ScriptRuntime.toNumber (Math.pow('2','3') == 8), an
+                  // array or plain object bound to a String parameter via
+                  // ScriptRuntime.toString, and an array bound to a Collection
+                  // parameter converted to a list. GraalJS refuses all of these on
+                  // the raw host path (host object, Java.type static, constructor),
+                  // which ScriptFunction.coerce does not cover. Shares
+                  // JavaClassProxy.toNumber and ScriptFunction.toStringValue. (Bug #81889)
+                  //
+                  // All at LOWEST except Collection, so an exact or wider overload
+                  // (o(String) / o(int) / o(Object)) still wins. A string converts
+                  // only when it matches the numeric-literal grammar of
+                  // JavaClassProxy.toNumber (#75807: hex or decimal; blank, 'abc',
+                  // NaN/Infinity and Java-only forms like '12f' stay refused, one
+                  // rule for constructors and methods), and to int/long only when
+                  // also a finite integral value in range, so a
+                  // fractional or non-numeric string still prefers a double overload
+                  // and otherwise stays refused rather than truncating or clamping.
+                  // Short and Byte follow the int/long rule (whole number in range).
+                  // Float converts only a string whose parsed double value a float
+                  // holds unchanged: any string would make the float overload the more
+                  // specific one and hijack Math.abs('-3.7') and the
+                  // Color(int,int,int) vs Color(float,float,float) choice. Even so,
+                  // for an exactly representable string such as '1.5' the float
+                  // overload of a float/double pair wins (Math.ulp('1.5') equals
+                  // Math.ulp(1.5), the same as the number path); an inexact string
+                  // ('0.1') stays refused for a float-only parameter, which Rhino
+                  // rounded.
+                  //
+                  // Accepted consequence, same as the Number -> Boolean mapping
+                  // above: a numeric-looking string argument to a type declaring
+                  // both a boolean and an int/long (or a whole-number float)
+                  // overload of the same arity now reports "Multiple applicable
+                  // overloads" instead of binding the boolean one, because both
+                  // land on this final tier.
+                  //
+                  // #82093: Short, Byte and Float strings stay LOWEST too. A higher
+                  // tier would let them beat an Object overload (String.valueOf('1.50')
+                  // would bind valueOf(float) and return "1.5"). Consequence, the same
+                  // as boolean|int above: m(boolean|short)('5') and
+                  // m(boolean|float)('1.5') report "Multiple applicable overloads"
+                  // (Rhino bound short / float, main bound boolean).
+                  .targetTypeMapping(String.class, Double.class,
+                                     str -> str != null
+                                        && JavaClassProxy.toNumber(str) != null,
+                                     str -> JavaClassProxy.toNumber(str).doubleValue(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(String.class, Integer.class,
+                                     str -> str != null
+                                        && integralString(str, Integer.MIN_VALUE,
+                                                          Integer.MAX_VALUE),
+                                     str -> JavaClassProxy.toNumber(str).intValue(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(String.class, Long.class,
+                                     str -> str != null
+                                        && integralString(str, -0x1p53, 0x1p53),
+                                     str -> JavaClassProxy.toNumber(str).longValue(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(String.class, Short.class,
+                                     str -> str != null
+                                        && integralString(str, Short.MIN_VALUE,
+                                                          Short.MAX_VALUE),
+                                     str -> JavaClassProxy.toNumber(str).shortValue(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(String.class, Byte.class,
+                                     str -> str != null
+                                        && integralString(str, Byte.MIN_VALUE,
+                                                          Byte.MAX_VALUE),
+                                     str -> JavaClassProxy.toNumber(str).byteValue(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(String.class, Float.class,
+                                     str -> str != null && exactFloatString(str),
+                                     str -> JavaClassProxy.toNumber(str).floatValue(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  // #82139: a number or a string is deliberately NOT converted to a
+                  // java.util.Date parameter; pass new Date(n) or a JS Date. GraalJS
+                  // host instanceof shares the conversion path, so a Number -> Date
+                  // mapping would make 0 instanceof java.util.Date true. 13.8 returned
+                  // 0 for new TimeScale(date, 45000), which appears to be the same
+                  // String... fields fallback (not verified on Rhino); use new Date(45000).
+                  //
+                  // a JS or host Date has the JS toString text (Rhino did the same);
+                  // only a String parameter, Object/Date/Instant overloads still win.
+                  // LOWEST, not LOW: the Date -> Instant conversion sits on the LOW
+                  // tier, so at LOW a (String|Instant) pair would turn ambiguous.
+                  // The cost is the boolean collision above: a Date given to a
+                  // (boolean|String) pair, e.g. Boolean.valueOf(new Date(0)), now
+                  // reports "Multiple applicable overloads" (main bound the boolean
+                  // one, Rhino the String one).
+                  .targetTypeMapping(Value.class, String.class,
+                                     v -> v != null && v.isDate()
+                                        && v.hasMember("toString"),
+                                     v -> v.getMember("toString").execute().asString(),
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(Value.class, String.class,
+                                     v -> v != null && v.hasArrayElements() && !v.isHostObject(),
+                                     ScriptHostAccess::joinArray,
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  // only a plain JS object: a Date, RegExp, Map, host object,
+                  // function or proxy has its own string form and stays refused
+                  .targetTypeMapping(Value.class, String.class,
+                                     v -> v != null && !v.isNull() && v.hasMembers()
+                                        && !v.hasArrayElements() && !v.isHostObject()
+                                        && !v.isProxyObject() && !v.canExecute()
+                                        && !v.isDate() && !v.isException()
+                                        && v.getMetaObject() != null
+                                        && "Object".equals(
+                                           v.getMetaObject().getMetaSimpleName()),
+                                     v -> "[object Object]",
+                                     HostAccess.TargetMappingPrecedence.LOWEST)
+                  .targetTypeMapping(Value.class, Collection.class,
+                                     v -> v != null && v.hasArrayElements(),
+                                     v -> v.as(List.class),
+                                     HostAccess.TargetMappingPrecedence.LOW);
 
                // Bug #77521: classFilter() is consulted only when a script looks a
                // class up by name. A Class value an allowed API returns (or an
@@ -985,7 +1180,110 @@ public final class ScriptHostAccess {
    public static void installTypeLookupCheck(Context context, Predicate<String> filter) {
       Value install = context.eval(Source.create("js", TYPE_LOOKUP_CHECK_JS));
       install.execute((ProxyExecutable) args -> args.length > 0 && args[0].isString() &&
-         isTypeNameAllowed(args[0].asString(), filter));
+                         isTypeNameAllowed(args[0].asString(), filter),
+                      (ProxyExecutable) args -> args.length > 0 && args[0].isString()
+                         ? guardedStaticMembers(args[0].asString()) : null,
+                      (ProxyExecutable) args -> guardedHostOps(args[0].asString(), args[1]));
+   }
+
+   /**
+    * The operations of a guarded class's stand-in, as a function the stand-in code calls:
+    * inv(op, member, args...) with op 0 = invoke a static method, 1 = read a
+    * static field or nested type, 2 = construct, 3 = instanceof. Only the members
+    * {@link #guardedStaticMembers} lists are served. The host class is looked up here
+    * and held only by the returned function. (Bug #79860)
+    */
+   private static ProxyExecutable guardedHostOps(String name, Value javaType) {
+      Value host = javaType.execute(name);
+      Set<String> allowed = new HashSet<>(Arrays.asList(guardedStaticMembers(name)));
+
+      return args -> {
+         int op = args[0].asInt();
+         int count = args.length - 2;
+         String member = args[1].isString() ? args[1].asString() : "";
+
+         Object[] params = new Object[count];
+
+         for(int i = 0; i < count; i++) {
+            params[i] = args[2 + i];
+         }
+
+         switch(op) {
+         case 0:
+            if(allowed.contains("m:" + member)) {
+               return host.invokeMember(member, params);
+            }
+
+            break;
+         case 1:
+            if(allowed.contains("f:" + member)) {
+               return host.getMember(member);
+            }
+
+            break;
+         case 2:
+            try {
+               return host.newInstance(params);
+            }
+            catch(UnsupportedOperationException ex) {
+               // an abstract class or a type deny: a proxy function must not leave with a
+               // UOE (Truffle's -ea interop assertions turn it into an AssertionError), #77919
+               throw new IllegalStateException(
+                  "instantiate on " + name + " failed due to: Message not supported.");
+            }
+         case 3:
+            // only a host object can be an instance: null, undefined, primitives and
+            // script objects are not, whatever the meta-object test says for them
+            return count > 0 && args[2].isHostObject() && host.isMetaInstance(args[2]);
+         default:
+         }
+
+         throw new IllegalArgumentException("Unsupported member: " + member);
+      };
+   }
+
+   /**
+    * For a class that declares or inherits a JVM-wide default setter
+    * ({@code TimeZone.setDefault}, {@code Locale.setDefault}), a mutator that changes
+    * the default for every user, the static members a script may use, as "m:name" for
+    * a method and "f:name" for a field or nested type; null for any other class.
+    * Graal 24.1.2 cannot deny a single member, and these classes are needed for their
+    * instances, so {@code Java.type} hands out a stand-in with these members only.
+    * The host class is reachable from a script only through that stand-in, so every
+    * route (detached reference, bracket access, {@code with}, the legacy shim,
+    * {@code importClass}, a subclass's inherited static) sees the same members.
+    * (Bug #79860)
+    */
+   private static String[] guardedStaticMembers(String name) {
+      Class<?> cls = LegacyJavaShim.tryLoad(name);
+
+      if(cls == null || !java.util.TimeZone.class.isAssignableFrom(cls) &&
+         !java.util.Locale.class.isAssignableFrom(cls))
+      {
+         return null;
+      }
+
+      Set<String> members = new TreeSet<>();
+
+      for(java.lang.reflect.Method method : cls.getMethods()) {
+         if(java.lang.reflect.Modifier.isStatic(method.getModifiers()) &&
+            !"setDefault".equals(method.getName()))
+         {
+            members.add("m:" + method.getName());
+         }
+      }
+
+      for(java.lang.reflect.Field field : cls.getFields()) {
+         if(java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+            members.add("f:" + field.getName());
+         }
+      }
+
+      for(Class<?> nested : cls.getClasses()) {
+         members.add("f:" + nested.getSimpleName());
+      }
+
+      return members.toArray(new String[0]);
    }
 
    /**
@@ -1211,6 +1509,69 @@ public final class ScriptHostAccess {
     */
    private static boolean fitsInInt(double d) {
       return d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE;
+   }
+
+   /**
+    * Whether a string is a finite whole number inside [min, max] under Rhino
+    * ToNumber (blank is 0), so narrowing to int/long loses nothing. (#81889)
+    */
+   private static boolean integralString(String str, double min, double max) {
+      Number n = JavaClassProxy.toNumber(str);
+
+      if(n == null) {
+         return false;
+      }
+
+      double d = n.doubleValue();
+      return !Double.isNaN(d) && !Double.isInfinite(d) && d == Math.rint(d)
+         && d >= min && d <= max;
+   }
+
+   /** Whether a numeric string parses to a finite double that a float holds unchanged. */
+   private static boolean exactFloatString(String str) {
+      Number n = JavaClassProxy.toNumber(str);
+
+      if(n == null) {
+         return false;
+      }
+
+      double d = n.doubleValue();
+      return !Double.isNaN(d) && !Double.isInfinite(d) && d == (double) (float) d;
+   }
+
+   /**
+    * Rhino Array.prototype.toString: elements joined with commas, null/undefined
+    * empty, nested arrays flattened the same way. (#81889)
+    */
+   private static String joinArray(Value arr) {
+      StringBuilder sb = new StringBuilder();
+
+      for(long i = 0; i < arr.getArraySize(); i++) {
+         if(i > 0) {
+            sb.append(',');
+         }
+
+         Value e = arr.getArrayElement(i);
+
+         if(e.isNull()) {
+            continue;
+         }
+
+         if(e.hasArrayElements()) {
+            sb.append(joinArray(e));
+         }
+         else if(e.isString()) {
+            sb.append(e.asString());
+         }
+         else if(e.isNumber()) {
+            sb.append(ScriptFunction.toStringValue(e.as(Number.class)));
+         }
+         else {
+            sb.append(e.toString());
+         }
+      }
+
+      return sb.toString();
    }
 
    /**

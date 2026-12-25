@@ -28,6 +28,8 @@ import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.DependencyHandler;
 import inetsoft.uql.asset.sync.DependencyTransformer;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
 import inetsoft.web.admin.ai.RollbackFailure;
@@ -40,6 +42,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.quality.Strictness;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -86,7 +89,10 @@ class ScriptLibraryChangesetApplyServiceTest {
    void setUp() throws Exception {
       lenient().when(libManagerProvider.getManager(any(Principal.class))).thenReturn(lib);
       scriptLibraryService = new ScriptLibraryService(libManagerProvider, securityEngine);
+      // the save gate's syntax check needs the live script engine, absent here; these tests are about
+      // plan/apply behavior, not text validity (ScriptLibraryValidatorTest and the bad-input cases cover that)
       planService = new ScriptLibraryChangePlanService(scriptLibraryService);
+      planService.setSyntaxChecker(text -> {});
       service = new ScriptLibraryChangesetApplyService(planService, scriptLibraryService,
                                                        libManagerProvider, backupService);
 
@@ -149,7 +155,189 @@ class ScriptLibraryChangesetApplyServiceTest {
          eq("return callee();"), isNull(), eq(expectedEntry));
    }
 
+   /*
+    * Bug #83315: an apply wrote only an AdminChangeRecord, never the ActionRecord Modification
+    * History lists. A rollback writes no ActionRecord (the UI has no undo to mirror).
+    */
+
+   /** What the product audit saw: the constructor arguments plus later status/error setters. */
+   static final class Rec {
+      Rec(List<?> a) {
+         user = (String) a.get(0);
+         action = (String) a.get(1);
+         object = (String) a.get(2);
+         type = (String) a.get(3);
+         status = (String) a.get(5);
+         error = (String) a.get(6);
+      }
+
+      Rec copy(Rec o) {
+         user = o.user;
+         action = o.action;
+         object = o.object;
+         type = o.type;
+         status = o.status;
+         error = o.error;
+         return this;
+      }
+
+      String user, action, object, type, status, error;
+   }
+
+   /** Constructs ActionRecords as mocks that track the arguments and setters, writes go to records. */
+   static org.mockito.MockedConstruction<ActionRecord> trackRecords(
+      Audit audit, List<Rec> records)
+   {
+      Map<ActionRecord, Rec> state = new java.util.IdentityHashMap<>();
+      doAnswer(i -> records.add(new Rec(List.of("", "", "", "", "", "", "")).copy(
+         state.get(i.<ActionRecord>getArgument(0))))).when(audit).auditAction(any(), any());
+      return mockConstruction(ActionRecord.class, (m, ctx) -> {
+         Rec r = new Rec(ctx.arguments());
+         state.put(m, r);
+         doAnswer(i -> { r.status = i.getArgument(0); return null; }).when(m).setActionStatus(anyString());
+         doAnswer(i -> { r.error = i.getArgument(0); return null; }).when(m).setActionError(anyString());
+      });
+   }
+
+   private List<Rec> audited(ScriptLibraryApplyRequest req)
+      throws Exception
+   {
+      List<Rec> records = new ArrayList<>();
+      Audit audit = mock(Audit.class);
+
+      try(var ctor = trackRecords(audit, records);
+          MockedStatic<Audit> auditStatic = mockStatic(Audit.class))
+      {
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+         service.apply(req, user);
+      }
+
+      return records;
+   }
+
+   private void assertRecord(Rec r, String action, String object, String status) {
+      assertEquals(action, r.action);
+      assertEquals(object, r.object);
+      assertEquals("script", r.type);
+      assertEquals(status, r.status);
+      assertEquals("alice", r.user);
+   }
+
+   @Test void applyOfACreateWritesACreateActionRecord() throws Exception {
+      when(user.getName()).thenReturn("alice");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_CREATE, "fn");
+      c.setText("return 1;");
+      List<Rec> records = audited(applyRequest(hashOf(c), null, null, c));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "Script Function/fn", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test void applyOfAnUpdateWritesAnEditActionRecord() throws Exception {
+      when(user.getName()).thenReturn("alice");
+      scripts.put("fn", "return 1;");
+      comments.put("fn", "old");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_UPDATE, "fn");
+      c.setDescription("new");
+      List<Rec> records = audited(applyRequest(hashOf(c), null, null, c));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "edit", "Script Function/fn", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test void applyOfARenameWritesARenameActionRecordNamedFromTheOldName() throws Exception {
+      when(user.getName()).thenReturn("alice");
+      scripts.put("old", "function old() { return 1; }");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_RENAME, "old");
+      c.setNewName("newName");
+      List<Rec> records = audited(applyRequest(hashOf(c), null, null, c));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "rename", "Scripts/old", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertTrue(records.get(0).error.contains("Scripts/newName"));
+   }
+
+   @Test void applyOfADeleteWritesADeleteActionRecord() throws Exception {
+      when(user.getName()).thenReturn("alice");
+      scripts.put("fn", "return 1;");
+      comments.put("fn", "d");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_DELETE, "fn");
+      List<Rec> records;
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         String hash = hashOf(c);
+         records = audited(applyRequest(hash, "ok", true, c));
+      }
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Scripts/fn", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test void applyWhoseVerificationFailsWritesAFailureActionRecord() throws Exception {
+      when(user.getName()).thenReturn("alice");
+      scripts.put("fn", "return 1;");
+      comments.put("fn", "d");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_DELETE, "fn");
+      doAnswer(inv -> null).when(lib).removeScript("fn");
+      List<Rec> records;
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         records = audited(applyRequest(hashOf(c), "ok", true, c));
+      }
+
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Scripts/fn", ActionRecord.ACTION_STATUS_FAILURE);
+   }
+
+   @Test void applyRefusedBeforeAnyMutationWritesNoActionRecord() throws Exception {
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_CREATE, "fn");
+      c.setText("return 1;");
+      ScriptLibraryApplyRequest stale = applyRequest("not-the-real-hash", null, null, c);
+      Audit audit = mock(Audit.class);
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class)) {
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+         assertThrows(AdminChangesetApplyService.PlanHashMismatchException.class,
+                      () -> service.apply(stale, user));
+      }
+
+      verifyNoInteractions(audit);
+   }
+
+   @Test void aRollbackWritesNoActionRecordBeyondTheApplyRows() throws Exception {
+      when(user.getName()).thenReturn("alice");
+      scripts.put("keep", "return 1;");
+      comments.put("keep", "desc");
+      ScriptLibraryChangeRequest create = change(ScriptLibraryChangeRequest.VERB_CREATE, "newScript");
+      create.setText("return 2;");
+      ScriptLibraryChangeRequest delete = change(ScriptLibraryChangeRequest.VERB_DELETE, "keep");
+      doAnswer(inv -> null).when(lib).removeScript("keep");
+      List<Rec> records;
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         String hash = hashOf(create, delete);
+         records = audited(applyRequest(hash, "ok", true, create, delete));
+      }
+
+      // the create (verified, then undone) and the failed delete; the undo adds nothing
+      assertEquals(2, records.size());
+      assertRecord(records.get(0), "create", "Script Function/newScript", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertRecord(records.get(1), "delete", "Scripts/keep", ActionRecord.ACTION_STATUS_FAILURE);
+   }
+
    private void wireLibManagerFake() {
+      try {
+         lenient().when(lib.runAtomically(any())).thenAnswer(
+            inv -> ((java.util.concurrent.Callable<?>) inv.getArgument(0)).call());
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+
       lenient().when(lib.getScript(anyString())).thenAnswer(inv -> scripts.get(inv.getArgument(0)));
       lenient().when(lib.getScriptComment(anyString()))
          .thenAnswer(inv -> comments.get(inv.getArgument(0)));
@@ -302,6 +490,61 @@ class ScriptLibraryChangesetApplyServiceTest {
       assertEquals("function newName() { return 1; }", scripts.get("newName"));
       verify(securityEngine).removePermission(ResourceType.SCRIPT, "old");
       verify(securityEngine).setPermission(ResourceType.SCRIPT, "newName", grant);
+      // a rename queues an asynchronous caller rewrite: the snapshot is still taken
+      assertEquals("admin-snapshot/ref", result.backupRef());
+      verify(backupService).backup(anyString());
+   }
+
+   /** Bug #80189: a grant-less source renamed onto a stale grant must not inherit it. */
+   @Test void appliesARenameOfAGrantlessSourceClearingAStaleGrantAtTheTarget() throws Exception {
+      scripts.put("old", "function old() { return 1; }");
+      inetsoft.sree.security.Permission stale = new inetsoft.sree.security.Permission();
+      lenient().when(securityEngine.getPermission(ResourceType.SCRIPT, "old")).thenReturn(null);
+      when(securityEngine.getPermission(ResourceType.SCRIPT, "newName")).thenReturn(stale);
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_RENAME, "old");
+      c.setNewName("newName");
+
+      ScriptLibraryApplyResult result = service.apply(applyRequest(hashOf(c), null, null, c), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      verify(securityEngine).removePermission(ResourceType.SCRIPT, "newName");
+      verify(securityEngine, never()).setPermission(any(), anyString(), any());
+   }
+
+   @Test void appliesARenameWithNoGrantAnywhereDoesNotTouchPermissions() throws Exception {
+      scripts.put("old", "function old() { return 1; }");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_RENAME, "old");
+      c.setNewName("newName");
+
+      service.apply(applyRequest(hashOf(c), null, null, c), user);
+
+      verify(securityEngine, never()).removePermission(any(), anyString());
+      verify(securityEngine, never()).setPermission(any(), anyString(), any());
+   }
+
+   /** Bug #80189: rolling back restores the target grant the rename cleared. */
+   @Test void rollbackOfARenameRestoresTheClearedTargetGrant() throws Exception {
+      scripts.put("old", "function old() { return 1; }");
+      scripts.put("keep", "return 1;");
+      inetsoft.sree.security.Permission stale = new inetsoft.sree.security.Permission();
+      lenient().when(securityEngine.getPermission(ResourceType.SCRIPT, "old")).thenReturn(null);
+      when(securityEngine.getPermission(ResourceType.SCRIPT, "newName")).thenReturn(stale);
+      ScriptLibraryChangeRequest rename = change(ScriptLibraryChangeRequest.VERB_RENAME, "old");
+      rename.setNewName("newName");
+      ScriptLibraryChangeRequest delete = change(ScriptLibraryChangeRequest.VERB_DELETE, "keep");
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         ScriptLibraryApplyRequest req =
+            applyRequest(hashOf(rename, delete), "looks good", true, rename, delete);
+         doAnswer(inv -> null).when(lib).removeScript("keep");
+
+         ScriptLibraryApplyResult result = service.apply(req, user);
+
+         assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+         verify(securityEngine).removePermission(ResourceType.SCRIPT, "newName");
+         verify(securityEngine).setPermission(ResourceType.SCRIPT, "newName", stale);
+      }
    }
 
    @Test void appliesAnUpdateChangingOnlyTheDescription() throws Exception {
@@ -333,6 +576,88 @@ class ScriptLibraryChangesetApplyServiceTest {
 
          assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
          assertFalse(scripts.containsKey("a"));
+         // Bug #81072: a delete has an exact in-process undo, so no snapshot is taken
+         assertNull(result.backupRef());
+         verify(backupService, never()).backup(anyString());
+      }
+   }
+
+   /** Bug #79920: a delete removes the script's SCRIPT grants so a same-name script cannot inherit them. */
+   @Test void appliesADeleteRemovingTheScriptsPermissionGrant() throws Exception {
+      scripts.put("a", "return 1;");
+      comments.put("a", "desc");
+      inetsoft.sree.security.Permission grant = new inetsoft.sree.security.Permission();
+      when(securityEngine.getPermission(ResourceType.SCRIPT, "a")).thenReturn(grant);
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_DELETE, "a");
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         ScriptLibraryApplyResult result =
+            service.apply(applyRequest(hashOf(c), "looks good", true, c), user);
+
+         assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+         verify(securityEngine).removePermission(ResourceType.SCRIPT, "a");
+      }
+   }
+
+   @Test void applyOfADeleteWithNoGrantDoesNotTouchPermissions() throws Exception {
+      scripts.put("a", "return 1;");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_DELETE, "a");
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         service.apply(applyRequest(hashOf(c), "looks good", true, c), user);
+
+         verify(securityEngine, never()).removePermission(any(), anyString());
+      }
+   }
+
+   /** Bug #79920: rolling back a failed changeset restores a deleted script together with its grant. */
+   @Test void rollbackOfADeleteRestoresTheScriptsPermissionGrant() throws Exception {
+      scripts.put("gone", "return 1;");
+      scripts.put("keep", "return 2;");
+      inetsoft.sree.security.Permission grant = new inetsoft.sree.security.Permission();
+      when(securityEngine.getPermission(ResourceType.SCRIPT, "gone")).thenReturn(grant);
+      ScriptLibraryChangeRequest first = change(ScriptLibraryChangeRequest.VERB_DELETE, "gone");
+      ScriptLibraryChangeRequest second = change(ScriptLibraryChangeRequest.VERB_DELETE, "keep");
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         ScriptLibraryApplyRequest req =
+            applyRequest(hashOf(first, second), "looks good", true, first, second);
+         // the second delete never removes "keep", so it fails verification and the first is undone
+         doAnswer(inv -> null).when(lib).removeScript("keep");
+
+         ScriptLibraryApplyResult result = service.apply(req, user);
+
+         assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+         assertTrue(scripts.containsKey("gone"));
+         verify(securityEngine).removePermission(ResourceType.SCRIPT, "gone");
+         verify(securityEngine).setPermission(ResourceType.SCRIPT, "gone", grant);
+         // the failed delete's own grant is never touched
+         verify(securityEngine, never()).removePermission(ResourceType.SCRIPT, "keep");
+      }
+   }
+
+   /** Bug #79920: a grant-removal failure does not fail the delete, and is reported as an advisory. */
+   @Test void applyOfADeleteStaysAppliedWhenGrantRemovalFailsAndReportsAnAdvisory() throws Exception {
+      scripts.put("a", "return 1;");
+      inetsoft.sree.security.Permission grant = new inetsoft.sree.security.Permission();
+      when(securityEngine.getPermission(ResourceType.SCRIPT, "a")).thenReturn(grant);
+      doThrow(new IllegalStateException("perm boom"))
+         .when(securityEngine).removePermission(ResourceType.SCRIPT, "a");
+      ScriptLibraryChangeRequest c = change(ScriptLibraryChangeRequest.VERB_DELETE, "a");
+
+      try(MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class)) {
+         dep.when(() -> DependencyTransformer.getDependencies(anyString())).thenReturn(List.of());
+         ScriptLibraryApplyResult result =
+            service.apply(applyRequest(hashOf(c), "looks good", true, c), user);
+
+         assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+         assertFalse(scripts.containsKey("a"));
+         String advisory = result.results().get(0).advisory();
+         assertNotNull(advisory);
+         assertTrue(advisory.contains("permission grants"), advisory);
       }
    }
 

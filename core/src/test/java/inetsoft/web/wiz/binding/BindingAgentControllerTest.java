@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.binding;
 
 import inetsoft.web.wiz.binding.model.FieldRef;
+import inetsoft.web.viewsheet.controller.UndoRedoServiceProxy;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.viewsheet.ViewsheetFormatService;
 import inetsoft.web.wiz.viewsheet.ViewsheetSessionService;
@@ -100,6 +101,40 @@ class BindingAgentControllerTest {
       assertTrue(controllerWith(feature, sessions, fields)
                     .fields("tok", null, principal()).isEmpty());
       verify(fields).list(eq("rt1"), any(), any(Principal.class));
+   }
+
+   /** Bug #80810: set_table_source must refuse a table list_bindable_fields does not offer. */
+   @Test
+   void setTableSourceRefusesAnUnlistedTableAndNeverWritesIt() throws Exception {
+      SheetAgentFeature feature = mock(SheetAgentFeature.class);
+      when(feature.isEnabled()).thenReturn(true);
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      when(sessions.runtimeId(eq("tok"), any(Principal.class))).thenReturn("rt1");
+      BindableFieldsService fields = mock(BindableFieldsService.class);
+      when(fields.list(eq("rt1"), eq("T1"), any(Principal.class))).thenReturn(List.of(
+         new inetsoft.web.wiz.binding.model.BindableTable("Order Model", false, List.of())));
+      TableBindingService tableService = mock(TableBindingService.class);
+      when(tableService.setSource(any(), any(), any(), any(), anyBoolean())).thenReturn(List.of());
+      BindingAgentController controller = new BindingAgentController(
+         feature, mock(SheetJoinService.class), mock(SheetSessionService.class), sessions,
+         fields, mock(BindingReadService.class), mock(ChartBindingService.class),
+         mock(ChartAestheticAgentService.class), tableService, mock(CalcTableService.class),
+         mock(SelectionBindingService.class), mock(CalcFieldAgentService.class),
+         mock(ViewsheetFormatService.class), mock(SheetAgentBroadcastService.class));
+
+      IllegalArgumentException thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> controller.setTableSource(
+            "tok", new BindingAgentController.TableSourceRequest("T1", "Order Model_O", null),
+            principal()));
+      assertTrue(thrown.getMessage().contains("Order Model_O"));
+      verify(tableService, never()).setSource(any(), any(), any(), any(), anyBoolean());
+
+      controller.setTableSource(
+         "tok", new BindingAgentController.TableSourceRequest("T1", "Order Model", null),
+         principal());
+      verify(tableService).setSource(eq("tok"), any(Principal.class), eq("T1"),
+                                     eq("Order Model"), eq(false));
    }
 
    private static BindingAgentController controllerWith(SheetAgentFeature feature,
@@ -215,7 +250,7 @@ class BindingAgentControllerTest {
    /** A real {@link ViewsheetSessionService} over {@code store}. */
    private static ViewsheetSessionService realSessions(SheetSessionService store) {
       return new ViewsheetSessionService(store, mock(SheetRuntimeAccess.class),
-                                         mock(SheetAgentBroadcastService.class));
+                                         mock(SheetAgentBroadcastService.class), mock(UndoRedoServiceProxy.class));
    }
 
    // ---------------------------------------------------------------------------
@@ -806,7 +841,8 @@ class BindingAgentControllerTest {
          "Crosstab1: could not refresh the crosstab's aggregate info after the write; the " +
          "calc field was saved");
       when(calcFieldService.modify(eq("tok"), any(Principal.class), any(), eq("")))
-         .thenReturn(new CalcFieldAgentService.CalcFieldResult(expectedWarnings, List.of("Discount Share")));
+         .thenReturn(new CalcFieldAgentService.CalcFieldResult(
+            expectedWarnings, List.of("Discount Share"), false));
 
       BindingAgentController controller = new BindingAgentController(
          feature, mock(SheetJoinService.class), mock(SheetSessionService.class), sessions,
@@ -826,6 +862,38 @@ class BindingAgentControllerTest {
       assertEquals(List.of("Discount Share"), response.rewrittenDependents());
    }
 
+   /**
+    * Bug #80441: the wiz-agent-facing response must relay {@code trapDetected} the same way it
+    * already relays {@code warnings}/{@code rewrittenDependents} -- this is the layer the plugin's
+    * add_calc_field/edit_calc_field tools actually read over HTTP, so a trap signal that reaches
+    * {@code CalcFieldAgentService.CalcFieldResult} but not this response would never reach them.
+    */
+   @Test
+   void modifyCalcFieldReturnsTrapDetectedTheServiceReported() throws Exception {
+      SheetAgentFeature feature = mock(SheetAgentFeature.class);
+      when(feature.isEnabled()).thenReturn(true);
+      ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
+      CalcFieldAgentService calcFieldService = mock(CalcFieldAgentService.class);
+      when(calcFieldService.modify(eq("tok"), any(Principal.class), any(), eq("")))
+         .thenReturn(new CalcFieldAgentService.CalcFieldResult(List.of(), List.of(), true));
+
+      BindingAgentController controller = new BindingAgentController(
+         feature, mock(SheetJoinService.class), mock(SheetSessionService.class), sessions,
+         mock(BindableFieldsService.class), mock(BindingReadService.class),
+         mock(ChartBindingService.class), mock(ChartAestheticAgentService.class),
+         mock(TableBindingService.class), mock(CalcTableService.class),
+         mock(SelectionBindingService.class), calcFieldService, mock(ViewsheetFormatService.class), mock(SheetAgentBroadcastService.class));
+
+      CalcFieldAgentService.CalcFieldRequest request = new CalcFieldAgentService.CalcFieldRequest(
+         "ORDERS", "Crosstab1", "NetTotal", null, "field['Total']", "double", false, true, false,
+         true);
+
+      BindingAgentController.CalcFieldResponse response =
+         controller.modifyCalcField("tok", request, "", principal());
+
+      assertTrue(response.trapDetected());
+   }
+
    /** A clean write (no guarded refresh failure) must report an empty warnings list, not null. */
    @Test
    void modifyCalcFieldReturnsAnEmptyWarningsListWhenNothingWarned() throws Exception {
@@ -834,7 +902,7 @@ class BindingAgentControllerTest {
       ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
       CalcFieldAgentService calcFieldService = mock(CalcFieldAgentService.class);
       when(calcFieldService.modify(eq("tok"), any(Principal.class), any(), eq("")))
-         .thenReturn(new CalcFieldAgentService.CalcFieldResult(List.of(), List.of()));
+         .thenReturn(new CalcFieldAgentService.CalcFieldResult(List.of(), List.of(), false));
 
       BindingAgentController controller = new BindingAgentController(
          feature, mock(SheetJoinService.class), mock(SheetSessionService.class), sessions,

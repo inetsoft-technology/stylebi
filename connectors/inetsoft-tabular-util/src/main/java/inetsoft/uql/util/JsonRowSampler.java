@@ -112,22 +112,44 @@ public final class JsonRowSampler {
    }
 
    /**
-    * @param selectedData what the row path selected — a list of rows to sample from. Anything else
-    *                     (a single object, a scalar, null) yields no rows, which is not an error:
-    *                     it is a response this sample has nothing to say about.
+    * @param selectedData what the row path selected — a list of rows to sample from, or an
+    *                     envelope object whose records sit in a nested array (see
+    *                     {@code recordArrays}), the same rows the table is built from. Anything
+    *                     else (a single record, a scalar, null) yields no rows, which is not an
+    *                     error: it is a response this sample has nothing to say about.
     * @param maxRows      rows to keep; zero or less yields no rows.
     */
    public static Result sample(Object selectedData, int maxRows, int maxNodes, int maxDepth,
                                int maxString)
    {
-      if(!(selectedData instanceof List) || maxRows <= 0) {
+      if(maxRows <= 0) {
          return new Result(List.of(), false);
       }
 
-      List<?> selected = (List<?>) selectedData;
+      boolean dropped = false;
+      Object source = selectedData;
+
+      if(selectedData instanceof Map) {
+         // An envelope: {"invoices": [...], "per_page": 100, "links": {...}}. The table expands the
+         // nested records into rows (ExpandedJsonTable), so sample those same records.
+         List<List<?>> arrays = recordArrays((Map<?, ?>) selectedData);
+
+         if(arrays.isEmpty()) {
+            return new Result(List.of(), false);
+         }
+
+         source = arrays.get(0);
+         // More than one record array: the rest are not sampled, which the caller must be told.
+         dropped = arrays.size() > 1;
+      }
+
+      if(!(source instanceof List)) {
+         return new Result(List.of(), false);
+      }
+
+      List<?> selected = (List<?>) source;
       List<Object> rows = new ArrayList<>();
       Budget budget = new Budget(maxNodes, maxDepth, maxString);
-      boolean dropped = false;
 
       for(int i = 0; i < selected.size(); i++) {
          // Reached here with an element still in hand, so there IS something the sample leaves out.
@@ -147,6 +169,29 @@ public final class JsonRowSampler {
       }
 
       return new Result(Collections.unmodifiableList(rows), dropped || budget.trimmed);
+   }
+
+   /**
+    * The direct fields of an envelope object that are arrays holding at least one record (object),
+    * in field order. Scalar arrays (tags, ids) are attributes of the envelope, not rows.
+    */
+   private static List<List<?>> recordArrays(Map<?, ?> envelope) {
+      List<List<?>> arrays = new ArrayList<>();
+
+      for(Object value : envelope.values()) {
+         if(!(value instanceof List)) {
+            continue;
+         }
+
+         for(Object element : (List<?>) value) {
+            if(element instanceof Map) {
+               arrays.add((List<?>) value);
+               break;
+            }
+         }
+      }
+
+      return arrays;
    }
 
    /**

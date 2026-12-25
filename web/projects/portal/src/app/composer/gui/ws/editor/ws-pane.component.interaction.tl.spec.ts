@@ -313,33 +313,20 @@ describe("WSPaneComponent — processSetWorksheetInfoCommand", () => {
    });
 });
 
-// ---------------------------------------------------------------------------
-// Group 7b: processSetAgentActiveCommand [Risk 2]
+// Group 7b: SetAgentActiveCommand is ignored [Risk 2]
 // ---------------------------------------------------------------------------
 
-describe("WSPaneComponent — processSetAgentActiveCommand", () => {
+describe("WSPaneComponent -- SetAgentActiveCommand (Bug #82242)", () => {
 
-   // 🔁 Regression-sensitive: the tab bar's agent indicator (SheetTabSelectorComponent)
-   //    reads worksheet.agentConnected/agentOwnerLabel directly off this Sheet instance.
-   it("should set worksheet.agentConnected and agentOwnerLabel when active", async () => {
+   // The pairing belongs to the whole Composer tab, so a late per-sheet command must not mark
+   // the worksheet itself.
+   it("should not record per-sheet agent state", async () => {
       const { comp } = await renderComponent();
-      comp.worksheet.agentConnected = false;
 
       dispatchCommand("SetAgentActiveCommand", { active: true, ownerLabel: "alice" });
 
-      expect(comp.worksheet.agentConnected).toBe(true);
-      expect(comp.worksheet.agentOwnerLabel).toBe("alice");
-   });
-
-   it("should clear both fields when inactive, even if an ownerLabel is present", async () => {
-      const { comp } = await renderComponent();
-      comp.worksheet.agentConnected = true;
-      comp.worksheet.agentOwnerLabel = "alice";
-
-      dispatchCommand("SetAgentActiveCommand", { active: false, ownerLabel: "alice" });
-
-      expect(comp.worksheet.agentConnected).toBe(false);
-      expect(comp.worksheet.agentOwnerLabel).toBeUndefined();
+      expect((comp.worksheet as any).agentConnected).toBeUndefined();
+      expect((comp.worksheet as any).agentOwnerLabel).toBeUndefined();
    });
 });
 

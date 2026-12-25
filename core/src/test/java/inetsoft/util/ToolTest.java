@@ -200,4 +200,24 @@ class ToolTest {
       assertFalse(Tool.isDescendantPath("/", "/"));
       assertFalse(Tool.isDescendantPath("/", "F"));
    }
+
+   // bug #83024
+   @Test
+   void replaceLocalhostNullStaysNull() {
+      assertNull(Tool.replaceLocalhost(null));
+   }
+
+   @Test
+   void replaceLocalhostKeepsOtherLinksAndRewritesLocalhost() {
+      assertEquals("https://example.com/sree", Tool.replaceLocalhost("https://example.com/sree"));
+      String ip = Tool.getIP();
+      String actual = Tool.replaceLocalhost("http://localhost:8080/sree");
+
+      if(ip != null && !ip.isEmpty()) {
+         assertEquals("http://" + ip + ":8080/sree", actual);
+      }
+      else {
+         assertEquals("http://localhost:8080/sree", actual);
+      }
+   }
 }

@@ -21,14 +21,19 @@ import inetsoft.sree.*;
 import inetsoft.sree.internal.DataCycleManager;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.MessageEvent;
+import inetsoft.sree.internal.cluster.MessageListener;
 import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.*;
+import inetsoft.util.dep.XAsset;
 import inetsoft.web.RecycleUtils;
+import inetsoft.web.admin.deploy.XAssetExportPermission;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -58,7 +63,7 @@ import java.util.stream.Collectors;
  */
 @Service
 @Lazy
-public class ScheduleManager {
+public class ScheduleManager implements MessageListener {
    /**
     * Get the schedule manager.
     */
@@ -123,6 +128,51 @@ public class ScheduleManager {
       this.scheduleClient = scheduleClient;
       this.dependencyHandler = dependencyHandler;
       initMap();
+   }
+
+   @PostConstruct
+   public void registerClusterListener() {
+      cluster.addMessageListener(this);
+   }
+
+   @PreDestroy
+   public void unregisterClusterListener() {
+      cluster.removeMessageListener(this);
+   }
+
+   /**
+    * Another node deleted or renamed away an organization: drop this node's in-memory task
+    * caches of the organization only. Shared state (storage, scheduler) was already handled by
+    * the node that handled the request.
+    */
+   @Override
+   public void messageReceived(MessageEvent event) {
+      if(event == null || !(event.getMessage() instanceof ClearScheduleCacheEvent)) {
+         return;
+      }
+
+      String orgID = ((ClearScheduleCacheEvent) event.getMessage()).getOrgID();
+
+      if(orgID != null) {
+         removeTaskCacheOfOrg(orgID);
+      }
+   }
+
+   /**
+    * Called when an organization is deleted or its id is renamed away. Clears the in-memory task
+    * caches of the organization on this node and on every other node of the cluster.
+    */
+   public void orgTasksRemoved(String orgID) {
+      removeTaskCacheOfOrg(orgID);
+
+      // the local clear is done; a failed broadcast must not abort the rest of the org delete
+      try {
+         cluster.sendMessage(new ClearScheduleCacheEvent(orgID));
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to notify the cluster that organization {} was removed; other nodes " +
+                  "may keep its schedule tasks until restarted", orgID, e);
+      }
    }
 
    @PostConstruct
@@ -268,7 +318,15 @@ public class ScheduleManager {
       boolean scheduler = "true".equals(System.getProperty("ScheduleServer"));
 
       Map<ExtTaskKey, ScheduleTask> oldExtensionTasks = new HashMap<>(extensionTasks);
-      removeExtensionTasksOfOrg(orgID);
+
+      // Bug #79263: build the new task set first and swap it in afterwards. The old tasks stay
+      // visible to the unlocked readers (getScheduleTask) while the slow regeneration runs;
+      // emptying the maps first made a run-tasks request in that window fail with "Task not
+      // found".
+      clearExtensionCaches(orgID);
+      Map<ExtTaskKey, ScheduleTask> newTasks = new LinkedHashMap<>();
+      final String finalOrgID = orgID;
+      Map<ExtTaskKey, ScheduleExt> newOwners = new HashMap<>();
 
       // get ext tasks from the exts
       for(ScheduleExt ext : extensions) {
@@ -281,41 +339,54 @@ public class ScheduleManager {
          for(ScheduleTask task : tasks) {
             ExtTaskKey key = createExtensionTaskKey(task);
 
-            if(!extensionTasks.containsKey(key)) {
-               ScheduleTask oldTask = oldExtensionTasks.remove(key);
-               extensionTasks.put(key, task);
-               extensionTaskOwners.put(key, ext);
-
-               // ScheduleTask.equals() ignores cycleInfo, so compare it explicitly to
-               // push notification changes of data cycle tasks to the scheduler
-               if(!scheduler && (!task.equals(oldTask) ||
-                  !Objects.equals(task.getCycleInfo(), oldTask.getCycleInfo())))
-               {
-                  try {
-                     scheduleClient.taskAdded(task);
-                  }
-                  catch(RemoteException e) {
-                     LOG.error("Failed to update scheduler with extension task: " +
-                                  task.getTaskId(), e);
-                  }
-
-                  // Send message to notify UI about the new task (after it's in extensionTasks)
-                  ScheduleTaskMessage message = new ScheduleTaskMessage();
-                  message.setTaskName(task.getTaskId());
-                  message.setTask(task);
-                  message.setAction(oldTask == null ?
-                     ScheduleTaskMessage.Action.ADDED : ScheduleTaskMessage.Action.MODIFIED);
-
-                  try {
-                     getCluster().sendMessage(message);
-                  }
-                  catch(Exception e) {
-                     LOG.debug("Failed to send task message", e);
-                  }
-               }
+            if(!newTasks.containsKey(key)) {
+               newTasks.put(key, task);
+               newOwners.put(key, ext);
             }
             else {
                LOG.warn("Duplicate task found, not added: " + task);
+            }
+         }
+      }
+
+      // swap: publish the new tasks first (owners before tasks), then drop the stale ones of this
+      // org, so a key present before and after the reload is never missing
+      extensionTaskOwners.putAll(newOwners);
+      extensionTasks.putAll(newTasks);
+      extensionTasks.keySet().removeIf(
+         key -> Tool.equals(key.orgId, finalOrgID) && !newTasks.containsKey(key));
+      extensionTaskOwners.keySet().removeIf(
+         key -> Tool.equals(key.orgId, finalOrgID) && !newTasks.containsKey(key));
+
+      for(Map.Entry<ExtTaskKey, ScheduleTask> entry : newTasks.entrySet()) {
+         ScheduleTask task = entry.getValue();
+         ScheduleTask oldTask = oldExtensionTasks.remove(entry.getKey());
+
+         // ScheduleTask.equals() ignores cycleInfo, so compare it explicitly to
+         // push notification changes of data cycle tasks to the scheduler
+         if(!scheduler && (!task.equals(oldTask) ||
+            !Objects.equals(task.getCycleInfo(), oldTask.getCycleInfo())))
+         {
+            try {
+               scheduleClient.taskAdded(task);
+            }
+            catch(RemoteException e) {
+               LOG.error("Failed to update scheduler with extension task: " +
+                            task.getTaskId(), e);
+            }
+
+            // Send message to notify UI about the new task (after it's in extensionTasks)
+            ScheduleTaskMessage message = new ScheduleTaskMessage();
+            message.setTaskName(task.getTaskId());
+            message.setTask(task);
+            message.setAction(oldTask == null ?
+               ScheduleTaskMessage.Action.ADDED : ScheduleTaskMessage.Action.MODIFIED);
+
+            try {
+               getCluster().sendMessage(message);
+            }
+            catch(Exception e) {
+               LOG.debug("Failed to send task message", e);
             }
          }
       }
@@ -847,7 +918,7 @@ public class ScheduleManager {
       // Bug #77549, #77863, every refusal of the save is made before the stored task is
       // removed, so it isn't lost
       checkReplaceScheduleTask(oldTaskId, taskId, task, principal);
-      removeScheduleTask(oldTaskId, principal);
+      removeScheduleTaskForReplace(oldTaskId, principal);
       setScheduleTask(taskId, task, parent, isInternalTask(taskId), principal, ownerChecked,
                       stored);
    }
@@ -1124,12 +1195,24 @@ public class ScheduleManager {
       // (e.g. the import) stops partway and reports a saved task as not saved
       try {
          if(!trusted && isOwnerGranted(owner)) {
-            Permission perm = new Permission();
             String orgId = getTaskOrgID(taskId);
-            Set<Permission.PermissionIdentity> users = Collections.singleton(new Permission.PermissionIdentity(owner.name, orgId));
-            perm.setUserGrants(ResourceAction.READ, users);
-            perm.setUserGrants(ResourceAction.WRITE, users);
-            perm.setUserGrants(ResourceAction.DELETE, users);
+            Permission.PermissionIdentity ownerIdentity =
+               new Permission.PermissionIdentity(owner.name, orgId);
+            // Bug #81249, a task that already has explicit grants keeps them on a save (including
+            // a move into a folder), the owner is added to them
+            Permission existing = getSecurityEngine().getPermission(
+               ResourceType.SCHEDULE_TASK, task.getTaskId());
+            Permission perm = existing == null ? new Permission() : (Permission) existing.clone();
+
+            for(ResourceAction grantAction : new ResourceAction[] {
+               ResourceAction.READ, ResourceAction.WRITE, ResourceAction.DELETE })
+            {
+               Set<Permission.PermissionIdentity> users =
+                  new HashSet<>(perm.getAllUserGrants(grantAction));
+               users.add(ownerIdentity);
+               perm.setUserGrants(grantAction, users);
+            }
+
             engine.setPermission(principal, ResourceType.SCHEDULE_TASK, task.getTaskId(), perm);
          }
       }
@@ -1316,6 +1399,108 @@ public class ScheduleManager {
       // e.g. another user's private sheet of the same organization. Every viewsheet action sheet
       // and batch action query is checked here against the asset READ check that the run uses.
       checkActionSheetRead(task, checkedTask, stored, principal);
+
+      // Bug #82341, a backup action exports its assets as the task owner when it runs
+      checkBackupAssetsExportable(task, checkedTask, stored);
+   }
+
+   /**
+    * Bug #82341, refuses a backup action asset that the task owner may not export, by the same
+    * check the action makes when the task runs ({@link IndividualAssetBackupAction#run}). The
+    * callers check the saving principal, which is the one that decides when a site admin creates
+    * a task for another user, so an asset only the admin may export was saved and then failed on
+    * every run. Has the same shape as {@link #checkActionSheetRead}:
+    * <ul>
+    *    <li>an asset that isn't held by a backup action of the stored task is checked;</li>
+    *    <li>every asset is checked when the owner changes, the execute-as identity is not
+    *    involved because the action always exports as the owner;</li>
+    *    <li>an asset held by the stored task is otherwise not checked, so a stored task whose
+    *    owner can no longer export it can still be changed, renamed or moved, the run still
+    *    refuses it.</li>
+    * </ul>
+    * Nothing is checked without security. An owner principal that can't be built is a refusal.
+    *
+    * @param task        the task as it's saved.
+    * @param checkedTask the task with the owner it's saved with.
+    * @param stored      the task as it's stored before the save, or {@code null} if none.
+    */
+   private void checkBackupAssetsExportable(ScheduleTask task, ScheduleTask checkedTask,
+                                            ScheduleTask stored)
+      throws inetsoft.sree.security.SecurityException
+   {
+      if(!getSecurityEngine().isSecurityEnabled()) {
+         return;
+      }
+
+      Map<String, XAsset> assets = getBackupAssets(task);
+
+      if(assets.isEmpty()) {
+         return;
+      }
+
+      Set<String> storedAssets = getBackupAssets(stored).keySet();
+      IdentityID owner = checkedTask.getOwner();
+      boolean ownerChanged = stored == null || !Objects.equals(owner, stored.getOwner());
+      Principal ownerPrincipal = null;
+      boolean ownerPrincipalBuilt = false;
+
+      for(Map.Entry<String, XAsset> entry : assets.entrySet()) {
+         if(storedAssets.contains(entry.getKey()) && !ownerChanged) {
+            continue;
+         }
+
+         if(!ownerPrincipalBuilt) {
+            ownerPrincipal = getOwnerPrincipal(owner);
+            ownerPrincipalBuilt = true;
+         }
+
+         XAsset asset = entry.getValue();
+         // the same resource path as the task editor and the run use
+         String path = asset.getPath() == null ? null : SUtil.getUnscopedPath(asset.getPath());
+
+         if(!XAssetExportPermission.isPermitted(asset, path, true, ownerPrincipal)) {
+            throw new inetsoft.sree.security.SecurityException(String.format(
+               "Unauthorized access to backup asset \"%s\", it may not be exported by the task " +
+               "owner %s", entry.getKey(), owner == null ? null : owner.convertToKey()));
+         }
+      }
+   }
+
+   /**
+    * Gets the assets that the backup actions of a task export, by their identifiers.
+    */
+   private static Map<String, XAsset> getBackupAssets(ScheduleTask task) {
+      Map<String, XAsset> assets = new LinkedHashMap<>();
+
+      for(int i = 0; task != null && i < task.getActionCount(); i++) {
+         if(task.getAction(i) instanceof IndividualAssetBackupAction backup &&
+            backup.getAssets() != null)
+         {
+            for(XAsset asset : backup.getAssets()) {
+               assets.putIfAbsent(asset.toIdentifier(), asset);
+            }
+         }
+      }
+
+      return assets;
+   }
+
+   /**
+    * Gets the principal that a backup action exports as, see
+    * {@link IndividualAssetBackupAction}, the task owner.
+    */
+   private static Principal getOwnerPrincipal(IdentityID owner) {
+      if(owner == null) {
+         return null;
+      }
+
+      try {
+         return SUtil.getScheduleTaskOwnerPrincipal(owner, null, false);
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to get the owner principal of schedule task owner {}", owner, ex);
+         return null;
+      }
    }
 
    /**
@@ -1648,14 +1833,24 @@ public class ScheduleManager {
       // a legacy identifier with no embedded org (entry.getOrgID() == null) is not checked here
       // at all -- the stored value is left to the runtime READ check (AbstractAssetEngine.
       // getSheet/checkAssetPermission0) at load time, the same as it was before this fix.
-      if(entry != null && entry.getOrgID() != null &&
-         !Tool.equals(entry.getOrgID(), orgID, false) &&
-         !(Tool.equals(entry.getOrgID(), Organization.getDefaultOrganizationID(), false) &&
-           SUtil.isDefaultVSGloballyVisible(principal)))
-      {
+      if(entry != null && isForeignOrganization(entry.getOrgID(), orgID, principal)) {
          throw new inetsoft.sree.security.SecurityException(String.format(
             "Unauthorized access to viewsheet \"%s\" by %s", sheet, principal));
       }
+   }
+
+   /**
+    * Checks if an asset organization is another organization than {@code orgID}, ignoring case,
+    * except the default organization where it's globally visible to {@code principal}
+    * ({@link SUtil#isDefaultVSGloballyVisible}). An asset with no organization (a legacy
+    * identifier) is never foreign, it is left to the run-time READ check.
+    */
+   public static boolean isForeignOrganization(String entryOrgID, String orgID,
+                                               Principal principal)
+   {
+      return entryOrgID != null && !Tool.equals(entryOrgID, orgID, false) &&
+         !(Tool.equals(entryOrgID, Organization.getDefaultOrganizationID(), false) &&
+           SUtil.isDefaultVSGloballyVisible(principal));
    }
 
    /**
@@ -1811,9 +2006,9 @@ public class ScheduleManager {
       }
       else {
          Vector<ScheduleTask> allTasks = getScheduleTasks(principal);
-         boolean dependency = hasDependency(allTasks, taskName);
+         String dependant = findDependant(allTasks, taskName);
 
-         if(!dependency) {
+         if(dependant == null) {
             removeScheduleTask(taskName, principal);
          }
          else {
@@ -1823,7 +2018,7 @@ public class ScheduleManager {
             }
             else {
                throw new Exception(Catalog.getCatalog().getString(
-                  "em.schedule.task.removeDependency", taskName));
+                  "em.schedule.task.removeDependencyOn", taskName, dependant));
             }
          }
       }
@@ -1834,6 +2029,24 @@ public class ScheduleManager {
     */
    public synchronized void removeScheduleTask(String taskName,
                                                Principal principal)
+      throws Exception
+   {
+      doRemoveScheduleTask(taskName, principal, false);
+   }
+
+   /**
+    * Removes a schedule task that the caller saves again right away to change it (Bug #81647), as
+    * {@link #replaceScheduleTask} and the import of a task that exists do. A run in progress is
+    * then not the run of a deleted task, so it still writes its status and triggers its
+    * dependants when it completes.
+    */
+   public synchronized void removeScheduleTaskForReplace(String taskName, Principal principal)
+      throws Exception
+   {
+      doRemoveScheduleTask(taskName, principal, true);
+   }
+
+   private void doRemoveScheduleTask(String taskName, Principal principal, boolean replacing)
       throws Exception
    {
       String orgID = getTaskOrgID(taskName);
@@ -1920,7 +2133,13 @@ public class ScheduleManager {
             getOrgTaskMap(orgID).remove(getTaskIdentifier(taskName, orgID));
          }
 
-         scheduleClient.taskRemoved(taskId);
+         if(replacing) {
+            scheduleClient.taskRemoved(taskId, true);
+         }
+         else {
+            scheduleClient.taskRemoved(taskId);
+         }
+
          ScheduleTaskMessage message = new ScheduleTaskMessage();
          message.setTaskName(taskId);
          // Bug #74338: include the task in the REMOVED message so that
@@ -2153,8 +2372,15 @@ public class ScheduleManager {
     * Check task dependency for rename &amp; delete action.
     */
    public boolean hasDependency(Vector<ScheduleTask> allTasks, String taskId) {
-      boolean dependency = false;
+      return findDependant(allTasks, taskId) != null;
+   }
 
+   /**
+    * Finds a task that depends on the given task (Bug #81816).
+    *
+    * @return the id of a dependant task, or null if none depends on it.
+    */
+   public String findDependant(Vector<ScheduleTask> allTasks, String taskId) {
       for(Iterator<ScheduleTask> i = allTasks.iterator(); i.hasNext();) {
          ScheduleTask task = i.next();
          String id = task.getTaskId();
@@ -2168,21 +2394,24 @@ public class ScheduleManager {
       for(ScheduleTask task : allTasks) {
          String id = task.getTaskId();
          task = getScheduleTask(id);
+
+         // the snapshot may be stale: another request can remove the task
+         // between the snapshot and this read, and a removed task cannot
+         // depend on anything
+         if(task == null) {
+            continue;
+         }
+
          Enumeration<String> en = task.getDependency();
 
          while(en.hasMoreElements()) {
             if(taskId.equals(en.nextElement())) {
-               dependency = true;
-               break;
+               return id;
             }
-         }
-
-         if(dependency) {
-            break;
          }
       }
 
-      return dependency;
+      return null;
    }
 
    public List<AssetObject> getDependentTasks(String target, String orgId) {
@@ -2255,6 +2484,7 @@ public class ScheduleManager {
       }
 
       Set<ScheduleTask> changedTasks = new HashSet<>();
+      List<String> removedTaskIds = new ArrayList<>();
 
       Iterator<ScheduleTask> i = getOrgTaskMap(orgID).values().iterator();
 
@@ -2267,6 +2497,7 @@ public class ScheduleManager {
 
          if(type == Identity.USER && identityID.equals(task.getOwner())) {
             i.remove();
+            removedTaskIds.add(task.getTaskId());
             continue;
          }
 
@@ -2291,6 +2522,17 @@ public class ScheduleManager {
       catch(Exception ex) {
          LOG.error("Failed to save schedule task file after " +
                "identity was removed: " + identityID, ex);
+      }
+
+      // Bug #81833, removing the task from the map does not unschedule it: tell the scheduler,
+      // as removeScheduleTask does, or the trigger of a deleted owner's task keeps firing
+      for(String taskId : removedTaskIds) {
+         try {
+            scheduleClient.taskRemoved(taskId);
+         }
+         catch(Exception ex) {
+            LOG.error("Failed to unschedule task {} of removed owner {}", taskId, identityID, ex);
+         }
       }
 
       for(ScheduleExt ext : extensions) {
@@ -2586,18 +2828,25 @@ public class ScheduleManager {
    }
 
    /**
+    * Drops the extensions' own task caches of the org so that the next getTasks regenerates.
+    * Does not touch extensionTasks. Callers must hold extensionLock.
+    */
+   private void clearExtensionCaches(String orgID) {
+      for(ScheduleExt ext : extensions) {
+         if(ext instanceof DataCycleManager) {
+            ((DataCycleManager) ext).clearOrgTasks(orgID);
+         }
+      }
+   }
+
+   /**
     * Callers must hold extensionLock. Must not be synchronized, see the lock ordering note
     * on extensionLock.
     */
    private void removeExtensionTasksOfOrg(String orgID) {
-      for(ScheduleExt ext : extensions) {
-         if(!(ext instanceof DataCycleManager)) {
-            continue;
-         }
-
-         DataCycleManager cycleManager = (DataCycleManager) ext;
-         cycleManager.clearOrgTasks(orgID);
-      }
+      clearExtensionCaches(orgID);
+      // unload the org so the next getScheduleTasks(org) reloads from storage
+      extensionTasksLoadedOrgs.remove(orgID);
 
       Iterator<ExtTaskKey> it = extensionTasks.keySet().iterator();
 
@@ -3019,6 +3268,51 @@ public class ScheduleManager {
          LOG.error("Failed to save schedule task file after " +
                       "viewsheet was removed: " + entry, ex);
       }
+   }
+
+   /**
+    * Gets the tasks with an action that {@link #viewsheetRemoved} would remove if the viewsheet,
+    * or every viewsheet under the repository folder, were removed. Only the tasks of the
+    * entry's organization are searched, as {@link #viewsheetRemoved} does.
+    *
+    * @param entry a viewsheet or a repository folder.
+    *
+    * @return the matching tasks, each listed once.
+    */
+   public synchronized List<ScheduleTask> getTasksUsingViewsheet(AssetEntry entry) {
+      List<ScheduleTask> result = new ArrayList<>();
+
+      for(ScheduleTask task : getOrgTaskMap(entry.getOrgID()).values()) {
+         if(task == null) {
+            continue;
+         }
+
+         for(int j = 0; j < task.getActionCount(); j++) {
+            if(task.getAction(j) instanceof ViewsheetSupport &&
+               isViewsheetIn(((ViewsheetSupport) task.getAction(j)).getViewsheetName(), entry))
+            {
+               result.add(task);
+               break;
+            }
+         }
+      }
+
+      return result;
+   }
+
+   private static boolean isViewsheetIn(String vsId, AssetEntry entry) {
+      if(vsId == null) {
+         return false;
+      }
+
+      if(!entry.isRepositoryFolder()) {
+         return entry.toIdentifier().equals(vsId);
+      }
+
+      AssetEntry vs = AssetEntry.createAssetEntry(vsId);
+      return vs != null && vs.isViewsheet() && vs.getScope() == entry.getScope() &&
+         Tool.equals(vs.getUser(), entry.getUser()) &&
+         (entry.isRoot() || vs.getPath().startsWith(entry.getPath() + "/"));
    }
 
    /**

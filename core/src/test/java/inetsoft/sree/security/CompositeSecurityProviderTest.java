@@ -59,11 +59,11 @@ import static org.mockito.Mockito.*;
 class CompositeSecurityProviderTest {
    private static final IdentityID USER_ID = new IdentityID("alice", "org1");
 
-   // [Wiz delegation: wired] a wiz principal is allowed even when checkPermission() is called
-   // directly on the provider -- the exact pattern DefaultAuthorizationFilter uses for the EM
-   // access gate, bypassing SecurityEngine.checkPermission entirely
+   // a wiz principal gets no special treatment: checkPermission() called directly on the provider
+   // (the pattern DefaultAuthorizationFilter uses for the EM access gate) is answered by the
+   // authorization provider like any other user, and nothing is granted without a grant
    @Test
-   void checkPermission_wizPrincipalCalledDirectlyOnProvider_returnsTrue() {
+   void checkPermission_wizPrincipalCalledDirectlyOnProvider_isNotGrantedByTheTag() {
       try(MockedStatic<XSessionService> sessionService = mockSessionService()) {
          AuthenticationProvider authentication = mock(AuthenticationProvider.class);
          AuthorizationProvider authorization = mock(AuthorizationProvider.class);
@@ -74,8 +74,7 @@ class CompositeSecurityProviderTest {
 
          boolean allowed = provider.checkPermission(principal, ResourceType.EM, "*", ResourceAction.ACCESS);
 
-         assertTrue(allowed);
-         verifyNoInteractions(authentication, authorization);
+         assertFalse(allowed);
       }
    }
 

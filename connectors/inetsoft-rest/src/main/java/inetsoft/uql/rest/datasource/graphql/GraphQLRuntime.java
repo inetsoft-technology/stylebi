@@ -20,7 +20,12 @@ package inetsoft.uql.rest.datasource.graphql;
 import com.fasterxml.jackson.databind.JsonNode;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XTableNode;
+import inetsoft.uql.rest.RestJsonQueryRunner;
+import inetsoft.uql.rest.json.JsonRestDataIteratorStrategyFactory;
+import inetsoft.uql.rest.json.JsonTransformer;
+import inetsoft.uql.rest.json.RestJsonQuery;
 import inetsoft.uql.rest.json.RestJsonRuntime;
+import inetsoft.uql.rest.json.lookup.LookupService;
 import inetsoft.uql.tabular.HttpParameter;
 import inetsoft.uql.tabular.TabularCatalog;
 import inetsoft.uql.tabular.TabularCatalogProvider;
@@ -38,6 +43,15 @@ import java.util.*;
  * the catalog path never reuses {@link #addParams}/{@link #runQuery}.
  */
 public class GraphQLRuntime extends RestJsonRuntime implements TabularCatalogProvider {
+   @Override
+   protected RestJsonQueryRunner createQueryRunner(RestJsonQuery query,
+                                                   JsonRestDataIteratorStrategyFactory factory,
+                                                   LookupService lookupService,
+                                                   JsonTransformer transformer)
+   {
+      return new GraphQLQueryRunner(query, factory, lookupService, transformer);
+   }
+
    @Override
    public TabularCatalog listDatasets(TabularDataSource<?> dataSource) throws Exception {
       JsonNode schema =

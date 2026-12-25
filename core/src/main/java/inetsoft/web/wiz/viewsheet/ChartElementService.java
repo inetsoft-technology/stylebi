@@ -30,6 +30,7 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.*;
 import inetsoft.report.composition.region.ChartArea;
 import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
@@ -156,8 +157,16 @@ public class ChartElementService {
       // partially apply before it ERRORs. Nothing is applied when the resolution itself refuses,
       // so refusing inside the mutation would spend an undo step and a Composer refresh on a call
       // that changed nothing.
-      VSChartLegendsVisibilityEvent legendEvent = "legend".equals(kind)
+      LegendHide legendHide = "legend".equals(kind)
          ? legendEvent(sessionToken, user, assemblyName, target0, visible) : null;
+
+      // The named legend is already hidden (bug #80505 item 4): the state asked for is the state
+      // it is in, so nothing is written - no undo step, no refresh - and the caller is told so.
+      if(legendHide != null && legendHide.alreadyHidden() != null) {
+         return List.of(legendHide.alreadyHidden());
+      }
+
+      VSChartLegendsVisibilityEvent legendEvent = legendHide == null ? null : legendHide.event();
 
       // The axis counterpart of the legend resolution above, read the same way so a refusal costs
       // no undo step. Without it an unresolved name was not an inert no-op: on a merged layout
@@ -222,8 +231,10 @@ public class ChartElementService {
       if(!reset && (ratio == null || ratio <= 0 || ratio > MAX_PLOT_RATIO)) {
          throw new IllegalArgumentException(
             "resize_plot needs a 'ratio' greater than 0 and at most " + (int) MAX_PLOT_RATIO +
-            " — it scales the plot's minimum size, so a value above 1 enlarges the plot and makes " +
-            "it scroll, while 1 or less usually changes nothing visible. Got " + ratio +
+            ", and within this chart's own range - its baseline (initialRatio) up to " +
+            "maxWidthRatio / maxHeightRatio, which get_chart_plot_size reports per direction. " +
+            "A ratio scales the plot's minimum size, so a value above the baseline enlarges the " +
+            "plot and makes it scroll. Got " + ratio +
             ". Pass reset:true to restore the default instead.");
       }
 
@@ -310,7 +321,6 @@ public class ChartElementService {
          result.put("height", ratios(info.getUnitHeightRatio(), info.getUnitHeightRatioPercent(),
                                      info.getInitialHeightRatio(),
                                      info.getEffectiveHeightRatio(), info.isHeightResized()));
-         result.put("toolMaxRatio", MAX_PLOT_RATIO);
 
          ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
 
@@ -363,7 +373,8 @@ public class ChartElementService {
    /**
     * How far the plot can legitimately be enlarged, by the same formula the Composer's own
     * chart-areas command sends to the browser - so a caller is not left guessing against this
-    * class' blunt {@link #MAX_PLOT_RATIO} cap, which is a typo guard rather than a real limit.
+    * class' {@link #MAX_PLOT_RATIO} sanity ceiling, which is a typo guard rather than a real
+    * limit.
     */
    static Map<String, Object> maxRatios(VGraph graph, VSChartInfo info) {
       Coordinate coord = graph.getCoordinate();
@@ -428,7 +439,7 @@ public class ChartElementService {
          VSChartInfo info = chart.getVSChartInfo();
 
          // No chart info means neither bound exists to check against - no baseline and no
-         // maximum - so the ratio falls through to the blunt 0 < ratio <= MAX_PLOT_RATIO guard
+         // maximum - so the ratio falls through to the 0 < ratio <= MAX_PLOT_RATIO sanity guard
          // rather than being refused for bounds that cannot be computed, the same stance this
          // method takes for a chart with no laid-out graph.
          if(info == null) {
@@ -671,6 +682,37 @@ public class ChartElementService {
       out.put("legends", describe(regions.legends()));
       out.put("legendsMeasured", regions.legends().measured());
 
+      // Hidden state is read from the descriptors, not the laid-out graph: a hidden legend is not
+      // built into the graph, so `legends` above cannot say it exists (bug #80331).
+      sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
+         ChartVSAssembly chart = ChartRegionResolver.requireChart(rvs, assembly);
+         ChartDescriptor desc = ChartVisibilityState.descriptor(chart);
+         VSChartInfo info = chart.getVSChartInfo();
+         boolean maxMode = ChartVisibilityState.maxMode(rvs, chart);
+         ChartVisibilityState.HiddenLegends hidden = ChartRegionResolver.hiddenLegends(rvs, chart);
+         List<Map<String, Object>> hiddenLegends = new ArrayList<>();
+
+         for(ChartVisibilityState.HiddenLegend legend : hidden.hidden()) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("channel", legend.channel());
+            one.put("field", legend.field());
+            hiddenLegends.add(one);
+         }
+
+         out.put("legendsHidden", hidden.any());
+         out.put("hiddenLegends", hiddenLegends);
+
+         if(desc != null) {
+            out.put("axisVisibility",
+                    ChartVisibilityState.axisVisibility(info, axes.ordered(), maxMode));
+            out.put("titleVisibility",
+                    ChartVisibilityState.titleVisibility(desc, axes.ordered(), maxMode));
+         }
+
+         out.put("visibilityBasis", "descriptor");
+         return null;
+      });
+
       // Which measure(s) are on the secondary axis -- the piece a caller needs to pass
       // setVisibility's own 'secondary' correctly. Without this, "hide the axis for measure X"
       // on a dual-Y-axis chart has no way to know whether X is the primary or secondary one; a
@@ -779,9 +821,9 @@ public class ChartElementService {
     * broadcasts even when it throws, on purpose, and a resolution that refuses has applied
     * nothing for that undo step to cover.
     */
-   private VSChartLegendsVisibilityEvent legendEvent(String sessionToken, Principal user,
-                                                     String assemblyName, String target,
-                                                     boolean visible)
+   private LegendHide legendEvent(String sessionToken, Principal user,
+                                  String assemblyName, String target,
+                                  boolean visible)
       throws Exception
    {
       // No target is the one case where hide-all is what was asked for, and showing is always all
@@ -791,18 +833,64 @@ public class ChartElementService {
          Map<String, Object> fields = new LinkedHashMap<>();
          fields.put("chartName", assemblyName);
          fields.put("hide", !visible);
-         return convert(fields, VSChartLegendsVisibilityEvent.class);
+         return new LegendHide(convert(fields, VSChartLegendsVisibilityEvent.class), null);
       }
 
       return sessions.read(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
          ChartVSAssembly chart = requireChart(rvs, assemblyName);
          ChartRegionResolver.Legends legends = ChartRegionResolver.legends(rvs, chart);
+         ChartVisibilityState.HiddenLegends hidden = ChartRegionResolver.hiddenLegends(rvs, chart);
+         String already = alreadyHidden(legends, hidden, target);
 
-         return convert(
-            legendFields(assemblyName, visible,
-                         ChartRegionResolver.requireLegendField(legends, target), legends),
-            VSChartLegendsVisibilityEvent.class);
+         if(already != null) {
+            return new LegendHide(null, already);
+         }
+
+         return new LegendHide(
+            convert(legendFields(assemblyName, visible,
+                                 ChartRegionResolver.requireLegendField(legends, target), legends),
+                    VSChartLegendsVisibilityEvent.class),
+            null);
       });
+   }
+
+   /**
+    * @param event          the event for hiding the named legend, null when nothing is to be sent
+    * @param alreadyHidden  the note to return instead of writing, when the named legend is
+    *                       already hidden
+    */
+   private record LegendHide(VSChartLegendsVisibilityEvent event, String alreadyHidden) {
+   }
+
+   /**
+    * The note for a legend the caller named that is already hidden, or null when the name is a
+    * drawn legend or matches no legend at all (both left to {@code requireLegendField}).
+    *
+    * <p>A hidden legend is not built into the laid-out graph, so {@code requireLegendField} alone
+    * called it "no such legend" (bug #80505 item 4, the by-name sibling of #80331's index path).
+    * A name that is a drawn legend always wins, so with one of two legends hidden naming the
+    * visible one still resolves normally. Only a bound legend whose descriptor says hidden counts,
+    * the same evidence {@code requireLegend} uses for the index path.
+    */
+   static String alreadyHidden(ChartRegionResolver.Legends legends,
+                               ChartVisibilityState.HiddenLegends hidden, String target)
+   {
+      try {
+         ChartRegionResolver.requireLegendField(legends, target);
+         return null;
+      }
+      catch(IllegalArgumentException e) {
+         ChartVisibilityState.HiddenLegend legend = hidden.find(target);
+
+         if(legend == null) {
+            return null;
+         }
+
+         return "The '" + target.trim() + "' legend (" + legend.channel() + " [" + legend.field() +
+            "]) is already hidden, so nothing was changed. Show the legends with " +
+            "set_chart_element_visibility {element: 'legend', visible: true} (no target) if " +
+            "you want it back.";
+      }
    }
 
    /**
@@ -931,11 +1019,12 @@ public class ChartElementService {
    private final VSChartLegendsVisibilityService legendsService;
    private final VSChartTitlesVisibilityService titlesService;
    /**
-    * Upper bound on the plot scale. The underlying ratio multiplies the plot's minimum size with
-    * no ceiling of its own, so an absurd value would ask for an enormous graph — worth refusing
-    * outright in a tool a model drives, where a stray 500 is a plausible typo for 5.
+    * Sanity ceiling on the plot scale, for the case where no per-chart range is available. The
+    * underlying ratio multiplies the plot's minimum size with no ceiling of its own, so an absurd
+    * value would ask for an enormous graph. It is far above any real range (a chart's baseline
+    * alone can exceed 10), which {@link #requireRatioInRange} enforces whenever a graph exists.
     */
-   private static final double MAX_PLOT_RATIO = 10d;
+   private static final double MAX_PLOT_RATIO = 1000d;
 
    private final VSChartPlotResizeService plotResizeService;
 }

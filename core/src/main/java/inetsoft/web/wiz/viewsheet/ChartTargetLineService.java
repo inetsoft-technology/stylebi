@@ -17,17 +17,19 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
-import inetsoft.graph.GraphConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.graph.GraphTarget;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.web.adhoc.model.property.ColorInfo;
 import inetsoft.web.adhoc.model.property.MeasureInfo;
+import inetsoft.web.adhoc.model.property.StrategyInfo;
 import inetsoft.web.adhoc.model.property.TargetInfo;
 import inetsoft.web.composer.model.vs.ChartAdvancedPaneModel;
 import inetsoft.web.composer.model.vs.ChartPropertyDialogModel;
@@ -61,8 +63,9 @@ import java.util.regex.Pattern;
  * value outside 0/1/2.</li>
  * <li>{@code updateAllTargets} only calls {@code addTarget} when {@code index == -1}. An
  * {@code index >= 0} on a chart with no targets builds a {@code GraphTarget} and discards it.</li>
- * <li>A non-numeric constant reaches {@code TargetStrategyWrapper.runtimeValueOf}, which drops
- * unparseable values, leaving a strategy with zero boundaries and a target with no geometry.</li>
+ * <li>A constant that is neither a number nor a dynamic value ({@code =script}, {@code $(var)})
+ * reaches {@code TargetStrategyWrapper.runtimeValueOf}, which drops unparseable values, leaving a
+ * strategy with zero boundaries and a target with no geometry.</li>
  * <li>{@code isFormulaSupported} reads the five literal strings Average/Min/Max/Median/Sum as
  * <i>formulas</i>, so a "fixed value" of {@code "Max"} silently becomes a data-derived line.</li>
  * <li>{@code supportsTarget} is computed on read and never consulted on write, so a target on a
@@ -76,11 +79,19 @@ import java.util.regex.Pattern;
  * explicit user colour. Only the entry this call appends is marked changed. As a side effect the
  * silent-drop branch above becomes structurally unreachable from here.
  *
- * <p>Scope is deliberately one kind of target: a <b>fixed-value line</b>
- * ({@code TargetInfo.LINE_TARGET}). Bands and statistics targets are listed and removable — an
- * agent needs their indexes for that — but not creatable, because their own required shapes
- * ({@code StrategyInfo}, {@code CategoricalColorModel}) carry the same class of trap and no one
- * has asked for them.
+ * <p>{@link #add} writes a <b>fixed-value line</b> ({@code TargetInfo.LINE_TARGET}). The other
+ * kinds the Targets tab offers have their own methods, each mirroring one panel of the Composer's
+ * target dialog field for field rather than inventing defaults: {@link #addFormulaLine} (Line
+ * panel with a formula in the value box, plus "Entire Chart"), {@link #addBand} (Band panel) and
+ * {@link #addStatistics} (Statistics panel). All four share {@link #append}, so the commit-shape
+ * rules above are enforced in one place.
+ *
+ * <p>{@link #edit} changes an existing target in place, the way the Targets tab's Edit button
+ * does: the pane entry keeps its slot in the list, only the fields the caller names change, and
+ * only that one entry is marked changed so {@code updateAllTargets} rewrites that descriptor slot
+ * and leaves every other target alone. Because the one changed entry is re-derived from the pane
+ * model, an edit starts from the existing entry (never the prototype) so everything the caller
+ * did not name round-trips with its current value.
  */
 @Service
 public class ChartTargetLineService {
@@ -100,7 +111,7 @@ public class ChartTargetLineService {
       throws Exception
    {
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
-      requireChart(rvs, assemblyName);
+      ChartVSAssembly chart = requireChart(rvs, assemblyName);
       ChartPropertyDialogModel model =
          chartService.getChartPropertyDialogModel(rvs.getID(), assemblyName, user);
       ChartTargetLinesPaneModel pane = requirePane(model, assemblyName);
@@ -108,8 +119,35 @@ public class ChartTargetLineService {
       List<Map<String, Object>> targets = new ArrayList<>();
       TargetInfo[] existing = targets(pane);
 
+      // The pane model blanks a target's measure when it is not among the chart's current
+      // measures (ChartPropertyService.getMeasure), so an orphaned target reads the same as an
+      // unbound one. The raw GraphTarget keeps the stale name; the pane is built from the same
+      // descriptor in the same order, so the two line up by index.
+      ChartDescriptor descriptor = chart.getChartDescriptor();
+      boolean aligned = descriptor != null && descriptor.getTargetCount() == existing.length;
+      Set<String> orphanedMeasures = new LinkedHashSet<>();
+
       for(int i = 0; i < existing.length; i++) {
-         targets.add(describe(existing[i], i));
+         Map<String, Object> entry = describe(existing[i], i);
+
+         if(aligned) {
+            GraphTarget raw = descriptor.getTarget(i);
+            String stored = raw == null ? null : raw.getField();
+
+            if(stored != null && stored.isEmpty()) {
+               stored = null;
+            }
+
+            boolean orphaned = stored != null && ALL_MEASURES.equals(entry.get("measure"));
+            entry.put("storedMeasure", stored);
+            entry.put("orphaned", orphaned);
+
+            if(orphaned) {
+               orphanedMeasures.add(stored);
+            }
+         }
+
+         targets.add(entry);
       }
 
       Map<String, Object> out = new LinkedHashMap<>();
@@ -129,6 +167,15 @@ public class ChartTargetLineService {
                  "graph is generated, even though it saves and lists back here.");
       }
 
+      if(!orphanedMeasures.isEmpty()) {
+         String orphanNote =
+            "Target(s) marked orphaned still hold a measure the chart no longer has (" +
+            String.join(", ", orphanedMeasures) + "), so they are not drawn. Their measure " +
+            "reads \"" + ALL_MEASURES + "\" like an unbound line, but an unbound line has no " +
+            "storedMeasure.";
+         out.merge("note", orphanNote, (a, b) -> a + " " + b);
+      }
+
       return out;
    }
 
@@ -139,20 +186,613 @@ public class ChartTargetLineService {
     *
     * @param measure   the measure the line is drawn against, {@code "all"} for an unbound line,
     *                  or null/blank to bind the chart's only measure.
-    * @param value     the constant the line sits at.
+    * @param value     where the line sits: a number, a script ({@code =<script>}) or a variable
+    *                  reference ({@code $(Name)}). The last two are stored verbatim and evaluated
+    *                  when the chart renders, the way the Target dialog's Expression and
+    *                  Variable modes store them.
     * @param label     the line's label; {@code {0}} interpolates the value. Defaults to
-    *                  {@code "{0}"}.
+    *                  {@code "{0}"} when null. A blank string ({@code ""} or whitespace) means
+    *                  no label text and is stored as a single space, which survives save and
+    *                  reload (an empty string reloads as null) and draws nothing.
     * @param lineStyle one of {@link #LINE_STYLES}, or null for the chart's default.
     * @param lineColor {@code #RRGGBB}, or null for the chart's default target colour.
+    * @param fillAbove {@code #RRGGBB} shading everything above the line, or null for none.
+    * @param fillBelow {@code #RRGGBB} shading everything below the line, or null for none.
     */
    public Map<String, Object> add(String sessionToken, Principal user, String assemblyName,
                                   String measure, String value, String label, String lineStyle,
-                                  String lineColor, String linkUri)
+                                  String lineColor, String fillAbove, String fillBelow,
+                                  String linkUri)
       throws Exception
    {
       String constant = requireFixedValue(value);
+
+      return append(sessionToken, user, assemblyName, measure, false, lineStyle, lineColor,
+                    fillAbove, fillBelow, linkUri, (chart, target, bound, result) -> {
+         target.setTabFlag(TargetInfo.LINE_TARGET);
+         target.setValue(constant);
+         target.setLabel(labelOrDefault(label));
+         result.put("kind", kind(TargetInfo.LINE_TARGET));
+         result.put("value", constant);
+         result.put("label", target.getLabel());
+      });
+   }
+
+   /**
+    * {@code add_chart_target kind:"formula"}. Appends a line target whose value is computed from
+    * the chart's data: the Targets tab's Line panel with Average/Min/Max/Median/Sum picked in the
+    * value box.
+    *
+    * <p>The measure must be a real one -- the Composer offers the formulas only once a field is
+    * chosen -- so {@code "all"} is refused, and a single-measure chart binds its one measure.
+    *
+    * @param entireChart the Line panel's "Entire Chart" box: compute the formula over the whole
+    *                    chart rather than once per facet panel. Null means unticked, the
+    *                    Composer's default.
+    */
+   public Map<String, Object> addFormulaLine(String sessionToken, Principal user,
+                                             String assemblyName, String measure, String formula,
+                                             Boolean entireChart, String label, String lineStyle,
+                                             String lineColor, String fillAbove,
+                                             String fillBelow, String linkUri)
+      throws Exception
+   {
+      String name = requireFormula(formula, "formula");
+
+      return append(sessionToken, user, assemblyName, measure, true, lineStyle, lineColor,
+                    fillAbove, fillBelow, linkUri, (chart, target, bound, result) -> {
+         target.setTabFlag(TargetInfo.LINE_TARGET);
+         target.setValue(name);
+         target.setLabel(labelOrDefault(label));
+         target.setChartScope(Boolean.TRUE.equals(entireChart));
+         result.put("kind", kind(TargetInfo.LINE_TARGET));
+         result.put("formula", name);
+         result.put("entireChart", target.isChartScope());
+         result.put("label", target.getLabel());
+      });
+   }
+
+   /**
+    * {@code add_chart_target kind:"band"}. Appends a band target: two boundaries, each a number or
+    * a formula name, with the Band panel's own From/To labels and optional band fill.
+    *
+    * @param from        the first boundary: a number, or one of the five formula names.
+    * @param to          the second boundary, same rule.
+    * @param fromLabel   the From label ({@code {0}} when null).
+    * @param toLabel     the To label ({@code {0}} when null).
+    * @param fillColor   {@code #RRGGBB} for the band between the boundaries, or null to keep the
+    *                    Composer's default band fill.
+    * @param entireChart the "Entire Chart" box, which the Composer only enables when a boundary is
+    *                    a formula; refused when neither is.
+    */
+   public Map<String, Object> addBand(String sessionToken, Principal user, String assemblyName,
+                                      String measure, String from, String to, String fromLabel,
+                                      String toLabel, String fillColor, Boolean entireChart,
+                                      String lineStyle, String lineColor, String fillAbove,
+                                      String fillBelow, String linkUri)
+      throws Exception
+   {
+      String start = requireBoundary(from, "from");
+      String end = requireBoundary(to, "to");
+      boolean formula = isFormula(start) || isFormula(end);
+      String fill = normalizeColor(fillColor);
+
+      if(Boolean.TRUE.equals(entireChart) && !formula) {
+         throw entireChartNeedsFormula("band");
+      }
+
+      return append(sessionToken, user, assemblyName, measure, formula, lineStyle, lineColor,
+                    fillAbove, fillBelow, linkUri, (chart, target, bound, result) -> {
+         target.setTabFlag(TargetInfo.BAND_TARGET);
+         target.setValue(start);
+         target.setToValue(end);
+         target.setLabel(labelOrDefault(fromLabel));
+         target.setToLabel(labelOrDefault(toLabel));
+         target.setChartScope(Boolean.TRUE.equals(entireChart));
+
+         if(fill != null) {
+            target.setFillBandColor(
+               new ColorInfo(fill, ChartPropertyService.TRANSENABLED_COLOR_PALETTE));
+         }
+
+         result.put("kind", kind(TargetInfo.BAND_TARGET));
+         result.put("from", start);
+         result.put("to", end);
+         result.put("fromLabel", target.getLabel());
+         result.put("toLabel", target.getToLabel());
+         result.put("entireChart", target.isChartScope());
+
+         if(fill != null) {
+            result.put("fillColor", fill);
+         }
+      });
+   }
+
+   /**
+    * {@code add_chart_target kind:"statistics"}. Appends a statistics target: the Targets tab's
+    * Statistics panel, with one of its computations (standard deviation, confidence interval,
+    * percentiles, quantiles).
+    *
+    * @param statistic   which computation; see {@link #requireStatistic}.
+    * @param value       the computation's parameter in the Composer's own format, or null for the
+    *                    default it offers on picking that computation.
+    * @param sample      standard deviation only: sample (the Composer's default) or population.
+    * @param entireChart the "Entire Chart" box -- always enabled on this panel.
+    * @param percentageOf percentage only: what the percentages are of -- one of the five formula
+    *                    names or a plain number; null means Max, the Composer's default.
+    * @param label       the one label every line the computation draws carries. A comma is kept
+    *                    as text: {@code updateStatLabel} escapes it before splitting, so the
+    *                    Composer's own dialog cannot produce a per-line label either.
+    */
+   public Map<String, Object> addStatistics(String sessionToken, Principal user,
+                                            String assemblyName, String measure,
+                                            String statistic, String value, Boolean sample,
+                                            Boolean entireChart, String label, String lineStyle,
+                                            String lineColor, String fillAbove, String fillBelow,
+                                            String percentageOf, String linkUri)
+      throws Exception
+   {
+      String computation = requireStatistic(statistic);
+      String parameter = requireStatisticValue(computation, value);
+      String percentBase = requirePercentageOf(computation, percentageOf);
+
+      if(sample != null && !STD_DEVIATION.equals(computation)) {
+         throw new IllegalArgumentException(
+            "'sample' only applies to the standard_deviation statistic (sample vs population); " +
+            "'" + statisticToken(computation) + "' has no such option. Omit it.");
+      }
+
+      return append(sessionToken, user, assemblyName, measure, true, lineStyle, lineColor,
+                    fillAbove, fillBelow, linkUri, (chart, target, bound, result) -> {
+         VSChartInfo info = chart.getVSChartInfo();
+
+         // The Composer disables the Statistics tab on a box plot, which draws its own.
+         if(info != null && !info.isMultiStyles() &&
+            info.getChartType() == GraphTypes.CHART_BOXPLOT)
+         {
+            throw new IllegalArgumentException(
+               "A box plot has no statistics targets: the Composer disables that tab because the " +
+               "chart already draws its own quartile statistics.");
+         }
+
+         StrategyInfo strategy = new StrategyInfo(computation, parameter);
+         boolean isSample = sample == null || sample;
+
+         if(STD_DEVIATION.equals(computation)) {
+            strategy.setStandardIsSample(String.valueOf(isSample));
+         }
+         else if(PERCENTAGE.equals(computation)) {
+            strategy.setPercentageAggregateVal(percentBase);
+         }
+
+         String text = labelOrDefault(label);
+         target.setTabFlag(TargetInfo.STATISTICS_TARGET);
+         target.setStrategyInfo(strategy);
+         target.setLabel(text);
+         // Where the Composer's Statistics panel keeps the label: updateStatLabel reads
+         // labelFormats, not label.
+         target.setLabelFormats(text);
+         target.setChartScope(Boolean.TRUE.equals(entireChart));
+         result.put("kind", kind(TargetInfo.STATISTICS_TARGET));
+         result.put("statistic", statisticToken(computation));
+         result.put("statisticValue", parameter);
+
+         if(STD_DEVIATION.equals(computation)) {
+            result.put("sample", isSample);
+         }
+         else if(PERCENTAGE.equals(computation)) {
+            result.put("percentageOf", percentBase);
+         }
+
+         result.put("entireChart", target.isChartScope());
+         result.put("label", text);
+      });
+   }
+
+   /**
+    * What {@link #edit} may change. Every field is optional and null means "keep the current
+    * value"; which fields apply depends on the kind of the target being edited, and a field of
+    * another kind is refused by name.
+    */
+   public record EditFields(String measure, String lineStyle, String lineColor,
+                            String fillAboveColor, String fillBelowColor, Boolean entireChart,
+                            String value, String formula, String label, String from, String to,
+                            String fromLabel, String toLabel, String fillColor, String statistic,
+                            String statisticValue, Boolean sample, String percentageOf)
+   {
+      /** The parameter names the caller gave, in a stable order. */
+      List<String> given() {
+         List<String> names = new ArrayList<>();
+         addIf(names, "measure", measure);
+         addIf(names, "lineStyle", lineStyle);
+         addIf(names, "lineColor", lineColor);
+         addIf(names, "fillAboveColor", fillAboveColor);
+         addIf(names, "fillBelowColor", fillBelowColor);
+         addIf(names, "entireChart", entireChart);
+         addIf(names, "value", value);
+         addIf(names, "formula", formula);
+         addIf(names, "label", label);
+         addIf(names, "from", from);
+         addIf(names, "to", to);
+         addIf(names, "fromLabel", fromLabel);
+         addIf(names, "toLabel", toLabel);
+         addIf(names, "fillColor", fillColor);
+         addIf(names, "statistic", statistic);
+         addIf(names, "statisticValue", statisticValue);
+         addIf(names, "sample", sample);
+         addIf(names, "percentageOf", percentageOf);
+         return names;
+      }
+
+      private static void addIf(List<String> names, String name, Object value) {
+         if(value != null) {
+            names.add(name);
+         }
+      }
+   }
+
+   /**
+    * {@code edit_chart_target}. Changes an existing target in place: same index, same kind, and
+    * only the fields named in {@code fields} differ afterwards. This is the Targets tab's Edit
+    * button, which writes the edited entry back into the same slot of the list.
+    *
+    * <p>One {@code sessions.mutate}, so one undo checkpoint.
+    *
+    * <p>Why the edit starts from the existing entry and not from the pane's template:
+    * {@code updateAllTargets} re-derives every changed entry completely from its
+    * {@link TargetInfo} (line style, alpha, scope, colours, the statistics strategy and labels),
+    * so a field not carried over would silently revert to the template's value.
+    *
+    * @param index the target's position in the list {@link #list} reports.
+    */
+   public Map<String, Object> edit(String sessionToken, Principal user, String assemblyName,
+                                   Integer index, EditFields fields, String linkUri)
+      throws Exception
+   {
+      if(index == null) {
+         throw new IllegalArgumentException(
+            "edit_chart_target needs 'index' -- the target position list_chart_target_lines " +
+            "reports.");
+      }
+
+      List<String> given = fields == null ? List.of() : fields.given();
+
+      if(given.isEmpty()) {
+         throw new IllegalArgumentException(
+            "edit_chart_target has nothing to change: give at least one field to set (for " +
+            "example 'value' on a line, 'to' on a band, 'statisticValue' on a statistics " +
+            "target, or 'lineColor').");
+      }
+
+      // validated before the session is touched, so a typo never costs an undo checkpoint
+      String style = normalizeLineStyle(fields.lineStyle());
+      String color = normalizeColor(fields.lineColor());
+      String above = normalizeColor(fields.fillAboveColor(), "fillAboveColor");
+      String below = normalizeColor(fields.fillBelowColor(), "fillBelowColor");
+      Map<String, Object> result = new LinkedHashMap<>();
+
+      List<String> warnings = sessions.mutate(sessionToken, user,
+         ChartRenderCheck.checked(assemblyName, (rvs, runtimeId, dispatcher) -> {
+         ChartVSAssembly chart = requireChart(rvs, assemblyName);
+         ChartPropertyDialogModel model =
+            chartService.getChartPropertyDialogModel(runtimeId, assemblyName, user);
+         ChartTargetLinesPaneModel pane = requirePane(model, assemblyName);
+         TargetInfo[] existing = targets(pane);
+
+         if(index < 0 || index >= existing.length) {
+            throw new IllegalArgumentException(
+               "Chart '" + assemblyName + "' has no target at index " + index + ". " +
+               (existing.length == 0
+                  ? "It has no targets at all."
+                  : "Current indexes: 0-" + (existing.length - 1) + ".") +
+               " Take the index from list_chart_target_lines.");
+         }
+
+         // updateAllTargets addresses the descriptor by position, and the pane was built by
+         // walking those positions, so the two only line up while the counts agree.
+         ChartDescriptor descriptor = chart.getChartDescriptor();
+
+         if(descriptor != null && descriptor.getTargetCount() != existing.length) {
+            throw new IllegalStateException(
+               "Chart '" + assemblyName + "' lists " + existing.length + " target(s) but stores " +
+               descriptor.getTargetCount() + ", so index " + index + " cannot be mapped to a " +
+               "stored target reliably. Nothing was changed; remove and re-add the target " +
+               "instead.");
+         }
+
+         TargetInfo target = existing[index];
+         int kind = target.getTabFlag();
+         requireFieldsOfKind(given, kind, index);
+
+         if((above != null || below != null) && pane.getNewTargetInfo() != null &&
+            !pane.getNewTargetInfo().isSupportFill())
+         {
+            throw new IllegalArgumentException(
+               "This chart (" + describeChartTypes(chart) + ") cannot shade above or below a " +
+               "target: the Composer greys the Fill pickers out for a 3D bar and the renderer " +
+               "drops the fill. Omit fillAboveColor/fillBelowColor.");
+         }
+
+         boolean needsMeasure;
+
+         switch(kind) {
+         case TargetInfo.LINE_TARGET -> needsMeasure = editLine(target, fields);
+         case TargetInfo.BAND_TARGET -> needsMeasure = editBand(target, fields);
+         case TargetInfo.STATISTICS_TARGET -> {
+            editStatistics(target, fields);
+            needsMeasure = true;
+         }
+         default -> throw new IllegalArgumentException(
+            "The target at index " + index + " is of an unknown kind (" + kind + ") that " +
+            "cannot be edited. Remove and re-add it.");
+         }
+
+         applyMeasure(target, pane, descriptor, index, fields.measure(), needsMeasure,
+                      assemblyName);
+
+         if(style != null) {
+            target.setLineStyle(LINE_STYLES.get(style));
+         }
+
+         if(color != null) {
+            target.setLineColor(new ColorInfo(color, ChartPropertyService.COLOR_PALETTE));
+         }
+
+         if(above != null) {
+            target.setFillAboveColor(
+               new ColorInfo(above, ChartPropertyService.TRANSENABLED_COLOR_PALETTE));
+         }
+
+         if(below != null) {
+            target.setFillBelowColor(
+               new ColorInfo(below, ChartPropertyService.TRANSENABLED_COLOR_PALETTE));
+         }
+
+         // The two that updateAllTargets reads structurally. index is the LIST POSITION: the
+         // stored index field can differ from it (SyncChartHandler leaves gaps) and the in-place
+         // branch addresses the descriptor positionally. Only this entry is changed, so every
+         // other target is skipped rather than re-derived.
+         markUnchanged(existing);
+         target.setIndex(index);
+         target.setChanged(true);
+         pane.setChartTargets(existing);
+         // Never both in one call: deletedIndexList is applied after updateAllTargets.
+         pane.setDeletedIndexList(new Integer[0]);
+
+         result.put("assembly", assemblyName);
+         result.putAll(describe(target, index));
+         result.put("changed", given);
+
+         ChartRenderCheck.swallowScriptError(rvs, assemblyName, () ->
+            chartService.setChartPropertyModel(runtimeId, assemblyName, model, linkUri, user,
+                                               dispatcher));
+      }));
+      ViewsheetSessionService.relayWarnings(result, warnings);
+
+      return result;
+   }
+
+   /** Refuses a field that belongs to another kind, naming it and the kind being edited. */
+   private static void requireFieldsOfKind(List<String> given, int kind, int index) {
+      Set<String> allowed = new LinkedHashSet<>(
+         List.of("measure", "lineStyle", "lineColor", "fillAboveColor", "fillBelowColor",
+                 "entireChart"));
+
+      switch(kind) {
+      case TargetInfo.LINE_TARGET -> allowed.addAll(List.of("value", "formula", "label"));
+      case TargetInfo.BAND_TARGET ->
+         allowed.addAll(List.of("from", "to", "fromLabel", "toLabel", "fillColor"));
+      case TargetInfo.STATISTICS_TARGET ->
+         allowed.addAll(List.of("statistic", "statisticValue", "sample", "percentageOf", "label"));
+      default -> {
+      }
+      }
+
+      for(String name : given) {
+         if(!allowed.contains(name)) {
+            throw new IllegalArgumentException(
+               "'" + name + "' does not apply to the " + kind(kind) + " target at index " +
+               index + ". A " + kind(kind) + " target takes: " + String.join(", ", allowed) +
+               ". A target's kind cannot be changed; remove it and add the other kind instead.");
+         }
+      }
+   }
+
+   /** @return whether the line now needs a bound measure (its value is a formula). */
+   private static boolean editLine(TargetInfo target, EditFields f) {
+      if(f.value() != null && f.formula() != null) {
+         throw new IllegalArgumentException(
+            "Give either 'value' (a fixed number, script or variable) or 'formula' (Average, " +
+            "Min, Max, Median or Sum) for a line, not both.");
+      }
+
+      if(f.value() != null) {
+         target.setValue(requireFixedValue(f.value()));
+      }
+      else if(f.formula() != null) {
+         target.setValue(requireFormula(f.formula(), "formula"));
+      }
+
+      if(f.label() != null) {
+         target.setLabel(labelOrDefault(f.label()));
+      }
+
+      boolean formula = isFormula(target.getValue());
+
+      if(Boolean.TRUE.equals(f.entireChart()) && !formula) {
+         throw entireChartNeedsFormula("line");
+      }
+
+      if(f.entireChart() != null) {
+         target.setChartScope(f.entireChart());
+      }
+      else if(!formula) {
+         // the Composer greys "Entire Chart" out for a fixed value, so it cannot stay ticked
+         target.setChartScope(false);
+      }
+
+      return formula;
+   }
+
+   /** @return whether the band now needs a bound measure (a boundary is a formula). */
+   private static boolean editBand(TargetInfo target, EditFields f) {
+      if(f.from() != null) {
+         target.setValue(requireBoundary(f.from(), "from"));
+      }
+
+      if(f.to() != null) {
+         target.setToValue(requireBoundary(f.to(), "to"));
+      }
+
+      if(f.fromLabel() != null) {
+         target.setLabel(labelOrDefault(f.fromLabel()));
+      }
+
+      if(f.toLabel() != null) {
+         target.setToLabel(labelOrDefault(f.toLabel()));
+      }
+
+      String fill = normalizeColor(f.fillColor());
+
+      if(fill != null) {
+         target.setFillBandColor(
+            new ColorInfo(fill, ChartPropertyService.TRANSENABLED_COLOR_PALETTE));
+      }
+
+      // evaluated on the RESULTING boundaries, not only the ones given
+      boolean formula = isFormula(target.getValue()) || isFormula(target.getToValue());
+
+      if(Boolean.TRUE.equals(f.entireChart()) && !formula) {
+         throw entireChartNeedsFormula("band");
+      }
+
+      if(f.entireChart() != null) {
+         target.setChartScope(f.entireChart());
+      }
+      else if(!formula) {
+         target.setChartScope(false);
+      }
+
+      return formula;
+   }
+
+   /**
+    * Statistics edits keep the stored strategy, labels and band fill of the entry unless the
+    * caller names them: {@code updateStatLabel} re-splits {@code labelFormats} and the strategy is
+    * rewritten whole, so regenerating either from nothing would change what was not asked for.
+    */
+   private static void editStatistics(TargetInfo target, EditFields f) {
+      StrategyInfo current = target.getStrategyInfo();
+
+      if(current == null || current.getName() == null) {
+         throw new IllegalArgumentException(
+            "This statistics target has no stored computation, so there is nothing to edit " +
+            "incrementally. Remove it and add it again with add_chart_target.");
+      }
+
+      boolean changedStatistic = f.statistic() != null;
+      String computation = changedStatistic ? requireStatistic(f.statistic()) : current.getName();
+      String percentBase = requirePercentageOf(computation, f.percentageOf());
+
+      if(f.sample() != null && !STD_DEVIATION.equals(computation)) {
+         throw new IllegalArgumentException(
+            "'sample' only applies to the standard_deviation statistic (sample vs population); " +
+            "this target's statistic is '" + statisticToken(computation) + "'. Omit it.");
+      }
+
+      String value;
+
+      if(f.statisticValue() != null || changedStatistic) {
+         // a new computation takes its own default when no value is given, as on add
+         value = requireStatisticValue(computation, f.statisticValue());
+      }
+      else {
+         value = current.getValue();
+      }
+
+      StrategyInfo strategy = new StrategyInfo(computation, value);
+
+      if(STD_DEVIATION.equals(computation)) {
+         strategy.setStandardIsSample(f.sample() != null ? String.valueOf(f.sample())
+            : changedStatistic ? "true" : current.getStandardIsSample());
+      }
+      else if(PERCENTAGE.equals(computation)) {
+         strategy.setPercentageAggregateVal(f.percentageOf() != null && percentBase != null
+            ? percentBase : changedStatistic ? "Max" : current.getPercentageAggregateVal());
+      }
+
+      target.setStrategyInfo(strategy);
+
+      if(f.label() != null) {
+         String text = labelOrDefault(f.label());
+         target.setLabel(text);
+         // where the Statistics panel keeps the label: updateStatLabel reads labelFormats
+         target.setLabelFormats(text);
+      }
+
+      if(f.entireChart() != null) {
+         target.setChartScope(f.entireChart());
+      }
+   }
+
+   /**
+    * Sets the measure of the edited target: the one named, else the one it already has -- kept
+    * as the stored name for an orphaned target, whose pane entry reads blank and would otherwise
+    * be written back as unbound.
+    */
+   private static void applyMeasure(TargetInfo target, ChartTargetLinesPaneModel pane,
+                                    ChartDescriptor descriptor, int index, String measure,
+                                    boolean requireBound, String assemblyName)
+   {
+      if(measure != null) {
+         target.setMeasure(resolveMeasure(pane, measure, assemblyName, requireBound));
+         return;
+      }
+
+      MeasureInfo current = target.getMeasure();
+      boolean blank = current == null || current.getName() == null || current.getName().isEmpty();
+
+      if(blank && descriptor != null && descriptor.getTargetCount() == targets(pane).length) {
+         GraphTarget raw = descriptor.getTarget(index);
+         String stored = raw == null ? null : raw.getField();
+
+         if(stored != null && !stored.isEmpty()) {
+            target.setMeasure(new MeasureInfo(stored, stored, false));
+            return;
+         }
+      }
+
+      if(blank && requireBound) {
+         // a single-measure chart binds it, as add does; otherwise this names the choices
+         target.setMeasure(resolveMeasure(pane, "", assemblyName, true));
+      }
+   }
+
+   /** What each kind of add fills in, once the shared scaffolding has built the target. */
+   @FunctionalInterface
+   private interface TargetFiller {
+      void fill(ChartVSAssembly chart, TargetInfo target, MeasureInfo bound,
+                Map<String, Object> result);
+   }
+
+   /**
+    * The shared write path for every kind: read the pane, build the target from the pane's own
+    * template, let {@code filler} set what is kind-specific, append it as the only changed entry,
+    * and commit once.
+    *
+    * @param requireBound true when the target needs a real measure (formulas and statistics),
+    *                     which refuses {@code "all"}.
+    */
+   private Map<String, Object> append(String sessionToken, Principal user, String assemblyName,
+                                      String measure, boolean requireBound, String lineStyle,
+                                      String lineColor, String fillAbove, String fillBelow,
+                                      String linkUri, TargetFiller filler)
+      throws Exception
+   {
       String style = normalizeLineStyle(lineStyle);
       String color = normalizeColor(lineColor);
+      String above = normalizeColor(fillAbove, "fillAboveColor");
+      String below = normalizeColor(fillBelow, "fillBelowColor");
       Map<String, Object> result = new LinkedHashMap<>();
 
       List<String> warnings = sessions.mutate(sessionToken, user,
@@ -178,11 +818,17 @@ public class ChartTargetLineService {
                "build a target from. That is a chart the Targets tab cannot edit either.");
          }
 
-         MeasureInfo bound = resolveMeasure(pane, measure, assemblyName);
+         if((above != null || below != null) && !prototype.isSupportFill()) {
+            throw new IllegalArgumentException(
+               "This chart (" + describeChartTypes(chart) + ") cannot shade above or below a " +
+               "target: the Composer greys the Fill pickers out for a 3D bar and the renderer " +
+               "drops the fill. Omit fillAboveColor/fillBelowColor, or change the chart type " +
+               "with set_chart_type first.");
+         }
+
+         MeasureInfo bound = resolveMeasure(pane, measure, assemblyName, requireBound);
          TargetInfo target = fromPrototype(prototype);
          target.setMeasure(bound);
-         target.setValue(constant);
-         target.setLabel(label == null || label.isBlank() ? DEFAULT_LABEL : label);
 
          if(style != null) {
             target.setLineStyle(LINE_STYLES.get(style));
@@ -192,10 +838,30 @@ public class ChartTargetLineService {
             target.setLineColor(new ColorInfo(color, ChartPropertyService.COLOR_PALETTE));
          }
 
-         // The three that updateAllTargets/updateTarget read structurally, set together because
-         // getting any one of them wrong is a silent no-op rather than an error. index == -1 is
-         // the only value that reaches addTarget.
-         target.setTabFlag(TargetInfo.LINE_TARGET);
+         if(above != null) {
+            target.setFillAboveColor(
+               new ColorInfo(above, ChartPropertyService.TRANSENABLED_COLOR_PALETTE));
+         }
+
+         if(below != null) {
+            target.setFillBelowColor(
+               new ColorInfo(below, ChartPropertyService.TRANSENABLED_COLOR_PALETTE));
+         }
+
+         result.put("assembly", assemblyName);
+         filler.fill(chart, target, bound, result);
+
+         if(above != null) {
+            result.put("fillAboveColor", above);
+         }
+
+         if(below != null) {
+            result.put("fillBelowColor", below);
+         }
+
+         // The two that updateAllTargets reads structurally, set together because getting either
+         // wrong is a silent no-op rather than an error. index == -1 is the only value that
+         // reaches addTarget. (tabFlag is the filler's: it is what makes the kind.)
          target.setIndex(-1);
          target.setChanged(true);
 
@@ -208,13 +874,10 @@ public class ChartTargetLineService {
          // updateAllTargets has appended, so its indexes would refer to a list that has moved.
          pane.setDeletedIndexList(new Integer[0]);
 
-         // Filled in before the write: the caller needs the new line's index to remove it, and the
-         // write may throw the chart's script error after storing the target.
-         result.put("assembly", assemblyName);
+         // Filled in before the write: the caller needs the new target's index to remove it, and
+         // the write may throw the chart's script error after storing the target.
          result.put("index", existing.length);
          result.put("measure", bound.getName().isEmpty() ? ALL_MEASURES : bound.getName());
-         result.put("value", constant);
-         result.put("label", target.getLabel());
          result.put("lineStyle", styleName(target.getLineStyle()));
 
          ChartRenderCheck.swallowScriptError(rvs, assemblyName, () ->
@@ -379,7 +1042,7 @@ public class ChartTargetLineService {
     * skips.
     */
    private static MeasureInfo resolveMeasure(ChartTargetLinesPaneModel pane, String measure,
-                                             String assemblyName)
+                                             String assemblyName, boolean requireBound)
    {
       MeasureInfo[] available = pane.getAvailableFields() == null
          ? new MeasureInfo[0] : pane.getAvailableFields();
@@ -402,47 +1065,72 @@ public class ChartTargetLineService {
       String wanted = measure == null ? "" : measure.trim();
 
       if(ALL_MEASURES.equalsIgnoreCase(wanted)) {
+         if(requireBound) {
+            throw new IllegalArgumentException(
+               "measure:\"" + ALL_MEASURES + "\" is not available here: formulas and statistics " +
+               "are computed from one measure's data, and the Composer offers them only once a " +
+               "measure is chosen. " + (real.isEmpty() ? "'" + assemblyName + "' has no measure."
+                  : "Pick one of: " + names(real) + "."));
+         }
+
          return copy(unbound == null ? new MeasureInfo("", "", false) : unbound);
       }
 
       if(wanted.isEmpty()) {
          if(real.size() == 1) {
+            // the one measure is bound implicitly, so it still has to pass the same date/time
+            // refusal an explicitly named one gets
+            requireNumeric(real.get(0));
             return copy(real.get(0));
          }
 
          if(real.isEmpty()) {
             throw new IllegalArgumentException(
                "'" + assemblyName + "' has no measure to draw a target line against. Bind an " +
-               "aggregate to the chart first, or pass measure:\"" + ALL_MEASURES + "\" for a " +
-               "line drawn once against the plot's default scale.");
+               "aggregate to the chart first" + (requireBound
+                  ? "; formulas and statistics need a bound measure."
+                  : ", or pass measure:\"" + ALL_MEASURES + "\" for a line drawn once against " +
+                    "the plot's default scale."));
          }
 
          throw new IllegalArgumentException(
             "'" + assemblyName + "' has more than one measure (" + names(real) + "), so " +
-            "'measure' is required: a target line with no measure is drawn once against the " +
-            "plot's default scale, not once per measure, and on a dual-axis chart that is not " +
-            "the axis you meant. Pass measure:\"" + ALL_MEASURES + "\" if you do want the " +
-            "single unbound line.");
+            "'measure' is required: " + (requireBound
+               ? "formulas and statistics are computed from one measure's data. Pick one of: " +
+                 names(real) + "."
+               : "a target line with no measure is drawn once against the plot's default " +
+                 "scale, not once per measure, and on a dual-axis chart that is not the axis " +
+                 "you meant. Pass measure:\"" + ALL_MEASURES + "\" if you do want the single " +
+                 "unbound line."));
       }
 
       for(MeasureInfo field : real) {
          if(wanted.equalsIgnoreCase(field.getName()) || wanted.equalsIgnoreCase(field.getLabel())) {
-            if(field.isDateField() || field.isTimeField()) {
-               throw new IllegalArgumentException(
-                  "'" + field.getName() + "' is a " + (field.isTimeField() ? "time" : "date") +
-                  " field. This tool writes fixed numeric target lines; on a date-valued target " +
-                  "the value is parsed as a date and silently dropped when it does not match. " +
-                  "Pick a numeric measure.");
-            }
-
+            requireNumeric(field);
             return copy(field);
          }
       }
 
       throw new IllegalArgumentException(
          "'" + assemblyName + "' has no measure '" + measure + "'. It has: " +
-         (real.isEmpty() ? "(none)" : names(real)) + ". Use measure:\"" + ALL_MEASURES +
-         "\" for a line that is not bound to any of them.");
+         (real.isEmpty() ? "(none)" : names(real)) + "." + (requireBound ? "" :
+            " Use measure:\"" + ALL_MEASURES + "\" for a line that is not bound to any of " +
+            "them."));
+   }
+
+   /**
+    * Refuses a date or time measure, whether it was named or picked implicitly as the chart's
+    * only measure: on a date-valued target the value is parsed as a date, not a number.
+    */
+   private static void requireNumeric(MeasureInfo field) {
+      if(field.isDateField() || field.isTimeField()) {
+         throw new IllegalArgumentException(
+            "'" + field.getName() + "' is a " + (field.isTimeField() ? "time" : "date") +
+            " field. These tools write numeric target lines; on a date-valued target " +
+            "the value is parsed as a date and silently dropped when it does not match, " +
+            "and the Composer refuses statistics on one outright. Pick a numeric " +
+            "measure.");
+      }
    }
 
    private static MeasureInfo copy(MeasureInfo measure) {
@@ -452,6 +1140,13 @@ public class ChartTargetLineService {
 
    /**
     * Refuses everything that would store a target the graph cannot draw.
+    *
+    * <p>Accepted: a number, a script ({@code =<script>}) and a variable reference
+    * ({@code $(Name)}), the three forms the Target dialog's Value box stores. A dynamic value is
+    * returned verbatim (trimmed) and evaluated when the chart renders, so whether a script yields
+    * a number cannot be known here. The variable test is {@code VSUtil.isVariableValue}'s
+    * ({@code $(} ... {@code )}), not the dialog's looser "starts with $": {@code $500} would be
+    * read as a literal that does not parse.
     *
     * <p>Two distinct traps, deliberately named separately in the messages: a value that does not
     * parse yields a strategy with no boundaries (a target that exists and has no geometry), and
@@ -463,7 +1158,22 @@ public class ChartTargetLineService {
 
       if(text.isEmpty()) {
          throw new IllegalArgumentException(
-            "add_chart_target_line needs 'value' -- the number the line sits at.");
+            "add_chart_target_line needs 'value' -- a number, a script (\"=<script>\") or a " +
+            "variable (\"$(Name)\").");
+      }
+
+      boolean script = text.startsWith("=");
+
+      if(script || text.startsWith("$(") && text.endsWith(")")) {
+         String body = script ? text.substring(1) : text.substring(2, text.length() - 1);
+
+         if(body.isBlank()) {
+            throw new IllegalArgumentException(
+               "'value' \"" + text + "\" has nothing after '" + (script ? "=" : "$(") + "'. " +
+               "Give a script (\"=<script>\"), a variable (\"$(Name)\") or a number.");
+         }
+
+         return text;
       }
 
       for(String formula : FORMULA_NAMES) {
@@ -480,11 +1190,237 @@ public class ChartTargetLineService {
          throw new IllegalArgumentException(
             "'" + value + "' is not a number. A fixed-value target line stores its value as a " +
             "constant; a value that does not parse as a double produces a target with no " +
-            "boundaries -- it saves, it lists back, and it draws nothing. Give a plain number " +
-            "(1000, -2.5); thousands separators, currency symbols and expressions do not parse.");
+            "boundaries -- it saves, it lists back, and it draws nothing. Give a number " +
+            "(1000, -2.5), a script (\"=<script>\") or a variable (\"$(Name)\"); thousands " +
+            "separators and currency symbols do not parse.");
       }
 
       return text;
+   }
+
+   /** Only an absent label defaults to {0}; a blank one is "no label text", stored as a space. */
+   private static String labelOrDefault(String label) {
+      return label == null ? DEFAULT_LABEL : label.isBlank() ? BLANK_LABEL : label;
+   }
+
+   /** Exact, as {@code ChartPropertyService.isFormulaSupported} reads it. */
+   private static boolean isFormula(String value) {
+      return value != null && Arrays.asList(FORMULA_NAMES).contains(value);
+   }
+
+   /**
+    * The canonical formula name for what the caller typed. Case is noise, and the Composer's own
+    * menu labels ("Minimum", "Maximum") plus the usual spellings of average name exactly one
+    * formula each, so they are accepted; anything else is refused with the five names.
+    */
+   private static String formulaNamed(String text) {
+      if(text == null) {
+         return null;
+      }
+
+      String key = text.trim().toLowerCase();
+
+      return switch(key) {
+         case "average", "avg", "mean" -> "Average";
+         case "min", "minimum" -> "Min";
+         case "max", "maximum" -> "Max";
+         case "median" -> "Median";
+         case "sum" -> "Sum";
+         default -> null;
+      };
+   }
+
+   private static String requireFormula(String formula, String field) {
+      if(formula == null || formula.isBlank()) {
+         throw new IllegalArgumentException(
+            "'" + field + "' is required: one of " + String.join(", ", FORMULA_NAMES) + ".");
+      }
+
+      String name = formulaNamed(formula);
+
+      if(name == null) {
+         throw new IllegalArgumentException(
+            "'" + formula + "' is not a formula the Composer offers for a target line. Valid " +
+            "values: " + String.join(", ", FORMULA_NAMES) + ".");
+      }
+
+      return name;
+   }
+
+   /** A band boundary: a plain number or one of the five formula names, as the Band panel takes. */
+   private static String requireBoundary(String raw, String field) {
+      String text = raw == null ? "" : raw.trim();
+
+      if(text.isEmpty()) {
+         throw new IllegalArgumentException(
+            "'" + field + "' is required for a band: a number, or one of " +
+            String.join(", ", FORMULA_NAMES) + ".");
+      }
+
+      String formula = formulaNamed(text);
+
+      if(formula != null) {
+         return formula;
+      }
+
+      if(!NUMERIC.matcher(text).matches() || !Double.isFinite(Double.parseDouble(text))) {
+         throw new IllegalArgumentException(
+            "'" + field + "' = '" + raw + "' is not a number or a formula name (" +
+            String.join(", ", FORMULA_NAMES) + "). A boundary that does not parse leaves the " +
+            "band with no geometry -- it saves, lists back, and draws nothing.");
+      }
+
+      return text;
+   }
+
+   private static IllegalArgumentException entireChartNeedsFormula(String what) {
+      return new IllegalArgumentException(
+         "'entireChart' only applies when the " + what + " uses a formula (" +
+         String.join(", ", FORMULA_NAMES) + "): the Composer greys the Entire Chart box out for " +
+         "fixed numbers, so there is nothing for it to widen. Omit it, or give a formula.");
+   }
+
+   /**
+    * The Statistics panel's computation names, as {@code ChartPropertyService.getComputation}
+    * dispatches on them. Percentage is the panel's fifth entry; it takes a second field, what the
+    * percentage is of, see {@link #requirePercentageOf}.
+    */
+   private static String requireStatistic(String statistic) {
+      if(statistic == null || statistic.isBlank()) {
+         throw new IllegalArgumentException(
+            "'statistic' is required: standard_deviation, confidence_interval, percentiles, " +
+            "quantiles or percentage.");
+      }
+
+      String key = statistic.trim().toLowerCase().replaceAll("[\\s_-]+", "");
+
+      return switch(key) {
+         case "standarddeviation", "stddev", "stdev", "sd", "standarddeviations" -> STD_DEVIATION;
+         case "confidenceinterval", "ci", "confidencelevel" -> CONFIDENCE_INTERVAL;
+         case "percentile", "percentiles" -> PERCENTILES;
+         case "quantile", "quantiles" -> QUANTILES;
+         case "percentage", "percentages" -> PERCENTAGE;
+         default -> throw new IllegalArgumentException(
+            "'" + statistic + "' is not a statistic. Valid values: standard_deviation, " +
+            "confidence_interval, percentiles, quantiles, percentage.");
+      };
+   }
+
+   /**
+    * What the Percentage computation is a percentage of: one of the five formula names (the
+    * Composer's list, default Max) or a plain number (its "Enter a Value" box). A non-numeric
+    * constant would be dropped by {@code TargetStrategyWrapper} and leave a target with no
+    * geometry, so it is refused here. Other computations have no such field.
+    */
+   private static String requirePercentageOf(String computation, String percentageOf) {
+      String text = percentageOf == null ? "" : percentageOf.trim();
+
+      if(!PERCENTAGE.equals(computation)) {
+         if(!text.isEmpty()) {
+            throw new IllegalArgumentException(
+               "'percentageOf' only applies to the percentage statistic (what the percentage is " +
+               "of); '" + statisticToken(computation) + "' has no such option. Omit it.");
+         }
+
+         return null;
+      }
+
+      if(text.isEmpty()) {
+         return "Max";
+      }
+
+      String formula = formulaNamed(text);
+
+      if(formula != null) {
+         return formula;
+      }
+
+      if(!NUMERIC.matcher(text).matches() || !Double.isFinite(Double.parseDouble(text))) {
+         throw new IllegalArgumentException(
+            "'" + percentageOf + "' is not a valid 'percentageOf': give one of " +
+            String.join(", ", FORMULA_NAMES) + " or a plain number. A constant that does not " +
+            "parse is dropped and leaves the target with no geometry.");
+      }
+
+      return text;
+   }
+
+   /** The API spelling of a computation name. */
+   private static String statisticToken(String computation) {
+      return computation.toLowerCase().replace(' ', '_').replace("-", "_");
+   }
+
+   /**
+    * The computation's parameter, held to the same rules as the Composer's computation dialog
+    * ({@code ComputationDialog.isValueValid}) and normalized to the comma-joined form it stores.
+    * A null/blank value takes the default the Composer's own list offers on picking that
+    * computation. Variables and expressions ({@code $(x)}, {@code =expr}) are not accepted.
+    */
+   private static String requireStatisticValue(String computation, String value) {
+      String text = value == null ? "" : value.trim();
+
+      if(text.isEmpty()) {
+         return switch(computation) {
+            case CONFIDENCE_INTERVAL -> "95";
+            case PERCENTILES -> "50";
+            case QUANTILES -> "4";
+            case PERCENTAGE -> "80";
+            default -> "-1,1";
+         };
+      }
+
+      String token = statisticToken(computation);
+
+      switch(computation) {
+      case CONFIDENCE_INTERVAL -> {
+         if(!UNSIGNED.matcher(text).matches() || Double.parseDouble(text) <= 0 ||
+            Double.parseDouble(text) >= 100)
+         {
+            throw new IllegalArgumentException(
+               "'" + value + "' is not a valid confidence level for " + token + ": give a " +
+               "number strictly between 0 and 100 (95).");
+         }
+
+         return text;
+      }
+      case QUANTILES -> {
+         if(!DIGITS.matcher(text).matches() || Integer.parseInt(text) < 2 ||
+            Integer.parseInt(text) > 10)
+         {
+            throw new IllegalArgumentException(
+               "'" + value + "' is not a valid number of quantiles: give a whole number from 2 " +
+               "to 10 (4 for quartiles).");
+         }
+
+         return text;
+      }
+      default -> {
+         boolean percentiles = PERCENTILES.equals(computation);
+         List<String> parts = new ArrayList<>();
+
+         for(String part : text.split(",", -1)) {
+            String item = part.trim();
+            boolean valid = percentiles
+               ? UNSIGNED.matcher(item).matches() && Double.parseDouble(item) > 0 &&
+                 Double.parseDouble(item) <= 100
+               : SIGNED.matcher(item).matches();
+
+            if(!valid) {
+               throw new IllegalArgumentException(
+                  "'" + value + "' is not a valid value for " + token + ": give a comma-" +
+                  "separated list of " + (percentiles
+                     ? "numbers above 0 and up to 100 (50 or 25,50,75)."
+                     : PERCENTAGE.equals(computation)
+                        ? "plain numbers in percent units, negatives allowed (80 or 50,80)."
+                        : "plain numbers, negatives allowed (-1,1 or 2)."));
+            }
+
+            parts.add(item);
+         }
+
+         return String.join(",", parts);
+      }
+      }
    }
 
    private static String normalizeLineStyle(String lineStyle) {
@@ -504,6 +1440,10 @@ public class ChartTargetLineService {
    }
 
    private static String normalizeColor(String lineColor) {
+      return normalizeColor(lineColor, null);
+   }
+
+   private static String normalizeColor(String lineColor, String field) {
       if(lineColor == null || lineColor.isBlank()) {
          return null;
       }
@@ -513,6 +1453,7 @@ public class ChartTargetLineService {
 
       if(!HEX_COLOR.matcher(color).matches()) {
          throw new IllegalArgumentException(
+            (field == null ? "" : "'" + field + "': ") +
             "'" + lineColor + "' is not a colour. Give #RRGGBB, e.g. #cc0000.");
       }
 
@@ -557,11 +1498,51 @@ public class ChartTargetLineService {
       ColorInfo color = target.getLineColor();
       out.put("lineColor", color == null ? null : color.getColor());
 
-      if(target.getTabFlag() != TargetInfo.LINE_TARGET) {
-         out.put("editable", false);
-         out.put("note", "Band and statistics targets are read-only here -- this tool writes " +
-                         "fixed-value lines. The index is still what remove_chart_target_line " +
-                         "takes. Use the Composer's Targets tab to edit it.");
+      // Where the Targets tab's "Entire Chart" box is stored: true computes a formula or
+      // statistic over the whole chart, false once per facet panel.
+      out.put("entireChart", target.isChartScope());
+
+      // Reported only when set: an unset fill is the default and not worth a key on every entry.
+      ColorInfo above = target.getFillAboveColor();
+      ColorInfo below = target.getFillBelowColor();
+
+      if(above != null && above.getColor() != null && !above.getColor().isEmpty()) {
+         out.put("fillAboveColor", above.getColor());
+      }
+
+      if(below != null && below.getColor() != null && !below.getColor().isEmpty()) {
+         out.put("fillBelowColor", below.getColor());
+      }
+
+      if(target.getTabFlag() == TargetInfo.LINE_TARGET) {
+         out.put("formula", isFormula(target.getValue()) ? target.getValue() : null);
+      }
+      else if(target.getTabFlag() == TargetInfo.BAND_TARGET) {
+         out.put("toValue", target.getToValue());
+         out.put("fromFormula", isFormula(target.getValue()) ? target.getValue() : null);
+         out.put("toFormula", isFormula(target.getToValue()) ? target.getToValue() : null);
+         out.put("toLabel", target.getToLabel());
+         ColorInfo fill = target.getFillBandColor();
+         out.put("fillColor", fill == null || fill.getColor() == null || fill.getColor().isEmpty()
+            ? null : fill.getColor());
+      }
+      else if(target.getTabFlag() == TargetInfo.STATISTICS_TARGET) {
+         StrategyInfo strategy = target.getStrategyInfo();
+
+         if(strategy != null && strategy.getName() != null) {
+            out.put("statistic", statisticToken(strategy.getName()));
+            out.put("statisticValue", strategy.getValue());
+
+            if(STD_DEVIATION.equals(strategy.getName())) {
+               out.put("sample", "true".equals(strategy.getStandardIsSample()));
+            }
+            else if(PERCENTAGE.equals(strategy.getName())) {
+               out.put("aggregate", strategy.getPercentageAggregateVal());
+               out.put("percentageOf", strategy.getPercentageAggregateVal());
+            }
+         }
+
+         out.put("labelFormats", target.getLabelFormats());
       }
 
       return out;
@@ -717,28 +1698,27 @@ public class ChartTargetLineService {
    /** {@code measure:"all"} — the blank MeasureInfo the composer itself offers first. */
    static final String ALL_MEASURES = "all";
    private static final String DEFAULT_LABEL = "{0}";
+   private static final String BLANK_LABEL = " ";
    /** {@code ChartPropertyService.isFormulaSupported}'s literals. */
    private static final String[] FORMULA_NAMES = {"Average", "Min", "Max", "Median", "Sum"};
    private static final Pattern NUMERIC =
       Pattern.compile("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?");
    private static final Pattern HEX_COLOR = Pattern.compile("#[0-9a-fA-F]{6}");
+   private static final Pattern UNSIGNED = Pattern.compile("[0-9]+(\\.[0-9]+)?");
+   private static final Pattern SIGNED = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
+   private static final Pattern DIGITS = Pattern.compile("[0-9]+");
+   /** {@code ChartPropertyService.getComputation}'s names for the Statistics panel. */
+   private static final String STD_DEVIATION = "Standard Deviation";
+   private static final String CONFIDENCE_INTERVAL = "Confidence Interval";
+   private static final String PERCENTILES = "Percentiles";
+   private static final String QUANTILES = "Quantiles";
+   private static final String PERCENTAGE = "Percentage";
 
-   /** The {@code GraphConstants} line styles, named. Insertion order is the listed order. */
-   static final Map<String, Integer> LINE_STYLES;
-
-   static {
-      Map<String, Integer> styles = new LinkedHashMap<>();
-      styles.put("ultra_thin", GraphConstants.ULTRA_THIN_LINE);
-      styles.put("thin_thin", GraphConstants.THIN_THIN_LINE);
-      styles.put("thin", GraphConstants.THIN_LINE);
-      styles.put("medium", GraphConstants.MEDIUM_LINE);
-      styles.put("thick", GraphConstants.THICK_LINE);
-      styles.put("dotted", GraphConstants.DOT_LINE);
-      styles.put("dashed", GraphConstants.DASH_LINE);
-      styles.put("medium_dash", GraphConstants.MEDIUM_DASH);
-      styles.put("large_dash", GraphConstants.LARGE_DASH);
-      LINE_STYLES = Collections.unmodifiableMap(styles);
-   }
+   /**
+    * The {@code GraphConstants} line styles, named. Insertion order is the listed order. The
+    * names are shared with the shape line styles, see {@link LineStyleNames}.
+    */
+   static final Map<String, Integer> LINE_STYLES = LineStyleNames.CHART;
 
    private final ViewsheetSessionService sessions;
    private final ChartPropertyDialogService chartService;

@@ -18,15 +18,18 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.web.wiz.viewsheet.ExportWriteGuard;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.wiz.pairing.*;
+import inetsoft.web.wiz.script.model.ScriptWriteResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.List;
 import java.util.function.Predicate;
 
 /**
@@ -97,6 +100,7 @@ public class ScriptEditService {
       T result = mutation.apply(rvs);
 
       broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, session.runtimeId(), agent);
+      broadcast.focusSheet(rvs, session.runtimeId());
       return result;
    }
 
@@ -125,6 +129,7 @@ public class ScriptEditService {
 
       if(shouldBroadcast.test(result)) {
          broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, session.runtimeId(), agent);
+         broadcast.focusSheet(rvs, session.runtimeId());
       }
 
       return result;
@@ -142,12 +147,14 @@ public class ScriptEditService {
          SheetType.VIEWSHEET, session.runtimeId(), agent);
       applySocketSession(rvs, session);
 
-      mutation.accept(rvs);
+      try(ExportWriteGuard guard = ExportWriteGuard.begin(rvs, agent)) {
+         mutation.accept(rvs);
 
-      Viewsheet vs = rvs.getViewsheet();
+         Viewsheet vs = rvs.getViewsheet();
 
-      if(vs != null) {
-         rvs.addCheckpoint(vs.prepareCheckpoint());
+         if(vs != null) {
+            rvs.addCheckpoint(vs.prepareCheckpoint());
+         }
       }
 
       // Write coordination: this is a direct live write, not routed through any
@@ -159,10 +166,13 @@ public class ScriptEditService {
       rvs.bumpWriteRevision();
 
       broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, session.runtimeId(), agent);
+      broadcast.focusSheet(rvs, session.runtimeId());
    }
 
    /** Sets the raw script text at {@code target}. */
-   public void write(RuntimeViewsheet rvs, ScriptTarget target, String text) throws PairingException {
+   public void write(RuntimeViewsheet rvs, Principal agent, ScriptTarget target, String text)
+      throws PairingException
+   {
       Viewsheet vs = requireViewsheet(rvs);
 
       switch(target.location()) {
@@ -171,7 +181,7 @@ public class ScriptEditService {
          case ASSEMBLY -> ScriptReadService.requireAssemblyInfo(vs, target.assemblyName()).setScript(text);
          case ASSEMBLY_ONCLICK -> {
             VSAssemblyInfo info = ScriptReadService.requireAssemblyInfo(vs, target.assemblyName());
-            ScriptReadService.setOnClick(info, text);
+            ScriptReadService.setOnClick(info, target.assemblyName(), text);
          }
          case CALC_FIELD -> calcFields.write(rvs, target.assemblyName(), target.name(), text);
          // This is a switch STATEMENT, not an expression -- with no `default`, a Location this
@@ -185,7 +195,70 @@ public class ScriptEditService {
             "'" + target.kind().wireName() + "' is a worksheet-level target; it cannot be " +
             "written through the viewsheet script API. Use WorksheetScriptService (worksheet-chat's " +
             "edit_expression/edit_condition) instead.");
+         // Fail loud for the same reason: a draft-only value is pushed by writeDraft, never
+         // written to the runtime through this method.
+         case VS_CONDITION_VALUE, DYNAMIC_VALUE, VS_HYPERLINK_EXPRESSION -> throw new PairingException(
+            "'" + target.kind().wireName() + "' is a draft-only target; it is pushed into the " +
+            "user's open dialog, not written through the viewsheet script API.");
+         // A worksheet draft has no RuntimeViewsheet representation either (and is pushed, not
+         // written): fail loud, never the silent success of an unnamed Location.
+         case WORKSHEET_VARIABLE_DEFAULT, WORKSHEET_SQL_QUERY -> throw new PairingException(
+            "'" + target.kind().wireName() + "' is a worksheet draft-only target; it is pushed " +
+            "into the user's open worksheet dialog by the worksheet session, not written " +
+            "through the viewsheet script API.");
       }
+
+      // Bug #80447 symptom 1: the canvas-repaint broadcast apply() already issues (per-assembly
+      // RefreshVSObjectCommand + undo state) never reaches an already-open ViewsheetScriptPane/
+      // FormulaEditorDialog -- neither component subscribes to any command, so a script an agent
+      // just wrote stayed invisible in a dialog the human already had open until they closed and
+      // reopened it. This is the only place every write this method performs funnels through, so
+      // it is the one place that can push the new text to that specific open dialog.
+      broadcast.broadcastScriptRefresh(rvs, rvs.getID(), agent, target.kind().wireName(),
+                                       target.assemblyName(), target.name(), text);
+   }
+
+   /**
+    * A target whose enabled state is governed by the same flag as the one just written.
+    * Derived from the written location alone, never from a grant-scoped listing, so a pane
+    * session (which cannot list the sibling) can still be told it flipped.
+    */
+   public record SharedFlagTarget(String id, String kind, String assembly, boolean enabled) {}
+
+   /**
+    * The other targets that share {@code target}'s enable flag: onInit and onLoad share the
+    * viewsheet flag; an assembly's main and onClick scripts share that assembly's flag (onClick
+    * only where the assembly supports it).
+    */
+   public List<SharedFlagTarget> flagSiblings(RuntimeViewsheet rvs, ScriptTarget target, boolean enabled)
+      throws PairingException
+   {
+      ScriptTarget.Kind sibling;
+
+      switch(target.location()) {
+         case VS_INIT -> sibling = ScriptTarget.Kind.VIEWSHEET_ON_LOAD;
+         case VS_LOAD -> sibling = ScriptTarget.Kind.VIEWSHEET_ON_INIT;
+         case ASSEMBLY -> {
+            VSAssemblyInfo info = ScriptReadService.requireAssemblyInfo(
+               requireViewsheet(rvs), target.assemblyName());
+
+            if(!ScriptReadService.supportsOnClick(info)) {
+               return List.of();
+            }
+
+            sibling = ScriptTarget.Kind.ASSEMBLY_ON_CLICK;
+         }
+         case ASSEMBLY_ONCLICK -> sibling = ScriptTarget.Kind.ASSEMBLY_MAIN;
+         default -> {
+            return List.of();
+         }
+      }
+
+      boolean viewsheetLevel = sibling == ScriptTarget.Kind.VIEWSHEET_ON_LOAD ||
+         sibling == ScriptTarget.Kind.VIEWSHEET_ON_INIT;
+      ScriptTarget other = ScriptTarget.of(sibling, viewsheetLevel ? null : target.assemblyName());
+      return List.of(new SharedFlagTarget(
+         other.id(), sibling.wireName(), viewsheetLevel ? null : target.assemblyName(), enabled));
    }
 
    /** Toggles whether the script at {@code target} is enabled. */
@@ -194,8 +267,13 @@ public class ScriptEditService {
 
       switch(target.location()) {
          case VS_INIT, VS_LOAD -> vs.getViewsheetInfo().setScriptEnabled(enabled);
-         case ASSEMBLY, ASSEMBLY_ONCLICK ->
+         case ASSEMBLY ->
             ScriptReadService.requireAssemblyInfo(vs, target.assemblyName()).setScriptEnabled(enabled);
+         case ASSEMBLY_ONCLICK -> {
+            VSAssemblyInfo info = ScriptReadService.requireAssemblyInfo(vs, target.assemblyName());
+            ScriptReadService.requireOnClickSupport(info, target.assemblyName());
+            info.setScriptEnabled(enabled);
+         }
          // Permanent, unlike write's refusal above: a calculated field has no per-field enable
          // flag at all, so there is nothing for Task 3 (or anyone) to wire in here later.
          case CALC_FIELD -> throw new PairingException(
@@ -206,7 +284,223 @@ public class ScriptEditService {
          case WORKSHEET_EXPRESSION, WORKSHEET_CONDITION, WORKSHEET_CONDITION_VALUE -> throw new PairingException(
             "'" + target.kind().wireName() + "' is a worksheet-level target with no enable flag; " +
             "it cannot be toggled through the viewsheet script API.");
+         case VS_CONDITION_VALUE -> throw new PairingException(
+            "'vsConditionValue': a condition value has no enable flag; only scripts can be " +
+            "enabled or disabled.");
+         case DYNAMIC_VALUE -> throw new PairingException(
+            "'dynamicValue': a dynamic value has no enable flag; only scripts can be enabled " +
+            "or disabled.");
+         case VS_HYPERLINK_EXPRESSION -> throw new PairingException(
+            "'vsHyperlinkExpression': a hyperlink expression has no enable flag; only scripts " +
+            "can be enabled or disabled.");
+         case WORKSHEET_VARIABLE_DEFAULT, WORKSHEET_SQL_QUERY -> throw new PairingException(
+            "'" + target.kind().wireName() + "' is a worksheet draft-only target with no enable " +
+            "flag; it cannot be toggled through the viewsheet script API.");
       }
+   }
+
+   /**
+    * Pushes {@code text} into the user's open formula dialog as a draft, for a draft-only kind
+    * ({@link ScriptTarget.Kind#isDraftOnly()}): a Conditions/Highlight value or a dynamic value.
+    *
+    * <p>Deliberately never touches the runtime viewsheet: no write, no undo checkpoint, no refresh
+    * broadcast, and above all no {@code bumpWriteRevision}. The open dialog holds the revision it
+    * was opened at and echoes it on OK, and {@code VSConditionDialogService.setModel} /
+    * {@code HighlightDialogService} / the property dialogs refuse a commit whose revision is
+    * stale, so bumping it here would make the user's own OK fail with a write conflict. The value
+    * being edited may not exist in the runtime yet either. Each kind validates its own text and
+    * words its own note; the push and its failure are shared.
+    */
+   public ScriptWriteResult writeDraft(RuntimeViewsheet rvs, Principal agent, ScriptTarget target,
+                                       String text)
+      throws PairingException
+   {
+      return switch(target.kind()) {
+         case VS_CONDITION_VALUE -> writeConditionDraft(rvs, agent, target, text);
+         case DYNAMIC_VALUE -> writeDynamicDraft(rvs, agent, target, text);
+         case VS_HYPERLINK_EXPRESSION -> writeHyperlinkDraft(rvs, agent, target, text);
+         case WORKSHEET_VARIABLE_DEFAULT, WORKSHEET_SQL_QUERY ->
+            throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+               "'" + target.kind().wireName() + "' is a worksheet draft target: it is pushed by " +
+               "a session joined to the worksheet, never through a viewsheet session.");
+         default -> throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+            "'" + target.kind().wireName() + "' is not a draft-only target; it is written " +
+            "through the script API, not pushed into a dialog.");
+      };
+   }
+
+   /**
+    * Whether {@code target} is a calculated field the session's "New Calculated Field" dialog is
+    * still creating: a pending grant on a calcField that the runtime does not hold yet. Once the
+    * user clicks OK the field exists (the session stays pending), so the answer flips to false and
+    * a write is an ordinary edit instead of a draft that would land nowhere.
+    */
+   public boolean isPendingCalcFieldDraft(RuntimeViewsheet rvs, JoinSession session,
+                                          ScriptTarget target)
+   {
+      return session != null && session.editorContext() != null &&
+         session.editorContext().pending() &&
+         target.kind() == ScriptTarget.Kind.CALC_FIELD &&
+         !calcFields.exists(rvs == null ? null : rvs.getViewsheet(), target.assemblyName(),
+                            target.name());
+   }
+
+   /**
+    * Pushes {@code text} into the open "New Calculated Field" dialog as a draft. Like every other
+    * draft it never touches the runtime viewsheet (no write, undo checkpoint or write-revision
+    * bump): the field does not exist until the user clicks OK. The text is checked with the
+    * dialog's own SQL/Script switch as last reported by the browser.
+    */
+   public ScriptWriteResult writeCalcFieldDraft(RuntimeViewsheet rvs, Principal agent,
+                                                JoinSession session, ScriptTarget target,
+                                                String text)
+      throws PairingException
+   {
+      if(text == null) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT, "text is required.");
+      }
+
+      if(text.isBlank()) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+            "The expression is empty: a calculated field cannot have a blank formula. Nothing " +
+            "was pushed.");
+      }
+
+      PaneState state = sessions.paneStateOf(session);
+      calcFields.validateDraft(rvs, state.sql(), target.name(), text);
+      push(rvs, agent, target, text);
+
+      return new ScriptWriteResult(true, true,
+         "Pushed into the open New Calculated Field dialog as a draft; the field '" +
+         target.name() + "' is created only when the user clicks OK there (Cancel discards " +
+         "it). If the user had already typed, the draft waits behind the dialog's reload prompt.",
+         null);
+   }
+
+   /**
+    * The Hyperlink dialog's editor holds the expression WITH its leading '=' (the dialog re-adds
+    * it when missing), so the text is normalized to start with one and parsed without it.
+    */
+   private ScriptWriteResult writeHyperlinkDraft(RuntimeViewsheet rvs, Principal agent,
+                                                 ScriptTarget target, String text)
+      throws PairingException
+   {
+      DraftText.Prepared prepared =
+         DraftText.prepare(text, DraftText.EqualsMode.ENSURE, this::conditionSyntaxProblem);
+
+      if(DynamicValueTargets.callsDollar(prepared.text())) {
+         // The dialog has no SQL toggle, so $ is never defined here; it parses fine and would
+         // only fail when the link is followed.
+         throw DynamicValueTargets.dollarCallRefusal("Hyperlink Expression");
+      }
+
+      ScriptReadService.requireAssemblyInfo(requireViewsheet(rvs), target.assemblyName());
+      push(rvs, agent, target, prepared.text());
+
+      String note = VsHyperlinkTargets.note(target, true) + (prepared.changedEquals()
+         ? " A leading '=' was added: the dialog's editor holds the expression with it."
+         : "");
+
+      return new ScriptWriteResult(true, true, note, null);
+   }
+
+   private ScriptWriteResult writeDynamicDraft(RuntimeViewsheet rvs, Principal agent,
+                                               ScriptTarget target, String text)
+      throws PairingException
+   {
+      DynamicValueTargets.Prepared prepared =
+         DynamicValueTargets.prepareWrite(text, this::conditionSyntaxProblem);
+
+      ScriptReadService.requireAssemblyInfo(requireViewsheet(rvs), target.assemblyName());
+      push(rvs, agent, target, prepared.text());
+
+      String note = DynamicValueTargets.note(target, true) + (prepared.strippedEquals()
+         ? " A leading '=' was removed: the dialog's editor holds the expression without it."
+         : "");
+
+      return new ScriptWriteResult(true, true, note, null);
+   }
+
+   private ScriptWriteResult writeConditionDraft(RuntimeViewsheet rvs, Principal agent,
+                                                 ScriptTarget target, String text)
+      throws PairingException
+   {
+      if(text == null) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT, "text is required.");
+      }
+
+      if(text.isBlank()) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+            "The expression is empty: a condition value cannot be blank, it would leave an " +
+            "invalid condition. Nothing was pushed.");
+      }
+
+      ScriptReadService.requireAssemblyInfo(requireViewsheet(rvs), target.assemblyName());
+
+      boolean highlight = EditorContext.parseVsConditionName(target.name()).highlight();
+      boolean dollar = DynamicValueTargets.callsDollar(text);
+
+      if(dollar && !highlight) {
+         // A filter expression is always JavaScript, where $ is not defined, and it parses fine,
+         // so it would only fail when the user clicks OK.
+         throw DynamicValueTargets.dollarCallRefusal("filter Expression");
+      }
+
+      String problem = conditionSyntaxProblem(text);
+      String warning = null;
+
+      if(dollar) {
+         // A highlight value of type SQL legitimately uses $(var), which the server cannot see.
+         warning = "The draft calls $(...). Ignore this if the value type is SQL; if it is " +
+            "JavaScript, $ is not defined and it fails with 'ReferenceError: $ is not defined' " +
+            "- use parameter.<name> or a component's own property, e.g. " +
+            "RadioButton1.selectedObject.";
+      }
+
+      if(problem != null) {
+         if(!highlight) {
+            // A filter expression is always evaluated as JavaScript and its dialog has no
+            // SQL toggle, so a parse error is certain to fail the refresh.
+            throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+               "The expression does not parse as a JavaScript expression (" + problem +
+               "). Nothing was pushed.");
+         }
+
+         // A highlight's dialog also offers SQL, which the server cannot see and which does not
+         // parse as JavaScript (e.g. $(var)), so only warn.
+         String parse = "The draft does not parse as a JavaScript expression (" + problem +
+            "). Ignore this if the expression is SQL; otherwise fix it before the user clicks OK.";
+         warning = warning == null ? parse : warning + " " + parse;
+      }
+
+      push(rvs, agent, target, text);
+
+      return new ScriptWriteResult(true, true, VsConditionValueTargets.note(target, true),
+                                   warning);
+   }
+
+   /** The push shared by every draft-only kind; fails loud when the dialog cannot be reached. */
+   private void push(RuntimeViewsheet rvs, Principal agent, ScriptTarget target, String text)
+      throws PairingException
+   {
+      boolean sent = broadcast.pushScriptRefresh(rvs, rvs.getID(), agent,
+                                                 target.kind().wireName(), target.assemblyName(),
+                                                 target.name(), text);
+
+      if(!sent) {
+         throw new PairingException(
+            "The formula dialog for " + target + " is not reachable (closed or disconnected), so " +
+            "nothing was pushed. Ask the user to reopen the formula dialog and click Connect to " +
+            "Claude.");
+      }
+   }
+
+   /**
+    * Overridable seam: the script engine is not initialised in unit tests. Used for both draft
+    * kinds, which parse their text the same way (see {@code VsConditionValueTargets}).
+    */
+   String conditionSyntaxProblem(String text) {
+      return VsConditionValueTargets.syntaxProblem(text);
    }
 
    private JoinSession requireSession(String sessionToken, Principal agent) throws PairingException {
@@ -214,8 +508,8 @@ public class ScriptEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return session;

@@ -17,9 +17,11 @@
  */
 package inetsoft.web.admin.ai.presentation;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.AdminChangeRecord;
@@ -58,6 +60,7 @@ class PresentationChangePlanServiceTest {
    private PresentationSettingsAccess access;
    private PresentationChangePlanService service;
    private MockedStatic<Tool> tool;
+   private MockedStatic<SUtil> sutil;
 
    private static final Principal PRINCIPAL = () -> "admin";
    private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -69,11 +72,17 @@ class PresentationChangePlanServiceTest {
          .defaultAnswer(Answers.CALLS_REAL_METHODS));
       tool.when(() -> Tool.encryptPassword(anyString()))
          .thenAnswer(inv -> "TKN:" + inv.getArgument(0));
+      // organization scope needs a multi-tenant deployment (bug 79440); the single-tenant case is
+      // covered by its own tests below
+      sutil = mockStatic(SUtil.class, withSettings().strictness(Strictness.LENIENT)
+         .defaultAnswer(Answers.CALLS_REAL_METHODS));
+      sutil.when(SUtil::isMultiTenant).thenReturn(true);
    }
 
    @AfterEach
    void tearDown() {
       tool.close();
+      sutil.close();
    }
 
    // ---------------------------------------------------------------- request builders
@@ -190,8 +199,8 @@ class PresentationChangePlanServiceTest {
          ArrayNode options = spec.putArray("options");
          options.addObject().put("id", "save").put("visible", false).put("enabled", true);
       }
-      case LOOK_AND_FEEL -> spec.put("expand", true);
-      case WELCOME_PAGE -> spec.put("type", 1);
+      case LOOK_AND_FEEL -> spec.put("ascending", false);
+      case WELCOME_PAGE -> spec.put("type", 1).put("source", "http://x");
       case LOGIN_BANNER -> spec.put("bannerType", "1");
       // not a button: the buttons are global-only and refused at organization scope (Bug #78867)
       case PORTAL_INTEGRATION -> spec.put("customLoadingText", "Loading");
@@ -228,7 +237,41 @@ class PresentationChangePlanServiceTest {
          assertEquals(subModel.scope(), planChange.snapshotScope(), subModel.key() + " scope");
          assertEquals(subModel.key() + ":" + scope, planChange.property(), subModel.key() + " property");
          assertTrue(plan.requiresAgentSignoff());
-         assertTrue(plan.requiresStorageBackup());
+         // Bug #81072: only the four storage-scope sub-models keep the whole-storage snapshot
+         assertEquals(subModel.isStorageScope(), plan.requiresStorageBackup(),
+                      subModel.key() + " requiresStorageBackup");
+      }
+   }
+
+   @Test
+   void aPlanWithOneStorageScopeEntryKeepsTheSnapshotForEveryEntry() throws Exception {
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+      stub(PresentationSubModel.LOGIN_BANNER, currentFor(PresentationSubModel.LOGIN_BANNER));
+
+      var valueOnly = service.resolve(request("t",
+         change("time", "global", specFor(PresentationSubModel.TIME))), PRINCIPAL);
+      var mixed = service.resolve(request("t",
+         change("time", "global", specFor(PresentationSubModel.TIME)),
+         change("loginBanner", "global", specFor(PresentationSubModel.LOGIN_BANNER))),
+         PRINCIPAL);
+
+      assertFalse(valueOnly.requiresStorageBackup());
+      assertTrue(mixed.requiresStorageBackup());
+   }
+
+   @Test
+   void anOrganizationResetSkipsTheSnapshotForValueScopeAndKeepsItForStorageScope()
+      throws Exception
+   {
+      for(PresentationSubModel subModel : PresentationSubModel.values()) {
+         if(subModel.globalOnly()) {
+            continue;
+         }
+
+         stub(subModel, currentFor(subModel));
+         var plan = service.resolve(request("t", reset(subModel.key(), "organization")), PRINCIPAL);
+         assertEquals(subModel.isStorageScope(), plan.requiresStorageBackup(),
+                      subModel.key() + " reset requiresStorageBackup");
       }
    }
 
@@ -555,7 +598,7 @@ class PresentationChangePlanServiceTest {
    }
 
    @Test
-   void tabEntryWithoutOriginalIndexIsRefusedPointingToEnterpriseManager() throws Exception {
+   void replacingABuiltInTabByANewEntryLeavesTheBuiltInTabOutAndIsRefused() throws Exception {
       PortalIntegrationSettingsModel live = portal(false);
       stub(PresentationSubModel.PORTAL_INTEGRATION, live);
       ArrayNode tabs = liveTabs(live);
@@ -563,8 +606,8 @@ class PresentationChangePlanServiceTest {
 
       IllegalArgumentException ex = refusedTabs("global", tabs);
 
-      assertTrue(ex.getMessage().contains("tabs[3].originalIndex: required"), ex.getMessage());
-      assertTrue(ex.getMessage().contains("Enterprise Manager"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("current tab 3 (\"Data\") is left out"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("built-in tab cannot be deleted"), ex.getMessage());
    }
 
    @Test
@@ -623,20 +666,221 @@ class PresentationChangePlanServiceTest {
    }
 
    @Test
-   void longerAndShorterTabListsAreRefused() throws Exception {
+   void aTabLeftOutWithoutBeingNamedInRemoveTabsIsRefused() throws Exception {
+      PortalIntegrationSettingsModel live = portal(true);
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+
+      ArrayNode editableLeftOut = liveTabs(live);
+      editableLeftOut.remove(4);
+      IllegalArgumentException ex = refusedTabs("global", editableLeftOut);
+      assertTrue(ex.getMessage().contains("current tab 4 (\"Custom\") is left out"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("spec.removeTabs"), ex.getMessage());
+
+      ArrayNode builtInLeftOut = liveTabs(live);
+      builtInLeftOut.remove(3);
+      assertTrue(refusedTabs("global", builtInLeftOut).getMessage()
+                    .contains("a built-in tab cannot be deleted"));
+   }
+
+   // ---------------------------------------------------------------- Bug #81928: add and delete tabs
+
+   private static ObjectNode newTab(String name, String uri) {
+      ObjectNode tab = obj();
+      tab.put("name", name);
+
+      if(uri != null) {
+         tab.put("uri", uri);
+      }
+
+      return tab;
+   }
+
+   private static ObjectNode removalSpec(ArrayNode tabs, String... names) {
+      ObjectNode spec = tabsSpec(tabs);
+      ArrayNode removals = spec.putArray("removeTabs");
+
+      for(String name : names) {
+         removals.add(name);
+      }
+
+      return spec;
+   }
+
+   private IllegalArgumentException refusedSpec(String scope, ObjectNode spec) {
+      PresentationChangePlanRequest req = request("t", change("portalIntegration", scope, spec));
+      return assertThrows(IllegalArgumentException.class, () -> service.resolve(req, PRINCIPAL));
+   }
+
+   /** four built-in tabs plus two editable ones, "First" (index 4) and "Second" (index 5) */
+   private static PortalIntegrationSettingsModel portalWithTwoCustomTabs() {
+      PortalIntegrationSettingsModel base = portal(true);
+      List<PortalTabModel> tabs = new java.util.ArrayList<>(base.tabs());
+      tabs.set(4, PortalTabModel.builder().name("First").label("First").uri("https://first.example")
+                  .visible(true).editable(true).originalIndex(4).build());
+      tabs.add(PortalTabModel.builder().name("Second").label("Second").uri("https://second.example")
+                  .visible(false).editable(true).originalIndex(5).build());
+      return PortalIntegrationSettingsModel.builder().from(base).tabs(tabs).build();
+   }
+
+   @Test
+   void newTabIsAcceptedCompletedAndItsReadBackIsNumberedByPosition() throws Exception {
+      PortalIntegrationSettingsModel live = portal(false);
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+      ArrayNode tabs = liveTabs(live);
+      tabs.add(newTab("Wiki", "https://wiki.example"));
+
+      PresentationChangePlanRequest req =
+         request("t", change("portalIntegration", "global", tabsSpec(tabs)));
+      List<PresentationChangePlanService.ResolvedChange> entries = service.resolveEntries(req, PRINCIPAL);
+
+      PortalIntegrationSettingsModel proposed =
+         (PortalIntegrationSettingsModel) entries.get(0).proposedModel();
+      assertEquals(5, proposed.tabs().size());
+      PortalTabModel added = proposed.tabs().get(4);
+      assertEquals("Wiki", added.name());
+      assertEquals("Wiki", added.label());
+      assertEquals("https://wiki.example", added.uri());
+      assertTrue(added.visible());
+      assertTrue(added.editable());
+      assertNull(added.originalIndex());
+
+      JsonNode projected = MAPPER.readTree(entries.get(0).planChange().proposedValue());
+      assertEquals(4, projected.get("tabs").get(4).get("originalIndex").asInt());
+   }
+
+   @Test
+   void newTabNeedsANameAndAUriAndAUniqueName() throws Exception {
       PortalIntegrationSettingsModel live = portal(false);
       stub(PresentationSubModel.PORTAL_INTEGRATION, live);
 
-      ArrayNode longer = liveTabs(live);
-      longer.addObject().put("name", "New").put("label", "New").put("uri", "https://example.com")
-         .put("visible", true).put("editable", true);
-      IllegalArgumentException ex = refusedTabs("global", longer);
-      assertTrue(ex.getMessage().contains("must include every current tab (4)"), ex.getMessage());
-      assertTrue(ex.getMessage().contains("got 5 entries"), ex.getMessage());
+      ArrayNode noUri = liveTabs(live);
+      noUri.add(newTab("Wiki", null));
+      assertTrue(refusedTabs("global", noUri).getMessage().contains("tabs[4].uri: required"));
 
-      ArrayNode shorter = liveTabs(live);
-      shorter.remove(3);
-      assertTrue(refusedTabs("global", shorter).getMessage().contains("got 3 entries"));
+      ArrayNode blankName = liveTabs(live);
+      blankName.add(newTab("  ", "https://wiki.example"));
+      assertTrue(refusedTabs("global", blankName).getMessage().contains("tabs[4].name: required"));
+
+      ArrayNode sameAsLive = liveTabs(live);
+      sameAsLive.add(newTab("Report", "https://wiki.example"));
+      assertTrue(refusedTabs("global", sameAsLive).getMessage()
+                    .contains("tabs[4].name: \"Report\" is already used"));
+
+      ArrayNode twice = liveTabs(live);
+      twice.add(newTab("Wiki", "https://a.example")).add(newTab("Wiki", "https://b.example"));
+      assertTrue(refusedTabs("global", twice).getMessage().contains("is already used"));
+   }
+
+   @Test
+   void editableTabNamedInRemoveTabsIsDeletedAndTheSurvivorsAreRenumbered() throws Exception {
+      PortalIntegrationSettingsModel live = portalWithTwoCustomTabs();
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+      ArrayNode tabs = liveTabs(live);
+      tabs.remove(4);
+
+      PresentationChangePlanRequest req =
+         request("t", change("portalIntegration", "global", removalSpec(tabs, "First")));
+      List<PresentationChangePlanService.ResolvedChange> entries = service.resolveEntries(req, PRINCIPAL);
+
+      PortalIntegrationSettingsModel proposed =
+         (PortalIntegrationSettingsModel) entries.get(0).proposedModel();
+      assertEquals(5, proposed.tabs().size());
+      // setModel resolves the surviving entry by its live index
+      assertEquals(5, proposed.tabs().get(4).originalIndex());
+
+      JsonNode projected = MAPPER.readTree(entries.get(0).planChange().proposedValue());
+      assertEquals("Second", projected.get("tabs").get(4).get("name").asText());
+      assertEquals(4, projected.get("tabs").get(4).get("originalIndex").asInt());
+   }
+
+   @Test
+   void removeTabsRefusesUnknownBuiltInDuplicateAndKeptTabs() throws Exception {
+      PortalIntegrationSettingsModel live = portalWithTwoCustomTabs();
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+      ArrayNode withoutFirst = liveTabs(live);
+      withoutFirst.remove(4);
+
+      assertTrue(refusedSpec("global", removalSpec(withoutFirst, "Nope")).getMessage()
+                    .contains("removeTabs[0]: \"Nope\" is not the name of a current tab"));
+      assertTrue(refusedSpec("global", removalSpec(withoutFirst, "first")).getMessage()
+                    .contains("is not the name of a current tab"));
+      assertTrue(refusedSpec("global", removalSpec(withoutFirst, "First", "First")).getMessage()
+                    .contains("removeTabs[1]: \"First\" is listed more than once"));
+
+      ArrayNode withoutData = liveTabs(live);
+      withoutData.remove(3);
+      assertTrue(refusedSpec("global", removalSpec(withoutData, "Data")).getMessage()
+                    .contains("\"Data\" is a built-in tab, which cannot be deleted"));
+
+      assertTrue(refusedSpec("global", removalSpec(liveTabs(live), "First")).getMessage()
+                    .contains("\"First\" is also listed in spec.tabs"));
+
+      ObjectNode notAnArray = tabsSpec(withoutFirst);
+      notAnArray.put("removeTabs", "First");
+      assertTrue(refusedSpec("global", notAnArray).getMessage()
+                    .contains("removeTabs: must be an array of tab names"));
+
+      ObjectNode blank = tabsSpec(withoutFirst);
+      blank.putArray("removeTabs").add(" ");
+      assertTrue(refusedSpec("global", blank).getMessage().contains("removeTabs[0]: must be a tab name"));
+   }
+
+   @Test
+   void removeTabsWithoutTabsIsRefusedAndAnEmptyListChangesNothing() throws Exception {
+      PortalIntegrationSettingsModel live = portalWithTwoCustomTabs();
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+
+      ObjectNode only = obj();
+      only.putArray("removeTabs").add("First");
+      assertTrue(refusedSpec("global", only).getMessage().contains("removeTabs: needs spec.tabs"));
+
+      ObjectNode empty = tabsSpec(liveTabs(live));
+      empty.putArray("removeTabs");
+      assertEquals(1, service.resolve(request("t", change("portalIntegration", "global", empty)),
+                                      PRINCIPAL).changes().size());
+   }
+
+   @Test
+   void tabDeletionAtOrganizationScopeIsRefused() throws Exception {
+      PortalIntegrationSettingsModel live = portalWithTwoCustomTabs();
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+      ArrayNode tabs = liveTabs(live);
+      tabs.remove(4);
+
+      assertTrue(refusedSpec("organization", removalSpec(tabs, "First")).getMessage()
+                    .contains("portalIntegration.tabs is global-only"));
+   }
+
+   @Test
+   void removeTabsOnAnotherSubModelIsAnUnknownField() throws Exception {
+      stub(PresentationSubModel.FORMATS, currentFor(PresentationSubModel.FORMATS));
+      ObjectNode spec = obj();
+      spec.putArray("removeTabs").add("First");
+      PresentationChangePlanRequest req = request("t", change("formats", "global", spec));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, PRINCIPAL));
+      assertTrue(ex.getMessage().contains("spec.removeTabs: not a field of \"formats\""),
+                 ex.getMessage());
+   }
+
+   @Test
+   void tabReorderProjectsTheReadBackPositions() throws Exception {
+      PortalIntegrationSettingsModel live = portal(true);
+      stub(PresentationSubModel.PORTAL_INTEGRATION, live);
+      ArrayNode tabs = liveTabs(live);
+      ArrayNode reordered = MAPPER.createArrayNode();
+      reordered.add(tabs.get(1)).add(tabs.get(0)).add(tabs.get(3)).add(tabs.get(2)).add(tabs.get(4));
+
+      PresentationChangePlanRequest req =
+         request("t", change("portalIntegration", "global", tabsSpec(reordered)));
+      JsonNode projected =
+         MAPPER.readTree(service.resolve(req, PRINCIPAL).changes().get(0).proposedValue());
+
+      assertEquals("Report", projected.get("tabs").get(0).get("name").asText());
+      for(int i = 0; i < 5; i++) {
+         assertEquals(i, projected.get("tabs").get(i).get("originalIndex").asInt());
+      }
    }
 
    @Test
@@ -807,6 +1051,204 @@ class PresentationChangePlanServiceTest {
       assertEquals(planA.planHash(), planB.planHash());
    }
 
+   // ---------------------------------------------------------------- Bug #79434: unwritable fields / normalization
+
+   private IllegalArgumentException refusedSpec(String subModel, String scope, ObjectNode spec) {
+      PresentationChangePlanRequest req = request("t", change(subModel, scope, spec));
+      return assertThrows(IllegalArgumentException.class, () -> service.resolve(req, PRINCIPAL));
+   }
+
+   private void acceptedSpec(String subModel, String scope, ObjectNode spec) throws Exception {
+      PresentationChangePlanRequest req = request("t", change(subModel, scope, spec));
+      assertEquals(1, service.resolve(req, PRINCIPAL).changes().size());
+   }
+
+   @Test
+   void vsEnabledChangeIsRefusedAtEveryScopeButEchoingTheCurrentValueIsAccepted() throws Exception {
+      for(PresentationSubModel subModel :
+         List.of(PresentationSubModel.EXPORT_MENU, PresentationSubModel.LOOK_AND_FEEL))
+      {
+         stub(subModel, currentFor(subModel));
+
+         for(String scope : List.of("global", "organization")) {
+            IllegalArgumentException ex =
+               refusedSpec(subModel.key(), scope, obj().put("vsEnabled", false));
+            assertTrue(ex.getMessage().contains("spec.vsEnabled"), ex.getMessage());
+            acceptedSpec(subModel.key(), scope, obj().put("vsEnabled", true));
+         }
+      }
+   }
+
+   @Test
+   void organizationScopeExpandAndRepositoryTreeChangesAreRefusedButUnchangedAndGlobalAreAccepted()
+      throws Exception
+   {
+      stub(PresentationSubModel.LOOK_AND_FEEL, currentFor(PresentationSubModel.LOOK_AND_FEEL));
+
+      // current: expand=false, repositoryTree=true
+      IllegalArgumentException expand =
+         refusedSpec("lookAndFeel", "organization", obj().put("expand", true));
+      assertTrue(expand.getMessage().contains("spec.expand"), expand.getMessage());
+      IllegalArgumentException tree =
+         refusedSpec("lookAndFeel", "organization", obj().put("repositoryTree", false));
+      assertTrue(tree.getMessage().contains("spec.repositoryTree"), tree.getMessage());
+
+      acceptedSpec("lookAndFeel", "organization", obj().put("expand", false));
+      acceptedSpec("lookAndFeel", "organization", obj().put("repositoryTree", true));
+      acceptedSpec("lookAndFeel", "global", obj().put("expand", true));
+      // ascending is written at organization scope (repository.tree.sort) and stays writable
+      acceptedSpec("lookAndFeel", "organization", obj().put("ascending", false));
+   }
+
+   @Test
+   void organizationScopeFontAndUserformatFieldsAreRefusedWheneverPresent() throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL, currentFor(PresentationSubModel.LOOK_AND_FEEL));
+
+      ObjectNode userformat = obj();
+      userformat.putObject("userformatFile").put("name", "userformat.xml").put("content", "YWJj");
+      assertTrue(refusedSpec("lookAndFeel", "organization", userformat).getMessage()
+                    .contains("spec.userformatFile"));
+
+      // equal to the current value (defaultFont is currently true) is still refused: the value
+      // projects the same before and after, so apply could never tell it was not written
+      assertTrue(refusedSpec("lookAndFeel", "organization", obj().put("defaultFont", true))
+                    .getMessage().contains("spec.defaultFont"));
+
+      for(String field : List.of("userFonts", "fontFaces", "deleteFontFaces", "newFontFaces")) {
+         ObjectNode spec = obj();
+         spec.putArray(field);
+         assertTrue(refusedSpec("lookAndFeel", "organization", spec).getMessage()
+                       .contains("spec." + field), field);
+      }
+
+      // an explicit null names nothing
+      ObjectNode nullFile = obj();
+      nullFile.putNull("userformatFile");
+      acceptedSpec("lookAndFeel", "organization", nullFile);
+
+      // global scope writes them
+      acceptedSpec("lookAndFeel", "global", userformat);
+      acceptedSpec("lookAndFeel", "global", obj().put("defaultFont", false));
+   }
+
+   @Test
+   void exportMenuWithEveryOptionDisabledIsRefused() throws Exception {
+      stub(PresentationSubModel.EXPORT_MENU, currentFor(PresentationSubModel.EXPORT_MENU));
+
+      ObjectNode allOff = obj();
+      allOff.putArray("vsOptions").addObject().put("name", "PDF").put("description", "PDF")
+         .put("value", false);
+      IllegalArgumentException ex = refusedSpec("exportMenu", "organization", allOff);
+      assertTrue(ex.getMessage().contains("at least one export option must be enabled"),
+                 ex.getMessage());
+
+      ObjectNode oneOn = obj();
+      ArrayNode options = oneOn.putArray("vsOptions");
+      options.addObject().put("name", "PDF").put("description", "PDF").put("value", false);
+      options.addObject().put("name", "Excel").put("description", "Excel").put("value", true);
+      acceptedSpec("exportMenu", "organization", oneOn);
+   }
+
+   @Test
+   void loginBannerWithNoCurrentWelcomePageStillMerges() throws Exception {
+      stub(PresentationSubModel.LOGIN_BANNER, null);
+
+      PresentationChangePlanRequest req = request("t", change("loginBanner", "global",
+         obj().put("bannerType", "0").put("loginBanner", "")));
+      var plan = service.resolve(req, PRINCIPAL);
+
+      assertEquals("null", plan.changes().get(0).currentValue());
+      assertTrue(plan.changes().get(0).proposedValue().contains("\"loginBanner\":\"\""));
+   }
+
+   private static LookAndFeelSettingsModel lookAndFeelWithEntries(ViewsheetCSSEntry... entries) {
+      return LookAndFeelSettingsModel.builder()
+         .ascending(true).repositoryTree(true).expand(false)
+         .defaultLogo(true).logoName("").defaultFavicon(true).faviconName("")
+         .defaultViewsheet(true).viewsheetName("").defaultFont(true)
+         .viewsheetCSSEntries(List.of(entries)).vsEnabled(true).build();
+   }
+
+   private static ViewsheetCSSEntry cssEntry(String identity, String file) {
+      return ViewsheetCSSEntry.builder().identityName(identity).fileName(file).build();
+   }
+
+   private static ObjectNode cssUpload(String name) {
+      ObjectNode spec = obj();
+      spec.putObject("viewsheetFile").put("name", name).put("content", "YWJj");
+      spec.put("defaultViewsheet", false);
+      return spec;
+   }
+
+   private com.fasterxml.jackson.databind.JsonNode proposedOf(String scope, ObjectNode spec)
+      throws Exception
+   {
+      PresentationChangePlanRequest req = request("t", change("lookAndFeel", scope, spec));
+      return MAPPER.readTree(service.resolve(req, PRINCIPAL).changes().get(0).proposedValue());
+   }
+
+   @Test
+   void organizationCssUploadAddsOnlyTheOwnOrgEntryAndLeavesOthersAlone() throws Exception {
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
+      stub(PresentationSubModel.LOOK_AND_FEEL,
+           lookAndFeelWithEntries(cssEntry("zzz-other", "zzz-other/z.css"),
+                                  cssEntry(orgId, orgId + "/old.css"),
+                                  cssEntry("aaa-other", "aaa-other/a.css")));
+
+      var entries = proposedOf("organization", cssUpload("new.css")).get("viewsheetCSSEntries");
+
+      assertEquals(3, entries.size());
+      // ordered by identityName whatever order the read returned them in
+      assertEquals("aaa-other", entries.get(0).get("identityName").asText());
+      assertEquals("zzz-other", entries.get(2).get("identityName").asText());
+      var own = entries.get(1);
+      assertEquals(orgId, own.get("identityName").asText());
+      assertEquals(orgId + "/new.css", own.get("fileName").asText());
+      assertTrue(own.has("file") && own.get("file").isNull(), own.toString());
+   }
+
+   @Test
+   void organizationDefaultViewsheetRemovesOnlyTheOwnOrgEntry() throws Exception {
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
+      stub(PresentationSubModel.LOOK_AND_FEEL,
+           lookAndFeelWithEntries(cssEntry("other", "other/o.css"),
+                                  cssEntry(orgId, orgId + "/old.css")));
+
+      var entries =
+         proposedOf("organization", obj().put("defaultViewsheet", true)).get("viewsheetCSSEntries");
+
+      assertEquals(1, entries.size());
+      assertEquals("other", entries.get(0).get("identityName").asText());
+   }
+
+   @Test
+   void globalCssUploadLeavesTheEntriesUnchanged() throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL,
+           lookAndFeelWithEntries(cssEntry("b", "b/b.css"), cssEntry("a", "a/a.css")));
+
+      var entries = proposedOf("global", cssUpload("new.css")).get("viewsheetCSSEntries");
+
+      assertEquals(2, entries.size());
+      assertEquals("a", entries.get(0).get("identityName").asText());
+      assertEquals("b", entries.get(1).get("identityName").asText());
+   }
+
+   @Test
+   void currentAndProposedProjectTheEntriesInTheSameOrder() throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL,
+           lookAndFeelWithEntries(cssEntry("b", "b/b.css"), cssEntry("a", "a/a.css")));
+
+      PresentationChangePlanRequest req =
+         request("t", change("lookAndFeel", "global", obj().put("ascending", false)));
+      var change = service.resolve(req, PRINCIPAL).changes().get(0);
+      String current = change.currentValue();
+
+      assertTrue(current.indexOf("\"a\"") < current.indexOf("\"b\""), current);
+      assertEquals(current.substring(current.indexOf("viewsheetCSSEntries")),
+                   change.proposedValue().substring(change.proposedValue().indexOf(
+                      "viewsheetCSSEntries")));
+   }
+
    // ---------------------------------------------------------------- secretFields is per sub-model
 
    @Test
@@ -829,4 +1271,717 @@ class PresentationChangePlanServiceTest {
                     subModel.key() + " declares a secret field it does not have: " + secrets);
       }
    }
+
+   // ---------------------------------------------------------------- bug 79440: single-tenant org scope
+
+   @Test
+   void organizationScopeIsRefusedOnSingleTenantDeployment() throws Exception {
+      sutil.when(SUtil::isMultiTenant).thenReturn(false);
+      stub(PresentationSubModel.FORMATS, currentFor(PresentationSubModel.FORMATS));
+      ObjectNode spec = obj();
+      spec.put("dateFormat", "yyyy-MM-dd");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("t", change("formats", "organization", spec)), PRINCIPAL));
+
+      assertTrue(e.getMessage().startsWith("changes[0].scope: \"organization\" is not available on a "
+         + "single-tenant deployment"), e.getMessage());
+   }
+
+   @Test
+   void globalScopeStillResolvesOnSingleTenantDeployment() throws Exception {
+      sutil.when(SUtil::isMultiTenant).thenReturn(false);
+      stub(PresentationSubModel.FORMATS, currentFor(PresentationSubModel.FORMATS));
+      ObjectNode spec = obj();
+      spec.put("dateFormat", "yyyy-MM-dd");
+
+      assertNotNull(service.resolve(request("t", change("formats", "global", spec)), PRINCIPAL));
+   }
+
+   // ---------------------------------------------------------------- Bug #79429: file bytes are hashed
+
+   private String lafHash(String scope, ObjectNode spec) throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL, currentFor(PresentationSubModel.LOOK_AND_FEEL));
+      return service.resolve(request("t", change("lookAndFeel", scope, spec)), PRINCIPAL).planHash();
+   }
+
+   private static ObjectNode lafFileSpec(String field, String defaultField, String name,
+                                         String content)
+   {
+      ObjectNode spec = obj().put(defaultField, false);
+      spec.putObject(field).put("name", name).put("content", content);
+      return spec;
+   }
+
+   @Test
+   void lookAndFeelPlanHashCoversLogoAndFaviconContentAtBothScopes() throws Exception {
+      for(String scope : List.of("global", "organization")) {
+         assertNotEquals(
+            lafHash(scope, lafFileSpec("logoFile", "defaultLogo", "a.png", "QUJD")),
+            lafHash(scope, lafFileSpec("logoFile", "defaultLogo", "a.png", "REVG")), scope + " logo");
+         assertNotEquals(
+            lafHash(scope, lafFileSpec("faviconFile", "defaultFavicon", "a.ico", "QUJD")),
+            lafHash(scope, lafFileSpec("faviconFile", "defaultFavicon", "a.ico", "REVG")),
+            scope + " favicon");
+      }
+   }
+
+   @Test
+   void lookAndFeelPlanHashCoversViewsheetFileContentAtBothScopes() throws Exception {
+      for(String scope : List.of("global", "organization")) {
+         assertNotEquals(
+            lafHash(scope, lafFileSpec("viewsheetFile", "defaultViewsheet", "a.css", "QUJD")),
+            lafHash(scope, lafFileSpec("viewsheetFile", "defaultViewsheet", "a.css", "REVG")),
+            scope + " viewsheet");
+      }
+   }
+
+   @Test
+   void lookAndFeelPlanHashCoversUserformatContentAtGlobalScope() throws Exception {
+      assertNotEquals(
+         lafHash("global", obj().set("userformatFile",
+            obj().put("name", "u.xml").put("content", "QUJD"))),
+         lafHash("global", obj().set("userformatFile",
+            obj().put("name", "u.xml").put("content", "REVG"))));
+   }
+
+   @Test
+   void lookAndFeelUserformatIsRefusedAtOrganizationScopeSoItIsNeverHashed() throws Exception {
+      // Bug #79434 supersedes the #79429 pin: the write gate is global-scope only, so an
+      // organization-scope userformatFile projects the same before and after and apply would verify
+      // a write that never happened; the plan refuses it instead of hashing nothing.
+      for(String content : List.of("QUJD", "REVG")) {
+         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> lafHash("organization", obj().set("userformatFile",
+               obj().put("name", "u.xml").put("content", content))));
+         assertTrue(ex.getMessage().contains("spec.userformatFile"), ex.getMessage());
+      }
+   }
+
+   @Test
+   void lookAndFeelSameFileContentHashesTheSameTwice() throws Exception {
+      for(String scope : List.of("global", "organization")) {
+         assertEquals(
+            lafHash(scope, lafFileSpec("logoFile", "defaultLogo", "a.png", "QUJD")),
+            lafHash(scope, lafFileSpec("logoFile", "defaultLogo", "a.png", "QUJD")));
+         assertEquals(
+            lafHash(scope, lafFileSpec("viewsheetFile", "defaultViewsheet", "a.css", "QUJD")),
+            lafHash(scope, lafFileSpec("viewsheetFile", "defaultViewsheet", "a.css", "QUJD")));
+      }
+   }
+
+   @Test
+   void lookAndFeelSwappedFileFieldsHashDifferently() throws Exception {
+      // Same two byte strings, same projection (both names derive "portal/logo.png" and
+      // "portal/favicon.png" either way); only the hidden digest tells them apart.
+      ObjectNode a = obj().put("defaultLogo", false).put("defaultFavicon", false);
+      a.putObject("logoFile").put("name", "x.png").put("content", "QUJD");
+      a.putObject("faviconFile").put("name", "x.png").put("content", "REVG");
+      ObjectNode b = obj().put("defaultLogo", false).put("defaultFavicon", false);
+      b.putObject("logoFile").put("name", "x.png").put("content", "REVG");
+      b.putObject("faviconFile").put("name", "x.png").put("content", "QUJD");
+
+      assertNotEquals(lafHash("global", a), lafHash("global", b));
+   }
+
+   @Test
+   void lookAndFeelEmptyContentHashesDifferentlyFromNoFile() throws Exception {
+      // The write gate is "content != null", so "" is a real (empty) file that gets written.
+      assertNotEquals(
+         lafHash("global", lafFileSpec("logoFile", "defaultLogo", "a.png", "")),
+         lafHash("global", obj().put("defaultLogo", false)));
+   }
+
+   @Test
+   void lookAndFeelIneffectiveFilesAddNothingToTheHash() throws Exception {
+      // defaultLogo:true makes the write ignore logoFile, so it must hash like the same plan without it.
+      ObjectNode withFile = obj().put("defaultLogo", true);
+      withFile.putObject("logoFile").put("name", "a.png").put("content", "QUJD");
+      assertEquals(lafHash("global", withFile), lafHash("global", obj().put("defaultLogo", true)));
+
+      // Viewsheet at global scope: only the content is written (fixed name), so the name is not hashed.
+      assertEquals(
+         lafHash("global", lafFileSpec("viewsheetFile", "defaultViewsheet", "a.css", "QUJD")),
+         lafHash("global", lafFileSpec("viewsheetFile", "defaultViewsheet", "b.css", "QUJD")));
+   }
+
+   @Test
+   void lookAndFeelFileWithoutANameDoesNotBreakThePlan() throws Exception {
+      // A missing name is refused while the model is bound, as before; the digest must not turn it
+      // into a different failure.
+      ObjectNode spec = obj().put("defaultLogo", false);
+      spec.putObject("logoFile").put("content", "QUJD");
+      stub(PresentationSubModel.LOOK_AND_FEEL, currentFor(PresentationSubModel.LOOK_AND_FEEL));
+
+      assertThrows(IllegalArgumentException.class, () -> service.resolve(
+         request("t", change("lookAndFeel", "global", spec)), PRINCIPAL));
+   }
+
+   @Test
+   void lookAndFeelNewFontFaceBytesAreHashed() throws Exception {
+      // newFontFaces is write-only and nulled in the projected read-back, so its bytes are bound
+      // into the plan hash by their own digest instead. If that digest is dropped this fails and
+      // reopens the Bug #79429 hole.
+      assertNotEquals(lafHash("global", fontSpec("QUJD")), lafHash("global", fontSpec("REVG")));
+   }
+
+   private static ObjectNode fontSpec(String ttfContent) {
+      ObjectNode spec = obj().put("defaultFont", false);
+      ObjectNode font = spec.putArray("newFontFaces").addObject();
+      font.put("name", "F").put("identifier", "f");
+      font.putObject("ttf").put("name", "f.ttf").put("content", ttfContent);
+      return spec;
+   }
+
+   // ---------------------------------------------------------------- Bug #81983 BUG-58: font plan derivation
+
+   private JsonNode fontPlanProposed(LookAndFeelSettingsModel current, ObjectNode spec)
+      throws Exception
+   {
+      stub(PresentationSubModel.LOOK_AND_FEEL, current);
+      var plan = service.resolve(request("t", change("lookAndFeel", "global", spec)), PRINCIPAL);
+      return MAPPER.readTree(plan.changes().get(0).proposedValue());
+   }
+
+   private static ObjectNode newFont(String name, String identifier) {
+      ObjectNode font = obj().put("name", name).put("identifier", identifier);
+      font.putObject("ttf").put("name", name + ".ttf").put("content", "QUJD");
+      return font;
+   }
+
+   private static LookAndFeelSettingsModel cleanLaf() {
+      return (LookAndFeelSettingsModel) currentFor(PresentationSubModel.LOOK_AND_FEEL);
+   }
+
+   private static LookAndFeelSettingsModel liveFont(String name) {
+      return LookAndFeelSettingsModel.builder().from(cleanLaf())
+         .defaultFont(false).addUserFonts(name)
+         .addFontFaces(inetsoft.sree.portal.FontFaceModel.builder().fontName(name).identifier("x")
+                          .fontWeight("normal").build())
+         .build();
+   }
+
+   @Test
+   void newFontFacesAloneDerivesDefaultFontOffUserFontsAndFontFaces() throws Exception {
+      ObjectNode spec = obj();
+      spec.putArray("newFontFaces").add(newFont("F", "f"));
+
+      JsonNode proposed = fontPlanProposed(cleanLaf(), spec);
+
+      assertFalse(proposed.get("defaultFont").asBoolean());
+      assertEquals("[\"F\"]", proposed.get("userFonts").toString());
+      assertEquals(1, proposed.get("fontFaces").size());
+      assertEquals("F", proposed.get("fontFaces").get(0).get("fontName").asText());
+      assertEquals("f", proposed.get("fontFaces").get(0).get("identifier").asText());
+      // write-only upload list: never part of the expected read-back
+      assertTrue(proposed.get("newFontFaces").isNull());
+   }
+
+   @Test
+   void newFontFacesKeepTheLiveFontsWhenTheSpecNamesNoLists() throws Exception {
+      ObjectNode spec = obj();
+      spec.putArray("newFontFaces").add(newFont("B", "b"));
+
+      JsonNode proposed = fontPlanProposed(liveFont("A"), spec);
+
+      assertEquals("[\"A\",\"B\"]", proposed.get("userFonts").toString());
+      assertEquals(2, proposed.get("fontFaces").size());
+   }
+
+   @Test
+   void newFontFaceAlreadyListedInFontFacesIsNotDuplicated() throws Exception {
+      ObjectNode spec = obj();
+      spec.putArray("newFontFaces").add(newFont("F", "f"));
+      spec.putArray("fontFaces").addObject().put("fontName", "F").put("identifier", "f")
+         .put("fontWeight", "bold");
+
+      JsonNode proposed = fontPlanProposed(cleanLaf(), spec);
+
+      assertEquals(1, proposed.get("fontFaces").size());
+      assertEquals("bold", proposed.get("fontFaces").get(0).get("fontWeight").asText());
+      assertEquals("[\"F\"]", proposed.get("userFonts").toString());
+   }
+
+   @Test
+   void defaultFontOffWithoutUserFontsStillGetsTheFontInstalled() throws Exception {
+      ObjectNode spec = obj().put("defaultFont", false);
+      spec.putArray("newFontFaces").add(newFont("F", "f"));
+
+      JsonNode proposed = fontPlanProposed(cleanLaf(), spec);
+
+      assertFalse(proposed.get("defaultFont").asBoolean());
+      assertEquals("[\"F\"]", proposed.get("userFonts").toString());
+   }
+
+   @Test
+   void explicitDefaultFontTrueWithFontsIsRefused() throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL, cleanLaf());
+
+      for(String field : List.of("newFontFaces", "userFonts", "fontFaces")) {
+         ObjectNode spec = obj().put("defaultFont", true);
+         ArrayNode list = spec.putArray(field);
+
+         if(field.equals("newFontFaces")) {
+            list.add(newFont("F", "f"));
+         }
+         else if(field.equals("userFonts")) {
+            list.add("F");
+         }
+         else {
+            list.addObject().put("fontName", "F").put("identifier", "f");
+         }
+
+         assertTrue(refusedSpec("lookAndFeel", "global", spec).getMessage()
+                       .contains("spec.defaultFont"), field);
+      }
+   }
+
+   @Test
+   void defaultFontTrueAloneProjectsAnEmptyFontList() throws Exception {
+      JsonNode proposed = fontPlanProposed(liveFont("A"), obj().put("defaultFont", true));
+
+      assertTrue(proposed.get("defaultFont").asBoolean());
+      assertEquals(0, proposed.get("userFonts").size());
+      assertEquals(0, proposed.get("fontFaces").size());
+   }
+
+   @Test
+   void fontDerivationLeavesOrganizationScopeToItsOwnRefusal() throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL, cleanLaf());
+      ObjectNode spec = obj();
+      spec.putArray("newFontFaces").add(newFont("F", "f"));
+
+      assertTrue(refusedSpec("lookAndFeel", "organization", spec).getMessage()
+                    .contains("spec.newFontFaces"));
+   }
+
+   @Test
+   void nonFilePlanHashesAreUnchanged() throws Exception {
+      // Control: golden values captured from the build before Bug #79429, so a plan with no
+      // effective file hashes byte-identically.
+      assertEquals(LAF_EXPAND_GLOBAL_HASH, lafHash("global", obj().put("expand", true)));
+      stub(PresentationSubModel.FORMATS, currentFor(PresentationSubModel.FORMATS));
+      assertEquals(FORMATS_ORG_HASH, service.resolve(request("t", change("formats", "organization",
+         specFor(PresentationSubModel.FORMATS))), PRINCIPAL).planHash());
+   }
+
+   // ---------------------------------------------------------------- Bug #79430: merged value validation
+
+   private IllegalArgumentException refuseValue(PresentationSubModel subModel, String scope,
+                                                Object current, ObjectNode spec) throws Exception
+   {
+      stub(subModel, current);
+      return assertThrows(IllegalArgumentException.class, () -> service.resolve(
+         request("t", change(subModel.key(), scope, spec)), PRINCIPAL));
+   }
+
+   private void acceptValue(PresentationSubModel subModel, String scope, Object current,
+                            ObjectNode spec) throws Exception
+   {
+      stub(subModel, current);
+      assertEquals(1, service.resolve(
+         request("t", change(subModel.key(), scope, spec)), PRINCIPAL).changes().size());
+   }
+
+   private static WelcomePageSettingsModel welcome(int type, String source) {
+      return WelcomePageSettingsModel.builder().type(type).source(source).build();
+   }
+
+   private static PresentationTimeSettingsModel time(String weekStart) {
+      return PresentationTimeSettingsModel.builder().weekStart(weekStart)
+         .scheduleTime12Hours(true).build();
+   }
+
+   @Test
+   void welcomePageUriWithBlankSourceIsRefusedAtBothScopes() throws Exception {
+      for(String scope : new String[] {"global", "organization"}) {
+         IllegalArgumentException e = refuseValue(PresentationSubModel.WELCOME_PAGE, scope,
+            welcome(0, ""), obj().put("type", 1).put("source", ""));
+         assertTrue(e.getMessage().contains("changes[0].spec.source"), e.getMessage());
+      }
+   }
+
+   @Test
+   void welcomePageBlankSourceVariantsAreRefused() throws Exception {
+      IllegalArgumentException e = refuseValue(PresentationSubModel.WELCOME_PAGE, "global",
+         welcome(1, "http://x"), obj().put("source", "   "));
+      assertTrue(e.getMessage().contains("changes[0].spec.source"), e.getMessage());
+      refuseValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(0, ""),
+                  obj().put("type", 1).putNull("source"));
+      refuseValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(0, ""),
+                  obj().put("type", 2).put("source", " "));
+   }
+
+   @Test
+   void welcomePageTypeOnlyAgainstBlankLiveSourceNamesTheTypeAndTheLiveSource() throws Exception {
+      for(int type : new int[] {1, 2}) {
+         IllegalArgumentException e = refuseValue(PresentationSubModel.WELCOME_PAGE, "global",
+            welcome(0, ""), obj().put("type", type));
+         assertTrue(e.getMessage().contains("changes[0].spec.type"), e.getMessage());
+         assertTrue(e.getMessage().contains("source is blank"), e.getMessage());
+      }
+   }
+
+   @Test
+   void welcomePageOutOfRangeTypeIsRefusedOnlyWhenSent() throws Exception {
+      IllegalArgumentException e = refuseValue(PresentationSubModel.WELCOME_PAGE, "global",
+         welcome(0, ""), obj().put("type", 7).put("source", "http://x"));
+      assertTrue(e.getMessage().contains("changes[0].spec.type"), e.getMessage());
+      refuseValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(0, ""), obj().put("type", -1));
+      // a stale invalid stored type does not block an unrelated source edit
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(7, "a"),
+                  obj().put("source", "b"));
+   }
+
+   @Test
+   void welcomePageTypeCoercedFromStringIsJudgedOnTheTypedValue() throws Exception {
+      refuseValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(0, ""),
+                  obj().put("type", "1").put("source", ""));
+   }
+
+   @Test
+   void welcomePageTypeNullIsRefused() throws Exception {
+      // type is a primitive int on the model; null must not silently become 0 (NONE).
+      refuseValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(1, "http://x"),
+                  obj().putNull("type"));
+   }
+
+   @Test
+   void welcomePageValidValuesStayAccepted() throws Exception {
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(0, ""),
+                  obj().put("type", 1).put("source", "http://x"));
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "organization", welcome(0, ""),
+                  obj().put("type", 2).put("source", "res"));
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(1, "http://x"),
+                  obj().put("type", 0).put("source", ""));
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(0, "http://x"),
+                  obj().put("type", 1));
+      // type 0 with a null source is allowed
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(1, "http://x"),
+                  obj().put("type", 0).putNull("source"));
+   }
+
+   @Test
+   void welcomePageRepairAndUnchangedEchoPass() throws Exception {
+      // repair path: {type:0} over a stored invalid (1, "")
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(1, ""), obj().put("type", 0));
+      // an unchanged echo of the stored invalid pair is not a new edit (Bug #79430 O10)
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "global", welcome(1, ""),
+                  obj().put("type", 1).put("source", ""));
+      acceptValue(PresentationSubModel.WELCOME_PAGE, "organization", welcome(1, ""),
+                  obj().put("type", 1).put("source", ""));
+   }
+
+   @Test
+   void timeUnknownWeekStartIsRefused() throws Exception {
+      for(String bad : new String[] {"Funday", " Monday", "Mon", "monday "}) {
+         IllegalArgumentException e = refuseValue(PresentationSubModel.TIME, "global",
+            time("Sunday"), obj().put("weekStart", bad));
+         assertTrue(e.getMessage().contains("changes[0].spec.weekStart"), e.getMessage());
+      }
+
+      refuseValue(PresentationSubModel.TIME, "organization", time("Sunday"),
+                  obj().put("weekStart", "Funday"));
+      // null is a change when the live value is non-null, and it is refused
+      refuseValue(PresentationSubModel.TIME, "global", time("Sunday"), obj().putNull("weekStart"));
+   }
+
+   @Test
+   void timeValidWeekStartStaysAccepted() throws Exception {
+      for(String ok : new String[] {"Monday", "monday", "SATURDAY", ""}) {
+         acceptValue(PresentationSubModel.TIME, "global", time("Sunday"), obj().put("weekStart", ok));
+      }
+   }
+
+   @Test
+   void timeUnchangedEchoPasses() throws Exception {
+      // live weekStart null (organization scope with no override), echoed with another change
+      acceptValue(PresentationSubModel.TIME, "organization", time(null),
+                  obj().putNull("weekStart").put("scheduleTime12Hours", false));
+      // live stored invalid value echoed unchanged
+      acceptValue(PresentationSubModel.TIME, "global", time("Funday"),
+                  obj().put("weekStart", "Funday").put("scheduleTime12Hours", false));
+      // an unrelated edit is not blocked by a stored invalid weekStart
+      acceptValue(PresentationSubModel.TIME, "global", time("Funday"),
+                  obj().put("scheduleTime12Hours", false));
+   }
+
+   @Test
+   void otherSubModelsAreNotAffectedByValueValidation() throws Exception {
+      // loginBanner.bannerType is validated since Bug #80002; FORMATS stays unvalidated
+      acceptValue(PresentationSubModel.FORMATS, "global",
+         currentFor(PresentationSubModel.FORMATS), obj().put("dateFormat", ""));
+   }
+
+   private static PresentationLoginBannerSettingsModel banner(String bannerType) {
+      return PresentationLoginBannerSettingsModel.builder().bannerType(bannerType)
+         .loginBanner("").build();
+   }
+
+   private static PresentationPdfGenerationSettingsModel pdf(String openFirst) {
+      return PresentationPdfGenerationSettingsModel.builder()
+         .compressText(true).compressImage(true).asciiOnly(false).mapSymbols(false)
+         .pdfEmbedCmap(false).pdfEmbedFont(false).browserEmbedPdf(false).pdfHyperlinks(true)
+         .openFirst(openFirst).build();
+   }
+
+   @Test
+   void bannerTypeOutsideTheEmOptionsIsRefusedAtBothScopes() throws Exception {
+      for(String scope : new String[] {"global", "organization"}) {
+         for(String bad : new String[] {"7", "x", ""}) {
+            IllegalArgumentException e = refuseValue(PresentationSubModel.LOGIN_BANNER, scope,
+               banner("0"), obj().put("bannerType", bad));
+            assertTrue(e.getMessage().contains("changes[0].spec.bannerType"), e.getMessage());
+         }
+      }
+   }
+
+   @Test
+   void bannerTypeTextHtmlAndJsonNumberAreAccepted() throws Exception {
+      acceptValue(PresentationSubModel.LOGIN_BANNER, "global", banner("0"),
+                  obj().put("bannerType", "1"));
+      acceptValue(PresentationSubModel.LOGIN_BANNER, "global", banner("1"),
+                  obj().put("bannerType", "0"));
+      acceptValue(PresentationSubModel.LOGIN_BANNER, "global", banner("0"),
+                  obj().put("bannerType", 1));
+   }
+
+   @Test
+   void storedLegacyBannerTypeIsNotBlockedWhenUnchanged() throws Exception {
+      acceptValue(PresentationSubModel.LOGIN_BANNER, "global", banner("9"),
+                  obj().put("bannerType", "9").put("loginBanner", "x"));
+      acceptValue(PresentationSubModel.LOGIN_BANNER, "global", banner("9"),
+                  obj().put("loginBanner", "x"));
+   }
+
+   @Test
+   void openFirstOutsideTheEmOptionsIsRefusedAtBothScopes() throws Exception {
+      for(String scope : new String[] {"global", "organization"}) {
+         for(String bad : new String[] {"cover", "Bookmark"}) {
+            IllegalArgumentException e = refuseValue(PresentationSubModel.PDF_GENERATION, scope,
+               pdf(null), obj().put("openFirst", bad));
+            assertTrue(e.getMessage().contains("changes[0].spec.openFirst"), e.getMessage());
+         }
+      }
+   }
+
+   @Test
+   void openFirstBookmarkThumbnailAndNullAreAccepted() throws Exception {
+      acceptValue(PresentationSubModel.PDF_GENERATION, "global", pdf(null),
+                  obj().put("openFirst", "bookmark"));
+      acceptValue(PresentationSubModel.PDF_GENERATION, "global", pdf(null),
+                  obj().put("openFirst", "thumbnail"));
+      acceptValue(PresentationSubModel.PDF_GENERATION, "global", pdf("bookmark"),
+                  obj().putNull("openFirst"));
+   }
+
+   @Test
+   void storedLegacyOpenFirstIsNotBlockedWhenUnchanged() throws Exception {
+      acceptValue(PresentationSubModel.PDF_GENERATION, "global", pdf("cover"),
+                  obj().put("openFirst", "cover").put("compressText", false));
+      acceptValue(PresentationSubModel.PDF_GENERATION, "global", pdf("cover"),
+                  obj().put("compressText", false));
+   }
+
+   // ---------------------------------------------------------------- Bug #80087: organization-scope reset
+
+   private static PresentationChangeRequest reset(String subModel, String scope) {
+      PresentationChangeRequest r = new PresentationChangeRequest();
+      r.setVerb("reset");
+      r.setSubModel(subModel);
+      r.setScope(scope);
+      return r;
+   }
+
+   @Test
+   void resetResolvesAtOrganizationScopeForEveryOrganizationCapableSubModel() throws Exception {
+      for(PresentationSubModel subModel : PresentationSubModel.values()) {
+         if(subModel.globalOnly()) {
+            continue;
+         }
+
+         stub(subModel, currentFor(subModel));
+         var plan = service.resolve(request("t", reset(subModel.key(), "organization")), PRINCIPAL);
+
+         assertEquals(1, plan.changes().size(), subModel.key());
+         var change = plan.changes().get(0);
+         assertEquals(subModel.key() + ":organization", change.property());
+         assertTrue(change.description().startsWith("reset " + subModel.key()), subModel.key());
+         assertTrue(change.proposedValue().contains("inherits global"), subModel.key());
+         assertNotEquals(change.currentValue(), change.proposedValue(), subModel.key());
+         assertTrue(plan.requiresAgentSignoff(), subModel.key());
+      }
+   }
+
+   @Test
+   void resetVerbIsCaseInsensitive() throws Exception {
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+      PresentationChangeRequest r = reset("time", "organization");
+      r.setVerb(" Reset ");
+
+      assertEquals(1, service.resolve(request("t", r), PRINCIPAL).changes().size());
+   }
+
+   @Test
+   void resetIsRefusedAtGlobalScopeForEverySubModel() throws Exception {
+      for(PresentationSubModel subModel : PresentationSubModel.values()) {
+         stub(subModel, currentFor(subModel));
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("t", reset(subModel.key(), "global")), PRINCIPAL),
+            subModel.key());
+         assertTrue(e.getMessage().contains("changes[0].verb"), e.getMessage());
+         assertTrue(e.getMessage().contains("only available at scope \"organization\""),
+                    e.getMessage());
+      }
+   }
+
+   @Test
+   void resetOfAGlobalOnlySubModelIsRefusedAtOrganizationScope() {
+      for(String key : List.of("fontMapping", "ai")) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("t", reset(key, "organization")), PRINCIPAL), key);
+         assertTrue(e.getMessage().contains("global-only"), e.getMessage());
+      }
+   }
+
+   @Test
+   void resetRefusesASpecInsteadOfIgnoringIt() throws Exception {
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+      PresentationChangeRequest r = reset("time", "organization");
+      r.setSpec(obj().put("weekStart", ""));
+
+      IllegalArgumentException e =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(request("t", r), PRINCIPAL));
+      assertTrue(e.getMessage().contains("changes[0].spec"), e.getMessage());
+      assertTrue(e.getMessage().contains("reset"), e.getMessage());
+   }
+
+   @Test
+   void resetIsRefusedOnASingleTenantDeployment() throws Exception {
+      sutil.when(SUtil::isMultiTenant).thenReturn(false);
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("t", reset("time", "organization")), PRINCIPAL));
+      assertTrue(e.getMessage().contains("single-tenant"), e.getMessage());
+   }
+
+   @Test
+   void resetAndUpdateOfTheSameSubModelAndScopeAreRefusedAsDuplicates() throws Exception {
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("t", reset("time", "organization"),
+            change("time", "organization", obj().put("weekStart", "Monday"))), PRINCIPAL));
+      assertTrue(e.getMessage().contains("duplicate entry"), e.getMessage());
+   }
+
+   @Test
+   void aVerbOtherThanUpdateOrResetNamesTheResetVerb() {
+      for(String verb : List.of("delete", "remove", "clear")) {
+         PresentationChangeRequest r = reset("time", "organization");
+         r.setVerb(verb);
+
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("t", r), PRINCIPAL), verb);
+         assertTrue(e.getMessage().contains("\"reset\""), e.getMessage());
+      }
+   }
+
+   @Test
+   void resetOfWelcomePageOrLoginBannerIsRefusedWithAnyOtherEntryForThePair() throws Exception {
+      stub(PresentationSubModel.WELCOME_PAGE, currentFor(PresentationSubModel.WELCOME_PAGE));
+      stub(PresentationSubModel.LOGIN_BANNER, currentFor(PresentationSubModel.LOGIN_BANNER));
+      PresentationChangeRequest bannerUpdate =
+         change("loginBanner", "organization", obj().put("loginBanner", "hi"));
+
+      for(List<PresentationChangeRequest> entries : List.of(
+         List.of(reset("welcomePage", "organization"), bannerUpdate),
+         List.of(bannerUpdate, reset("welcomePage", "organization")),
+         List.of(reset("welcomePage", "organization"), reset("loginBanner", "organization"))))
+      {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> service.resolve(request("t", entries.toArray(new PresentationChangeRequest[0])),
+                                  PRINCIPAL));
+         assertTrue(e.getMessage().contains("share one organization entry"), e.getMessage());
+      }
+   }
+
+   @Test
+   void resetOfWelcomePageShowsBothHalvesOfTheSharedEntry() throws Exception {
+      stub(PresentationSubModel.WELCOME_PAGE, currentFor(PresentationSubModel.WELCOME_PAGE));
+      stub(PresentationSubModel.LOGIN_BANNER, currentFor(PresentationSubModel.LOGIN_BANNER));
+
+      var change = service.resolve(request("t", reset("welcomePage", "organization")), PRINCIPAL)
+         .changes().get(0);
+
+      assertTrue(change.currentValue().contains("\"welcomePage\""), change.currentValue());
+      assertTrue(change.currentValue().contains("\"loginBanner\""), change.currentValue());
+      assertTrue(change.description().contains("BOTH"), change.description());
+   }
+
+   @Test
+   void resetOfWelcomePageAndAnUnrelatedUpdateMayShareAChangeset() throws Exception {
+      stub(PresentationSubModel.WELCOME_PAGE, currentFor(PresentationSubModel.WELCOME_PAGE));
+      stub(PresentationSubModel.LOGIN_BANNER, currentFor(PresentationSubModel.LOGIN_BANNER));
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+
+      assertEquals(2, service.resolve(request("t", reset("welcomePage", "organization"),
+         change("time", "organization", obj().put("weekStart", "Monday"))), PRINCIPAL)
+         .changes().size());
+   }
+
+   @Test
+   void resetPlanDisclosesTheStorageScopeAndLookAndFeelConsequences() throws Exception {
+      stub(PresentationSubModel.LOOK_AND_FEEL, currentFor(PresentationSubModel.LOOK_AND_FEEL));
+      var change = service.resolve(request("t", reset("lookAndFeel", "organization")), PRINCIPAL)
+         .changes().get(0);
+
+      assertTrue(change.description().contains("permanently deletes"), change.description());
+      assertTrue(change.description().contains("cannot be rolled back"), change.description());
+   }
+
+   @Test
+   void resetPlanNamesTheOrganizationKeysItWillRemoveAndBindsTheOrgState() throws Exception {
+      stub(PresentationSubModel.TIME, currentFor(PresentationSubModel.TIME));
+      org.mockito.Mockito.when(access.resetKeysPresent(PresentationSubModel.TIME))
+         .thenReturn(List.of("inetsoft.org.o.week.start"));
+      org.mockito.Mockito.when(access.orgStateDigest()).thenReturn("digest-1", "digest-1", "digest-2");
+
+      var first = service.resolve(request("t", reset("time", "organization")), PRINCIPAL);
+      var same = service.resolve(request("t", reset("time", "organization")), PRINCIPAL);
+      var drifted = service.resolve(request("t", reset("time", "organization")), PRINCIPAL);
+
+      assertTrue(first.changes().get(0).description().contains("inetsoft.org.o.week.start"));
+      assertEquals(first.planHash(), same.planHash());
+      assertNotEquals(first.planHash(), drifted.planHash(),
+                      "a change in the organization's overrides between preview and apply must conflict");
+   }
+
+   @Test
+   void toolbarResetPlanDescriptionListsEveryKeyItWillRemove() throws Exception {
+      stub(PresentationSubModel.VIEWSHEET_TOOLBAR, currentFor(PresentationSubModel.VIEWSHEET_TOOLBAR));
+      List<String> keys = new java.util.ArrayList<>();
+
+      for(int i = 0; i < 14; i++) {
+         keys.add("inetsoft.org.o.vs.element" + i + ".button");
+      }
+
+      keys.add("inetsoft.org.o.viewsheet toolbar hidden");
+      org.mockito.Mockito.when(access.resetKeysPresent(PresentationSubModel.VIEWSHEET_TOOLBAR))
+         .thenReturn(keys);
+
+      String description = service.resolve(
+         request("t", reset("viewsheetToolbar", "organization")), PRINCIPAL)
+         .changes().get(0).description();
+
+      for(String key : keys) {
+         assertTrue(description.contains(key), key + " missing from: " + description);
+      }
+   }
+
+   private static final String LAF_EXPAND_GLOBAL_HASH =
+      "195df86f0835a3d4bde496f4529ce47b814a60588aaa386fef3382537c1a950c";
+   private static final String FORMATS_ORG_HASH =
+      "eff0bc0a6d3a7ff7c294aa2f0cc7fcba4b2d8e4ca0c415d742a8bb5d007b33d3";
 }

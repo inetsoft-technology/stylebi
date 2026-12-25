@@ -28,7 +28,9 @@ import java.io.PrintWriter;
       @View1(type=ViewType.EDITOR, value="queryString"),
       @View1(type=ViewType.LABEL, text="<html>Use Mongo Json Command format and an aggregation command (the find command is not supported).<p>See https://docs.mongodb.com/manual/reference/command/nav-aggregation/ for details.<p><br>{<br>&nbsp;&nbsp;aggregate: 'table1',<br>&nbsp;&nbsp;pipeline: [ { $match : { state : 'NJ' } } ]<br>}<p>Use variables as whole values: put string variables in quotes, e.g. { state : '$(state)' }, and leave number, date and boolean variables unquoted so they keep their type, e.g. { age : { $gt : $(age) } }. Use { $regex : '...$(name)...' } instead of a /regex/ literal. Do not use variables inside $where, $function, $accumulator or mapReduce JavaScript code; pass them through $function args instead. Setting security.javascriptEnabled: false on the MongoDB server disables server-side JavaScript.</html>")
    })
-public class MongoQuery extends TabularQuery {
+// Opted into sandbox sampling (bug #82630): its catalog marks datasets sampleable and its
+// runtime bounds the read. See SandboxSampleableQuery.
+public class MongoQuery extends TabularQuery implements SandboxSampleableQuery {
    public MongoQuery() {
       super(MongoDataSource.TYPE);
    }

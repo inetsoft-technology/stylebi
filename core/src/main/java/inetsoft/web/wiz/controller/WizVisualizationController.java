@@ -20,6 +20,7 @@ package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.security.SecurityException;
 import inetsoft.web.composer.model.TreeNodeModel;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.model.WizDashboardEvent;
 import inetsoft.web.wiz.model.WizDashboardResult;
 import inetsoft.web.wiz.model.WizFolderSaveResult;
@@ -79,6 +80,13 @@ public class WizVisualizationController {
          return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
       }
       catch(Exception e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to save visualization", e);
          return ResponseEntity.internalServerError().body(Map.of("error", "An unexpected error occurred. Please try again."));
       }
@@ -104,9 +112,23 @@ public class WizVisualizationController {
          return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
       }
       catch(SecurityException e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
       }
       catch(Exception e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to create visualization folder", e);
          return ResponseEntity.internalServerError().body(Map.of("error", "An unexpected error occurred. Please try again."));
       }
@@ -128,9 +150,23 @@ public class WizVisualizationController {
          return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
       }
       catch(SecurityException e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
       }
       catch(Exception e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to rename visualization", e);
          return ResponseEntity.internalServerError().body(Map.of("error", "An unexpected error occurred. Please try again."));
       }
@@ -152,12 +188,26 @@ public class WizVisualizationController {
             .body(Map.of("error", "Chart image not ready, retry shortly"));
       }
       catch(SecurityException e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
       }
       catch(IllegalArgumentException e) {
          return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
       }
       catch(Exception e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to render visualization", e);
          return ResponseEntity.internalServerError().body(Map.of("error", "An unexpected error occurred. Please try again."));
       }
@@ -174,12 +224,26 @@ public class WizVisualizationController {
          return ResponseEntity.ok(result);
       }
       catch(SecurityException e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
       }
       catch(IllegalArgumentException e) {
          return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
       }
       catch(Exception e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to compose dashboard", e);
          return ResponseEntity.internalServerError().body(Map.of("error", "An unexpected error occurred. Please try again."));
       }
@@ -202,6 +266,13 @@ public class WizVisualizationController {
          return ResponseEntity.ok(Map.of("deleted", identifiers.size()));
       }
       catch(Exception e) {
+         org.springframework.http.ResponseEntity<Map<String, Object>> denied =
+            WizPermissionDeniedException.responseFor(e);
+
+         if(denied != null) {
+            return denied;
+         }
+
          LOG.error("Failed to delete visualizations", e);
          return ResponseEntity.internalServerError().body(Map.of("error", "An unexpected error occurred. Please try again."));
       }

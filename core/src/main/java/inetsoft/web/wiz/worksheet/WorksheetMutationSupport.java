@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -31,6 +32,7 @@ import inetsoft.uql.erm.DataRefWrapper;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.JDBCQuery;
+import inetsoft.uql.jdbc.JDBCSelection;
 import inetsoft.uql.jdbc.SelectTable;
 import inetsoft.uql.jdbc.UniformSQL;
 import inetsoft.uql.path.XSelection;
@@ -39,13 +41,17 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.ws.WorksheetControllerService;
+import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
 import inetsoft.web.wiz.viewsheet.WizStrictValueParser;
 import inetsoft.web.wiz.pairing.PairingException;
+import inetsoft.web.wiz.worksheet.model.WorksheetModel;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.security.Principal;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Static helpers that implement the low-level structural mutations used by
@@ -239,9 +245,22 @@ public final class WorksheetMutationSupport {
     *                   when it is the SOLE edge in the call — combined with any other edge it is
     *                   rejected, since {@link TableAssemblyOperator#checkValidity} refuses an
     *                   exclusive operator once more than one edge is present.
+    * @param operator   the comparison of this edge's key condition: {@code =}, {@code >},
+    *                   {@code <}, {@code >=}, {@code <=} or {@code <>}; {@code null} or {@code =}
+    *                   is the equi condition, which carries {@code joinType}. A non-equi
+    *                   {@code operator} is incompatible with {@code "CROSS"} and with an outer
+    *                   {@code joinType}, which only an equi condition can carry.
     */
    public record JoinPathSpec(String leftTable, String leftKey, String rightTable, String rightKey,
-                              String joinType) {}
+                              String joinType, String operator)
+   {
+      /** An edge whose key condition is an equi condition, as before {@code operator} existed. */
+      public JoinPathSpec(String leftTable, String leftKey, String rightTable, String rightKey,
+                          String joinType)
+      {
+         this(leftTable, leftKey, rightTable, rightKey, joinType, null);
+      }
+   }
 
    /**
     * Builds the {@link ConditionList} for one named-group mapping, honoring the mapping's
@@ -454,16 +473,31 @@ public final class WorksheetMutationSupport {
     *                           {@link AttachedAssembly#DATA_TYPE_ATTACHED}
     * @param newAttachedAttribute the proposed attached column, for {@code COLUMN_ATTACHED}
     *                             (ignored otherwise)
+    * @param newAttachedSource    the proposed attached source, for {@code COLUMN_ATTACHED}
+    *                             (ignored otherwise); a referencing column must also resolve to
+    *                             it, as {@link #namedGroupAppliesToColumn} requires of
+    *                             {@code set_group_aggregate}
     * @param newAttachedDataType  the proposed attached data type, for {@code DATA_TYPE_ATTACHED}
     *                             (ignored otherwise)
-    * @return the name of the first referencing table assembly whose {@link GroupRef} would
+    * @return the first referencing table assembly and group column whose {@link GroupRef} would
     *         mismatch the proposed attachment, or {@code null} if every existing reference (if
     *         any) would still resolve
     */
-   static String findNamedGroupRetargetConflict(
-      Worksheet ws, String groupName, int newAttachedType, DataRef newAttachedAttribute,
-      String newAttachedDataType)
+   static NamedGroupRetargetConflict findNamedGroupRetargetConflict(
+      Worksheet ws, String groupName, int newAttachedType, SourceInfo newAttachedSource,
+      DataRef newAttachedAttribute, String newAttachedDataType)
    {
+      DefaultNamedGroupAssembly candidate = null;
+
+      if(newAttachedType == AttachedAssembly.COLUMN_ATTACHED) {
+         // exactly what the retarget will store, so AttachedAssemblyImpl.equals can match a
+         // table that really is bound to the new source
+         candidate = new DefaultNamedGroupAssembly(ws, groupName);
+         candidate.setAttachedType(AttachedAssembly.COLUMN_ATTACHED);
+         candidate.setAttachedSource(newAttachedSource);
+         candidate.setAttachedAttribute(newAttachedAttribute);
+      }
+
       for(Assembly a : ws.getAssemblies()) {
          if(!(a instanceof TableAssembly table)) {
             continue;
@@ -484,14 +518,25 @@ public final class WorksheetMutationSupport {
 
             if(newAttachedType == AttachedAssembly.DATA_TYPE_ATTACHED) {
                if(!AssetUtil.isCompatible(newAttachedDataType, ref.getDataType())) {
-                  return table.getName();
+                  return new NamedGroupRetargetConflict(table.getName(), ref.getAttribute());
                }
             }
             else if(newAttachedType == AttachedAssembly.COLUMN_ATTACHED) {
                String attr = newAttachedAttribute == null ? null : newAttachedAttribute.getAttribute();
 
                if(!Tool.equals(ref.getAttribute(), attr)) {
-                  return table.getName();
+                  return new NamedGroupRetargetConflict(table.getName(), ref.getAttribute());
+               }
+
+               // The private selection: a hidden column is absent from the public one, which would
+               // skip the table here although the group still maps through the hidden column.
+               ColumnSelection cs = table.getColumnSelection(false);
+               DataRef column = cs == null ? null : cs.getAttribute(ref.getName());
+
+               if(column instanceof ColumnRef columnRef &&
+                  !namedGroupAppliesToColumn(table, columnRef, candidate))
+               {
+                  return new NamedGroupRetargetConflict(table.getName(), ref.getAttribute());
                }
             }
          }
@@ -499,6 +544,11 @@ public final class WorksheetMutationSupport {
 
       return null;
    }
+
+   /**
+    * A table and group column that a proposed named-group retarget would leave unmapped.
+    */
+   record NamedGroupRetargetConflict(String table, String column) {}
 
    // =========================================================================
    // Filter helpers
@@ -576,7 +626,35 @@ public final class WorksheetMutationSupport {
       boolean post = resolveUnambiguousAggregateAlias(t, field) != null;
       ConditionListWrapper existing = post ? t.getPostConditionList() : t.getPreConditionList();
       List<Integer> matches = existing == null || existing.isEmpty()
-         ? List.of() : filterMatches(existing.getConditionList(), field);
+         ? List.of() : filterMatches(t, existing.getConditionList(), field);
+
+      // Bug #80031 (WSC-048): field is routed by resolveUnambiguousAggregateAlias exactly as
+      // addFilter/removeFilter route it (see removeFilter's own Bug #76752 note), so a group
+      // column with an existing condition ONLY in the list its field kind does not default to
+      // (e.g. a group-by column's own post-aggregate/HAVING condition, same shape #79605 found
+      // for remove_filter) found no match in its default list here. Silently falling through to
+      // appendFilterItem below would ADD a new condition in that default list while leaving the
+      // real, existing one in the other list untouched -- two conditions in effect from what the
+      // tool describes as a single replace. Refuse instead, the same way an ambiguous multi-match
+      // already refuses rather than guessing.
+      if(matches.isEmpty()) {
+         ConditionListWrapper other = post ? t.getPreConditionList() : t.getPostConditionList();
+         List<Integer> otherMatches = other == null || other.isEmpty()
+            ? List.of() : filterMatches(t, other.getConditionList(), field);
+
+         if(!otherMatches.isEmpty()) {
+            throw new IllegalArgumentException(
+               "\"" + field + "\" has no " + (post ? "post-aggregate (HAVING)" : "pre-aggregate") +
+               " condition, but does have one in the " +
+               (post ? "pre-aggregate" : "post-aggregate (HAVING)") + " list -- edit_condition " +
+               "only replaces a condition in the list field's own kind (aggregate alias vs. " +
+               "plain/group column) belongs to, never across lists, so replacing it here would " +
+               "add a second condition rather than changing the existing one. Nothing was " +
+               "changed. Read the conditions with get_condition/read_worksheet_model and rewrite " +
+               "the whole list with " + (post ? "set_conditions" : "set_post_conditions") +
+               " instead.");
+         }
+      }
 
       if(matches.size() > 1) {
          throw new IllegalArgumentException(
@@ -588,7 +666,7 @@ public final class WorksheetMutationSupport {
             (post ? "set_post_conditions" : "set_conditions") + " instead.");
       }
 
-      String storedType = matches.isEmpty() ? null : storedNumericType(existing, field, null);
+      String storedType = matches.isEmpty() ? null : storedNumericType(t, existing, field, null);
       FilterItem built = buildFilterItem(t, field, operation, storedType, values);
 
       if(matches.isEmpty()) {
@@ -602,6 +680,56 @@ public final class WorksheetMutationSupport {
       cl.setItem(index, built.item());
 
       if(built.post()) {
+         t.setPostConditionList(cl);
+      }
+      else {
+         t.setPreConditionList(cl);
+      }
+   }
+
+   /**
+    * Bug #81556: rewrites the text of the EXPRESSION value of the single condition on
+    * {@code field}, keeping its type (JavaScript or SQL) and operator. The worksheet condition
+    * value pane edits an Expression value; routing its text through {@link #replaceFilter} stored
+    * it as a plain literal and dropped the Expression.
+    *
+    * @throws IllegalArgumentException if {@code text} is blank, the field has no condition or more
+    *                                  than one, or the condition's first value is not an Expression
+    */
+   public static void replaceFilterExpressionValue(TableAssembly t, String field, String text) {
+      if(text == null || text.isBlank()) {
+         throw new IllegalArgumentException(
+            "An expression condition value needs a non-blank expression.");
+      }
+
+      boolean post = resolveUnambiguousAggregateAlias(t, field) != null;
+      ConditionListWrapper existing = post ? t.getPostConditionList() : t.getPreConditionList();
+      List<Integer> matches = existing == null || existing.isEmpty()
+         ? List.of() : filterMatches(t, existing.getConditionList(), field);
+
+      if(matches.size() != 1) {
+         throw new IllegalArgumentException(
+            "\"" + field + "\" has " + matches.size() + " conditions in this table's " +
+            (post ? "post-aggregate (HAVING)" : "pre-aggregate") + " filter, so its expression " +
+            "value cannot be rewritten. Nothing was changed.");
+      }
+
+      ConditionList cl = existing.getConditionList();
+      ConditionItem item = (ConditionItem) cl.getItem(matches.get(0));
+
+      if(!(item.getXCondition() instanceof Condition c) || c.getValueCount() == 0 ||
+         !(c.getValue(0) instanceof ExpressionValue current))
+      {
+         throw new IllegalArgumentException(
+            "The condition on \"" + field + "\" does not have an Expression value, so there is " +
+            "no expression to rewrite. Nothing was changed.");
+      }
+
+      ExpressionValue next = (ExpressionValue) current.clone();
+      next.setExpression(text);
+      c.setValue(0, next);
+
+      if(post) {
          t.setPostConditionList(cl);
       }
       else {
@@ -636,6 +764,8 @@ public final class WorksheetMutationSupport {
       // Infer type from the resolved column so numeric comparisons work correctly.
       String refType = columnType(t, ref, false);
       String dtype = refType != null && !refType.isBlank() ? refType : XSchema.STRING;
+      requireNoNumericTextMatch(field, dtype, op);
+      requireDateTypeForDateIn(field, ref, refType, op);
 
       ConditionItem item;
       // Bug #78394: add_filter/edit_condition had no value-count check at all.
@@ -663,14 +793,14 @@ public final class WorksheetMutationSupport {
          }
 
          for(int i = 0; i < values.length; i++) {
-            Object value = conditionValue(dtype, values[i]);
+            Object value = parseConditionLiteral(t, dtype, values[i]);
 
             // Bug #78145 (WSC-008): the same leftover-literal guard buildConditionList runs.
             // add_filter/edit_condition take no valueSpecs, so only the column-name heuristic
             // applies here (numeric and date/time types); a string literal naming a column stays
             // accepted, as it does on set_conditions.
             if(value instanceof String s) {
-               requireNotSubQueryDisplayText(t, field, s, i);
+               requireNotSubQueryDisplayText(t, field, s, i, false);
             }
 
             if(value instanceof String s && looksLikeUnresolvedFieldReference(t, post, dtype, s)) {
@@ -716,24 +846,115 @@ public final class WorksheetMutationSupport {
    }
 
    /**
-    * Indexes of the condition items in {@code list} on {@code field} -- matched by the
-    * attribute's name or its attribute, the rule {@link #removeFilter} and
-    * {@link #replaceFilter} share.
+    * Indexes of the condition items in {@code list} on {@code field}, the rule
+    * {@link #removeFilter}, {@link #replaceFilter} and {@link #storedNumericType} share.
+    *
+    * <p>Bug #80178 (wbs-246): a condition is named by its {@code getName()} or by its output
+    * name (the alias if set, else the bare attribute -- what read_worksheet_model reports). On a
+    * join or mirror the un-aliased column's {@code getName()} is entity-qualified
+    * ({@code ORDERS.CUSTOMER_ID}) while its output name is bare, and a self-join copy has the
+    * alias ({@code CUSTOMER_ID_1}) for both. Only when no condition carries the requested name
+    * does the underlying attribute match, and an aliased column only when the field resolves to
+    * that very column: a renamed column ({@code CUST} over {@code CUSTOMER_ID}) is still found by
+    * its old name, but the self-join copy {@code CUSTOMER_ID_1} is not, because there
+    * {@code CUSTOMER_ID} resolves to the base column.</p>
     */
-   private static List<Integer> filterMatches(ConditionList list, String field) {
-      List<Integer> matches = new ArrayList<>();
+   private static List<Integer> filterMatches(TableAssembly t, ConditionList list,
+                                                String field)
+   {
+      DataRef resolved = null;
+      boolean resolvedDone = false;
+      List<Integer> named = new ArrayList<>();
+      List<Integer> byAttribute = new ArrayList<>();
 
       for(int i = 0; i < list.getSize(); i++) {
          if(list.getItem(i) instanceof ConditionItem ci) {
             DataRef attr = ci.getAttribute();
 
-            if(field.equals(attr.getName()) || field.equals(attr.getAttribute())) {
-               matches.add(i);
+            if(field.equals(attr.getName()) || field.equals(conditionOutputName(attr))) {
+               named.add(i);
+            }
+            else if(field.equals(attr.getAttribute())) {
+               if(isAliased(attr)) {
+                  if(!resolvedDone) {
+                     resolved = resolveFieldOrNull(t, field, false);
+                     resolvedDone = true;
+                  }
+
+                  if(!(resolved != null ? sameColumn(resolved, attr)
+                       : onlyColumnWithAttribute(t, field, attr)))
+                  {
+                     continue;
+                  }
+               }
+
+               byAttribute.add(i);
             }
          }
       }
 
-      return matches;
+      return named.isEmpty() ? byAttribute : named;
+   }
+
+   private static ColumnRef innerColumn(DataRef ref) {
+      DataRef inner = ref;
+
+      if(ref instanceof AggregateRef ar) {
+         inner = ar.getDataRef();
+      }
+      else if(ref instanceof GroupRef gr) {
+         inner = gr.getDataRef();
+      }
+
+      return inner instanceof ColumnRef cr ? cr : null;
+   }
+
+   /** The name a condition's column is shown under: its alias if set, else the bare attribute. */
+   private static String conditionOutputName(DataRef ref) {
+      ColumnRef cr = innerColumn(ref);
+      return cr != null && cr.getAlias() != null && !cr.getAlias().isBlank()
+         ? cr.getAlias() : ref.getAttribute();
+   }
+
+   /**
+    * An entity-qualified column renamed by rename_column does not resolve by its bare old name,
+    * so {@link #resolveFieldOrNull} finds nothing. It is still the column {@code field} names
+    * when it is the ONLY column of the table with that attribute: a self-join copy shares its
+    * attribute with the base, so two columns carry it and the bare name stays ambiguous.
+    */
+   private static boolean onlyColumnWithAttribute(TableAssembly t, String field, DataRef attr) {
+      ColumnSelection cs = t.getColumnSelection(false);
+      DataRef only = null;
+
+      for(int i = 0; cs != null && i < cs.getAttributeCount(); i++) {
+         DataRef col = cs.getAttribute(i);
+
+         if(field.equals(col.getAttribute())) {
+            if(only != null) {
+               return false;
+            }
+
+            only = col;
+         }
+      }
+
+      return only != null && sameColumn(only, attr);
+   }
+
+   /** Whether {@code resolved} (the table's column for a field) is the column {@code attr} is on. */
+   private static boolean sameColumn(DataRef resolved, DataRef attr) {
+      ColumnRef a = innerColumn(attr);
+
+      if(!(resolved instanceof ColumnRef r) || a == null) {
+         return false;
+      }
+
+      return r == a || (Tool.equals(r.getAlias(), a.getAlias()) &&
+         Tool.equals(r.getDataRef().getName(), a.getDataRef().getName()));
+   }
+
+   private static boolean isAliased(DataRef ref) {
+      return !conditionOutputName(ref).equals(ref.getAttribute());
    }
 
    /**
@@ -768,7 +989,7 @@ public final class WorksheetMutationSupport {
       }
 
       ConditionList src = existing.getConditionList();
-      java.util.Set<Integer> removeIdx = new java.util.HashSet<>(filterMatches(src, field));
+      java.util.Set<Integer> removeIdx = new java.util.HashSet<>(filterMatches(t, src, field));
 
       if(removeIdx.isEmpty()) {
          return;
@@ -1375,7 +1596,7 @@ public final class WorksheetMutationSupport {
             ar.setSecondaryColumn(secondaryColRef);
          }
 
-         applyPercentageOption(ar, spec.percentageOf());
+         applyPercentageOption(ar, spec.percentageOf(), formula, spec.field());
 
          if(ainfo.containsAggregate(ar)) {
             // Second aggregate on the same column: clone the ref before aliasing.
@@ -1401,7 +1622,7 @@ public final class WorksheetMutationSupport {
                secondary.setSecondaryColumn(secondaryColRef);
             }
 
-            applyPercentageOption(secondary, spec.percentageOf());
+            applyPercentageOption(secondary, spec.percentageOf(), formula, spec.field());
 
             ainfo.addSecondaryAggregate(secondary);
          }
@@ -1499,7 +1720,9 @@ public final class WorksheetMutationSupport {
                ExpressionRef exp = new ExpressionRef(null, exprName);
                exp.setExpression(expression);
                exprCol = new ColumnRef(exp);
-               exprCol.setDataType(cref.getDataType());
+               // Bug #79176 (item 2): the merged type, not the first subtable's the live
+               // column stores, or Min/Max over this column read narrowed.
+               exprCol.setDataType(columnType(t, cref, false));
 
                // Carry over the alias from the secondary aggregate.
                if(cref.getAlias() != null) {
@@ -1949,20 +2172,48 @@ public final class WorksheetMutationSupport {
     * percentage setting untouched, so a caller updating an unrelated field on an already-
     * percentage-of aggregate doesn't need to restate it.
     */
-   private static void applyPercentageOption(AggregateRef ref, String percentageOf) {
+   private static void applyPercentageOption(AggregateRef ref, String percentageOf,
+                                             AggregateFormula formula, String field)
+      throws inetsoft.web.wiz.pairing.PairingException
+   {
       if(percentageOf == null) {
          return;
       }
 
-      ref.setPercentageOption(switch(percentageOf.toLowerCase()) {
+      int option = switch(percentageOf.toLowerCase()) {
          case "none" -> XConstants.PERCENTAGE_NONE;
          case "group", "sub_total", "subtotal" -> XConstants.PERCENTAGE_OF_GROUP;
          case "grand_total", "grandtotal" -> XConstants.PERCENTAGE_OF_GRANDTOTAL;
          default -> throw new IllegalArgumentException(
             "'" + percentageOf + "' is not a percentage-of option. Accepted: none, group, " +
             "grand_total.");
-      });
+      };
+
+      if(option != XConstants.PERCENTAGE_NONE && !supportsPercentage(formula)) {
+         throw new inetsoft.web.wiz.pairing.PairingException(
+            "percentageOf '" + percentageOf + "' is not available for " + formula.getFormulaName() +
+            "(" + field + "): the Composer offers Percentage only for Average, Count, " +
+            "DistinctCount, Max, Min, Sum, Median, Variance, StandardDeviation, " +
+            "PopulationVariance and PopulationStandardDeviation.");
+      }
+
+      ref.setPercentageOption(option);
    }
+
+   /**
+    * The formulas the Composer's aggregate dialog enables the Percentage dropdown for
+    * (aggregate-formula.ts, supportPercentage).
+    */
+   private static boolean supportsPercentage(AggregateFormula formula) {
+      return formula == AggregateFormula.AVG || formula == AggregateFormula.COUNT_ALL ||
+         formula == AggregateFormula.COUNT_DISTINCT || formula == AggregateFormula.MAX ||
+         formula == AggregateFormula.MIN || formula == AggregateFormula.SUM ||
+         formula == AggregateFormula.MEDIAN || formula == AggregateFormula.VARIANCE ||
+         formula == AggregateFormula.STANDARD_DEVIATION ||
+         formula == AggregateFormula.POPULATION_VARIANCE ||
+         formula == AggregateFormula.POPULATION_STANDARD_DEVIATION;
+   }
+
 
    /**
     * Names the direct downstream {@link CompositeTableAssembly} (join/concat/etc.)
@@ -2040,8 +2291,9 @@ public final class WorksheetMutationSupport {
     * selection only types select items that resolve to a physical table field; expressions,
     * aggregates, window functions, literals and CASTs get no type and {@link ColumnRef} then
     * defaults them to "string", which hides numeric measures from aggregate/condition tools.
-    * The result-set metadata is only fetched when at least one column is untyped, and only the
-    * untyped columns are overwritten. Columns are matched by index when the counts are equal,
+    * A bare reference to a derived-table column is untyped too: the parser has no inner type
+    * for it and fills in the "string" default. The result-set metadata is only fetched when at
+    * least one column is untyped, and only the untyped columns are overwritten. Columns are matched by index when the counts are equal,
     * else by case-insensitive name. A metadata failure never fails the caller.
     *
     * @return the names of the columns whose type could not be determined (left as string).
@@ -2063,7 +2315,7 @@ public final class WorksheetMutationSupport {
 
       // Name each parsed item the way getColumnSelection does. A repeated output name is dropped
       // there (ColumnSelection.addAttribute is exclusive by name), so the first occurrence wins.
-      XSelection selection = sql.getSelection();
+      JDBCSelection selection = (JDBCSelection) sql.getSelection();
       Map<String, String> parsedTypes = new HashMap<>();
 
       for(int i = 0; i < selection.getColumnCount(); i++) {
@@ -2071,7 +2323,16 @@ public final class WorksheetMutationSupport {
          String alias = selection.getAlias(i);
          String name = alias != null && !alias.isEmpty() ? alias
             : fullname.substring(fullname.lastIndexOf('.') + 1);
-         parsedTypes.putIfAbsent(name, selection.getType(fullname));
+         String type = selection.getType(fullname);
+
+         // the string a derived-table column gets by default is not a parsed type (Bug #79762)
+         if(XSchema.STRING.equals(type) &&
+            sql.getTableName(selection.getTable(fullname)) instanceof UniformSQL)
+         {
+            type = null;
+         }
+
+         parsedTypes.putIfAbsent(name, type);
       }
 
       Set<Integer> untyped = new LinkedHashSet<>();
@@ -2089,6 +2350,9 @@ public final class WorksheetMutationSupport {
       }
 
       if(untyped.isEmpty()) {
+         // Bug #80785: every select column is parser-typed, so nothing has touched the datasource
+         // and an unknown column in WHERE/ORDER BY would go unnoticed until preview.
+         probeSqlResolvable(query, session);
          return List.of();
       }
 
@@ -2148,6 +2412,80 @@ public final class WorksheetMutationSupport {
 
       return List.of("Could not determine the data type of column(s) " + untypedColumns +
          "; they were left as string. If they hold numbers, set the type with change_column_type.");
+   }
+
+   private static final java.util.regex.Pattern MISSING_TABLE_ERROR = java.util.regex.Pattern.compile(
+      "(?is)\\b(table|view|relation|object|schema|column)\\b[^\\n]{0,120}?(does not exist|doesn't exist|" +
+      "not found|not exist)|no such table|invalid object name|unknown table|object not found|" +
+      "not in any table in the from list|unknown column|invalid identifier|" +
+      "invalid column name|no such column");
+
+   /**
+    * Bug #80785: prepare-only probe for a query whose select list the parser fully typed. The
+    * driver reports an unknown WHERE/ORDER BY column when the statement is prepared, so the
+    * statement's metadata is requested (never executed, unlike
+    * {@link JDBCQuery#getOutputTypeForNonParseableSQL}, which falls back to running the SQL) and
+    * a failure is recorded in {@link JDBCQuery#setLastQueryError} for {@link #missingTableRefusal}
+    * to classify. Parameterised SQL is skipped, and any probe failure is swallowed: only a
+    * classifier match ever refuses.
+    */
+   private static void probeSqlResolvable(JDBCQuery query, Object session) {
+      try {
+         String text = query.getSQLAsString();
+
+         if(text == null || text.isEmpty() || text.contains("$(") || text.contains("${") ||
+            text.indexOf('?') >= 0)
+         {
+            return;
+         }
+
+         Enumeration<String> vars = query.getVariableNames();
+
+         if(vars != null && vars.hasMoreElements()) {
+            return;
+         }
+
+         XNode mtype = new XNode("sql");
+         mtype.setAttribute("type", "SQL");
+         mtype.setAttribute("cache", "false");
+         mtype.setAttribute("sql", text);
+         XRepository.getRepository().getMetaData(session, query.getDataSource(), mtype, true, null);
+      }
+      catch(Exception ex) {
+         LOG.debug("SQL resolvability probe failed", ex);
+         query.setLastQueryError(ex);
+      }
+   }
+
+   /**
+    * Bug #80178 (wsq-032): the refusal for a query whose tables do not resolve. With explicit
+    * columns the parser types what it can and the result-metadata call in
+    * {@link #applySqlResultTypes} is the first thing to touch the datasource; it swallows the
+    * driver failure into {@link JDBCQuery#getLastQueryError()}, so the caller reads that error
+    * here. Only a missing-table/view/object error refuses: an unbound {@code $(param)} or any
+    * other metadata failure (window functions, driver quirks) stays accepted as before, and SQL
+    * carrying a {@code $(@var)} raw-text placeholder is skipped because its table name is not
+    * known until runtime.
+    *
+    * @param driverError the query's last error after {@link #applySqlResultTypes}, or null
+    * @param sql         the SQL text as submitted
+    * @return the refusal message, or null when the SQL should be accepted
+    */
+   static String missingTableRefusal(Exception driverError, String sql) {
+      if(driverError == null || sql == null || sql.contains("$(@")) {
+         return null;
+      }
+
+      for(Throwable t = driverError; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         String msg = t.getMessage();
+
+         if(msg != null && MISSING_TABLE_ERROR.matcher(msg).find()) {
+            return "SQL is syntactically valid but could not be resolved against the datasource: "
+               + msg + " — check table/column references.";
+         }
+      }
+
+      return null;
    }
 
    /**
@@ -2615,6 +2953,25 @@ public final class WorksheetMutationSupport {
    // =========================================================================
    // Snapshot column guards
    // =========================================================================
+
+   /**
+    * Refuses adding one more column to a table that already holds the organization's column
+    * maximum, naming the limit.
+    *
+    * @param count the table's current column count
+    * @param table the assembly name, for the message
+    */
+   public static void requireColumnCapacity(int count, String table)
+      throws inetsoft.web.wiz.pairing.PairingException
+   {
+      int max = inetsoft.report.internal.Util.getOrganizationMaxColumn();
+
+      if(count >= max) {
+         throw new inetsoft.web.wiz.pairing.PairingException(
+            "\"" + table + "\" already has " + count + " columns, the maximum " +
+            "this organization allows (" + max + "). Remove a column before adding another.");
+      }
+   }
 
    /**
     * Refuses adding a data column to a snapshot embedded table.
@@ -3454,10 +3811,37 @@ public final class WorksheetMutationSupport {
     *
     * @param t         the table assembly to mutate
     * @param field     the column name to sort on
-    * @param direction {@code "ASC"} or {@code "DESC"} (case-insensitive)
+    * <p>{@code "NONE"} (or {@code "clear"}) removes the column's {@link SortRef} instead, leaving
+    * the other sorts and their order unchanged. It does nothing, and returns {@code false}, when
+    * the column has no sort.</p>
+    *
+    * @param direction {@code "ASC"} or {@code "DESC"} to set the direction, or {@code "NONE"} /
+    *                  {@code "clear"} to remove the sort (all case-insensitive); any other value
+    *                  is treated as {@code "ASC"}
+    * @return {@code false} only when {@code direction} asks to remove a sort the column does not
+    *         have, {@code true} when the sort info was changed
     */
-   public static void setSort(TableAssembly t, String field, String direction) {
+   public static boolean setSort(TableAssembly t, String field, String direction) {
       SortInfo si = t.getSortInfo();
+
+      if("NONE".equalsIgnoreCase(direction) || "clear".equalsIgnoreCase(direction)) {
+         if(si == null) {
+            return false;
+         }
+
+         SortRef[] sorts = si.getSorts();
+         DataRef target = resolveFieldOrNull(t, field, false);
+
+         for(int i = 0; i < sorts.length; i++) {
+            if(sortMatches(sorts[i], target, field)) {
+               si.removeSort(i);
+               t.setSortInfo(si);
+               return true;
+            }
+         }
+
+         return false;
+      }
 
       if(si == null) {
          si = new SortInfo();
@@ -3465,9 +3849,10 @@ public final class WorksheetMutationSupport {
 
       int order = "DESC".equalsIgnoreCase(direction) ? XConstants.SORT_DESC : XConstants.SORT_ASC;
       SortRef existing = null;
+      DataRef target = resolveFieldOrNull(t, field, false);
 
       for(SortRef sr : si.getSorts()) {
-         if(field.equals(sr.getName()) || field.equals(sr.getAttribute())) {
+         if(sortMatches(sr, target, field)) {
             existing = sr;
             break;
          }
@@ -3480,10 +3865,30 @@ public final class WorksheetMutationSupport {
          DataRef ref = resolveField(t, field);
          SortRef sr = new SortRef(ref);
          sr.setOrder(order);
-         si.addSort(sr);
+
+         // SortRef equality is entity.attribute only, so addSort would overwrite the sort of the
+         // other copy of a duplicated column (self-join CUSTOMER_ID vs CUSTOMER_ID_1).
+         if(si.containsSort(sr)) {
+            si.appendSort(sr);
+         }
+         else {
+            si.addSort(sr);
+         }
       }
 
       t.setSortInfo(si);
+      return true;
+   }
+
+   /**
+    * Bug #79834: a sort belongs to exactly the column the caller named. Matching on the column's
+    * attribute as well let {@code CUSTOMER_ID} hit the self-join copy aliased
+    * {@code CUSTOMER_ID_1} (same attribute, different column) whenever the plain column had no
+    * sort of its own. The key is the column's own, alias-aware name; the raw field text is only
+    * used when it resolves to no column (a stale sort on a removed column).
+    */
+   private static boolean sortMatches(SortRef sr, DataRef target, String field) {
+      return target != null ? target.getName().equals(sr.getName()) : field.equals(sr.getName());
    }
 
    // =========================================================================
@@ -3557,11 +3962,20 @@ public final class WorksheetMutationSupport {
     * a {@code ONE_OF} list combining a literal with a computed expression), the same way the
     * native dialog's multi-value editor allows.
     *
-    * <p>SUBQUERY is intentionally not covered here: it requires resolving a whole second
-    * {@link TableAssembly} as the subquery source, a materially larger mechanism than a single
-    * value conversion -- left for separate work.
+    * <p>Bug #79224: {@code "subquery"} pulls the value(s) from a column of ANOTHER table already
+    * in this worksheet (StyleBI's native "Use a Subquery in a Condition" feature,
+    * {@code SubqueryDialog}/{@link SubQueryValue}) -- a fixed single value or an
+    * {@code ONE_OF}/{@code NOT_ONE_OF} list of every value in {@code inSubQueryColumn}.
+    * {@code where}'s {@code subQueryColumn}/{@code currentTableColumn} (both-or-neither)
+    * additionally correlate the subquery per current-table row, matching the native dialog's
+    * "Subquery column"/"Current table column" pair. {@code subQueryName}/
+    * {@code inSubQueryColumn}/{@code where} are Jackson-deserialized directly from the wire
+    * request body (see {@link EditRequest}), so these names are the actual wire contract, not
+    * an internal convenience -- they must stay in sync with {@code worksheetTools.ts}'s own schema and with
+    * {@code WorksheetModel.ValueSpecModel}'s matching fields on the read side.
     *
-    * @param valueType      {@code "field"} or {@code "expression"} (case-insensitive)
+    * @param valueType      {@code "field"}, {@code "expression"}, or {@code "subquery"}
+    *                       (case-insensitive)
     * @param field          the column name to compare against; required when {@code valueType}
     *                       is {@code "field"}, resolved the same way {@code ConditionSpec.field}
     *                       itself is (private selection for pre-aggregate conditions, or
@@ -3571,6 +3985,23 @@ public final class WorksheetMutationSupport {
     * @param expressionType {@code "sql"} or {@code "js"}/{@code "javascript"} (case-insensitive);
     *                       defaults to {@code "sql"} when {@code null}, matching
     *                       {@link ExpressionValue}'s own SQL/JavaScript duality
+    * @param subQueryName   required when {@code valueType} is {@code "subquery"}: the name of
+    *                       another table already in this worksheet to draw the value from. Must
+    *                       not be the table this condition is being set on. Matches
+    *                       {@code WorksheetModel.ValueSpecModel}'s own field of the same name on
+    *                       the read side, so a readback round-trips verbatim.
+    * @param inSubQueryColumn required when {@code valueType} is {@code "subquery"}: the column on
+    *                       {@code subQueryName} whose value(s) become the operand -- the native
+    *                       dialog's "In column".
+    * @param where          row-correlated subquery only -- the native dialog's "Subquery column"
+    *                       (on {@code subQueryName}) and "Current table column" (on THIS
+    *                       condition's own table), matched per current-row against each other.
+    *                       Give both of {@code where}'s fields for a row-correlated subquery, or
+    *                       omit {@code where} entirely for a fixed single value / an
+    *                       {@code ONE_OF}/{@code NOT_ONE_OF} list of every value in
+    *                       {@code inSubQueryColumn}. Reuses {@code WorksheetModel}'s own
+    *                       {@code SubQueryWhereModel} shape so a readback's {@code where} object
+    *                       deserializes straight back into this record.
     * @param index          0-based position within the condition's own {@code values()} list this
     *                       valueSpec REPLACES, mirroring {@code WorksheetModel.ValueSpecModel}'s
     *                       own {@code index} field so a {@code read_worksheet_model}/
@@ -3580,21 +4011,37 @@ public final class WorksheetMutationSupport {
     *                       readback's own lossy {@code values[index]} placeholder text (Bug
     *                       #77003 WSC-002/003) -- see {@link #buildConditionList}'s replace-not-
     *                       append handling. {@code null} (the pre-#77003 default, via the compact
-    *                       constructor below) keeps the original append-only behavior for a
+    *                       constructors below) keeps the original append-only behavior for a
     *                       caller not resubmitting a readback.
     */
-   @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
    public record ConditionValueSpec(String valueType, String field, String expression,
-                                    String expressionType, Integer index) {
+                                    String expressionType, String subQueryName,
+                                    String inSubQueryColumn,
+                                    WorksheetModel.SubQueryWhereModel where, Integer index) {
       /**
        * Compact form for a caller that isn't resubmitting a {@code values[index]}-indexed
-       * readback -- every pre-#77003 call site (this valueSpec is simply appended, matching the
-       * behavior before {@code index} existed).
+       * readback and isn't using {@code "subquery"} -- every pre-#77003 call site (this
+       * valueSpec is simply appended, matching the behavior before {@code index}/the subquery
+       * fields existed).
        */
       public ConditionValueSpec(String valueType, String field, String expression,
                                 String expressionType)
       {
-         this(valueType, field, expression, expressionType, null);
+         this(valueType, field, expression, expressionType, null, null, null, null);
+      }
+
+      /**
+       * Compatibility form for every pre-#79224 call site that resubmits a {@code values[index]}
+       * readback but predates the subquery fields -- the former 5-component canonical
+       * constructor's own shape ({@code valueType, field, expression, expressionType, index}),
+       * kept as an overload so those call sites (in {@code core} and in {@code
+       * WorksheetReadServiceTest}'s own {@code toConditionNodes} round-trip helper) keep
+       * compiling unchanged.
+       */
+      public ConditionValueSpec(String valueType, String field, String expression,
+                                String expressionType, Integer index)
+      {
+         this(valueType, field, expression, expressionType, null, null, null, index);
       }
    }
 
@@ -3641,14 +4088,117 @@ public final class WorksheetMutationSupport {
             });
             yield expr;
          }
-         case "subquery" -> throw new IllegalArgumentException(
-            "A 'subquery' valueSpec is a read-only marker from read_worksheet_model: a sub " +
-            "query condition value cannot be created or carried by this tool. Remove the " +
-            "valueSpec and its values[] entry from the condition, or recreate the sub query " +
-            "condition in the Composer.");
+         case "subquery" -> {
+            if(spec.subQueryName() == null || spec.subQueryName().isBlank()) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec needs a non-blank subQueryName naming another table " +
+                  "in this worksheet.");
+            }
+            if(spec.inSubQueryColumn() == null || spec.inSubQueryColumn().isBlank()) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec needs a non-blank inSubQueryColumn naming a column on " +
+                  "that table.");
+            }
+
+            String subCol = spec.where() == null ? null : spec.where().subQueryColumn();
+            String mainCol = spec.where() == null ? null : spec.where().currentTableColumn();
+
+            if((subCol == null) != (mainCol == null)) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec's where.subQueryColumn/where.currentTableColumn must " +
+                  "both be given (for a row-correlated subquery) or both omitted (for a fixed " +
+                  "value / In-column list) -- got only one.");
+            }
+            if(t.getName() != null && t.getName().equals(spec.subQueryName())) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec's subQueryName cannot be the same table this " +
+                  "condition is set on.");
+            }
+
+            Worksheet ws = t.getWorksheet();
+            Assembly sqAssembly = ws == null ? null : ws.getAssembly(spec.subQueryName());
+
+            if(!(sqAssembly instanceof TableAssembly subqueryTable)) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec's subQueryName \"" + spec.subQueryName() +
+                  "\" does not exist as a table in this worksheet.");
+            }
+
+            // Bug #79328: refused before anything is stored. A stored cycle (e.g. a mirror of
+            // this table used as its own subquery) makes every later update()/dependency walk
+            // recurse until StackOverflowError, so no read of the worksheet works any more.
+            if(WorksheetEventUtil.checkCyclicalDependency(ws, t, subqueryTable)) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec on table \"" + t.getName() + "\" cannot use \"" +
+                  spec.subQueryName() + "\" as its subquery table: \"" + spec.subQueryName() +
+                  "\" already depends on \"" + t.getName() + "\", so this would form a " +
+                  "dependency cycle. Build the subquery table from the underlying source " +
+                  "instead of from a mirror, join or condition of \"" + t.getName() + "\".");
+            }
+
+            // resolveFieldOrNull (not a bare ColumnSelection.getAttribute() call) so a
+            // display-aliased target column resolves the same way the "field" valueSpec
+            // precedent already does; it is a pure function of its own (table, field, post)
+            // arguments, so it applies to a foreign table exactly as well as it does to t's own
+            // (an already-shipped precedent for this exact usage exists a few hundred lines
+            // below, in looksLikeUnresolvedFieldReference).
+            DataRef attrRef = resolveFieldOrNull(subqueryTable, spec.inSubQueryColumn(), true);
+
+            if(attrRef == null) {
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec's inSubQueryColumn \"" + spec.inSubQueryColumn() +
+                  "\" does not exist on table \"" + spec.subQueryName() + "\".");
+            }
+
+            SubQueryValue sv = new SubQueryValue();
+            sv.setQuery(spec.subQueryName());
+            sv.setAttribute(attrRef);
+
+            if(subCol != null) {
+               DataRef subAttrRef = resolveFieldOrNull(subqueryTable, subCol, true);
+
+               if(subAttrRef == null) {
+                  throw new IllegalArgumentException(
+                     "A 'subquery' valueSpec's where.subQueryColumn \"" + subCol +
+                     "\" does not exist on table \"" + spec.subQueryName() + "\".");
+               }
+
+               DataRef mainAttrRef = resolveFieldOrNull(t, mainCol, post);
+
+               if(mainAttrRef == null) {
+                  throw new IllegalArgumentException(
+                     "A 'subquery' valueSpec's where.currentTableColumn \"" + mainCol +
+                     "\" does not exist on this condition's own table.");
+               }
+
+               sv.setSubAttribute(subAttrRef);
+               sv.setMainAttribute(mainAttrRef);
+            }
+
+            // SubQueryValue.getTable() -- what AssetConditionGroup's constructor unconditionally
+            // dereferences the moment this condition is evaluated -- is populated ONLY by
+            // update(Worksheet); the setters above never touch it (it backs a transient
+            // TableAssembly field with no public setter). Nothing on the plugin's own live
+            // set_conditions -> preview_worksheet_data path calls update() on this table/
+            // worksheet (that only happens on a genuine load-from-storage cycle), so it must be
+            // called here -- mirroring the GroupRef/named-group precedent above in this same
+            // method (gr.update(t.getWorksheet()); re-check after update() below).
+            if(!sv.update(ws) || sv.getTable() == null) {
+               // update() itself fails silently (returns false, logs, no exception) if the
+               // resolved assembly turns out not to be a WSAssembly/table -- already excluded by
+               // the "subqueryTable instanceof TableAssembly" check above, so this should be
+               // unreachable in practice, but refuse loud rather than hand back a SubQueryValue
+               // that NPEs the first time AssetConditionGroup evaluates it.
+               throw new IllegalArgumentException(
+                  "A 'subquery' valueSpec's subQueryName \"" + spec.subQueryName() +
+                  "\" could not be resolved for querying (internal update() failure).");
+            }
+
+            yield sv;
+         }
          default -> throw new IllegalArgumentException(
             "'" + spec.valueType() + "' is not a condition value type. Accepted: field, " +
-            "expression.");
+            "expression, subquery.");
       };
    }
 
@@ -3698,7 +4248,7 @@ public final class WorksheetMutationSupport {
       }
 
       ConditionList cl = buildConditionList(
-         t, nodes, post, post ? t.getPostConditionList() : t.getPreConditionList());
+         t, nodes, post, post ? t.getPostConditionList() : t.getPreConditionList(), false);
 
       if(post) {
          t.setPostConditionList(cl);
@@ -3777,7 +4327,7 @@ public final class WorksheetMutationSupport {
    private static ConditionList mvConditionList(TableAssembly t, List<ConditionNode> nodes,
                                                 boolean post, ConditionListWrapper existing)
    {
-      ConditionList cl = buildConditionList(t, nodes, post, existing);
+      ConditionList cl = buildConditionList(t, nodes, post, existing, true);
       return cl != null ? cl : new ConditionList();
    }
 
@@ -3789,9 +4339,12 @@ public final class WorksheetMutationSupport {
     *
     * @param existing the list being replaced; a numeric literal the column's current type
     *                 refuses may be judged against its conditions' types (Bug #78897)
+    * @param mv       {@code true} for an MV update/delete list, whose Composer dialog offers a
+    *                 Field value with text-match operators too (see {@link #requireFieldOperand})
     */
    private static ConditionList buildConditionList(TableAssembly t, List<ConditionNode> nodes,
-                                                    boolean post, ConditionListWrapper existing)
+                                                    boolean post, ConditionListWrapper existing,
+                                                    boolean mv)
    {
       ConditionList cl = new ConditionList();
 
@@ -3801,20 +4354,28 @@ public final class WorksheetMutationSupport {
             int op = parseOperation(spec.operation());
             boolean negate = spec.negated() || isNegatedOperation(spec.operation());
             String dtype = conditionType(t, spec, post);
+            requireNoNumericTextMatch(spec.field(), dtype, op);
 
-            if((spec.type() == null || spec.type().isBlank()) && op != XCondition.DATE_IN) {
-               // A value an indexed valueSpec replaces is a field/expression/variable reference
-               // whose values() entry is only display text, so it is not a literal to judge.
-               java.util.Set<Integer> replaced = new java.util.HashSet<>();
+            if(op == XCondition.DATE_IN) {
+               // judged on the column's own type, never on the caller-declared spec.type()
+               DataRef dateInRef = resolveField(t, spec.field(), post);
+               requireDateTypeForDateIn(spec.field(), dateInRef,
+                                        columnType(t, dateInRef, post), op);
+            }
 
-               if(spec.valueSpecs() != null) {
-                  for(ConditionValueSpec vs : spec.valueSpecs()) {
-                     if(vs.index() != null) {
-                        replaced.add(vs.index());
-                     }
+            // A value an indexed valueSpec replaces is a field/expression/variable reference
+            // whose values() entry is only display text, so it is not a literal to judge.
+            java.util.Set<Integer> replaced = new java.util.HashSet<>();
+
+            if(spec.valueSpecs() != null) {
+               for(ConditionValueSpec vs : spec.valueSpecs()) {
+                  if(vs.index() != null) {
+                     replaced.add(vs.index());
                   }
                }
+            }
 
+            if((spec.type() == null || spec.type().isBlank()) && op != XCondition.DATE_IN) {
                List<String> literals = new ArrayList<>();
 
                for(int i = 0; spec.values() != null && i < spec.values().size(); i++) {
@@ -3824,7 +4385,7 @@ public final class WorksheetMutationSupport {
                }
 
                dtype = literalType(spec.field(), dtype,
-                                   storedNumericType(existing, spec.field(), op), literals);
+                                   storedNumericType(t, existing, spec.field(), op), literals);
             }
 
             DataRef ref = resolveField(t, spec.field(), post);
@@ -3859,7 +4420,18 @@ public final class WorksheetMutationSupport {
                List<Object> resolvedValues = new ArrayList<>();
 
                if(spec.values() != null) {
-                  for(String v : spec.values()) {
+                  for(int i = 0; i < spec.values().size(); i++) {
+                     String v = spec.values().get(i);
+
+                     // Bug #80063: a slot an indexed valueSpec overwrites below holds only the
+                     // readback display text of that field/expression value ("T.Flag",
+                     // "Expression[Javascript:true]"), so judging it as a literal refused a
+                     // boolean column's own readback. Keep the position; the spec replaces it.
+                     if(replaced.contains(i)) {
+                        resolvedValues.add(v);
+                        continue;
+                     }
+
                      // Shared with addFilter rather than parsed a second time here. The local copy
                      // had no lower bound on the name, so "$()" became a variable named "" -- one
                      // nothing can ever resolve, reported as ok. Typing was NOT the difference,
@@ -3867,7 +4439,7 @@ public final class WorksheetMutationSupport {
                      // routes every value through convertType, whose UserVariable branch
                      // (Condition:2129-2149) sets the type node from the condition's own type, so
                      // the variable was typed from the column either way.
-                     Object value = conditionValue(dtype, v);
+                     Object value = parseConditionLiteral(t, dtype, v);
 
                      if(value instanceof UserVariable uv &&
                         spec.choiceQuery() != null && !spec.choiceQuery().isBlank())
@@ -3903,6 +4475,10 @@ public final class WorksheetMutationSupport {
 
                if(spec.valueSpecs() != null) {
                   for(ConditionValueSpec vs : spec.valueSpecs()) {
+                     if(vs != null && "field".equalsIgnoreCase(vs.valueType())) {
+                        requireFieldOperand(t, post, spec, op, ref, vs, mv);
+                     }
+
                      Object value = conditionValue(t, post, vs);
                      Integer index = vs.index();
                      int appends = resolvedValues.size() - originalSize;
@@ -3980,7 +4556,7 @@ public final class WorksheetMutationSupport {
                   Object value = resolvedValues.get(i);
 
                   if(value instanceof String s) {
-                     requireNotSubQueryDisplayText(t, spec.field(), s, i);
+                     requireNotSubQueryDisplayText(t, spec.field(), s, i, true);
                   }
 
                   if(value instanceof String s && looksLikeUnresolvedFieldReference(t, post, dtype, s))
@@ -3993,6 +4569,8 @@ public final class WorksheetMutationSupport {
                         spec.field(), dtype, requireParsableNumericLiteral(spec.field(), dtype, s)));
                   }
                }
+
+               requireSubQueryShape(t, post, spec, op, resolvedValues);
 
                // Bug #78394: counted after the valueSpecs replace/append step, so a field
                // comparison that has only valueSpecs (A = B) counts its one value, and after the
@@ -4088,15 +4666,18 @@ public final class WorksheetMutationSupport {
 
    /**
     * Sets the table's whole ranking condition list from {@code specs}, in order — the plural
-    * counterpart to {@link #setRanking}, for establishing more than one independent ranked
-    * field (e.g. top 3 customers by revenue AND top 3 employees by order count) in a single
-    * call. {@code null} or empty clears all ranking, matching {@code setRanking(t, null)}.
+    * counterpart to {@link #setRanking}. {@code null} or empty clears all ranking, matching
+    * {@code setRanking(t, null)}. Two or more entries are accepted only in the shape the engine
+    * evaluates (see {@link #checkMultipleRankingsEvaluable}): a grouped table with a different
+    * group column per entry, applied as a nested per-parent top-N, not as an intersection.
     */
    public static void setRankings(TableAssembly t, List<RankingSpec> specs) {
       if(specs == null || specs.isEmpty()) {
          t.setRankingConditionList(new ConditionList());
          return;
       }
+
+      checkMultipleRankingsEvaluable(t, specs);
 
       ConditionList cl = new ConditionList();
       boolean first = true;
@@ -4117,6 +4698,89 @@ public final class WorksheetMutationSupport {
       }
 
       t.setRankingConditionList(cl);
+   }
+
+   /**
+    * Refuses a list of two or more rankings that the query engine would not evaluate as
+    * written, before anything is mutated. The engine never intersects independent ranking
+    * conditions and never reads the stored junction: on an ungrouped table, or for an entry on
+    * an aggregate, it applies only the first entry; for two entries on one group column it keeps
+    * only the last. The one multi-entry shape that works is a different group column per entry,
+    * each with an {@code of} aggregate, which the grouped path applies as a nested per-parent
+    * top-N following the table's group order. Anything else would be stored and silently
+    * ignored, so it is refused. A single entry, or an empty list, is not checked.
+    * <p>
+    * Each {@code field} is resolved with {@link #resolveAggregateOrGroupField} and each
+    * {@code of} with {@code resolveField(t, of, true)}, the calls
+    * {@link #buildRankingConditionItem} stores them with, so the check sees what the engine will.
+    * Consequences: the view form of an aliased aggregate (e.g. {@code Sum(Q)} for an aggregate
+    * with an alias) is not an accepted {@code of}, and a group column named like an aggregate's
+    * base column resolves to the aggregate and is refused.
+    */
+   private static void checkMultipleRankingsEvaluable(TableAssembly t, List<RankingSpec> specs) {
+      if(specs.size() < 2) {
+         return;
+      }
+
+      String why = unevaluableRankingsReason(t, specs);
+
+      if(why != null) {
+         throw new IllegalArgumentException(
+            "set_rankings: more than one ranking is only supported on a grouped table with each " +
+            "ranking on a different group column and an 'of' aggregate (" + why + "). Rankings " +
+            "on the same group column, on an aggregate, on an ungrouped table, or without 'of' " +
+            "are not applied together - only one of them would take effect. Use one ranking, " +
+            "or rank different group columns.");
+      }
+   }
+
+   /**
+    * Returns why {@code specs} is not the nested per-group-column shape the engine evaluates
+    * (see {@link #checkMultipleRankingsEvaluable}), or {@code null} when it is. Unlike
+    * {@link #checkMultipleRankingsEvaluable} this also checks a single entry, for callers that
+    * need to validate a lone ranking that carries an {@code of} aggregate.
+    */
+   public static String unevaluableRankingsReason(TableAssembly t, List<RankingSpec> specs) {
+      String why = null;
+      AggregateInfo ainfo = t.getAggregateInfo();
+
+      if(ainfo == null || ainfo.getGroupCount() == 0) {
+         why = "the table is not grouped";
+      }
+      else {
+         Set<String> groups = new HashSet<>();
+
+         for(RankingSpec spec : specs) {
+            if(spec == null) {
+               why = "an entry is empty";
+               break;
+            }
+
+            DataRef field = resolveAggregateOrGroupField(t, spec.field());
+
+            if(!(field instanceof GroupRef)) {
+               why = "'" + spec.field() + "' is not a group column of this table";
+               break;
+            }
+
+            if(!groups.add(field.getName())) {
+               why = "group column '" + spec.field() + "' is ranked more than once";
+               break;
+            }
+
+            if(spec.of() == null || spec.of().isBlank()) {
+               why = "the ranking on '" + spec.field() + "' has no 'of' aggregate";
+               break;
+            }
+
+            if(!(resolveField(t, spec.of(), true) instanceof AggregateRef)) {
+               why = "'of' \"" + spec.of() + "\" is not an aggregate of this table";
+               break;
+            }
+         }
+      }
+
+      return why;
    }
 
    /**
@@ -4500,6 +5164,29 @@ public final class WorksheetMutationSupport {
     */
    public record CustomLookupSpec(String url, String jsonPath, String key, Boolean ignoreBaseUrl) {}
 
+   /**
+    * One logical-model attribute of {@code add_table}'s {@code attributes} list.
+    *
+    * @param entity    the entity the attribute belongs to.
+    * @param attribute the attribute name within {@code entity}.
+    * @param ref       the {@code "Entity.Attribute"} spelling, used when {@code entity} and
+    *                  {@code attribute} are both absent. It is split at each dot and accepted
+    *                  only where the split names a real entity and attribute of the model, so
+    *                  a dotted entity or attribute name is not guessed at.
+    */
+   public record ModelAttributeSpec(String entity, String attribute, String ref) {}
+
+   /**
+    * A dimension level of an XMLA cube for {@code add_cube_table}, named as
+    * {@code get_cube_details} reports it.
+    *
+    * @param dimension the dimension name.
+    * @param hierarchy the hierarchy holding the level; needed only when the level name occurs in
+    *                  several hierarchies of the dimension.
+    * @param level     the level name.
+    */
+   public record CubeLevelSpec(String dimension, String hierarchy, String level) {}
+
    // =========================================================================
    // Internal helpers
    // =========================================================================
@@ -4716,6 +5403,11 @@ public final class WorksheetMutationSupport {
             ? effectiveType(merged, gcol) : stored;
       }
 
+      // a post-aggregate condition on an unaliased aggregate resolves to the AggregateRef itself
+      if(ref instanceof AggregateRef aref) {
+         return t.isAggregate() && !isCrosstab(t) ? followInputType(aref, merged, stored) : stored;
+      }
+
       if(!(ref instanceof ColumnRef cr)) {
          return stored;
       }
@@ -4728,7 +5420,8 @@ public final class WorksheetMutationSupport {
       GroupRef gref = ainfo == null || ainfo.isCrosstab() ? null : ainfo.getGroup(cr);
 
       if(gref == null) {
-         return stored;
+         return ainfo == null || ainfo.isCrosstab()
+            ? stored : aggregateOutputType(ainfo, cr, merged, stored);
       }
 
       ColumnSelection priv = t.getColumnSelection(false);
@@ -4740,6 +5433,39 @@ public final class WorksheetMutationSupport {
       }
 
       return effectiveType(merged, cr);
+   }
+
+   /**
+    * Bug #79176 (item 2): the type of an aggregate output over a concatenation. A formula with a
+    * fixed type (Sum, Count, ...) keeps the stored type. A formula that follows its input (Max,
+    * Min, First, Last, Mode, the Nth and Pth family) takes the merged type of its source column,
+    * as {@link AggregateRef#getDataType()} takes the source column's type, because the stored
+    * source type is the first subtable's. A fixed-type formula keeps the stored type, which is
+    * where {@code AggregateRef} already turns a percentage over an integer into a double.
+    */
+   private static String aggregateOutputType(AggregateInfo ainfo, ColumnRef out,
+                                             ColumnSelection merged, String stored)
+   {
+      AggregateRef aref = ainfo.getAggregate(out);
+      return aref == null ? stored : followInputType(aref, merged, stored);
+   }
+
+   private static boolean isCrosstab(TableAssembly t) {
+      AggregateInfo ainfo = t.getAggregateInfo();
+      return ainfo != null && ainfo.isCrosstab();
+   }
+
+   /** The merged type of {@code aref}'s source column when its formula follows its input. */
+   private static String followInputType(AggregateRef aref, ColumnSelection merged, String stored) {
+      AggregateFormula formula = aref.getFormula();
+
+      if(formula == null || AggregateFormula.NONE.equals(formula) ||
+         formula.getDataType() != null || !(aref.getDataRef() instanceof ColumnRef src))
+      {
+         return stored;
+      }
+
+      return effectiveType(merged, src);
    }
 
    /**
@@ -4865,6 +5591,146 @@ public final class WorksheetMutationSupport {
       return false;
    }
 
+   /**
+    * Bug #79286: refuses STARTING_WITH / CONTAINS / LIKE on a numeric column. The literal is
+    * re-parsed to a number on read ({@code "1"} becomes {@code 1.0}) and the generated SQL has no
+    * string cast, so the table then fails to preview.
+    *
+    * @param field the field as the caller spelled it
+    * @param dtype the resolved column type
+    */
+   private static void requireNoNumericTextMatch(String field, String dtype, int op) {
+      if(!isNumericConditionType(dtype) ||
+         op != XCondition.STARTING_WITH && op != XCondition.CONTAINS && op != XCondition.LIKE)
+      {
+         return;
+      }
+
+      throw new IllegalArgumentException(
+         "The condition on \"" + field + "\" uses a text match (STARTING_WITH, CONTAINS or " +
+         "LIKE), but the column's type is " + dtype + ". Text matching on a numeric column is " +
+         "not supported: the literal is rewritten to a number (e.g. \"1\" becomes \"1.0\") and " +
+         "the generated SQL then fails. Add a string expression column (add_expression_column " +
+         "with sql:false, e.g. String(field['" + field + "'])) on a mirror and apply the text " +
+         "match to that column, or use =, ONE_OF, BETWEEN, <, > on the numeric column. Nothing " +
+         "was changed.");
+   }
+
+   /**
+    * Bug #80069: the worksheet twin of the viewsheet's {@code ConditionVocabulary
+    * .requireFieldOperand} (#79570). A Field value is refused with a text match (STARTING_WITH,
+    * CONTAINS, LIKE) or DATE_IN, which the Composer's pre/post condition dialogs do not offer it
+    * for and which store a condition matching nothing; the MV update dialog does offer it for the
+    * text matches, so {@code mv} lists skip this operator rule. A column is also refused against
+    * a column of a different type family (text, numeric, date, boolean), which the query engine
+    * rejects at preview time ("Comparisons between 'VARCHAR' and 'NUMERIC' are not supported").
+    * A type is judged only when {@link #isTypeKnown} says the column really carries one, so an
+    * untyped column (reported as string by default) is never refused on a guess.
+    */
+   private static void requireFieldOperand(TableAssembly t, boolean post, ConditionSpec spec,
+                                           int op, DataRef target, ConditionValueSpec vs,
+                                           boolean mv)
+   {
+      if(!mv && (op == XCondition.STARTING_WITH || op == XCondition.CONTAINS ||
+         op == XCondition.LIKE || op == XCondition.DATE_IN))
+      {
+         throw new IllegalArgumentException(
+            "The condition on \"" + spec.field() + "\" uses " + spec.operation() +
+            ", which does not accept a field-typed value. A field value is accepted only " +
+            "with =, ONE_OF, <, >, <=, >= and BETWEEN; use a literal value, variable or " +
+            "expression instead. Nothing was changed.");
+      }
+
+      if(vs.field() == null || vs.field().isBlank()) {
+         return;
+      }
+
+      DataRef operand = resolveField(t, vs.field(), post);
+
+      if(!isFieldTypeKnown(target) || !isFieldTypeKnown(operand)) {
+         return;
+      }
+
+      String targetType = columnType(t, target, post);
+      String operandType = columnType(t, operand, post);
+      String targetFamily = fieldTypeFamily(targetType);
+      String operandFamily = fieldTypeFamily(operandType);
+
+      if(targetFamily != null && operandFamily != null && !targetFamily.equals(operandFamily)) {
+         throw new IllegalArgumentException(
+            "The condition on \"" + spec.field() + "\" (" + targetType + ") compares with " +
+            "field \"" + vs.field() + "\" (" + operandType + "), which are different types (" +
+            targetFamily + " vs " + operandFamily + ") and cannot be compared. Pick a field " +
+            "of the same type. Nothing was changed.");
+      }
+   }
+
+   /**
+    * {@link #isTypeKnown}, looking through the {@link GroupRef} a post-aggregate condition
+    * resolves a group column to, which carries no type of its own.
+    */
+   private static boolean isFieldTypeKnown(DataRef col) {
+      return isTypeKnown(col instanceof GroupRef grp && grp.getDataRef() != null
+                            ? grp.getDataRef() : col);
+   }
+
+   /** The comparable family of a data type for {@link #requireFieldOperand}, or null if unknown. */
+   private static String fieldTypeFamily(String type) {
+      if(type == null) {
+         return null;
+      }
+
+      if(XSchema.STRING.equals(type) || XSchema.CHAR.equals(type) ||
+         XSchema.CHARACTER.equals(type))
+      {
+         return "text";
+      }
+
+      if(XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type)) {
+         return "numeric";
+      }
+
+      if(XSchema.isDateType(type)) {
+         return "date";
+      }
+
+      return XSchema.BOOLEAN.equals(type) ? "boolean" : null;
+   }
+
+   /**
+    * Bug #80075 (1): refuses DATE_IN on a column whose type is known and is not date or
+    * timeInstant, the rule the viewsheet condition writer already applies. A DateCondition range
+    * compared with a text or numeric column was stored without a word and matched no row. A column
+    * with no type of its own (it reports {@code "string"} with {@link DataRef#isDataTypeSet()}
+    * false, e.g. an untyped expression column) is not judged.
+    *
+    * @param field      the field as the caller spelled it
+    * @param ref        the resolved column
+    * @param columnType the column's resolved type, which may differ from {@code ref}'s own for a
+    *                   concatenation
+    */
+   private static void requireDateTypeForDateIn(String field, DataRef ref, String columnType,
+                                                int op)
+   {
+      if(op != XCondition.DATE_IN || columnType == null || columnType.isBlank()) {
+         return;
+      }
+
+      // an AttributeRef under the ColumnRef keeps its own declared type
+      boolean known = isTypeKnown(ref) || !XSchema.STRING.equals(columnType) ||
+         ref instanceof ColumnRef cr && cr.getDataRef() instanceof AttributeRef ar &&
+            ar.hasDataType();
+
+      if(!known || XSchema.DATE.equals(columnType) || XSchema.TIME_INSTANT.equals(columnType)) {
+         return;
+      }
+
+      throw new IllegalArgumentException(
+         "The condition on \"" + field + "\" uses DATE_IN, but the column's type is " +
+         columnType + ". DATE_IN applies only to date and timeInstant columns; for a " + columnType +
+         " column use =, ONE_OF, BETWEEN, <, > or a text match. Nothing was changed.");
+   }
+
    private static boolean isNumericConditionType(String dtype) {
       return XSchema.INTEGER.equals(dtype) || XSchema.LONG.equals(dtype) ||
          XSchema.SHORT.equals(dtype) || XSchema.BYTE.equals(dtype) ||
@@ -4879,7 +5745,8 @@ public final class WorksheetMutationSupport {
     *
     * @return that type, or {@code null} when there is no such condition or they disagree
     */
-   private static String storedNumericType(ConditionListWrapper existing, String field, Integer op)
+   private static String storedNumericType(TableAssembly t, ConditionListWrapper existing,
+                                            String field, Integer op)
    {
       if(existing == null || existing.isEmpty()) {
          return null;
@@ -4888,7 +5755,7 @@ public final class WorksheetMutationSupport {
       ConditionList list = existing.getConditionList();
       Set<String> types = new HashSet<>();
 
-      for(int i : filterMatches(list, field)) {
+      for(int i : filterMatches(t, list, field)) {
          if(list.getItem(i) instanceof ConditionItem ci &&
             ci.getXCondition() instanceof Condition c &&
             (op == null || c.getOperation() == op) && isNumericConditionType(c.getType()))
@@ -4997,6 +5864,29 @@ public final class WorksheetMutationSupport {
    private static final java.util.regex.Pattern SUBQUERY_DISPLAY_TEXT =
       java.util.regex.Pattern.compile("^Query\\[(.+)\\]$");
 
+   private static boolean isSubQueryDisplayText(TableAssembly t, String value) {
+      return isSubQueryDisplayText(t, SUBQUERY_DISPLAY_TEXT.matcher(value));
+   }
+
+   private static boolean isSubQueryDisplayText(TableAssembly t, java.util.regex.Matcher m) {
+      return m.matches() && t.getWorksheet() != null &&
+         t.getWorksheet().getAssembly(m.group(1)) instanceof TableAssembly;
+   }
+
+   /**
+    * Parses a raw condition literal for its column type. A boolean column's strict true/false
+    * parse is skipped for sub query display text so a matching valueSpecs entry can replace it
+    * (the read_worksheet_model round trip) and an unreplaced one reaches
+    * {@link #requireNotSubQueryDisplayText} instead of the boolean message.
+    */
+   private static Object parseConditionLiteral(TableAssembly t, String dtype, String value) {
+      if(XSchema.BOOLEAN.equals(dtype) && isSubQueryDisplayText(t, value)) {
+         return value;
+      }
+
+      return conditionValue(dtype, value);
+   }
+
    /**
     * Refuses a literal of the form {@code Query[name]} when {@code name} is a table in the
     * worksheet: that is {@code SubQueryValue.toString()}, the text {@code read_worksheet_model}
@@ -5005,21 +5895,29 @@ public final class WorksheetMutationSupport {
     * {@link #looksLikeUnresolvedFieldReference}, and runs before the numeric/date parsers so a
     * numeric or date column gets this message instead of a parse error. A literal that merely
     * looks like the token on a worksheet without that table stays accepted.
+    *
+    * @param specsAvailable whether the calling tool takes valueSpecs (the condition-tree tools)
+    *                       or not (add_filter/edit_condition)
     */
    private static void requireNotSubQueryDisplayText(TableAssembly t, String field, String value,
-                                                     int i)
+                                                     int i, boolean specsAvailable)
    {
       java.util.regex.Matcher m = SUBQUERY_DISPLAY_TEXT.matcher(value);
 
-      if(m.matches() && t.getWorksheet() != null &&
-         t.getWorksheet().getAssembly(m.group(1)) instanceof TableAssembly)
-      {
+      if(isSubQueryDisplayText(t, m)) {
+         String spec = "{index: " + i + ", valueType: \"subquery\", subQueryName: \"" +
+            m.group(1) + "\", inSubQueryColumn: \"<column on " + m.group(1) + ">\", where?}";
+         String remedy = specsAvailable
+            ? " To filter by a sub query, carry it as a valueSpecs entry " + spec +
+              " instead of leaving the text in values (index " + i + " replaces values[" + i +
+              "])."
+            : " add_filter/edit_condition take literal values only -- use set_conditions with a " +
+              "valueSpecs entry " + spec + ".";
+
          throw new IllegalArgumentException(
             "Condition value \"" + value + "\" at values[" + i + "] on \"" + field + "\" is the " +
             "display text of a sub query value on table \"" + m.group(1) + "\" read back from " +
-            "the worksheet, not a literal. A sub query condition value cannot be created or " +
-            "carried by this tool: remove it from values, or recreate the sub query condition " +
-            "in the Composer.");
+            "the worksheet, not a literal." + remedy);
       }
    }
 
@@ -5204,11 +6102,11 @@ public final class WorksheetMutationSupport {
     * group ref on {@code t} -- i.e. {@link #resolveField} would return something other than its
     * unresolvable {@code new AttributeRef(null, field)} fallback.
     *
-    * <p>Mirrors the native UI's closed field picker: a human editing the same condition/sort can
-    * only ever submit a name this returns {@code true} for, because the dropdown is populated
-    * from exactly the same {@link ColumnSelection}/{@link AggregateInfo} sources this checks.
-    * A caller driving the agent path with a free-text field name has no such structural limit,
-    * so this is the guard that gives it one.
+    * <p>Mirrors the native UI's closed field picker for the table's own columns and aggregates.
+    * For a condition on a table bound to a logical model the native picker is wider (it adds
+    * every attribute of the source); {@link #admitSourceFields} makes those resolvable before
+    * this check runs. A caller driving the agent path with a free-text field name has no
+    * structural limit, so this is the guard that gives it one.
     *
     * @param post {@code true} to also match against {@link AggregateInfo} (post-aggregate/HAVING
     *             conditions and ranking), {@code false} to check the private column selection only
@@ -5241,6 +6139,145 @@ public final class WorksheetMutationSupport {
       }
 
       return false;
+   }
+
+   /**
+    * Handle for source attributes admitted into a table's private column selection by
+    * {@link #admitSourceFields}; {@link #rollback()} restores the selection the table had before,
+    * so a refused call leaves no hidden column behind.
+    */
+   static final class SourceAdmission {
+      SourceAdmission(TableAssembly table, ColumnSelection original) {
+         this.table = table;
+         this.original = original;
+      }
+
+      void rollback() {
+         if(original != null) {
+            table.setColumnSelection(original, false);
+         }
+      }
+
+      private final TableAssembly table;
+      private final ColumnSelection original;
+   }
+
+   /**
+    * Bug #81446: makes every pre-aggregate condition field of {@code fields} that the table does
+    * not itself select but its logical-model source offers resolvable, the way the native
+    * condition dialog does ({@code AssemblyConditionDialogService}): the field list is the
+    * table's own columns plus every attribute of the table's source, and a condition on a source
+    * attribute the table does not select gets an invisible copy of that column added to the
+    * table's private selection so the query can still resolve it. The output columns do not
+    * change.
+    *
+    * <p>A field resolves in this order: the table's own column (nothing is added), the source's
+    * {@code Entity.Attribute}, then a bare attribute name that is unique across the source's
+    * entities. A name that is nowhere is left for the caller's usual "Column not found" refusal;
+    * a bare name that several entities share is refused here, naming the candidates. Only a
+    * table bound to a logical model has source attributes; any other table is left as is.</p>
+    *
+    * @return the admission, whose {@link SourceAdmission#rollback()} undoes it
+    * @throws IllegalArgumentException when a bare name matches attributes of several entities
+    */
+   static SourceAdmission admitSourceFields(TableAssembly t, Principal user,
+                                            Collection<String> fields)
+   {
+      return admitSourceFields(t, fields, () -> loadSourceAttributes(t, user));
+   }
+
+   static SourceAdmission admitSourceFields(TableAssembly t, Collection<String> fields,
+                                            java.util.function.Supplier<ColumnSelection> source)
+   {
+      ColumnSelection original = t.getColumnSelection(false);
+      ColumnSelection work = null;
+      ColumnSelection sourceAttrs = null;
+
+      for(String field : fields) {
+         if(field == null || field.isBlank() || fieldExists(t, field, false) ||
+            isAggregateOutputAlias(t, field) || resolveAggregateOrGroupField(t, field) != null)
+         {
+            continue;
+         }
+
+         if(sourceAttrs == null) {
+            sourceAttrs = source.get();
+         }
+
+         List<ColumnRef> matches = matchSourceAttributes(sourceAttrs, field);
+
+         if(matches.isEmpty()) {
+            continue;
+         }
+
+         if(matches.size() > 1) {
+            if(work != null) {
+               t.setColumnSelection(original, false);
+            }
+
+            throw new IllegalArgumentException(
+               "Column '" + field + "' is ambiguous: the source of " + t.getName() +
+               " has several attributes with that name (" +
+               matches.stream().map(ColumnRef::getName).collect(Collectors.joining(", ")) +
+               "). Use the Entity.Attribute form.");
+         }
+
+         ColumnRef hidden = (ColumnRef) matches.get(0).clone();
+         hidden.setVisible(false);
+
+         if(work == null) {
+            work = original.clone(true);
+         }
+
+         work.addAttribute(hidden);
+         t.setColumnSelection(work, false);
+      }
+
+      return new SourceAdmission(t, work == null ? null : original);
+   }
+
+   /**
+    * The attributes of {@code source} {@code field} names: an {@code Entity.Attribute} match
+    * wins; otherwise every attribute whose bare name is {@code field}.
+    */
+   static List<ColumnRef> matchSourceAttributes(ColumnSelection source, String field) {
+      List<ColumnRef> qualified = new ArrayList<>();
+      List<ColumnRef> bare = new ArrayList<>();
+
+      for(int i = 0; source != null && i < source.getAttributeCount(); i++) {
+         if(source.getAttribute(i) instanceof ColumnRef cr) {
+            if(field.equals(cr.getName())) {
+               qualified.add(cr);
+            }
+            else if(field.equals(cr.getAttribute())) {
+               bare.add(cr);
+            }
+         }
+      }
+
+      return qualified.isEmpty() ? bare : qualified;
+   }
+
+   /**
+    * The attributes the table's source offers, as the native condition dialog lists them; empty
+    * for a table that is not bound to a logical model or when the source cannot be read.
+    */
+   private static ColumnSelection loadSourceAttributes(TableAssembly t, Principal user) {
+      if(t instanceof BoundTableAssembly bound && bound.getSourceInfo() != null) {
+         try {
+            AssetRepository repository = AssetUtil.getAssetRepository(false);
+
+            if(repository != null) {
+               return AssetEventUtil.getSourceAttributes(
+                  repository, user, (SourceInfo) bound.getSourceInfo().clone());
+            }
+         }
+         catch(Exception e) {
+            LOG.debug("Cannot read the source attributes of {}", t.getName(), e);
+         }
+      }
+
+      return new ColumnSelection();
    }
 
    /**
@@ -5389,6 +6426,93 @@ public final class WorksheetMutationSupport {
    }
 
    /**
+    * Bug #79328: refuses a subquery value in a shape the engine cannot evaluate, instead of
+    * storing it and failing at preview with a raw database error. The engine
+    * ({@code AssetCondition.getSubQueryValue}, {@code PreAssetQuery.createCondNode}) runs a
+    * subquery only for =, &lt;, &lt;=, &gt;, &gt;= and ONE_OF (negation is applied outside), and
+    * only when it is the condition's single value; any other shape evaluates it as a literal or
+    * silently as {@code =}. The column types are compared only when both are actually known,
+    * since an untyped column reports {@code string}.
+    */
+   private static void requireSubQueryShape(TableAssembly t, boolean post, ConditionSpec spec,
+                                            int op, List<Object> values)
+   {
+      SubQueryValue sub = null;
+
+      for(Object value : values) {
+         if(value instanceof SubQueryValue sv) {
+            sub = sv;
+            break;
+         }
+      }
+
+      if(sub == null) {
+         return;
+      }
+
+      String field = spec.field();
+      String name = spec.operation() == null || spec.operation().isBlank() ? "=" :
+         spec.operation();
+
+      if(op != XCondition.EQUAL_TO && op != XCondition.LESS_THAN &&
+         op != XCondition.GREATER_THAN && op != XCondition.ONE_OF)
+      {
+         throw new IllegalArgumentException(
+            "A subquery valueSpec cannot be used with " + name + " on \"" + field + "\": the " +
+            "engine evaluates a subquery only for =, !=, <, <=, >, >=, ONE_OF and NOT_ONE_OF. " +
+            "Use one of those operations.");
+      }
+
+      if(values.size() != 1) {
+         throw new IllegalArgumentException(
+            "A subquery valueSpec must be the only value of the condition on \"" + field +
+            "\" (got " + values.size() + " values): it cannot be mixed with literals or with " +
+            "another subquery, because the engine would not evaluate it as a subquery.");
+      }
+
+      DataRef col = resolveField(t, field, post);
+      DataRef subCol = sub.getAttribute();
+
+      if(col == null || subCol == null || !isTypeKnown(col) || !isTypeKnown(subCol)) {
+         return;
+      }
+
+      String colType = inferColumnType(t, field, post);
+      String subType = subCol.getDataType();
+
+      if(!typeFamily(colType).equals(typeFamily(subType))) {
+         throw new IllegalArgumentException(
+            "A subquery valueSpec on \"" + field + "\" compares a " + colType + " column with " +
+            sub.getQuery() + "." + subCol.getName() + ", a " + subType + " column; the " +
+            "database cannot compare these types. Pick a subquery column of a comparable type " +
+            "(numeric with numeric, text with text, date with date).");
+      }
+   }
+
+   private static boolean isTypeKnown(DataRef col) {
+      String type = col.getDataType();
+
+      if(type == null || type.isBlank()) {
+         return false;
+      }
+
+      return col.isDataTypeSet() || !XSchema.STRING.equals(type) ||
+         col instanceof ColumnRef cr && cr.getDataRef() != null && cr.getDataRef().isDataTypeSet();
+   }
+
+   private static String typeFamily(String type) {
+      if(XSchema.isNumericType(type)) {
+         return "numeric";
+      }
+
+      if(XSchema.isDateType(type)) {
+         return "date";
+      }
+
+      return XSchema.BOOLEAN.equals(type) ? "boolean" : "string";
+   }
+
+   /**
     * Bug #78394: refuses a filter condition whose value count does not fit its operation, keyed
     * on the parsed {@code op} so a blank or omitted operation (equality) is covered too. Mirrors
     * the viewsheet side's {@code ConditionVocabulary.requireValueArity}: none for NULL, exactly
@@ -5531,61 +6655,17 @@ public final class WorksheetMutationSupport {
    }
 
    /**
-    * Resolves a {@code DATE_IN} clause's value -- a named range such as {@code "Last month"} --
-    * into the {@link XCondition} that actually carries date-range semantics, mirroring
-    * {@code ConditionUtil.fromModelToConditionList}'s {@code DATE_IN} branch: the built-in ranges
-    * from {@code dateConditions.xml} ({@link DateCondition#getBuiltinDateConditions()}) are tried
-    * first by exact name, then a worksheet-level {@link DateRangeAssembly} of that name.
+    * Resolves a {@code DATE_IN} clause's named range (e.g. {@code "Last month"}) into the
+    * {@link XCondition} that carries date-range semantics. Eager rather than left to query time:
+    * a plain string value is converted to a timestamp on every XML read and never resolves a
+    * user-defined named range. See {@link DateInConditionResolver}, shared by every Wiz writer of
+    * a {@code DATE_IN} condition.
     *
-    * <p>This is deliberately eager rather than left to query time. {@code addFilter}/
-    * {@code setConditions} built a plain {@link Condition} with the literal string as its value;
-    * that string is only ever rescued later by {@code Condition.toSqlCondition(boolean, String)},
-    * which (a) has no {@code DateRangeAssembly} fallback at all -- a user-defined named range never
-    * resolves through it -- and (b) on any other unmatched/typo'd name silently returns
-    * {@code toNullSqlCondition(1)}, a hardcoded "one year ago" range, with no error. Resolving here
-    * closes both gaps and, as a side effect, keeps the non-SQL-mergeable evaluate() path correct
-    * too: a {@link DateCondition} is not a {@link Condition} subclass, so it can never reach
-    * {@code Condition.evaluate()}'s separate, hardcoded {@code isInDateRange} name table.
-    *
-    * @param ws    the worksheet to check for a matching {@link DateRangeAssembly}; may be
-    *              {@code null} if no worksheet is available, in which case only built-in ranges
-    *              are checked
-    * @param value the named range, e.g. {@code "Last month"}
     * @throws IllegalArgumentException if {@code value} is blank or matches neither a built-in
     *                                  range nor a worksheet {@link DateRangeAssembly}
     */
    private static XCondition resolveDateInCondition(Worksheet ws, String value) {
-      if(value == null || value.isBlank()) {
-         throw new IllegalArgumentException(
-            "'date_in' needs a value naming a built-in range (e.g. \"Last month\") or a worksheet " +
-            "date-range assembly -- call list_condition_date_ranges for the exact names.");
-      }
-
-      for(DateCondition dc : DateCondition.getBuiltinDateConditions()) {
-         if(dc.getName().equalsIgnoreCase(value)) {
-            return dc.clone();
-         }
-      }
-
-      if(ws != null) {
-         if(ws.getAssembly(value) instanceof DateRangeAssembly dra) {
-            return dra.getDateRange().clone();
-         }
-
-         // fall back to a case-insensitive scan only when no assembly is named exactly
-         // value, so two assemblies differing only by case never shadow the one the
-         // caller actually named -- mirrors ConditionUtil.fromModelToConditionList's
-         // DATE_IN branch
-         for(Assembly assembly : ws.getAssemblies()) {
-            if(assembly instanceof DateRangeAssembly dra && assembly.getName().equalsIgnoreCase(value)) {
-               return dra.getDateRange().clone();
-            }
-         }
-      }
-
-      throw new IllegalArgumentException(
-         "'" + value + "' is not a known date range. Call list_condition_date_ranges for the exact " +
-         "built-in names (e.g. \"Last month\"), or name a worksheet date-range assembly.");
+      return DateInConditionResolver.resolve(ws, value);
    }
 
    /**

@@ -17,10 +17,12 @@
  */
 package inetsoft.web.viewsheet.service;
 
+import inetsoft.report.TableLens;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.function.BiConsumer;
 
 public class ExportResponse {
    public ExportResponse(OutputStream output) {
@@ -70,6 +72,33 @@ public class ExportResponse {
       }
    }
 
+   /**
+    * Optional observer a CSV export calls with each table assembly name and its lens just before
+    * the table is written (Bug #80182).
+    */
+   public BiConsumer<String, TableLens> getTableObserver() {
+      return tableObserver;
+   }
+
+   public void setTableObserver(BiConsumer<String, TableLens> tableObserver) {
+      this.tableObserver = tableObserver;
+   }
+
+   /**
+    * Whether the export writes the execution and Export History audit records. True for every
+    * export a person asked for; an internal render the agent takes to look at its own work
+    * (not delivered as an export) turns it off.
+    */
+   public boolean isAuditExport() {
+      return auditExport;
+   }
+
+   public void setAuditExport(boolean auditExport) {
+      this.auditExport = auditExport;
+   }
+
+   private BiConsumer<String, TableLens> tableObserver;
+   private boolean auditExport = true;
    private final OutputStream output;
    private final HttpServletResponse response;
 }

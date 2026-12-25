@@ -101,6 +101,27 @@ public class OneDriveRuntimeTests {
    }
 
    @Test
+   void shouldReadGbkTextWithUnsetEncoding() throws Exception {
+      byte[] gbk = "供应商编号,供应商名称\nS001,北京华通贸易有限公司\n"
+         .getBytes(java.nio.charset.Charset.forName("GBK"));
+      OneDriveQuery query = spy(new OneDriveQuery());
+      query.setDataSource(dataSource);
+      query.setName("OneDrive Test Query");
+      query.setPath("Test/gbk.csv");
+      doAnswer((invocation) -> new java.io.ByteArrayInputStream(gbk)).when(query).getFile();
+      XNodeTableLens table = getTable(query);
+
+      try {
+         Object[][] actual = getData(table);
+         assertEquals("供应商名称", actual[0][1]);
+         assertEquals("北京华通贸易有限公司", actual[1][1]);
+      }
+      finally {
+         table.dispose();
+      }
+   }
+
+   @Test
    void shouldReadExcel() throws Exception {
       Object[][] expected = readExpected("shouldReadExcel.expected.json");
 
@@ -123,6 +144,55 @@ public class OneDriveRuntimeTests {
       finally {
          table.dispose();
       }
+   }
+
+   /**
+    * The query-contract spelling a caller follows (excelSheet, as get_tabular_query_contract
+    * publishes it) selects the named sheet and the rows read back are that sheet's, not the first
+    * sheet's: the tags method answers only a blank placeholder on a fresh query, which the
+    * contract validation must not treat as a closed choice list.
+    */
+   @Test
+   void shouldReadTheSheetNamedByExcelSheetThroughTheQueryContract() throws Exception {
+      Object[][] expected = readExpected("shouldReadExcel.expected.json");
+
+      OneDriveQuery query = spy(new OneDriveQuery());
+      query.setDataSource(dataSource);
+      query.setName("OneDrive Test Query");
+      doAnswer((invocation) -> readFile("TestExcel.xlsx")).when(query).getFile();
+
+      // the schema extraction resolves a Config bean this class's Spring context does not provide:
+      // use the module's mock context around the contract call only
+      org.springframework.context.ApplicationContext spring =
+         ConfigurationContext.getContext().getApplicationContext();
+      OneDriveTestSupport.installMockContext();
+
+      try {
+         applyExcelSheetThroughContract(query);
+      }
+      finally {
+         ConfigurationContext.getContext().setApplicationContext(spring);
+      }
+
+      assertEquals("Sheet2", query.getExcelSheet());
+      XNodeTableLens table = getTable(query);
+
+      try {
+         assertArrayEquals(expected, getData(table));
+      }
+      finally {
+         table.dispose();
+      }
+   }
+
+   private static void applyExcelSheetThroughContract(OneDriveQuery query) throws Exception {
+      java.util.Map<String, inetsoft.uql.tabular.PropertyMeta> pmap =
+         inetsoft.uql.tabular.TabularUtil.getPropertyMap(query.getClass());
+      inetsoft.uql.tabular.TabularQuerySchema schema =
+         new inetsoft.uql.tabular.TabularSchemaExtractor().extract(query, query.getType());
+      inetsoft.web.wiz.service.TabularQueryContractSupport.applyQueryContract(
+         query, pmap, schema,
+         java.util.Map.of("path", "Test/TestExcel.xlsx", "excelSheet", "Sheet2"), "myds");
    }
 
    // ─── BrowsableQuery.browseChildren / OneDriveRuntime.collectChildren ──────

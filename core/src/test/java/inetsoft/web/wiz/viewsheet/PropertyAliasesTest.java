@@ -17,7 +17,11 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
+import inetsoft.uql.viewsheet.internal.PopVSAssemblyInfo.PopLocation;
 import inetsoft.web.composer.model.vs.GaugePropertyDialogModel;
+import inetsoft.web.composer.model.vs.GeneralPropPaneModel;
+import inetsoft.web.composer.model.vs.SizePositionPaneModel;
+import inetsoft.web.composer.model.vs.ViewsheetObjectPropertyDialogModel;
 import inetsoft.web.composer.model.vs.ImagePropertyDialogModel;
 import inetsoft.web.composer.model.vs.TextPropertyDialogModel;
 import org.junit.jupiter.api.Tag;
@@ -28,6 +32,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -222,35 +227,78 @@ class PropertyAliasesTest {
    }
 
    /**
-    * {@code filtersPane} and {@code localizationPane} are deliberately absent from the vocabulary
-    * and still refused on write.
+    * {@code filtersPane} and {@code localizationPane} are deliberately absent from the vocabulary.
+    * Only their two lists are writable (bug #82317), by raw path, as complete lists; every other
+    * path under the panes is refused with a message naming those two keys.
     *
-    * <p>They are read-only -- their entries are relational to other assemblies (filter ids keyed to
-    * selection assemblies, localization keyed to the component tree), not a simple scalar
-    * {@code info.setX}. They were briefly aliased so they could be read by name, which made every
-    * list/get carry the whole localization component tree: ~350 lines on a small sheet, growing
-    * with assembly count. Reading them is what {@code raw: true} is for.
-    *
-    * <p>These two tests matter more now, not less: the refusal has to keep working for a key that
-    * is no longer in the map, which it does because {@code resolveForWrite} matches on the path.
+    * <p>They were briefly aliased so they could be read by name, which made every list/get carry
+    * the whole localization component tree: ~350 lines on a small sheet, growing with assembly
+    * count. Reading them is what {@code raw: true} is for. The refusal has to keep working for a
+    * key that is not in the map, which it does because {@code resolveForWrite} matches on the
+    * path.
     */
    @Test
    void refusesToWriteFiltersPane() {
       assertThrows(IllegalArgumentException.class,
                    () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "filtersPane"));
+      IllegalArgumentException filters = assertThrows(IllegalArgumentException.class,
+         () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "filtersPane.filters"));
+      assertTrue(filters.getMessage().contains("filtersPane.sharedFilters"), filters.getMessage());
    }
 
    @Test
    void refusesToWriteLocalizationPane() {
       assertThrows(IllegalArgumentException.class,
                    () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "localizationPane"));
+      IllegalArgumentException components = assertThrows(IllegalArgumentException.class,
+         () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET,
+                                               "localizationPane.components"));
+      assertTrue(components.getMessage().contains("localizationPane.localized"),
+                 components.getMessage());
    }
 
-   /** Excluded with the layout/{@code refLayoutName} path -- its own capability, not v1's. */
+   /** Bug #82317: the two lists, and only those, resolve for write. */
    @Test
-   void refusesToWriteScreensPaneEvenAsARawPath() {
-      assertThrows(IllegalArgumentException.class,
-                   () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, "screensPane.targetScreen"));
+   void theTwoPaneListsResolveForWrite() {
+      assertEquals("filtersPane.sharedFilters", PropertyAliases.resolveForWrite(
+         PropertyAliases.SHEET, "filtersPane.sharedFilters"));
+      assertEquals("localizationPane.localized", PropertyAliases.resolveForWrite(
+         PropertyAliases.SHEET, "localizationPane.localized"));
+      assertThrows(IllegalArgumentException.class, () -> PropertyAliases.resolveForWrite(
+         PropertyAliases.SHEET, "filtersPane.sharedFilters[0].filterId"));
+   }
+
+   /** Device layouts, print layout and the device catalogue stay their own tools' business. */
+   @Test
+   void refusesToWriteScreensPaneLayoutListsInEverySpelling() {
+      for(String path : new String[] {
+         "screensPane.deviceLayouts", "ScreensPane.DeviceLayouts", "screensPane.printLayout",
+         "screensPane.printLayout.marginTop", "ScreensPane.PrintLayout", "screensPane.devices",
+         "screensPane.editDevicesAllowed", "screensPane.refLayoutName", "screensPane",
+         "screensPane.scaleToScreen.x", "screensPane0.x" })
+      {
+         Exception e = assertThrows(IllegalArgumentException.class,
+            () -> PropertyAliases.resolveForWrite(PropertyAliases.SHEET, path), path);
+         assertTrue(e.getMessage().contains("'screensPane' is not settable"), path + ": " + e);
+      }
+   }
+
+   @Test
+   void screenSizingScalarsResolveAsAliasesAndRawPathsInAnyInitialCase() {
+      String[] names = { "targetScreen", "templateWidth", "templateHeight", "scaleToScreen",
+                         "fitToWidth", "balancePadding" };
+
+      for(String name : names) {
+         String path = "screensPane." + name;
+         String capital = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+         assertEquals(path, PropertyAliases.resolveForWrite(PropertyAliases.SHEET, name));
+         assertEquals(path, PropertyAliases.resolveForWrite(PropertyAliases.SHEET, path));
+         assertEquals(path, PropertyAliases.resolveForWrite(
+            PropertyAliases.SHEET, "ScreensPane." + capital));
+         assertEquals(path, PropertyAliases.resolveForWrite(
+            PropertyAliases.SHEET, "screensPane." + capital));
+         assertTrue(PropertyAliases.forType(PropertyAliases.SHEET).aliases().containsKey(name));
+      }
    }
 
    @Test
@@ -717,6 +765,69 @@ class PropertyAliasesTest {
                       "tableViewGeneralPaneModel.sizePositionPaneModel.scaleVertical"));
    }
 
+   /** Bug #80397: the chart X/Y grid line aliases resolve to the paths the Line tab writes. */
+   @Test
+   void namesTheChartXyGridLineProperties() {
+      for(String name : java.util.List.of("xGridLineStyle", "xGridLineColor", "yGridLineStyle",
+                                          "yGridLineColor"))
+      {
+         assertEquals("chartLinePaneModel." + name, PropertyAliases.resolveForWrite("chart", name));
+      }
+   }
+
+   /**
+    * Bug #82612: listHeight is enabled by the dialog only while showType is Dropdown, and
+    * Flyover filters the listed components to the hovered mark rather than showing them.
+    */
+   @Test
+   void captionsListHeightAndFlyoverAsTheDialogBehaves() {
+      String listHeight = PropertyAliases.labelFor("listHeight");
+      assertTrue(listHeight.contains("Dropdown"), listHeight);
+      assertFalse(listHeight.contains("is List"), listHeight);
+
+      String flyover = PropertyAliases.labelFor("flyOverViews");
+      assertTrue(flyover.contains("filtered"), flyover);
+      assertFalse(flyover.contains("shown on mouse over"), flyover);
+   }
+
+   /**
+    * Bug #81536: the X/Y grid line captions say which lines are drawn in screen terms, not in the
+    * internal rotated-plot wording, which read as the opposite on a horizontal chart.
+    */
+   @Test
+   void captionsGridLinePropertiesInScreenTerms() {
+      for(String name : java.util.List.of("xGridLineStyle", "xGridLineColor")) {
+         String label = PropertyAliases.labelFor(name);
+         assertTrue(label.contains("vertical grid lines"), label);
+         assertFalse(label.contains("plot's"), label);
+         assertFalse(label.contains("horizontal"), label);
+      }
+
+      for(String name : java.util.List.of("yGridLineStyle", "yGridLineColor")) {
+         String label = PropertyAliases.labelFor(name);
+         assertTrue(label.contains("horizontal grid lines"), label);
+         assertFalse(label.contains("plot's"), label);
+         assertFalse(label.contains("vertical"), label);
+      }
+   }
+
+   /**
+    * Bug #80397: Crosstab and CalcTable never read maxRows back, so it must be refused (alias-less
+    * raw path included) instead of reporting success; Table still applies it.
+    */
+   @Test
+   void refusesMaxRowsOnCrosstabAndCalctableOnly() {
+      for(String type : java.util.List.of("crosstab", "calctable")) {
+         assertFalse(PropertyAliases.forType(type).aliases().containsKey("maxRows"), type);
+         assertThrows(IllegalArgumentException.class,
+                      () -> PropertyAliases.resolveForWrite(type,
+                         "tableViewGeneralPaneModel.maxRows"), type);
+      }
+
+      assertEquals("tableViewGeneralPaneModel.maxRows",
+                   PropertyAliases.resolveForWrite("table", "maxRows"));
+   }
+
    @Test
    void refusesCalctableDeadFields() {
       // cellHeight (bug #76895), same shape as table/crosstab -- CalcTable has no such concept
@@ -999,14 +1110,40 @@ class PropertyAliasesTest {
       }
    }
 
+   /**
+    * Bug #81919 (regression of #78536 caused by #81050): with the dialog model class supplied the
+    * existence check ran before the refusal, so an indexed spelling got a generic "does not
+    * exist" error instead of the add_hierarchy_dimension hint.
+    */
+   @Test
+   void indexedHierarchyDimensionsSpellingsGetToolRefusalWhenModelClassIsGiven() {
+      for(String assemblyType : java.util.List.of("chart", "crosstab")) {
+         for(String path : java.util.List.of(
+            "hierarchyPropertyPaneModel.dimensions0.members",
+            "hierarchyPropertyPaneModel.dimensions[0]",
+            "hierarchyPropertyPaneModel.dimensions[0].members",
+            "hierarchyPropertyPaneModel.dimensions12"))
+         {
+            IllegalArgumentException thrown = assertThrows(
+               IllegalArgumentException.class,
+               () -> PropertyAliases.resolveForWrite(
+                  assemblyType, path,
+                  inetsoft.web.composer.model.vs.HierarchyPropertyPaneModel.class, null),
+               assemblyType + "/" + path + " must be refused");
+            assertTrue(thrown.getMessage().contains("add_hierarchy_dimension"),
+                       assemblyType + "/" + path + ": " + thrown.getMessage());
+         }
+      }
+   }
+
    /** Bug #78536: the same prefix test guards the sheet refusals, so they catch these too. */
    @Test
    void indexedSpellingsOfRefusedSheetPanesGetTheirSpecificRefusal() {
       Map<String, String> expected = Map.of(
-         "filtersPane[0].x", "'filtersPane' is read-only",
+         "filtersPane[0].x", "filtersPane.sharedFilters",
          "screensPane0.x", "'screensPane' is not settable",
          "vsScriptPane[0]", "update_script",
-         "localizationPane[1]", "'localizationPane' is read-only",
+         "localizationPane[1]", "localizationPane.localized",
          "vsOptionsPane.selectDataSourceDialogModel[0].dataSource", "set_viewsheet_data_source");
 
       for(Map.Entry<String, String> entry : expected.entrySet()) {
@@ -1083,14 +1220,156 @@ class PropertyAliasesTest {
     */
    @Test
    void primaryHasTheComposerUiLabel() {
-      assertEquals("Visible in External Viewsheets", PropertyAliases.labelFor("primary"));
+      assertEquals("Visible in External Dashboards", PropertyAliases.labelFor("primary"));
+   }
+
+   /**
+    * Bug #81681 feedback: the whole Data Tip View group of a table, crosstab and calc table
+    * carried label null (only tipOnClick was captioned), so a request phrased as "Data Tip View"
+    * could not be matched to tipView.
+    */
+   @Test
+   void dataTipViewGroupIsLabelledOnTableCrosstabAndCalcTable() {
+      for(String type : List.of("table", "crosstab", "calctable")) {
+         Map<String, String> aliases = PropertyAliases.forType(type).aliases();
+
+         for(String name : List.of("tipOption", "tipView", "alpha", "flyOverViews",
+                                   "flyOnClick", "tipOnClick"))
+         {
+            String path = aliases.get(name);
+            assertNotNull(path, type + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, path), type + "." + name + " has no label");
+         }
+
+         assertTrue(PropertyAliases.labelFor("tipView", aliases.get("tipView"))
+                       .contains("Data Tip View"), type);
+         assertTrue(PropertyAliases.labelFor("alpha", aliases.get("alpha"))
+                       .contains("Data Tip View"), type);
+      }
+   }
+
+   /** The same alias name on a chart or text is a different control and must not be relabelled. */
+   @Test
+   void alphaOutsideTheTipPaneKeepsNoDataTipLabel() {
+      for(String type : List.of("chart", "text", "image")) {
+         String path = PropertyAliases.forType(type).aliases().get("alpha");
+         assertNotNull(path, type);
+         String label = PropertyAliases.labelFor("alpha", path);
+         assertNotNull(label, type);
+         assertTrue(label.startsWith("Alpha (element opacity"), label);
+         assertNotEquals(PropertyAliases.labelFor("alpha", "tableAdvancedPaneModel.tipPaneModel.alpha"),
+                         label, type);
+      }
+   }
+
+   /**
+    * A text's tip pane is tooltip-only: its tipOption is the "Tooltip" checkbox (true enables the
+    * tooltip), so it must not carry the Data Tip View caption used by the other assemblies.
+    */
+   @Test
+   void textTipOptionIsCaptionedAsTooltipNotDataTipView() {
+      String path = PropertyAliases.forType("text").aliases().get("tipOption");
+      assertEquals("textGeneralPaneModel.tipPaneModel.tipOption", path);
+      String label = PropertyAliases.labelFor("tipOption", path);
+      assertNotNull(label);
+      assertTrue(label.startsWith("Tooltip"), label);
+      assertFalse(label.contains("instead of the tooltip"), label);
+      assertTrue(PropertyAliases.labelFor("tipOption", PropertyAliases.forType("chart")
+                    .aliases().get("tipOption")).contains("Data Tip View"));
+   }
+
+   /** Slider's two same-worded "label" properties must be told apart by their captions. */
+   @Test
+   void sliderLabelAndShowLabelHaveDistinctCaptions() {
+      Map<String, String> aliases = PropertyAliases.forType("slider").aliases();
+      String label = PropertyAliases.labelFor("label", aliases.get("label"));
+      String showLabel = PropertyAliases.labelFor("showLabel", aliases.get("showLabel"));
+
+      assertNotNull(label);
+      assertNotNull(showLabel);
+      assertNotEquals(label, showLabel);
+      assertTrue(label.contains("Show Labels"), label);
+      assertTrue(showLabel.contains("Label tab"), showLabel);
+      // a submit button's "label" is its text, not the slider's tick-mark label
+      assertNull(PropertyAliases.labelFor("label", "submitGeneralPaneModel.labelPropPaneModel.label"));
+   }
+
+   /**
+    * Bug #83617: the Selection List/Tree, Calendar and Range Slider options carry their Composer
+    * UI captions, and the calendar's min/max do not leak onto the gauge's min/max.
+    */
+   @Test
+   void selectionCalendarAndRangeSliderOptionsAreCaptioned() {
+      Map<String, List<String>> expected = Map.of(
+         "selectionlist", List.of("showType", "listHeight", "singleSelection", "submitOnChange",
+                                  "suppressBlank", "measure", "formula", "showText", "showBar"),
+         "selectiontree", List.of("showType", "listHeight", "singleSelection", "submitOnChange",
+                                  "suppressBlank", "measure", "formula", "showText", "showBar"),
+         "calendar", List.of("showType", "daySelection", "singleSelection", "submitOnChange",
+                             "min", "max"),
+         "timeslider", List.of("logScale", "upperInclusive", "tick", "currentValue", "showMin",
+                                "showMax", "submitOnChange"));
+
+      for(Map.Entry<String, List<String>> e : expected.entrySet()) {
+         Map<String, String> aliases = PropertyAliases.forType(e.getKey()).aliases();
+
+         for(String name : e.getValue()) {
+            assertNotNull(aliases.get(name), e.getKey() + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, aliases.get(name)),
+                          e.getKey() + "." + name + " has no label");
+         }
+      }
+
+      assertEquals("Submit on Change", PropertyAliases.labelFor("submitOnChange"));
+      assertTrue(PropertyAliases.labelFor("showMin").startsWith("Minimum"));
+      assertTrue(PropertyAliases.labelFor("showMax").startsWith("Maximum"));
+      assertNull(PropertyAliases.labelFor("min", PropertyAliases.forType("gauge").aliases().get("min")));
+      assertNull(PropertyAliases.labelFor("max", PropertyAliases.forType("gauge").aliases().get("max")));
    }
 
    /** An alias with no better caption than its own name must not fabricate one. */
    @Test
    void anOrdinaryAliasHasNoLabel() {
-      assertNull(PropertyAliases.labelFor("visible"));
-      assertNull(PropertyAliases.labelFor("name"));
+      assertNull(PropertyAliases.labelFor("dataType"));
+      assertNull(PropertyAliases.labelFor("noSuchAlias"));
+   }
+
+   /**
+    * Bug #83617 (feedback): the General / Data / Advanced options of every assembly type carry
+    * their Composer caption, the shared alias names get one each, and the paths whose caption
+    * differs (the write-back Target, the slider's Minimum/Maximum) override it.
+    */
+   @Test
+   void generalDataAndAdvancedOptionsAreCaptionedOnEveryType() {
+      Map<String, List<String>> expected = Map.of(
+         "text", List.of("name", "visible", "top", "width", "paddingTop", "alpha",
+                         "autoSize", "text"),
+         "image", List.of("name", "enabled", "alpha", "scaleImage", "maintainAspectRatio", "tile",
+                          "cellGridTop", "cellGridLeft", "cellGridBottom", "cellGridRight",
+                          "staticImage"),
+         "chart", List.of("showValues", "stackValues", "showReferenceLine", "keepElementInPlot",
+                          "bandingXColor", "bandingYSize", "explodedPie", "alpha", "glossyEffect",
+                          "sparkline", "enableAdhocEditing", "trendLineVisible"),
+         "slider", List.of("min", "max", "increment", "snap"),
+         "selectionlist", List.of("sortType"),
+         "calendar", List.of("viewMode"));
+
+      for(Map.Entry<String, List<String>> e : expected.entrySet()) {
+         Map<String, String> aliases = PropertyAliases.forType(e.getKey()).aliases();
+
+         for(String name : e.getValue()) {
+            assertNotNull(aliases.get(name), e.getKey() + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, aliases.get(name)),
+                          e.getKey() + "." + name + " has no label");
+         }
+      }
+
+      assertEquals("Select an Image (the static image)", PropertyAliases.labelFor("staticImage"));
+      assertFalse(PropertyAliases.labelFor("nthOperand").equals("N/P"));
+      assertEquals("Minimum", PropertyAliases.labelFor(
+         "min", PropertyAliases.forType("slider").aliases().get("min")));
+      assertEquals("Target", PropertyAliases.labelFor("table", "dataInputPaneModel.table"));
+      assertEquals("Table", PropertyAliases.labelFor("table", "dataOutputPaneModel.table"));
    }
 
    /**
@@ -1568,9 +1847,16 @@ class PropertyAliasesTest {
          // variable is derived from the table binding on write (VSInputService), and checked by
          // AssemblyPropertyService.requireVariableFlagAchievable -- see PropertyAliases'
          // dataInputPaneModel.variable note
-         "dataInputPaneModel.variable",
-         "dataInputPaneModel.writeBackDirectly", "inputLabelPaneModel.labelGap",
-         "inputLabelPaneModel.labelPosition"));
+         "dataInputPaneModel.variable"),
+      // Tab and group container (bug #81420): both apply methods hand the posted revision to
+      // editObjectProperty. Everything else live is aliased; the rest is registered dead. The
+      // tab's assemblies is live but has no alias: it can only be reordered, together with its
+      // labels, so the named way is edit(op:'reorder_container_children') and a raw write is
+      // judged by PatchGuards.
+      "tab", List.of("revision", "tabGeneralPaneModel.tabListPaneModel.assemblies"),
+      "groupcontainer", List.of("revision"));
+   // writeBackDirectly, labelGap and labelPosition were listed live-without-alias here until bug
+   // #80464 gave them short names; the classification test accepts an aliased leaf directly.
 
    private static boolean isOrUnder(String path, String entry) {
       return path.equals(entry) || path.endsWith("." + entry) || path.contains("." + entry + ".") ||
@@ -1638,7 +1924,10 @@ class PropertyAliasesTest {
     */
    @Test
    void everyWritableLeafOfSelectionAndSliderTypesIsClassifiedLiveOrDead() {
-      for(String type : List.of("selectionlist", "selectiontree", "timeslider", "slider")) {
+      Map<String, List<String>> unclassifiedByType = new LinkedHashMap<>();
+
+      for(String type : List.of("selectionlist", "selectiontree", "timeslider", "slider", "tab",
+                                    "groupcontainer")) {
          List<String> leaves = new ArrayList<>();
          collectWritableLeaves(PropertyAliases.forType(type).modelClass(), "", leaves,
                                new ArrayDeque<>());
@@ -1655,9 +1944,9 @@ class PropertyAliasesTest {
             }
          }
 
-         assertTrue(unclassified.isEmpty(),
-                    type + " has writable leaves that are neither aliased, refused as dead, nor " +
-                    "reviewed live: " + unclassified);
+         if(!unclassified.isEmpty()) {
+            unclassifiedByType.put(type, unclassified);
+         }
 
          for(String entry : live) {
             assertTrue(leaves.stream().anyMatch(leaf -> isOrUnder(leaf, entry)),
@@ -1667,6 +1956,10 @@ class PropertyAliasesTest {
                        type + ": live entry '" + entry + "' is also refused as dead");
          }
       }
+
+      assertTrue(unclassifiedByType.isEmpty(),
+                 "writable leaves that are neither aliased, refused as dead, nor reviewed live, " +
+                 "per type: " + unclassifiedByType);
    }
 
    @Test
@@ -1702,10 +1995,13 @@ class PropertyAliasesTest {
       "gauge", "text", "image", "chart", "table", "crosstab", "calctable", "selectionlist",
       "selectiontree", "checkbox", "radiobutton", "slider", "combobox", "spinner", "textinput",
       "timeslider", "calendar", "tab", "groupcontainer", "line", "oval", "rectangle",
-      "selectioncontainer", "submit");
+      "selectioncontainer", "submit", "viewsheet");
 
    private static final Map<String, List<String>> SIZE_POSITION_LIVE = Map.of(
       "scaleVertical", List.of("text"),
+      "titleHeight", List.of("calctable", "calendar", "chart", "crosstab", "selectioncontainer",
+                             "selectionlist", "selectiontree", "table", "timeslider", "checkbox",
+                             "radiobutton"),
       "cellHeight", List.of("selectionlist", "selectiontree", "checkbox", "radiobutton"),
       "container", List.of());
 
@@ -1766,6 +2062,133 @@ class PropertyAliasesTest {
       }
    }
 
+   // ── bug #80150: the embedded viewsheet assembly ──────────────────────────
+
+   private static String refusal(String type, String key) {
+      return assertThrows(IllegalArgumentException.class,
+                          () -> PropertyAliases.resolveForWrite(type, key), key).getMessage();
+   }
+
+   @Test
+   void embeddedViewsheetVocabularyIsExactlyTheDialogFieldsPlusReadOnlySize() {
+      assertTrue(PropertyAliases.covers("viewsheet"));
+      assertTrue(PropertyAliases.covers(PropertyAliases.SHEET));
+      assertNotSame(PropertyAliases.forType("viewsheet"), PropertyAliases.forType("sheet"));
+      assertSame(ViewsheetObjectPropertyDialogModel.class,
+                 PropertyAliases.forType("viewsheet").modelClass());
+      assertEquals(List.of("name", "visible", "primary", "top", "left", "width", "height"),
+                   new ArrayList<>(PropertyAliases.forType("viewsheet").aliases().keySet()));
+
+      for(String alias : PropertyAliases.forType("viewsheet").aliases().keySet()) {
+         assertFalse(alias.toLowerCase().contains("script"), alias);
+         assertFalse(PropertyAliases.forType("viewsheet").aliases().get(alias).startsWith("."),
+                     alias);
+      }
+
+      for(String live : List.of("name", "visible", "primary", "top", "left")) {
+         assertDoesNotThrow(() -> PropertyAliases.resolveForWrite("viewsheet", live), live);
+      }
+   }
+
+   @Test
+   void embeddedViewsheetWidthAndHeightAreRefusedWithAnAccurateReason() {
+      for(String key : List.of("width", "height", "sizePositionPaneModel.width",
+                               "sizePositionPaneModel.height"))
+      {
+         String message = refusal("viewsheet", key);
+
+         assertTrue(message.contains("embedded viewsheet") && message.contains("laid out") &&
+                    message.contains("left/top"), message);
+         assertFalse(message.contains("never reads it back"), message);
+      }
+   }
+
+   @Test
+   void embeddedViewsheetRefusesEveryOtherNonDialogPathLoudly() {
+      for(String path : List.of(
+         "sizePositionPaneModel.locked", "sizePositionPaneModel.titleHeight",
+         "sizePositionPaneModel.cellHeight", "sizePositionPaneModel.scaleVertical",
+         "sizePositionPaneModel.container", "generalPropPaneModel.enabled",
+         "generalPropPaneModel.submitOnChange", "generalPropPaneModel.showEnabledGroup",
+         "generalPropPaneModel.showSubmitCheckbox", "generalPropPaneModel.popLocation",
+         "generalPropPaneModel.basicGeneralPaneModel.enabled",
+         "generalPropPaneModel.basicGeneralPaneModel.refresh",
+         "generalPropPaneModel.basicGeneralPaneModel.editable",
+         "generalPropPaneModel.basicGeneralPaneModel.nameEditable",
+         "generalPropPaneModel.basicGeneralPaneModel.shadow",
+         "generalPropPaneModel.basicGeneralPaneModel.objectNames"))
+      {
+         assertTrue(refusal("viewsheet", path).contains("is read-only"), path);
+      }
+
+      // not a read-only message but loud all the same: no alias, so an unknown key
+      assertThrows(IllegalArgumentException.class,
+                   () -> PropertyAliases.resolveForWrite("viewsheet", "enabled"));
+      assertThrows(IllegalArgumentException.class,
+                   () -> PropertyAliases.resolveForWrite("viewsheet", "locked"));
+   }
+
+   @Test
+   void embeddedViewsheetLockedIsNotAdvisedTowardSetLock() {
+      for(String key : List.of("sizePositionPaneModel.locked")) {
+         assertFalse(refusal("viewsheet", key).contains("set_lock"), key);
+      }
+   }
+
+   @Test
+   void embeddedViewsheetScriptPathsStayWritableAndRevisionIsNotAProperty() {
+      assertDoesNotThrow(() -> PropertyAliases.resolveForWrite(
+         "viewsheet", "vsAssemblyScriptPaneModel.expression"));
+      assertDoesNotThrow(() -> PropertyAliases.resolveForWrite(
+         "viewsheet", "vsAssemblyScriptPaneModel.scriptEnabled"));
+      assertThrows(IllegalArgumentException.class,
+                   () -> PropertyAliases.resolveForWrite("viewsheet", "revision"));
+   }
+
+   /**
+    * The root of this model is an Immutables class, which {@code collectWritableLeaves} cannot
+    * walk (it reads getX/isX only), so the two mutable panes are walked with their prefixes and
+    * the script pane and revision are pinned as literals. Every leaf must be aliased or refused.
+    */
+   @Test
+   void everyWritableLeafOfTheEmbeddedViewsheetDialogIsAliasedOrRefused() {
+      List<String> leaves = new ArrayList<>();
+      collectWritableLeaves(GeneralPropPaneModel.class, "generalPropPaneModel.", leaves,
+                            new ArrayDeque<>());
+      collectWritableLeaves(SizePositionPaneModel.class, "sizePositionPaneModel.", leaves,
+                            new ArrayDeque<>());
+      assertTrue(leaves.size() > 10, leaves.toString());
+      assertTrue(leaves.contains("generalPropPaneModel.basicGeneralPaneModel.name"), leaves.toString());
+      assertTrue(leaves.contains("sizePositionPaneModel.top"), leaves.toString());
+
+      Collection<String> aliasPaths = PropertyAliases.forType("viewsheet").aliases().values();
+      List<String> unclassified = new ArrayList<>();
+
+      for(String leaf : leaves) {
+         // width/height are aliased AND refused; the rest of the aliased set is live
+         if(!aliasPaths.contains(leaf) && !refused("viewsheet", leaf)) {
+            unclassified.add(leaf);
+         }
+      }
+
+      assertTrue(unclassified.isEmpty(),
+                 "writable leaves neither aliased nor refused as dead: " + unclassified);
+
+      for(String live : List.of("name", "visible", "primary", "top", "left")) {
+         assertFalse(refused("viewsheet", PropertyAliases.forType("viewsheet").aliases().get(live)),
+                     live);
+      }
+   }
+
+   @Test
+   void sizePositionPathMatchesBothAPrefixedAndARootPane() {
+      assertTrue(PropertyAliases.isSizePositionPath("sizePositionPaneModel.top", "top"));
+      assertTrue(PropertyAliases.isSizePositionPath("x.sizePositionPaneModel.top", "top"));
+      assertFalse(PropertyAliases.isSizePositionPath("xsizePositionPaneModel.top", "top"));
+      assertFalse(PropertyAliases.isSizePositionPath("sizePositionPaneModel.topX", "top"));
+      assertFalse(PropertyAliases.isSizePositionPath("sizePositionPaneModel.left", "top"));
+   }
+
    // ── #78480: a source word on a selection type names set_selection_source ──
 
    @Test
@@ -1792,6 +2215,31 @@ class PropertyAliasesTest {
       IllegalArgumentException text = assertThrows(IllegalArgumentException.class,
          () -> PropertyAliases.resolveForWrite("text", "additionalTables"));
       assertFalse(text.getMessage().contains("set_selection_source"), text.getMessage());
+   }
+
+   // ── #80451: layout view state names set_selection_layout, not a raw path ──
+
+   @Test
+   void expandAllOnATreeAndTitleRatioOnAContainerNameSetSelectionLayout() {
+      for(String[] typeAndKey : new String[][] {
+         {"selectiontree", "expandAll"}, {"selectiontree", "EXPANDALL"},
+         {"selectioncontainer", "titleRatio"}})
+      {
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> PropertyAliases.resolveForWrite(typeAndKey[0], typeAndKey[1]));
+
+         assertTrue(thrown.getMessage().contains("set_selection_layout"), thrown.getMessage());
+         assertFalse(thrown.getMessage().contains("raw model path"), thrown.getMessage());
+      }
+   }
+
+   @Test
+   void theLayoutRedirectIsScopedToItsType() {
+      // expandAll is a tree property only; elsewhere it is an ordinary unknown key
+      IllegalArgumentException list = assertThrows(IllegalArgumentException.class,
+         () -> PropertyAliases.resolveForWrite("selectionlist", "expandAll"));
+      assertFalse(list.getMessage().contains("set_selection_layout"), list.getMessage());
+      assertTrue(list.getMessage().contains("raw model path"), list.getMessage());
    }
 
    // ── Redmine #79233: selection short names that only existed as raw dotted paths ──────────
@@ -1822,10 +2270,23 @@ class PropertyAliasesTest {
                       PropertyAliases.resolveForWrite("selectionlist", field));
       }
 
+      assertEquals(treeMeasure + "measure",
+                   PropertyAliases.resolveForWrite("selectiontree", "measure"));
+      assertEquals(listMeasure + "measure",
+                   PropertyAliases.resolveForWrite("selectionlist", "measure"));
       assertEquals("calendarGeneralPaneModel.sizePositionPaneModel.titleHeight",
                    PropertyAliases.resolveForWrite("calendar", "titleHeight"));
       assertEquals("selectionContainerGeneralPaneModel.sizePositionPaneModel.titleHeight",
                    PropertyAliases.resolveForWrite("selectioncontainer", "titleHeight"));
+   }
+
+   /** Bug #81544: the Composer captions of the two Selection General pane checkboxes. */
+   @Test
+   void selectionGeneralCheckboxesCarryTheirComposerCaptions() {
+      assertEquals("Allow toggle between single and multi-selection",
+                   PropertyAliases.labelFor("quickSwitchAllowed"));
+      assertEquals("Select First Item on Dashboard Load",
+                   PropertyAliases.labelFor("selectFirstItem"));
    }
 
    /** titleHeight is only offered where it is applied, not on every sizePosition type. */
@@ -1834,5 +2295,946 @@ class PropertyAliasesTest {
       for(String type : List.of("gauge", "text", "image", "slider", "spinner", "textinput")) {
          assertFalse(PropertyAliases.forType(type).aliases().containsKey("titleHeight"), type);
       }
+   }
+
+   // ── bug #80464: aliases for Form (input) and Output (data output) pane fields ─────────────
+   //
+   // The cause axis is the assembly TYPE each alias is registered on. Each alias below is
+   // registered exactly on the types where the Composer dialog shows the control AND the type's
+   // apply method (VSInputService / Text|Gauge|ImagePropertyDialogService) reads the field back,
+   // so no DEAD_FIELDS entry is needed. The table is the specification: the test fails both when
+   // an alias is missing from a listed type and when it leaks onto a type that is not listed.
+
+   /** The nine input/output types the bug is about -- the coverage assertion's universe. */
+   private static final List<String> FORM_OUTPUT_TYPES = List.of(
+      "gauge", "text", "image", "checkbox", "combobox", "radiobutton", "slider", "spinner",
+      "textinput");
+
+   private record AliasCase(String alias, Object value, Map<String, String> pathByType) {
+   }
+
+   private static Map<String, String> paths(String... typeAndPath) {
+      Map<String, String> map = new java.util.LinkedHashMap<>();
+
+      for(int i = 0; i < typeAndPath.length; i += 2) {
+         map.put(typeAndPath[i], typeAndPath[i + 1]);
+      }
+
+      return map;
+   }
+
+   private static final String CHECKBOX = "checkboxGeneralPaneModel";
+   private static final String COMBOBOX = "comboboxGeneralPaneModel";
+   private static final String RADIO = "radioButtonGeneralPaneModel";
+   private static final String TEXT_OPTION = "textInputColumnOptionPaneModel.";
+   private static final String LIST_EDITOR = ".listValuesPaneModel.comboBoxEditorModel.dataType";
+   private static final String LIST_QUERY_EDITOR =
+      ".listValuesPaneModel.comboBoxEditorModel.selectionListDialogModel.selectionListEditorModel";
+
+   private static final List<AliasCase> FORM_OUTPUT_ALIASES = List.of(
+      // size pane: Title Height / Cell Height render only for the two titled list inputs
+      new AliasCase("titleHeight", 37, paths(
+         "checkbox", CHECKBOX + ".sizePositionPaneModel.titleHeight",
+         "radiobutton", RADIO + ".sizePositionPaneModel.titleHeight")),
+      new AliasCase("cellHeight", 31, paths(
+         "checkbox", CHECKBOX + ".sizePositionPaneModel.cellHeight",
+         "radiobutton", RADIO + ".sizePositionPaneModel.cellHeight")),
+      // data output pane: gauge, text, image
+      new AliasCase("with", "Col2", paths(
+         "gauge", "dataOutputPaneModel.with", "text", "dataOutputPaneModel.with",
+         "image", "dataOutputPaneModel.with")),
+      new AliasCase("nthOperand", "3", paths(
+         "gauge", "dataOutputPaneModel.num", "text", "dataOutputPaneModel.num",
+         "image", "dataOutputPaneModel.num")),
+      new AliasCase("magnitude", 1000, paths(
+         "gauge", "dataOutputPaneModel.magnitude", "text", "dataOutputPaneModel.magnitude",
+         "image", "dataOutputPaneModel.magnitude")),
+      // pop pane: text already had all three (bug #76929); image gains them
+      new AliasCase("popComponent", "Pop1", paths(
+         "text", "textGeneralPaneModel.popComponent",
+         "image", "imageAdvancedPaneModel.popComponent")),
+      new AliasCase("popLocation", PopLocation.CENTER, paths(
+         "text", "textGeneralPaneModel.popLocation",
+         "image", "imageAdvancedPaneModel.popLocation")),
+      new AliasCase("alpha", "40", paths(
+         "text", "textGeneralPaneModel.alpha", "image", "imageAdvancedPaneModel.alpha")),
+      // input label pane: hosted by combobox, slider, spinner and text input only
+      new AliasCase("labelPosition", "top", paths(
+         "combobox", "inputLabelPaneModel.labelPosition",
+         "slider", "inputLabelPaneModel.labelPosition",
+         "spinner", "inputLabelPaneModel.labelPosition",
+         "textinput", "inputLabelPaneModel.labelPosition")),
+      new AliasCase("labelGap", 12, paths(
+         "combobox", "inputLabelPaneModel.labelGap", "slider", "inputLabelPaneModel.labelGap",
+         "spinner", "inputLabelPaneModel.labelGap",
+         "textinput", "inputLabelPaneModel.labelGap")),
+      // data input pane: Write Back to Storage is hidden (and refused, #78579) for the check box
+      new AliasCase("writeBackDirectly", true, paths(
+         "textinput", "dataInputPaneModel.writeBackDirectly",
+         "spinner", "dataInputPaneModel.writeBackDirectly",
+         "slider", "dataInputPaneModel.writeBackDirectly",
+         "radiobutton", "dataInputPaneModel.writeBackDirectly",
+         "combobox", "dataInputPaneModel.writeBackDirectly")),
+      // the check box's Target tree is variables-only (VSInputService onlyVars); the alias is
+      // registered and AssemblyPropertyService refuses a non-variable value for it (PR3)
+      new AliasCase("writeBackTable", "T1", paths(
+         "checkbox", "dataInputPaneModel.table",
+         "radiobutton", "dataInputPaneModel.table", "combobox", "dataInputPaneModel.table")),
+      // image scale pane (PR3); PatchGuards enforces the exclusion rules on the raw paths
+      new AliasCase("scaleImage", true, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.scaleImageChecked")),
+      new AliasCase("maintainAspectRatio", true, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.maintainAspectRatio")),
+      new AliasCase("tile", true, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.tile")),
+      new AliasCase("cellGridTop", 3, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.top")),
+      new AliasCase("cellGridLeft", 4, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.left")),
+      new AliasCase("cellGridBottom", 5, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.bottom")),
+      new AliasCase("cellGridRight", 6, paths(
+         "image", "imageAdvancedPaneModel.imageScalePaneModel.right")),
+      // text input: Multiple Lines (Text control only) and the Input Control type (PR3)
+      new AliasCase("multiLine", true, paths(
+         "textinput", "textInputGeneralPaneModel.multiLine")),
+      new AliasCase("inputControl", "Date", paths(
+         "textinput", "textInputColumnOptionPaneModel.type")),
+      // text input Input Control sub-editors (PR4): one name per type, since only the selected
+      // type's editor is shown, applied and read back
+      new AliasCase("textPattern", "[0-9]+", paths(
+         "textinput", TEXT_OPTION + "textEditorModel.pattern")),
+      new AliasCase("textErrorMessage", "digits only", paths(
+         "textinput", TEXT_OPTION + "textEditorModel.errorMessage")),
+      new AliasCase("passwordPattern", ".{8,}", paths(
+         "textinput", TEXT_OPTION + "passwordEditorModel.pattern")),
+      new AliasCase("passwordErrorMessage", "too short", paths(
+         "textinput", TEXT_OPTION + "passwordEditorModel.errorMessage")),
+      new AliasCase("dateMinimum", "2020-01-01", paths(
+         "textinput", TEXT_OPTION + "dateEditorModel.minimum")),
+      new AliasCase("dateMaximum", "2021-01-01", paths(
+         "textinput", TEXT_OPTION + "dateEditorModel.maximum")),
+      new AliasCase("dateErrorMessage", "bad date", paths(
+         "textinput", TEXT_OPTION + "dateEditorModel.errorMessage")),
+      new AliasCase("integerMinimum", 1, paths(
+         "textinput", TEXT_OPTION + "integerEditorModel.minimum")),
+      new AliasCase("integerMaximum", 9, paths(
+         "textinput", TEXT_OPTION + "integerEditorModel.maximum")),
+      new AliasCase("integerErrorMessage", "bad int", paths(
+         "textinput", TEXT_OPTION + "integerEditorModel.errorMessage")),
+      new AliasCase("floatMinimum", 1.5f, paths(
+         "textinput", TEXT_OPTION + "floatEditorModel.minimum")),
+      new AliasCase("floatMaximum", 9.5f, paths(
+         "textinput", TEXT_OPTION + "floatEditorModel.maximum")),
+      new AliasCase("floatErrorMessage", "bad float", paths(
+         "textinput", TEXT_OPTION + "floatEditorModel.errorMessage")),
+      new AliasCase("writeBackColumn", "c1", paths(
+         "radiobutton", "dataInputPaneModel.columnValue",
+         "combobox", "dataInputPaneModel.columnValue")),
+      new AliasCase("writeBackRow", "r1", paths(
+         "radiobutton", "dataInputPaneModel.rowValue",
+         "combobox", "dataInputPaneModel.rowValue")),
+      // text input general pane; "Placeholder Text" is bound to the model's toolTip
+      new AliasCase("placeholderText", "hint", paths(
+         "textinput", "textInputGeneralPaneModel.toolTip")),
+      new AliasCase("defaultText", "dflt", paths(
+         "textinput", "textInputGeneralPaneModel.defaultText")),
+      new AliasCase("insetStyle", true, paths(
+         "textinput", "textInputGeneralPaneModel.insetStyle")),
+      // list values pane
+      new AliasCase("dataType", "integer", paths(
+         "checkbox", CHECKBOX + LIST_EDITOR, "combobox", COMBOBOX + LIST_EDITOR,
+         "radiobutton", RADIO + LIST_EDITOR)),
+      // Query > Edit dialog Value column and Apply Selection (inverse of `form`), Redmine #81537
+      new AliasCase("valueColumn", "c2", paths(
+         "checkbox", CHECKBOX + LIST_QUERY_EDITOR + ".value",
+         "combobox", COMBOBOX + LIST_QUERY_EDITOR + ".value",
+         "radiobutton", RADIO + LIST_QUERY_EDITOR + ".value")),
+      new AliasCase("applySelectionDisabled", true, paths(
+         "checkbox", CHECKBOX + LIST_QUERY_EDITOR + ".form",
+         "combobox", COMBOBOX + LIST_QUERY_EDITOR + ".form",
+         "radiobutton", RADIO + LIST_QUERY_EDITOR + ".form")),
+      new AliasCase("sortType", 1, paths(
+         "checkbox", CHECKBOX + ".listValuesPaneModel.sortType",
+         "combobox", COMBOBOX + ".listValuesPaneModel.sortType",
+         "radiobutton", RADIO + ".listValuesPaneModel.sortType")),
+      new AliasCase("embeddedDataDown", true, paths(
+         "checkbox", CHECKBOX + ".listValuesPaneModel.embeddedDataDown",
+         "combobox", COMBOBOX + ".listValuesPaneModel.embeddedDataDown",
+         "radiobutton", RADIO + ".listValuesPaneModel.embeddedDataDown")),
+      // Select First Item: shown by list-values-pane only for the check box, applied only by
+      // the check box setter -- never in the shared listInput() set
+      new AliasCase("selectFirstItem", true, paths(
+         "checkbox", CHECKBOX + ".listValuesPaneModel.selectFirstItem")),
+      // ComboBox-only (PR2): the other types refuse the same raw paths, see
+      // comboBoxOnlyFieldsAreRefusedOnTheOtherInputAndOutputTypes
+      new AliasCase("editable", true, paths(
+         "combobox", COMBOBOX + ".generalPropPaneModel.basicGeneralPaneModel.editable")),
+      new AliasCase("queryDateFormat", true, paths(
+         "combobox", "dataInputPaneModel.queryDateFormat")),
+      new AliasCase("dateFormatPattern", "dd.MM.yyyy", paths(
+         "combobox", "dataInputPaneModel.dateFormatPattern")),
+      new AliasCase("calendar", true, paths(
+         "combobox", COMBOBOX + ".listValuesPaneModel.comboBoxEditorModel.calendar")),
+      new AliasCase("serverTZ", true, paths(
+         "combobox", COMBOBOX + ".listValuesPaneModel.comboBoxEditorModel.serverTZ")),
+      new AliasCase("minDate", "2020-01-01", paths(
+         "combobox", COMBOBOX + ".listValuesPaneModel.comboBoxEditorModel.minDate")),
+      new AliasCase("maxDate", "2021-01-01", paths(
+         "combobox", COMBOBOX + ".listValuesPaneModel.comboBoxEditorModel.maxDate")),
+      new AliasCase("defaultValue", "2020-06-01", paths(
+         "combobox", COMBOBOX + ".listValuesPaneModel.comboBoxEditorModel.defaultValue")));
+
+   /** Alias -> raw-path equality, on every registered type, through both resolvers. */
+   @Test
+   void formAndOutputAliasesResolveToTheirRawPath() {
+      int checked = 0;
+
+      for(AliasCase aliasCase : FORM_OUTPUT_ALIASES) {
+         for(Map.Entry<String, String> entry : aliasCase.pathByType().entrySet()) {
+            String type = entry.getKey();
+            assertEquals(entry.getValue(), PropertyAliases.resolve(type, aliasCase.alias()),
+                         type + " " + aliasCase.alias());
+            assertEquals(entry.getValue(),
+                         PropertyAliases.resolveForWrite(type, aliasCase.alias()),
+                         type + " " + aliasCase.alias() + " (write)");
+            assertDoesNotThrow(() -> PropertyAliases.resolveForWrite(type, entry.getValue()),
+                               type + " raw " + entry.getValue() + " must stay writable");
+            assertDoesNotThrow(() -> PropertyPath.typeOf(
+               PropertyAliases.forType(type).modelClass(), entry.getValue()), entry.getValue());
+            checked++;
+         }
+      }
+
+      assertEquals(88, checked);
+   }
+
+   /**
+    * Registered-type coverage: an alias is on exactly the listed types among the nine input and
+    * output types -- present where the UI shows the option and Java applies it, absent
+    * everywhere else (where a short name would advertise a no-op).
+    */
+   @Test
+   void formAndOutputAliasesAreRegisteredOnExactlyTheListedTypes() {
+      for(AliasCase aliasCase : FORM_OUTPUT_ALIASES) {
+         for(String type : FORM_OUTPUT_TYPES) {
+            assertEquals(aliasCase.pathByType().containsKey(type),
+                         PropertyAliases.forType(type).aliases().containsKey(aliasCase.alias()),
+                         "'" + aliasCase.alias() + "' registered on " + type);
+         }
+      }
+   }
+
+   /**
+    * Each alias path is writable on the real dialog-model shape and reads back what was
+    * written, the way {@code set_assembly_properties} followed by {@code
+    * get_assembly_properties(raw: true)} sees it. Intermediate panes the composer service
+    * populates on every read are populated here the same way.
+    */
+   @Test
+   void formAndOutputAliasesRoundTripOnTheRealModelShapes() throws Exception {
+      for(AliasCase aliasCase : FORM_OUTPUT_ALIASES) {
+         for(Map.Entry<String, String> entry : aliasCase.pathByType().entrySet()) {
+            Class<?> modelClass = PropertyAliases.forType(entry.getKey()).modelClass();
+            Object model = modelClass == ImagePropertyDialogModel.class
+               ? ImagePropertyDialogModel.builder().build()
+               : modelClass.getDeclaredConstructor().newInstance();
+            String path = PropertyAliases.resolveForWrite(entry.getKey(), aliasCase.alias());
+            populateIntermediatePanes(model, path);
+            Object written = PropertyPath.set(model, path, aliasCase.value());
+
+            assertEquals(aliasCase.value(), PropertyPath.get(written, path),
+                         entry.getKey() + " " + aliasCase.alias());
+         }
+      }
+   }
+
+   private static void populateIntermediatePanes(Object root, String path) throws Exception {
+      String[] segments = path.split("\\.");
+      Object current = root;
+
+      for(int i = 0; i < segments.length - 1; i++) {
+         Object child = PropertyPath.get(current, segments[i]);
+
+         if(child == null) {
+            Class<?> type = PropertyPath.typeOf(current.getClass(), segments[i]);
+            child = type.getDeclaredConstructor().newInstance();
+            PropertyPath.set(current, segments[i], child);
+         }
+
+         current = child;
+      }
+   }
+
+   /**
+    * The check box has no write-back Column, Row or Write Back to Storage (hidden by the dialog,
+    * refused by bug #78579's guard) and so advertises none of them; it keeps the Target, whose
+    * tree is variables-only (VSInputService.java:592), through {@code writeBackTable}, which
+    * AssemblyPropertyService refuses unless it names a variable (bug #80464 PR3).
+    */
+   @Test
+   void checkboxAdvertisesOnlyTheWriteBackTarget() {
+      Map<String, String> aliases = PropertyAliases.forType("checkbox").aliases();
+
+      for(String dead : List.of("writeBackColumn", "writeBackRow", "writeBackDirectly",
+                                "columnValue", "rowValue"))
+      {
+         assertFalse(aliases.containsKey(dead), dead);
+      }
+
+      assertEquals("dataInputPaneModel.table", aliases.get("writeBackTable"));
+   }
+
+   /**
+    * Names deliberately NOT registered: {@code noDefault} is never read by VSInputService (the
+    * Composer just clears the default value), so registering it would be the "exposes but does
+    * nothing" trap.
+    */
+   @Test
+   void deferredOrDeadNamesAreNotRegisteredOnAnyInputOrOutputType() {
+      for(String type : FORM_OUTPUT_TYPES) {
+         for(String name : List.of("noDefault"))
+         {
+            assertFalse(PropertyAliases.forType(type).aliases().containsKey(name),
+                        name + " on " + type);
+         }
+      }
+   }
+
+   /**
+    * The embedded list items are String arrays, so they are outside the scalar round-trip table:
+    * registered on exactly the three list types, resolving to the variable list's own fields,
+    * coerced from a JSON array and refusing a bare string (the plugin's `value` key is one letter
+    * from the plain names, hence the static prefix).
+    */
+   @Test
+   void staticListItemAliasesAreRegisteredOnTheThreeListTypesAndTakeArrays() throws Exception {
+      for(String type : FORM_OUTPUT_TYPES) {
+         boolean list = List.of("checkbox", "radiobutton", "combobox").contains(type);
+
+         for(String name : List.of("staticLabels", "staticValues")) {
+            assertEquals(list, PropertyAliases.forType(type).aliases().containsKey(name),
+                         name + " on " + type);
+         }
+
+         assertFalse(PropertyAliases.forType(type).aliases().containsKey("labels"), type);
+         assertFalse(PropertyAliases.forType(type).aliases().containsKey("values"), type);
+
+         if(!list) {
+            continue;
+         }
+
+         Class<?> modelClass = PropertyAliases.forType(type).modelClass();
+         String editor = PropertyAliases.resolve(type, "embedded");
+         editor = editor.substring(0, editor.lastIndexOf('.')) + ".variableListDialogModel.";
+         assertEquals(editor + "labels", PropertyAliases.resolveForWrite(type, "staticLabels"));
+         assertEquals(editor + "values", PropertyAliases.resolveForWrite(type, "staticValues"));
+
+         Object model = modelClass.getDeclaredConstructor().newInstance();
+         String path = PropertyAliases.resolveForWrite(type, "staticLabels");
+         populateIntermediatePanes(model, path);
+         Object written = PropertyPath.set(model, path, List.of("A", "B"));
+         assertArrayEquals(new String[] { "A", "B" }, (String[]) PropertyPath.get(written, path),
+                           type);
+
+         String message = assertThrows(IllegalArgumentException.class,
+            () -> PropertyPath.set(model, path, "A")).getMessage();
+         assertTrue(message.contains("JSON array"), message);
+      }
+   }
+
+   /** The raw paths the new aliases name are still live where they are registered. */
+   @Test
+   void theNewAliasPathsAreNotRefusedAsDeadOnTheirRegisteredTypes() {
+      for(AliasCase aliasCase : FORM_OUTPUT_ALIASES) {
+         for(Map.Entry<String, String> entry : aliasCase.pathByType().entrySet()) {
+            assertFalse(refused(entry.getKey(), entry.getValue()),
+                        entry.getKey() + " " + entry.getValue());
+         }
+      }
+   }
+
+   /**
+    * The new aliases land on paths that existing guards key on, so those guards fire for the
+    * short name too (they are judged on the resolved path, not the caller's key). The labelGap
+    * range check and the list sortType domain are driven here directly; the Image popComponent
+    * reference check is pinned by its registered suffix, because it needs a live viewsheet to
+    * run end to end.
+    */
+   @Test
+   void existingGuardsFireThroughTheNewAliases() throws Exception {
+      for(String type : List.of("combobox", "slider", "spinner", "textinput")) {
+         String path = PropertyAliases.resolveForWrite(type, "labelGap");
+         assertThrows(IllegalArgumentException.class,
+                      () -> AssemblyPropertyService.requireLabelGapInRange("labelGap", path, 5000),
+                      type);
+         assertDoesNotThrow(
+            () -> AssemblyPropertyService.requireLabelGapInRange("labelGap", path, 12), type);
+      }
+
+      Method canonical = AssemblyPropertyService.class.getDeclaredMethod(
+         "canonicalIntEnum", String.class, String.class, Object.class);
+      canonical.setAccessible(true);
+
+      for(String type : List.of("checkbox", "combobox", "radiobutton")) {
+         String path = PropertyAliases.resolveForWrite(type, "sortType");
+         assertEquals(2, canonical.invoke(null, type, path, "descending"), type);
+         java.lang.reflect.InvocationTargetException thrown = assertThrows(
+            java.lang.reflect.InvocationTargetException.class,
+            () -> canonical.invoke(null, type, path, "bogus"), type);
+         assertInstanceOf(IllegalArgumentException.class, thrown.getCause(), type);
+      }
+
+      java.lang.reflect.Field fields =
+         AssemblyPropertyService.class.getDeclaredField("REFERENCE_FIELDS");
+      fields.setAccessible(true);
+      String imagePop = PropertyAliases.resolveForWrite("image", "popComponent");
+      boolean covered = false;
+
+      for(Object field : (List<?>) fields.get(null)) {
+         Method suffix = field.getClass().getDeclaredMethod("suffix");
+         suffix.setAccessible(true);
+         covered |= imagePop.endsWith((String) suffix.invoke(field));
+      }
+
+      assertTrue(covered, imagePop);
+   }
+
+   private static final String CB_EDITOR = ".listValuesPaneModel.comboBoxEditorModel.";
+
+   /** type -> the raw ComboBox-only paths that type does not apply, in that type's own shape. */
+   private static Map<String, List<String>> comboBoxOnlyPaths() {
+      Map<String, List<String>> map = new java.util.LinkedHashMap<>();
+      String[] editor = {"calendar", "serverTZ", "minDate", "maxDate", "defaultValue"};
+
+      for(String type : List.of("checkbox", "radiobutton")) {
+         String prefix = type.equals("checkbox") ? CHECKBOX : RADIO;
+         List<String> paths = new ArrayList<>(List.of(
+            prefix + ".generalPropPaneModel.basicGeneralPaneModel.editable",
+            "dataInputPaneModel.queryDateFormat", "dataInputPaneModel.dateFormatPattern"));
+
+         for(String field : editor) {
+            paths.add(prefix + CB_EDITOR + field);
+         }
+
+         map.put(type, paths);
+      }
+
+      for(Map.Entry<String, String> entry : Map.of(
+         "spinner", "spinnerGeneralPaneModel", "textinput", "textInputGeneralPaneModel",
+         "slider", "sliderGeneralPaneModel").entrySet())
+      {
+         map.put(entry.getKey(), List.of(
+            entry.getValue() + ".generalPropPaneModel.basicGeneralPaneModel.editable",
+            "dataInputPaneModel.queryDateFormat", "dataInputPaneModel.dateFormatPattern"));
+      }
+
+      for(String type : List.of("gauge", "text", "image")) {
+         // derived from the registry (the output family nests outputGeneralPaneModel), not typed
+         String enabled = PropertyAliases.resolve(type, "enabled");
+         String editable = enabled.substring(0, enabled.length() - "enabled".length()) +
+            "basicGeneralPaneModel.editable";
+         assertDoesNotThrow(() -> PropertyPath.typeOf(
+            PropertyAliases.forType(type).modelClass(), editable), editable);
+         map.put(type, List.of(editable));
+      }
+
+      return map;
+   }
+
+   /**
+    * Editable, the date-format pair and the calendar editor fields are applied by the ComboBox
+    * setters only, so every other input/output type refuses the raw path with the read-only
+    * message (it used to report success and change nothing). The ComboBox accepts them all.
+    */
+   @Test
+   void comboBoxOnlyFieldsAreRefusedOnTheOtherInputAndOutputTypes() {
+      int checked = 0;
+
+      for(Map.Entry<String, List<String>> entry : comboBoxOnlyPaths().entrySet()) {
+         for(String path : entry.getValue()) {
+            String message = refusal(entry.getKey(), path);
+            assertTrue(message.contains("is read-only on " + entry.getKey()) &&
+                       message.contains("ComboBox only"),
+                       entry.getKey() + " " + path + ": " + message);
+            checked++;
+         }
+      }
+
+      assertEquals(2 * 8 + 3 * 3 + 3, checked);
+
+      for(String field : List.of("calendar", "serverTZ", "minDate", "maxDate", "defaultValue")) {
+         assertDoesNotThrow(() -> PropertyAliases.resolveForWrite("combobox", field), field);
+         assertDoesNotThrow(() -> PropertyAliases.resolveForWrite(
+            "combobox", COMBOBOX + CB_EDITOR + field), field);
+      }
+
+      assertDoesNotThrow(() -> PropertyAliases.resolveForWrite("combobox", "editable"));
+   }
+
+   /** Select First Item is a CheckBox-only write: refused on RadioButton and ComboBox. */
+   @Test
+   void selectFirstItemIsRefusedOnRadioButtonAndComboBoxButNotCheckBox() {
+      for(String type : List.of("radiobutton", "combobox")) {
+         String prefix = type.equals("radiobutton") ? RADIO : COMBOBOX;
+         String message = refusal(type, prefix + ".listValuesPaneModel.selectFirstItem");
+         assertTrue(message.contains("is read-only on " + type) &&
+                    message.contains("CheckBox only"), message);
+      }
+
+      assertDoesNotThrow(() -> PropertyAliases.resolveForWrite("checkbox", "selectFirstItem"));
+   }
+
+   /** Editable resolves to the live editable flag, never to the misnamed ...enabled leftover. */
+   @Test
+   void editableAliasIsTheEditableFlagNotTheMisnamedEnabledOne() {
+      String path = PropertyAliases.resolve("combobox", "editable");
+      assertTrue(path.endsWith("basicGeneralPaneModel.editable"), path);
+      assertFalse(PropertyAliases.resolve("combobox", "enabled")
+                     .contains("basicGeneralPaneModel"));
+   }
+
+   /**
+    * titleHeight is read back by an explicit set of types; on any other type that registers the
+    * size pane a raw write is refused instead of being a silent no-op, over every size-pane type.
+    */
+   @Test
+   void rawTitleHeightIsRefusedExactlyOnTypesThatIgnoreIt() {
+      int refusedCount = 0;
+
+      for(String type : SIZE_POSITION_TYPES) {
+         String path = sizePositionPath(type, "titleHeight");
+
+         if(path == null) {
+            continue;
+         }
+
+         boolean live = SIZE_POSITION_LIVE.get("titleHeight").contains(type);
+         assertEquals(!live, refused(type, path), type + " " + path);
+         refusedCount += live ? 0 : 1;
+      }
+
+      assertTrue(refusedCount >= 10, "refused " + refusedCount);
+
+      for(String type : List.of("combobox", "spinner", "textinput", "gauge", "text", "image")) {
+         assertTrue(refusal(type, sizePositionPath(type, "titleHeight"))
+                       .contains("is read-only on " + type), type);
+      }
+
+      for(String type : List.of("checkbox", "radiobutton")) {
+         assertDoesNotThrow(() -> PropertyAliases.resolveForWrite(type, "titleHeight"), type);
+      }
+   }
+
+   /**
+    * The plugin pre-validates the bare key {@code labelPosition} (propertyTools.ts), so the
+    * server alias must carry exactly that name and the Composer's four positions.
+    */
+   @Test
+   void labelPositionAliasNameMatchesTheKeyThePluginPrevalidates() {
+      for(String type : List.of("combobox", "slider", "spinner", "textinput")) {
+         assertEquals("inputLabelPaneModel.labelPosition",
+                      PropertyAliases.resolve(type, "labelPosition"), type);
+      }
+
+      for(String type : List.of("checkbox", "radiobutton", "gauge", "text", "image")) {
+         assertFalse(PropertyAliases.forType(type).aliases().containsKey("labelPosition"), type);
+      }
+   }
+
+   // ── Bug 81050: a typo'd pane prefix is an unknown property, not a read-only field ──────────
+
+   private static String writeWithModel(String type, String key) {
+      return PropertyAliases.resolveForWrite(
+         type, key, PropertyAliases.forType(type).modelClass(), null);
+   }
+
+   @Test
+   void aTypoedPanePrefixIsReportedUnknownNotReadOnly() {
+      for(String[] c : new String[][] {
+         { "slider", "bogusPaneModel.sizePositionPaneModel.cellHeight" },
+         { "slider", "bogusPaneModel.sizePositionPaneModel.locked" },
+         { "text", "bogus.locked" },
+         { "chart", "bogus.chartTargetLinesPaneModel.chartTargets" },
+         { "slider", "bogusPaneModel.foo" } })
+      {
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> writeWithModel(c[0], c[1]), c[1]);
+         assertTrue(thrown.getMessage().contains("'bogus"), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains("does not exist"), thrown.getMessage());
+         assertFalse(thrown.getMessage().contains("read-only"), thrown.getMessage());
+         assertFalse(thrown.getMessage().contains("getter/setter"), thrown.getMessage());
+      }
+   }
+
+   @Test
+   void realReadOnlyPathsKeepTheirRefusalWhenTheModelIsChecked() {
+      for(String[] c : new String[][] {
+         { "slider", "sliderGeneralPaneModel.sizePositionPaneModel.cellHeight", "read-only" },
+         { "chart", "hierarchyPropertyPaneModel.dimensions", "" },
+         { "crosstab", "hierarchyPropertyPaneModel.dimensions", "" },
+         { "chart", "chartAdvancedPaneModel.chartTargetLinesPaneModel.chartTargets",
+           "add_chart_target_line" },
+         { "sheet", "vsScriptPane.onInit", "" } })
+      {
+         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+            () -> writeWithModel(c[0], c[1]), c[0] + " " + c[1]);
+         assertFalse(thrown.getMessage().contains("does not exist"), thrown.getMessage());
+         assertTrue(thrown.getMessage().contains(c[2]), thrown.getMessage());
+      }
+   }
+
+   @Test
+   void theModelCheckLeavesAliasesAndRealWritablePathsAlone() {
+      String visible = PropertyAliases.resolve("slider", "visible");
+      assertDoesNotThrow(() -> writeWithModel("slider", "visible"));
+      assertDoesNotThrow(() -> writeWithModel("slider", visible));
+   }
+
+   // ── bug #81419: the remaining Properties-dialog settings get a name ──────────────────────
+   //
+   // The axis is assembly type x dialog control. Each row is a control the type's apply method
+   // reads back, so the table is the specification: a type missing a name fails, and the
+   // negative direction (a name leaking onto a type that ignores the control) is covered by
+   // titleHeightIsNotAliasedOnTypesThatDoNotApplyIt and the dead-field tests above.
+
+   private static final String PADDING_SIDES = "top,left,bottom,right";
+
+   /** Every type that applies Title Height names it; a type added to the live set cannot go unnamed. */
+   @Test
+   void everyTypeThatAppliesTitleHeightNamesIt() {
+      for(String type : SIZE_POSITION_LIVE.get("titleHeight")) {
+         String path = sizePositionPath(type, "titleHeight");
+         assertNotNull(path, type);
+         assertEquals(path, PropertyAliases.forType(type).aliases().get("titleHeight"), type);
+         assertEquals(path, PropertyAliases.resolveForWrite(type, "titleHeight"), type);
+      }
+   }
+
+   @Test
+   void namesTheRemainingPropertiesDialogSettings() {
+      Map<String, Map<String, String>> expected = new java.util.LinkedHashMap<>();
+      // padding: text already had it; chart and gauge share the pane
+      for(String side : PADDING_SIDES.split(",")) {
+         String name = "padding" + Character.toUpperCase(side.charAt(0)) + side.substring(1);
+         expected.put(name + "@chart", Map.of("chart",
+            "chartGeneralPaneModel.paddingPaneModel." + side));
+         expected.put(name + "@gauge", Map.of("gauge",
+            "gaugeGeneralPaneModel.paddingPaneModel." + side));
+         expected.put(name + "@text", Map.of("text",
+            "textGeneralPaneModel.paddingPaneModel." + side));
+      }
+
+      expected.put("drillEnabled@chart", Map.of("chart", "chartAdvancedPaneModel.enableDrilling"));
+      expected.put("drillEnabled@crosstab",
+                   Map.of("crosstab", "crosstabAdvancedPaneModel.drillEnabled"));
+      expected.put("dateComparisonEnabled@chart",
+                   Map.of("chart", "chartAdvancedPaneModel.dateComparisonEnabled"));
+      expected.put("dateComparisonEnabled@crosstab",
+                   Map.of("crosstab", "crosstabAdvancedPaneModel.dateComparisonEnabled"));
+      expected.put("trendLineMeasures@chart",
+                   Map.of("chart", "chartLinePaneModel.trendLineMeasures"));
+      expected.put("combinedTip@chart", Map.of("chart",
+         "chartGeneralPaneModel.tipPaneModel.tipCustomizeDialogModel.combinedTip"));
+      expected.put("trailerRowCount@calctable",
+                   Map.of("calctable", "calcTableAdvancedPaneModel.trailerRowCount"));
+      expected.put("trailerColCount@calctable",
+                   Map.of("calctable", "calcTableAdvancedPaneModel.trailerColCount"));
+      expected.put("bottomTabs@tab", Map.of("tab", "tabGeneralPaneModel.bottomTabs"));
+
+      String preview = "imageGeneralPaneModel.staticImagePaneModel.imagePreviewPaneModel.";
+      String groupPreview =
+         "groupContainerGeneralPane.staticImagePane.imagePreviewPaneModel.";
+      expected.put("staticImage@image", Map.of("image", preview + "selectedImage"));
+      expected.put("animateGIF@image", Map.of("image", preview + "animateGifImage"));
+      expected.put("staticImageAlpha@image", Map.of("image", preview + "alpha"));
+      expected.put("staticImage@groupcontainer",
+                   Map.of("groupcontainer", groupPreview + "selectedImage"));
+      expected.put("animateGIF@groupcontainer",
+                   Map.of("groupcontainer", groupPreview + "animateGifImage"));
+      expected.put("alpha@groupcontainer",
+                   Map.of("groupcontainer", groupPreview + "alpha"));
+      expected.put("dynamicImage@image", Map.of("image",
+         "imageAdvancedPaneModel.dynamicImagePaneModel.dynamicImageSelected"));
+      expected.put("dynamicImageValue@image", Map.of("image",
+         "imageAdvancedPaneModel.dynamicImagePaneModel.dynamicImageValue"));
+
+      for(Map.Entry<String, String> scale : Map.of(
+         "scaleImage", "scaleImageChecked", "maintainAspectRatio", "maintainAspectRatio",
+         "tile", "tile", "cellGridTop", "top", "cellGridLeft", "left",
+         "cellGridBottom", "bottom", "cellGridRight", "right").entrySet())
+      {
+         expected.put(scale.getKey() + "@groupcontainer",
+                      Map.of("groupcontainer", "imageScalePane." + scale.getValue()));
+      }
+
+      int checked = 0;
+
+      for(Map.Entry<String, Map<String, String>> entry : expected.entrySet()) {
+         String alias = entry.getKey().substring(0, entry.getKey().indexOf('@'));
+
+         for(Map.Entry<String, String> typePath : entry.getValue().entrySet()) {
+            assertEquals(typePath.getValue(),
+                         PropertyAliases.resolveForWrite(typePath.getKey(), alias),
+                         alias + " on " + typePath.getKey());
+            assertFalse(refused(typePath.getKey(), typePath.getValue()),
+                        typePath.getValue() + " must stay writable by its raw path");
+            checked++;
+         }
+      }
+
+      assertEquals(expected.size(), checked);
+   }
+
+   /** The dialog's Title Height is not an assembly-wide setting: types that ignore it stay refused. */
+   @Test
+   void theNewNamesDoNotLeakOntoTypesThatIgnoreTheControl() {
+      for(String type : List.of("gauge", "text", "image", "slider", "tab", "groupcontainer")) {
+         assertFalse(PropertyAliases.forType(type).aliases().containsKey("titleHeight"), type);
+      }
+
+      // trailer counts are a calc table's; a crosstab/table has no such control
+      for(String type : List.of("table", "crosstab")) {
+         assertFalse(PropertyAliases.forType(type).aliases().containsKey("trailerRowCount"), type);
+      }
+
+      // the popup's alpha stays the image's "alpha"; the static image's opacity has its own name
+      assertEquals("imageAdvancedPaneModel.alpha", PropertyAliases.resolveForWrite("image", "alpha"));
+      // the group container names its background image alpha "alpha" (bug #81420)
+      assertEquals("groupContainerGeneralPane.staticImagePane.imagePreviewPaneModel.alpha",
+                   PropertyAliases.resolveForWrite("groupcontainer", "alpha"));
+   }
+
+   /** Bug #81681: the Advanced tab options of table, crosstab and calc table carry their captions. */
+   @Test
+   void advancedTabOptionsCarryTheirComposerCaptions() {
+      assertEquals("Compute Trend and Comparison for Totals", PropertyAliases.labelFor("calculateTotal"));
+      assertEquals("Enable Ad Hoc Editing", PropertyAliases.labelFor("enableAdhoc"));
+      assertEquals("Fill Blank Cell With Zero", PropertyAliases.labelFor("fillBlankWithZero"));
+      assertEquals("Summary Cells Side By Side", PropertyAliases.labelFor("summarySideBySide"));
+      assertEquals("Shrink To Fit", PropertyAliases.labelFor("shrink"));
+      assertEquals("Merge Expanded Cells", PropertyAliases.labelFor("mergeSpan"));
+      assertEquals("Enable Table Editing", PropertyAliases.labelFor("form"));
+      assertEquals("Header Rows", PropertyAliases.labelFor("headerRowCount"));
+
+      // every Advanced option a crosstab registers is captioned, none left null
+      for(String name : List.of("calculateTotal", "enableAdhoc", "fillBlankWithZero",
+                                "summarySideBySide", "shrink", "mergeSpan", "sortOthersLast",
+                                "drillEnabled", "dateComparisonEnabled"))
+      {
+         assertTrue(PropertyAliases.forType("crosstab").aliases().containsKey(name), name);
+         assertNotNull(PropertyAliases.labelFor(name), name);
+      }
+   }
+
+   @Test
+   void captionsTheNamesThatAreNotTheDialogWords() {
+      for(String name : List.of("drillEnabled", "dateComparisonEnabled", "combinedTip",
+                                "staticImage", "staticImageAlpha"))
+      {
+         assertNotNull(PropertyAliases.labelFor(name), name);
+      }
+
+      assertEquals("Enable Drilling", PropertyAliases.labelFor("drillEnabled"));
+      assertEquals("Enable Date Comparison", PropertyAliases.labelFor("dateComparisonEnabled"));
+   }
+
+   /**
+    * The dialog refuses a title height of 0 or less and a negative inset; StyleBI clamps the
+    * first to 0 and stores the second, both reporting success. The guard is keyed on the path
+    * suffix, so it fires for the short name, the raw path, and the types that already had the
+    * alias.
+    */
+   @Test
+   void refusesATitleHeightBelowOneAndANegativePadding() {
+      List<String[]> titleHeights = new java.util.ArrayList<>();
+
+      for(String type : SIZE_POSITION_LIVE.get("titleHeight")) {
+         titleHeights.add(new String[] { type, "titleHeight" });
+         titleHeights.add(new String[] { type, sizePositionPath(type, "titleHeight") });
+      }
+
+      for(String[] c : titleHeights) {
+         String path = PropertyAliases.resolveForWrite(c[0], c[1]);
+
+         for(Object bad : new Object[] { 0, -4, "-1", 0.0 }) {
+            Exception e = assertThrows(IllegalArgumentException.class,
+               () -> AssemblyPropertyService.requirePositiveTitleHeight(c[1], path, bad),
+               c[0] + " " + c[1] + " " + bad);
+            assertTrue(e.getMessage().contains(c[1]), e.getMessage());
+         }
+
+         assertDoesNotThrow(
+            () -> AssemblyPropertyService.requirePositiveTitleHeight(c[1], path, 1), c[0]);
+         assertDoesNotThrow(
+            () -> AssemblyPropertyService.requirePositiveTitleHeight(c[1], path, "33"), c[0]);
+      }
+
+      for(String type : List.of("chart", "gauge", "text")) {
+         for(String side : List.of("paddingTop", "paddingLeft", "paddingBottom", "paddingRight")) {
+            String path = PropertyAliases.resolveForWrite(type, side);
+
+            for(Object bad : new Object[] { -1, "-7", -0.5 }) {
+               Exception e = assertThrows(IllegalArgumentException.class,
+                  () -> AssemblyPropertyService.requireNonNegativePadding(side, path, bad),
+                  type + " " + side + " " + bad);
+               assertTrue(e.getMessage().contains(side), e.getMessage());
+            }
+
+            assertDoesNotThrow(
+               () -> AssemblyPropertyService.requireNonNegativePadding(side, path, 0), type);
+            assertDoesNotThrow(
+               () -> AssemblyPropertyService.requireNonNegativePadding(side, path, 12), type);
+            // a non-numeric value is left to the model's own type handling, which names it
+            assertDoesNotThrow(
+               () -> AssemblyPropertyService.requireNonNegativePadding(side, path, "abc"), type);
+         }
+      }
+
+      // untouched: other paths are not judged by either guard
+      assertDoesNotThrow(() -> AssemblyPropertyService.requirePositiveTitleHeight(
+         "width", "chartGeneralPaneModel.sizePositionPaneModel.width", -3));
+      assertDoesNotThrow(() -> AssemblyPropertyService.requireNonNegativePadding(
+         "top", "chartGeneralPaneModel.sizePositionPaneModel.top", -3));
+   }
+
+   @Test
+   void refusesANegativeTrailerCountOnly() {
+      for(String name : List.of("trailerRowCount", "trailerColCount")) {
+         String path = PropertyAliases.resolveForWrite("calctable", name);
+         assertThrows(IllegalArgumentException.class,
+                      () -> AssemblyPropertyService.requireNonNegativeTrailerCount(name, path, -1));
+         assertDoesNotThrow(
+            () -> AssemblyPropertyService.requireNonNegativeTrailerCount(name, path, 0));
+         assertDoesNotThrow(
+            () -> AssemblyPropertyService.requireNonNegativeTrailerCount(name, path, 2));
+      }
+
+      // the header counts keep their existing behaviour
+      assertDoesNotThrow(() -> AssemblyPropertyService.requireNonNegativeTrailerCount(
+         "headerRowCount", "calcTableAdvancedPaneModel.headerRowCount", -1));
+   }
+
+   /** An unknown trend line measure is dropped by the model's complement logic, so it is refused. */
+   @Test
+   void refusesATrendLineMeasureTheChartDoesNotHave() {
+      inetsoft.web.composer.model.vs.ChartPropertyDialogModel model =
+         new inetsoft.web.composer.model.vs.ChartPropertyDialogModel();
+      inetsoft.web.composer.model.vs.ChartLinePaneModel line =
+         new inetsoft.web.composer.model.vs.ChartLinePaneModel();
+      line.setMeasures(new String[] { "Sales", "Cost" });
+      model.setChartLinePaneModel(line);
+
+      String path = PropertyAliases.resolveForWrite("chart", "trendLineMeasures");
+      Object written = PropertyPath.set(model, path, new String[] { "Sales", "Margin" });
+
+      Exception e = assertThrows(IllegalArgumentException.class,
+         () -> AssemblyPropertyService.requireKnownTrendLineMeasures(written));
+      assertTrue(e.getMessage().contains("Margin") && e.getMessage().contains("Sales") &&
+                 e.getMessage().contains("Cost"), e.getMessage());
+
+      Object valid = PropertyPath.set(model, path, new String[] { "Cost" });
+      assertDoesNotThrow(() -> AssemblyPropertyService.requireKnownTrendLineMeasures(valid));
+      Object none = PropertyPath.set(model, path, new String[0]);
+      assertDoesNotThrow(() -> AssemblyPropertyService.requireKnownTrendLineMeasures(none));
+   }
+
+   /** Turning date comparison off discards the stored comparison, and the write says so. */
+   @Test
+   void saysSoWhenDateComparisonIsTurnedOff() {
+      for(String type : List.of("chart", "crosstab")) {
+         String path = PropertyAliases.resolveForWrite(type, "dateComparisonEnabled");
+         Object model = "chart".equals(type) ?
+            chartModelWithDateComparison(false) : crosstabModelWithDateComparison(false);
+         String note = AssemblyPropertyService.dateComparisonOffNote(List.of(path), model);
+         assertNotNull(note, type);
+         assertTrue(note.contains("set_date_comparison"), note);
+         // marked as a note on the write's effect, so the plugin does not frame it as a script failure
+         assertTrue(note.startsWith(AssemblyPropertyService.PROPERTY_NOTE_PREFIX), note);
+
+         Object on = "chart".equals(type) ?
+            chartModelWithDateComparison(true) : crosstabModelWithDateComparison(true);
+         assertNull(AssemblyPropertyService.dateComparisonOffNote(List.of(path), on), type);
+         assertNull(AssemblyPropertyService.dateComparisonOffNote(List.of("other.path"), model),
+                    type);
+      }
+   }
+
+   /** The dialog's Alpha is a percentage; StyleBI clamps 500 to 100 and reports success. */
+   @Test
+   void refusesAStaticImageAlphaOutsideZeroToOneHundred() {
+      for(String type : List.of("image", "groupcontainer")) {
+         String name = "image".equals(type) ? "staticImageAlpha" : "alpha";
+         String path = PropertyAliases.resolveForWrite(type, name);
+
+         for(Object bad : new Object[] { 500, 101, -1, "250", 100.5 }) {
+            Exception e = assertThrows(IllegalArgumentException.class,
+               () -> AssemblyPropertyService.requireStaticImageAlphaInRange(
+                  name, path, bad), type + " " + bad);
+            assertTrue(e.getMessage().contains(name) &&
+                       e.getMessage().contains("0 and 100"), e.getMessage());
+         }
+
+         for(Object ok : new Object[] { 0, 60, 100, "75" }) {
+            assertDoesNotThrow(() -> AssemblyPropertyService.requireStaticImageAlphaInRange(
+               name, path, ok), type + " " + ok);
+         }
+      }
+
+      // the image's popup alpha is another pane and is not judged here
+      assertDoesNotThrow(() -> AssemblyPropertyService.requireStaticImageAlphaInRange(
+         "alpha", PropertyAliases.resolveForWrite("image", "alpha"), 500));
+   }
+
+   private static Object chartModelWithDateComparison(boolean enabled) {
+      inetsoft.web.composer.model.vs.ChartPropertyDialogModel model =
+         new inetsoft.web.composer.model.vs.ChartPropertyDialogModel();
+      inetsoft.web.composer.model.vs.ChartAdvancedPaneModel pane =
+         new inetsoft.web.composer.model.vs.ChartAdvancedPaneModel();
+      pane.setDateComparisonEnabled(enabled);
+      model.setChartAdvancedPaneModel(pane);
+      return model;
+   }
+
+   private static Object crosstabModelWithDateComparison(boolean enabled) {
+      inetsoft.web.composer.model.vs.CrosstabPropertyDialogModel model =
+         new inetsoft.web.composer.model.vs.CrosstabPropertyDialogModel();
+      inetsoft.web.composer.model.vs.CrosstabAdvancedPaneModel pane =
+         new inetsoft.web.composer.model.vs.CrosstabAdvancedPaneModel();
+      pane.setDateComparisonEnabled(enabled);
+      model.setCrosstabAdvancedPaneModel(pane);
+      return model;
+   }
+
+   /**
+    * The group container's scale pane (PatchGuards) and background image
+    * (requireKnownSelectedImage) are judged on the resolved path, so the short names reach the
+    * same guards the raw paths do.
+    */
+   @Test
+   void theGroupContainerNamesLandOnThePathsItsGuardsKeyOn() {
+      for(String name : List.of("scaleImage", "maintainAspectRatio", "tile", "cellGridTop",
+                                "cellGridLeft", "cellGridBottom", "cellGridRight"))
+      {
+         assertTrue(PropertyAliases.resolveForWrite("groupcontainer", name)
+            .startsWith("imageScalePane."), name);
+      }
+
+      assertTrue(PropertyAliases.resolveForWrite("groupcontainer", "staticImage")
+         .endsWith(".imagePreviewPaneModel.selectedImage"));
+      assertTrue(PropertyAliases.resolveForWrite("image", "staticImage")
+         .endsWith(".imagePreviewPaneModel.selectedImage"));
+   }
+
+   /**
+    * Bug #81553: the range slider's Advanced > Options size fields are captioned "Slider Size",
+    * "Minimum Increment" and "Maximum Increment" in the Composer, but their aliases (length,
+    * rangeSize, maxRangeSize) read like a pixel length / a size. labelFor must carry the captions.
+    */
+   @Test
+   void rangeSliderSizeFieldsHaveTheComposerUiLabels() {
+      assertEquals("Slider Size", PropertyAliases.labelFor("length"));
+      assertEquals("Minimum Increment", PropertyAliases.labelFor("rangeSize"));
+      assertEquals("Maximum Increment", PropertyAliases.labelFor("maxRangeSize"));
    }
 }

@@ -30,7 +30,7 @@
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"
             [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions">
+            [scriptDefinitions]="scriptTreeModel?.scriptDefinitions" [assemblyName]="assemblyName">
           </calendar-general-pane>
         </ng-template>
       </ng-container>
@@ -43,7 +43,7 @@
       <ng-container ngbNavItem="advancedTab">
         <a ngbNavLink>_#(Advanced)</a>
         <ng-template ngbNavContent>
-          <calendar-advanced-pane [model]="model.calendarAdvancedPaneModel"
+          <calendar-advanced-pane [model]="model.calendarAdvancedPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
             [form]="form.controls['calendarAdvancedPaneForm']"
             [columnTreeRoot]="scriptTreeModel?.columnTree"
             [functionTreeRoot]="scriptTreeModel?.functionTree"

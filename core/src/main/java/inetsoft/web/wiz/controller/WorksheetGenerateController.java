@@ -51,6 +51,14 @@ public class WorksheetGenerateController {
          return generateWsService.generateWs(model, user);
       }
       catch(Exception e) {
+         // a refusal is a 403 with the reason, not a 200 with a failed response
+         inetsoft.web.wiz.WizPermissionDeniedException denied =
+            inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            throw denied;
+         }
+
          GenerateWsResponse generateWsResponse = new GenerateWsResponse();
          generateWsResponse.setErrorMessage(e.getMessage());
          LOG.error("Failed to generate worksheet", e);

@@ -481,15 +481,40 @@ public class WsMergeService {
       return false;
    }
 
+   /**
+    * Whether a bound table's rows are defined by a query it embeds rather than by its
+    * {@link SourceInfo}. A SQL query table ({@link SQLBoundTableAssembly}) keeps its SQL in its
+    * JDBCQuery and a tabular table ({@link TabularTableAssembly}) keeps its endpoint and parameters
+    * in its TabularQuery; for both, the SourceInfo names only the data source. Two such tables on one
+    * data source therefore have equal SourceInfo while returning entirely different rows and
+    * columns, so SourceInfo equality says nothing about whether they can share one table.
+    */
+   private static boolean definedByEmbeddedQuery(BoundTableAssembly table) {
+      return table instanceof SQLBoundTableAssembly || table instanceof TabularTableAssembly;
+   }
+
+   /**
+    * Finds a table in {@code dashWS} that reads the same source as {@code srcTable}, so the two can
+    * share one scan. Matching is by {@link SourceInfo}, which identifies a source only for tables
+    * whose rows the SourceInfo alone defines (a physical table, a named query, a cube). A table
+    * that embeds its own query ({@link #definedByEmbeddedQuery}) is never merged, in either role:
+    * folding it into another table makes its chart query someone else's SQL or endpoint (Bug
+    * #83795: later charts drew empty, "Column not found", in the board PDF). Candidates must also be
+    * the same kind of table as the source, since equal SourceInfo across kinds is coincidence.
+    * Declining is always correct: merging is an optimisation (see {@link #aliasesConflict}).
+    */
    private BoundTableAssembly findMergeableTable(Worksheet dashWS, BoundTableAssembly srcTable) {
       SourceInfo srcInfo = srcTable.getSourceInfo();
 
-      if(srcInfo == null || srcInfo.isEmpty()) {
+      if(srcInfo == null || srcInfo.isEmpty() || definedByEmbeddedQuery(srcTable)) {
          return null;
       }
 
       for(Assembly a : dashWS.getAssemblies()) {
-         if(!(a instanceof BoundTableAssembly candidate)) {
+         if(!(a instanceof BoundTableAssembly candidate) ||
+            candidate.getClass() != srcTable.getClass() ||
+            definedByEmbeddedQuery(candidate))
+         {
             continue;
          }
 

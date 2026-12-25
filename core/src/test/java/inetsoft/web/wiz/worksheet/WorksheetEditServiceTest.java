@@ -28,6 +28,9 @@ import inetsoft.uql.XCondition;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.XAttribute;
+import inetsoft.uql.erm.XEntity;
+import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.web.composer.ws.joins.InnerJoinService;
 import inetsoft.web.wiz.pairing.*;
@@ -78,6 +81,45 @@ class WorksheetEditServiceTest {
 
       assertNull(t.getColumnSelection(false).getAttribute("a"));
       verify(broadcast).broadcastRefresh(eq(rws), eq(SheetType.WORKSHEET), eq("Worksheet/foo-7"), eq(agent));
+   }
+
+   /**
+    * Bug #80379: an agent edit of a worksheet hints the Composer to follow it to that tab; the
+    * undo/redo-style {@code applyOnRuntimeNoCheckpoint} (also used for the bookkeeping steps of an
+    * edit) does not.
+    */
+   @Test
+   void applyHintsTheComposerToFocusTheEditedWorksheet80379() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      SheetAgentBroadcastService broadcast = mock(SheetAgentBroadcastService.class);
+
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-7", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(eq(SheetType.WORKSHEET), eq("Worksheet/foo-7"), eq(agent)))
+         .thenReturn(rws);
+
+      WorksheetEditService svc = new WorksheetEditService(sessions, runtimeAccess, broadcast,
+         mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      svc.apply("TOK", agent, ed -> ed.removeColumn("T", "a"));
+      verify(broadcast, times(1)).focusSheet(rws, "Worksheet/foo-7");
+
+      svc.applyOnRuntime("TOK", agent, r -> null);
+      verify(broadcast, times(2)).focusSheet(rws, "Worksheet/foo-7");
+
+      svc.applyOnRuntimeNoCheckpoint("TOK", agent, r -> null);
+      verify(broadcast, times(2)).focusSheet(any(), any());
    }
 
    /**
@@ -219,6 +261,56 @@ class WorksheetEditServiceTest {
       svc.apply("TOK", agent, ed -> {});
 
       verify(box, never()).refreshColumnSelection(eq("Slow2"), anyBoolean());
+   }
+
+   /**
+    * Bug #81355: every edit used to start another refresh of a table whose earlier refresh had
+    * timed out and was still running, piling up identical queries. Three edits inside the first
+    * refresh's lifetime must leave exactly one refresh of the slow table running.
+    */
+   @Test
+   void refreshAssembliesDoesNotStartAnotherRefreshOfATableThatIsStillRefreshing()
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      TableAssembly slow = TestWorksheets.withGroupSumAndSort(
+         TestWorksheets.nonEmbeddedTableWithColumns(ws, "Slow1", "cust", "amount"),
+         "cust", "amount");
+      ws.addAssembly(slow);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(rws.getAssetQuerySandbox()).thenReturn(box);
+      CountDownLatch release = new CountDownLatch(1);
+      doAnswer(invocation -> {
+         release.await(20, TimeUnit.SECONDS);
+         return null;
+      }).when(box).refreshColumnSelection(eq("Slow1"), anyBoolean());
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-7", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService svc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         mock(InnerJoinService.class));
+
+      try {
+         svc.apply("TOK", agent, ed -> {});
+         svc.apply("TOK", agent, ed -> {});
+         svc.apply("TOK", agent, ed -> {});
+
+         verify(box, times(1)).refreshColumnSelection(eq("Slow1"), anyBoolean());
+      }
+      finally {
+         release.countDown();
+      }
    }
 
    // ---------------------------------------------------------------------------
@@ -548,6 +640,78 @@ class WorksheetEditServiceTest {
       if(ref instanceof ColumnRef cr) {
          assertEquals("alpha", cr.getAlias());
       }
+   }
+
+   @Test
+   void renameColumnToAnAliasedAwayAttributeNamesTheNameAndEveryColumnHoldingIt()
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(
+         ws, "T", "solved_at", "SOLVED_AT", "c");
+      ColumnSelection cs = t.getColumnSelection(false);
+      ((ColumnRef) cs.getAttribute(0)).setAlias("x_over");
+      ((ColumnRef) cs.getAttribute(1)).setAlias("x_exact");
+      t.setColumnSelection(cs, false);
+      ws.addAssembly(t);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-7", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService svc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.renameColumn("T", "c", "solved_at")));
+
+      // names the requested name, the table, the column being renamed and BOTH columns that
+      // keep the original name reserved, on one line
+      assertTrue(ex.getMessage().contains("'solved_at'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("table 'T'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("column 'c'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("'x_over'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("'x_exact'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("columns 'x_over', 'x_exact'"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("already has a column"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("\n"), ex.getMessage());
+      assertNull(((ColumnRef) t.getColumnSelection(false).getAttribute(2)).getAlias());
+   }
+
+   @Test
+   void renameColumnToANameAnotherColumnIsShownUnderSaysItIsADuplicate() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-7", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService svc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.renameColumn("T", "b", "a")));
+
+      // a is visible under that name: a plain duplicate, not an original name behind an alias
+      assertTrue(ex.getMessage().contains("already has a column named 'a'"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("original name"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("source table"), ex.getMessage());
    }
 
    @Test
@@ -2313,5 +2477,159 @@ class WorksheetEditServiceTest {
       RelationalJoinTableAssembly joinA = (RelationalJoinTableAssembly) ws.getAssembly("JoinA");
       assertEquals(2, joinA.getTableAssemblies().length, "a rejected call must not mutate JoinA");
       assertNotNull(joinA.getOperator("CUSTOMERS_A", "CONTACTS_A"));
+   }
+
+   /**
+    * Bug #79692: extending a join by its own name must resolve a key column owned by a MIRROR
+    * member, matching it by attribute name the way add_table_to_join already does.
+    */
+   @Test
+   void addJoinExtendsJoinWhoseKeyColumnLivesOnMirrorMember() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly orders = TestWorksheets.tableWithColumns(ws, "ORDERS", "CUSTOMER_ID", "AMT");
+      EmbeddedTableAssembly k = TestWorksheets.tableWithColumns(ws, "K", "CID", "TAG");
+      EmbeddedTableAssembly customers =
+         TestWorksheets.tableWithColumns(ws, "CUSTOMERS", "CUSTOMER_ID", "NAME");
+      ws.addAssembly(orders);
+      MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "M", orders);
+      ws.addAssembly(mirror);
+      ws.addAssembly(k);
+      ws.addAssembly(customers);
+
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-8", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService svc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         new InnerJoinService(null, null));
+
+      svc.apply("TOK", agent,
+                ed -> ed.addJoin("J", "M", "CUSTOMER_ID", "K", "CID", "INNER", null, null));
+      svc.apply("TOK", agent,
+                ed -> ed.addJoin("J", "J", "CUSTOMER_ID", "CUSTOMERS", "CUSTOMER_ID", "INNER",
+                                 null, null));
+
+      RelationalJoinTableAssembly join = (RelationalJoinTableAssembly) ws.getAssembly("J");
+      assertEquals(3, join.getTableAssemblies().length);
+      assertNotNull(join.getOperator("M", "CUSTOMERS"));
+
+      assertThrows(Exception.class,
+                   () -> svc.apply("TOK", agent,
+                      ed -> ed.addJoin("J", "J", "NO_SUCH_COL", "CUSTOMERS", "CUSTOMER_ID",
+                                       "INNER", null, null)));
+   }
+
+   // ------------------------------------------------------------ add_column on a model table (#81176)
+
+   private static BoundTableAssembly modelTable(Worksheet ws, String... entityAttrs) {
+      BoundTableAssembly t = new BoundTableAssembly(ws, "T");
+      t.setSourceInfo(new SourceInfo(SourceInfo.MODEL, "ds", "lm"));
+      ColumnSelection cs = new ColumnSelection();
+
+      for(String ea : entityAttrs) {
+         String[] s = ea.split("\\.");
+         cs.addAttribute(new ColumnRef(new AttributeRef(s[0], s[1])));
+      }
+
+      t.setColumnSelection(cs);
+      return t;
+   }
+
+   private WorksheetEditService serviceFor(Worksheet ws) throws Exception {
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-7", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+      return new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class),
+         mock(InnerJoinService.class));
+   }
+
+   @Test
+   void addColumnRefusesAnotherEntitysAttributeOnAModelTable81176() throws Exception {
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly t = modelTable(ws, "Order.Date", "Order.Num");
+      ws.addAssembly(t);
+      WorksheetEditService svc = serviceFor(ws);
+
+      PairingException ex = assertThrows(PairingException.class, () ->
+         svc.apply("TOK", TestPrincipals.user("alice", "host-org"),
+                   ed -> ed.addColumn("T", "Customer.Company", null)));
+
+      assertTrue(ex.getMessage().contains("add_table with logicalModel and attributes"),
+                 ex.getMessage());
+      assertEquals(2, t.getColumnSelection(false).getAttributeCount());
+   }
+
+   @Test
+   void addColumnRefusesABareNameOnAModelTable81176() throws Exception {
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly t = modelTable(ws, "Order.Date");
+      ws.addAssembly(t);
+      WorksheetEditService svc = serviceFor(ws);
+
+      assertThrows(PairingException.class, () ->
+         svc.apply("TOK", TestPrincipals.user("alice", "host-org"),
+                   ed -> ed.addColumn("T", "Paid", null)));
+      assertEquals(1, t.getColumnSelection(false).getAttributeCount());
+   }
+
+   /** A logical model "lm" with entity Order holding Date and Paid. */
+   private static XLogicalModel orderModel() {
+      XEntity order = new XEntity("Order");
+      order.addAttribute(new XAttribute("Date", "SA.ORDERS", "DATE", XSchema.DATE));
+      order.addAttribute(new XAttribute("Paid", "SA.ORDERS", "PAID", XSchema.DOUBLE));
+      XLogicalModel model = new XLogicalModel("lm");
+      model.addEntity(order);
+      return model;
+   }
+
+   private void addColumnOnModelTable(String name, XLogicalModel model) throws Exception {
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly t = modelTable(ws, "Order.Date");
+      ws.addAssembly(t);
+      WorksheetEditService svc = serviceFor(ws);
+
+      try(org.mockito.MockedStatic<inetsoft.uql.util.XUtil> xutil =
+             mockStatic(inetsoft.uql.util.XUtil.class, org.mockito.Mockito.CALLS_REAL_METHODS))
+      {
+         xutil.when(() -> inetsoft.uql.util.XUtil.getLogicModel(any(), any())).thenReturn(model);
+         svc.apply("TOK", TestPrincipals.user("alice", "host-org"),
+                   ed -> ed.addColumn("T", name, null));
+      }
+
+      assertEquals(2, t.getColumnSelection(false).getAttributeCount());
+   }
+
+   @Test
+   void addColumnStillRestoresAQualifiedModelAttributeOfAnEntityInTheTable81176() throws Exception {
+      addColumnOnModelTable("Order.Paid", orderModel());
+   }
+
+   @Test
+   void addColumnRefusesAnUnknownAttributeOfAnEntityInTheTable81176() throws Exception {
+      PairingException ex = assertThrows(PairingException.class,
+         () -> addColumnOnModelTable("Order.Bogus", orderModel()));
+      assertTrue(ex.getMessage().contains("add_table with logicalModel and attributes"),
+                 ex.getMessage());
+   }
+
+   @Test
+   void addColumnRefusesAQualifiedNameWhenTheModelCannotBeRead81176() throws Exception {
+      assertThrows(PairingException.class, () -> addColumnOnModelTable("Order.Paid", null));
    }
 }

@@ -42,6 +42,7 @@ import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.profile.ProfileUtils;
 import inetsoft.util.script.ScriptEnv;
 import inetsoft.util.script.ScriptException;
+import inetsoft.util.script.UndefinedNameException;
 import inetsoft.web.composer.model.vs.HyperlinkModel;
 import inetsoft.web.composer.vs.objects.controller.VSTableService;
 import inetsoft.web.viewsheet.command.LoadTableDataCommand;
@@ -50,6 +51,7 @@ import inetsoft.web.viewsheet.event.table.BaseTableEvent;
 import inetsoft.web.viewsheet.model.VSFormatModel;
 import inetsoft.web.viewsheet.model.table.BaseTableCellModel;
 import inetsoft.web.viewsheet.model.table.BaseTableModel;
+import inetsoft.web.viewsheet.model.table.DrillLevel;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import org.slf4j.Logger;
@@ -361,7 +363,12 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          dispatcher.sendCommand(scmd);
       }
       catch(Throwable ex) {
-         while(ex instanceof RuntimeException && ex.getCause() != null) {
+         // An undefined name is thrown as ScriptException(UndefinedNameException); stop on that
+         // ScriptException so it is reported like any other script failure (Bug #80820).
+         while(ex instanceof RuntimeException && ex.getCause() != null &&
+               !(ex instanceof ScriptException &&
+                 ex.getCause() instanceof UndefinedNameException))
+         {
             ex = ex.getCause();
          }
 
@@ -874,7 +881,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                   if(ref instanceof VSDimensionRef) {
                      // populate drill level
                      VSDimensionRef dim = (VSDimensionRef) ref;
-                     cell.setDrillLevel(VSUtil.getDrillLevel(dim, crosstabInfo.getXCube()));
+                     cell.setDrillLevel(crosstabInfo.isDrillEnabled()
+                        ? VSUtil.getDrillLevel(dim, crosstabInfo.getXCube()) : DrillLevel.None);
 
                      // setGrouped -- membership was already decided once, at query time, by
                      // the SQL/script expression that produced this row's value (NamedRangeRef),
@@ -944,7 +952,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
                   if(ref instanceof VSDimensionRef) {
                      // populate drill level
                      VSDimensionRef dim = (VSDimensionRef) ref;
-                     cell.setDrillLevel(VSUtil.getDrillLevel(dim, crosstabInfo.getXCube()));
+                     cell.setDrillLevel(crosstabInfo.isDrillEnabled()
+                        ? VSUtil.getDrillLevel(dim, crosstabInfo.getXCube()) : DrillLevel.None);
                      cell.setPeriod(dim.getDates() != null && dim.getDates().length >= 2);
                      // grouped -- membership was already decided once, at query time, by the
                      // SQL/script expression that produced this row's value (NamedRangeRef), so

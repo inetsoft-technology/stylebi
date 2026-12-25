@@ -28,6 +28,7 @@ import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.graph.AxisDescriptor;
+import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.CompositeTextFormat;
@@ -300,10 +301,14 @@ class WizAutoBindingServiceSetChartFormatTest {
 
    @Test
    void aScaleRequestThatReachesAnAxisIsNotReported() throws Exception {
+      // Only a MEASURE ref is a value axis (bug #83836: a dimension on Y, as on a horizontal bar, has
+      // a non-null descriptor but no scale, and used to be counted as an applied axis). A separated
+      // chart's measure is read from its own descriptor.
       AxisDescriptor axis = mock(AxisDescriptor.class);
-      ChartRef yref = mock(ChartRef.class);
+      ChartAggregateRef yref = mock(ChartAggregateRef.class);
       when(yref.getAxisDescriptor()).thenReturn(axis);
       VSChartInfo chartInfo = mock(VSChartInfo.class);
+      when(chartInfo.isSeparatedGraph()).thenReturn(true);
       when(chartInfo.getYFields()).thenReturn(new ChartRef[]{ yref });
       when(info.getVSChartInfo()).thenReturn(chartInfo);
 
@@ -313,7 +318,67 @@ class WizAutoBindingServiceSetChartFormatTest {
       CreateViewsheetResult result = service.setChartFormat(request, null);
 
       verify(axis).setMaximum(1000.0);
+      // The runtime copies of the axis descriptors are rebuilt, or the renderer keeps the old scale.
+      verify(chartInfo).clearRuntime();
+      verify(box).updateAssembly("vs_1");
       assertNull(result.getWarnings());
+   }
+
+   @Test
+   void aScaleRequestOnAChartWhoseYShelfHoldsOnlyADimensionIsReported() throws Exception {
+      // A horizontal bar before the fix: the Y shelf's dimension has a descriptor, so the write was
+      // counted as applied while the chart did not change. With no measure on the X shelf either,
+      // nothing carries a scale and the request is reported.
+      AxisDescriptor axis = mock(AxisDescriptor.class);
+      ChartRef dim = mock(ChartRef.class);
+      when(dim.getAxisDescriptor()).thenReturn(axis);
+      VSChartInfo chartInfo = mock(VSChartInfo.class);
+      when(chartInfo.getYFields()).thenReturn(new ChartRef[]{ dim });
+      when(chartInfo.getXFields()).thenReturn(new ChartRef[0]);
+      when(info.getVSChartInfo()).thenReturn(chartInfo);
+
+      ChartFormatRequest request = titleRequest("visualizations-xyz");
+      request.setYAxisMax(1000.0);
+
+      CreateViewsheetResult result = service.setChartFormat(request, null);
+
+      verify(axis, never()).setMaximum(any());
+      assertEquals("yAxisScale", result.getWarnings().get(0).getOption());
+   }
+
+   @Test
+   void aSharedChartsMeasureIsWrittenOnTheSharedDescriptorNotTheRefsOwn() throws Exception {
+      AxisDescriptor shared = mock(AxisDescriptor.class);
+      AxisDescriptor own = mock(AxisDescriptor.class);
+      ChartAggregateRef yref = mock(ChartAggregateRef.class);
+      when(yref.getAxisDescriptor()).thenReturn(own);
+      VSChartInfo chartInfo = mock(VSChartInfo.class);
+      when(chartInfo.isSeparatedGraph()).thenReturn(false);
+      when(chartInfo.getAxisDescriptor()).thenReturn(shared);
+      when(chartInfo.getYFields()).thenReturn(new ChartRef[]{ yref });
+      when(info.getVSChartInfo()).thenReturn(chartInfo);
+
+      ChartFormatRequest request = titleRequest("visualizations-xyz");
+      request.setYAxisMin(10.0);
+
+      service.setChartFormat(request, null);
+
+      verify(shared).setMinimum(10.0);
+      verify(own, never()).setMinimum(any());
+   }
+
+   @Test
+   void anImpossibleScaleIsRefusedBeforeAnythingIsMutated() throws Exception {
+      VSChartInfo chartInfo = mock(VSChartInfo.class);
+      when(info.getVSChartInfo()).thenReturn(chartInfo);
+      ChartFormatRequest request = titleRequest("visualizations-xyz");
+      request.setYAxisMin(10.0);
+      request.setYAxisMax(10.0);
+
+      assertThrows(IllegalArgumentException.class, () -> service.setChartFormat(request, null));
+
+      verify(info, never()).setTitleValue(anyString());
+      verify(box, never()).clearGraph(anyString());
    }
 
    // ── Axis color (RI-004: regression guard against the axis color painting the series instead) ──

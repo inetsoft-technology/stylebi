@@ -18,6 +18,8 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
+import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
@@ -66,19 +68,34 @@ public class WorksheetReadService {
             tables.add(readTable(t, primary));
          }
          else if(assembly instanceof DefaultVariableAssembly dva) {
-            variables.add(readVariable(dva));
+            variables.add(readVariable(dva, dva.getName().equals(primaryName)));
          }
          else if(assembly instanceof DefaultNamedGroupAssembly nga) {
-            namedGroups.add(readNamedGroup(nga));
+            namedGroups.add(readNamedGroup(nga, nga.getName().equals(primaryName)));
          }
          else if(assembly instanceof MirrorAssembly mirror) {
             // MirrorVariable/NamedGroup/Condition/DateRange assemblies are not subtypes of the
             // Default* classes above; a table mirror is a TableAssembly and is read as one.
-            mirrors.add(readMirror(assembly, mirror));
+            mirrors.add(readMirror(assembly, mirror, assembly.getName().equals(primaryName)));
          }
       }
 
-      return new WorksheetModel(tables, variables, namedGroups, mirrors);
+      return new WorksheetModel(tables, variables, namedGroups, mirrors,
+                                primaryName, readMaxColumns());
+   }
+
+   /**
+    * The organization's column limit, or {@code null} when the setting cannot be read. A
+    * non-numeric {@code max.col.count} makes {@code Util.getOrganizationMaxColumn} throw, and that
+    * must cost the model only this one informational field, not the whole worksheet read.
+    */
+   private static Integer readMaxColumns() {
+      try {
+         return Util.getOrganizationMaxColumn();
+      }
+      catch(NumberFormatException e) {
+         return null;
+      }
    }
 
    /**
@@ -111,11 +128,46 @@ public class WorksheetReadService {
    // Mirrors
    // -------------------------------------------------------------------------
 
-   private WorksheetModel.MirrorModel readMirror(Assembly assembly, MirrorAssembly mirror) {
+   private WorksheetModel.MirrorModel readMirror(Assembly assembly, MirrorAssembly mirror,
+                                                 boolean primary) {
       return new WorksheetModel.MirrorModel(
          assembly.getName(), WorksheetEditService.Editor.assemblyKind(assembly),
-         WorksheetEditService.Editor.mirrorSource(mirror), mirror.isOuterMirror(),
-         mirror.isAutoUpdate());
+         WorksheetEditService.Editor.mirrorSource(mirror), outerScope(mirror),
+         mirror.isOuterMirror(), mirror.isAutoUpdate(), primary);
+   }
+
+   private static String outerScope(MirrorAssembly mirror) {
+      AssetEntry entry = mirror.getEntry();
+
+      if(!mirror.isOuterMirror() || entry == null || entry.getPath() == null) {
+         return null;
+      }
+
+      return entry.getScope() == AssetRepository.USER_SCOPE ? "user" : "global";
+   }
+
+   /**
+    * Where a visible table mirror was copied from, or {@code null} when it is not a
+    * cross-worksheet mirror. A mirror's hidden copies are skipped: a nested mirror's copy is
+    * itself an outer mirror pointing at the next worksheet down, and reporting that on a row the
+    * caller cannot touch would read as a second mirror. The path is the stored entry's, never
+    * decoded from the copy's {@code OUTER_} name, which can disagree after a rename.
+    */
+   private static WorksheetModel.MirrorOf readMirrorOf(TableAssembly t) {
+      if(!(t instanceof MirrorTableAssembly m) || m.isOuter() || !m.isOuterMirror()) {
+         return null;
+      }
+
+      AssetEntry entry = m.getEntry();
+
+      if(entry == null || entry.getPath() == null) {
+         return null;
+      }
+
+      boolean user = entry.getScope() == AssetRepository.USER_SCOPE;
+      IdentityID owner = user ? entry.getUser() : null;
+      return new WorksheetModel.MirrorOf(entry.getPath(), user ? "user" : "global",
+                                         owner == null ? null : owner.getName());
    }
 
    private static Boolean hidden(Assembly assembly) {
@@ -167,7 +219,7 @@ public class WorksheetReadService {
          readReferencedVariables(t),
          mvUpdatePreConditions, mvUpdatePostConditions,
          mvDeletePreConditions, mvDeletePostConditions,
-         t.isMVForceAppendUpdates(), hidden(t));
+         t.isMVForceAppendUpdates(), hidden(t), readMirrorOf(t));
    }
 
    /**
@@ -484,6 +536,7 @@ public class WorksheetReadService {
 
       if(type != null) {
          type = WorksheetMutationSupport.columnType(t, ref, t.isAggregate(), merged);
+         type = aggregateMetadataType(t, ref, type);
       }
 
       String alias = ref.getAlias();
@@ -494,33 +547,84 @@ public class WorksheetReadService {
          expression = exprRef.getExpression();
       }
 
+      WorksheetModel.RangeOptionsModel rangeOptions = null;
+
+      if(ref.getDataRef() instanceof NumericRangeRef numeric &&
+         numeric.getValueRangeInfo() != null)
+      {
+         ValueRangeInfo info = numeric.getValueRangeInfo();
+         InclusiveType inclusive = info.getInclusiveType();
+         rangeOptions = new WorksheetModel.RangeOptionsModel(
+            info.isShowBottomValue(), info.isShowTopValue(), inclusive == InclusiveType.UPPER,
+            inclusive == InclusiveType.NONE ? inclusive.name() : null);
+      }
+
       return new WorksheetModel.ColumnModel(name, type, alias, expression, description,
-                                            ref.isVisible());
+                                            ref.isVisible(), rangeOptions);
+   }
+
+   /**
+    * Bug #79734: a grouped table's output column type flips between the AggregateInfo metadata
+    * (Sum is a double, Count an integer) and the executed result (a Sum over an integer column
+    * comes back as an integer), depending on which of them last rebuilt the public selection.
+    * Always report the AggregateInfo type, the one {@code setColumnSelection} builds the
+    * selection with. Concatenations keep the merged-subtable type {@code columnType} resolves,
+    * and a crosstab's output columns are pivoted at runtime.
+    */
+   private static String aggregateMetadataType(TableAssembly t, ColumnRef ref, String type) {
+      if(!t.isAggregate() || t instanceof ConcatenatedTableAssembly) {
+         return type;
+      }
+
+      AggregateInfo info = t.getAggregateInfo();
+
+      if(info == null || info.isEmpty() || info.isCrosstab()) {
+         return type;
+      }
+
+      GroupRef group = info.getGroup(ref);
+
+      if(group != null) {
+         return group.getDataType();
+      }
+
+      AggregateRef aggregate = info.getAggregate(ref);
+      return aggregate != null ? aggregate.getDataType() : type;
    }
 
    // -------------------------------------------------------------------------
    // Variables
    // -------------------------------------------------------------------------
 
-   private WorksheetModel.VariableModel readVariable(DefaultVariableAssembly dva) {
+   private WorksheetModel.VariableModel readVariable(DefaultVariableAssembly dva, boolean primary) {
       AssetVariable var = dva.getVariable();
 
       if(var == null) {
          return new WorksheetModel.VariableModel(dva.getName(), null, null, null, null,
-                                                 hidden(dva));
+                                                 hidden(dva), primary);
       }
 
       String label = var.getAlias();
       String type = var.getTypeNode() != null ? var.getTypeNode().getType() : null;
       // AssetVariable extends UserVariable; getValueNode() holds the default value.
       XValueNode valueNode = var.getValueNode();
-      String defaultValue = valueNode != null ? valueNode.getValue() != null
-         ? valueNode.getValue().toString() : null : null;
+      Object rawDefault = valueNode != null ? valueNode.getValue() : null;
+      // An expression default is stored as an ExpressionValue; its toString is "Expression[...]",
+      // not the script the caller wrote.
+      boolean expression = rawDefault instanceof ExpressionValue;
+      String defaultValue = rawDefault == null ? null
+         : expression ? ((ExpressionValue) rawDefault).getExpression() : rawDefault.toString();
+      String defaultValueType = rawDefault == null ? null
+         : expression ? WorksheetVariableDefault.EXPRESSION : WorksheetVariableDefault.VALUE;
+      // A wiz-created variable with a type and no default carries a node holding no value, not
+      // no node (UserVariable#setTypeNode creates one); the Composer reads both as None.
+      Boolean none = rawDefault == null ? Boolean.TRUE : null;
 
       // The assembly name, not the inner variable's: they differ for the hidden copy backing a
       // mirror (OUTER..._n), and every write tool resolves the assembly name.
       return new WorksheetModel.VariableModel(dva.getName(), label, type, defaultValue,
-                                              readVariableChoices(var), hidden(dva));
+                                              readVariableChoices(var), hidden(dva), primary,
+                                              defaultValueType, none);
    }
 
    /**
@@ -581,7 +685,8 @@ public class WorksheetReadService {
    // Named groups
    // -------------------------------------------------------------------------
 
-   private WorksheetModel.NamedGroupModel readNamedGroup(DefaultNamedGroupAssembly nga) {
+   private WorksheetModel.NamedGroupModel readNamedGroup(DefaultNamedGroupAssembly nga,
+                                                           boolean primary) {
       String name = nga.getName();
 
       DataRef attachedAttr = nga.getAttachedAttribute();
@@ -689,7 +794,7 @@ public class WorksheetReadService {
 
       return new WorksheetModel.NamedGroupModel(
          name, table, column, datasource, logicalModel, sourceTable, attribute, type, mappings,
-         groupOthers, hidden(nga));
+         groupOthers, hidden(nga), primary);
    }
 
    /**
@@ -777,9 +882,9 @@ public class WorksheetReadService {
             }
 
             String leftKey = op.getLeftAttribute() != null
-               ? op.getLeftAttribute().getAttribute() : null;
+               ? outputName(op.getLeftAttribute()) : null;
             String rightKey = op.getRightAttribute() != null
-               ? op.getRightAttribute().getAttribute() : null;
+               ? outputName(op.getRightAttribute()) : null;
             String opName = op.getName();
 
             joins.add(new WorksheetModel.JoinModel(leftTable, leftKey, rightTable, rightKey, opName));
@@ -828,9 +933,18 @@ public class WorksheetReadService {
             }
 
             DataRef dataRef = item.getAttribute();
-            String field = dataRef != null ? dataRef.getAttribute() : null;
-
             XCondition xc = item.getXCondition();
+            // A pre/post filter's aggregate/group ref keeps the source column: remove_filter
+            // (resolveRemoveFilterField in worksheetTools.ts, backed by WorksheetMutationSupport.
+            // removeFilter server-side) matches it against the aggregate's source column. A ranking
+            // condition's own field is never scanned by remove_filter (it comes from a separate
+            // rankingConditionList, not pre/postConditionList), so it reports the alias instead,
+            // consistent with aggregates.groups[].field so set_ranking/set_rankings round-trips the
+            // read-back field (Bug #80039).
+            String field = dataRef == null ? null
+               : xc instanceof RankingCondition ? outputName(dataRef)
+               : (dataRef instanceof AggregateRef || dataRef instanceof GroupRef)
+               ? dataRef.getAttribute() : outputName(dataRef);
             String operation = xc != null ? operationName(xc) : null;
             List<String> values = extractValues(xc);
             String choiceQuery = extractChoiceQuery(xc);
@@ -1007,8 +1121,8 @@ public class WorksheetReadService {
     * an ordinary literal-only condition's JSON is unaffected -- matching
     * {@link #extractChoiceQuery}'s own null-for-absent convention. Not applicable to
     * {@code RankingCondition}/{@code DateCondition}, same reasoning as
-    * {@link #extractChoiceQuery}. A {@link SubQueryValue} (native UI only -- set_conditions
-    * cannot write one) is reported as a read-only {@code "subquery"} entry naming its table,
+    * {@link #extractChoiceQuery}. A {@link SubQueryValue} (set_conditions writes it from a
+    * {@code "subquery"} valueSpec) is reported as a {@code "subquery"} entry naming its table,
     * column and correlation, so a caller can tell it apart from the {@code "Query[name]"} text
     * in {@code values}.
     */
@@ -1088,7 +1202,7 @@ public class WorksheetReadService {
             base instanceof ColumnRef cr && cr.getDataRef() instanceof DateRangeRef dr
                ? dr.getDataRef().getName() : gr.getName();
          groups.add(new WorksheetModel.AggregateModel.GroupModel(
-            field, dateLevel, gr.isTimeSeries(), gr.getNamedGroupAssembly()));
+            field, dateLevel, gr.isTimeSeries(), gr.getNamedGroupAssembly(), gr.getName()));
       }
 
       // Aggregates (primary + secondary)
@@ -1120,7 +1234,17 @@ public class WorksheetReadService {
 
       Integer n = formula != null && formula.hasN() ? ar.getN() : null;
 
-      return new WorksheetModel.AggregateModel.AggregateRefModel(column, formulaName, alias, n);
+      String percentageOf = switch(ar.getPercentageOption()) {
+         case XConstants.PERCENTAGE_OF_GROUP -> "group";
+         case XConstants.PERCENTAGE_OF_GRANDTOTAL -> "grand_total";
+         default -> null;
+      };
+
+      DataRef secondary = ar.getSecondaryColumn();
+      String secondaryColumn = secondary != null ? secondary.getAttribute() : null;
+
+      return new WorksheetModel.AggregateModel.AggregateRefModel(column, formulaName, alias, n,
+                                                                 percentageOf, secondaryColumn);
    }
 
    // -------------------------------------------------------------------------
@@ -1138,7 +1262,8 @@ public class WorksheetReadService {
       List<WorksheetModel.SortModel> sorts = new ArrayList<>(sortRefs.length);
 
       for(SortRef sr : sortRefs) {
-         String field = sr.getAttribute();
+         DataRef sortRef = sr.getDataRef();
+         String field = sortRef != null ? outputName(sortRef) : sr.getAttribute();
          String order = sr.getOrder() == XConstants.SORT_ASC ? "ASC" : "DESC";
          sorts.add(new WorksheetModel.SortModel(field, order));
       }
