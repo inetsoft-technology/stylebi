@@ -236,7 +236,7 @@ public class ClusterStorageTransfer extends AbstractStorageTransfer {
    /**
     * The maximum number of keys that one export task reads.
     */
-   static final int MAX_BATCH_KEYS = 100;
+   static final int MAX_BATCH_KEYS = 25;
    /**
     * The maximum number of bytes of blob data that one export task copies, unless a single blob is
     * larger. This bounds the time a write to the store waits for the export.
