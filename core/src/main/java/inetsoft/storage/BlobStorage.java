@@ -1009,8 +1009,7 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
 
       @Override
       protected void validate(Map<String, Blob<T>> map) throws Exception {
-         String orgID = SUtil.getOrganizationId(
-            this.getId(), () -> getServiceBean(SecurityEngine.class));
+         String orgID = getOrganizationId();
 
          if(orgID != null) {
             initIndexedStorage(map, orgID);
@@ -1037,20 +1036,44 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
             Objects.equals(current.getLastModified(), stored.getLastModified());
       }
 
+      @Override
+      protected Set<String> getSuppliedKeys() {
+         String orgID = getOrganizationId();
+
+         if(orgID == null) {
+            return Collections.emptySet();
+         }
+
+         Set<String> keys = new HashSet<>();
+
+         for(AssetEntry.Type type : ROOT_FOLDER_TYPES) {
+            keys.add(getRootKey(type, orgID));
+         }
+
+         return keys;
+      }
+
+      private String getOrganizationId() {
+         return SUtil.getOrganizationId(
+            this.getId(), () -> getServiceBean(SecurityEngine.class));
+      }
+
       private void initIndexedStorage(Map<String, Blob<T>> map, String orgID) {
-         initializeRoot(AssetEntry.Type.REPOSITORY_FOLDER, map, orgID);
-         initializeRoot(AssetEntry.Type.FOLDER, map, orgID);
-         initializeRoot(AssetEntry.Type.SCHEDULE_TASK_FOLDER, map, orgID);
-         initializeRoot(AssetEntry.Type.MV_DEF_FOLDER, map, orgID);
+         for(AssetEntry.Type type : ROOT_FOLDER_TYPES) {
+            initializeRoot(type, map, orgID);
+         }
+      }
+
+      private static String getRootKey(AssetEntry.Type type, String orgID) {
+         return new AssetEntry(
+            AssetRepository.GLOBAL_SCOPE, type, "/", null, orgID).toIdentifier();
       }
 
       private void initializeRoot(AssetEntry.Type type, Map<String, Blob<T>> map, String orgID) {
-         AssetEntry rootAsset = new AssetEntry(
-            AssetRepository.GLOBAL_SCOPE, type, "/", null, orgID);
+         String key = getRootKey(type, orgID);
 
-         if(!map.containsKey(rootAsset.toIdentifier())) {
+         if(!map.containsKey(key)) {
             AssetFolder value = new AssetFolder();
-            String key = rootAsset.toIdentifier();
             BlobIndexedStorage.Metadata metadata = new BlobIndexedStorage.Metadata();
             metadata.setClassName(value.getClass().getName());
             metadata.setIdentifier(key);
@@ -1060,6 +1083,11 @@ public abstract class BlobStorage<T extends Serializable> implements AutoCloseab
             map.put(key, blob);
          }
       }
+
+      private static final AssetEntry.Type[] ROOT_FOLDER_TYPES = {
+         AssetEntry.Type.REPOSITORY_FOLDER, AssetEntry.Type.FOLDER,
+         AssetEntry.Type.SCHEDULE_TASK_FOLDER, AssetEntry.Type.MV_DEF_FOLDER
+      };
    }
 
    protected static final class BlobLock {

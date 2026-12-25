@@ -237,6 +237,8 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
       clusterConfig.setClientMode(true);
       clusterConfig.setMinNodes(config.getCluster().getMinNodes());
       clusterConfig.setFailureDetectionTimeout(config.getCluster().getFailureDetectionTimeout());
+      // without this a server that is exempt from TLS publishes a config the runner rejects
+      clusterConfig.setTlsDisabled(config.getCluster().isTlsDisabled());
       copyRootCA(config.getCluster(), clusterConfig);
    }
 

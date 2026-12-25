@@ -3183,20 +3183,14 @@ public class Util implements inetsoft.report.StyleConstants {
    }
 
    /**
-    * Rename the depended in a script.
+    * Rename the column references in a script.
     *
-    * @param oname  the specified old assembly name.
-    * @param nname  the specified new assembly name.
+    * @param oname  the specified old column name.
+    * @param nname  the specified new column name.
     * @param script the specified script.
     *
     * @return the renamed script.
     */
-   public static String renameScriptDepended(final String oname,
-                                             final String nname, String script)
-   {
-      return renameScriptDepended(oname, nname, script, null);
-   }
-
    public static String renameScriptRefDepended(final String oname,
                                                 final String nname, String script)
    {
@@ -3239,35 +3233,6 @@ public class Util implements inetsoft.report.StyleConstants {
             // operand names a column of ANOTHER table that must keep its name (Bug #79830).
             sb.append(new ScriptIterator.Token(token.type,
                token.val.replace("['" + oname + "']", "['" + nname + "']"), token.length));
-         }
-         else {
-            sb.append(token);
-         }
-      };
-
-      ScriptIterator iterator = new ScriptIterator(script);
-      iterator.addScriptListener(listener);
-      iterator.iterate();
-
-      return sb.toString();
-   }
-
-   public static String renameScriptDepended(final String oname,
-                                             final String nname, String script,
-                                             Function<String, Boolean> acceptFunc)
-   {
-      if(script == null || script.length() == 0) {
-         return script;
-      }
-
-      final StringBuilder sb = new StringBuilder();
-
-      ScriptIterator.ScriptListener listener = (ScriptIterator.Token token,
-                                                ScriptIterator.Token pref,
-                                                ScriptIterator.Token cref) ->
-      {
-         if(token.val.contains(oname)) {
-            sb.append(token.val.replace(oname, nname));
          }
          else {
             sb.append(token);

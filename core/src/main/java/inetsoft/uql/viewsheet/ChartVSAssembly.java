@@ -379,6 +379,7 @@ public class ChartVSAssembly extends DataVSAssembly
       }
 
       renameHighlightDependeds(oname, nname);
+      DateCompareAbleAssemblyInfo.renameShareFrom(getChartInfo(), oname, nname);
       renameComparedMeasures(names);
    }
 
@@ -414,14 +415,14 @@ public class ChartVSAssembly extends DataVSAssembly
          return;
       }
 
-      VSUtil.renameHighlightDependeds(oname, nname, cinfo.getHighlightGroup());
+      VSUtil.renameHighlightDependeds(oname, nname, cinfo.getHighlightGroup(), getViewsheet());
 
       ChartRef[] refs = cinfo.getBindingRefs(false);
 
       for(int i = 0; i < refs.length; i++) {
          if(refs[i] instanceof HighlightRef) {
             ((HighlightRef) refs[i]).highlights()
-               .forEach(hl -> VSUtil.renameHighlightDependeds(oname, nname, hl));
+               .forEach(hl -> VSUtil.renameHighlightDependeds(oname, nname, hl, getViewsheet()));
          }
       }
    }

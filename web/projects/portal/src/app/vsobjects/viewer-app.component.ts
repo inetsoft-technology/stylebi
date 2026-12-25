@@ -2962,6 +2962,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
             this.resyncSelectedActions();
 
+            // Bug #84226, the server sends LoadTableDataCommand (new column widths) before this
+            // refresh, and the table applies it in a setTimeout(0) onto the model it holds then.
+            // The refresh replaces the model and copies the old column widths into the new one, so
+            // the new model must be attached before that timer fires. The portal gets a change
+            // detection from the zone in between, the zoneless embed viewer does not.
+            if(this.embedViewer) {
+               this.changeDetectorRef.detectChanges();
+            }
+
             break;
          }
       }

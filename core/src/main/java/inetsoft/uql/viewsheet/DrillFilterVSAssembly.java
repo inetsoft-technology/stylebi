@@ -102,7 +102,8 @@ public interface DrillFilterVSAssembly extends CubeVSAssembly {
 
          String field = ref.getAttribute();
 
-         for(int i = 0; i < conditionList.getSize(); i++) {
+         // backwards, removing an item shifts the ones after it
+         for(int i = conditionList.getSize() - 1; i >= 0; i--) {
             ConditionItem item = conditionList.getConditionItem(i);
 
             if(item == null) {
@@ -145,27 +146,10 @@ public interface DrillFilterVSAssembly extends CubeVSAssembly {
    private void removeInvalidJointFilters() {
       for(DataRef ref : getDrillFilterAvailableRefs()) {
          if(ref instanceof VSDimensionRef && isDynamicDateLevelChanged((VSDimensionRef) ref)) {
-            // removing a filter can expose an older one under the same field
-            while(removeJointFilter(ref.getAttribute())) {
-               // continue
-            }
+            String attribute = ref.getAttribute();
+            getDrillFilterInfo().removeJointConditions(conds -> hasDateItem(conds, attribute));
          }
       }
-   }
-
-   private boolean removeJointFilter(String attribute) {
-      DrillFilterInfo info = getDrillFilterInfo();
-
-      for(String field : info.getFields()) {
-         if(info.hasJointCopies(field) &&
-            hasDateItem(info.getDrillFilterConditionList(field), attribute))
-         {
-            info.setDrillFilterConditionList(field, null);
-            return true;
-         }
-      }
-
-      return false;
    }
 
    private boolean hasDateItem(ConditionList conds, String attribute) {

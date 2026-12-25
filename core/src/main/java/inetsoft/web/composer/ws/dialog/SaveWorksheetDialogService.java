@@ -332,9 +332,16 @@ public class SaveWorksheetDialogService extends WorksheetControllerService {
             actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
             SaveWorksheetService.initWorksheetOldName(rws);
 
+            engine.fixRenameDepEntry(rws.getID(), entry);
+
             if(model.updateDep()) {
-               engine.fixRenameDepEntry(rws.getID(), entry);
                engine.renameDep(rws.getID());
+            }
+            else {
+               // a data source rename can't be declined, the old name no longer exists. It
+               // stays pending on the open sheet, which still has the old name, for its next
+               // save.
+               engine.applyDataSourceRenames(rws.getID());
             }
          }
          else {

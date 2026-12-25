@@ -18,6 +18,7 @@
 package inetsoft.sree.schedule;
 
 import inetsoft.sree.UserEnv;
+import inetsoft.sree.internal.SingleNodeRmi;
 import inetsoft.util.*;
 import inetsoft.util.config.InetsoftConfig;
 import inetsoft.util.log.LogManager;
@@ -111,7 +112,8 @@ public class ScheduleServerApplication {
                InetsoftConfig.load(Paths.get(homeFile.getAbsolutePath(), "inetsoft.yaml"));
          }
 
-         System.setProperty("java.rmi.server.hostname", Tool.getRmiIP(true));
+         System.setProperty("java.rmi.server.hostname",
+                            SingleNodeRmi.host(Tool.getRmiIP(true)));
          LogManager.initializeForStartup();
 
          RuntimeMXBean runtimeBean = ManagementFactory.getRuntimeMXBean();

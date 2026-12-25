@@ -49,6 +49,8 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -123,6 +125,43 @@ class OrgLifecycleRepletRegistryIntegrationTest {
                  "copy must not remove the folder from the source org");
       assertTrue(dataSpace.exists("portal/" + fromOrgId, "alice"),
                  "copy must not remove the source user's personal registry tree");
+   }
+
+   // Bug #85203: the copy of a rename must not carry what another request has not saved, its save
+   // is refused. The source copy keeps it, so the request can still save it if the rename fails.
+   @Test
+   void copy_duringIdChange_leavesOutUnsavedChangesOfOtherThreads() throws Exception {
+      repletRegistryManager = new RepletRegistryManager(dataSpace);
+      String fromOrgId = "replet85203_from";
+      String toOrgId = "replet85203_to";
+
+      RepletRegistry fromRegistry = repletRegistryManager.getRegistry(fromOrgId);
+      fromRegistry.addFolder("Reports", false);
+      fromRegistry.setFolderAlias("Reports", "stored");
+      fromRegistry.save();
+
+      CompletableFuture.runAsync(() -> {
+         fromRegistry.addFolder("Pending", false);
+         fromRegistry.setFolderAlias("Reports", "pending");
+      }).get(1, TimeUnit.MINUTES);
+
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      when(securityEngine.getOrgUsers(fromOrgId)).thenReturn(new IdentityID[0]);
+      String opId = OrgIdChangeGuard.begin(fromOrgId, toOrgId);
+
+      try {
+         newIdentityService(securityEngine).copyRepletRegistry(fromOrgId, toOrgId);
+
+         RepletRegistry toRegistry = repletRegistryManager.getRegistry(toOrgId);
+         assertTrue(containsFolder(toRegistry, "Reports"));
+         assertFalse(containsFolder(toRegistry, "Pending"));
+         assertEquals("stored", toRegistry.getFolderAlias("Reports"));
+         assertTrue(containsFolder(fromRegistry, "Pending"), "the source copy must not change");
+         assertEquals("pending", fromRegistry.getFolderAlias("Reports"));
+      }
+      finally {
+         OrgIdChangeGuard.end(opId, fromOrgId, false);
+      }
    }
 
    // ── scenario 9b: rename -- copyRepletRegistry() (9a's copy logic) + updateRepletRegistry(fromOrgId, null) to clear source ──

@@ -16,7 +16,7 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <div class="script-pane" [class.flex-col-container]="fullContainer">
-  @if (wizAvailable && runtimeId && socketConnection) {
+  @if (pairingOffered && runtimeId && socketConnection) {
     <div class="d-flex justify-content-end pb-2">
       <wiz-connect-to-claude
         [runtimeId]="runtimeId" sheetType="VIEWSHEET"

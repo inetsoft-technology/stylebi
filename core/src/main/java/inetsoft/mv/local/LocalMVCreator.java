@@ -110,6 +110,11 @@ public class LocalMVCreator extends AbstractMVCreator implements MessageListener
    }
 
    @Override
+   public boolean isCancelled() {
+      return canceled;
+   }
+
+   @Override
    public void messageReceived(MessageEvent event) {
       if(event.getMessage() instanceof MVCancelledMessage message) {
          if(Tool.equals(def.getName(), message.getName())) {

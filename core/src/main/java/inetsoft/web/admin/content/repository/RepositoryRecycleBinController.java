@@ -19,7 +19,6 @@ package inetsoft.web.admin.content.repository;
 
 import inetsoft.sree.RepletRegistry;
 import inetsoft.sree.RepletRegistryManager;
-import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.AssetEntry;
@@ -227,7 +226,7 @@ public class RepositoryRecycleBinController {
                                                AssetEntry[] entries, RecycleBin recycleBin,
                                                Principal principal, String timeZone)
    {
-      SimpleDateFormat format = Tool.createGregorianDateFormat(SreeEnv.getProperty("format.date.time"));
+      SimpleDateFormat format = Tool.getDateTimeFormat();
       format.setTimeZone(timeZone.isEmpty() ? TimeZone.getDefault() : TimeZone.getTimeZone(timeZone));
 
       for(AssetEntry entry : entries) {
@@ -275,7 +274,7 @@ public class RepositoryRecycleBinController {
          return null;
       }
 
-      SimpleDateFormat format = Tool.createGregorianDateFormat(SreeEnv.getProperty("format.date.time"));
+      SimpleDateFormat format = Tool.getDateTimeFormat();
       format.setTimeZone(timeZone.isEmpty() ? TimeZone.getDefault() : TimeZone.getTimeZone(timeZone));
 
       return RepositoryRecycleBinEntryModel.builder()

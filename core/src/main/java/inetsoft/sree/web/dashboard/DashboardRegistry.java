@@ -621,11 +621,22 @@ public class DashboardRegistry {
                }
 
                boolean changed = change.test(map);
+               Map<String, Dashboard> previousMap = dashboardsMap;
+               String previousDigest = syncedDigest;
                dashboardsMap = map;
                syncedDigest = content == null ? ABSENT_DIGEST : digest(content);
 
                if(changed || ported) {
-                  save();
+                  try {
+                     save();
+                  }
+                  catch(Exception ex) {
+                     // Bug #85203, a change that was not written must not stay in this copy,
+                     // where a later save() of the whole registry would write it
+                     dashboardsMap = previousMap;
+                     syncedDigest = previousDigest;
+                     throw ex;
+                  }
                }
 
                return changed;

@@ -2623,6 +2623,10 @@ public abstract class GraphGenerator {
          Scale xscale = rect.getXScale();
          AxisDescriptor xdesc = null;
 
+         // the x scale of a rotated coord and the y scale of an upright one are drawn vertically
+         applyReadingOrder(xscale, isRotated(rect));
+         applyReadingOrder(rect.getYScale(), !isRotated(rect));
+
          if(xscale != null) {
             xdesc = getAxisDescriptor(xscale, "x");
             assignAxisCSS(xdesc, isRotated(rect) ? "y" : (chartType == 0) ? "x2" : "x");
@@ -3021,6 +3025,45 @@ public abstract class GraphGenerator {
 
    private void assignAxisCSS(AxisDescriptor axisDesc, String axis) {
       axisDesc.setAxisCSS(axis);
+   }
+
+   /**
+    * A vertical category axis is laid out bottom-up, so the first value of a sort is drawn
+    * at the bottom. When the chart asks for its sorts to read top-down, reverse such an
+    * axis if its dimension is sorted by value or by a manual order. Label orders are left
+    * as they are, since the default order is the same as an ascending label sort.
+    */
+   private void applyReadingOrder(Scale scale, boolean vertical) {
+      if(!vertical || !(scale instanceof CategoricalScale) ||
+         !desc.getPlotDescriptor().isSortReadsTopDown())
+      {
+         return;
+      }
+
+      int type = info.getRTChartType();
+      String[] fields = scale.getFields();
+
+      // funnel and gantt are already laid out top-down, and pareto sorts by value on its own
+      if(GraphTypes.isFunnel(type) || GraphTypes.isGantt(type) || GraphTypes.isPareto(type) ||
+         fields.length == 0 || !(getChartRef(fields[0], true, null) instanceof XDimensionRef dim))
+      {
+         return;
+      }
+
+      // a time series is always in time order, and a numeric bin's manual list is its
+      // natural order rather than a requested one
+      if(dim.isDateTime() && dim.isTimeSeries() || dim.getFullName().startsWith("Range@")) {
+         return;
+      }
+
+      int order = dim.getOrder();
+      List<?> manualOrder = dim.getManualOrderList();
+
+      if(order == XConstants.SORT_VALUE_ASC || order == XConstants.SORT_VALUE_DESC ||
+         (order & XConstants.SORT_SPECIFIC) != 0 && manualOrder != null && !manualOrder.isEmpty())
+      {
+         ((CategoricalScale) scale).setReversed(true);
+      }
    }
 
    /**

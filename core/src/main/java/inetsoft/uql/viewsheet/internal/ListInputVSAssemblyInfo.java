@@ -1048,6 +1048,15 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
    protected int findSelectedIndex(Object selected, Object[] values,
                                    java.util.function.UnaryOperator<Object> convert)
    {
+      // a large number is compared exactly first. Tool.equals compares a Double and a
+      // BigDecimal as doubles, so a Double 2^53 would take the first item that only rounds to
+      // it (9007199254740991.5) instead of the item 9007199254740992 (bug #85402)
+      for(int i = 0; i < values.length; i++) {
+         if(isSameLargeNumber(selected, convert == null ? values[i] : convert.apply(values[i]))) {
+            return i;
+         }
+      }
+
       for(int i = 0; i < values.length; i++) {
          if(selected != null && Tool.equals(selected, convert == null ? values[i] :
             convert.apply(values[i])))
@@ -1065,6 +1074,37 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
       }
 
       return -1;
+   }
+
+   /**
+    * Check if two numbers with 16 or more integer digits have exactly the same value.
+    */
+   private static boolean isSameLargeNumber(Object obj, Object obj2) {
+      BigDecimal dec = toLargeDecimal(obj);
+      BigDecimal dec2 = dec == null ? null : toLargeDecimal(obj2);
+      return dec2 != null && dec.compareTo(dec2) == 0;
+   }
+
+   private static BigDecimal toLargeDecimal(Object obj) {
+      BigDecimal dec = null;
+
+      if(obj instanceof BigDecimal) {
+         dec = (BigDecimal) obj;
+      }
+      else if(obj instanceof BigInteger) {
+         dec = new BigDecimal((BigInteger) obj);
+      }
+      else if(obj instanceof Long) {
+         dec = BigDecimal.valueOf((Long) obj);
+      }
+      else if((obj instanceof Double || obj instanceof Float) &&
+         Double.isFinite(((Number) obj).doubleValue()))
+      {
+         dec = new BigDecimal(((Number) obj).doubleValue());
+      }
+
+      // fewer than 16 integer digits is always exact as a double
+      return dec == null || dec.precision() - dec.scale() < 16 ? null : dec;
    }
 
    /**
@@ -1106,8 +1146,10 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
    }
 
    /**
-    * Get the exact value of a whole number whose magnitude is at least 2^53 for a double typed
-    * list, so that the items 2^53 and 2^53 + 1 are not rounded to the same Double.
+    * Get the exact value of a number that a Double would merge with its neighbour, for a double
+    * typed list: a whole number whose magnitude is at least 2^53 (so that the items 2^53 and
+    * 2^53 + 1 are not rounded to the same Double), or a fraction with 16 or more integer digits
+    * that a double does not hold, e.g. 9007199254740991.5 (bug #85402).
     *
     * @return the exact BigDecimal, or null if the regular conversion applies.
     */
@@ -1138,13 +1180,14 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          return null;
       }
 
-      if(dec == null || dec.abs().compareTo(UNSAFE_LIMIT) < 0 ||
-         dec.stripTrailingZeros().scale() > 0)
-      {
+      if(dec == null) {
          return null;
       }
 
-      return dec;
+      boolean exact = dec.stripTrailingZeros().scale() > 0 ?
+         SelectionSet.isExactLargeIntegral(dec) : dec.abs().compareTo(UNSAFE_LIMIT) >= 0;
+
+      return exact ? dec : null;
    }
 
    protected boolean isSelectedObjectEqual(Object selectedObject, Object value) {

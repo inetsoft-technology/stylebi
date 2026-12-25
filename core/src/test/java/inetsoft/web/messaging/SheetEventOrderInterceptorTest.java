@@ -47,6 +47,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code WebSocketConfig.eventTaskExecutor()}) with three subscribers, as the real inbound channel
  * fans each message out to the annotation, broker and user destination handlers, and with
  * {@link ImmutableMessageChannelInterceptor} last, as Spring adds it.
+ *
+ * <p>Bug #85335: the chart areas events are the exception, a bounded number of them runs at the
+ * same time. Axis: <b>up to vs. over the limit</b> &times; <b>same vs. different chart</b>
+ * &times; <b>parallel vs. ordered chart</b>
+ * &times; <b>followed by another event or a close</b> &times; <b>handled, throwing, rejected or
+ * disconnected</b>.
  */
 @Tag("core")
 class SheetEventOrderInterceptorTest {
@@ -98,102 +104,262 @@ class SheetEventOrderInterceptorTest {
       awaitNoPendingSheet();
    }
 
-   // The chart areas events of one sheet with different payloads are handled at the same time,
-   // and the event after them is held until all of them are done.
+   // At most four chart areas events of a sheet run at once, in receive order, and the next one
+   // starts as soon as any of them is done.
    @Test
-   void chartAreasEventsOfOneSheetRunTogetherAndHoldTheNextEvent() throws Exception {
-      AtomicInteger running = new AtomicInteger();
-      AtomicInteger peak = new AtomicInteger();
-      List<String> finished = new CopyOnWriteArrayList<>();
-      CountDownLatch areasDone = new CountDownLatch(3);
-      CountDownLatch done = new CountDownLatch(4);
-      ExecutorSubscribableChannel channel = channel(m -> {
-         boolean areas = id(m).startsWith("a");
+   void chartAreasEventsOfOneSheetRunInAWindowOfFour() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
 
-         try {
-            if(areas) {
-               peak.accumulateAndGet(running.incrementAndGet(), Math::max);
-               Thread.sleep(300);
-               running.decrementAndGet();
-            }
-            else {
-               assertEquals(0, areasDone.getCount(), "the next event ran before the areas events");
-            }
-         }
-         catch(InterruptedException e) {
-            Thread.currentThread().interrupt();
-         }
-         finally {
-            finished.add(id(m));
-
-            if(areas) {
-               areasDone.countDown();
-            }
-
-            done.countDown();
-         }
-      });
-
-      for(int i = 0; i < 3; i++) {
-         channel.send(event("s1", "vs1", "/events/vschart/areas", i, "a" + i, "chart" + i));
+      for(int i = 0; i < 7; i++) {
+         channel.send(area(i, "a" + i, "chart" + i));
       }
 
-      channel.send(event("s1", "vs1", "/events/selectionList/update/List1", 3, "next"));
+      handler.awaitStarted("a0", "a1", "a2", "a3");
+      handler.assertNotStarted("a4", "a5", "a6");
+      assertEquals(7, interceptor.getQueuedEventCount());
 
-      assertTrue(done.await(10, TimeUnit.SECONDS), "not all events were handled");
-      assertTrue(peak.get() > 1, "the areas events did not run together");
-      assertEquals("next", finished.get(3));
+      handler.release("a2");
+      handler.awaitStarted("a4");
+      handler.assertNotStarted("a5", "a6");
+
+      handler.release("a0");
+      handler.awaitStarted("a5");
+      handler.assertNotStarted("a6");
+
+      handler.release("a1", "a3", "a4", "a5", "a6");
+      handler.awaitStarted("a6");
       awaitNoPendingSheet();
+      assertEquals(0, interceptor.getQueuedEventCount());
    }
 
-   // Two areas events with the same payload are for the same chart, so the second one waits.
+   // Another event waits for all the chart areas events before it, and the ones after it wait
+   // for it.
    @Test
-   void chartAreasEventsWithTheSamePayloadAreHandledInOrder() throws Exception {
-      AtomicInteger running = new AtomicInteger();
-      AtomicInteger peak = new AtomicInteger();
-      CountDownLatch done = new CountDownLatch(2);
-      ExecutorSubscribableChannel channel = channel(m -> {
-         try {
-            peak.accumulateAndGet(running.incrementAndGet(), Math::max);
-            Thread.sleep(200);
-         }
-         catch(InterruptedException e) {
-            Thread.currentThread().interrupt();
-         }
-         finally {
-            running.decrementAndGet();
-            done.countDown();
-         }
-      });
+   void chartAreasEventsOfOneSheetRunTogetherAndHoldTheNextEvent() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
 
-      channel.send(event("s1", "vs1", "/events/vschart/areas", 0, "a0", "same"));
-      channel.send(event("s1", "vs1", "/events/vschart/areas", 1, "a1", "same"));
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(area(1, "a1", "chart1"));
+      channel.send(event("s1", "vs1", "/events/selectionList/update/List1", 2, "next"));
+      channel.send(area(3, "a3", "chart3"));
+      channel.send(area(4, "a4", "chart4"));
 
-      assertTrue(done.await(10, TimeUnit.SECONDS), "not all events were handled");
-      assertEquals(1, peak.get());
+      handler.awaitStarted("a0", "a1");
+      handler.release("a1");
+      handler.assertNotStarted("next", "a3", "a4");
+
+      handler.release("a0");
+      handler.awaitStarted("next");
+      handler.assertNotStarted("a3", "a4");
+
+      handler.release("next");
+      handler.awaitStarted("a3", "a4");
+
+      handler.release("a3", "a4");
       awaitNoPendingSheet();
    }
 
-   // A member of a group that fails does not stop the event after the group.
+   // Two areas events for the same chart are handled in order, and so is the event after them.
+   @Test
+   void chartAreasEventsOfTheSameChartAreHandledInOrder() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(area(0, "a0", "same"));
+      channel.send(area(1, "a1", "same"));
+      channel.send(area(2, "a2", "other"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1", "a2");
+
+      handler.release("a0");
+      handler.awaitStarted("a1", "a2");
+
+      handler.release("a1", "a2");
+      awaitNoPendingSheet();
+   }
+
+   // The payload also holds the size of the chart, which changes on a resize. It is still the
+   // same chart, so the event with the new size waits.
+   @Test
+   void chartAreasEventsOfTheSameChartWithDifferentViewportsAreHandledInOrder() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(areaPayload(0, "a0", "{\"chartName\":\"Chart1\",\"parallelLoad\":true}"));
+      channel.send(areaPayload(1, "a1", "{\"chartName\":\"Chart1\",\"parallelLoad\":true," +
+         "\"viewportWidth\":800,\"maxSize\":{\"width\":800,\"height\":600}}"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1");
+
+      handler.release("a0");
+      handler.awaitStarted("a1");
+
+      handler.release("a1");
+      awaitNoPendingSheet();
+   }
+
+   // A chart that shares colors with another one is not marked for parallel loading. Its areas
+   // event runs alone, so the shared colors are assigned in receive order.
+   @Test
+   void chartAreasEventsOfOrderedChartsRunAlone() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(areaPayload(1, "a1", "{\"chartName\":\"shared1\",\"parallelLoad\":false}"));
+      channel.send(areaPayload(2, "a2", "{\"chartName\":\"shared2\"}"));
+      channel.send(area(3, "a3", "chart3"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1", "a2", "a3");
+
+      handler.release("a0");
+      handler.awaitStarted("a1");
+      handler.assertNotStarted("a2", "a3");
+
+      handler.release("a1");
+      handler.awaitStarted("a2");
+      handler.assertNotStarted("a3");
+
+      handler.release("a2");
+      handler.awaitStarted("a3");
+
+      handler.release("a3");
+      awaitNoPendingSheet();
+   }
+
+   // An areas event whose payload cannot be parsed runs alone.
+   @Test
+   void anUnparseableChartAreasEventRunsAlone() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(areaPayload(1, "a1", "not json"));
+
+      handler.awaitStarted("a0");
+      handler.assertNotStarted("a1");
+
+      handler.release("a0");
+      handler.awaitStarted("a1");
+
+      handler.release("a1");
+      awaitNoPendingSheet();
+   }
+
+   // A failing areas event must not keep its place in the window.
    @Test
    void aFailingChartAreasEventDoesNotHoldTheNextEvent() throws Exception {
-      CountDownLatch next = new CountDownLatch(1);
+      List<String> handled = new CopyOnWriteArrayList<>();
       ExecutorSubscribableChannel channel = channel(m -> {
+         handled.add(id(m));
+
          if("a1".equals(id(m))) {
             throw new IllegalStateException("expected failure of a test handler");
          }
+      });
 
-         if("next".equals(id(m))) {
-            next.countDown();
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(area(1, "a1", "chart1"));
+      channel.send(event("s1", "vs1", "/events/selectionList/update/List1", 2, "next"));
+
+      awaitHandled(handled, "next");
+      awaitNoPendingSheet();
+   }
+
+   // A held areas event that another interceptor rejects when it is released gives its place to
+   // the one after it, while the others still run.
+   @Test
+   void aRejectedChartAreasEventFreesItsPlace() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+      channel.addInterceptor(1, new ChannelInterceptor() {
+         @Override
+         public Message<?> preSend(Message<?> message, org.springframework.messaging.MessageChannel ch) {
+            return "rejected".equals(id(message)) ? null : message;
          }
       });
 
-      channel.send(event("s1", "vs1", "/events/vschart/areas", 0, "a0", "chart0"));
-      channel.send(event("s1", "vs1", "/events/vschart/areas", 1, "a1", "chart1"));
-      channel.send(event("s1", "vs1", "/events/selectionList/update/List1", 2, "next"));
+      for(int i = 0; i < 4; i++) {
+         channel.send(area(i, "a" + i, "chart" + i));
+      }
 
-      assertTrue(next.await(10, TimeUnit.SECONDS), "the event after the group was held");
+      channel.send(area(4, "rejected", "chart4"));
+      channel.send(area(5, "a5", "chart5"));
+      handler.awaitStarted("a0", "a1", "a2", "a3");
+
+      handler.release("a0");
+      handler.awaitStarted("a5");
+      handler.assertNotStarted("rejected");
+      assertEquals(4, interceptor.getQueuedEventCount());
+
+      handler.release("a1", "a2", "a3", "a5");
       awaitNoPendingSheet();
+      assertEquals(0, interceptor.getQueuedEventCount());
+   }
+
+   // A close stays behind the held areas events, and runs after all the running ones.
+   @Test
+   void closeStaysBehindHeldChartAreasEvents() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      for(int i = 0; i < 5; i++) {
+         channel.send(area(i, "a" + i, "chart" + i));
+      }
+
+      channel.send(event("s1", "vs1", "/events/composer/viewsheet/close", 5, "close"));
+      handler.awaitStarted("a0", "a1", "a2", "a3");
+      handler.assertNotStarted("a4", "close");
+
+      handler.release("a0", "a1", "a2", "a3");
+      handler.awaitStarted("a4");
+      handler.assertNotStarted("close");
+
+      handler.release("a4", "close");
+      handler.awaitStarted("close");
+      awaitNoPendingSheet();
+   }
+
+   // A close with no held event is sent while the areas events still run.
+   @Test
+   void closeIsNotHeldBehindRunningChartAreasEvents() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      channel.send(area(0, "a0", "chart0"));
+      channel.send(area(1, "a1", "chart1"));
+      handler.awaitStarted("a0", "a1");
+      channel.send(event("s1", "vs1", "/events/composer/viewsheet/close", 2, "close"));
+
+      handler.awaitStarted("close");
+
+      handler.release("a0", "a1", "close");
+      awaitNoPendingSheet();
+   }
+
+   // The running and held areas events of a disconnected session are still handled.
+   @Test
+   void disconnectKeepsTheHeldChartAreasEvents() throws Exception {
+      GatedHandler handler = new GatedHandler();
+      ExecutorSubscribableChannel channel = channel(handler);
+
+      for(int i = 0; i < 5; i++) {
+         channel.send(area(i, "a" + i, "chart" + i));
+      }
+
+      handler.awaitStarted("a0", "a1", "a2", "a3");
+      channel.send(disconnect("s1"));
+      assertEquals(5, interceptor.getQueuedEventCount());
+
+      handler.release("a0", "a1", "a2", "a3", "a4");
+      handler.awaitStarted("a4");
+      awaitNoPendingSheet();
+      assertEquals(0, interceptor.getQueuedEventCount());
    }
 
    // Other sheets (and the same runtime id in another session) are not held behind a busy sheet.
@@ -733,6 +899,56 @@ class SheetEventOrderInterceptorTest {
       finally {
          MessageContextHolder.setMessageAttributes(null);
       }
+   }
+
+   // blocks each event until the test releases it
+   private static final class GatedHandler implements MessageHandler {
+      @Override
+      public void handleMessage(Message<?> message) {
+         String id = id(message);
+
+         // the disconnect frame is not released by the tests
+         if(!"disconnect".equals(id)) {
+            started.add(id);
+            await(gate(id));
+         }
+      }
+
+      void release(String... ids) {
+         for(String id : ids) {
+            gate(id).countDown();
+         }
+      }
+
+      void awaitStarted(String... ids) throws Exception {
+         for(String id : ids) {
+            awaitHandled(started, id, WHILE_BUSY);
+         }
+      }
+
+      // gives an event that is wrongly released the time to start
+      void assertNotStarted(String... ids) throws InterruptedException {
+         Thread.sleep(150);
+
+         for(String id : ids) {
+            assertFalse(started.contains(id), id + " ran early");
+         }
+      }
+
+      private CountDownLatch gate(String id) {
+         return gates.computeIfAbsent(id, k -> new CountDownLatch(1));
+      }
+
+      private final Set<String> started = ConcurrentHashMap.newKeySet();
+      private final Map<String, CountDownLatch> gates = new ConcurrentHashMap<>();
+   }
+
+   private static Message<byte[]> area(int seq, String id, String chart) {
+      return areaPayload(seq, id, "{\"chartName\":\"" + chart + "\",\"parallelLoad\":true}");
+   }
+
+   private static Message<byte[]> areaPayload(int seq, String id, String payload) {
+      return event("s1", "vs1", "/events/vschart/areas", seq, id, payload);
    }
 
    private ExecutorSubscribableChannel channel(MessageHandler handler) {

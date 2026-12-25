@@ -31,8 +31,8 @@ import { UntypedFormBuilder, UntypedFormControl, UntypedFormGroup, ValidationErr
 import { MatDialog, MatDialogConfig } from "@angular/material/dialog";
 import { MatTableDataSource, MatTable, MatColumnDef, MatHeaderCellDef, MatHeaderCell, MatCellDef, MatCell, MatHeaderRowDef, MatHeaderRow, MatRowDef, MatRow } from "@angular/material/table";
 import { Numberify, RGBA, TinyColor } from "@ctrl/tinycolor";
-import { interval, Subject } from "rxjs";
-import { debounce, takeUntil } from "rxjs/operators";
+import { Subject } from "rxjs";
+import { takeUntil } from "rxjs/operators";
 import { Tool } from "../../../../../../../shared/util/tool";
 import { MessageDialog, MessageDialogType } from "../../../../common/util/message-dialog";
 import { CustomThemeModel } from "../custom-theme-model";
@@ -364,21 +364,17 @@ export class ThemeCssViewComponent implements OnInit, OnDestroy, OnChanges {
    }
 
    ngOnInit(): void {
+      // The theme model must follow the form without delay: Apply, the unsaved changes prompts
+      // and theme switching all read the model.
       setTimeout(() => {
          this.portalForm.valueChanges
-            .pipe(
-               takeUntil(this.destroy$),
-               debounce(() => interval(500))
-            )
+            .pipe(takeUntil(this.destroy$))
             .subscribe(() => this.portalFormValueChanged());
       }, 200);
 
       setTimeout(() => {
          this.emForm.valueChanges
-            .pipe(
-               takeUntil(this.destroy$),
-               debounce(() => interval(500))
-            )
+            .pipe(takeUntil(this.destroy$))
             .subscribe(() => this.emFormValueChanged());
       }, 200);
 
@@ -732,6 +728,12 @@ export class ThemeCssViewComponent implements OnInit, OnDestroy, OnChanges {
          }
       }).afterClosed().subscribe(confirmed => {
          if(confirmed) {
+            // empty the models first, setting the form values below fills them again
+            this.portalCss.variables = [];
+            this.emCss.variables = [];
+            this.emPrimaryColor = null;
+            this.emAccentColor = null;
+
             for(let tableCssVar of this.portalCssDataSource.data) {
                if(!tableCssVar.heading) {
                   if(tableCssVar.name == "--inet-script-theme") {
@@ -742,11 +744,6 @@ export class ThemeCssViewComponent implements OnInit, OnDestroy, OnChanges {
                   }
                }
             }
-
-            this.portalCss.variables = [];
-            this.emCss.variables = [];
-            this.emPrimaryColor = null;
-            this.emAccentColor = null;
 
             for(let name in this.emForm.controls) {
                if(this.emForm.controls.hasOwnProperty(name)) {

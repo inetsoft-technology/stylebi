@@ -20,6 +20,7 @@ package inetsoft.report.gui.viewsheet;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CheckBoxVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.ListInputVSAssemblyInfo;
 import inetsoft.util.Tool;
 
 import javax.swing.*;
@@ -42,11 +43,9 @@ public class VSCheckBox extends VSCompound {
    }
 
    /**
-    * Create JCheckBox.
+    * Check if the item at the index is painted as checked.
     */
-   @Override
-   public JComponent createComponent(int index) {
-      CheckBoxVSAssemblyInfo info = (CheckBoxVSAssemblyInfo) getAssemblyInfo();
+   static boolean isSelected(CheckBoxVSAssemblyInfo info, int index) {
       Object[] values = info.getValues();
       Set selected = new HashSet();
       Object[] arr = info.getSelectedObjects();
@@ -56,9 +55,17 @@ public class VSCheckBox extends VSCompound {
          selected.add(arr[i]);
       }
 
-      String icon = selected.contains(Tool.getData(type, values[index])) ||
-         selected.contains(Tool.toString(values[index]))
-         ? "selectedUpIcon" : "upIcon";
+      return selected.contains(ListInputVSAssemblyInfo.getInputData(type, values[index])) ||
+         selected.contains(Tool.toString(values[index]));
+   }
+
+   /**
+    * Create JCheckBox.
+    */
+   @Override
+   public JComponent createComponent(int index) {
+      CheckBoxVSAssemblyInfo info = (CheckBoxVSAssemblyInfo) getAssemblyInfo();
+      String icon = isSelected(info, index) ? "selectedUpIcon" : "upIcon";
       Image img = getTheme().getImage("s|CheckBox", icon, -1, -1);
 
       JLabel com = new JLabel() {

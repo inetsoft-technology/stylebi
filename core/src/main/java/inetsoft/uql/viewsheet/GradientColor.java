@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.util.Tool;
@@ -77,10 +78,12 @@ public class GradientColor implements Cloneable, Serializable {
       return null;
    }
 
+   @JsonIgnore
    public boolean isLinear() {
       return LINEAR_DIRECTION_VALUE.equals(direction);
    }
 
+   @JsonIgnore
    public boolean isRadial() {
       return RADIAL_DIRECTION_VALUE.equals(direction);
    }
@@ -143,6 +146,7 @@ public class GradientColor implements Cloneable, Serializable {
       return colorsList;
    }
 
+   @JsonIgnore
    public Color[] getColorArray() {
       List<ColorStop> fixedColors = getExportColors();
 

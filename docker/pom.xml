@@ -424,6 +424,12 @@
                 <from>${project.build.directory}/docker</from>
                 <into>/usr/local/inetsoft</into>
               </path>
+              <!-- Fonts the base image has no package for (#84984). Copied from the source tree: the
+                   assembly filters everything under src/main/docker/files, which corrupts binaries -->
+              <path>
+                <from>${project.basedir}/src/main/docker/fonts</from>
+                <into>/usr/local/share/fonts</into>
+              </path>
             </paths>
             <permissions>
               <permission>
