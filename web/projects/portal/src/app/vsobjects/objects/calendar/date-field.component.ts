@@ -318,7 +318,13 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
          this.open = false;
          this.invalidOpen = false;
          this.cdr.markForCheck();
-         this.boxRef?.nativeElement?.focus({preventScroll: true});
+
+         // focus returns to the box, unless the user clicked another control that took it
+         const active = document.activeElement;
+
+         if(!active || active === document.body || active === this.boxRef?.nativeElement) {
+            this.boxRef?.nativeElement?.focus({preventScroll: true});
+         }
       });
       this.zone.run(() => {
          this.cdr.detectChanges();
