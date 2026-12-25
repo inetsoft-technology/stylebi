@@ -796,11 +796,17 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    }
 
    /**
-    * Fails fast if this node's minReplicas-derived cache mode disagrees with a node already
-    * running in the cluster, rather than letting a later cache creation throw a cache mode
-    * mismatch exception. This can happen if minReplicas is changed and applied as a rolling
-    * update instead of restarting the entire cluster, since the cache mode is decided locally
-    * by each node at startup and is never renegotiated once the cluster is running.
+    * Fails fast if this node's minReplicas-derived cache mode or backup count disagrees with the
+    * cluster it just joined, rather than letting a later cache, queue or set creation throw a
+    * cache mode or backups mismatch exception. This can happen if minReplicas is changed and
+    * applied as a rolling update instead of restarting the entire cluster, since both values are
+    * decided locally by each node at startup and are never renegotiated once the cluster is
+    * running.
+    * <p>
+    * The backup count is compared with the oldest server node only. That node is the established
+    * member, while any other one may be a mismatched node that has joined discovery and has not
+    * failed this check yet. A node that does not publish a backup count (an older version) is
+    * not compared.
     */
    private void checkCacheModeConsistency() {
       CacheMode localCacheMode = getDefaultCacheMode();
@@ -814,14 +820,31 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          String remoteCacheMode = node.attribute(CACHE_MODE_ATTR);
 
          if(remoteCacheMode != null && !remoteCacheMode.equals(localCacheMode.name())) {
-            throw new IllegalStateException(
-               "This node computed Ignite cache mode " + localCacheMode + " from the " +
-               "configured minReplicas, but node " + getNodeName(node) + " in the cluster is " +
-               "already running with cache mode " + remoteCacheMode + ". minReplicas was " +
-               "changed across a threshold that alters the cluster cache mode; applying that " +
-               "change requires restarting every node in the cluster, not a rolling update.");
+            throw createClusterMismatchException(
+               "cache mode", localCacheMode, node, remoteCacheMode);
          }
       }
+
+      int localBackupCount = getDefaultBackupCount();
+      ClusterNode oldest = ignite.cluster().forServers().forOldest().node();
+      Integer remoteBackupCount = oldest.attribute(BACKUP_COUNT_ATTR);
+
+      if(remoteBackupCount != null && remoteBackupCount != localBackupCount) {
+         throw createClusterMismatchException(
+            "backup count", localBackupCount, oldest, remoteBackupCount);
+      }
+   }
+
+   private IllegalStateException createClusterMismatchException(String setting, Object localValue,
+                                                                ClusterNode node,
+                                                                Object remoteValue)
+   {
+      return new IllegalStateException(
+         "This node computed Ignite " + setting + " " + localValue + " from the configured " +
+         "minReplicas, but node " + getNodeName(node) + " in the cluster is already running " +
+         "with " + setting + " " + remoteValue + ". minReplicas was changed across a threshold " +
+         "that alters the cluster cache mode or backup count; applying that change requires " +
+         "restarting every node in the cluster, not a rolling update.");
    }
 
    private void initLockTimer() {
@@ -861,6 +884,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       attrMap.put("inetsoft.host.port", System.getProperty("inetsoft.host.port"));
       attrMap.put("inetsoft.host.outbound.port", System.getProperty("inetsoft.host.outbound.port"));
       attrMap.put(CACHE_MODE_ATTR, getDefaultCacheMode().name());
+      attrMap.put(BACKUP_COUNT_ATTR, getDefaultBackupCount());
       attrMap.put(START_TIME_ATTR, System.currentTimeMillis());
       config.setUserAttributes(attrMap);
    }
@@ -2718,6 +2742,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    private static final String AFFINITY_TOPIC = IgniteCluster.class.getName() + ".affinityTopic";
    private static final String RW_MAP_NAME = IgniteCluster.class.getName() + ".rwMap";
    private static final String CACHE_MODE_ATTR = "inetsoft.cluster.cacheMode";
+   private static final String BACKUP_COUNT_ATTR = "inetsoft.cluster.backupCount";
    static final String START_TIME_ATTR = "inetsoft.cluster.startTime";
    private static final IgnitePredicate<ClusterNode> SCHEDULE_SELECTOR = node -> {
       // select any node when config has cloud runner, because the separate scheduler server do not exist.
