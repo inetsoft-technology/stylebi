@@ -434,7 +434,9 @@ public class MVSupportService {
 
       try {
          task.run(principal);
-         return null;
+         // Bug #85441, a build that built nothing (the source is gone, or it was cancelled)
+         // does not throw, so it is found from the definition left unsuccessful
+         return noData ? null : getNotBuiltMessage(views, principal);
       }
       catch(Throwable ex) {
          LOG.warn("Failed to process materialized view status: " + ex, ex);
@@ -443,6 +445,42 @@ public class MVSupportService {
       finally {
          mvManager.fireEvent("mvmanager_", MVManager.MV_CHANGE_EVENT, null, null);
       }
+   }
+
+   /**
+    * Gets the message for the materialized views whose build finished without building them.
+    * {@link #registerDefinition} leaves a definition unsuccessful until a build succeeds.
+    *
+    * @return the message, or <tt>null</tt> if every view was built.
+    */
+   private String getNotBuiltMessage(List<MVStatus> views, Principal principal) {
+      String orgID = OrganizationManager.getInstance().getCurrentOrgID(principal);
+      Catalog catalog = Catalog.getCatalog();
+      List<String> messages = new ArrayList<>();
+
+      for(MVStatus status : views) {
+         String name = status.getDefinition().getName();
+         MVDef def = mvManager.get(name, orgID);
+
+         // null: deleted while it was generated
+         if(def == null || def.isSuccess()) {
+            continue;
+         }
+
+         boolean exists = true;
+
+         try {
+            exists = AssetUtil.getAssetRepository(false).containsEntry(def.getEntry());
+         }
+         catch(Exception ex) {
+            LOG.debug("Failed to check the source of materialized view {}", name, ex);
+         }
+
+         messages.add(catalog.getString(
+            exists ? "mv.create.notBuilt" : "mv.create.notBuilt.sourceGone", name));
+      }
+
+      return messages.isEmpty() ? null : String.join("\n", messages);
    }
 
    /**
