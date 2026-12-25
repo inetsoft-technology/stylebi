@@ -25,7 +25,9 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.GraphTypeUtil;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.ConfirmException;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
@@ -432,6 +434,13 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       return regionMetaDictionary;
    }
 
+   /**
+    * Check if the areas of this chart may be loaded together with those of other charts.
+    */
+   public boolean isParallelLoad() {
+      return parallelLoad;
+   }
+
    public boolean isWordCloud() {
       return isWordCloud;
    }
@@ -644,12 +653,121 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private Hyperlink emptyPlotLinkValue;
    private HyperlinkModel emptyPlotLinkModel;
 
+   private boolean parallelLoad;
+
    @Component
    public static final class VSChartModelFactory
       extends VSObjectModelFactory<ChartVSAssembly, VSChartModel>
    {
       public VSChartModelFactory() {
          super(ChartVSAssembly.class);
+      }
+
+      /**
+       * Check if the graph of the chart can be built at the same time as, and before or after, the
+       * graphs of the other charts (Bug #85335). The charts that color or shape by the same column
+       * share one frame, and the chart built first decides what the values look like, so they are
+       * built one at a time in the order their areas are requested. A script can change the
+       * binding or anything else, date comparison adds its own color binding, and the column of
+       * a variable or expression color or shape is not reliably known from the binding, so a
+       * chart with any of them is never built together with others.
+       */
+      static boolean isParallelLoad(ChartVSAssembly assembly) {
+         final ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getInfo();
+         final Viewsheet viewsheet = assembly.getViewsheet();
+         final String script = info.getScript();
+
+         if(viewsheet == null || info.isScriptEnabled() && script != null && !script.isBlank() ||
+            assembly.getVSChartInfo().isAppliedDateComparison() ||
+            getSharedFrameRefs(assembly).stream().anyMatch(VSChartModelFactory::isDynamicBinding))
+         {
+            return false;
+         }
+
+         final Set<String> columns = getSharedFrameColumns(assembly);
+
+         for(Assembly other : viewsheet.getAssemblies()) {
+            if(other != assembly && other instanceof ChartVSAssembly chart &&
+               !Collections.disjoint(columns, getSharedFrameColumns(chart)))
+            {
+               return false;
+            }
+         }
+
+         return true;
+      }
+
+      /**
+       * Get the color, shape and node color bindings of the chart, the only ones whose frames
+       * are shared between charts.
+       */
+      private static List<AestheticRef> getSharedFrameRefs(ChartVSAssembly assembly) {
+         final VSChartInfo cinfo = assembly.getVSChartInfo();
+         final List<AestheticRef> refs = new ArrayList<>();
+
+         for(boolean runtime : new boolean[] { false, true }) {
+            final List<? extends ChartBindable> bindables = cinfo.isMultiAesthetic() ?
+               cinfo.getAestheticAggregateRefs(runtime) : List.of(cinfo);
+
+            for(ChartBindable bindable : bindables) {
+               refs.add(bindable.getColorField());
+               refs.add(bindable.getShapeField());
+            }
+         }
+
+         if(cinfo instanceof RelationChartInfo relation) {
+            refs.add(relation.getNodeColorField());
+         }
+
+         refs.removeIf(Objects::isNull);
+         return refs;
+      }
+
+      /**
+       * Check if the column of the binding is given by a variable or an expression.
+       */
+      private static boolean isDynamicBinding(AestheticRef ref) {
+         final DataRef field = ref.getDataRef();
+
+         return field instanceof VSDimensionRef dimension &&
+            VSUtil.isDynamicValue(dimension.getGroupColumnValue()) ||
+            field instanceof VSAggregateRef aggregate &&
+            VSUtil.isDynamicValue(aggregate.getColumnValue());
+      }
+
+      /**
+       * Get the columns the chart may share a color or shape frame on.
+       */
+      private static Set<String> getSharedFrameColumns(ChartVSAssembly assembly) {
+         final Set<String> columns = new HashSet<>();
+
+         for(AestheticRef ref : getSharedFrameRefs(assembly)) {
+            // a continuous measure has a linear frame, which is not shared
+            if(ref.getDataRef() instanceof ChartAggregateRef aggregate &&
+               !aggregate.isDiscrete())
+            {
+               continue;
+            }
+
+            // the frame is shared by the name, or by the attribute for a logical model, so
+            // e.g. the discrete sum and average of one attribute share it too
+            final DataRef field =
+               ref.getRTDataRef() != null ? ref.getRTDataRef() : ref.getDataRef();
+            final String attribute = field == null ? null : field.getAttribute();
+
+            for(String name : new String[] { ref.getFullName(), attribute }) {
+               if(name != null && !name.isEmpty()) {
+                  if(name.startsWith(ChartAggregateRef.DISCRETE_PREFIX)) {
+                     name = name.substring(ChartAggregateRef.DISCRETE_PREFIX.length());
+                  }
+
+                  // a model attribute is shared without its entity
+                  columns.add(name.substring(name.indexOf(':') + 1));
+               }
+            }
+         }
+
+         return columns;
       }
 
       @Override
@@ -674,6 +792,15 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
          cinfo.setLocalMap(VSUtil.getLocalMap(viewsheet, assembly.getName()));
          final VSChartModel model = new VSChartModel(assembly, rvs);
          model.setInvalid(true);
+
+         try {
+            model.parallelLoad = isParallelLoad(assembly);
+         }
+         catch(Exception ex) {
+            // it reads the binding of every chart, so a problem in another chart must not fail
+            // the model of this one. the chart is loaded alone.
+            LOG.warn("Failed to check if {} can be loaded in parallel", assembly.getName(), ex);
+         }
 
          if(maxSize != null) {
             final VSFormatModel objectFormat = model.getObjectFormat();
