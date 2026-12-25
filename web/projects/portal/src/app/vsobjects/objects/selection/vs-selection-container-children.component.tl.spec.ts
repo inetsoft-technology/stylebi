@@ -191,6 +191,8 @@ async function renderComponent(opts: {
    };
    const containerRef = {
       getBoundingClientRect: vi.fn(() => ({ top: 15, left: 25 })),
+      scrollTop: 0,
+      scrollLeft: 0,
    };
    const placeholderDragElementModel = {
       height: 0,

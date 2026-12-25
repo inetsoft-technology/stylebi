@@ -125,6 +125,14 @@ export class ComposerSelectionContainerChildren extends VSSelectionContainerChil
    isContainerDragover: boolean = false;
    childrenHeight: number[] = [];
 
+   /**
+    * The viewsheet pane already adds its scroll offset when it displays the placeholder
+    * (see VSPane.displayPlaceholderDragElementModel), so it must not be added again here.
+    */
+   protected getPlaceholderScrollOffset(): {top: number, left: number} {
+      return {top: 0, left: 0};
+   }
+
    @Input()
    set vsObject(value: VSSelectionContainerModel) {
       this.model = value;
