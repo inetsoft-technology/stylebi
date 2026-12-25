@@ -24,9 +24,10 @@ import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.uql.XTable;
+import inetsoft.uql.jdbc.QueryTimeLimitException;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+import java.util.function.IntSupplier;
 
 /**
  * Finds failed-query fallback data in a lens chain. When a live query fails, the query engine
@@ -114,11 +115,51 @@ public final class FailedQueryInspector {
    }
 
    /**
+    * The cause to record for a failed query: the root cause's message, except for a query
+    * stopped by its time limit, where the driver only reports a cancelled statement.
+    *
+    * @param failure the exception the query failed with.
+    * @param queryTimeout the query's own timeout in seconds, 0 or less if it has none.
+    * @param runtime {@code true} if the query ran in runtime mode, which selects the
+    *                server timeout that applies when the query has none of its own.
+    *
+    * @return the cause, or {@code null} if there is none to report.
+    */
+   public static String describeFailure(Throwable failure, IntSupplier queryTimeout,
+                                        boolean runtime)
+   {
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+      Throwable root = failure;
+
+      for(Throwable t = failure; t != null && seen.add(t); t = t.getCause()) {
+         if(t instanceof QueryTimeLimitException limit) {
+            int own = queryTimeout.getAsInt();
+            String setting = own > 0 && own != Integer.MAX_VALUE ? QUERY_OWN_TIMEOUT :
+               runtime ? "Query Timeout" : "Query Design Time Timeout";
+            return TIMEOUT_CAUSE_PREFIX + limit.getLimitSeconds() + " seconds (" + setting + ")";
+         }
+
+         root = t;
+      }
+
+      String msg = root == null ? null : root.getMessage();
+      return msg == null || msg.isBlank() ? null : msg.trim();
+   }
+
+   /**
     * Compose the user-facing failed-query error, appending the underlying data-source cause
     * (e.g. "column X does not exist") when known so the caller can fix the real problem instead
     * of guessing at expression columns.
     */
    static String failedQueryError(String cause) {
+      if(cause != null && cause.startsWith(TIMEOUT_CAUSE_PREFIX)) {
+         String advice = cause.endsWith("(" + QUERY_OWN_TIMEOUT + ")") ?
+            "Increase the timeout set on the query" :
+            "Increase the timeout in Enterprise Manager > Settings > General > Performance";
+         return "Worksheet query failed — the query timed out. " + advice +
+            ", or use a smaller query. (cause: " + cause + ")";
+      }
+
       String message =
          "Worksheet query failed — a computed-column expression or filter is invalid " +
          "for the data source. Check the worksheet's expression columns.";
@@ -147,4 +188,7 @@ public final class FailedQueryInspector {
          }
       }
    }
+
+   private static final String TIMEOUT_CAUSE_PREFIX = "Query timed out after ";
+   private static final String QUERY_OWN_TIMEOUT = "the query's own timeout";
 }

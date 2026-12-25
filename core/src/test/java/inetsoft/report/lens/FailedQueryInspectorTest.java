@@ -18,10 +18,14 @@
 package inetsoft.report.lens;
 
 import inetsoft.report.internal.XNodeMetaTable;
-import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.uql.jdbc.QueryTimeLimitException;
+import inetsoft.util.MessageException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.sql.SQLException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,6 +72,55 @@ class FailedQueryInspectorTest {
                  "should keep the generic guidance, was: " + message);
       assertFalse(message.contains("(cause:"),
                   "should not append an empty cause, was: " + message);
+   }
+
+   // Bug #85469. A query stopped by the time limit was reported as an invalid expression or
+   // filter, with only the driver's cancel message
+   @Test
+   void timedOutQueryIsReportedAsATimeout() {
+      String cause = FailedQueryInspector.describeFailure(timeLimit(30), () -> 0, false);
+      assertEquals("Query timed out after 30 seconds (Query Design Time Timeout)", cause);
+      assertEquals("Worksheet query failed — the query timed out. Increase the timeout in " +
+         "Enterprise Manager > Settings > General > Performance, or use a smaller query. " +
+         "(cause: Query timed out after 30 seconds (Query Design Time Timeout))",
+         FailedQueryInspector.failedQueryError(cause));
+   }
+
+   @Test
+   void timeoutNamesTheSettingThatApplies() {
+      assertEquals("Query timed out after 5 seconds (Query Timeout)",
+                   FailedQueryInspector.describeFailure(timeLimit(5), () -> 0, true));
+
+      String cause = FailedQueryInspector.describeFailure(timeLimit(7), () -> 7, false);
+      assertEquals("Query timed out after 7 seconds (the query's own timeout)", cause);
+      String message = FailedQueryInspector.failedQueryError(cause);
+      assertTrue(message.contains("Increase the timeout set on the query"), message);
+      assertFalse(message.contains("Enterprise Manager"), message);
+   }
+
+   // the MySQL advice wraps the timeout in a second MessageException
+   @Test
+   void timeoutIsFoundUnderAWrapper() {
+      Exception wrapped = new MessageException("MySQL advice", timeLimit(30));
+      assertEquals("Query timed out after 30 seconds (Query Design Time Timeout)",
+                   FailedQueryInspector.describeFailure(wrapped, () -> 0, false));
+   }
+
+   @Test
+   void otherFailuresKeepTheRootCause() {
+      Exception failure = new MessageException("Query failed", new RuntimeException(
+         new SQLException(" ERROR: column a does not exist ", "42703")));
+      String cause = FailedQueryInspector.describeFailure(failure, () -> 0, false);
+      assertEquals("ERROR: column a does not exist", cause);
+      assertTrue(FailedQueryInspector.failedQueryError(cause)
+                    .contains("a computed-column expression or filter is invalid"), cause);
+      assertNull(FailedQueryInspector.describeFailure(new RuntimeException(), () -> 0, false));
+   }
+
+   private static MessageException timeLimit(int seconds) {
+      SQLException driver = new SQLException("canceling statement due to user request", "57014");
+      return new MessageException("Query timeout: Chart1",
+                                  new QueryTimeLimitException(driver, seconds));
    }
 
    @Test

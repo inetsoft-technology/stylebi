@@ -1405,23 +1405,18 @@ public abstract class AssetQuery extends PreAssetQuery {
    /**
     * Record the underlying failure cause on a failed-query design table so callers can surface
     * the real error (e.g. the JDBC/SQL message) instead of a generic "query failed" message.
-    * Uses the root cause's message when available. No-op when the base is not a meta table.
+    * No-op when the base is not a meta table.
     */
-   private static void setFailedQueryMessage(TableLens base, Throwable cause) {
+   private void setFailedQueryMessage(TableLens base, Throwable cause) {
       if(!(base instanceof XNodeMetaTable) || cause == null) {
          return;
       }
 
-      Throwable root = cause;
+      String msg = FailedQueryInspector.describeFailure(
+         cause, this::getQueryTimeOut, (mode & AssetQuerySandbox.RUNTIME_MODE) != 0);
 
-      while(root.getCause() != null && root.getCause() != root) {
-         root = root.getCause();
-      }
-
-      String msg = root.getMessage();
-
-      if(msg != null && !msg.isBlank()) {
-         ((XNodeMetaTable) base).setFailedQueryMessage(msg.trim());
+      if(msg != null) {
+         ((XNodeMetaTable) base).setFailedQueryMessage(msg);
       }
    }
 
