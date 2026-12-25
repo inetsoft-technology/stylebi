@@ -5280,7 +5280,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             // desktop: the toolbar height is a CSS variable (40px in a modern Portal viewer, the standalone /viewer and the Composer),
             // undefined elsewhere, where it falls back to today's 33
             this.topPx = this.mobileDevice
-               ? this.tabsHeight + ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX + "px"
+               ? "calc(" + this.tabsHeight + "px + var(--inet-viewer-toolbar-height-mobile, " +
+                  ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX + "px))"
                : "calc(" + this.tabsHeight + "px + var(--inet-viewer-toolbar-height, " +
                   ViewConstants.TOOLBAR_HEIGHT_PX + "px))";
          } else {

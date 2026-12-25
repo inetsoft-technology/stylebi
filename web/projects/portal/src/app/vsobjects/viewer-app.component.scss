@@ -229,12 +229,13 @@ main {
   box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color) !important;
 }
 
+// The phone band is 66px; the modern look declares --inet-viewer-toolbar-height-mobile (52px, _themeable.scss)
 .mobile {
-  height: 66px !important;
+  height: var(--inet-viewer-toolbar-height-mobile, 66px) !important;
 }
 
 .mobile-viewer-root {
-  top: 66px !important;
+  top: var(--inet-viewer-toolbar-height-mobile, 66px) !important;
 }
 
 // On a 375px phone the 8 buttons (8 x 46px) plus the toolbar padding are wider than the screen, and

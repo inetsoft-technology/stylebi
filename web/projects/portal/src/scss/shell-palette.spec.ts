@@ -2619,3 +2619,37 @@ describe("chrome nested in dashboard content (Bug #84908 follow-up)", () => {
          .toBeGreaterThan(rule!.body.indexOf("--inet-portal-side-panel-bg-color"));
    }, 60000);
 });
+
+describe("phone viewer toolbars (modern look)", () => {
+   const GATE_PHONE = ":where(:root:not(.custom-theme)) body.viz-shell";
+
+   it("the phone buttons are 44px rounded chips and every phone rule is modern-only", () => {
+      const rules = rulesOf(compiledGlobal()).filter(r => r.selectors.some(s => s.includes(".viewer-toolbar.mobile")));
+      const button = rules.find(r => valueOf(r.body, "width") === "44px");
+
+      expect(button, "the 44px button rule").toBeDefined();
+      expect(valueOf(button!.body, "height")).toBe("44px");
+      expect(valueOf(button!.body, "border-radius")).toBe("var(--inet-radius-lg)");
+
+      // the rules that name the phone toolbar here are all gated: Classic and custom themes keep today's look
+      rules.flatMap(r => r.selectors).map(s => s.replace(/^@media[^{]*\{\s*/, "")).forEach(s => {
+         expect(s.startsWith(GATE_PHONE), s).toBe(true);
+      });
+   }, 60000);
+
+   it("the entrance is a short fade and slide, off for reduced motion; the band height is declared once with a fallback in the component", () => {
+      const css = compiledGlobal();
+      const enter = rulesOf(css).find(r => valueOf(r.body, "animation")?.startsWith("inet-mobile-toolbar-in"));
+
+      expect(enter, "the entrance rule").toBeDefined();
+      expect(valueOf(enter!.body, "animation")).toBe("inet-mobile-toolbar-in 160ms ease-out");
+      expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.viewer-toolbar\.mobile \.mobile-toolbar\.btn-toolbar\s*\{\s*animation: none;/);
+
+      const declaring = rulesOf(css).filter(r => valueOf(r.body, "--inet-viewer-toolbar-height-mobile") != null);
+
+      expect(declaring.length).toBe(1);
+      expect(valueOf(declaring[0].body, "--inet-viewer-toolbar-height-mobile")).toBe("52px");
+      expect(read("app/vsobjects/viewer-app.component.scss"))
+         .toContain("height: var(--inet-viewer-toolbar-height-mobile, 66px) !important;");
+   }, 60000);
+});
