@@ -273,6 +273,25 @@ class SetTableHeaderAliasHandlerTest {
       assertEquals(List.of(), SetTableHeaderAliasHandler.withUnrenderedLevels(List.of(), false));
    }
 
+   /** Side-by-side: the column-side variants (column dimension and column grand total). */
+   @Test
+   void findHeaderPathsReturnsTheSideBySideColumnVariants() {
+      VSTableLens lens = mock(VSTableLens.class);
+      when(lens.getHeaderRowCount()).thenReturn(2);
+      when(lens.getHeaderColCount()).thenReturn(2);
+      when(lens.getColCount()).thenReturn(5);
+      when(lens.getRowCount()).thenReturn(4);
+
+      TableDataPath region = headerPath("Region", "Sum(REV)");
+      TableDataPath grand = headerPath("COL_GRAND_TOTAL", "Sum(REV)");
+      when(lens.getTableDataPath(1, 1)).thenReturn(region);
+      when(lens.getTableDataPath(1, 2)).thenReturn(headerPath("Region", "Sum(REV)"));
+      when(lens.getTableDataPath(1, 3)).thenReturn(grand);
+
+      assertEquals(List.of(region, grand),
+                   SetTableHeaderAliasHandler.findHeaderPaths(lens, aggregate("Sum(REV)"), 0, 0));
+   }
+
    private static VSAggregateRef aggregate(String fullName) {
       // A mock for the same reason as above: a real VSAggregateRef needs a Spring context.
       VSAggregateRef aggregate = mock(VSAggregateRef.class);
