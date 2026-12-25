@@ -473,6 +473,13 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
          this.editToken = this.pending.token;
          this.pending = {...this.pending, token: null};
       }
+      else if(!this.editToken && this.committed?.token && !this.pending.token &&
+              (this.pending.start || null) === (this.committed.start || null) &&
+              (this.pending.end || null) === (this.committed.end || null))
+      {
+         // a new edit session on a live range whose token an earlier session already replaced
+         this.editToken = this.committed.token;
+      }
 
       this.clampMessage = null;
       this.rebuild();

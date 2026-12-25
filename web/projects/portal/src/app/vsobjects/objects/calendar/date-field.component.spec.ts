@@ -342,6 +342,19 @@ describe("DateFieldComponent", () => {
       expect(q("[data-quick=custom]").getAttribute("aria-selected")).not.toBe("true");
       expect(q(".dfp-live-note")).not.toBeNull();
       expect(panel()).not.toBeNull();
+      // a second edit and Escape in the same open session restores the row again
+      for(let i = 0; i < 2; i++) {
+         type(end, "Sep 2");
+         await settle();
+         expect(q("[data-quick=custom]").getAttribute("aria-selected")).toBe("true");
+         key(end, "Escape");
+         await settle();
+         expect(end.value).toBe("Sep 16, 2024");
+         expect(q("[data-quick=last7days]").getAttribute("aria-selected")).toBe("true");
+         expect(q("[data-quick=custom]").getAttribute("aria-selected")).not.toBe("true");
+         expect(q(".dfp-live-note")).not.toBeNull();
+      }
+
       key(end, "Escape");
       await settle();
       expect(panel()).toBeNull();

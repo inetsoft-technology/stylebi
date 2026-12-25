@@ -236,3 +236,27 @@ describe("Date field stylesheets (C10, N-17)", () => {
       expect(code(panel)).not.toContain("transparent;\n  box-shadow");
    });
 });
+
+describe("Date field panel on a classic-mark dashboard (A4)", () => {
+   const viz = read(VIZ);
+
+   it("a panel with neither viz-modern nor viz-dark declares the legacy state tokens itself", () => {
+      // the panel hangs under body.viz-shell, whose modern tokens would be inherited otherwise
+      const m = /\.dropdown-datepicker\.date-field-panel:not\(\.viz-modern\):not\(\.viz-dark\)\s*\{([^}]*)\}/
+         .exec(viz);
+      expect(m).not.toBeNull();
+      expect(m[1]).toContain("@include inet-viz-legacy-state-tokens;");
+   });
+
+   it("the legacy mixin resolves the classic selected and hover tokens, not the modern ones", () => {
+      const mixin = /@mixin inet-viz-legacy-state-tokens \{([^}]*)\}/.exec(viz)[1];
+      expect(mixin).toContain("--inet-viz-selected-bg: var(--inet-shell-selected-bg-color);");
+      expect(mixin).toContain("--inet-viz-hover-bg: var(--inet-ws-row-hover-bg);");
+      expect(mixin).not.toContain("--inet-viz-selected-bg-modern");
+   });
+
+   it("the rule does not match a modern or dark-marked panel", () => {
+      expect(viz).not.toMatch(/\.dropdown-datepicker\.date-field-panel\s*\{/);
+      expect(viz).not.toMatch(/\.date-field-panel\.viz-modern[^{]*\{[^}]*inet-viz-legacy-state-tokens/);
+   });
+});
