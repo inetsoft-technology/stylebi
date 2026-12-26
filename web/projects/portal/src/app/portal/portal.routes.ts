@@ -276,7 +276,6 @@ export const portalRoutes: Routes = [
                      },
                      {
                         path: "datasources/listing/:parentPath",
-                        canDeactivate: [canDeactivateGuard],
                         canActivate: [canDatabaseCreateActivate],
                         component: DatasourceSelectionViewComponent
                      },

@@ -49,7 +49,6 @@ import { DebounceService } from "../../../../widget/services/debounce.service";
 import { DialogService } from "../../../../widget/slide-out/dialog-service.service";
 import { ComposerToolbarService } from "../../composer-toolbar.service";
 import { ResizeHandlerService } from "../../resize-handler.service";
-import { GettingStartedService } from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { WsChangeService } from "./ws-change.service";
 import { WSPaneComponent } from "./ws-pane.component";
 import { Worksheet } from "../../../data/ws/worksheet";
@@ -129,7 +128,6 @@ export function makeWorksheet(overrides: Partial<any> = {}): any {
       newSheet: true,          // ← skip openExistingWorksheet() HTTP path
       autoSaveFile: null,
       init: true,
-      gettingStarted: false,
       singleQuery: false,
       closeProhibited: false,
       messageLevels: {},
@@ -229,10 +227,6 @@ export async function renderComponent(mocks = makeMocks()) {
          { provide: DownloadService, useValue: { download: vi.fn() } },
          { provide: ComposerToolbarService, useValue: mocks.composerToolbarService },
          { provide: ResizeHandlerService, useValue: { onHorizontalDrag: vi.fn() } },
-         { provide: GettingStartedService, useValue: {
-            isCreateQuery: vi.fn().mockReturnValue(false),
-            showGettingStartedMessage: false,
-         }},
          { provide: AiAssistantService, useValue: {} },
          { provide: AiAssistantDialogService, useValue: mocks.aiAssistantDialogService },
          provideHttpClient(),

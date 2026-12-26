@@ -127,9 +127,6 @@ import { WsFinishPasteWithCutCommand } from "../socket/ws-finish-paste-with-cut-
 import { WsSqlQueryController } from "./ws-sql-query-controller";
 import { SQLConditionItemPaneProvider } from "../../../dialog/ws/sql-condition-item-pane-provider";
 import { HttpClient } from "@angular/common/http";
-import {
-   GettingStartedService
-} from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { WSEditAssemblyCommand } from "../socket/ws-edit-assembly/ws-edit-assembly-command";
 import { SaveWorksheetCommand } from "../socket/save-worksheet-command";
 import { VariableInputDialog } from "../../../../widget/dialog/variable-input-dialog/variable-input-dialog.component";
@@ -215,7 +212,6 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    @Output() onWorksheetCompositionChanged = new EventEmitter<Worksheet>();
    @Output() onEditJoin = new EventEmitter<Worksheet>();
    @Output() onWorksheetCancel = new EventEmitter<[Worksheet, number]>();
-   @Output() onSaveWorksheetFinish = new EventEmitter<Worksheet>();
    @Output() onSheetModified = new EventEmitter<SheetModifiedChoice>();
    /** Emitted when the user asks to move this sheet into a new composer window. */
    @Output() onMoveToNewWindow = new EventEmitter<Worksheet>();
@@ -290,14 +286,6 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
       return this.composerToolbarService.crossJoinEnabled;
    }
 
-   get showGettingStartedMessage(): boolean {
-      return this.gettingStartedService.showGettingStartedMessage;
-   }
-
-   set showGettingStartedMessage(show: boolean) {
-      this.gettingStartedService.showGettingStartedMessage = show;
-   }
-
    get expressionColumnEnabled(): boolean {
       return this.composerToolbarService.expressionColumnEnabled;
    }
@@ -317,8 +305,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
                @Inject(DOCUMENT) document: any,
                private zone: NgZone,
                private wsChangeService: WsChangeService,
-               private http: HttpClient,
-               private gettingStartedService: GettingStartedService)
+               private http: HttpClient)
    {
       super(worksheetClient, zone, true);
    }
@@ -847,11 +834,6 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
          this.worksheetClient.runtimeId = this.worksheet.runtimeId;
       }
 
-      if(this.worksheet.gettingStarted) {
-         event.setGettingStartedWs(true);
-         event.setCreateQuery(this.gettingStartedService.isCreateQuery());
-      }
-
       if(this.worksheet.autoSaveFile != null) {
          event.setOpenAutoSavedFile(true);
          this.worksheet.socketConnection.sendEvent(URI_OPEN_WORKSHEET, event);
@@ -1258,7 +1240,6 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
       this.worksheet.id = command.id;
       this.notifications.success("_#(js:common.worksheet.saveSuccess)");
       this.worksheet.saving = false;
-      this.onSaveWorksheetFinish.emit(this.worksheet);
    }
 
    /**

@@ -36,7 +36,6 @@ import { FullScreenService } from "../../common/services/full-screen.service";
 import { UIContextService } from "../../common/services/ui-context.service";
 import { GuiTool } from "../../common/util/gui-tool";
 import { AssetTreeService } from "../../widget/asset-tree/asset-tree.service";
-import { GettingStartedService } from "../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { FontService } from "../../widget/services/font.service";
 import { ModelService } from "../../widget/services/model.service";
 import { ScaleService } from "../../widget/services/scale/scale-service";
@@ -87,21 +86,6 @@ export function makeMocks() {
          getModel: vi.fn(() => of(null)),
          sendModel: vi.fn(() => of({ body: null })),
          errorHandler: null as any,
-      },
-      gettingStartedService: {
-         editSheet: new Subject<any>(),
-         isEditWs: vi.fn(() => false),
-         isCreateDashboard: vi.fn(() => false),
-         isStartFromScratch: vi.fn(() => false),
-         isProcessing: vi.fn(() => false),
-         isUploadFile: vi.fn(() => false),
-         isCreateQuery: vi.fn(() => false),
-         continue: vi.fn(),
-         finish: vi.fn(),
-         getWorksheetId: vi.fn(),
-         setWorksheetId: vi.fn(),
-         finished: false,
-         openVsOnPortal: vi.fn(),
       },
       hyperLinkService: { showLinkSheetSubject: new Subject<any>() },
       assetTreeService: { loadAssetTreeSubject: new Subject<any>() },
@@ -181,7 +165,6 @@ export async function renderComponent(
          { provide: NgbModal, useValue: mocks.modalService },
          { provide: ModelService, useValue: mocks.modelService },
          { provide: UIContextService, useValue: mocks.uiContextService },
-         { provide: GettingStartedService, useValue: mocks.gettingStartedService },
          { provide: AssetTreeService, useValue: mocks.assetTreeService },
          { provide: ComposerRecentService, useValue: mocks.composerRecentService },
          { provide: FontService, useValue: { defaultFont: "Roboto" } },

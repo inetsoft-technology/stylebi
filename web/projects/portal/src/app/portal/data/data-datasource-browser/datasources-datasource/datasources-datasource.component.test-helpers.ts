@@ -23,7 +23,7 @@
  *   datasources-datasource.component.risk.tl.spec.ts
  *
  * Mocking strategy: ActivatedRoute.paramMap is a controllable Subject so tests can
- * choose whether to trigger ngOnInit HTTP flows. AppInfoService, GettingStartedService and
+ * choose whether to trigger ngOnInit HTTP flows. AppInfoService and
  * DatasourceBrowserService are mocked with vi.fn(). NgbModal is mocked to prevent real dialog opening.
  * DatasourcesDatasourceEditorComponent and DataNotificationsComponent are stubbed via
  * importOverrides; the DataNotificationsComponent stub exposes all four notification
@@ -40,7 +40,6 @@ import { of, Subject } from "rxjs";
 import { vi } from "vitest";
 import { AppInfoService } from "../../../../../../../shared/util/app-info.service";
 import { DataSourceDefinitionModel } from "../../../../../../../shared/util/model/data-source-definition-model";
-import { GettingStartedService } from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { DataNotificationsComponent } from "../../data-notifications.component";
 import { StubDataNotificationsComponent } from "../../data-notifications.stub";
 import { DatasourceBrowserService } from "../datasource-browser.service";
@@ -112,12 +111,6 @@ export const APP_INFO_MOCK = {
    isEnterprise: vi.fn().mockReturnValue(of(false)),
 };
 
-export const GETTING_STARTED_MOCK = {
-   isConnectTo: vi.fn().mockReturnValue(false),
-   setDataSourcePath: vi.fn(),
-   continue: vi.fn(),
-};
-
 export const DATASOURCE_BROWSER_MOCK = {
    moveDataSource: vi.fn(),
    deleteDataSourceByInfo: vi.fn(),
@@ -140,8 +133,6 @@ export function resetMocks(): void {
    }));
    Object.values(APP_INFO_MOCK).forEach(m => typeof m.mockClear === "function" && m.mockClear());
    APP_INFO_MOCK.isEnterprise.mockReturnValue(of(false));
-   Object.values(GETTING_STARTED_MOCK).forEach(m => typeof m.mockClear === "function" && m.mockClear());
-   GETTING_STARTED_MOCK.isConnectTo.mockReturnValue(false);
    Object.values(DATASOURCE_BROWSER_MOCK).forEach(m => m.mockClear());
    lastRenderedFixture = null;
 }
@@ -166,7 +157,6 @@ export async function renderDatasource(opts: RenderOpts = {}) {
          { provide: ActivatedRoute, useValue: ROUTE_MOCK },
          { provide: NgbModal, useValue: MODAL_MOCK },
          { provide: AppInfoService, useValue: APP_INFO_MOCK },
-         { provide: GettingStartedService, useValue: GETTING_STARTED_MOCK },
          { provide: DatasourceBrowserService, useValue: DATASOURCE_BROWSER_MOCK },
       ],
       importOverrides: [

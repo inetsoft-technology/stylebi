@@ -40,7 +40,6 @@ import { DataDetailsPaneService } from "../services/data-details-pane.service";
 import { OpenComposerService } from "../../../common/services/open-composer.service";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { DomService } from "../../../widget/dom-service/dom.service";
-import { GettingStartedService } from "../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { SsoHeartbeatService } from "../../../../../../shared/sso/sso-heartbeat.service";
 import { DataNotificationsComponent } from "../data-notifications.component";
 import { StubDataNotificationsComponent } from "../data-notifications.stub";
@@ -245,10 +244,6 @@ export function buildRenderConfig(
       { provide: DomService, useValue: { addPortalContent: vi.fn() } },
       { provide: DataSourcesTreeActionsService, useValue: dataSourcesTreeActionsMock },
       { provide: DataDetailsPaneService, useValue: dataDetailsPaneMock },
-      {
-         provide: GettingStartedService,
-         useValue: { isProcessing: vi.fn().mockReturnValue(false), isEditWs: vi.fn().mockReturnValue(false) },
-      },
       { provide: SsoHeartbeatService, useValue: { heartbeats: of(), heartbeat: vi.fn() } },
    ];
 

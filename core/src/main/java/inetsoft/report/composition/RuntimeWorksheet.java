@@ -93,7 +93,6 @@ public class RuntimeWorksheet extends RuntimeSheet
       this.box.setActive(true);
       this.box.setQueryManager(new QueryManager());
       this.preview = "true".equals(entry.getProperty("preview"));
-      this.gettingStarted = "true".equals(entry.getProperty("gettingStarted"));
       this.syncData = syncData;
 
       if(ws != null) {
@@ -136,7 +135,6 @@ public class RuntimeWorksheet extends RuntimeSheet
       }
 
       preview = state.isPreview();
-      gettingStarted = state.isGettingStarted();
       pid = state.getPid();
       syncData = state.isSyncData();
 
@@ -378,10 +376,6 @@ public class RuntimeWorksheet extends RuntimeSheet
       return 0;
    }
 
-   public boolean isGettingStarted() {
-      return gettingStarted;
-   }
-
    /**
     * Get the worksheet's parent id.
     * @return the worksheet's parent id.
@@ -492,7 +486,6 @@ public class RuntimeWorksheet extends RuntimeSheet
          }
 
          state.setPreview(preview);
-         state.setGettingStarted(gettingStarted);
          state.setPid(pid);
          state.setSyncData(syncData);
 
@@ -532,7 +525,6 @@ public class RuntimeWorksheet extends RuntimeSheet
    private Worksheet ws;          // worksheet
    private AssetQuerySandbox box; // query sandbox
    private boolean preview;       // preview flag
-   private boolean gettingStarted; // getting started flag.
    private String pid;
    private boolean syncData;
    private RuntimeWorksheet joinWS = null;

@@ -691,22 +691,6 @@ describe("DataSourcesTreeViewComponent — selectNode routing matrix", () => {
       expect(router.navigate).not.toHaveBeenCalled();
    });
 
-   it("should not navigate when gettingStartedService.isProcessing and isEditWs both return true", async () => {
-      const subjects = makeSubjects();
-      const { comp, router } = await renderComponent({ subjects });
-      const gsSvc = (comp as any).gettingStartedService;
-      gsSvc.isProcessing.mockReturnValue(true);
-      gsSvc.isEditWs.mockReturnValue(true);
-
-      const node = makeNode({
-         type: PortalDataType.DATA_SOURCE_ROOT_FOLDER,
-         data: { path: "/", scope: 0, name: "ds-root", properties: {} } as any,
-      });
-      comp.selectNode([node]);
-
-      expect(router.navigate).not.toHaveBeenCalled();
-   });
-
    it("should not navigate for multiple selected nodes", async () => {
       const { comp, router } = await renderComponent();
       const node1 = makeNode({ type: PortalDataType.FOLDER });

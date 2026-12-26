@@ -35,7 +35,6 @@ export interface VsWizardModel {
    objectModel?: VSObjectModel;
    editMode?: VsWizardEditModes;
    oldAbsoluteName?: string;
-   gettingStarted?: boolean;
 }
 
 /**

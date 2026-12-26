@@ -90,8 +90,7 @@ class SrinterMessageFormatQuotesTest {
     */
    private static final Set<String> DUAL_USE_KEYS = Set.of(
       "em.common.graph.incompatibleTypes",
-      "em.repository.missingResource",
-      "getting.started.new.asset.unauthorized"
+      "em.repository.missingResource"
    );
 
    private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\d");

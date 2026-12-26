@@ -53,7 +53,7 @@
  *   handleMessageEvent must not run after destroy when postMessage is dispatched on window.
  *
  * Out of scope this pass: full portal model loading side effects, default-tab routing, tab UI
- * rendering, composer launch, logout/profiling, showGettingStarted HTTP flow.
+ * rendering, composer launch, logout/profiling.
  */
 
 import { AsyncPipe, DOCUMENT } from "@angular/common";
@@ -76,7 +76,6 @@ import { AiAssistantDialogService } from "../common/services/ai-assistant-dialog
 import { FirstDayOfWeekService } from "../common/services/first-day-of-week.service";
 import { LicenseInfoService } from "../common/services/license-info.service";
 import { OpenComposerService } from "../common/services/open-composer.service";
-import { GettingStartedService } from "../widget/dialog/getting-started-dialog/service/getting-started.service";
 
 import { PortalAppComponent } from "./app.component";
 import { CurrentRouteService } from "./services/current-route.service";
@@ -145,7 +144,6 @@ function makeProviders() {
             logout:        vi.fn(),
          }
       },
-      { provide: GettingStartedService, useValue: { start: vi.fn() } },
       { provide: Title,    useValue: { setTitle: vi.fn() } },
       { provide: DOCUMENT, useValue: document },
    ];

@@ -18,8 +18,6 @@
 export class OpenWorksheetEvent {
    private id: string;
    private openAutoSavedFile: boolean = false;
-   private gettingStartedWs: boolean = false;
-   private createQuery: boolean = false;
    /**
     * A runtime the server already opened, which this browser attaches to instead of opening one
     * of its own. Left null in the normal flow. Mirrors OpenViewsheetEvent.runtimeViewsheetId.
@@ -37,14 +35,6 @@ export class OpenWorksheetEvent {
 
    public setOpenAutoSavedFile(openAutoSavedFile: boolean) {
       this.openAutoSavedFile = openAutoSavedFile;
-   }
-
-   public setGettingStartedWs(gettingStartedWs: boolean) {
-      this.gettingStartedWs = gettingStartedWs;
-   }
-
-   public setCreateQuery(createQuery: boolean) {
-      this.createQuery = createQuery;
    }
 
    public setVsId(vsId: string) {

@@ -758,7 +758,7 @@ describe("ComposerMainComponent — openWorksheet: runtimeId (open_base_workshee
    it("should attach to a server-provided runtime and set closeOnServer=false", async () => {
       const { comp } = await renderComponent();
 
-      comp.openWorksheet("wsId", false, "server-rt-001");
+      comp.openWorksheet("wsId", "server-rt-001");
 
       const ws = comp.sheets.find(s => s.id === "wsId") as Worksheet;
       expect(ws).toBeTruthy();

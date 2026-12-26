@@ -290,7 +290,6 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    @Output() onMoveToNewWindow = new EventEmitter<Viewsheet>();
    /** Emitted when the user asks to close this sheet from the status bar. */
    @Output() onCloseSheetRequest = new EventEmitter<Viewsheet>();
-   @Output() onOpenVSOnPortal = new EventEmitter<string>();
    @Output() onGrayedOutFields: EventEmitter<DataRef[]> = new EventEmitter<DataRef[]>();
    @Output() onOpenScript = new EventEmitter<Viewsheet>();
    @Output() closeEditPane = new EventEmitter<void>();
@@ -1122,10 +1121,6 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       }
 
       this.vs.saving = false;
-
-      if(this.vs.gettingStarted) {
-         this.onOpenVSOnPortal.emit(this.vs.id);
-      }
    }
 
    /**
