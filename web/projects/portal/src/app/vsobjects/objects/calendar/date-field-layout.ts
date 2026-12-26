@@ -56,7 +56,9 @@ export function densityMetrics(density: string | null | undefined, coarse = fals
 
 /** 2 borders + 16 body padding */
 const FRAME = 18;
-const COLUMN = 116;
+const COLUMN = 140;
+/** the column shows at most eight rows: seven that scroll and the pinned Custom range */
+export const COLUMN_VISIBLE_ROWS = 8;
 const GAP = 12;
 const SECOND_MONTH_EXTRA = 29;
 
@@ -65,7 +67,7 @@ export function monthWidth(cellWidth: number): number {
 }
 
 /**
- * The panel width: W = 2 + 16 + 116 + 12 + M with a quick-ranges column, 2 + 16 + M without,
+ * The panel width: W = 2 + 16 + 140 + 12 + M with a quick-ranges column, 2 + 16 + M without,
  * where M is one month (7 cells) or two months (2 x month + 29).
  */
 export function panelWidth(cellWidth: number, months: 1 | 2, column: boolean): number {
@@ -135,9 +137,9 @@ export function monthBodyHeight(cellHeight: number): number {
    return 56 + 6 * cellHeight;
 }
 
-/** Height of the body beside the column: 56 + nine rows. */
-export function columnBodyHeight(rowHeight: number): number {
-   return 56 + 9 * rowHeight;
+/** Height of the column: 56 + its rows (Custom range included), at most eight of them. */
+export function columnBodyHeight(rowHeight: number, rows: number = COLUMN_VISIBLE_ROWS): number {
+   return 56 + Math.min(rows, COLUMN_VISIBLE_ROWS) * rowHeight;
 }
 
 /** The footer: 1 hairline + 16 padding + 26 row one + 4 + 16 message line, plus a wrapped row. */

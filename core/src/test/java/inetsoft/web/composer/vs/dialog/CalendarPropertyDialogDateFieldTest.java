@@ -55,6 +55,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -177,11 +178,42 @@ class CalendarPropertyDialogDateFieldTest {
       assertEquals("last7days", loaded.getDefaultQuickRange());
    }
 
+   // Bug #85489 D16, J6, K: the dialog stores the fiscal start and the designer entries
+   @Test
+   void d16FiscalStartAndEntriesAreSavedAndLoaded() throws Exception {
+      CalendarPropertyDialogModel model = model();
+      CalendarAdvancedPaneModel pane = model.getCalendarAdvancedPaneModel();
+      pane.setDateControl("field");
+      pane.setViewMode(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      pane.setFiscalYearStartMonth(4);
+      pane.setFiscalYearStartDay(15);
+      pane.setQuickRangeEntries(List.of(Map.of(
+         "label", "Last 90 days",
+         "from", Map.of("anchor", "today", "offset", -90, "unit", "day"),
+         "to", Map.of("anchor", "today", "offset", -1, "unit", "day"))));
+      pane.setDefaultQuickRange("Last 90 days");
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertEquals(4, saved.getFiscalYearStartMonth());
+      assertEquals(15, saved.getFiscalYearStartDay());
+      assertEquals("Last 90 days", saved.getQuickRangeToken());
+      assertEquals("Last 90 days", saved.getQuickRangeEntries().get(0).label());
+
+      CalendarAdvancedPaneModel loaded =
+         service.getCalendarPropertyModel("rt", "Calendar1", null)
+            .getCalendarAdvancedPaneModel();
+      assertEquals(4, loaded.getFiscalYearStartMonth());
+      assertEquals(15, loaded.getFiscalYearStartDay());
+      assertEquals("Last 90 days", loaded.getQuickRangeEntries().get(0).get("label"));
+      assertEquals("Last 90 days", loaded.getDefaultQuickRange());
+   }
+
    @Test
    void a2AllEightBuiltInsAreStoredAsAbsentSoNothingNewIsWritten() throws Exception {
       CalendarPropertyDialogModel model = model();
       model.getCalendarAdvancedPaneModel().setDateControl("classic");
-      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(all());
+      model.getCalendarAdvancedPaneModel()
+         .setQuickRangeBuiltIns(new ArrayList<>(CalendarQuickRange.LEGACY_BUILT_INS));
       CalendarVSAssemblyInfo saved = save(model);
 
       assertNull(saved.getQuickRangeBuiltInsValue());

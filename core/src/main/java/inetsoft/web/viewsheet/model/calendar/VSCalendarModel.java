@@ -167,6 +167,7 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
       }
 
       quickRangeToken = info.getActiveQuickRange();
+      quickRangeLive = quickRangeToken != null && info.isLiveQuickRange(quickRangeToken);
       LocalDate start = info.getSelectedStart();
       LocalDate end = info.getSelectedEnd();
       selectedStart = start == null ? null : start.toString();
@@ -177,9 +178,18 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
          CalendarQuickRange resolver = CalendarQuickRange.current();
 
          for(String id : quickRangeBuiltIns) {
-            resolver.resolve(id).ifPresent(
+            info.resolveToken(id, resolver).ifPresent(
                r -> quickRanges.add(new CalendarQuickRangeModel(
-                  id, CalendarQuickRange.labelOf(id), r.from().toString(), r.to().toString())));
+                  id, CalendarQuickRange.labelOf(id), r.from().toString(), r.to().toString(),
+                  info.isLiveQuickRange(id))));
+         }
+
+         // the designer entries follow the built-ins; a reversed one is not offered today
+         for(CalendarQuickRangeEntry entry : info.getQuickRangeEntries()) {
+            info.resolveToken(entry.label(), resolver).ifPresent(
+               r -> quickRanges.add(new CalendarQuickRangeModel(
+                  entry.label(), entry.label(), r.from().toString(), r.to().toString(),
+                  entry.isLive())));
          }
       }
    }
@@ -408,6 +418,13 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
    /**
     * The ids of the built-in quick ranges that are on, in display order (empty: off).
     */
+   /**
+    * True when the quick range in effect moves with today.
+    */
+   public boolean isQuickRangeLive() {
+      return quickRangeLive;
+   }
+
    public List<String> getQuickRangeBuiltIns() {
       return quickRangeBuiltIns;
    }
@@ -492,6 +509,7 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
    private boolean dateField;
    private boolean dateRange;
    private String quickRangeToken;
+   private boolean quickRangeLive;
    private List<String> quickRangeBuiltIns = new ArrayList<>();
    private boolean quickRangesOn;
    private final List<CalendarQuickRangeModel> quickRanges = new ArrayList<>();

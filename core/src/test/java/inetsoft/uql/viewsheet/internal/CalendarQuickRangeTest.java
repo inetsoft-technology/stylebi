@@ -94,6 +94,11 @@ class CalendarQuickRangeTest {
       CalendarQuickRange r = on("2024-09-17", UTC);
 
       for(String id : CalendarQuickRange.BUILT_INS) {
+         // All time is the control's data range: the clock does not resolve it
+         if(CalendarQuickRange.ALL_TIME.equals(id)) {
+            continue;
+         }
+
          String label = CalendarQuickRange.labelOf(id);
          assertEquals(range(r, id), range(r, label), label);
          assertEquals(range(r, id), range(r, label.toUpperCase()), label);
@@ -114,7 +119,8 @@ class CalendarQuickRangeTest {
       assertTrue(r.resolve("allTime").isEmpty());
       assertFalse(CalendarQuickRange.isBuiltIn("Last 7 days"), "a label is not a stored token");
       assertTrue(CalendarQuickRange.isBuiltIn("last7days"));
-      assertEquals(8, CalendarQuickRange.BUILT_INS.size());
+      assertEquals(15, CalendarQuickRange.BUILT_INS.size());
+      assertEquals(8, CalendarQuickRange.LEGACY_BUILT_INS.size());
    }
 
    @Test

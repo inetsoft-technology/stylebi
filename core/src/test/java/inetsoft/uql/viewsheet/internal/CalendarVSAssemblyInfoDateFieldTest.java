@@ -127,7 +127,7 @@ class CalendarVSAssemblyInfoDateFieldTest {
       assertFalse(loaded.isDateField());
       assertNull(loaded.getQuickRangeToken());
       assertNull(loaded.getQuickRangeBuiltInsValue());
-      assertEquals(CalendarQuickRange.BUILT_INS, loaded.getQuickRangeBuiltIns());
+      assertEquals(CalendarQuickRange.LEGACY_BUILT_INS, loaded.getQuickRangeBuiltIns());
       assertEquals(xml, xml(parse(xml)), "saving what was loaded changes the XML");
    }
 
@@ -138,6 +138,85 @@ class CalendarVSAssemblyInfoDateFieldTest {
       info(cal).setDateControlValue("classic");
       vs.addAssembly(cal);
       assertFalse(xml(vs).contains("dateControl"));
+   }
+
+   // Bug #85489 L1a, L1c, L1e: the fiscal start and the designer entries
+
+   private static final CalendarQuickRangeEntry ENTRY = new CalendarQuickRangeEntry(
+      "Last 90 days", CalendarQuickRangeEntry.Bound.relative("today", -90, "day"),
+      CalendarQuickRangeEntry.Bound.relative("today", -1, "day"));
+
+   @Test
+   void l1FiscalStartAndEntriesRoundTripAndAreAbsentByDefault() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      String plain = xml(vs);
+      assertFalse(plain.contains("fiscalYearStart"), "default fiscal start written");
+      assertFalse(plain.contains("quickRangeEntries"), "no entries written");
+
+      info(cal).setFiscalYearStartValue(4, 15);
+      info(cal).setQuickRangeEntriesValue(List.of(ENTRY));
+      assertTrue(info(cal).setQuickRange("Last 90 days", null));
+
+      CalendarVSAssemblyInfo loaded = info(reload(vs, "Calendar1"));
+      assertEquals(4, loaded.getFiscalYearStartMonth());
+      assertEquals(15, loaded.getFiscalYearStartDay());
+      assertEquals(List.of(ENTRY), loaded.getQuickRangeEntries());
+      assertEquals("Last 90 days", loaded.getQuickRangeToken());
+
+      CalendarVSAssemblyInfo copy = info(cal).clone(false);
+      assertEquals(4, copy.getFiscalYearStartMonth());
+      assertEquals(15, copy.getFiscalYearStartDay());
+      assertEquals(List.of(ENTRY), copy.getQuickRangeEntries());
+   }
+
+   @Test
+   void l1OutOfRangeFiscalStartInXmlLoadsAsTheDefaultOrTheLastDay() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      info(cal).setFiscalYearStartValue(5, 20);
+      String xml = xml(vs);
+
+      for(String[] bad : new String[][] { { "13", "20", "1", "20" }, { "4", "31", "4", "30" },
+                                          { "2", "29", "2", "28" } })
+      {
+         String changed = xml
+            .replace("fiscalYearStartMonth=\"5\"", "fiscalYearStartMonth=\"" + bad[0] + "\"")
+            .replace("fiscalYearStartDay=\"20\"", "fiscalYearStartDay=\"" + bad[1] + "\"");
+         CalendarVSAssemblyInfo loaded =
+            info((CalendarVSAssembly) parse(changed).getAssembly("Calendar1"));
+         assertEquals(Integer.parseInt(bad[2]), loaded.getFiscalYearStartMonth(), bad[0]);
+         assertEquals(Integer.parseInt(bad[3]), loaded.getFiscalYearStartDay(), bad[1]);
+      }
+   }
+
+   @Test
+   void j2dAllTimeIsTheControlsMinAndMax() {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      info(cal).setQuickRangeBuiltInsValue(CalendarQuickRange.BUILT_INS);
+      info(cal).setRange(new String[] { "2020-0-1", "2025-11-31" });
+      assertTrue(info(cal).setQuickRange("allTime", null));
+      assertArrayEquals(new String[] { "d2020-0-1", "d2025-11-31" }, info(cal).getDates());
+
+      // J7d: a changed data range is picked up
+      info(cal).setRange(new String[] { "2019-0-1", "2026-11-31" });
+      assertArrayEquals(new String[] { "d2019-0-1", "d2026-11-31" }, info(cal).getDates());
+   }
+
+   @Test
+   void k3cEntryReversedTodayIsIgnoredThatDayOnly() {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      // from a fixed day to today: reversed before that day
+      info(cal).setQuickRangeEntriesValue(List.of(new CalendarQuickRangeEntry(
+         "Since", CalendarQuickRangeEntry.Bound.fixed(LocalDate.of(2024, 9, 20)),
+         CalendarQuickRangeEntry.Bound.relative("today", 0, "day"))));
+      assertFalse(info(cal).isQuickRangeEnabled("Since"));
+
+      CalendarQuickRange.setClockForTesting(
+         Clock.fixed(Instant.parse("2024-09-21T12:00:00Z"), ZoneOffset.UTC));
+      assertTrue(info(cal).isQuickRangeEnabled("Since"));
    }
 
    // I2: XML round trip with and without the new fields
@@ -160,7 +239,7 @@ class CalendarVSAssemblyInfoDateFieldTest {
       assertEquals("last7days", loaded.getQuickRangeToken());
       assertEquals("last7days", loaded.getActiveQuickRange());
       assertArrayEquals(new String[] { "d2024-8-10", "d2024-8-16" }, loaded.getDates());
-      assertEquals(CalendarQuickRange.BUILT_INS, loaded.getQuickRangeBuiltIns());
+      assertEquals(CalendarQuickRange.LEGACY_BUILT_INS, loaded.getQuickRangeBuiltIns());
    }
 
    @Test
@@ -183,7 +262,7 @@ class CalendarVSAssemblyInfoDateFieldTest {
       assertNotNull(inone.getQuickRangeBuiltInsValue());
       assertTrue(inone.getQuickRangeBuiltIns().isEmpty());
       assertFalse(inone.isQuickRangesOn());
-      // an absent list means all eight on
+      // an absent list means the eight of a calendar saved before Bug #85489
       assertNull(iall.getQuickRangeBuiltInsValue());
       assertEquals(8, iall.getQuickRangeBuiltIns().size());
       assertTrue(iall.isQuickRangesOn());

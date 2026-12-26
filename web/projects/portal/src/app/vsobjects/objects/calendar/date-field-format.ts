@@ -566,9 +566,13 @@ function matchesDisplayed(raw: string, format: string | null | undefined, locale
 
 /** The built-in quick range ids in display order. */
 export const QUICK_RANGE_IDS = ["today", "yesterday", "last7days", "last28days", "last30days",
-   "thisMonth", "lastMonth", "thisYear"];
+   "thisMonth", "lastMonth", "thisQuarter", "lastQuarter", "thisFiscalQuarter",
+   "lastFiscalQuarter", "thisYear", "thisFiscalYear", "lastFiscalYear", "allTime"];
 
-/** The translated label of a built-in quick range; each key appears literally for the catalog. */
+/**
+ * The translated label of a built-in quick range; each key appears literally for the catalog.
+ * A designer entry's token is its own label.
+ */
 export function quickRangeLabel(id: string): string {
    switch(id) {
    case "today": return "_#(js:Today)";
@@ -578,7 +582,14 @@ export function quickRangeLabel(id: string): string {
    case "last30days": return "_#(js:Last 30 days)";
    case "thisMonth": return "_#(js:This month)";
    case "lastMonth": return "_#(js:Last month)";
+   case "thisQuarter": return "_#(js:This quarter)";
+   case "lastQuarter": return "_#(js:Last quarter)";
+   case "thisFiscalQuarter": return "_#(js:This fiscal quarter)";
+   case "lastFiscalQuarter": return "_#(js:Last fiscal quarter)";
    case "thisYear": return "_#(js:This year)";
+   case "thisFiscalYear": return "_#(js:This fiscal year)";
+   case "lastFiscalYear": return "_#(js:Last fiscal year)";
+   case "allTime": return "_#(js:All time)";
    default: return id;
    }
 }
@@ -680,6 +691,8 @@ export interface QuickRangeDef {
    label?: string;
    from: IsoDay;
    to: IsoDay;
+   /** false for All time and a fixed-day designer entry */
+   live?: boolean;
 }
 
 /** A quick range is outside the allowed dates when any of its days is (wholly or partly). */

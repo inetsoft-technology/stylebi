@@ -531,12 +531,12 @@ describe("DateFieldComponent", () => {
       expect(panel().style.width).toBe("467px");
    });
 
-   it("C2 two months with the column are 595px wide at compact in a wide viewport", async () => {
+   it("C2 two months with the column are 619px wide at compact in a wide viewport", async () => {
       await create();
       click(box());
       await settle();
       expect(panel().querySelectorAll(".dfp-month").length).toBe(2);
-      expect(panel().style.width).toBe("595px");
+      expect(panel().style.width).toBe("619px");
    });
 
    it("C17 Single date: one month, no quick ranges, Today, one input, a pick commits and closes", async () => {
@@ -761,7 +761,7 @@ describe("DateFieldComponent", () => {
       click(box());
       await settle();
       expect(panel().querySelectorAll(".dfp-month").length).toBe(1);
-      expect(panel().style.width).toBe("356px");
+      expect(panel().style.width).toBe("380px");
       expect(q(".dfp-row--buttons .dfp-apply")).not.toBeNull();
    });
 
@@ -793,5 +793,118 @@ describe("DateFieldComponent", () => {
       expect(component.authorSurface).toBe("rgba(10,20,30,1)");
       component.model.objectFormat.background = null;
       expect(component.authorSurface).toBeNull();
+   });
+});
+
+describe("DateFieldComponent quick ranges (Bug #85489)", () => {
+   const BUILT_INS = ["today", "yesterday", "last7days", "last28days", "last30days", "thisMonth",
+      "lastMonth", "thisQuarter", "lastQuarter", "thisFiscalQuarter", "lastFiscalQuarter",
+      "thisYear", "thisFiscalYear", "lastFiscalYear", "allTime"];
+   const ENTRY = "Last 90 days";
+   let fixture: ComponentFixture<DateFieldComponent>;
+   let component: DateFieldComponent;
+
+   const settle = async () => {
+      await new Promise(r => setTimeout(r, 30));
+      TestBed.inject(ApplicationRef).tick();
+      fixture.detectChanges();
+   };
+
+   const create = async (over: any = {}) => {
+      const ranges = [...BUILT_INS, ENTRY].map(id => ({
+         id, label: id, from: "2024-09-01", to: "2024-09-17", live: id !== "allTime"
+      }));
+      fixture = TestBed.createComponent(DateFieldComponent);
+      component = fixture.componentInstance;
+      component.model = makeModel({
+         quickRangeBuiltIns: BUILT_INS, quickRanges: ranges,
+         objectFormat: {width: 500, height: 26, top: 0, left: 0}, ...over
+      });
+      fixture.detectChanges();
+      document.body.appendChild(fixture.nativeElement);
+      await settle();
+   };
+
+   const box = () => fixture.nativeElement.querySelector(".df-box") as HTMLElement;
+   const panel = () => document.querySelector("date-field-panel") as HTMLElement;
+   const open = async () => {
+      box().click();
+      await settle();
+   };
+   const rows = () => Array.from(panel().querySelectorAll(".dfp-qr-item")) as HTMLElement[];
+   const row = (key: string) => panel().querySelector("[data-quick=\"" + key + "\"]") as HTMLElement;
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({imports: [DateFieldComponent]}).compileComponents();
+   });
+
+   afterEach(() => {
+      component?.closePanel();
+      fixture?.destroy();
+      document.querySelectorAll("date-field-panel, .fixed-dropdown").forEach(e => e.remove());
+   });
+
+   it("J1a K1a fifteen built-ins in order, then the designer entry, then Custom range", async () => {
+      await create();
+      await open();
+      const keys = rows().map(r => r.getAttribute("data-quick"));
+      expect(keys).toEqual([...BUILT_INS, "entry-0", "custom"]);
+      expect(row("entry-0").textContent.trim()).toBe(ENTRY);
+      expect(rows().some(r => r.getAttribute("aria-disabled") === "true")).toBe(false);
+   });
+
+   it("J8c Custom range is pinned outside the rows that scroll", async () => {
+      await create();
+      await open();
+      const scroll = panel().querySelector(".dfp-qr-scroll");
+      expect(scroll.querySelectorAll(".dfp-qr-item").length).toBe(16);
+      expect(scroll.contains(row("custom"))).toBe(false);
+      expect(panel().querySelector("[role=listbox]").contains(row("custom"))).toBe(true);
+   });
+
+   it("D3 End goes to Custom range and Home to the first row", async () => {
+      await create();
+      await open();
+      const list = panel().querySelector("[role=listbox]");
+      const press = (k: string) => list.dispatchEvent(
+         new KeyboardEvent("keydown", {key: k, bubbles: true, cancelable: true}));
+      press("End");
+      await settle();
+      expect(document.activeElement).toBe(row("custom"));
+      press("Home");
+      await settle();
+      expect(document.activeElement).toBe(row("today"));
+   });
+
+   it("D4 a designer row has its full label as tooltip, a built-in row has none", async () => {
+      await create();
+      await open();
+      expect(row("entry-0").getAttribute("title")).toBe(ENTRY);
+      expect(row("today").getAttribute("title")).toBeNull();
+   });
+
+   it("J7a K4o All time and a fixed-day entry show no pill, description or note", async () => {
+      for(const token of ["allTime", "FY23"]) {
+         await create({
+            quickRangeToken: token, selectedStart: "2024-09-01", selectedEnd: "2024-09-17",
+            quickRanges: [{id: token, label: token, from: "2024-09-01", to: "2024-09-17",
+                           live: false}]
+         });
+         expect(box().querySelector(".df-pill")).toBeNull();
+         expect(box().getAttribute("aria-description")).toBeNull();
+         await open();
+         expect(panel().querySelector(".dfp-live-note")).toBeNull();
+         component.closePanel();
+         fixture.destroy();
+         document.querySelectorAll("date-field-panel, .fixed-dropdown").forEach(e => e.remove());
+      }
+   });
+
+   it("J7b K1c a relative designer entry is live", async () => {
+      await create({quickRangeToken: ENTRY, selectedStart: "2024-09-01",
+                    selectedEnd: "2024-09-17"});
+      expect(box().getAttribute("aria-description")).not.toBeNull();
+      await open();
+      expect(panel().querySelector(".dfp-live-note")).not.toBeNull();
    });
 });

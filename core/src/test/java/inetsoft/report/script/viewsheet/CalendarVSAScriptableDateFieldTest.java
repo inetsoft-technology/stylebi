@@ -23,6 +23,7 @@ import inetsoft.uql.viewsheet.CalendarVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
+import inetsoft.util.script.graal.GraalJavaScriptEngine;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -99,6 +100,78 @@ class CalendarVSAScriptableDateFieldTest {
 
    private static Date local(int year, int month1, int day) {
       return new GregorianCalendar(year, month1 - 1, day).getTime();
+   }
+
+   // Bug #85489 J6d, J6i: the fiscal year start
+
+   @Test
+   void j6FiscalStartOutOfRangeKeepsTheStoredValue() {
+      script.putMember("fiscalYearStartMonth", 4);
+      script.putMember("fiscalYearStartDay", 15);
+      assertEquals(4, info.getFiscalYearStartMonth());
+      assertEquals(15, info.getFiscalYearStartDay());
+
+      for(Object bad : new Object[] { 0, 13, "x", 4.5 }) {
+         script.putMember("fiscalYearStartMonth", bad);
+         assertEquals(4, info.getFiscalYearStartMonth(), String.valueOf(bad));
+      }
+
+      for(Object bad : new Object[] { 0, 31, "x" }) {
+         script.putMember("fiscalYearStartDay", bad);
+         assertEquals(15, info.getFiscalYearStartDay(), String.valueOf(bad));
+      }
+
+      classicScript.putMember("fiscalYearStartMonth", 4);
+      assertEquals(1, classicInfo.getFiscalYearStartMonth());
+   }
+
+   // Bug #85489 K3b, K4d, K4j: designer entries from script
+
+   private static Map<String, Object> entry(String label, int from, int to) {
+      return Map.of("label", label,
+                    "from", Map.of("anchor", "today", "offset", from, "unit", "day"),
+                    "to", Map.of("anchor", "today", "offset", to, "unit", "day"));
+   }
+
+   @Test
+   void k4jEntriesAreWrittenReadAndPickedByLabel() {
+      script.putMember("quickRangeEntries", new Object[] {
+         entry("Last 90 days", -90, -1), entry("Reversed", 0, -1), entry("Today", 0, 0) });
+
+      assertEquals(List.of("Last 90 days"), info.getQuickRangeEntries().stream()
+         .map(e -> e.label()).toList());
+      assertEquals(1, ((Object[]) script.getMember("quickRangeEntries")).length);
+
+      script.putMember("quickRange", "Last 90 days");
+      assertEquals("Last 90 days", info.getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-5-19", "d2024-8-16" }, info.getDates());
+   }
+
+   @Test
+   void k4jEntriesAndFiscalStartThroughTheScriptEngine() throws Exception {
+      GraalJavaScriptEngine engine = new GraalJavaScriptEngine();
+      engine.init(new HashMap<>());
+
+      try {
+         engine.put("s", script);
+         engine.exec(engine.compile(
+            "s.fiscalYearStartMonth = 4; s.quickRangeEntries = [{label: 'Last 90 days'," +
+            " from: {anchor: 'today', offset: -90, unit: 'day'}, to: {date: '2024-09-16'}}];"),
+                     null, null);
+         assertEquals(4, info.getFiscalYearStartMonth());
+         assertEquals("Last 90 days", info.getQuickRangeEntries().get(0).label());
+         Object read = engine.exec(engine.compile(
+            "var e = s.quickRangeEntries[0];" +
+            " e.label + '|' + e.from.anchor + '|' + e.from.offset + '|' + e.to.date"), null, null);
+         assertEquals("Last 90 days|today|-90|2024-09-16", String.valueOf(read));
+
+         // what was read can be written back
+         engine.exec(engine.compile("s.quickRangeEntries = s.quickRangeEntries;"), null, null);
+         assertEquals(1, info.getQuickRangeEntries().size());
+      }
+      finally {
+         engine.close();
+      }
    }
 
    // G6
@@ -287,7 +360,8 @@ class CalendarVSAScriptableDateFieldTest {
       script.putMember("dateControl", "field");
       assertTrue(info.isDateField());
 
-      assertArrayEquals(CalendarQuickRange.BUILT_INS.toArray(),
+      // a calendar that stores no list has the eight of before Bug #85489
+      assertArrayEquals(CalendarQuickRange.LEGACY_BUILT_INS.toArray(),
                         (String[]) script.getMember("quickRanges"));
       script.putMember("quickRanges", new Object[] { "today", "Last month" });
       assertArrayEquals(new String[] { "today", "lastMonth" },

@@ -26,6 +26,7 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.model.vs.*;
@@ -164,6 +165,16 @@ public class CalendarPropertyDialogService {
       calendarAdvancedPaneModel.setQuickRangeBuiltIns(
          new ArrayList<>(calendarAssemblyInfo.getQuickRangeBuiltIns()));
       calendarAdvancedPaneModel.setDefaultQuickRange(calendarAssemblyInfo.getQuickRangeToken());
+      calendarAdvancedPaneModel.setFiscalYearStartMonth(
+         calendarAssemblyInfo.getFiscalYearStartMonthValue());
+      calendarAdvancedPaneModel.setFiscalYearStartDay(
+         calendarAssemblyInfo.getFiscalYearStartDayValue());
+      calendarAdvancedPaneModel.setQuickRangeEntries(
+         calendarAssemblyInfo.getQuickRangeEntriesValue().stream()
+            .map(CalendarQuickRangeEntry::toMap).collect(Collectors.toList()));
+      calendarAdvancedPaneModel.setToday(CalendarQuickRange.current().today().toString());
+      calendarAdvancedPaneModel.setFirstDayOfWeek(
+         Tool.getFirstDayOfWeek() - java.util.Calendar.SUNDAY);
       calendarAdvancedPaneModel.setMin(new DynamicValueModel(calendarAssemblyInfo.getMinValue()));
       calendarAdvancedPaneModel.setMax(new DynamicValueModel(calendarAssemblyInfo.getMaxValue()));
 
@@ -461,22 +472,42 @@ public class CalendarPropertyDialogService {
 
 
    /**
-    * Store the Date field settings of the dialog (Bug #85437): the quick ranges that are on
-    * (a list of all eight is stored as absent, so a calendar that was not edited writes
-    * nothing new), the Default quick range (token plus the dates it resolves to; none, or a
+    * Store the Date field settings of the dialog (Bug #85437, Bug #85489): the fiscal year
+    * start and the designer entries, the quick ranges that are on (a list of just the eight
+    * original ones is stored as absent, so a calendar that was not edited writes nothing
+    * new), the Default quick range (token plus the dates it resolves to; none, or a
     * built-in that is switched off or not usable in this mode, clears the token and the
     * calendar starts empty) and the minimum height of a Date field.
     */
    private void saveDateField(CalendarVSAssemblyInfo info, CalendarAdvancedPaneModel model,
                               Dimension oldSize)
    {
+      // first: the Default quick range below resolves with them
+      if(info.isDateField()) {
+         Integer month = model.getFiscalYearStartMonth();
+         Integer day = model.getFiscalYearStartDay();
+
+         if(month != null || day != null) {
+            info.setFiscalYearStartValue(
+               month != null ? month : info.getFiscalYearStartMonthValue(),
+               day != null ? day : info.getFiscalYearStartDayValue());
+         }
+
+         if(model.getQuickRangeEntries() != null) {
+            info.setQuickRangeEntriesValue(CalendarQuickRangeEntry.usable(
+               model.getQuickRangeEntries().stream()
+                  .map(CalendarQuickRangeEntry::fromMap).collect(Collectors.toList()),
+               label -> Catalog.getCatalog().getString(label)));
+         }
+      }
+
       List<String> builtIns = model.getQuickRangeBuiltIns();
 
       if(builtIns != null) {
          List<String> ordered = CalendarQuickRange.BUILT_INS.stream()
             .filter(builtIns::contains).collect(Collectors.toList());
          info.setQuickRangeBuiltInsValue(
-            ordered.size() == CalendarQuickRange.BUILT_INS.size() ? null : ordered);
+            ordered.equals(CalendarQuickRange.LEGACY_BUILT_INS) ? null : ordered);
       }
 
       String oldToken = info.getQuickRangeToken();

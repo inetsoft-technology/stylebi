@@ -106,6 +106,11 @@
   box-sizing: border-box;
 }
 
+.dfp-qr-fade[hidden],
+.dfp-qr-thumb[hidden] {
+  display: none;
+}
+
 .dfp-sr {
   position: absolute;
   width: 1px;
@@ -145,7 +150,7 @@
 }
 
 .dfp-body--column {
-  grid-template-columns: 116px max-content;
+  grid-template-columns: 140px max-content;
   grid-template-areas:
     "qr nav"
     "qr months";
@@ -230,7 +235,7 @@
 .dfp-qr {
   grid-area: qr;
   box-sizing: border-box;
-  width: 116px;
+  width: 140px;
   padding-right: 8px;
   border-right: 1px solid var(--dfp-hairline);
 }
@@ -246,6 +251,59 @@
   color: var(--dfp-muted);
 }
 
+// seven rows scroll; Custom range stays below them (Bug #85489)
+.dfp-qr-view {
+  display: flow-root;
+  position: relative;
+}
+
+// 4px of padding, taken back by the margin, so that the focus ring of a row is not clipped
+.dfp-qr-scroll {
+  position: relative;
+  box-sizing: border-box;
+  max-height: calc(7 * var(--dfp-row-h) + 8px);
+  margin: -4px;
+  padding: 4px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+// 16px of fade at a clipped edge, over the 4px of padding below it
+.dfp-qr-fade {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  height: 20px;
+  pointer-events: none;
+
+  &--top {
+    top: -4px;
+    background: linear-gradient(to bottom, var(--dfp-surface) 4px, transparent);
+  }
+
+  &--bottom {
+    bottom: -4px;
+    background: linear-gradient(to top, var(--dfp-surface) 4px, transparent);
+  }
+}
+
+// the scroll indicator, in the column's right padding; at 72% it is 3:1 on both surfaces
+.dfp-qr-thumb {
+  position: absolute;
+  z-index: 3;
+  right: -6px;
+  width: 4px;
+  border-radius: 2px;
+  // the muted color at 72%, painted without the opacity property (C10)
+  background-color: color-mix(in srgb, var(--dfp-muted) 72%, transparent);
+  pointer-events: none;
+}
+
 .dfp-qr-item {
   position: relative;
   box-sizing: border-box;
@@ -256,6 +314,8 @@
   font-weight: 400;
   line-height: var(--dfp-row-h);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--dfp-text);
   cursor: pointer;
   user-select: none;
@@ -279,6 +339,11 @@
       border-radius: 2px;
       background-color: var(--inet-viz-selected-text);
     }
+  }
+
+  // Custom range is pinned over the fade below the scrolling rows
+  &--custom {
+    z-index: 3;
   }
 
   // hairline above Custom range; it adds no height
@@ -324,6 +389,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
+  }
+
+  // chips do not scroll: every entry wraps
+  .dfp-qr-view,
+  .dfp-qr-scroll {
+    display: contents;
   }
 
   .dfp-qr-item {
@@ -682,5 +753,14 @@
 
   .dfp-cell--preview-end .dfp-num {
     outline-color: Highlight;
+  }
+
+  .dfp-qr-fade {
+    display: none;
+  }
+
+  .dfp-qr-thumb {
+    forced-color-adjust: none;
+    background-color: CanvasText;
   }
 }
