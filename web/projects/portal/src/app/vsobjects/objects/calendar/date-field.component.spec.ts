@@ -234,6 +234,42 @@ describe("DateFieldComponent", () => {
       expect(cell("2022-11-15")).toBeTruthy();
    });
 
+   it("tabbing through untouched inputs keeps a live quick range", async () => {
+      await create({submitOnChange: false, selectedStart: "2024-09-10",
+                    selectedEnd: "2024-09-16", quickRangeToken: "last7days"});
+      click(box());
+      await settle();
+
+      for(const role of ["start", "end"]) {
+         const input = q("[data-role=" + role + "]") as HTMLInputElement;
+         input.focus();
+         input.dispatchEvent(new Event("blur"));
+         key(input, "Enter");
+         await settle();
+      }
+
+      expect(q("[data-quick=last7days]").getAttribute("aria-selected")).toBe("true");
+      expect(commits.length).toBe(0);
+   });
+
+   it("a server message is reported as seen when the panel that showed it closes", async () => {
+      await create();
+      let seen = 0;
+      component.messageSeen.subscribe(() => seen++);
+      click(box());
+      await settle();
+      component.closePanel();
+      await settle();
+      expect(seen).toBe(0);
+
+      component.serverMessage = "limited";
+      click(box());
+      await settle();
+      component.closePanel();
+      await settle();
+      expect(seen).toBe(1);
+   });
+
    it("F3 Escape closes the panel and returns focus to the box", async () => {
       await create();
       click(box());

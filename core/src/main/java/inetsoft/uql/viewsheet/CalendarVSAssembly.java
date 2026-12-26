@@ -496,7 +496,9 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
          return OUTPUT_DATA_CHANGED;
       }
 
-      return NONE_CHANGED;
+      // the reset has just written the quick range of today again, so it has to be limited
+      // even when the data range is the same as before (Bug #85437)
+      return getCalendarInfo().clampLiveQuickRange() ? OUTPUT_DATA_CHANGED : NONE_CHANGED;
    }
 
    /**

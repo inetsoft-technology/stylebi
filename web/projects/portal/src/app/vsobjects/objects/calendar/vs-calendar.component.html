@@ -31,7 +31,8 @@
     <date-field [model]="model" [interactive]="dateFieldInteractive"
       [safeFont]="model.objectFormat.font"
       [serverMessage]="dateFieldMessage"
-      (commit)="onDateFieldCommit($event)" (clear)="onDateFieldClear()"></date-field>
+      (commit)="onDateFieldCommit($event)" (clear)="onDateFieldClear()"
+      (messageSeen)="dateFieldMessage = null"></date-field>
   </div>
 }
 @else {

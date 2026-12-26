@@ -288,7 +288,8 @@ public class VSCalendarService {
             event.getDates(), event.getQuickRange(), CalendarQuickRange.current());
 
          if(result.isChanged()) {
-            dispatcher.sendCommand(createResultCommand(assemblyName, calendarInfo, result));
+            dispatcher.sendCommand(assemblyName,
+                                createResultCommand(assemblyName, calendarInfo, result));
          }
       }
       else {

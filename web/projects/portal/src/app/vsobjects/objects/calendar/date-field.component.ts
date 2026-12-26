@@ -53,6 +53,8 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
    @Input() serverMessage: string = null;
    @Output() commit = new EventEmitter<DateFieldCommit>();
    @Output() clear = new EventEmitter<void>();
+   /** the panel that showed the server message has closed */
+   @Output() messageSeen = new EventEmitter<void>();
    @ViewChild("box", {static: true}) boxRef: ElementRef<HTMLElement>;
    @ViewChild("panelTemplate", {static: true}) panelTemplate: TemplateRef<any>;
    readonly panelId = "date-field-panel-" + (++nextBoxId);
@@ -336,6 +338,11 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
 
          this.open = false;
          this.invalidOpen = false;
+
+         if(this.serverMessage) {
+            this.messageSeen.emit();
+         }
+
          this.cdr.markForCheck();
 
          // focus returns to the box, unless the user clicked another control that took it

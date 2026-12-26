@@ -154,8 +154,12 @@ public class CalendarPropertyDialogService {
          calendarAssemblyInfo.getDaySelectionValue());
       calendarAdvancedPaneModel.setSingleSelection(
          calendarAssemblyInfo.getSingleSelectionValue());
-      calendarAdvancedPaneModel.setSubmitOnChange(viewMode == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE ?
-                                                     false : calendarAssemblyInfo.getSubmitOnChangeValue());
+      // a Classic double calendar never submits on change; for a Date field "double" is the
+      // Date range mode, which keeps the stored value
+      boolean classicDouble = viewMode == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE &&
+         !calendarAssemblyInfo.isDateField();
+      calendarAdvancedPaneModel.setSubmitOnChange(
+         !classicDouble && calendarAssemblyInfo.getSubmitOnChangeValue());
       calendarAdvancedPaneModel.setDateControl(calendarAssemblyInfo.getDateControlValue());
       calendarAdvancedPaneModel.setQuickRangeBuiltIns(
          new ArrayList<>(calendarAssemblyInfo.getQuickRangeBuiltIns()));
@@ -438,6 +442,11 @@ public class CalendarPropertyDialogService {
 
       if(kindGiven) {
          saveDateField(info, calendarAdvancedPaneModel, keptSize);
+      }
+
+      // switching Control to Classic on a double calendar leaves the Date field's value behind
+      if(mode == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE && !info.isDateField()) {
+         info.setSubmitOnChangeValue(false);
       }
 
       info.setScriptEnabled(vsAssemblyScriptPaneModel.scriptEnabled());

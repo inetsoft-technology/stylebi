@@ -190,6 +190,26 @@ class CalendarPropertyDialogDateFieldTest {
    }
 
    @Test
+   void submitOnChangeSurvivesADateRangeFieldAndIsOffForAClassicDoubleCalendar()
+      throws Exception
+   {
+      CalendarPropertyDialogModel model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("field");
+      model.getCalendarAdvancedPaneModel().setViewMode(
+         CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      model.getCalendarAdvancedPaneModel().setSubmitOnChange(true);
+      save(model);
+
+      assertTrue(service.getCalendarPropertyModel("rt", "Calendar1", null)
+                    .getCalendarAdvancedPaneModel().isSubmitOnChange());
+
+      model = model();
+      model.getCalendarAdvancedPaneModel().setDateControl("classic");
+      model.getCalendarAdvancedPaneModel().setSubmitOnChange(true);
+      assertFalse(save(model).getSubmitOnChangeValue());
+   }
+
+   @Test
    void d3EmptyListMeansQuickRangesOffAndIsStored() throws Exception {
       CalendarPropertyDialogModel model = model();
       model.getCalendarAdvancedPaneModel().setDateControl("field");

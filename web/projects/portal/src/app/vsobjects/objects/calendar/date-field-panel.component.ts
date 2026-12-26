@@ -492,9 +492,22 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       const text = (role === "end" ? this.endText : this.startText).trim();
       const role2 = this.singleDate ? "single" : role;
 
+      // a blur or Enter on an untouched input must not turn a live quick range into dates
+      if(text === this.lastValid[role].trim()) {
+         if(this.invalid[role]) {
+            this.errorMessage = null;
+            this.setInvalid(role === "start" ? false : this.invalid.start,
+                            role === "end" ? false : this.invalid.end);
+            this.rebuild();
+         }
+
+         return true;
+      }
+
       if(!text) {
          if(role === "end" && !this.singleDate) {
             this.pending = {...this.pending, end: null};
+            this.lastValid = {...this.lastValid, end: ""};
             this.setInvalid(this.invalid.start, false);
             this.rebuild();
             return true;
@@ -503,6 +516,7 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
          if(role === "start") {
             // an empty begin clears the value
             this.pending = {start: null, end: this.singleDate ? null : this.pending.end, token: null};
+            this.lastValid = {...this.lastValid, start: ""};
             this.setInvalid(false, this.invalid.end);
             this.rebuild();
             return true;

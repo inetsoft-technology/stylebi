@@ -133,6 +133,29 @@ describe("date field days and formats", () => {
    });
 });
 
+describe("date field reads back what it shows", () => {
+   const locales = ["en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU", "zh-CN",
+      "ja-JP", "ko-KR", "th-TH", "ar-EG"];
+   const formats = [null, "FULL", "LONG", "MEDIUM", "SHORT"];
+   const days = ["2024-01-03", "2024-05-31", "2024-09-03", "2024-12-28"];
+
+   for(const locale of locales) {
+      it("in " + locale, () => {
+         for(const format of formats) {
+            for(const day of days) {
+               const shown = formatDay(day, format, locale);
+               expect(parseTypedDate(shown, format, locale), format + " " + shown).toBe(day);
+            }
+         }
+      });
+   }
+
+   it("in a custom pattern with localized month names", () => {
+      const shown = formatDay("2024-09-03", "yyyy MMM d", "zh-CN");
+      expect(parseTypedDate(shown, "yyyy MMM d", "zh-CN")).toBe("2024-09-03");
+   });
+});
+
 describe("date field clamp, swap and limits (C13, C14, C15)", () => {
    const limits = {min: "2024-01-01", max: "2024-12-31"};
 

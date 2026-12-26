@@ -415,6 +415,24 @@ class CalendarVSAssemblyInfoDateFieldTest {
       assertArrayEquals(new String[] { "d2024-0-1" }, info.getDates());
    }
 
+   @Test
+   void aLiveQuickRangeStaysInTheDataOnEveryResetWithTheSameData() {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      CalendarVSAssemblyInfo info = info(cal);
+      info.setQuickRangeToken("today");
+      String[] data = { "2023-0-1", "2023-11-31" };
+
+      for(int reset = 0; reset < 2; reset++) {
+         cal.resolveQuickRange();
+         cal.setRange(data.clone());
+
+         assertArrayEquals(new String[] { "d2023-11-31", "d2023-11-31" }, info.getDates(),
+                           "reset " + reset);
+         assertEquals("today", info.getQuickRangeToken());
+      }
+   }
+
    // G1: bookmark save and restore
 
    private static String state(CalendarVSAssembly cal) {

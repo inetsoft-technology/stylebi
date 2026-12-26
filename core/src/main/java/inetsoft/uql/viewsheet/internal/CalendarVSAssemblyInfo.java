@@ -2254,6 +2254,26 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    }
 
    /**
+    * Limit the dates of a live quick range to the current data range, keeping the token.
+    *
+    * @return true if the dates were changed.
+    */
+   public boolean clampLiveQuickRange() {
+      if(quickRangeToken == null || !isDateField()) {
+         return false;
+      }
+
+      String[] clamped = checkDates(dates);
+
+      if(Tool.equals(dates, clamped)) {
+         return false;
+      }
+
+      dates = clamped;
+      return true;
+   }
+
+   /**
     * Copy a selection (dates and quick range token) from another calendar of a shared filter.
     * The token is resolved here, so each target resolves for itself and the dates are limited
     * by the Min/Max of this calendar.

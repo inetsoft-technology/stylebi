@@ -328,13 +328,130 @@ function build(year: number, month: number, day: number): IsoDay | null {
    return isValidParts(year, month, day) ? toIso(year, month, day) : null;
 }
 
+function escapeRegExp(text: string): string {
+   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The alternation that matches one of the names, the longest first, with an optional dot. */
+function namePattern(names: string[]): string {
+   const unique = Array.from(new Set(names.map(n => n.replace(/\.$/, ""))));
+   unique.sort((a, b) => b.length - a.length);
+   return "(" + unique.map(escapeRegExp).join("|") + ")\\.?";
+}
+
+/** The digits of a locale ("0" to "9" unless it writes others). */
+function toAsciiDigits(text: string, locale: string): string {
+   const format = new Intl.NumberFormat(locale, {useGrouping: false});
+
+   for(let i = 0; i < 10; i++) {
+      const digit = format.format(i);
+
+      if(digit !== String(i)) {
+         text = text.split(digit).join(String(i));
+      }
+   }
+
+   return text;
+}
+
+/**
+ * Parses a value shown with a locale style (FULL, LONG, MEDIUM, SHORT or the default), using the
+ * same parts the display is made of, so every locale reads back what it shows.
+ */
+function matchesStyle(raw: string, style: "full" | "long" | "medium" | "short",
+                      locale: string): IsoDay | null
+{
+   const formatter = intl(locale, {dateStyle: style});
+   const partsOf = (month: number, day: number) =>
+      formatter.formatToParts(new Date(Date.UTC(2024, month, day)));
+   const months: string[] = [];
+   const weekdays: string[] = [];
+
+   for(let m = 0; m < 12; m++) {
+      months.push(partsOf(m, 22).find(p => p.type === "month").value);
+   }
+
+   for(let d = 1; d <= 7; d++) {
+      weekdays.push(partsOf(0, d).find(p => p.type === "weekday")?.value);
+   }
+
+   const numericMonth = /^\d+$/.test(toAsciiDigits(months[0], locale));
+   const fields: string[] = [];
+   let source = "";
+   // calendars such as the Buddhist one number the years differently
+   const yearOffset = +toAsciiDigits(intl(locale, {year: "numeric"})
+      .formatToParts(new Date(Date.UTC(2024, 5, 15))).find(p => p.type === "year").value,
+      locale) - 2024 || 0;
+
+   for(const part of partsOf(10, 22)) {
+      if(part.type === "year") {
+         fields.push("y");
+         source += toAsciiDigits(part.value, locale).length === 2 ?
+            "(\\d{2}|\\d{4})" : "(\\d{4})";
+      }
+      else if(part.type === "month") {
+         fields.push("M");
+         source += numericMonth ? "(\\d{1,2})" : namePattern(months);
+      }
+      else if(part.type === "day") {
+         fields.push("d");
+         source += "(\\d{1,2})";
+      }
+      else if(part.type === "weekday") {
+         fields.push("E");
+         source += namePattern(weekdays);
+      }
+      else {
+         source += part.value.split(/\s+/).map(escapeRegExp).join("\\s*");
+      }
+   }
+
+   const m = new RegExp("^" + source + "$", "iu").exec(toAsciiDigits(raw, locale));
+
+   if(!m) {
+      return null;
+   }
+
+   let year = 0;
+   let month = 0;
+   let day = 0;
+
+   fields.forEach((field, i) => {
+      const value = m[i + 1];
+
+      if(field === "y") {
+         if(value.length === 2) {
+            // the year of 1970-2069 with these last two digits, in the locale's numbering
+            const base = 1970 + yearOffset;
+            year = base + ((+value - base) % 100 + 100) % 100 - yearOffset;
+         }
+         else {
+            // a typed Gregorian year is kept as it is
+            const local = Math.abs(+value - 2024 - yearOffset) < Math.abs(+value - 2024);
+            year = local ? +value - yearOffset : +value;
+         }
+      }
+      else if(field === "d") {
+         day = +value;
+      }
+      else if(field === "M") {
+         month = numericMonth ? +value : months.findIndex(
+            n => n.replace(/\.$/, "").toLowerCase() === value.toLowerCase()) + 1;
+      }
+   });
+
+   return build(year, month, day);
+}
+
 /**
  * Parses a typed value against the control's own Java pattern (y, M, d, E and quoted literals), so
  * a custom format such as "dd-MM-yy" accepts what it displays.
  */
 function matchesDisplayed(raw: string, format: string | null | undefined, locale: string): IsoDay | null {
-   if(isDefaultFormat(format) || STYLE_NAMES[(format || "").trim().toUpperCase()]) {
-      return null;
+   const style = isDefaultFormat(format) ? "medium" : STYLE_NAMES[format.trim().toUpperCase()];
+
+   if(style) {
+      return matchesStyle(raw, style, locale);
    }
 
    const fmt = format.trim();
@@ -360,8 +477,26 @@ function matchesDisplayed(raw: string, format: string | null | undefined, locale
          }
 
          fields.push(c + n);
-         source += c === "y" ? (n === 2 ? "(\\d{2})" : "(\\d{4})") :
-            c === "M" && n <= 2 || c === "d" ? "(\\d{1,2})" : "(\\p{L}+\\.?)";
+
+         if(c === "y") {
+            source += n === 2 ? "(\\d{2})" : "(\\d{4})";
+         }
+         else if(c === "d" || c === "M" && n <= 2) {
+            source += "(\\d{1,2})";
+         }
+         else {
+            // the names the pattern displays, which may hold digits ("9\u6708"), then any word
+            const names: string[] = [];
+
+            for(let k = 1; k <= 12; k++) {
+               const date = new Date(Date.UTC(2024, c === "M" ? k - 1 : 0, c === "M" ? 1 : k));
+               names.push(formatField(c, n, {year: 2024, month: k, day: 1}, date, locale));
+            }
+
+            source += "(" + names.map(x => escapeRegExp(x.replace(/\.$/, "")))
+               .sort((x, y) => y.length - x.length).join("|") + "|\\p{L}+)\\.?";
+         }
+
          i += n;
          continue;
       }
@@ -390,7 +525,7 @@ function matchesDisplayed(raw: string, format: string | null | undefined, locale
          day = +value;
       }
       else if(f[0] === "M") {
-         month = f.length <= 2 ? +value : monthFromName(value, locale);
+         month = +f.substring(1) <= 2 ? +value : monthFromName(value, locale);
       }
    });
 

@@ -119,7 +119,7 @@ class VSCalendarServiceDateFieldTest {
    private CalendarSelectionResultCommand resultCommand() {
       ArgumentCaptor<CalendarSelectionResultCommand> captor =
          ArgumentCaptor.forClass(CalendarSelectionResultCommand.class);
-      verify(dispatcher).sendCommand(captor.capture());
+      verify(dispatcher).sendCommand(eq("Calendar1"), captor.capture());
       return captor.getValue();
    }
 
@@ -130,7 +130,8 @@ class VSCalendarServiceDateFieldTest {
 
       assertEquals("last7days", info().getQuickRangeToken());
       assertArrayEquals(new String[] { "d2024-8-10", "d2024-8-16" }, info().getDates());
-      verify(dispatcher, never()).sendCommand(any(CalendarSelectionResultCommand.class));
+      verify(dispatcher, never())
+         .sendCommand(anyString(), any(CalendarSelectionResultCommand.class));
    }
 
    @Test
@@ -216,7 +217,8 @@ class VSCalendarServiceDateFieldTest {
 
       assertArrayEquals(new String[] { "w2024-8-2" }, info().getDates());
       assertNull(info().getQuickRangeToken());
-      verify(dispatcher, never()).sendCommand(any(CalendarSelectionResultCommand.class));
+      verify(dispatcher, never())
+         .sendCommand(anyString(), any(CalendarSelectionResultCommand.class));
    }
 
    @Test
