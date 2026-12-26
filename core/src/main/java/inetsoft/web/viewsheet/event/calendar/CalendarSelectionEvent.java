@@ -34,6 +34,11 @@ import javax.annotation.Nullable;
 @JsonSerialize(as = ImmutableCalendarSelectionEvent.class)
 @JsonDeserialize(as = ImmutableCalendarSelectionEvent.class)
 public abstract class CalendarSelectionEvent {
+   /**
+    * The first calendar's position. Null from a Date field, which has no month position of its
+    * own: the stored position is then left as it is (Bug #85437).
+    */
+   @Nullable
    public abstract String getCurrentDate1();
 
    @Nullable
@@ -44,5 +49,13 @@ public abstract class CalendarSelectionEvent {
 
    @Nullable
    public abstract String getEventSource();
+
+   /**
+    * The built-in id of the quick range the viewer picked in a Date field (for example
+    * "last7days"), or null for a hand pick or a typed value. The server resolves it on its own
+    * today and ignores the dates sent with it (Bug #85437).
+    */
+   @Nullable
+   public abstract String getQuickRange();
 }
 

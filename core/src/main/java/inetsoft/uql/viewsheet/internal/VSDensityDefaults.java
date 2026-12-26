@@ -533,6 +533,35 @@ public final class VSDensityDefaults {
    }
 
    /**
+    * The height of the closed Date field box (and so the object height of a Date field calendar):
+    * 26 / 30 / 20 at compact / comfortable / dense. A Date field is drawn the same whatever the
+    * dashboard's mark, so this does not depend on the modern flag, and the browser keeps the same
+    * value at a coarse pointer (Bug #85437). Unrecognized modes fall back to dense.
+    */
+   public static int dateFieldHeight(String mode) {
+      if(COMFORTABLE.equals(mode)) {
+         return 30;
+      }
+
+      return COMPACT.equals(mode) ? 26 : 20;
+   }
+
+   /**
+    * Whether a height is one of the three closed Date field heights (26 / 30 / 20).
+    */
+   public static boolean isDateFieldHeight(int height) {
+      return height == dateFieldHeight(COMPACT) || height == dateFieldHeight(COMFORTABLE) ||
+         height == dateFieldHeight(DENSE);
+   }
+
+   /**
+    * The closed Date field height for the density of the assembly's own dashboard.
+    */
+   public static int dateFieldHeight(VSAssemblyInfo info) {
+      return dateFieldHeight(VizContext.of(info).density);
+   }
+
+   /**
     * Calendar row height for a density mode. Unrecognized modes fall back to dense.
     */
    static int calendarRowHeightForMode(String mode) {

@@ -36,6 +36,7 @@ import org.w3c.dom.NodeList;
 import java.awt.*;
 import java.awt.geom.Point2D;
 import java.io.PrintWriter;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.*;
 
@@ -65,7 +66,19 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * Show the calendar as a dropdown view.
     */
    public static final int DROPDOWN_SHOW_TYPE = 2;
+   /**
+    * The control kind that draws the closed Date field and its panel (Bug #85437).
+    */
+   public static final String DATE_CONTROL_FIELD = "field";
+   /**
+    * The control kind of the classic calendar grid. An absent kind is classic.
+    */
+   public static final String DATE_CONTROL_CLASSIC = "classic";
 
+   /**
+    * The minimum width of a Date field in pixels.
+    */
+   public static final int DATE_FIELD_MIN_WIDTH = 120;
    public static final int DEFAULT_CALENDAR_ROW_HEIGHT = 18;
    public static final int DEFAULT_CALENDAR_ROWS = 9;
    public static final int DEFAULT_CALENDAR_HEIGHT =
@@ -121,8 +134,34 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    @Override
    protected void seedDensitySize(VizContext ctx) {
       if(ctx.modern && followsDensitySize()) {
-         setPixelSize(VSDensityDefaults.calendarSize(ctx));
+         if(isDateField()) {
+            // the Date field keeps its width and follows the closed field height (Bug #85437)
+            Dimension size = getPixelSize();
+            setPixelSize(new Dimension(size.width, VSDensityDefaults.dateFieldHeight(ctx.density)));
+         }
+         else {
+            setPixelSize(VSDensityDefaults.calendarSize(ctx));
+         }
       }
+   }
+
+   /**
+    * Make this a new calendar of a modern-marked dashboard: a Date field in Date range mode
+    * with day selection, no token, and the closed field height as its object height. A
+    * calendar of a legacy (unmarked) dashboard is not touched, it stays the Classic calendar
+    * (Bug #85437).
+    */
+   public void applyDateFieldCreationDefaults() {
+      if(getVizMark() == null) {
+         return;
+      }
+
+      setDateControlValue(DATE_CONTROL_FIELD);
+      setViewModeValue(DOUBLE_CALENDAR_MODE);
+      setDaySelectionValue(true);
+      setPeriod(false);
+      setPixelSize(new Dimension(VSDensityDefaults.calendarSize(VizContext.of(this)).width,
+                                 VSDensityDefaults.dateFieldHeight(this)));
    }
 
    @Override
@@ -132,6 +171,12 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
    @Override
    public boolean followsDensitySize() {
+      if(isDateField()) {
+         Dimension size = getPixelSize();
+         return !isUserSize() && size != null &&
+            VSDensityDefaults.isDateFieldHeight(size.height);
+      }
+
       return !isUserSize() && VSDensityDefaults.isSeededCalendarSize(getPixelSize());
    }
 
@@ -393,6 +438,9 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       }
 
       this.dates = dates == null ? new String[0] : dates;
+      // every writer of the dates other than the quick range resolver writes literal dates,
+      // so the quick range is no longer in effect (Bug #85437)
+      quickRangeToken = null;
       scriptValue = false;
    }
 
@@ -421,6 +469,15 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       String omax = originalRange[1];
       String min;
       String max;
+
+      // a Date field takes the author's Min and Max as its limits, whatever the dates of the
+      // data are: the data range only fills a side the author left empty (Bug #85437). The
+      // Classic calendar keeps intersecting the two.
+      if(rendersAsDateField()) {
+         min = userDefinedMin != null ? userDefinedMin : omin;
+         max = userDefinedMax != null ? userDefinedMax : omax;
+         return min == null && max == null ? null : new String[] {min, max};
+      }
 
       if(userDefinedMin == null) {
          min = omin;
@@ -1015,6 +1072,16 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       writer.print(" weekFormatValue=\"" +
          Tool.encodeHTMLAttribute(String.valueOf(weekFormatValue.getDValue())) + "\"");
 
+      // new attributes are only written when they hold a value, so a calendar that was not
+      // edited writes the same XML as before the Date field existed
+      if(isDateField()) {
+         writer.print(" dateControl=\"" + DATE_CONTROL_FIELD + "\"");
+      }
+
+      if(quickRangeToken != null) {
+         writer.print(" quickRangeToken=\"" + Tool.encodeHTMLAttribute(quickRangeToken) + "\"");
+      }
+
       if(getSelectedDateFormat() != null) {
          writer.print(" selectedDateFormat=\"" + getSelectedDateFormat() + "\"");
       }
@@ -1059,6 +1126,9 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       currdate2 = Tool.getAttribute(elem, "currdate2");
       weekFormatValue.setDValue(getAttributeStr(elem, "weekFormat", null));
       selectedDateFormatValue.setDValue(getAttributeStr(elem, "selectedDateFormat", null));
+      setDateControlValue(Tool.getAttribute(elem, "dateControl"));
+      String token = Tool.getAttribute(elem, "quickRangeToken");
+      quickRangeToken = token == null || token.isEmpty() ? null : token;
    }
 
    /**
@@ -1116,6 +1186,20 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
       writer.println("</userDefinedRange>");
 
+      // absent means all eight built-ins are on, an empty element means Quick ranges is off
+      List<String> builtIns = quickRangeBuiltInsOverride != null ?
+         quickRangeBuiltInsOverride : quickRangeBuiltInsValue;
+
+      if(builtIns != null) {
+         writer.print("<quickRangeBuiltIns>");
+
+         for(String id : builtIns) {
+            writer.print("<id><![CDATA[" + id + "]]></id>");
+         }
+
+         writer.println("</quickRangeBuiltIns>");
+      }
+
       titleInfo.writeXML(writer, getFormatInfo().getFormat(TITLEPATH),
          getViewsheet(), getName());
    }
@@ -1164,6 +1248,19 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       if(userDefinedRangeNode != null) {
          userDefinedMin.setDValue(Tool.getChildValueByTagName(userDefinedRangeNode, "min"));
          userDefinedMax.setDValue(Tool.getChildValueByTagName(userDefinedRangeNode, "max"));
+      }
+
+      Element builtInsNode = Tool.getChildNodeByTagName(elem, "quickRangeBuiltIns");
+
+      if(builtInsNode != null) {
+         List<String> builtIns = new ArrayList<>();
+         NodeList ids = Tool.getChildNodesByTagName(builtInsNode, "id");
+
+         for(int i = 0; i < ids.getLength(); i++) {
+            builtIns.add(Tool.getValue(ids.item(i)));
+         }
+
+         quickRangeBuiltInsValue = builtIns;
       }
 
       titleInfo = new TitleInfo();
@@ -1224,6 +1321,14 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
             info.dates = (String[]) dates.clone();
 
+            if(quickRangeBuiltInsValue != null) {
+               info.quickRangeBuiltInsValue = new ArrayList<>(quickRangeBuiltInsValue);
+            }
+
+            if(quickRangeBuiltInsOverride != null) {
+               info.quickRangeBuiltInsOverride = new ArrayList<>(quickRangeBuiltInsOverride);
+            }
+
             if(range != null) {
                info.range = (String[]) range.clone();
             }
@@ -1249,6 +1354,8 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       boolean schanged = !Tool.equals(column, sinfo.column) ||
          !Tool.equals(getTableName(), sinfo.getTableName());
       boolean ychanged = !Tool.equals(getYearViewValue(), sinfo.getYearViewValue());
+      boolean mchanged = getViewModeValue() != sinfo.getViewModeValue();
+      boolean bchanged = !Tool.equals(getQuickRangeBuiltIns(), sinfo.getQuickRangeBuiltIns());
       int hint = super.copyInfo(info);
 
       // if source changed, let's discard selected date
@@ -1257,6 +1364,18 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          setPeriod(false);
       }
       else if(ychanged) {
+         setDates(null);
+      }
+      // a mode change clears the dates and the quick range, nothing else (Bug #85437)
+      // unless the info that is copied in says its selection is meant for the new mode (the
+      // property dialog stores a Mode change and a Default quick range in one save)
+      else if(mchanged && isDateField() && !sinfo.selectionForNewMode) {
+         setDates(null);
+      }
+      // switching the built-in of the stored quick range off clears it and the dates
+      else if(bchanged && quickRangeToken != null && isDateField() &&
+         !isQuickRangeEnabled(quickRangeToken))
+      {
          setDates(null);
       }
 
@@ -1378,6 +1497,22 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          result = true;
       }
 
+      if(!Tool.equals(dateControlValue, sinfo.dateControlValue) ||
+         !Tool.equals(dateControlOverride, sinfo.dateControlOverride))
+      {
+         dateControlValue = sinfo.dateControlValue;
+         dateControlOverride = sinfo.dateControlOverride;
+         result = true;
+      }
+
+      if(!Tool.equals(quickRangeBuiltInsValue, sinfo.quickRangeBuiltInsValue) ||
+         !Tool.equals(quickRangeBuiltInsOverride, sinfo.quickRangeBuiltInsOverride))
+      {
+         quickRangeBuiltInsValue = copyList(sinfo.quickRangeBuiltInsValue);
+         quickRangeBuiltInsOverride = copyList(sinfo.quickRangeBuiltInsOverride);
+         result = true;
+      }
+
       return result;
    }
 
@@ -1401,11 +1536,18 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          result = true;
       }
 
+      // the quick range goes with the dates it resolved to
+      if(!Tool.equals(quickRangeToken, sinfo.quickRangeToken)) {
+         quickRangeToken = sinfo.quickRangeToken;
+         result = true;
+      }
+
       // this changes condition
       if(!daySelectionValue.equals(sinfo.daySelectionValue))
       {
          daySelectionValue = (DynamicValue) sinfo.daySelectionValue.clone();
          dates = new String[0]; // clear when selection mode is changed
+         quickRangeToken = null;
          result = true;
       }
       else if(isDaySelection() != sinfo.isDaySelection()) {
@@ -1607,7 +1749,8 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * Fix calendar display size.
     */
    public void fixCalendarSize() {
-      if(!typeSValid && !modeSValid) {
+      // a Date field never doubles its box and has the closed field height (Bug #85437)
+      if(!typeSValid && !modeSValid || isDateField()) {
          return;
       }
 
@@ -1767,6 +1910,8 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       selectedDateFormatValue.setRValue(null);
       userDefinedMin.setRValue(null);
       userDefinedMax.setRValue(null);
+      dateControlOverride = null;
+      quickRangeBuiltInsOverride = null;
    }
 
    public boolean isScriptValue() {
@@ -1870,6 +2015,497 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       userDefinedMax.setDValue(max);
    }
 
+   // ---------------------------------------------------------------------------------------
+   // Date field (Bug #85437)
+   // ---------------------------------------------------------------------------------------
+
+   /**
+    * Get the runtime control kind.
+    *
+    * @return {@link #DATE_CONTROL_FIELD} or {@link #DATE_CONTROL_CLASSIC}, never null.
+    */
+   public String getDateControl() {
+      String kind = dateControlOverride != null ? dateControlOverride : dateControlValue;
+      return DATE_CONTROL_FIELD.equals(kind) ? DATE_CONTROL_FIELD : DATE_CONTROL_CLASSIC;
+   }
+
+   /**
+    * Get the design time control kind.
+    *
+    * @return {@link #DATE_CONTROL_FIELD} or {@link #DATE_CONTROL_CLASSIC}, never null.
+    */
+   public String getDateControlValue() {
+      return DATE_CONTROL_FIELD.equals(dateControlValue) ? DATE_CONTROL_FIELD :
+         DATE_CONTROL_CLASSIC;
+   }
+
+   /**
+    * Set the runtime control kind, any value other than "field" (case is ignored) is classic.
+    */
+   public void setDateControl(String kind) {
+      dateControlOverride = isFieldName(kind) ? DATE_CONTROL_FIELD : DATE_CONTROL_CLASSIC;
+   }
+
+   /**
+    * Set the design time control kind. Classic is stored as absent so that a calendar that is
+    * not a Date field writes nothing new.
+    */
+   public void setDateControlValue(String kind) {
+      dateControlValue = isFieldName(kind) ? DATE_CONTROL_FIELD : null;
+   }
+
+   private static boolean isFieldName(String kind) {
+      return kind != null && DATE_CONTROL_FIELD.equalsIgnoreCase(kind.trim());
+   }
+
+   /**
+    * Check if the control kind is Date field. This is the stored kind: use
+    * {@link #rendersAsDateField()} to decide what is drawn.
+    */
+   public boolean isDateField() {
+      return DATE_CONTROL_FIELD.equals(getDateControl());
+   }
+
+   /**
+    * Check if the calendar is drawn (and exported) as the Date field. A calendar saved with
+    * period true, or holding a week, month or year token, always renders as the Classic
+    * calendar even if its kind says Date field, so charts and crosstabs that read the period
+    * keep working. Nothing is rewritten: the calendar becomes a Date field again when the
+    * period is switched off and the non-day tokens are cleared.
+    */
+   public boolean rendersAsDateField() {
+      if(!isDateField() || isPeriod()) {
+         return false;
+      }
+
+      if(dates != null) {
+         for(String date : dates) {
+            if(date != null && !date.startsWith("d")) {
+               return false;
+            }
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Check if the Date field is in Date range mode (view mode 2), the only mode that has quick
+    * ranges.
+    */
+   public boolean isDateRange() {
+      return isDateField() && getViewMode() == DOUBLE_CALENDAR_MODE;
+   }
+
+   /**
+    * Get the stored quick range token, the built-in id of the quick range that is in effect
+    * (at design time: the default quick range). It is not checked against the built-ins that
+    * are on, see {@link #getActiveQuickRange()}.
+    *
+    * @return the token, or null when the dates are literal.
+    */
+   public String getQuickRangeToken() {
+      return quickRangeToken;
+   }
+
+   /**
+    * Store the quick range token without touching the dates (used by XML and state parsing).
+    * Use {@link #setQuickRange(String, CalendarQuickRange)} to select a quick range.
+    */
+   public void setQuickRangeToken(String token) {
+      quickRangeToken = token == null || token.isEmpty() ? null : token;
+   }
+
+   /**
+    * Get the built-ins that are switched on at runtime. Absent (never edited) means all eight.
+    * An empty list means Quick ranges is off.
+    *
+    * @return a new list, never null, in display order.
+    */
+   public List<String> getQuickRangeBuiltIns() {
+      List<String> list = quickRangeBuiltInsOverride != null ?
+         quickRangeBuiltInsOverride : quickRangeBuiltInsValue;
+
+      if(list == null) {
+         return new ArrayList<>(CalendarQuickRange.BUILT_INS);
+      }
+
+      // keep the display order and drop anything that is not a built-in
+      List<String> result = new ArrayList<>();
+
+      for(String id : CalendarQuickRange.BUILT_INS) {
+         if(list.contains(id)) {
+            result.add(id);
+         }
+      }
+
+      return result;
+   }
+
+   /**
+    * Get the design time built-ins that are switched on.
+    *
+    * @return the list, or null when it is absent (all eight are on).
+    */
+   public List<String> getQuickRangeBuiltInsValue() {
+      return quickRangeBuiltInsValue == null ? null : new ArrayList<>(quickRangeBuiltInsValue);
+   }
+
+   /**
+    * Set the runtime built-ins that are switched on, null to fall back to the design time
+    * list. An empty list is Quick ranges off.
+    */
+   public void setQuickRangeBuiltIns(List<String> builtIns) {
+      quickRangeBuiltInsOverride = copyList(builtIns);
+   }
+
+   /**
+    * Set the design time built-ins that are switched on. Null stores nothing (all eight are
+    * on), an empty list is stored as an empty list and means Quick ranges off.
+    */
+   public void setQuickRangeBuiltInsValue(List<String> builtIns) {
+      quickRangeBuiltInsValue = copyList(builtIns);
+   }
+
+   private static List<String> copyList(List<String> list) {
+      return list == null ? null : new ArrayList<>(list);
+   }
+
+   /**
+    * Check if Quick ranges is on, that is at least one built-in is switched on.
+    */
+   public boolean isQuickRangesOn() {
+      return !getQuickRangeBuiltIns().isEmpty();
+   }
+
+   /**
+    * Check if a built-in is known and switched on.
+    */
+   public boolean isQuickRangeEnabled(String id) {
+      return CalendarQuickRange.isBuiltIn(id) && getQuickRangeBuiltIns().contains(id);
+   }
+
+   /**
+    * Get the quick range that is live: the token when this is a Date field in Date range mode
+    * and the built-in is known and switched on. This is what the closed field's "live" pill
+    * and the panel's selected row show.
+    *
+    * @return the built-in id, or null when the dates are fixed.
+    */
+   public String getActiveQuickRange() {
+      return quickRangeToken != null && isDateRange() && isQuickRangeEnabled(quickRangeToken) ?
+         quickRangeToken : null;
+   }
+
+   /**
+    * Select a quick range: store the token and the dates it resolves to on the server's today.
+    * The dates are not clamped here, the Min/Max clamp is applied by the range refresh of every
+    * reset (and by {@link #setDateFieldSelection}).
+    *
+    * @param idOrLabel a built-in id or its English label.
+    * @param resolver  the resolver, null for {@link CalendarQuickRange#current()}.
+    *
+    * @return true if the value is a built-in that is switched on and was selected.
+    */
+   public boolean setQuickRange(String idOrLabel, CalendarQuickRange resolver) {
+      String id = CalendarQuickRange.toId(idOrLabel);
+
+      if(id == null || !isDateRange() || !isQuickRangeEnabled(id)) {
+         return false;
+      }
+
+      resolver = resolver == null ? CalendarQuickRange.current() : resolver;
+      Optional<CalendarQuickRange.DateRange> range = resolver.resolve(id);
+
+      if(range.isEmpty()) {
+         return false;
+      }
+
+      setDates(range.get().toTokens(), true);
+      quickRangeToken = id;
+      return true;
+   }
+
+   /**
+    * Resolve the stored token on the server's today and write the dates (the first step of
+    * every viewsheet reset). A token that is not a built-in, or whose built-in has been
+    * switched off since, resolves to nothing and keeps the dates it has. A literal selection
+    * (no token) is left alone.
+    *
+    * @return true if the dates were written.
+    */
+   public boolean resolveQuickRange(CalendarQuickRange resolver) {
+      if(quickRangeToken == null || !isDateRange() || !isQuickRangeEnabled(quickRangeToken)) {
+         return false;
+      }
+
+      resolver = resolver == null ? CalendarQuickRange.current() : resolver;
+      Optional<CalendarQuickRange.DateRange> range = resolver.resolve(quickRangeToken);
+
+      if(range.isEmpty()) {
+         return false;
+      }
+
+      String token = quickRangeToken;
+      // not through the clamp: the Min/Max clamp is applied by setRange() of the refresh
+      setDates(range.get().toTokens(), true);
+      quickRangeToken = token;
+      return true;
+   }
+
+   /**
+    * Limit the dates of a live quick range to the current data range, keeping the token.
+    *
+    * @return true if the dates were changed.
+    */
+   public boolean clampLiveQuickRange() {
+      if(quickRangeToken == null || !isDateField()) {
+         return false;
+      }
+
+      String[] clamped = checkDates(dates);
+
+      if(Tool.equals(dates, clamped)) {
+         return false;
+      }
+
+      dates = clamped;
+      return true;
+   }
+
+   /**
+    * Copy a selection (dates and quick range token) from another calendar of a shared filter.
+    * The token is resolved here, so each target resolves for itself and the dates are limited
+    * by the Min/Max of this calendar.
+    *
+    * @return true if something changed.
+    */
+   public boolean copyDateSelection(CalendarVSAssemblyInfo source) {
+      String[] odates = getDates();
+      String otoken = quickRangeToken;
+      String token = source.quickRangeToken;
+      String[] ndates = source.getDates();
+
+      if(token != null && isDateRange() && isQuickRangeEnabled(token)) {
+         Optional<CalendarQuickRange.DateRange> range = CalendarQuickRange.current().resolve(token);
+
+         if(range.isPresent()) {
+            ndates = range.get().toTokens();
+         }
+         else {
+            token = null;
+         }
+      }
+      else {
+         token = null;
+      }
+
+      // not forced: the dates are limited by the Min/Max of this calendar
+      boolean script = scriptValue;
+      setDates(ndates);
+      quickRangeToken = token;
+
+      // a Classic target did not touch the script flag when the dates were the same
+      if(!isDateField() && Tool.equals(odates, getDates())) {
+         scriptValue = script;
+      }
+
+      return !Tool.equals(odates, getDates()) || !Tool.equals(otoken, quickRangeToken);
+   }
+
+   /**
+    * The clamping setter of the Date field: store a selection picked or typed in the panel.
+    * <ul>
+    *    <li>A valid quick range token (built-in, switched on, Date range mode) is resolved on
+    *    the server's today, the dates sent by the client are ignored, and the token is
+    *    stored with the dates.</li>
+    *    <li>Otherwise the day tokens are stored as literal dates (the token is cleared). Only
+    *    day tokens are accepted (the Date field never writes a week, month or year token);
+    *    Single date keeps the first, Date range the first two.</li>
+    *    <li>An end before the begin swaps the two. A range partly outside the effective
+    *    Min/Max (see {@link #getRange()}) is clamped to the limits.</li>
+    * </ul>
+    *
+    * @param newDates the day tokens, may be null or empty (a clear).
+    * @param token    the quick range token the client picked, null for literal dates.
+    * @param resolver the resolver, null for {@link CalendarQuickRange#current()}.
+    *
+    * @return what was stored and what was changed, for the message line.
+    */
+   public CalendarSelectionResult setDateFieldSelection(String[] newDates, String token,
+                                                        CalendarQuickRange resolver)
+   {
+      boolean range = getViewMode() == DOUBLE_CALENDAR_MODE;
+      List<LocalDate> days = new ArrayList<>();
+      String ntoken = null;
+
+      if(token != null && isDateRange() && isQuickRangeEnabled(token)) {
+         resolver = resolver == null ? CalendarQuickRange.current() : resolver;
+         Optional<CalendarQuickRange.DateRange> resolved = resolver.resolve(token);
+
+         if(resolved.isPresent()) {
+            days.add(resolved.get().from());
+            days.add(resolved.get().to());
+            ntoken = token;
+         }
+      }
+
+      if(ntoken == null && newDates != null) {
+         for(String date : newDates) {
+            LocalDate day = CalendarQuickRange.parseToken(date);
+
+            if(day != null && days.size() < (range ? 2 : 1)) {
+               days.add(day);
+            }
+         }
+      }
+
+      LocalDate first = null;
+      LocalDate last = null;
+      String[] limits = getRange();
+
+      if(limits != null && limits.length == 2) {
+         first = CalendarQuickRange.parseDay(limits[0]);
+         last = CalendarQuickRange.parseDay(limits[1]);
+
+         // a limit given as year-month has no day, it is not a day limit
+         if(first != null && last != null && first.isAfter(last)) {
+            LocalDate temp = first;
+            first = last;
+            last = temp;
+         }
+      }
+
+      boolean swapped = false;
+
+      if(days.size() == 2 && days.get(1).isBefore(days.get(0))) {
+         Collections.swap(days, 0, 1);
+         swapped = true;
+      }
+
+      LocalDate beginLimitedTo = null;
+      LocalDate endLimitedTo = null;
+
+      for(int i = 0; i < days.size(); i++) {
+         LocalDate day = days.get(i);
+         LocalDate limited = first != null && day.isBefore(first) ? first :
+            last != null && day.isAfter(last) ? last : null;
+
+         if(limited != null) {
+            days.set(i, limited);
+
+            if(i == 0) {
+               beginLimitedTo = limited;
+            }
+            else {
+               endLimitedTo = limited;
+            }
+         }
+      }
+
+      // a single date has no end: the one date is reported as the begin
+      String[] stored = new String[days.size()];
+
+      for(int i = 0; i < stored.length; i++) {
+         stored[i] = CalendarQuickRange.toToken(days.get(i));
+      }
+
+      setDates(stored, true);
+      quickRangeToken = ntoken;
+
+      return new CalendarSelectionResult(stored, ntoken, swapped, beginLimitedTo, endLimitedTo,
+                                         first, last);
+   }
+
+   /**
+    * Get the begin of the selected dates of a Date field.
+    *
+    * @return the first day, null when nothing is selected.
+    */
+   public LocalDate getSelectedStart() {
+      return selectedDay(0);
+   }
+
+   /**
+    * Get the end of the selected dates of a Date field. Single date returns the same day as
+    * {@link #getSelectedStart()}; a Date range with only the begin picked returns null.
+    *
+    * @return the last day, null when nothing is selected or the end is not picked.
+    */
+   public LocalDate getSelectedEnd() {
+      LocalDate start = selectedDay(0);
+
+      if(start != null && getViewMode() == SINGLE_CALENDAR_MODE) {
+         return start;
+      }
+
+      return selectedDay(1);
+   }
+
+   private LocalDate selectedDay(int index) {
+      String[] arr = getDates();
+
+      if(arr == null || arr.length <= index) {
+         return null;
+      }
+
+      return CalendarQuickRange.parseToken(arr[index]);
+   }
+
+   /**
+    * Mark the selection of this info as the one meant for its own mode, so that copying it
+    * into a calendar whose mode differs keeps the dates and the quick range token instead of
+    * clearing them. Only the property dialog sets this, for a Mode change saved together with a
+    * Default quick range; it is not copied, cloned or stored.
+    */
+   public void setSelectionForNewMode(boolean selectionForNewMode) {
+      this.selectionForNewMode = selectionForNewMode;
+   }
+
+   /**
+    * Get the date format a Date field shows its dates in: the control's own selected date
+    * format, or the MEDIUM style when none is set or the format is not usable.
+    */
+   public String getDateFieldFormat() {
+      String format = CalendarUtil.getCalendarSelectedDateFormat(this);
+
+      if(format == null || !CalendarUtil.isSepecificalFormats(format) &&
+         CalendarUtil.invalidCalendarFormat(format))
+      {
+         format = "MEDIUM";
+      }
+
+      return format;
+   }
+
+   /**
+    * Get the selection as the Date field's summary text: the dates in the control's own date
+    * format, joined with " \u2013 " (space, en dash, space) for a range, the one date alone
+    * when only one is set, and an empty string when nothing is selected. The quick range name
+    * and the compact form are not part of it.
+    */
+   public String getSelectedText() {
+      LocalDate start = getSelectedStart();
+      LocalDate end = getSelectedEnd();
+
+      if(start == null) {
+         return "";
+      }
+
+      String format = getDateFieldFormat();
+      String text = CalendarUtil.formatDay(start, format);
+
+      // Single date has its one date alone; a range joins the two ends, a begin-only range
+      // shows the begin alone
+      if(end != null && getViewMode() == DOUBLE_CALENDAR_MODE) {
+         text += " \u2013 " + CalendarUtil.formatDay(end, format);
+      }
+
+      return text;
+   }
+
+   // transient intent of the property dialog, see setSelectionForNewMode
+   private transient boolean selectionForNewMode;
    // view
    private DynamicValue2 typeValue = new DynamicValue2(CALENDAR_SHOW_TYPE + "", XSchema.INTEGER);
    private DynamicValue2 modeValue = new DynamicValue2(SINGLE_CALENDAR_MODE + "", XSchema.INTEGER);
@@ -1895,6 +2531,12 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    private boolean typeSValid = false;
    private Dimension runtimePixelSize; // runtime size
    private boolean scriptValue;
+   // Date field (Bug #85437): all optional, absent means classic, no token, all built-ins on
+   private String dateControlValue;
+   private String dateControlOverride; // runtime (script) value of the kind
+   private String quickRangeToken;
+   private List<String> quickRangeBuiltInsValue;
+   private List<String> quickRangeBuiltInsOverride; // runtime (script) value
 
    private static final Logger LOG =
       LoggerFactory.getLogger(CalendarVSAssemblyInfo.class);

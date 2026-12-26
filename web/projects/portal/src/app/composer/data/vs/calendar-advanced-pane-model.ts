@@ -24,6 +24,12 @@ export interface CalendarAdvancedPaneModel {
    daySelection: boolean;
    singleSelection: boolean;
    submitOnChange: boolean;
+   /** "field" (Date field) or "classic" (Classic calendar); absent from an older server */
+   dateControl?: string;
+   /** the built-in quick range ids that are on, in display order; empty means Quick ranges off */
+   quickRangeBuiltIns?: string[];
+   /** the Default quick range, a built-in id, or null for None */
+   defaultQuickRange?: string;
    min?: DynamicValueModel;
    max?: DynamicValueModel;
 }

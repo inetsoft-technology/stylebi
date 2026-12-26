@@ -179,6 +179,15 @@
   // --inet-viz-dimmed-opacity keeps the :root value (0.5); no modern override.
 }
 
+// Bug #85437 (A4): the Date field's panel is attached to body, under .viz-shell, so on a dashboard whose
+// mark was reverted to classic (no .viz-modern, no .viz-dark on the panel) it would inherit the body's
+// modern tokens: the content rule in _variables.scss skips anything below a viz scope. The panel declares
+// the legacy tokens itself. A var() resolves where it is declared, so they read the shell tokens here.
+// A modern or dark-marked panel is not matched and keeps the mark's values.
+.dropdown-datepicker.date-field-panel:not(.viz-modern):not(.viz-dark) {
+  @include inet-viz-legacy-state-tokens;
+}
+
 // unmarked assemblies on an org-gated page keep the old outline; a var() resolves where it is declared
 .viz-shell {
   --inet-viz-assembly-outline: var(--inet-viz-selected-border-modern);

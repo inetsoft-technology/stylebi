@@ -20,6 +20,7 @@ package inetsoft.web.composer.model.vs;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.io.Serializable;
+import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class CalendarAdvancedPaneModel implements Serializable {
@@ -87,6 +88,49 @@ public class CalendarAdvancedPaneModel implements Serializable {
       this.max = max;
    }
 
+   /**
+    * The control kind, "field" (Date field) or "classic" (Classic calendar); absent from an
+    * older client means leave the stored kind as it is.
+    */
+   public String getDateControl() {
+      return dateControl;
+   }
+
+   public void setDateControl(String dateControl) {
+      this.dateControl = dateControl;
+   }
+
+   /**
+    * The built-in quick range ids that are switched on, in display order. Empty means Quick
+    * ranges is off. On load the effective list is sent (all eight when none is stored); on
+    * save a list holding all eight is stored as absent, and null leaves the stored list as it
+    * is.
+    */
+   public List<String> getQuickRangeBuiltIns() {
+      return quickRangeBuiltIns;
+   }
+
+   public void setQuickRangeBuiltIns(List<String> quickRangeBuiltIns) {
+      this.quickRangeBuiltIns = quickRangeBuiltIns;
+   }
+
+   /**
+    * The Default quick range: a built-in id, or null/empty for none. On save the server stores
+    * the token together with the dates it resolves to; none, or a built-in that is switched
+    * off, clears the stored token and the calendar starts empty. All three Date field values
+    * are ignored when {@link #getDateControl()} is null (an older client).
+    */
+   public String getDefaultQuickRange() {
+      return defaultQuickRange;
+   }
+
+   public void setDefaultQuickRange(String defaultQuickRange) {
+      this.defaultQuickRange = defaultQuickRange;
+   }
+
+   private String dateControl;
+   private List<String> quickRangeBuiltIns;
+   private String defaultQuickRange;
    private int showType;
    private int viewMode;
    private boolean yearView;

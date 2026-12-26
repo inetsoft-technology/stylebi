@@ -51,4 +51,31 @@ export interface VSCalendarModel extends VSObjectModel {
    multiSelect?: boolean;
    comparisonVisible: boolean;
    objectHeight?: number;
+   // Date field (Bug #85437); absent on a model of an older server
+   /** "field" or "classic", the stored control kind */
+   dateControl?: string;
+   /** the effective render decision: true draws the Date field, false (or absent) the Classic calendar */
+   dateField?: boolean;
+   /** Date range mode (false: Single date) */
+   dateRange?: boolean;
+   /** the live quick range id in effect, or null */
+   quickRangeToken?: string;
+   quickRangeBuiltIns?: string[];
+   quickRangesOn?: boolean;
+   /** the built-in quick ranges resolved on the server's today (Date range only) */
+   quickRanges?: CalendarQuickRangeModel[];
+   /** the server's today, ISO yyyy-MM-dd */
+   today?: string;
+   selectedStart?: string;
+   selectedEnd?: string;
+   selectedText?: string;
+   /** the closed field height 26 / 30 / 20 (0 for the Classic calendar) */
+   dateFieldHeight?: number;
+}
+
+export interface CalendarQuickRangeModel {
+   id: string;
+   label: string;
+   from: string;
+   to: string;
 }

@@ -22,14 +22,14 @@ import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.viewsheet.*;
-import inetsoft.uql.viewsheet.internal.CalendarUtil;
-import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
 import inetsoft.web.viewsheet.model.*;
 import org.springframework.stereotype.Component;
 
 import java.awt.*;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.*;
 
@@ -138,6 +138,50 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
 
       dates1 = date1Models.toArray(new SelectedDateModel[0]);
       dates2 = date2Models.toArray(new SelectedDateModel[0]);
+      initDateField(assemblyInfo);
+   }
+
+   /**
+    * Fill what the Date field needs (Bug #85437). Every value is read from the assembly info,
+    * so the client never decides on its own what is drawn: {@code dateField} is the effective
+    * render decision (a calendar with period true or week, month or year tokens is drawn as
+    * the Classic calendar even when its stored kind is Date field).
+    */
+   private void initDateField(CalendarVSAssemblyInfo info) {
+      dateControl = info.getDateControl();
+      dateField = info.rendersAsDateField();
+      today = CalendarQuickRange.current().today().toString();
+
+      if(!info.isDateField()) {
+         // the Classic calendar reads none of the rest
+         return;
+      }
+
+      dateRange = info.isDateRange();
+      quickRangeBuiltIns = new ArrayList<>(info.getQuickRangeBuiltIns());
+      quickRangesOn = info.isQuickRangesOn();
+      dateFieldHeight = VSDensityDefaults.dateFieldHeight(info);
+
+      if(!dateField) {
+         return;
+      }
+
+      quickRangeToken = info.getActiveQuickRange();
+      LocalDate start = info.getSelectedStart();
+      LocalDate end = info.getSelectedEnd();
+      selectedStart = start == null ? null : start.toString();
+      selectedEnd = end == null ? null : end.toString();
+      selectedText = info.getSelectedText();
+
+      if(dateRange && quickRangesOn) {
+         CalendarQuickRange resolver = CalendarQuickRange.current();
+
+         for(String id : quickRangeBuiltIns) {
+            resolver.resolve(id).ifPresent(
+               r -> quickRanges.add(new CalendarQuickRangeModel(
+                  id, CalendarQuickRange.labelOf(id), r.from().toString(), r.to().toString())));
+         }
+      }
    }
 
    private void fixSelectedFormat(CalendarVSAssemblyInfo info, VSCompositeFormat format) {
@@ -331,6 +375,93 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
       return comparisonVisible;
    }
 
+   /**
+    * The stored control kind, "field" (Date field) or "classic".
+    */
+   public String getDateControl() {
+      return dateControl;
+   }
+
+   /**
+    * The effective render decision: true when the calendar is drawn as the Date field. False
+    * means draw the Classic calendar even if {@link #getDateControl()} says "field" (period
+    * true or week, month or year tokens stored).
+    */
+   public boolean isDateField() {
+      return dateField;
+   }
+
+   /**
+    * True for a Date field in Date range mode (the only mode with quick ranges).
+    */
+   public boolean isDateRange() {
+      return dateRange;
+   }
+
+   /**
+    * The live quick range id in effect (a built-in that is on, Date range mode), or null.
+    */
+   public String getQuickRangeToken() {
+      return quickRangeToken;
+   }
+
+   /**
+    * The ids of the built-in quick ranges that are on, in display order (empty: off).
+    */
+   public List<String> getQuickRangeBuiltIns() {
+      return quickRangeBuiltIns;
+   }
+
+   public boolean isQuickRangesOn() {
+      return quickRangesOn;
+   }
+
+   /**
+    * The built-in quick ranges that are on, resolved on the server's today (Date range only).
+    */
+   public List<CalendarQuickRangeModel> getQuickRanges() {
+      return quickRanges;
+   }
+
+   /**
+    * The server's today, ISO "yyyy-MM-dd", in the server's time zone: the Today dot and the
+    * quick ranges use this, never the browser's clock.
+    */
+   public String getToday() {
+      return today;
+   }
+
+   /**
+    * The first selected day of a Date field, ISO "yyyy-MM-dd", null when none.
+    */
+   public String getSelectedStart() {
+      return selectedStart;
+   }
+
+   /**
+    * The last selected day of a Date field, ISO "yyyy-MM-dd". Single date: same as the start.
+    * Null when none, or when a range has only its begin.
+    */
+   public String getSelectedEnd() {
+      return selectedEnd;
+   }
+
+   /**
+    * The summary text of the long form in the control's own date format ("start \u2013 end",
+    * en dash), "" when nothing is selected.
+    */
+   public String getSelectedText() {
+      return selectedText;
+   }
+
+   /**
+    * The closed field height of a Date field, 26 / 30 / 20 at compact / comfortable / dense;
+    * 0 for the Classic calendar.
+    */
+   public int getDateFieldHeight() {
+      return dateFieldHeight;
+   }
+
    private String selectedDateFormat;
    private VSFormatModel titleFormat;
    private VSFormatModel calendarTitleFormat;
@@ -357,6 +488,18 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
    private CurrentDateModel currentDate1;
    private CurrentDateModel currentDate2;
    private boolean comparisonVisible = true;
+   private String dateControl = CalendarVSAssemblyInfo.DATE_CONTROL_CLASSIC;
+   private boolean dateField;
+   private boolean dateRange;
+   private String quickRangeToken;
+   private List<String> quickRangeBuiltIns = new ArrayList<>();
+   private boolean quickRangesOn;
+   private final List<CalendarQuickRangeModel> quickRanges = new ArrayList<>();
+   private String today;
+   private String selectedStart;
+   private String selectedEnd;
+   private String selectedText;
+   private int dateFieldHeight;
 
    @Component
    public static final class VSCalendarModelFactory
