@@ -129,7 +129,7 @@ export class RangeSliderActions extends AbstractVSActions<VSRangeSliderModel> {
          },
          {
             id: () => "range-slider close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => "contract-icon",
             enabled: () => true,
             visible: () => this.closeMaxModeVisible
