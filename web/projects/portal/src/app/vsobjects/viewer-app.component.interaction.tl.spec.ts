@@ -672,6 +672,43 @@ describe("ViewerAppComponent — mobileToolbarVisible", () => {
    });
 });
 
+// The "..." of the page actions on a phone: keyboard order must follow the drawn order
+describe("ViewerAppComponent — mobile overflow button", () => {
+   async function renderPhone(modern: boolean) {
+      const { comp, fixture } = await renderComponent({ preview: true });
+      comp.mobileDevice = true;
+      comp.modernVisualization = modern;
+      comp.setMobileToolbarActions();
+      fixture.detectChanges();
+      const buttons = Array.from<HTMLButtonElement>(
+         fixture.nativeElement.querySelectorAll(".viewer-toolbar button"));
+      const more = buttons.find(b => !!b.querySelector(".menu-horizontal-icon"));
+      // the list onKeyDown() walks
+      const keyboardOrder = comp.toolbarButtons.toArray()
+         .map(b => (b as any).element.nativeElement as HTMLButtonElement);
+
+      return { buttons, more, keyboardOrder };
+   }
+
+   it("modern: draws it just before Close, and Tabs to it in that place", async () => {
+      const { buttons, more, keyboardOrder } = await renderPhone(true);
+
+      expect(more).toBeTruthy();
+      expect(buttons.indexOf(more!)).toBe(buttons.length - 2);
+      expect(keyboardOrder).toContain(more);
+      expect(keyboardOrder).toEqual(buttons.filter(b => keyboardOrder.includes(b)));
+   });
+
+   it("classic: keeps it before Bookmarks and out of the toolbar's Tab sequence", async () => {
+      const { buttons, more, keyboardOrder } = await renderPhone(false);
+      const bookmark = buttons.find(b => !!b.querySelector(".bookmark-icon"));
+
+      expect(more).toBeTruthy();
+      expect(buttons.indexOf(more!)).toBeLessThan(buttons.indexOf(bookmark!));
+      expect(keyboardOrder).not.toContain(more);
+   });
+});
+
 // ---------------------------------------------------------------------------
 // Group 12 — scrollLeft / scrollTop [baseline]
 // ---------------------------------------------------------------------------
