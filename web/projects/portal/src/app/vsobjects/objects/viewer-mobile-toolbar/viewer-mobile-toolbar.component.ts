@@ -22,6 +22,7 @@ import { AbstractVSActions } from "../../action/abstract-vs-actions";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { DropdownOptions } from "../../../widget/fixed-dropdown/dropdown-options";
 import { DropdownRef } from "../../../widget/fixed-dropdown/fixed-dropdown-ref";
+import { AssemblyAction } from "../../../common/action/assembly-action";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
 
@@ -36,14 +37,14 @@ export class ViewerMobileToolbarComponent {
    private static readonly ROW_LIMIT = 4;
    private static readonly PRIMARY =
       /(^| )(open-max-mode|close-max-mode|clear-brush|clear-zoom)$/;
-   /** A selection list or tree is left out: closing its toolbar already restores its size. */
-   private static readonly EXIT_MAX_MODE = /^(?!selection-).*close-max-mode$/;
+   private static readonly EXIT_MAX_MODE = /close-max-mode$/;
 
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
    @ViewChild("mobileSandwichButton") mobileSandwichElement: ElementRef;
    @ViewChild("closeButton") closeButtonElement: ElementRef;
-   sandwichMenuOpen: boolean = false;
+   /** The menu was open when the button was pressed; see onMenuButtonDown(). */
+   private menuWasOpen: boolean = false;
    mobileSandwichRef: DropdownRef;
    hasToolbarActions: boolean;
    showing: AssemblyActionGroup[] = [];
@@ -81,8 +82,24 @@ export class ViewerMobileToolbarComponent {
          a => ViewerMobileToolbarComponent.EXIT_MAX_MODE.test(a.id()) && a.visible()));
    }
 
+   /**
+    * The dropdown closes itself on the document's mousedown, before the button's click, so what
+    * the click should do is read here, ahead of that.
+    */
+   onMenuButtonDown(): void {
+      this.menuWasOpen = this.menuOpen;
+   }
+
+   /** Asks the dropdown, which also closes on its own, instead of remembering what was done. */
+   private get menuOpen(): boolean {
+      return !!this.mobileSandwichRef && !this.mobileSandwichRef.closed;
+   }
+
    showMobileSandwichDropdown(component: any): void {
-      if(!this.sandwichMenuOpen) {
+      const wasOpen = this.menuWasOpen || this.menuOpen;
+      this.menuWasOpen = false;
+
+      if(!wasOpen) {
          const bounds = this.mobileSandwichElement.nativeElement.getBoundingClientRect();
          let options: DropdownOptions = {
             position: {
@@ -99,11 +116,9 @@ export class ViewerMobileToolbarComponent {
             // hit-tested to the control instead and were silently swallowed.
          } as DropdownOptions;
          this.mobileSandwichRef = this.dropdownService.open(component, options);
-         this.sandwichMenuOpen = true;
       }
       else {
          this.mobileSandwichRef.close();
-         this.sandwichMenuOpen = false;
       }
    }
 
@@ -123,7 +138,7 @@ export class ViewerMobileToolbarComponent {
       }
 
       const primary = groups[0].actions.filter(a => a.visible() &&
-         ViewerMobileToolbarComponent.PRIMARY.test(a.id())).length;
+         this.isPrimary(a)).length;
 
       // one more slot is the "..." button itself
       return Math.min(byWidth, primary + 1);
@@ -143,10 +158,17 @@ export class ViewerMobileToolbarComponent {
          return all;
       }
 
-      const primary = visible.filter(a => ViewerMobileToolbarComponent.PRIMARY.test(a.id()));
-      const rest = visible.filter(a => !ViewerMobileToolbarComponent.PRIMARY.test(a.id()));
+      const primary = visible.filter(a => this.isPrimary(a));
+      const rest = visible.filter(a => !this.isPrimary(a));
 
       return [new AssemblyActionGroup(primary.concat(rest))];
+   }
+
+   /** Whether an action keeps its place in the row when the others go to the "..." menu. */
+   private isPrimary(action: AssemblyAction): boolean {
+      // the multi-select toggle stays while the mode is on, so the mode is not hidden in the menu
+      return ViewerMobileToolbarComponent.PRIMARY.test(action.id()) ||
+         action.id().endsWith(" multi-select") && !!this.actions?.getModel?.()?.["multiSelect"];
    }
 
    get showingActions(): AssemblyActionGroup[] {

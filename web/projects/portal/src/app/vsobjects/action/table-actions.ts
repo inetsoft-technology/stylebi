@@ -220,7 +220,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
             label: () => "_#(js:composer.vs.action.helperText.menuAction.table)",
             icon: () => "edit-icon",
             enabled: () => false,
-            visible: () => this.menuActionHelperTextVisible && !this.model.vizModern,
+            visible: () => !this.mobileDevice && this.menuActionHelperTextVisible && !this.model.vizModern,
             classes: () => "helper-text"
          }
       ]));

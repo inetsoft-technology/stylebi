@@ -36,9 +36,9 @@
   }
   @if (menuGroups.length > 0) {
     <button #mobileSandwichButton type="button" class="btn btn-sm toolbar-button mobile-menu-button"
-      (click)="showMobileSandwichDropdown(mobileSandwichDropdown)">
+      (mousedown)="onMenuButtonDown()" (click)="showMobileSandwichDropdown(mobileSandwichDropdown)">
       <i class="menu-horizontal-icon align-middle" aria-hidden="true"></i>
-      <span class="visually-hidden">_#(Show Menu)</span>
+      <span class="visually-hidden">_#(More)</span>
     </button>
     <ng-template #mobileSandwichDropdown>
       <div class="dropdown-pane mobile-dropdown viewer-mobile-menu" role="menu">
@@ -50,7 +50,7 @@
             <a role="menuitem" class="dropdown-item"
               [class.disable-link]="!action.enabled()"
               [attr.aria-disabled]="!action.enabled() ? 'true' : null"
-              (click)="action.enabled() && action.action($event); mobileSandwichRef.close(); sandwichMenuOpen=false"
+              (click)="action.enabled() && action.action($event); mobileSandwichRef.close()"
               [innerHTML]="action.label()"></a>
           }
         }
