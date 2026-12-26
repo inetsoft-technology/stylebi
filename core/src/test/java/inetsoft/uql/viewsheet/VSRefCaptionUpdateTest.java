@@ -21,8 +21,8 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.ColumnSelection;
-import inetsoft.uql.asset.AggregateFormula;
-import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.XConstants;
+import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
@@ -33,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -117,6 +118,53 @@ class VSRefCaptionUpdateTest {
       assertNull(((VSDimensionRef) dim.update(null, columns(null, null)).get(0)).getCaption());
    }
 
+   // ---- a named group dimension, createGroupRef() on the runtime ref
+
+   @Test
+   void namedGroupDimensionKeepsCaptionWhenColumnHasNone() {
+      for(String columnCaption : new String[] { null, "" }) {
+         ColumnSelection cols = columns(columnCaption, null);
+         VSDimensionRef ref = runtimeNamedGroup("Region Name", cols);
+
+         for(int n = 1; n <= 3; n++) {
+            ref.createGroupRef(cols);
+            assertEquals("Region Name", ref.getCaption(),
+                         "column caption '" + columnCaption + "', call #" + n);
+         }
+      }
+   }
+
+   @Test
+   void customDateRangeGroupKeepsCaptionWhenColumnHasNone() {
+      for(String columnCaption : new String[] { null, "" }) {
+         ColumnSelection cols = new ColumnSelection();
+         cols.addAttribute(column("Date", XSchema.DATE, columnCaption));
+         VSDimensionRef ref = runtimeDateRangeGroup("Order Date", cols);
+
+         for(int n = 1; n <= 3; n++) {
+            ref.createGroupRef(cols);
+            assertEquals("Order Date", ref.getCaption(),
+                         "column caption '" + columnCaption + "', call #" + n);
+         }
+      }
+   }
+
+   @Test
+   void namedGroupDimensionStillTakesGroupNameOfColumnCaption() {
+      ColumnSelection cols = columns("Region Label", null);
+      VSDimensionRef ref = runtimeNamedGroup("Region Name", cols);
+      ref.createGroupRef(cols);
+
+      assertEquals("DataGroup(Region Label)", ref.getCaption());
+
+      cols = new ColumnSelection();
+      cols.addAttribute(column("Date", XSchema.DATE, "Date Label"));
+      ref = runtimeDateRangeGroup("Order Date", cols);
+      ref.createGroupRef(cols);
+
+      assertEquals("DataGroup(Date Label)", ref.getCaption());
+   }
+
    // ---- every chart shelf goes through the same update()
 
    @Test
@@ -179,6 +227,33 @@ class VSRefCaptionUpdateTest {
       ref.setRefType(DataRef.DIMENSION);
       ref.setCaption(caption);
       return ref;
+   }
+
+   private static VSDimensionRef runtimeNamedGroup(String caption, ColumnSelection cols) {
+      SNamedGroupInfo groups = new SNamedGroupInfo();
+      groups.setGroupValue("East", List.of("a"));
+      VSDimensionRef ref = dimension(new VSDimensionRef(), caption);
+      ref.setNamedGroupInfo(groups);
+      ref.setGroupType("0");
+
+      return (VSDimensionRef) ref.update(null, cols).get(0);
+   }
+
+   /** The dimension that a Date Comparison with custom periods builds. */
+   private static VSDimensionRef runtimeDateRangeGroup(String caption, ColumnSelection cols) {
+      DCNamedGroupInfo groups = new DCNamedGroupInfo();
+      groups.setGroupValue("Range 1", List.of(java.sql.Date.valueOf(LocalDate.of(2024, 1, 1)),
+                                              java.sql.Date.valueOf(LocalDate.of(2024, 12, 31))));
+      VSDimensionRef ref = new VSDimensionRef();
+      ref.setGroupColumnValue("Date");
+      ref.setDataType(XSchema.DATE);
+      ref.setRefType(DataRef.DIMENSION);
+      ref.setDateLevelValue(XConstants.MONTH_DATE_GROUP + "");
+      ref.setCaption(caption);
+      ref.setNamedGroupInfo(groups);
+      ref.setGroupType("0");
+
+      return (VSDimensionRef) ref.update(null, cols).get(0);
    }
 
    /** Worksheet-like columns; a null caption means the column carries none. */
