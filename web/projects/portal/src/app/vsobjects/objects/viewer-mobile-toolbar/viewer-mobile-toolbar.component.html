@@ -93,7 +93,7 @@
       </div>
     </ng-template>
   }
-  @if (hasMenuAction || hasToolbarActions) {
+  @if (showCloseButton) {
     <button #closeButton #menuActions type="button"
       class="btn btn-sm toolbar-button"
       (click)="closeMobileToolbar.emit()" aria-label="Close">

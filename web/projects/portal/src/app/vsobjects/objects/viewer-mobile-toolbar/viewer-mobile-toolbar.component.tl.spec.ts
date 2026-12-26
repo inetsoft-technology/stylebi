@@ -356,3 +356,59 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
       expect(menuItems()).toHaveLength(1);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 5 [Risk 2]: close button over an enlarged component
+// ---------------------------------------------------------------------------
+
+describe("ViewerMobileToolbarComponent — close button while enlarged", () => {
+   function toolbarOf(...ids: string[]): Partial<AbstractVSActions<any>> {
+      const actions: any = makeActions();
+      actions.toolbarActions = [new AssemblyActionGroup(ids.map(id => ({
+         id: () => id,
+         label: () => id,
+         icon: () => "icon",
+         visible: () => true,
+         enabled: () => true,
+         action: () => {}
+      })))];
+
+      return actions;
+   }
+
+   async function renderToolbar(...ids: string[]) {
+      const { fixture } = await renderComp(toolbarOf(...ids));
+      const el: HTMLElement = fixture.nativeElement;
+
+      return {
+         close: el.querySelector("button[aria-label=Close]"),
+         row: Array.from(el.querySelectorAll("button .visually-hidden")).map(s => s.textContent)
+      };
+   }
+
+   it("has no close button, so the shrink button is the one way out", async () => {
+      const { close, row } = await renderToolbar("table export", "table close-max-mode");
+
+      expect(close).toBeNull();
+      expect(row).toContain("table close-max-mode");
+   });
+
+   it("keeps the shrink button in the row when the other actions go to the menu", async () => {
+      const { row } = await renderToolbar("chart a", "chart b", "chart c", "chart d", "chart e",
+         "chart close-max-mode");
+
+      expect(row).toContain("chart close-max-mode");
+   });
+
+   it("keeps the close button on a component that is not enlarged", async () => {
+      const { close } = await renderToolbar("table export", "table open-max-mode");
+
+      expect(close).not.toBeNull();
+   });
+
+   it("keeps the close button on an enlarged selection list, which it restores", async () => {
+      const { close } = await renderToolbar("selection-list close-max-mode");
+
+      expect(close).not.toBeNull();
+   });
+});

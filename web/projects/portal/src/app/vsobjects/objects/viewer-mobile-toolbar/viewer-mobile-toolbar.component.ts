@@ -36,7 +36,10 @@ import { FixedDropdownDirective } from "../../../widget/fixed-dropdown/fixed-dro
 export class ViewerMobileToolbarComponent {
    /** Up to this many visible actions all stay in the row. */
    private static readonly ROW_LIMIT = 4;
-   private static readonly PRIMARY = /(^| )(open-max-mode|clear-brush|clear-zoom)$/;
+   private static readonly PRIMARY =
+      /(^| )(open-max-mode|close-max-mode|clear-brush|clear-zoom)$/;
+   /** A selection list or tree is left out: closing its toolbar already restores its size. */
+   private static readonly EXIT_MAX_MODE = /^(?!selection-).*close-max-mode$/;
 
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
@@ -65,6 +68,19 @@ export class ViewerMobileToolbarComponent {
 
    get hasMenuAction(): boolean {
       return this.actions && this.actions.menuActions.some(m => m.visible);
+   }
+
+   /**
+    * The close button only clears the selection. Over an enlarged component that would leave it
+    * enlarged under the dashboard's toolbar, so the shrink button is the one way out.
+    */
+   get showCloseButton(): boolean {
+      return (this.hasMenuAction || this.hasToolbarActions) && !this.hasEnlargedExit;
+   }
+
+   private get hasEnlargedExit(): boolean {
+      return !!this.actions?.toolbarActions.some(group => group.actions.some(
+         a => ViewerMobileToolbarComponent.EXIT_MAX_MODE.test(a.id()) && a.visible()));
    }
 
    showMobileSandwichDropdown(component: any): void {
