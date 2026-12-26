@@ -458,10 +458,8 @@ public class ConditionListHandler {
       // against an integer column is narrowed to the column type (Derby and HSQLDB turn
       // 4.5 into 4, so "col >= ?" selects the rows of "col >= 4"). Compare against the
       // value as a numeric literal instead, which is evaluated in double space.
-      if(con != null && !(val instanceof DataRef) &&
-         Condition.getFractionalIntegralValue(con.getType(), val) != null)
-      {
-         return new XExpression(new BigDecimal(val.toString()).toPlainString(),
+      if(con != null && !(val instanceof DataRef) && isFractionalLiteralValue(con, val)) {
+         return new XExpression(new BigDecimal(val.toString().trim()).toPlainString(),
                                 XExpression.EXPRESSION);
       }
 
@@ -515,11 +513,19 @@ public class ConditionListHandler {
    }
 
    /**
-    * Check if an array of values holds a fractional value of an integral condition.
+    * Check if a condition value is a fraction that must be written into the SQL as a numeric
+    * literal, because the database would type a "?" bound for it as an integer (Bug #84665).
+    * By default that is so for a condition of an integral type.
     */
-   private static boolean hasFractionalValue(Condition cond, Object[] items) {
-      return Arrays.stream(items)
-         .anyMatch(item -> Condition.getFractionalIntegralValue(cond.getType(), item) != null);
+   protected boolean isFractionalLiteralValue(Condition cond, Object value) {
+      return Condition.getFractionalIntegralValue(cond.getType(), value) != null;
+   }
+
+   /**
+    * Check if an array of values holds a fraction that must be written as a literal.
+    */
+   private boolean hasFractionalValue(Condition cond, Object[] items) {
+      return Arrays.stream(items).anyMatch(item -> isFractionalLiteralValue(cond, item));
    }
 
    /**
