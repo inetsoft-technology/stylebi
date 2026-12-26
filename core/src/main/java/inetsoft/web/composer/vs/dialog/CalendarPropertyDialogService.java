@@ -520,6 +520,18 @@ public class CalendarPropertyDialogService {
             // the same Apply
             info.setSelectionForNewMode(true);
          }
+         // a designer entry that is only reversed today is ignored for that day, it stays the
+         // Default quick range (Bug #85489)
+         else if(info.isDateRange() && info.isQuickRangesOn() &&
+            info.getQuickRangeEntry(token) != null)
+         {
+            if(!token.equals(oldToken)) {
+               info.setDates(new String[0]);
+               info.setQuickRangeToken(token);
+            }
+
+            info.setSelectionForNewMode(true);
+         }
          else {
             info.setDates(new String[0]);
          }

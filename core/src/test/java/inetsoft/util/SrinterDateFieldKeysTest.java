@@ -66,6 +66,7 @@ class SrinterDateFieldKeysTest {
       "Start of fiscal year", "End of fiscal year", "Fixed date", "Relative", "Enter a label.",
       "A quick range with this label already exists.",
       "The label cannot be the name of a built-in quick range.", "From must not be after To.",
+      "The offset must be between -100000 and 100000.", "General tab: a value is not valid.",
       "Quick range entries", "The default quick range was set to None.", "Enter a valid date.",
       "Label", "Add", "Remove", "Move up", "Move down");
 

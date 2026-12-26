@@ -47,6 +47,9 @@ export const UNITS = ["day", "week", "month", "quarter", "year"];
 
 export const MAX_LABEL_LENGTH = 40;
 
+/** The largest offset either way; the server drops an entry with a larger one. */
+export const MAX_OFFSET = 100000;
+
 /** Each key appears literally for the catalog. */
 export function anchorLabel(anchor: string): string {
    switch(anchor) {
@@ -198,6 +201,10 @@ export function resolveBound(bound: QuickRangeBoundModel, ctx: ResolveContext): 
 
 /** Why an entry cannot be saved, apart from its label: an incomplete bound or a reversed one. */
 export function rangeProblem(entry: QuickRangeEntryModel, ctx: ResolveContext): string | null {
+   if([entry.from, entry.to].some(b => !!b?.anchor && Math.abs(b.offset || 0) > MAX_OFFSET)) {
+      return "_#(js:The offset must be between -100000 and 100000.)";
+   }
+
    const from = resolveBound(entry.from, ctx);
    const to = resolveBound(entry.to, ctx);
 

@@ -416,15 +416,15 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
    }
 
    /**
-    * The ids of the built-in quick ranges that are on, in display order (empty: off).
-    */
-   /**
     * True when the quick range in effect moves with today.
     */
    public boolean isQuickRangeLive() {
       return quickRangeLive;
    }
 
+   /**
+    * The ids of the built-in quick ranges that are on, in display order (empty: off).
+    */
    public List<String> getQuickRangeBuiltIns() {
       return quickRangeBuiltIns;
    }

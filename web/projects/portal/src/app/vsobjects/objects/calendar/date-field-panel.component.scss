@@ -365,6 +365,11 @@
     @include dfp-ring;
     z-index: 1;
   }
+
+  // the pinned row stays above the fade while focused, or the fade covers the top of its ring
+  &--custom:focus-visible {
+    z-index: 3;
+  }
 }
 
 :host(.dfp-coarse) .dfp-qr--chips .dfp-qr-item {

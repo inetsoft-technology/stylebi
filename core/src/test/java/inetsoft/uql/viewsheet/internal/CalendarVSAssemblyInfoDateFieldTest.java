@@ -592,7 +592,77 @@ class CalendarVSAssemblyInfoDateFieldTest {
       assertArrayEquals(new String[] { "d2024-8-1", "d2024-8-17" }, loaded.getDates());
    }
 
+   // Bug #85489 L3d, K4g: a designer entry in a bookmark
+
+   private static CalendarQuickRangeEntry lastDays(String label, int days) {
+      return CalendarQuickRangeEntry.fromMap(Map.of(
+         "label", label,
+         "from", Map.of("anchor", "today", "offset", -days, "unit", "day"),
+         "to", Map.of("anchor", "today", "offset", 0, "unit", "day")));
+   }
+
+   @Test
+   void k4gBookmarkWithADesignerTokenReResolvesOnAnotherDay() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      info(cal).setQuickRangeEntriesValue(List.of(lastDays("Recent", 7)));
+      info(cal).setFiscalYearStartValue(4, 15);
+      assertTrue(info(cal).setQuickRange("Recent", null));
+      String saved = state(cal);
+      assertTrue(saved.contains("<state_quickrange token=\"Recent\"/>"), saved);
+      // the token and the dates only: the entries and the fiscal start are author properties
+      assertFalse(saved.contains("fiscalYearStart"), saved);
+      assertFalse(saved.contains("quickRangeEntr"), saved);
+
+      CalendarQuickRange.setClockForTesting(
+         Clock.fixed(Instant.parse("2024-10-03T12:00:00Z"), ZoneOffset.UTC));
+      Viewsheet vs2 = new Viewsheet();
+      CalendarVSAssembly target = dateField(vs2, "Calendar1", RANGE);
+      info(target).setQuickRangeEntriesValue(List.of(lastDays("Recent", 2)));
+      restore(target, saved);
+
+      assertEquals("Recent", info(target).getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-9-1", "d2024-9-3" }, info(target).getDates());
+      assertEquals(1, info(target).getFiscalYearStartMonth());
+   }
+
+   @Test
+   void k4iBookmarkWithAnUnknownLabelSelectsNothingAndKeepsTheDates() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly cal = dateField(vs, "Calendar1", RANGE);
+      info(cal).setQuickRangeEntriesValue(List.of(lastDays("Recent", 7)));
+      info(cal).setQuickRange("Recent", null);
+      String saved = state(cal);
+
+      Viewsheet vs2 = new Viewsheet();
+      CalendarVSAssembly target = dateField(vs2, "Calendar1", RANGE);
+      restore(target, saved);
+
+      assertNull(info(target).getActiveQuickRange());
+      assertArrayEquals(new String[] { "d2024-8-10", "d2024-8-17" }, info(target).getDates());
+   }
+
    // G5: shared filters
+
+   @Test
+   void k4iSharedFilterTargetsResolveADesignerTokenForThemselves() {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly source = dateField(vs, "Source", RANGE);
+      info(source).setQuickRangeEntriesValue(List.of(lastDays("Recent", 7)));
+      info(source).setQuickRange("Recent", null);
+
+      CalendarVSAssembly same = dateField(vs, "Same", RANGE);
+      info(same).setQuickRangeEntriesValue(List.of(lastDays("Recent", 2)));
+      CalendarVSAssembly without = dateField(vs, "Without", RANGE);
+      same.copyStateSelection(source);
+      without.copyStateSelection(source);
+
+      assertEquals("Recent", info(same).getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-8-15", "d2024-8-17" }, info(same).getDates());
+      // no such label there: no quick range, the copied dates
+      assertNull(info(without).getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-8-10", "d2024-8-17" }, info(without).getDates());
+   }
 
    @Test
    void g5CopyStateSelectionResolvesEachTargetForItselfWithItsOwnMinMax() {

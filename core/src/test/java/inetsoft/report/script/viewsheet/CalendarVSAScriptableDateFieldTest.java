@@ -381,6 +381,39 @@ class CalendarVSAScriptableDateFieldTest {
       assertEquals(0, info.getDates().length);
    }
 
+   // Bug #85489: a reset resolves the stored quick range before the scripts run
+
+   @Test
+   void j6FiscalStartFromScriptMovesTheDatesOfTheStoredQuickRange() {
+      info.setQuickRangeBuiltInsValue(CalendarQuickRange.BUILT_INS);
+      info.setQuickRange("thisFiscalYear", null);
+      assertArrayEquals(new String[] { "d2024-0-1", "d2024-8-17" }, info.getDates());
+
+      script.putMember("fiscalYearStartMonth", 4);
+      assertArrayEquals(new String[] { "d2024-3-1", "d2024-8-17" }, info.getDates());
+      script.putMember("fiscalYearStartDay", 15);
+      assertArrayEquals(new String[] { "d2024-3-15", "d2024-8-17" }, info.getDates());
+      assertEquals("thisFiscalYear", info.getQuickRangeToken());
+   }
+
+   @Test
+   void k4jEntriesFromScriptMoveTheDatesOfTheStoredQuickRange() {
+      script.putMember("quickRangeEntries", new Object[] { entry("Recent", -90, -1) });
+      script.putMember("quickRange", "Recent");
+
+      script.putMember("quickRangeEntries", new Object[] { entry("Recent", -2, 0) });
+      assertArrayEquals(new String[] { "d2024-8-15", "d2024-8-17" }, info.getDates());
+      assertEquals("Recent", info.getQuickRangeToken());
+   }
+
+   @Test
+   void j6AScriptFiscalStartLeavesHandPickedDatesAlone() {
+      info.setDates(new String[] { "d2024-8-3", "d2024-8-9" }, true);
+      script.putMember("fiscalYearStartMonth", 4);
+      assertArrayEquals(new String[] { "d2024-8-3", "d2024-8-9" }, info.getDates());
+      assertNull(info.getQuickRangeToken());
+   }
+
    @Test
    void g3TheNewPropertiesAreIgnoredByTheClassicCalendar() {
       classicScript.putMember("quickRange", "today");

@@ -30,6 +30,10 @@ import {
    QuickRangeEntryModel, rangeProblem, unitLabel, unitsFor
 } from "./quick-range-entry";
 
+// the entries each dialog model was loaded with: the pane is created again on every visit of
+// the tab, so they cannot be kept on the component
+const loadedEntries = new WeakMap<CalendarAdvancedPaneModel, Set<string>>();
+
 @Component({
     selector: "calendar-advanced-pane",
     templateUrl: "calendar-advanced-pane.component.html",
@@ -69,6 +73,10 @@ export class CalendarAdvancedPane implements OnInit {
    private lastBuiltIns: string[] = null;
 
    ngOnInit() {
+      if(this.model && !loadedEntries.has(this.model)) {
+         loadedEntries.set(this.model, new Set(this.entries.map(e => JSON.stringify(e))));
+      }
+
       this.initForm();
    }
 
@@ -192,6 +200,24 @@ export class CalendarAdvancedPane implements OnInit {
       });
    }
 
+   /**
+    * Why the entries keep OK and Apply disabled, naming the first failing one, or null. A
+    * stored entry that was not edited may be reversed today: it is ignored for that day only.
+    */
+   private entriesProblem(): string | null {
+      for(let i = 0; i < this.entries.length; i++) {
+         const entry = this.entries[i];
+         const unchanged = !!loadedEntries.get(this.model)?.has(JSON.stringify(entry));
+         const problem = this.labelError(i) || (unchanged ? null : this.rangeError(i));
+
+         if(problem) {
+            return `${entry.label.trim() || "_#(js:Label)"}: ${problem}`;
+         }
+      }
+
+      return null;
+   }
+
    addEntry() {
       this.model.quickRangeEntries = [...this.entries, {
          label: "",
@@ -202,7 +228,7 @@ export class CalendarAdvancedPane implements OnInit {
    }
 
    removeEntry(index: number) {
-      this.dropDefault(this.entries[index].label);
+      this.dropDefault(this.entries[index]);
       this.model.quickRangeEntries = this.entries.filter((e, i) => i !== index);
       this.validateEntries();
    }
@@ -215,14 +241,18 @@ export class CalendarAdvancedPane implements OnInit {
    }
 
    changeLabel(entry: QuickRangeEntryModel, label: string) {
-      this.dropDefault(entry.label);
+      this.dropDefault(entry);
       entry.label = label;
       this.validateEntries();
    }
 
    // a renamed or removed entry is no longer the Default quick range
-   private dropDefault(label: string) {
-      if(this.model.defaultQuickRange && this.model.defaultQuickRange === (label || "").trim()) {
+   private dropDefault(entry: QuickRangeEntryModel) {
+      // the default is the first entry with its label, another one may be typing through it
+      const owner = this.entries.find(
+         e => (e.label || "").trim() === this.model.defaultQuickRange);
+
+      if(this.model.defaultQuickRange && owner === entry) {
          this.model.defaultQuickRange = null;
          this.defaultCleared = true;
       }
@@ -248,8 +278,21 @@ export class CalendarAdvancedPane implements OnInit {
    }
 
    changeOffset(bound: QuickRangeBoundModel, offset: number) {
-      bound.offset = Math.trunc(offset || 0);
+      // a number input reports nothing while "-" is being typed: writing 0 here would replace
+      // what is typed and lose the sign
+      if(offset == null || isNaN(offset)) {
+         return;
+      }
+
+      bound.offset = Math.trunc(offset);
       this.validateEntries();
+   }
+
+   /** an offset left empty shows the value it still has */
+   restoreOffset(input: HTMLInputElement, bound: QuickRangeBoundModel) {
+      if(input.value === "") {
+         input.value = String(bound.offset ?? 0);
+      }
    }
 
    changeBound(bound: QuickRangeBoundModel, key: "unit" | "date", value: string) {
@@ -307,9 +350,10 @@ export class CalendarAdvancedPane implements OnInit {
       ]));
 
       this.form.addControl("quickRangeEntries", new UntypedFormControl(null, [
-         () => this.quickRangeControlsVisible &&
-            this.entries.some((e, i) => !!this.labelError(i) || !!this.rangeError(i)) ?
-            {quickRangeEntries: true} : null
+         () => {
+            const problem = this.quickRangeControlsVisible ? this.entriesProblem() : null;
+            return problem ? {quickRangeEntries: problem} : null;
+         }
       ]));
    }
 

@@ -392,7 +392,8 @@
       </div>
       <div class="col-2">
         <input type="number" step="1" class="form-control bound-offset" aria-label="_#(Offset)"
-          [ngModel]="entry[end].offset" (ngModelChange)="changeOffset(entry[end], $event)">
+          [ngModel]="entry[end].offset" (ngModelChange)="changeOffset(entry[end], $event)"
+          (blur)="restoreOffset($any($event.target), entry[end])">
       </div>
       <div class="col-2">
         <select class="form-select bound-unit" aria-label="_#(Unit)"

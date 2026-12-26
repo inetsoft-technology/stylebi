@@ -25,6 +25,7 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.CalendarVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
+import inetsoft.uql.viewsheet.internal.CalendarQuickRangeEntry;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.model.vs.CalendarAdvancedPaneModel;
@@ -375,6 +376,51 @@ class CalendarPropertyDialogDateFieldTest {
 
       // compact: 26
       assertEquals(new Dimension(300, 26), saved.getPixelSize());
+   }
+
+   // Bug #85489 K3c: 17 Sep 2024 is a Tuesday, so start of week + 3 days is after today
+   private static final Map<String, Object> LATE_WEEK = Map.of(
+      "label", "Late week",
+      "from", Map.of("anchor", "startOfWeek", "offset", 3, "unit", "day"),
+      "to", Map.of("anchor", "today", "offset", 0, "unit", "day"));
+
+   private CalendarPropertyDialogModel lateWeekModel() {
+      CalendarPropertyDialogModel model = model();
+      CalendarAdvancedPaneModel pane = model.getCalendarAdvancedPaneModel();
+      pane.setDateControl("field");
+      pane.setViewMode(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      pane.setQuickRangeEntries(List.of(LATE_WEEK));
+      pane.setDefaultQuickRange("Late week");
+      return model;
+   }
+
+   @Test
+   void k3cADefaultThatIsReversedTodaySurvivesAnUnrelatedSave() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setQuickRangeEntriesValue(
+         List.of(CalendarQuickRangeEntry.fromMap(LATE_WEEK)));
+      // stored on a day it was valid: the dates of that day
+      info.setDates(new String[] { "d2024-8-12", "d2024-8-13" }, true);
+      info.setQuickRangeToken("Late week");
+
+      CalendarVSAssemblyInfo saved = save(lateWeekModel());
+
+      assertEquals("Late week", saved.getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-8-12", "d2024-8-13" }, saved.getDates());
+   }
+
+   @Test
+   void k3cAReversedEntryPickedAsDefaultIsStoredWithoutDates() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setQuickRange("today", null);
+
+      CalendarVSAssemblyInfo saved = save(lateWeekModel());
+
+      assertEquals("Late week", saved.getQuickRangeToken());
+      assertEquals(0, saved.getDates().length);
+      assertNull(saved.getActiveQuickRange());
    }
 
    @Test

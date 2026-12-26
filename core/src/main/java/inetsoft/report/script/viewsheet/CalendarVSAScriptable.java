@@ -261,6 +261,7 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
       }
 
       getInfo().setFiscalYearStartMonth(month);
+      resolveStoredQuickRange();
    }
 
    public Object getFiscalYearStartDay() {
@@ -284,6 +285,15 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
       }
 
       getInfo().setFiscalYearStartDay(day);
+      resolveStoredQuickRange();
+   }
+
+   // a reset resolves the stored quick range before the scripts run, so what a script changes
+   // here is applied to the dates of the same reset
+   private void resolveStoredQuickRange() {
+      if(getInfo().resolveQuickRange(null)) {
+         getInfo().clampLiveQuickRange();
+      }
    }
 
    private static Integer wholeNumber(Object value) {
@@ -390,6 +400,7 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
       }
 
       info.setQuickRangeEntries(valid);
+      resolveStoredQuickRange();
    }
 
    /**
