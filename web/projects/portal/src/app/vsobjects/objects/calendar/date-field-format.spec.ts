@@ -150,6 +150,11 @@ describe("date field reads back what it shows", () => {
       });
    }
 
+   it("never as another day in a calendar that is not Gregorian", () => {
+      const shown = formatDay("1969-01-03", null, "fa-IR");
+      expect(parseTypedDate(shown, null, "fa-IR")).toBeNull();
+   });
+
    it("in a custom pattern with localized month names", () => {
       const shown = formatDay("2024-09-03", "yyyy MMM d", "zh-CN");
       expect(parseTypedDate(shown, "yyyy MMM d", "zh-CN")).toBe("2024-09-03");

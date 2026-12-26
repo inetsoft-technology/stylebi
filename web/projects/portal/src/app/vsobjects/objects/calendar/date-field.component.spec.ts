@@ -270,6 +270,17 @@ describe("DateFieldComponent", () => {
       expect(seen).toBe(1);
    });
 
+   it("opening on old data focuses the day in its own month, not the greyed copy", async () => {
+      await create({
+         today: "2026-12-25",
+         range: {minYear: 2020, minMonth: 0, minDay: 1, maxYear: 2022, maxMonth: 11, maxDay: 1}
+      });
+      click(box());
+      await settle();
+      expect(document.activeElement.getAttribute("data-day")).toBe("2022-12-01");
+      expect(document.activeElement.classList).not.toContain("dfp-cell--outside");
+   });
+
    it("F3 Escape closes the panel and returns focus to the box", async () => {
       await create();
       click(box());

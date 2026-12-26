@@ -362,6 +362,13 @@ function matchesStyle(raw: string, style: "full" | "long" | "medium" | "short",
                       locale: string): IsoDay | null
 {
    const formatter = intl(locale, {dateStyle: style});
+
+   // only calendars with the Gregorian months and days can be read back; another one (the
+   // Persian calendar) would give a different day without an error
+   if(!["gregory", "iso8601", "buddhist"].includes(formatter.resolvedOptions().calendar)) {
+      return null;
+   }
+
    const partsOf = (month: number, day: number) =>
       formatter.formatToParts(new Date(Date.UTC(2024, month, day)));
    const months: string[] = [];

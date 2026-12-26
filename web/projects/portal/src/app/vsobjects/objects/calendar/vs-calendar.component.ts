@@ -156,10 +156,13 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    iconColor: string;
    // the server's clamp or swap message of the last Date field commit (Bug #85437)
    dateFieldMessage: string = null;
+   /** the selection the message is about, taken from the first model after the message */
+   private messageSelection: string = null;
 
    @Input()
    set model(value: VSCalendarModel) {
       this._model = value;
+      this.dropStaleMessage();
       this._model.objectHeight = this._model.dropdownCalendar && !this._model.dateField
          ? this._model.titleFormat?.height : this._model.objectFormat.height;
       this.updateSelectedTitle();
@@ -802,6 +805,24 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
 
    processCalendarSelectionResultCommand(command: CalendarSelectionResultCommand): void {
       this.dateFieldMessage = command.message || null;
+      this.messageSelection = null;
+   }
+
+   /** A later change of the selection (toolbar, script, bookmark) makes the message wrong. */
+   private dropStaleMessage(): void {
+      if(!this.dateFieldMessage) {
+         return;
+      }
+
+      const selection = [this._model.selectedStart, this._model.selectedEnd,
+                         this._model.quickRangeToken].join("|");
+
+      if(this.messageSelection == null) {
+         this.messageSelection = selection;
+      }
+      else if(selection !== this.messageSelection) {
+         this.dateFieldMessage = null;
+      }
    }
 
    toggleDropdown(): void {

@@ -77,3 +77,20 @@ describe("Date field commit event", () => {
       expect(json.currentDate2).toBeNull();
    });
 });
+
+describe("Date field server message", () => {
+   const model = (start: string) =>
+      ({dateField: true, objectFormat: {}, titleFormat: {}, selectedStart: start,
+        selectedEnd: "2024-09-16", quickRangeToken: null}) as any;
+
+   it("stays for the result of the commit and goes when the selection changes again", () => {
+      const {comp} = createCalendarComponent({model: {dateField: true} as any});
+      comp.processCalendarSelectionResultCommand({message: "limited"} as any);
+      comp.model = model("2024-09-10");
+      comp.model = model("2024-09-10");
+      expect(comp.dateFieldMessage).toBe("limited");
+
+      comp.model = model("2024-09-01");
+      expect(comp.dateFieldMessage).toBeNull();
+   });
+});

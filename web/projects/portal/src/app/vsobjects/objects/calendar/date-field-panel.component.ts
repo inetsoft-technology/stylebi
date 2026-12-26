@@ -747,7 +747,11 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    }
 
    focusCell(day: IsoDay): void {
-      const el = this.host.nativeElement.querySelector<HTMLElement>("[data-day=\"" + day + "\"]");
+      // with two months a day is also drawn greyed beside the next or previous month
+      const cell = "[data-day=\"" + day + "\"]";
+      const el = this.host.nativeElement.querySelector<HTMLElement>(
+         cell + ":not(.dfp-cell--outside)") ||
+         this.host.nativeElement.querySelector<HTMLElement>(cell);
 
       if(el) {
          el.focus({preventScroll: true});
