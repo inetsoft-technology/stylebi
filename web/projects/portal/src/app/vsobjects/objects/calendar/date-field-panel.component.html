@@ -97,6 +97,7 @@
     <div class="dfp-row">
       <button type="button" class="dfp-clear" (click)="onClear()">_#(Clear)</button>
       <input type="text" class="dfp-input" data-role="start" autocomplete="off" spellcheck="false"
+             [attr.placeholder]="datePlaceholder"
              [class.dfp-input--invalid]="invalid.start"
              [attr.aria-label]="singleDate ? '_#(Date)' : '_#(Start date)'"
              [attr.aria-invalid]="invalid.start ? true : null"
@@ -106,6 +107,7 @@
       @if (!singleDate) {
         <span class="dfp-arrow-between" aria-hidden="true">&#8594;</span>
         <input type="text" class="dfp-input" data-role="end" autocomplete="off" spellcheck="false"
+               [attr.placeholder]="datePlaceholder"
                [class.dfp-input--invalid]="invalid.end"
                aria-label="_#(End date)"
                [attr.aria-invalid]="invalid.end ? true : null"

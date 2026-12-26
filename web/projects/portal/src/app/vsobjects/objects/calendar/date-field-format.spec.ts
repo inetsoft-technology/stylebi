@@ -19,7 +19,7 @@
 import { limitsFromRange, parseIso, toToken, fromToken, weekdayOf, addDays, addMonths, monthGrid }
    from "./date-field-days";
 import {
-   compactRange, EN_DASH, formatDay, formatFullDate, formatMessage, invalidDateMessage,
+   compactRange, datePlaceholder, EN_DASH, formatDay, formatFullDate, formatMessage, invalidDateMessage,
    isDefaultFormat, limitsNote, normalizeSelection, parseTypedDate, quickRangeLabel
 } from "./date-field-format";
 
@@ -158,6 +158,30 @@ describe("date field reads back what it shows", () => {
    it("in a custom pattern with localized month names", () => {
       const shown = formatDay("2024-09-03", "yyyy MMM d", "zh-CN");
       expect(parseTypedDate(shown, "yyyy MMM d", "zh-CN")).toBe("2024-09-03");
+   });
+});
+
+describe("date field entry hint", () => {
+   it("shows the locale's order, or the author's numeric pattern", () => {
+      expect(datePlaceholder(null, "en-US")).toBe("MM/DD/YYYY");
+      expect(datePlaceholder(null, "en-GB")).toBe("DD/MM/YYYY");
+      expect(datePlaceholder("MEDIUM", "de-DE")).toBe("DD.MM.YYYY");
+      expect(datePlaceholder(null, "zh-CN")).toBe("YYYY/MM/DD");
+      expect(datePlaceholder("dd-MM-yy", "en-US")).toBe("DD-MM-YY");
+      expect(datePlaceholder("MMM d, yyyy", "en-US")).toBe("MM/DD/YYYY");
+   });
+
+   it("can be typed as it reads", () => {
+      const formats = [null, "SHORT", "LONG", "dd-MM-yy", "yyyy/M/d", "MMM d, yyyy"];
+
+      for(const locale of ["en-US", "en-GB", "de-DE", "fr-FR", "zh-CN", "ko-KR", "ar-EG", "fa-IR"]) {
+         for(const format of formats) {
+            const typed = datePlaceholder(format, locale).replace("YYYY", "2024")
+               .replace("YY", "24").replace(/MM|M/, "04").replace(/DD|D/, "03");
+            expect(parseTypedDate(typed, format, locale), locale + " " + typed)
+               .toBe("2024-04-03");
+         }
+      }
    });
 });
 

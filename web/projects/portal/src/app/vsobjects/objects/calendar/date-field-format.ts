@@ -234,6 +234,27 @@ export function numericOrder(locale?: string): ("d" | "m" | "y")[] {
    return order.length === 3 ? order : ["m", "d", "y"];
 }
 
+/**
+ * The entry hint of a date input, "MM/DD/YYYY" or "DD.MM.YYYY": the author's pattern when it is all
+ * numbers, else the locale's numeric order. Whatever it shows can be typed as it reads.
+ */
+export function datePlaceholder(format?: string | null, locale?: string): string {
+   const fmt = (format || "").trim();
+
+   if(/^(?:d{1,2}|M{1,2}|yy|yyyy|[\/.\- ])+$/.test(fmt)) {
+      return fmt.toUpperCase();
+   }
+
+   const lc = locale || DEFAULT_LOCALE;
+   const literal = intl(lc, {year: "numeric", month: "numeric", day: "numeric"})
+      .formatToParts(new Date(Date.UTC(2001, 10, 22)))
+      .find(p => p.type === "literal")?.value.trim();
+   const separator = literal === "." || literal === "-" ? literal : "/";
+
+   return numericOrder(lc).map(k => k === "y" ? "YYYY" : k === "m" ? "MM" : "DD")
+      .join(separator);
+}
+
 function monthNameTable(locale: string): {name: string, month: number}[] {
    const list: {name: string, month: number}[] = [];
 

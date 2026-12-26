@@ -281,6 +281,16 @@ describe("DateFieldComponent", () => {
       expect(document.activeElement.classList).not.toContain("dfp-cell--outside");
    });
 
+   it("each date input shows the order to type in", async () => {
+      await create();
+      click(box());
+      await settle();
+
+      for(const role of ["start", "end"]) {
+         expect(q("[data-role=" + role + "]").getAttribute("placeholder")).toBe("MM/DD/YYYY");
+      }
+   });
+
    it("F3 Escape closes the panel and returns focus to the box", async () => {
       await create();
       click(box());

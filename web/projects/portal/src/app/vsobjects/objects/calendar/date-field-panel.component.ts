@@ -24,7 +24,7 @@ import {
    addMonths, DayLimits, IsoDay, limitsFromRange, monthGrid, parseIso, startOfMonth, weekdayOf
 } from "./date-field-days";
 import {
-   formatDay, formatFullDate, formatMessage, formatMonthHeading, invalidDateMessage,
+   datePlaceholder, formatDay, formatFullDate, formatMessage, formatMonthHeading, invalidDateMessage,
    isQuickRangeOutside, limitsNote, normalizeSelection, parseTypedDate, quickRangeLabel,
    QuickRangeDef, weekdayNames
 } from "./date-field-format";
@@ -212,6 +212,10 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
 
    get footerHeight(): number {
       return footerHeight(this.coarse, this.buttonsWrapped);
+   }
+
+   get datePlaceholder(): string {
+      return datePlaceholder(this.model.selectedDateFormat, this.locale);
    }
 
    get exampleText(): string {
