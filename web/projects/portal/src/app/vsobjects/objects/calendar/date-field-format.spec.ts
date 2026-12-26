@@ -169,10 +169,15 @@ describe("date field entry hint", () => {
       expect(datePlaceholder(null, "zh-CN")).toBe("YYYY/MM/DD");
       expect(datePlaceholder("dd-MM-yy", "en-US")).toBe("DD-MM-YY");
       expect(datePlaceholder("MMM d, yyyy", "en-US")).toBe("MM/DD/YYYY");
+      // a month name, or a part missing: the locale's order
+      for(const format of ["dd-MMM-yyyy", "d MMMM yyyy", "ddd-MM-yyyy", "MM/yyyy"]) {
+         expect(datePlaceholder(format, "en-US"), format).toBe("MM/DD/YYYY");
+      }
    });
 
    it("can be typed as it reads", () => {
-      const formats = [null, "SHORT", "LONG", "dd-MM-yy", "yyyy/M/d", "MMM d, yyyy"];
+      const formats = [null, "SHORT", "LONG", "dd-MM-yy", "yyyy/M/d", "MMM d, yyyy",
+         "dd-MMM-yyyy", "MM/yyyy"];
 
       for(const locale of ["en-US", "en-GB", "de-DE", "fr-FR", "zh-CN", "ko-KR", "ar-EG", "fa-IR"]) {
          for(const format of formats) {
