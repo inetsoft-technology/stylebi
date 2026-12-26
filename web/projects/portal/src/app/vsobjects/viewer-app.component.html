@@ -366,10 +366,16 @@
           </ng-container>
         </ng-container>
       </ng-container>
+      <ng-container *ngIf="!modernVisualization">
+        <ng-container *ngTemplateOutlet="mobileMoreButton"></ng-container>
+      </ng-container>
+    </div>
+    <ng-template #mobileMoreButton>
       <ng-container *ngIf="!!moreActions">
         <ng-container  *ngFor="let group of moreActions; let i = index">
           <button *ngIf="group.visible" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
-                  [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom">
+                  [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom"
+                  (vsToolbarButton)="onToolbarButtonFocus($event)">
             <i class="menu-horizontal-icon" aria-hidden="true"></i>
             <span class="visually-hidden"></span>
           </button>
@@ -406,7 +412,7 @@
           </ng-template>
         </ng-container>
       </ng-container>
-    </div>
+    </ng-template>
     <viewer-mobile-toolbar *ngIf="mobileToolbarVisible && mobileDevice"
                            (closeMobileToolbar)="clearSelectedAssemblies(null, true)"
                            [actions]="selectedActions">
@@ -483,6 +489,11 @@
            [class.collapse-icon]="fullScreen"></i>
         <span class="visually-hidden">_#(Toggle Full Screen)</span>
       </button>
+      <!-- Modern look on a phone: the "..." of the page actions comes after the named buttons,
+           just before Close. Classic keeps it at the end of the action group. -->
+      <ng-container *ngIf="mobileDevice && modernVisualization">
+        <ng-container *ngTemplateOutlet="mobileMoreButton"></ng-container>
+      </ng-container>
       <button *ngIf="isCloseViewsheetVisible()"
               type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
               (click)="closeViewsheet()"

@@ -643,11 +643,32 @@ describe("ViewerAppComponent — mobileToolbarVisible", () => {
    it("should be true when touchDevice=true, selectedActions is set, and no pop/dataTip overlay", async () => {
       const { comp } = await renderComponent();
       comp.touchDevice = true;
-      comp.selectedActions = {} as any;
+      comp.selectedActions = { toolbarActions: [{ visible: true }], menuActions: [] } as any;
       comp.selectedPopComponent = null;
       comp.selectedDataTipView = null;
 
       expect(comp.mobileToolbarVisible).toBe(true);
+   });
+
+   it("should be true when the selected component has only menu actions", async () => {
+      const { comp } = await renderComponent();
+      comp.touchDevice = true;
+      comp.selectedActions = { toolbarActions: [], menuActions: [{ visible: true }] } as any;
+      comp.selectedPopComponent = null;
+      comp.selectedDataTipView = null;
+
+      expect(comp.mobileToolbarVisible).toBe(true);
+   });
+
+   it("should keep the viewer toolbar when the selected component has nothing to offer", async () => {
+      const { comp } = await renderComponent();
+      comp.touchDevice = true;
+      comp.selectedActions =
+         { toolbarActions: [{ visible: false }], menuActions: [{ visible: false }] } as any;
+      comp.selectedPopComponent = null;
+      comp.selectedDataTipView = null;
+
+      expect(comp.mobileToolbarVisible).toBe(false);
    });
 });
 
