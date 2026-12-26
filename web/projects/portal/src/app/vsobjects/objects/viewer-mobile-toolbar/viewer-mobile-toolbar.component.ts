@@ -24,14 +24,12 @@ import { DropdownOptions } from "../../../widget/fixed-dropdown/dropdown-options
 import { DropdownRef } from "../../../widget/fixed-dropdown/fixed-dropdown-ref";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
-import { FixedDropdownDirective } from "../../../widget/fixed-dropdown/fixed-dropdown.directive";
 
 
 @Component({
     selector: "viewer-mobile-toolbar",
     templateUrl: "viewer-mobile-toolbar.component.html",
-    styleUrls: ["viewer-mobile-toolbar.component.scss"],
-    imports: [FixedDropdownDirective]
+    styleUrls: ["viewer-mobile-toolbar.component.scss"]
 })
 export class ViewerMobileToolbarComponent {
    /** Up to this many visible actions all stay in the row. */
@@ -151,5 +149,28 @@ export class ViewerMobileToolbarComponent {
       ToolbarActionsHandler.copyActions(actions, this.more);
 
       return this.more;
+   }
+
+   /**
+    * The contents of the single "..." menu: the toolbar actions that are not in the row, then the
+    * assembly's menu. The menu carries copies of some toolbar actions, so each id is listed once,
+    * and not at all while its button is in the row.
+    */
+   get menuGroups(): AssemblyActionGroup[] {
+      const seen = new Set<string>(this.showingActions
+         .reduce((ids, group) => ids.concat(group.actions.map(a => a.id())), [] as string[]));
+      // the "menu actions" wrapper stands for the menu, which is listed here itself
+      seen.add("menu actions");
+
+      return [...this.moreActions, ...(this.actions?.menuActions ?? [])]
+         .map(group => new AssemblyActionGroup(group.actions.filter(action => {
+            if(!action.visible() || seen.has(action.id())) {
+               return false;
+            }
+
+            seen.add(action.id());
+            return true;
+         })))
+         .filter(group => group.actions.length > 0);
    }
 }

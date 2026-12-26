@@ -39,6 +39,9 @@
  *   document mousedown/click listeners before the button's (click) runs, so an accurate
  *   flag makes the button reopen the menu instead of dismissing it.
  *
+ *   Group 5 [Risk 2] — one "..." menu: the toolbar overflow and the assembly menu are merged,
+ *                       each action once, none that already has a button in the row
+ *
  * Out of scope:
  *   actions setter — trivially assigns _actions; no logic to contract-test
  *   null-actions guard — the template calls showingActions getter unconditionally regardless
@@ -64,7 +67,6 @@ function makeActions(menuGroups: AssemblyActionGroup[] = []): Partial<AbstractVS
    return {
       menuActions: menuGroups,
       toolbarActions: [],
-      requiresMenuSeparator: () => false,
    };
 }
 
@@ -119,7 +121,8 @@ describe("ViewerMobileToolbarComponent — hasMenuAction", () => {
    });
 
    it("should return true when at least one menu action group is visible", async () => {
-      const visibleGroup = new AssemblyActionGroup([{ visible: () => true } as any]);
+      const visibleGroup = new AssemblyActionGroup([{ id: () => "a", label: () => "a",
+         visible: () => true, enabled: () => true } as any]);
       const { comp } = await renderComp(makeActions([visibleGroup]));
       expect(comp.hasMenuAction).toBe(true);
    });
@@ -208,7 +211,8 @@ describe("ViewerMobileToolbarComponent — allowedActionsNum", () => {
    it("should reserve 2 slots (close + sandwich) when hasMenuAction is true", async () => {
       vi.stubGlobal("innerWidth", 460);
       try {
-         const visibleGroup = new AssemblyActionGroup([{ visible: () => true } as any]);
+         const visibleGroup = new AssemblyActionGroup([{ id: () => "a", label: () => "a",
+         visible: () => true, enabled: () => true } as any]);
          const { comp } = await renderComp(makeActions([visibleGroup]));
          // hasMenuAction is true → defaultButtons = 2
          // Math.floor(460 / 46) - 2 = 10 - 2 = 8
@@ -260,6 +264,41 @@ describe("ViewerMobileToolbarComponent — allowedActionsNum row cap", () => {
    });
 });
 
+describe("ViewerMobileToolbarComponent — one menu", () => {
+   function act(id: string, visible: boolean = true): any {
+      return { id: () => id, visible: () => visible, enabled: () => true, label: () => id,
+               icon: () => "x-icon", action: () => null };
+   }
+
+   const ids = (groups: AssemblyActionGroup[]) => groups.map(g => g.actions.map(a => a.id()));
+
+   it("should list the overflow, then the menu, once each and without the row buttons", async () => {
+      vi.stubGlobal("innerWidth", 460);
+      try {
+         const toolbar = [new AssemblyActionGroup(["chart open-max-mode", "chart brush",
+            "chart zoom", "chart group", "chart show-data", "menu actions"].map(id => act(id)))];
+         const menu = [
+            new AssemblyActionGroup([act("chart properties"), act("chart show-data")]),
+            new AssemblyActionGroup([act("chart open-max-mode"), act("chart hidden", false)])
+         ];
+         const { comp, fixture } = await renderComp({ ...makeActions(menu), toolbarActions: toolbar });
+
+         expect(ids(comp.menuGroups)).toEqual([
+            ["chart brush", "chart zoom", "chart group", "chart show-data"],
+            ["chart properties"]
+         ]);
+         expect(fixture.nativeElement.querySelectorAll(".mobile-menu-button")).toHaveLength(1);
+      } finally {
+         vi.unstubAllGlobals();
+      }
+   });
+
+   it("should draw no menu button when there is nothing to list", async () => {
+      const { fixture } = await renderComp(makeActions([]));
+      expect(fixture.nativeElement.querySelector(".mobile-menu-button")).toBeNull();
+   });
+});
+
 // ---------------------------------------------------------------------------
 // Group 4: disabled sandwich menu items (Bug #85042), real FixedDropdownService
 // ---------------------------------------------------------------------------
@@ -297,7 +336,7 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
          fixture.detectChanges();
       };
       const menuButton = (fixture.nativeElement as HTMLElement)
-         .querySelector(".menu-sandwich-icon").closest("button");
+         .querySelector(".menu-horizontal-icon").closest("button");
       await click(menuButton);
       expect(menuItems()).toHaveLength(1);
 
