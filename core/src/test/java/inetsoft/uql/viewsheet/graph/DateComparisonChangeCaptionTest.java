@@ -18,6 +18,8 @@
 package inetsoft.uql.viewsheet.graph;
 
 import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.ColorFrame;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.test.*;
 import inetsoft.test.dc.DcInMemoryViewsheetFixture;
@@ -34,12 +36,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,6 +50,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * A value-and-change Date Comparison draws the change of a measure on the secondary axis. When the
  * measure has a caption (a field title), the change series and its axis must still say that they
  * show a change, or both axes and both legend entries read the same.
+ *
+ * <p>With custom periods the color legend is the date field, and its title must stay the caption
+ * of that field after the data is queried.</p>
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -68,6 +74,20 @@ class DateComparisonChangeCaptionTest {
       fixture.tearDown();
    }
 
+   @ParameterizedTest
+   @ValueSource(ints = { DateComparisonInfo.CHANGE, DateComparisonInfo.PERCENT })
+   void colorLegendOfACaptionedDateKeepsItsTitle(int option) throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(null, "Order Date", option);
+      ViewsheetSandbox box = sheet.box();
+      String name = DcInMemoryViewsheetFixture.CHART;
+
+      // the graph, then an export graph of the same data, as an image export does
+      box.getVGraphPair(name);
+      EGraph graph = box.getVGraphPair(name, true, null, true, 1).getEGraph();
+
+      assertEquals(Set.of("Order Date"), colorLegendTitles(graph));
+   }
+
    @Test
    void changeAxisOfACaptionedMeasureIsTitledAsAChange() throws Exception {
       EGraph graph = chart("Number of orders").getEGraph();
@@ -79,7 +99,28 @@ class DateComparisonChangeCaptionTest {
       assertTrue(changeTitle.endsWith(": Number of orders"), changeTitle);
    }
 
+   private static Set<String> colorLegendTitles(EGraph graph) {
+      Set<String> titles = new LinkedHashSet<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         ColorFrame frame = graph.getElement(i).getColorFrame();
+
+         if(frame != null && frame.getTitle() != null) {
+            titles.add(frame.getTitle());
+         }
+      }
+
+      return titles;
+   }
+
    private VGraphPair chart(String caption) throws Exception {
+      return sheet(caption, null, DateComparisonInfo.PERCENT_VALUE).box()
+         .getVGraphPair(DcInMemoryViewsheetFixture.CHART);
+   }
+
+   private DcInMemoryViewsheetFixture.Sheet sheet(String caption, String dateCaption, int option)
+      throws Exception
+   {
       List<Object[]> rows = new ArrayList<>();
 
       for(LocalDate day = LocalDate.of(2024, 1, 1); day.isBefore(LocalDate.of(2026, 1, 1));
@@ -99,6 +140,12 @@ class DateComparisonChangeCaptionTest {
       dim.setGroupColumnValue("Date");
       dim.setDateLevelValue(XConstants.YEAR_DATE_GROUP + "");
       dim.setTimeSeries(true);
+
+      if(dateCaption != null) {
+         dim.setCaption(dateCaption);
+         dim.setGroupType("0");
+      }
+
       info.addXField(dim);
       VSChartAggregateRef agg = new VSChartAggregateRef();
       agg.setColumnValue("Paid");
@@ -119,14 +166,14 @@ class DateComparisonChangeCaptionTest {
       DateComparisonInfo dc = new DateComparisonInfo();
       dc.setDateComparisonPeriods(periods);
       dc.setDateComparisonInterval(interval);
-      dc.setComparisonOption(DateComparisonInfo.PERCENT_VALUE);
+      dc.setComparisonOption(option);
 
       ChartVSAssemblyInfo chartInfo = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       chartInfo.setDateComparisonEnabled(true);
       chartInfo.setDateComparisonInfo(dc);
       vs.addAssembly(chart);
 
-      return sheet.box().getVGraphPair(DcInMemoryViewsheetFixture.CHART);
+      return sheet;
    }
 
    private static DatePeriod period(int year) {
