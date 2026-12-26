@@ -25,7 +25,9 @@
        [attr.title]="item.title"
        [attr.aria-description]="item.disabled ? '_#(Outside the allowed dates)' : null"
        [attr.tabindex]="item.focus && !item.disabled ? 0 : -1"
-       (focus)="scrollRowIntoView(item.key)"
+       (mousedown)="rowPressed = true"
+       (mouseup)="rowPressed = false"
+       (focus)="onRowFocus(item.key)"
        (click)="pickQuickRange(item)">{{item.label}}</div>
 </ng-template>
 <div class="dfp" role="dialog" [attr.aria-label]="label" [id]="panelId"

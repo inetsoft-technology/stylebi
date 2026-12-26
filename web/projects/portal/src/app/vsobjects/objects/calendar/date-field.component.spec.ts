@@ -20,7 +20,7 @@ import { ApplicationRef } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { VSCalendarModel } from "../../model/calendar/vs-calendar-model";
 import { DateFieldComponent } from "./date-field.component";
-import { DateFieldCommit } from "./date-field-panel.component";
+import { DateFieldCommit, DateFieldPanelComponent } from "./date-field-panel.component";
 
 // A spec sees the catalog markers raw: _#(Key) in a template and _#(js:Key) in a script.
 const T = (key: string) => "_#(" + key + ")";
@@ -874,6 +874,37 @@ describe("DateFieldComponent quick ranges (Bug #85489)", () => {
       press("Home");
       await settle();
       expect(document.activeElement).toBe(row("today"));
+   });
+
+   it("J1a a pressed row is not scrolled on focus, a keyboard focused one is", async () => {
+      const scroll = vi.spyOn(DateFieldPanelComponent.prototype, "scrollRowIntoView");
+
+      try {
+         await create();
+         await open();
+         const press = (type: string, el: Element) =>
+            el.dispatchEvent(new MouseEvent(type, {bubbles: true}));
+         scroll.mockClear();
+
+         // the browser focuses the row between mousedown and mouseup; touch emits the same
+         press("mousedown", row("lastMonth"));
+         row("lastMonth").focus();
+         press("mouseup", row("lastMonth"));
+         expect(scroll).not.toHaveBeenCalled();
+
+         row("thisMonth").focus();
+         expect(scroll).toHaveBeenLastCalledWith("thisMonth");
+
+         // a press on the focused row brings no focus event and must not outlast the release
+         scroll.mockClear();
+         press("mousedown", row("thisMonth"));
+         press("mouseup", row("thisMonth"));
+         row("today").focus();
+         expect(scroll).toHaveBeenLastCalledWith("today");
+      }
+      finally {
+         scroll.mockRestore();
+      }
    });
 
    it("D4 a designer row has its full label as tooltip, a built-in row has none", async () => {

@@ -134,6 +134,8 @@ export class DateFieldPanelComponent
    monthAnnouncement = "";
    limits: DayLimits = {min: null, max: null};
    private timer: any;
+   /** A mouse or touch press on a quick range row is under way. */
+   rowPressed = false;
 
    constructor(private host: ElementRef<HTMLElement>, private cdr: ChangeDetectorRef) {
    }
@@ -421,6 +423,18 @@ export class DateFieldPanelComponent
 
    private quickElement(key: string): HTMLElement | null {
       return this.host.nativeElement.querySelector<HTMLElement>("[data-quick=\"" + key + "\"]");
+   }
+
+   /**
+    * A row focused by the keyboard is scrolled clear. One focused by a mouse or touch press stays
+    * put: a list that moves before the release loses the click.
+    */
+   onRowFocus(key: string): void {
+      if(!this.rowPressed) {
+         this.scrollRowIntoView(key);
+      }
+
+      this.rowPressed = false;
    }
 
    /**
