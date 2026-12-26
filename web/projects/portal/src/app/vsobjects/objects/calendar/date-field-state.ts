@@ -145,9 +145,42 @@ export function isLimited(day: IsoDay, limits: DayLimits): boolean {
 }
 
 /**
- * The day that takes focus when the panel opens: the selected day, else today, else the first
- * day of the month.
+ * The day that takes focus when the panel opens: the selected day, else today pulled into
+ * Min/Max (old data opens on its last day, not on months where every day is disabled), else the
+ * first day of the month.
  */
-export function initialFocusDay(value: DateValue, today: IsoDay | null): IsoDay {
-   return value.start || (today ? today : startOfMonth("2000-01-01"));
+export function initialFocusDay(value: DateValue, today: IsoDay | null,
+                                limits: DayLimits): IsoDay
+{
+   if(value.start) {
+      return value.start;
+   }
+
+   if(!today) {
+      return startOfMonth("2000-01-01");
+   }
+
+   if(limits.max && today > limits.max) {
+      return limits.max;
+   }
+
+   return limits.min && today < limits.min ? limits.min : today;
+}
+
+/**
+ * The first visible month when the panel opens. It is the month of the focus day, except that
+ * with today after Max the last month goes at the right of the view, so that the earlier months
+ * shown with it have days to pick (never a month before Min).
+ */
+export function initialViewMonth(value: DateValue, today: IsoDay | null, limits: DayLimits,
+                                 months: number): IsoDay
+{
+   const focus = initialFocusDay(value, today, limits);
+
+   if(value.start || !today || !limits.max || today <= limits.max) {
+      return startOfMonth(focus);
+   }
+
+   const first = startOfMonth(addMonths(focus, -(months - 1)));
+   return limits.min && monthDiff(limits.min, first) < 0 ? startOfMonth(limits.min) : first;
 }

@@ -32,7 +32,8 @@ import {
    footerHeight, LayoutResult, normalizeDensity
 } from "./date-field-layout";
 import {
-   arrowState, canApply, DateValue, EMPTY_VALUE, initialFocusDay, isComplete, isLimited,
+   arrowState, canApply, DateValue, EMPTY_VALUE, initialFocusDay, initialViewMonth, isComplete,
+   isLimited,
    moveFocus, pickDay, sameValue, selectedRow, viewFor
 } from "./date-field-state";
 import { VSCalendarModel } from "../../model/calendar/vs-calendar-model";
@@ -239,7 +240,7 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    }
 
    ngAfterViewInit(): void {
-      // focus moves to the selected day, else today, else the first day of the month
+      // focus moves to the selected day, else today pulled into Min/Max
       this.timer = setTimeout(() => this.focusCell(this.focusDay), 0);
    }
 
@@ -250,8 +251,9 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    private init(): void {
       this.limits = limitsFromRange(this.model.range);
       this.pending = {...this.committed};
-      this.focusDay = initialFocusDay(this.pending, this.model.today);
-      this.viewMonth = startOfMonth(this.focusDay);
+      this.focusDay = initialFocusDay(this.pending, this.model.today, this.limits);
+      this.viewMonth = initialViewMonth(this.pending, this.model.today, this.limits,
+                                        this.layout?.months || 1);
       this.quickFocus = this.quickItemsFocus();
       this.syncInputs();
       this.rebuild();

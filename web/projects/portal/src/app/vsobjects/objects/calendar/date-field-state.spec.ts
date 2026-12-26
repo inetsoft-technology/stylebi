@@ -18,7 +18,7 @@
 
 import { weekdayOf } from "./date-field-days";
 import {
-   arrowState, canApply, DateValue, EMPTY_VALUE, initialFocusDay, moveFocus, pickDay, sameValue,
+   arrowState, canApply, DateValue, EMPTY_VALUE, initialFocusDay, initialViewMonth, moveFocus, pickDay, sameValue,
    selectedRow, viewFor
 } from "./date-field-state";
 
@@ -106,9 +106,31 @@ describe("date field picking and Apply rules (G8, C11, H3, F2)", () => {
    });
 
    it("F2 opening focuses the selected day, else today", () => {
-      expect(initialFocusDay({start: "2024-09-03", end: null, token: null}, "2024-09-17"))
+      const open = {min: null, max: null};
+      expect(initialFocusDay({start: "2024-09-03", end: null, token: null}, "2024-09-17", open))
          .toBe("2024-09-03");
-      expect(initialFocusDay(none, "2024-09-17")).toBe("2024-09-17");
+      expect(initialFocusDay(none, "2024-09-17", open)).toBe("2024-09-17");
+   });
+
+   it("F2 opening with today outside Min/Max lands on the nearest end of the data", () => {
+      const old = {min: "2020-01-15", max: "2022-12-20"};
+      expect(initialFocusDay(none, "2026-12-25", old)).toBe("2022-12-20");
+      expect(initialViewMonth(none, "2026-12-25", old, 2)).toBe("2022-11-01");
+      expect(initialViewMonth(none, "2026-12-25", old, 1)).toBe("2022-12-01");
+
+      // one month of data: never a month before Min
+      const short = {min: "2022-12-01", max: "2022-12-20"};
+      expect(initialViewMonth(none, "2026-12-25", short, 2)).toBe("2022-12-01");
+
+      const future = {min: "2030-03-05", max: "2031-01-01"};
+      expect(initialFocusDay(none, "2026-12-25", future)).toBe("2030-03-05");
+      expect(initialViewMonth(none, "2026-12-25", future, 2)).toBe("2030-03-01");
+
+      // today inside the data, and a picked date, open as before
+      const around = {min: "2020-01-01", max: "2026-12-31"};
+      expect(initialViewMonth(none, "2026-12-25", around, 2)).toBe("2026-12-01");
+      const picked = {start: "2021-03-05", end: "2021-03-20", token: null};
+      expect(initialViewMonth(picked, "2026-12-25", old, 2)).toBe("2021-03-01");
    });
 
    it("H3 the arrows are disabled only when no month exists before Min or after Max", () => {

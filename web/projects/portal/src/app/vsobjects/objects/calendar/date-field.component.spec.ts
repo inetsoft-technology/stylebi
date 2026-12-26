@@ -223,6 +223,17 @@ describe("DateFieldComponent", () => {
       expect(document.activeElement).toBe(cell("2024-09-17"));
    });
 
+   it("F2 opening with old data shows the last months of the data", async () => {
+      await create({
+         today: "2026-12-25",
+         range: {minYear: 2020, minMonth: 0, minDay: 1, maxYear: 2022, maxMonth: 11, maxDay: 20}
+      });
+      click(box());
+      await settle();
+      expect(document.activeElement).toBe(cell("2022-12-20"));
+      expect(cell("2022-11-15")).toBeTruthy();
+   });
+
    it("F3 Escape closes the panel and returns focus to the box", async () => {
       await create();
       click(box());
@@ -430,8 +441,8 @@ describe("DateFieldComponent", () => {
    });
 
    it("C15 quick ranges past Max are muted, disabled, described and not selectable; the limits note shows", async () => {
-      await create({range: {minYear: -1, minMonth: -1, minDay: -1, maxYear: 2024, maxMonth: 7,
-                            maxDay: 31}});
+      await create({range: {minYear: -1, minMonth: -1, minDay: -1, maxYear: 2024, maxMonth: 8,
+                            maxDay: 10}});
       click(box());
       await settle();
       const today = q("[data-quick=today]");
@@ -443,7 +454,7 @@ describe("DateFieldComponent", () => {
       await settle();
       expect(commits.length).toBe(0);
       expect(q(".dfp-msg").textContent).toContain(
-         J("Quick ranges after {0} are outside the allowed dates.").replace("{0}", "Aug 31, 2024"));
+         J("Quick ranges after {0} are outside the allowed dates.").replace("{0}", "Sep 10, 2024"));
       // days beyond Max are not pickable and carry the limited name
       const limited = cell("2024-09-17");
       expect(limited.getAttribute("aria-disabled")).toBe("true");
