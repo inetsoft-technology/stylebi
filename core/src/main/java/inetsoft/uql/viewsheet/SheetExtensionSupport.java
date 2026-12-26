@@ -28,6 +28,7 @@ import java.io.PrintWriter;
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Extension point for the data that an extension keeps on a viewsheet, and for the steps of the
@@ -236,6 +237,17 @@ public interface SheetExtensionSupport {
    @FunctionalInterface
    interface SaveAction {
       void run() throws Exception;
+   }
+
+   /**
+    * Gets the names of the asset entry properties of a viewsheet or worksheet that are data of
+    * the asset itself, so they have to travel with it through an export and import. The entry
+    * properties are stored in the parent folder, not in the sheet XML. An export records these
+    * properties of each sheet in the jar info, and an import sets them on the imported entry,
+    * keeping the values of the entry it overwrites where the jar has none.
+    */
+   default Set<String> getPortableEntryProperties() {
+      return Set.of();
    }
 
    SheetExtensionSupport DEFAULT = new DefaultSheetExtensionSupport();

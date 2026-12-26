@@ -187,6 +187,22 @@ public class PartialDeploymentJarInfo implements XMLSerializable, Serializable {
          }
       }
 
+      if(entryProperties != null) {
+         for(Map.Entry<String, HashMap<String, String>> entry : entryProperties.entrySet()) {
+            writer.println("<entryProperties>");
+            writer.format("<key>%s</key>%n", Tool.escape(entry.getKey()));
+
+            for(Map.Entry<String, String> property : entry.getValue().entrySet()) {
+               writer.println("<property>");
+               writer.format("<key>%s</key>%n", Tool.escape(property.getKey()));
+               writer.format("<value>%s</value>%n", Tool.escape(property.getValue()));
+               writer.println("</property>");
+            }
+
+            writer.println("</entryProperties>");
+         }
+      }
+
       writer.format("<deploymentDate>%s</deploymentDate>%n", Tool.getDataString(deploymentDate));
       writer.println("<entries>");
 
@@ -233,6 +249,20 @@ public class PartialDeploymentJarInfo implements XMLSerializable, Serializable {
 
       for(int i = 0; i < list.getLength(); i++) {
          parseKeyValuePair((Element) list.item(i), folderDescription);
+      }
+
+      list = Tool.getChildNodesByTagName(node, "entryProperties");
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element entryElem = (Element) list.item(i);
+         NodeList properties = Tool.getChildNodesByTagName(entryElem, "property");
+         HashMap<String, String> map = new HashMap<>();
+
+         for(int j = 0; j < properties.getLength(); j++) {
+            parseKeyValuePair((Element) properties.item(j), map);
+         }
+
+         entryProperties.put(Tool.getValue(Tool.getChildNodeByTagName(entryElem, "key")), map);
       }
 
       elem = Tool.getChildNodeByTagName(node, "overwriting");
@@ -416,6 +446,16 @@ public class PartialDeploymentJarInfo implements XMLSerializable, Serializable {
       return folderDescription;
    }
 
+   /**
+    * Gets the entry properties recorded for the exported sheets. The key is an organization
+    * independent identification of the sheet entry, see
+    * {@link DeployUtil#getEntryPropertiesKey}.
+    */
+   public Map<String, HashMap<String, String>> getEntryProperties() {
+      return entryProperties;
+   }
+
+   private final HashMap<String, HashMap<String, String>> entryProperties = new HashMap<>();
    private HashMap<String, String> folderAlias = new HashMap<>();
    private HashMap<String, String> folderDescription = new HashMap<>();
    private Timestamp deploymentDate;
