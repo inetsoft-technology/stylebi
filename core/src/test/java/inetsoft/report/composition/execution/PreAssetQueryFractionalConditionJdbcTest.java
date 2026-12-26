@@ -322,6 +322,37 @@ class PreAssetQueryFractionalConditionJdbcTest {
       assertEquals(16, result.rows, result.sql);
    }
 
+   /** A negative fraction, and a sum of a column whose integer sql type is known. */
+   @Test
+   void havingNegativeFractionAndKnownIntegerSource() throws Exception {
+      for(int sqlType : new int[] { -1, Types.INTEGER }) {
+         assertEquals(20, sumHaving(sqlType, XCondition.GREATER_THAN, false, -4.5).rows);
+         assertEquals(0, sumHaving(sqlType, XCondition.LESS_THAN, true, -4.5).rows);
+         assertEquals(16, sumHaving(sqlType, XCondition.GREATER_THAN, true, 4.5).rows);
+         assertEquals(0, sumHaving(sqlType, XCondition.EQUAL_TO, false, 4.5).rows);
+      }
+   }
+
+   private static Result sumHaving(int sqlType, int op, boolean equal, Object value)
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      return grouped(ws, table(ws, sqlType), AggregateFormula.SUM, true, new VariableTable(),
+                     doubleCondition(op, equal, false, value));
+   }
+
+   /** Text with a type suffix is read as its number before the literal is written. */
+   @Test
+   void havingNumberTextWithTypeSuffix() throws Exception {
+      for(String text : new String[] { "4.5d", "4.5f" }) {
+         VariableTable vars = new VariableTable();
+         vars.put("v", new Object[] { text, "5" });
+         assertEquals(16, sumHaving(-1, XCondition.GREATER_THAN, false, text).rows, text);
+         assertEquals(1, having(AggregateFormula.SUM, true, vars, doubleCondition(
+            XCondition.ONE_OF, false, false, doubleVariable())).rows, text);
+      }
+   }
+
    /** A whole value is still bound as a parameter. */
    @Test
    void havingDoubleWholeValueIsBound() throws Exception {
