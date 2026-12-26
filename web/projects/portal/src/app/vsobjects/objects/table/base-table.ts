@@ -2591,14 +2591,35 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
          width -= cell.colPadding || 0;
          height -= cell.rowPadding || 0;
 
+         const minHeight = this.getEnlargedMinHeight(cell);
+         const shownHeight = height;
          const dialog = ComponentTool.showDialog(modalService, TableCellResizeDialogComponent, (result) => {
-            this.updateCellSize(result, cell);
+            // while enlarged the height shown is the touch height, not the table's own, so an
+            // untouched one is not saved
+            this.updateCellSize(result, cell,
+               minHeight != null && result.height === shownHeight);
          });
 
          dialog.width = width;
          dialog.height = height;
          dialog.followsDensity = this.cellHeightFollowsDensity(cell);
+         dialog.minHeight = minHeight;
       }
+   }
+
+   /**
+    * The shortest the cell is drawn in a table a phone shows enlarged, in the dialog's terms
+    * (without the padding), or null outside that view. Matches VSDensityDefaults
+    * MOBILE_MAX_HEADER_ROW_HEIGHT and MOBILE_MAX_ROW_HEIGHT.
+    */
+   protected getEnlargedMinHeight(cell: BaseTableCellModel): number | null {
+      if(!this.mobileDevice || !this.model.maxMode) {
+         return null;
+      }
+
+      const rowHeight = cell.row < this.model.headerRowCount ? 44 : 40;
+
+      return rowHeight * (cell.rowSpan || 1) - (cell.rowPadding || 0);
    }
 
    /**
@@ -2619,7 +2640,9 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
     * actually changed since the events are sent independently of each other and we would generate
     * multiple undo states
     */
-   protected updateCellSize(result: TableCellResizeDialogResult, cell: BaseTableCellModel): void {
+   protected updateCellSize(result: TableCellResizeDialogResult, cell: BaseTableCellModel,
+                            widthOnly: boolean = false): void
+   {
       const startCol = cell.col;
       const colSpan = cell.colSpan;
       const end = startCol + colSpan;
@@ -2634,6 +2657,14 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
 
       const colEvent = new ResizeTableColumnEvent(this.model.absoluteName,
          cell.row, startCol, end, new Array(cell.colSpan).fill(width));
+
+      if(widthOnly) {
+         this.resetScroll(false);
+         this.viewsheetClient.sendEvent(
+            "/events/composer/viewsheet/table/changeColumnWidth", colEvent);
+         return;
+      }
+
       const headerRow = cell.row < this.model.headerRowCount;
       const height = this.calculateSpanHeight(cell, headerRow, result.height);
 
