@@ -54,14 +54,6 @@ class RuntimeWorksheetState extends RuntimeSheetState {
       this.preview = preview;
    }
 
-   public boolean isGettingStarted() {
-      return gettingStarted;
-   }
-
-   public void setGettingStarted(boolean gettingStarted) {
-      this.gettingStarted = gettingStarted;
-   }
-
    public String getPid() {
       return pid;
    }
@@ -97,7 +89,7 @@ class RuntimeWorksheetState extends RuntimeSheetState {
       }
 
       RuntimeWorksheetState that = (RuntimeWorksheetState) o;
-      return preview == that.preview && gettingStarted == that.gettingStarted &&
+      return preview == that.preview &&
          syncData == that.syncData && Objects.equals(ws, that.ws) &&
          Arrays.equals(wsDelta, that.wsDelta) &&
          Objects.equals(vars, that.vars) && Objects.equals(pid, that.pid) &&
@@ -107,7 +99,7 @@ class RuntimeWorksheetState extends RuntimeSheetState {
    @Override
    public int hashCode() {
       int result = Objects.hash(
-         super.hashCode(), ws, vars, preview, gettingStarted, pid, syncData, joinWS);
+         super.hashCode(), ws, vars, preview, pid, syncData, joinWS);
       result = 31 * result + Arrays.hashCode(wsDelta);
       return result;
    }
@@ -119,7 +111,6 @@ class RuntimeWorksheetState extends RuntimeSheetState {
          ", wsDelta=" + (wsDelta != null ? wsDelta.length + " bytes" : "null") +
          ", vars=" + vars +
          ", preview=" + preview +
-         ", gettingStarted=" + gettingStarted +
          ", pid='" + pid + '\'' +
          ", syncData=" + syncData +
          ", joinWS=" + joinWS +
@@ -130,7 +121,6 @@ class RuntimeWorksheetState extends RuntimeSheetState {
    private byte[] wsDelta;  // VCDIFF delta-encoded ws for joinWS (relative to parent ws)
    private String vars;
    private boolean preview;
-   private boolean gettingStarted;
    private String pid;
    private boolean syncData;
    private RuntimeWorksheetState joinWS;

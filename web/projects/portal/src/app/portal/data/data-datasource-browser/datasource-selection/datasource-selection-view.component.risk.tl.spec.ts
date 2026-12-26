@@ -21,8 +21,7 @@
  *
  * Risk-first coverage:
  *   Group 1 [Risk 3] — ngOnInit: getDatasourceSelectionViewModel subscription sets comp.model;
- *                        paramMap subscription sets parentPath (verified via create() navigate);
- *                        queryParamMap sets openByGettingStarted (verified via cancel() behavior)
+ *                        paramMap subscription sets parentPath (verified via create() navigate)
  *   Group 2 [Risk 3] — ngOnDestroy: subscriptions unsubscribed and nulled
  *   Group 3 [Risk 3] — create (JDBC / other): navigate to datasources/database/listing with
  *                        name and parentPath relative to route.parent
@@ -31,7 +30,7 @@
  *   Group 6 [Risk 2] — create: uses selectedListingName when listingName param is falsy
  *
  * Out of scope this pass:
- *   getListings, isCreateDisabled, cancel, canDeactivate — covered in Pass 1.
+ *   getListings, isCreateDisabled, cancel — covered in Pass 1.
  */
 
 import { waitFor } from "@testing-library/angular";
@@ -72,17 +71,6 @@ describe("DatasourceSelectionViewComponent — ngOnInit", () => {
       );
    });
 
-   it("should set openByGettingStarted when gettingStartedRouteTime is in query params", async () => {
-      // Verify indirectly: cancel() only calls continue() when openByGettingStarted=true
-      const { comp, gettingStartedMock, routerMock } = await renderComp({ gettingStarted: true });
-      gettingStartedMock.isConnectTo.mockReturnValue(true);
-
-      comp.cancel();
-
-      // cancel() schedules continue() via a 100ms setTimeout; waitFor polls until it fires.
-      await waitFor(() => expect(gettingStartedMock.continue).toHaveBeenCalledTimes(1));
-      expect(routerMock.navigate).not.toHaveBeenCalled();
-   });
 });
 
 // ── Group 2 — ngOnDestroy [Risk 3] ───────────────────────────────────────────

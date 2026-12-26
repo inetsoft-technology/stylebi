@@ -2431,7 +2431,7 @@ describe("canvas, backdrop and lines (Bug #84646)", () => {
 });
 
 describe("container scoping and the dialog exclusion (Bug #84646)", () => {
-   it("C4: no side-panel token on body or .tab-body; the getting-started dialog reads the :root token", () => {
+   it("C4: no side-panel token on body or .tab-body", () => {
       const css = compiledGlobal();
 
       for(const token of ["--inet-portal-side-panel-bg-color", "--inet-composer-side-panel-bg-color"]) {
@@ -2442,10 +2442,6 @@ describe("container scoping and the dialog exclusion (Bug #84646)", () => {
             }
          }
       }
-
-      // the dialog is attached under body, outside the named containers: it reads the :root value
-      expect(read("app/widget/dialog/getting-started-dialog/getting-started-dialog.component.scss"))
-         .toContain("background-color: var(--inet-portal-side-panel-bg-color);");
    }, 60000);
 
    it("C18/C9: no line token on .tab-body, a viewer container or a Composer container", () => {

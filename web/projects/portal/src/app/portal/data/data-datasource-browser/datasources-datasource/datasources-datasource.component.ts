@@ -32,9 +32,6 @@ import { DataNotificationsComponent } from "../../data-notifications.component";
 import { InputNameDescDialog } from "../../input-name-desc-dialog/input-name-desc-dialog.component";
 import { DataSourceInfo } from "../../model/data-source-info";
 import { DatasourcesDatasourceDialogComponent } from "./datasources-datasource-dialog/datasources-datasource-dialog.component";
-import {
-   GettingStartedService, StepIndex
-} from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { PortalDataType } from "../../data-navigation-tree/portal-data-type";
 import { AppInfoService } from "../../../../../../../shared/util/app-info.service";
 import { WSObjectType } from "../../../../composer/dialog/ws/new-worksheet-dialog.component";
@@ -95,8 +92,7 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
                private zone: NgZone,
                private changeRef: ChangeDetectorRef,
                private appInfoService: AppInfoService,
-               private datasourceBrowserService: DatasourceBrowserService,
-               private gettingStartedService: GettingStartedService)
+               private datasourceBrowserService: DatasourceBrowserService)
    {
       this.host = resolveEditorHost(editorHost, route, router);
    }
@@ -590,11 +586,6 @@ export class DatasourcesDatasourceComponent implements OnInit, OnDestroy{
             () => {
                this.originalDatasource = Tool.clone(this.datasource);
                this.host.saved();
-
-               if(!this.editing && this.gettingStartedService.isConnectTo()) {
-                  this.gettingStartedService.setDataSourcePath(this.datasourcePath, this.datasourceType);
-                  this.gettingStartedService.continue(StepIndex.CREATE_QUERY_EMPTY_WS);
-               }
 
                this.close(true);
             },

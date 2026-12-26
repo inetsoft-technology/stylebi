@@ -67,9 +67,6 @@ import { DatabaseDefinitionModel } from "../../../../../../../shared/util/model/
 import { DatasourceDatabaseType } from "../../../../../../../shared/util/model/datasource-database-type";
 import { Tool } from "../../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../../common/util/component-tool";
-import {
-   GettingStartedService
-} from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { DatasourceBrowserService } from "../datasource-browser.service";
 import { DataModelBrowserService } from "./database-data-model-browser/data-model-browser.service";
 import { DatasourcesDatabaseComponent } from "./datasources-database.component";
@@ -140,14 +137,6 @@ function createProviders() {
          { provide: DatasourceBrowserService, useValue: {} },
          { provide: DataModelBrowserService, useValue: {} },
          { provide: AppInfoService, useValue: { isEnterprise: vi.fn(() => of(false)) } },
-         {
-            provide: GettingStartedService,
-            useValue: {
-               isConnectTo: vi.fn(() => false),
-               setDataSourcePath: vi.fn(),
-               continue: vi.fn(),
-            },
-         },
          {
             provide: StompClientService,
             useValue: {

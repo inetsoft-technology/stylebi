@@ -172,7 +172,7 @@ describe("the Save As dialogs of a new sheet (step 3 review I3)", () => {
          newSheetFolder: null, saveToFolderId: null, defaultFolder: folder("/"),
          exists: vi.fn().mockReturnValue(of(exists)),
          modalService: { open }, saveWorksheetDialog: {}, saveViewsheetDialog: {}, wsWizard: true,
-         processSaveWorksheet: vi.fn(), closeTestDriveWorksheet: vi.fn(), gettingStartedService: {},
+         processSaveWorksheet: vi.fn(),
          modelService: { getModel: vi.fn().mockReturnValue(of({ any: "model" })) },
          designSaved: false, closeOnComplete: false
       };
@@ -206,7 +206,6 @@ describe("the Save As dialogs of a new sheet (step 3 review I3)", () => {
       await flush();
       expect(open).toHaveBeenCalledTimes(1);
       expect(self.newSheetFolder).toBeNull();
-      expect(self.closeTestDriveWorksheet).toHaveBeenCalledTimes(1);
    });
 
    it("should propose today's default when the folder was deleted before Save As", async () => {
@@ -226,7 +225,7 @@ describe("the Save As dialogs of a new sheet (step 3 review I3)", () => {
 
    function newViewsheet(path: string | null): any {
       return { id: "1^128^__NULL__^Untitled-1^host-org", newSheet: true, saveFolder: path ? folder(path) : null,
-         runtimeId: "r1", onSave: vi.fn(), gettingStarted: false,
+         runtimeId: "r1", onSave: vi.fn(),
          socketConnection: { sendEvent: vi.fn() } };
    }
 
@@ -256,8 +255,7 @@ describe("the wizard route carries the folder (step 3 review I3, N1)", () => {
    function wizardHost(): any {
       const self: any = {
          wizardFolder: null, wizardModel: {}, wizardEditMode: true, focusedSheet: null,
-         fontService: {}, openEditPane: vi.fn(), focusedViewsheet: null,
-         gettingStartedService: { isCreateDashboard: () => false }
+         fontService: {}, openEditPane: vi.fn(), focusedViewsheet: null
       };
       return self;
    }

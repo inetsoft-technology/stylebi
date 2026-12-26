@@ -29,10 +29,6 @@ public abstract class OpenWorksheetEvent {
 
    public abstract boolean openAutoSavedFile();
 
-   public abstract boolean gettingStartedWs();
-
-   public abstract boolean createQuery();
-
    /**
     * A runtime the server already opened, which this browser must attach to instead of opening
     * its own — the {@code open_base_worksheet} programmatic flow. {@code null} for the normal case where

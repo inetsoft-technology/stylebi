@@ -23,7 +23,7 @@ import {
    OnInit,
    Optional
 } from "@angular/core";
-import { ActivatedRoute, ActivatedRouteSnapshot, ParamMap, Router, RouterStateSnapshot } from "@angular/router";
+import { ActivatedRoute, ParamMap, Router } from "@angular/router";
 import { Observable, Subscription } from "rxjs";
 import { AssetConstants } from "../../../../common/data/asset-constants";
 import { DataSourceListing } from "./datasource-listing/datasource-listing";
@@ -31,10 +31,6 @@ import { DatasourceSelectionViewModel } from "./datasource-selection-view-model"
 import { DatasourceSelectionService } from "./datasource-selection.service";
 import { SearchTool } from "../../../../common/util/search-tool";
 import { SearchComparator } from "../../../../widget/tree/search-comparator";
-import { CanComponentDeactivate } from "../../../../../../../shared/util/guard/can-component-deactivate";
-import {
-   GettingStartedService
-} from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { DatasourceType } from "../datasource-type";
 import { DatasourceEditorHost, resolveEditorHost } from "../datasource-editor-host";
 import { DatasourceListingPaneComponent } from "./datasource-listing/datasource-listing-pane.component";
@@ -50,20 +46,16 @@ import { DatasourceSearchComponent } from "./datasource-search/datasource-search
     providers: [DatasourceSelectionService],
     imports: [DatasourceSearchComponent, DatasourceCategoryPaneComponent, DatasourceListingPaneComponent]
 })
-export class DatasourceSelectionViewComponent implements OnInit, OnDestroy, CanComponentDeactivate {
+export class DatasourceSelectionViewComponent implements OnInit, OnDestroy {
    model: DatasourceSelectionViewModel | null = null;
    selectedCategory: string | null = null;
    selectedListingName: string | null = null;
    searchString = "";
    private parentPath: string = "";
-   private openByGettingStarted: boolean;
-   private leaveByCancelButton: boolean;
-   private continueTriggered: boolean;
    private subscriptions: Subscription = new Subscription();
    private readonly host: DatasourceEditorHost;
 
    constructor(private datasourceService: DatasourceSelectionService,
-               private gettingStartedService: GettingStartedService,
                private cd: ChangeDetectorRef,
                @Optional() router: Router,
                @Optional() private route: ActivatedRoute,
@@ -83,11 +75,6 @@ export class DatasourceSelectionViewComponent implements OnInit, OnDestroy, CanC
          this.host.paramMap.subscribe((routeParams: ParamMap) => {
             this.parentPath = routeParams.get("parentPath");
          }));
-
-      this.subscriptions.add(
-         this.host.queryParamMap.subscribe((routeParams: ParamMap) => {
-            this.openByGettingStarted = routeParams.has("gettingStartedRouteTime");
-         }));
    }
 
    ngOnDestroy(): void {
@@ -95,26 +82,6 @@ export class DatasourceSelectionViewComponent implements OnInit, OnDestroy, CanC
          this.subscriptions.unsubscribe();
          this.subscriptions = null;
       }
-   }
-
-   public canDeactivate(component?: CanComponentDeactivate, route?: ActivatedRouteSnapshot,
-                        currentState?: RouterStateSnapshot,
-                        nextState?: RouterStateSnapshot): Observable<boolean> | Promise<boolean> | boolean
-   {
-      if(this.openByGettingStarted && this.gettingStartedService.isConnectTo() &&
-         !this.leaveByCancelButton && !this.continueTriggered)
-      {
-         if(!currentState?.url?.startsWith("/portal/tab/data/datasources/listing/") ||
-            !nextState?.url?.startsWith("/portal/tab/data/datasources/database/listing") &&
-            !nextState?.url?.startsWith("/portal/tab/data/datasources/datasource/listing") &&
-            !nextState?.url?.startsWith("/portal/tab/data/datasources/datasource/xmla/new"))
-         {
-            this.continueTriggered = true;
-            setTimeout(() => this.gettingStartedService.continue(), 100);
-         }
-      }
-
-      return true;
    }
 
    getListings(): DataSourceListing[] {
@@ -168,17 +135,11 @@ export class DatasourceSelectionViewComponent implements OnInit, OnDestroy, CanC
    }
 
    cancel(): void {
-      if(this.openByGettingStarted && this.gettingStartedService.isConnectTo()) {
-         this.leaveByCancelButton = true;
-         setTimeout(() => this.gettingStartedService.continue(), 100);
-      }
-      else {
-         this.host.navigate(["/portal/tab/data/datasources"], {
-            queryParams: {
-               path: this.parentPath ? this.parentPath : "/",
-               scope: AssetConstants.QUERY_SCOPE
-            }
-         });
-      }
+      this.host.navigate(["/portal/tab/data/datasources"], {
+         queryParams: {
+            path: this.parentPath ? this.parentPath : "/",
+            scope: AssetConstants.QUERY_SCOPE
+         }
+      });
    }
 }

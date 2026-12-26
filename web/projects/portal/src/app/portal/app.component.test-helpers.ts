@@ -55,7 +55,6 @@ import { PortalModelService } from "./services/portal-model.service";
 import { HistoryBarService } from "./services/history-bar.service";
 import { PortalTabsService } from "./services/portal-tabs.service";
 import { CurrentRouteService } from "./services/current-route.service";
-import { GettingStartedService } from "../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { ChartPaletteService } from "../widget/color-picker/chart-palette.service";
 import { MessageDialog } from "../widget/dialog/message-dialog/message-dialog.component";
 import { PortalAppComponent } from "./app.component";
@@ -117,9 +116,6 @@ export const SCHEDULE_TAB: PortalTab = {
 
 export interface RenderOpts {
    currentUrl?: string;
-   // HTTP responses consumed FIFO before ngOnInit's portal-model GET
-   // (needed when constructor subscription fires showGettingStarted() first)
-   preInitHttpResponses?: unknown[];
    composerOpen?: boolean;
    portalTabs?: PortalTab[];
    queryParams?: Record<string, string>;
@@ -131,7 +127,6 @@ export interface AppComponentMocks {
    comp:             PortalAppComponent;
    fixture:          ComponentFixture<PortalAppComponent>;
    httpMock:         { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
-   gettingStartedSvc: { start: ReturnType<typeof vi.fn> };
    logoutSvc:        { inGracePeriod: Observable<boolean>; setLogoutUrl: ReturnType<typeof vi.fn>; logout: ReturnType<typeof vi.fn> };
    routerMock:       { navigate: ReturnType<typeof vi.fn>; events: Observable<never> };
    titleMock:        { setTitle: ReturnType<typeof vi.fn> };
@@ -146,13 +141,6 @@ export async function renderComponent(opts: RenderOpts = {}): Promise<AppCompone
       post: vi.fn(() => of(null)),
    };
 
-   if(opts.preInitHttpResponses) {
-      for(const val of opts.preInitHttpResponses) {
-         httpMock.get.mockReturnValueOnce(of(val as PortalModel));
-      }
-   }
-
-   const gettingStartedSvc = { start: vi.fn() };
    const logoutSvc         = { inGracePeriod: of(false) as Observable<boolean>, setLogoutUrl: vi.fn(), logout: vi.fn() };
    const routerMock        = { navigate: vi.fn(), events: of() as Observable<never> };
    const titleMock         = { setTitle: vi.fn() };
@@ -192,7 +180,6 @@ export async function renderComponent(opts: RenderOpts = {}): Promise<AppCompone
          { provide: LicenseInfoService,       useValue: { getLicenseInfo: vi.fn(() => of({})) } },
          { provide: FirstDayOfWeekService,    useValue: { getFirstDay: vi.fn(() => of({ isoFirstDay: 1 })) } },
          { provide: LogoutService,            useValue: logoutSvc },
-         { provide: GettingStartedService,    useValue: gettingStartedSvc },
          // keeps the palette fetch out of the FIFO http.get queue
          { provide: ChartPaletteService,      useValue: { ensureLoaded: vi.fn() } },
          { provide: Title,                    useValue: titleMock },
@@ -204,7 +191,6 @@ export async function renderComponent(opts: RenderOpts = {}): Promise<AppCompone
       comp: fixture.componentInstance,
       fixture,
       httpMock,
-      gettingStartedSvc,
       logoutSvc,
       routerMock,
       titleMock,

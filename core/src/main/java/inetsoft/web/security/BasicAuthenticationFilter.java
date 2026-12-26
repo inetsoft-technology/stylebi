@@ -319,7 +319,6 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
                            principal.setProperty(SUtil.TICKET, null);
                            principal.setProperty(SUtil.LONGON_TIME, System.currentTimeMillis() + "");
                            request.setAttribute(SUtil.TICKET, DefaultTicket.parse(token));
-                           principal.setProperty("showGettingStated", "true");
                            principal.setProperty("curr_provider_name", providerName);
                            createSession(request, (SRPrincipal) principal, sessionToReplace);
                            authorized = true;

@@ -502,13 +502,3 @@ div.ws-grouping-property-dialog.slide-out-content-container {
   overflow: hidden;
 }
 
-.getting-started-dialog {
-  .modal-dialog {
-    min-width: 50vw;
-  }
-}
-
-// Modern visualization: a narrower dialog for the flat step list (specificity beats the rule above)
-body.viz-shell .getting-started-dialog .modal-dialog {
-  min-width: min(50vw, 560px);
-}

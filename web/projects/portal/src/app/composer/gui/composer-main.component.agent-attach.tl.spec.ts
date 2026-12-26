@@ -75,7 +75,7 @@ function wsTabs(comp: any): Worksheet[] {
 describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet tab", () => {
    it("no tab: creates a tab on the agent runtime", async () => {
       const { comp } = await renderComponent();
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       expect(wsTabs(comp).map(s => s.runtimeId)).toEqual(["W-20"]);
    });
 
@@ -83,7 +83,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       const { comp, ws } = await setup("W-17");
       const dialog = vi.spyOn(ComponentTool, "showMessageDialog");
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
 
       expect(wsTabs(comp).map(s => s.runtimeId)).toEqual(["W-20"]);
       expect(comp.sheets).not.toContain(ws);
@@ -92,7 +92,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
 
    it("unmodified FOCUSED tab on another runtime: still replaced (focus must not short-circuit)", async () => {
       const { comp } = await setup("W-17", { focus: true });
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       expect(wsTabs(comp).map(s => s.runtimeId)).toEqual(["W-20"]);
    });
 
@@ -100,7 +100,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       const { comp, ws } = await setup("W-20", { focus: true });
       const dialog = vi.spyOn(ComponentTool, "showMessageDialog");
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
 
       expect(wsTabs(comp)).toEqual([ws]);
       expect(dialog).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       const { comp, ws } = await setup("W-17", { modified: true });
       const dialog = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("no");
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       await Promise.resolve();
       await Promise.resolve();
 
@@ -130,7 +130,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       const { comp, ws } = await setup("W-17", { modified: true });
       const dialog = vi.spyOn(ComponentTool, "showMessageDialog").mockRejectedValue("cancel");
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       await Promise.resolve();
       await Promise.resolve();
 
@@ -142,7 +142,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       const { comp } = await setup("W-17", { modified: true });
       const dialog = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("yes");
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       // nothing is closed before the human answers
       expect(wsTabs(comp).map(s => s.runtimeId)).toEqual(["W-17"]);
       await vi.waitFor(() => expect(wsTabs(comp).map(s => s.runtimeId)).toEqual(["W-20"]));
@@ -157,7 +157,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       vi.spyOn(ComponentTool, "showMessageDialog")
          .mockReturnValue(new Promise<string>(r => answer = r) as any);
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       comp.sheets.splice(comp.sheets.indexOf(ws), 1);
       answer("yes");
       await Promise.resolve();
@@ -172,7 +172,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       vi.spyOn(ComponentTool, "showMessageDialog")
          .mockReturnValue(new Promise<string>(r => answer = r) as any);
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
       ws.closeProhibited = true;
       answer("yes");
       await Promise.resolve();
@@ -186,7 +186,7 @@ describe("ComposerMainComponent.openSheet -- agent runtime vs existing worksheet
       const { comp, ws } = await setup("W-17", { prohibited: true });
       const dialog = vi.spyOn(ComponentTool, "showMessageDialog");
 
-      comp.openWorksheet("wsId", false, "W-20");
+      comp.openWorksheet("wsId", "W-20");
 
       expect(wsTabs(comp)).toEqual([ws]);
       expect(ws.runtimeId).toBe("W-17");

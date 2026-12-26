@@ -32,7 +32,7 @@
  *   Group 4  [Risk 3] — processCloseSheetCommand: emits onSheetClose with vs.
  *   Group 5  [Risk 3] — processSaveSheetCommand: sets vs.newSheet=false, updates
  *                        vs.savePoint and vs.id, shows notifications.success,
- *                        emits onSaveViewsheet — gettingStarted=false path.
+ *                        emits onSaveViewsheet — the save path.
  *   Group 6  [Risk 3] — processUpdateUndoStateCommand: updates vs.points, vs.current,
  *                        vs.savePoint, emits onSheetChange.
  *   Group 7  [Risk 3] — processSetRuntimeIdCommand: sets vs.runtimeId,
@@ -987,29 +987,6 @@ describe("VSPane — processSaveSheetCommand", () => {
       expect(mocks.notifications.success).not.toHaveBeenCalled();
    });
 
-   it("should NOT emit onOpenVSOnPortal when vs.gettingStarted=false", async () => {
-      const mocks = makeMocks();
-      const { comp } = await renderComponent(mocks);
-      comp.vs.gettingStarted = false;
-      const portalSpy = vi.fn();
-      comp.onOpenVSOnPortal.subscribe(portalSpy);
-
-      mocks.dispatchCommand("SaveSheetCommand", { savePoint: 1, id: "vs" });
-
-      expect(portalSpy).not.toHaveBeenCalled();
-   });
-
-   it("should emit onOpenVSOnPortal with vs.id when vs.gettingStarted=true", async () => {
-      const mocks = makeMocks();
-      const { comp } = await renderComponent(mocks);
-      comp.vs.gettingStarted = true;
-      const portalSpy = vi.fn();
-      comp.onOpenVSOnPortal.subscribe(portalSpy);
-
-      mocks.dispatchCommand("SaveSheetCommand", { savePoint: 1, id: "portal-vs-id" });
-
-      expect(portalSpy).toHaveBeenCalledWith("portal-vs-id");
-   });
 });
 
 // Group 5b: SetAgentActiveCommand is ignored [Risk 2]

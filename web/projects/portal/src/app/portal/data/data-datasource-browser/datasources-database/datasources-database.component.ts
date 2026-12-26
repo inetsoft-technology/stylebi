@@ -68,9 +68,6 @@ import type { AdditionalDatasourceDialog } from "./additional-datasource-dialog"
 import { NetworkLocationModel } from "../../../../../../../shared/util/model/network-location-model";
 import { DriverWizardComponent } from "./driver-wizard/driver-wizard.component";
 import { EditPropertyDialogComponent } from "./edit-property-dialog.component";
-import {
-   GettingStartedService, StepIndex
-} from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { PortalDataType } from "../../data-navigation-tree/portal-data-type";
 import { AppInfoService } from "../../../../../../../shared/util/app-info.service";
 import { ScrollableFlexTableDirective } from "../../../../widget/scrollable-table/scrollable-flex-table.directive";
@@ -184,7 +181,6 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
                private appInfoService: AppInfoService,
                private datasourceBrowserService: DatasourceBrowserService,
                private dataModelBrowserService: DataModelBrowserService,
-               private gettingStartedService: GettingStartedService,
                stompClient: StompClientService,
                @Optional() editorHost?: DatasourceEditorHost)
    {
@@ -525,11 +521,6 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
       this.originalDatabase = Tool.clone(this.database);
       this.originalModel = Tool.clone(this.model);
 
-      if(this.gettingStartedService.isConnectTo()) {
-         this.gettingStartedService.setDataSourcePath(this.getDatabasePath(), PortalDataType.DATABASE);
-         this.gettingStartedService.continue(StepIndex.CREATE_QUERY_EMPTY_WS);
-      }
-
       this.close(true);
    }
 
@@ -794,10 +785,6 @@ export class DatasourcesDatabaseComponent extends DataSourceSettingsPage impleme
             scope: AssetConstants.QUERY_SCOPE
          }
       };
-
-      if(!saved && this.gettingStartedService.isConnectTo()) {
-         this.gettingStartedService.continue();
-      }
 
       if(saved) {
          this.host.saved();

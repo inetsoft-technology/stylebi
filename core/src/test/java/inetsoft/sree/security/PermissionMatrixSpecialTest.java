@@ -48,7 +48,7 @@ package inetsoft.sree.security;
  *   - SELF DATA_SOURCE_FOLDER root fallback ("isSelfAndNotAdmin", originally cited at
  *     SecurityEngine.java L1086-1092): that line only exists on the checkPermission(Principal,
  *     ResourceType, IdentityID, ResourceAction) overload. Every real production call site for
- *     DATA_SOURCE_FOLDER (DatasourcesTreeService, DataSourceBrowserService, GettingStartedService,
+ *     DATA_SOURCE_FOLDER (DatasourcesTreeService, DataSourceBrowserService,
  *     plus SecurityEngine's own internal recursive calls) uses the sibling checkPermission(...,
  *     String resource, ...) overload instead (L820-943), whose own DATA_SOURCE_FOLDER root
  *     fallback (L919-924) has no SELF-specific branch at all -- READ defaults to allowed for

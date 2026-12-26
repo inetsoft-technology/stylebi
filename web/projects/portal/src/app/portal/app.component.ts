@@ -51,14 +51,12 @@ import { HideNavService } from "./services/hide-nav.service";
 import { HistoryBarService } from "./services/history-bar.service";
 import { PortalModelService } from "./services/portal-model.service";
 import { PortalTabsService } from "./services/portal-tabs.service";
-import { GettingStartedService } from "../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { ChartPaletteService } from "../widget/color-picker/chart-palette.service";
 
 const PORTAL_MODEL_URI: string = "../api/portal/get-portal-model";
 const REFRESH_CREATION_PERMISSION_URI = "../api/portal/refresh-creation-permissions";
 const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
 const PORTAL_PROFILING_URI: string = "../api/portal/set-profiling/";
-const PORTAL_CHECK_SHOW_GETTING_STARTED_URI: string = "../api/portal/getting-started";
 const SECURITY_ENABLED_URI = "../api/em/security/get-enable-security";
 declare const window: any;
 
@@ -101,7 +99,6 @@ export class PortalAppComponent implements OnInit, OnDestroy {
       ["viz-density-comfortable", "viz-density-compact", "viz-density-dense"];
    private readonly VIZ_SHELL_DARK_CLASS: string = "viz-shell-dark";
    private destroy$ = new Subject<void>();
-   private isGettingStartedShown: boolean = false;
    private readonly _onMessage = (evt: MessageEvent) => this.handleMessageEvent(evt);
 
    // Bug #84830: the modern look's keyboard markup (Tab stops, roles, menu keys); Classic keeps its markup
@@ -131,7 +128,6 @@ export class PortalAppComponent implements OnInit, OnDestroy {
                private firstDayOfWeekService: FirstDayOfWeekService,
                private bodyTitle: Title,
                private logoutService: LogoutService,
-               private gettingStartedService: GettingStartedService,
                chartPaletteService: ChartPaletteService)
    {
       chartPaletteService.ensureLoaded(); // warm the chart-series palette before any picker opens
@@ -142,7 +138,6 @@ export class PortalAppComponent implements OnInit, OnDestroy {
       this.routeSubscription = currentRouteService.currentUrl.subscribe(
          (url) => {
             this.currentUrl = url;
-            this.showGettingStarted();
          }
       );
    }
@@ -237,21 +232,6 @@ export class PortalAppComponent implements OnInit, OnDestroy {
 
       this.destroy$.next();
       this.destroy$.unsubscribe();
-   }
-
-   showGettingStarted(): void {
-      if(!this.currentUrl || !this.currentUrl.startsWith("/portal/tab/report") ||
-         this.isGettingStartedShown)
-      {
-         return;
-      }
-
-      this.http.get(PORTAL_CHECK_SHOW_GETTING_STARTED_URI).subscribe((result) => {
-         if("false" != result) {
-            this.isGettingStartedShown = true;
-            this.gettingStartedService.start(result == "force");
-         }
-      });
    }
 
    refreshCreationPermissions() {

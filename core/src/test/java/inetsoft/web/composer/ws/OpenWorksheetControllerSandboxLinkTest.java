@@ -192,7 +192,7 @@ public class OpenWorksheetControllerSandboxLinkTest {
 
       try {
          String id = viewsheetService.openWorksheet((AssetEntry) wsEntry.clone(), user);
-         eventService.openWorksheet(id, user, (AssetEntry) wsEntry.clone(), false, false, vsId,
+         eventService.openWorksheet(id, user, (AssetEntry) wsEntry.clone(), false, vsId,
                                      commandDispatcher);
          return id;
       }

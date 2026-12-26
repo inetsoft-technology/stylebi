@@ -127,7 +127,6 @@ public abstract class AbstractSecurityFilter
          principal.setProperty(SUtil.TICKET, null);
          principal.setProperty(SUtil.LONGON_TIME, System.currentTimeMillis() + "");
          request.setAttribute(SUtil.TICKET, DefaultTicket.parse(token));
-         principal.setProperty("showGettingStated", "true");
          createSession(request, principal);
       }
 

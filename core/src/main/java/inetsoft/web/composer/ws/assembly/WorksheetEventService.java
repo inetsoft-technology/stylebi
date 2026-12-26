@@ -52,10 +52,9 @@ public class WorksheetEventService {
    }
 
    public String openWorksheet(Principal user, AssetEntry entry, boolean openAutoSaved,
-                               boolean gettingStartedCreateQuery,
                                CommandDispatcher commandDispatcher) throws Exception
    {
-      return openWorksheet(user, entry, openAutoSaved, gettingStartedCreateQuery, null, null,
+      return openWorksheet(user, entry, openAutoSaved, null, null,
                            commandDispatcher);
    }
 
@@ -80,7 +79,7 @@ public class WorksheetEventService {
     * @param vsId the originating viewsheet's runtime id, or {@code null} if none
     */
    public String openWorksheet(Principal user, AssetEntry entry, boolean openAutoSaved,
-                               boolean gettingStartedCreateQuery, String existingRuntimeId,
+                               String existingRuntimeId,
                                String vsId, CommandDispatcher commandDispatcher) throws Exception
    {
       String runtimeId = existingRuntimeId != null
@@ -89,7 +88,7 @@ public class WorksheetEventService {
 
       if(p != null) {
          return p.openWorksheet(
-            runtimeId, user, entry, openAutoSaved, gettingStartedCreateQuery, vsId,
+            runtimeId, user, entry, openAutoSaved, vsId,
             commandDispatcher);
       }
 
@@ -99,12 +98,11 @@ public class WorksheetEventService {
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
    public String openWorksheet(@ClusterProxyKey String id, Principal user, AssetEntry entry,
-                               boolean openAutoSaved, boolean gettingStartedCreateQuery,
+                               boolean openAutoSaved,
                                String vsId, CommandDispatcher commandDispatcher) throws Exception
    {
       RuntimeWorksheet rws = engine.getWorksheet(id, user);
       fixWorksheetMode(rws);
-      clearGettingStatedRuntimeWs(rws, gettingStartedCreateQuery);
       linkViewsheetSandbox(rws, vsId, user);
 
       List errors = (List) AssetRepository.ASSET_ERRORS.get();
@@ -232,32 +230,6 @@ public class WorksheetEventService {
       }
       catch(Exception e) {
          LOG.debug("Unable to link worksheet sandbox to viewsheet {}", vsId, e);
-      }
-   }
-
-   private static void clearGettingStatedRuntimeWs(RuntimeWorksheet rws,
-                                                   boolean gettingStartedCreateQuery)
-   {
-      if(rws == null || !rws.isGettingStarted()) {
-         return;
-      }
-
-      Worksheet worksheet = rws.getWorksheet();
-      WorksheetInfo worksheetInfo = worksheet.getWorksheetInfo();
-      Assembly[] assemblies = worksheet.getAssemblies();
-
-      if(gettingStartedCreateQuery && worksheetInfo.isSingleQueryMode() && assemblies != null &&
-         assemblies.length == 1)
-      {
-         return;
-      }
-
-      if(assemblies == null || assemblies.length == 0) {
-         return;
-      }
-
-      for(Assembly assembly : assemblies) {
-         worksheet.removeAssembly(assembly);
       }
    }
 
