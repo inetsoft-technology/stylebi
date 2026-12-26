@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { EMBED_THEME_CLASSIC_WARNING } from "../embed/embed-theme";
-import { NgIf, NgFor } from "@angular/common";
+import { NgIf, NgTemplateOutlet, NgFor } from "@angular/common";
 import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle } from "@ng-bootstrap/ng-bootstrap";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
@@ -373,7 +373,7 @@ export interface EmbedShellState {
         ViewDataService,
         FirstDayOfWeekService,
     ],
-    imports: [NgIf, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
+    imports: [NgIf, NgTemplateOutlet, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
 })
 export class ViewerAppComponent extends CommandProcessor implements OnInit, AfterViewInit,
    AfterViewChecked, AfterContentInit, OnDestroy
@@ -1029,11 +1029,22 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return this._active;
    }
 
+   /**
+    * The selected component's toolbar replaces the viewer toolbar only while it has something to
+    * offer. A text, image or shape often has nothing, and its bar would be empty with no way to
+    * close it.
+    */
    get mobileToolbarVisible(): boolean {
-      return this.touchDevice && this.selectedActions != null &&
+      return this.touchDevice && this.hasMobileActions(this.selectedActions) &&
          (this.selectedPopComponent == null && this.selectedDataTipView == null ||
          this.popComponentService.isPopComponentShow(this.selectedPopComponent) ||
          this.dataTipService.isDataTipShow(this.selectedDataTipView));
+   }
+
+   private hasMobileActions(actions: AbstractVSActions<any>): boolean {
+      return !!actions &&
+         (!!actions.toolbarActions?.some(group => group.visible) ||
+          !!actions.menuActions?.some(group => group.visible));
    }
 
    @HostListener("window:pointerup", ["$event"])

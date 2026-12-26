@@ -31,20 +31,6 @@
   filter: blur(4px);
 }
 
-.title {
-  margin-left: 2px;
-  font-size: 13px;
-  align-items: center;
-}
-
-.title.left {
-  display: flex;
-}
-
-.title.right {
-  display: none;
-}
-
 .btn {
   box-shadow: none;
 }
@@ -89,16 +75,6 @@
   }
 
   align-items: center;
-}
-
-@media (min-width: 480px) {
-  .title.left {
-    display: none;
-  }
-
-  .title.right {
-    display: flex;
-  }
 }
 
 .toolbar-button {

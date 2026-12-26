@@ -17,10 +17,6 @@
 -->
 <div class="mobile-toolbar btn-toolbar viewer-left-toolbar h-100" role="toolbar"
   aria-label="Component Toolbar">
-  @if (!actions || actions.toolbarActions.length == 0) {
-    <div class="title left px-2">
-    _#(viewer.mobile.hint)</div>
-  }
   @if (!!showingActions) {
     @for (group of showingActions; track $index) {
       @if (group.visible) {
