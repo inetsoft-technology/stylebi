@@ -1839,6 +1839,27 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Run the scripts of the Date field calendars before the selections are applied. executeView()
+    * runs them only afterwards, so a script that changes the fiscal year start or a quick range
+    * would change the dates the calendar shows but not the condition of the tables.
+    */
+   private void executeDateFieldScripts(Assembly[] arr) {
+      for(Assembly assembly : arr) {
+         if(assembly instanceof CalendarVSAssembly calendar &&
+            ((CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo()).isDateField())
+         {
+            try {
+               executeScript(calendar);
+            }
+            catch(Exception ex) {
+               // executeView() runs the script again and reports the failure
+               LOG.debug("Failed to run the script of calendar: {}", calendar.getName(), ex);
+            }
+         }
+      }
+   }
+
+   /**
     * Re-initialize everything.
     */
    public void resetAll(ChangedAssemblyList clist) {
@@ -2110,6 +2131,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
          }
       }
+
+      // the script of a Date field may change its selection (Bug #85489)
+      executeDateFieldScripts(arr);
 
       // a bookmark/state restore may have left a tab-bar reposition owed (Bug #76927).
       // Apply it now that onInit/onLoad have had their chance to consume the flag through

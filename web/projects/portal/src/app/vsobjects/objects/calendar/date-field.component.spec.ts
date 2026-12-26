@@ -931,12 +931,21 @@ describe("DateFieldComponent quick ranges (Bug #85489)", () => {
       }
    });
 
-   it("D1 the focused Custom range row stays above the fade, so its ring is whole", async () => {
+   it("D1 a focused quick range row is above the fades and the thumb", async () => {
       await create();
       await open();
       const css = Array.from(document.querySelectorAll("style")).map(s => s.textContent).join("");
-      // the pinned row's focus rule has to beat the z-index of every focused row
-      expect(css).toMatch(/\.dfp-qr-item--custom[^{},]*:focus-visible[^{]*\{[^}]*z-index:\s*3/);
+      // the z-index of every rule whose selector matches
+      const z = (selector: RegExp) => Array.from(css.matchAll(/([^{}]+)\{([^}]*)\}/g))
+         .filter(rule => rule[1].split(",").some(s => selector.test(s.trim())))
+         .map(rule => /z-index:\s*(\d+)/.exec(rule[2])?.[1])
+         .filter(value => value != null)
+         .map(Number);
+      const focused = z(/\.dfp-qr-item(\[[^\]]*\])?:focus-visible$/);
+
+      expect(focused.length).toBe(1);
+      expect(focused[0]).toBeGreaterThan(Math.max(...z(/\.dfp-qr-fade(\[[^\]]*\])?$/)));
+      expect(focused[0]).toBeGreaterThan(Math.max(...z(/\.dfp-qr-thumb(\[[^\]]*\])?$/)));
    });
 
    it("J7b K1c a relative designer entry is live", async () => {

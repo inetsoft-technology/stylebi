@@ -361,14 +361,10 @@
     cursor: default;
   }
 
+  // a focused row is above the fades (2) and the thumb (3), so no side of its ring is covered
   &:focus-visible {
     @include dfp-ring;
-    z-index: 1;
-  }
-
-  // the pinned row stays above the fade while focused, or the fade covers the top of its ring
-  &--custom:focus-visible {
-    z-index: 3;
+    z-index: 4;
   }
 }
 
