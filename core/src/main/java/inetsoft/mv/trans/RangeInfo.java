@@ -224,7 +224,11 @@ public final class RangeInfo {
    private RangeInfo(CalendarVSAssembly calendar) {
       super();
 
-      if(calendar.isYearView()) {
+      // a Date field picks days only, also when nothing is selected yet (Bug #85437)
+      if(calendar.rendersAsDateField()) {
+         rtype = DAY;
+      }
+      else if(calendar.isYearView()) {
          rtype = MONTH;
       }
       else {

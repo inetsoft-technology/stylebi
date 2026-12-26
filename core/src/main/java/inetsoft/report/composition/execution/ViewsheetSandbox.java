@@ -1819,6 +1819,26 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Resolve the quick range token of every Date field calendar and write the dates (Bug
+    * #85437). This is the first step of every reset (open, refresh, schedule run, export), so
+    * the dates are in place before the onLoad script and before the selections are applied; a
+    * script that writes selectedObjects afterwards wins and clears the token. The Min/Max
+    * clamp is applied by the range refresh of the same reset (CalendarVSAQuery).
+    */
+   private void resolveQuickRanges(Assembly[] arr) {
+      for(Assembly assembly : arr) {
+         if(assembly instanceof CalendarVSAssembly calendar) {
+            try {
+               calendar.resolveQuickRange();
+            }
+            catch(Exception ex) {
+               LOG.warn("Failed to resolve the quick range of calendar: {}", calendar.getName(), ex);
+            }
+         }
+      }
+   }
+
+   /**
     * Re-initialize everything.
     */
    public void resetAll(ChangedAssemblyList clist) {
@@ -1930,6 +1950,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       Tool.mergeSort(arr, new SelectionComparator(getViewsheet(), scopied));
+      resolveQuickRanges(arr);
       List<Assembly> roots = new ArrayList<>();
 
       for(int i = 0; i < arr.length; i++) {

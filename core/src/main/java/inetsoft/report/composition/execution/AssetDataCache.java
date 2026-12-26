@@ -496,8 +496,20 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
 
       Principal user = box.getUser();
       WorksheetInfo winfo = box.getWorksheet().getWorksheetInfo();
+      VariableTable keyVars = getVariableTable(box, ignoredVars, extraVars, runtimeVars, mode);
+
+      // the data of a read with no max rows cut is not the data of the same query with it (Bug
+      // #85437): the cache normalizer would otherwise let the two share one entry, and so
+      // would the base tables the read reaches. The variable table here is this call's own copy.
+      if(keyVars != null && ("true".equals(table.getProperty(XQuery.HINT_IGNORE_MAX_ROWS)) ||
+                             PreAssetQuery.isWithoutMaxRows(box)))
+      {
+         // not a "__" name: VariableTable.printKey leaves those out of the key
+         keyVars.put("ignore.max.rows", "true");
+      }
+
       return DataKey.create(table,
-                            getVariableTable(box, ignoredVars, extraVars, runtimeVars, mode),
+                            keyVars,
                             user, mode, formatted, winfo.getDesignMaxRows(),
                             winfo.getPreviewMaxRow(), box.isIgnoreFiltering(), timeout);
    }
@@ -1358,6 +1370,20 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
             return;
          }
 
+         // a table that asks for every row (the Date field's MIN/MAX, Bug #85437) is read with
+         // no max rows cut on this thread only; the key of the data includes the table
+         if("true".equals(table.getProperty(XQuery.HINT_IGNORE_MAX_ROWS))) {
+            PreAssetQuery.withoutMaxRows(box, () -> {
+               run1();
+               return null;
+            });
+            return;
+         }
+
+         run1();
+      }
+
+      private void run1() throws Exception {
          AssetQuery query = AssetQuery.createAssetQuery(table, mode, box, false, ts, true, false);
          mvTime = query instanceof MVAssetQuery ? ((MVAssetQuery) query).getMVTime() : 0L;
          query.setTimeLimited(limit);

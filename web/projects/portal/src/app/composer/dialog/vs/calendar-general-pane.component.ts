@@ -43,6 +43,9 @@ export class CalendarGeneralPane implements OnInit {
    @Input() functionTreeRoot: TreeNodeModel = null;
    @Input() operatorTreeRoot: TreeNodeModel = null;
    @Input() scriptDefinitions: any = null;
+   // the minimum size of a Date field (null: none)
+   @Input() minWidth: number = null;
+   @Input() minHeight: number = null;
    mode: ValueMode = ValueMode.TEXT;
 
    ngOnInit() {

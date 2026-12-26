@@ -18,6 +18,38 @@
 <form ngNoForm (submit)="$event.preventDefault()" class="container-fluid">
   <fieldset>
     <legend>_#(Options)</legend>
+    @if (model.dateControl) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <fieldset class="float-title bd-gray mt-0">
+            <legend>_#(Control)</legend>
+            <div class="container">
+              <div class="row">
+                <div class="col">
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="date-control" id="control-field"
+                      [ngModel]="model.dateControl" value="field" (ngModelChange)="changeControl($event)">
+                    <label class="form-check-label" for="control-field">
+                      _#(Date field)
+                    </label>
+                  </div>
+                </div>
+                <div class="col">
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="date-control" id="control-classic"
+                      [ngModel]="model.dateControl" value="classic" (ngModelChange)="changeControl($event)">
+                    <label class="form-check-label" for="control-classic">
+                      _#(Classic calendar)
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+    }
+    @if (!dateField) {
     <div class="shell-form-row--field row">
       <div class="col">
         <fieldset class="float-title bd-gray mt-0">
@@ -47,6 +79,94 @@
         </fieldset>
       </div>
     </div>
+    }
+    @if (dateField) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <fieldset class="float-title bd-gray mt-0">
+            <legend>_#(Mode)</legend>
+            <div class="container">
+              <div class="row">
+                <div class="col">
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="date-mode" id="mode-single"
+                      [ngModel]="model.viewMode" [value]="1" (ngModelChange)="changeViewMode($event)">
+                    <label class="form-check-label" for="mode-single">
+                      _#(Single date)
+                    </label>
+                  </div>
+                </div>
+                <div class="col">
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="date-mode" id="mode-range"
+                      [ngModel]="model.viewMode" [value]="2" (ngModelChange)="changeViewMode($event)">
+                    <label class="form-check-label" for="mode-range">
+                      _#(Date range)
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+      @if (quickRangeSwitchVisible) {
+        <div class="shell-form-row--field row quick-range-settings">
+          <div class="col">
+            <fieldset class="float-title bd-gray mt-0">
+              <legend>_#(Quick ranges)</legend>
+              <div class="container">
+                <div class="row">
+                  <div class="col-12">
+                    <div class="form-check form-switch">
+                      <input class="form-check-input" type="checkbox" role="switch" id="quick-ranges"
+                        [ngModel]="quickRangesOn" (ngModelChange)="setQuickRangesOn($event)">
+                      <label class="form-check-label" for="quick-ranges">
+                        _#(Quick ranges)
+                      </label>
+                    </div>
+                  </div>
+                </div>
+                @if (quickRangeControlsVisible) {
+                  <div class="row quick-range-built-ins">
+                    @for (id of quickRangeIds; track id) {
+                      <div class="col-6">
+                        <div class="form-check form-switch">
+                          <input class="form-check-input" type="checkbox" role="switch"
+                            [id]="'quick-range-' + id" [ngModel]="isBuiltInOn(id)"
+                            (ngModelChange)="setBuiltIn(id, $event)">
+                          <label class="form-check-label" [for]="'quick-range-' + id">
+                            {{quickRangeName(id)}}
+                          </label>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                  <div class="row quick-range-default mt-2">
+                    <div class="col">
+                      <div class="form-floating">
+                        <select class="form-select" id="default-quick-range"
+                          [ngModel]="model.defaultQuickRange || ''"
+                          (ngModelChange)="changeDefaultQuickRange($event)">
+                          <option value="">_#(None)</option>
+                          @for (id of quickRangeIds; track id) {
+                            @if (isBuiltInOn(id)) {
+                              <option [value]="id">{{quickRangeName(id)}}</option>
+                            }
+                          }
+                        </select>
+                        <label for="default-quick-range">_#(Default quick range)</label>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+            </fieldset>
+          </div>
+        </div>
+      }
+    }
+    @if (!dateField) {
     <div class="shell-form-row--field row">
       <div class="col">
         <fieldset class="float-title bd-gray mt-0">
@@ -105,6 +225,7 @@
         </fieldset>
       </div>
     </div>
+    }
     <div class="shell-form-row--field row">
       <div class="col">
         <div class="form-floating">
@@ -148,6 +269,7 @@
       </div>
     }
     <div class="shell-form-row--field row">
+      @if (!dateField) {
       <div class="col-auto">
         <div class="form-check">
           <input type="checkbox" class="form-check-input" id="single" [(ngModel)]="model.singleSelection"/>
@@ -165,9 +287,10 @@
           </label>
         </div>
       </div>
+      }
       <div class="col-auto">
         <div class="form-check">
-          <input type="checkbox" id="submit" class="form-check-input" [disabled]="model.viewMode == 2"
+          <input type="checkbox" id="submit" class="form-check-input" [disabled]="!dateField && model.viewMode == 2"
             [(ngModel)]="model.submitOnChange"/>
           <label class="form-check-label" for="submit">
             _#(Submit on Change)

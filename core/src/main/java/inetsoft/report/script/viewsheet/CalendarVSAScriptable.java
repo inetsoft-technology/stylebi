@@ -21,10 +21,15 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
 import inetsoft.uql.viewsheet.internal.CalendarUtil;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import inetsoft.util.CoreTool;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 /**
@@ -59,7 +64,76 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
          return null;
       }
 
+      if(isDateFieldRead(name)) {
+         if(!getInfo().isDateField()) {
+            // the Classic calendar does not have these properties
+            return getVarMap().get(name);
+         }
+
+         switch(name) {
+         case "selectedStart":
+            return toDate(getInfo().getSelectedStart());
+         case "selectedEnd":
+            return toDate(getInfo().getSelectedEnd());
+         default:
+            return getInfo().getSelectedText();
+         }
+      }
+
       return super.getMember(name);
+   }
+
+   @Override
+   public boolean hasMember(String name) {
+      if(isDateFieldRead(name)) {
+         return getVSAssemblyInfo() instanceof CalendarVSAssemblyInfo && getInfo().isDateField() ||
+            getVarMap().containsKey(name);
+      }
+
+      return super.hasMember(name);
+   }
+
+   /**
+    * selectedStart, selectedEnd and selectedText are read-only: an assignment has no effect and
+    * no error, and nothing is stored for them.
+    */
+   @Override
+   public void putMember(String name, Object value) {
+      if(isDateFieldRead(name) && getVSAssemblyInfo() instanceof CalendarVSAssemblyInfo) {
+         if(getInfo().isDateField()) {
+            return;
+         }
+
+         // the Classic calendar has no such property: it is an ordinary script variable
+         getVarMap().put(name, value);
+         return;
+      }
+
+      super.putMember(name, value);
+   }
+
+   @Override
+   public Object[] getMemberKeys() {
+      Object[] keys = super.getMemberKeys();
+
+      if(!(getVSAssemblyInfo() instanceof CalendarVSAssemblyInfo) || !getInfo().isDateField()) {
+         return keys;
+      }
+
+      Set<Object> set = new LinkedHashSet<>(Arrays.asList(keys));
+      set.addAll(DATE_FIELD_READS);
+      return set.toArray();
+   }
+
+   private static boolean isDateFieldRead(String name) {
+      return DATE_FIELD_READS.contains(name);
+   }
+
+   /**
+    * The script Date of a zone-less day: local midnight in the server JVM's default zone.
+    */
+   private static Date toDate(LocalDate day) {
+      return day == null ? null : Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant());
    }
 
    /**
@@ -92,11 +166,112 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
          boolean.class, CalendarVSAScriptable.class, this);
       addProperty("selectedObjects", "getSelectedObjectsArray", "setSelectedObjects",
          Object[].class, getClass(), this);
+      // the Date field (Bug #85437): all but dateControl are ignored by a Classic calendar
+      addProperty("dateControl", "getDateControl", "setDateControl",
+         String.class, getClass(), this);
+      addProperty("quickRanges", "getQuickRanges", "setQuickRanges",
+         Object[].class, getClass(), this);
+      addProperty("defaultQuickRange", "getDefaultQuickRange", "setDefaultQuickRange",
+         String.class, getClass(), this);
+      addProperty("quickRange", "getQuickRange", "setQuickRange",
+         String.class, getClass(), this);
       addProperty("min", "getMin", "setMin", Object.class, getClass(), this);
       addProperty("max", "getMax", "setMax", Object.class, getClass(), this);
       addProperty("weekFormat", "getWeekFormat", "setWeekFormat", String.class,
               info.getClass(), info);
       addProperty("value", null);
+   }
+
+   public String getDateControl() {
+      return getInfo().getDateControl();
+   }
+
+   public void setDateControl(String kind) {
+      getInfo().setDateControl(kind);
+   }
+
+   public void setDateControlValue(String kind) {
+      getInfo().setDateControlValue(kind);
+   }
+
+   /**
+    * The ids of the built-ins that are on, an empty array when Quick ranges is off.
+    */
+   public String[] getQuickRanges() {
+      return getInfo().getQuickRangeBuiltIns().toArray(new String[0]);
+   }
+
+   /**
+    * Switch the built-ins on: an array of ids (the English labels are accepted), an empty array
+    * switches Quick ranges off. Ignored unless the kind is Date field. A token whose built-in is
+    * switched off resolves to nothing at the next reset and the dates are kept.
+    */
+   public void setQuickRanges(Object[] ids) {
+      CalendarVSAssemblyInfo info = getInfo();
+
+      if(!info.isDateField()) {
+         return;
+      }
+
+      List<String> list = new ArrayList<>();
+
+      if(ids != null) {
+         for(Object id : ids) {
+            String builtIn = id == null ? null : CalendarQuickRange.toId(id.toString());
+
+            if(builtIn != null && !list.contains(builtIn)) {
+               list.add(builtIn);
+            }
+         }
+      }
+
+      info.setQuickRangeBuiltIns(list);
+   }
+
+   /**
+    * The stored quick range token, the default quick range of a calendar at design time.
+    */
+   public String getDefaultQuickRange() {
+      String token = getInfo().getQuickRangeToken();
+      return token == null || !getInfo().isDateField() ? "" : token;
+   }
+
+   /**
+    * Select the default quick range, an empty value for none (the dates are cleared).
+    */
+   public void setDefaultQuickRange(String value) {
+      if(!getInfo().isDateField()) {
+         return;
+      }
+
+      if(value == null || value.isEmpty()) {
+         getInfo().setDates(null);
+         return;
+      }
+
+      setQuickRange(value);
+   }
+
+   /**
+    * The quick range that is selected: its token id, "" when the dates are literal.
+    */
+   public String getQuickRange() {
+      return getDefaultQuickRange();
+   }
+
+   /**
+    * Select a quick range by id or English label: stores the token and resolves the dates on
+    * the server's today. Anything else is ignored with a warning in the log. Ignored unless
+    * the kind is Date field.
+    */
+   public void setQuickRange(String value) {
+      if(!getInfo().isDateField()) {
+         return;
+      }
+
+      if(!getInfo().setQuickRange(value, null)) {
+         LOG.warn("Unknown quick range {} ignored", value);
+      }
    }
 
    public boolean getShowType() {
@@ -139,7 +314,7 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
     */
    @Override
    public String getSuffix(Object prop) {
-      if("selectedObjects".equals(prop)) {
+      if("selectedObjects".equals(prop) || "quickRanges".equals(prop)) {
          return "[]";
       }
 
@@ -229,10 +404,13 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
             int year = date.getYear() + 1900;
             int month = date.getMonth();
 
-            if(info.isYearView()) {
+            // a Date field picks days only
+            boolean dateField = info.rendersAsDateField();
+
+            if(info.isYearView() && !dateField) {
                value = fixValue(year, month, 1, false, Calendar.MONTH, "m");
             }
-            else if(info.isDaySelection()) {
+            else if(info.isDaySelection() || dateField) {
                value = fixValue(year, month, date.getDate(), false, Calendar.DATE, "d");
             }
             else {
@@ -374,7 +552,8 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
          minDate = (Date) min;
       }
 
-      getInfo().setMin(convertDateToString(minDate));
+      // null or a value that is not a date means no limit, it must not throw
+      getInfo().setMin(minDate == null ? null : convertDateToString(minDate));
    }
 
    // get max of calendar valid range
@@ -398,7 +577,7 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
          maxDate = (Date) max;
       }
 
-      getInfo().setMax(convertDateToString(maxDate));
+      getInfo().setMax(maxDate == null ? null : convertDateToString(maxDate));
    }
 
    private String convertDateToString(Date date) {
@@ -408,6 +587,10 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
       return cal.get(Calendar.YEAR) + "-" +
          (cal.get(Calendar.MONTH) + 1) + "-" + cal.get(Calendar.DAY_OF_MONTH);
    }
+
+   private static final Set<String> DATE_FIELD_READS =
+      Set.of("selectedStart", "selectedEnd", "selectedText");
+   private static final Logger LOG = LoggerFactory.getLogger(CalendarVSAScriptable.class);
 
    private static Date parseDate(String str, boolean set) {
       String[] arr = str.split("-");

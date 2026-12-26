@@ -1,0 +1,171 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The closed Date field (Bug #85437): one bordered box in the family of the selection list's
+// dropdown mode. Tokens only; the hex values are the issue's fallbacks.
+:host {
+  --df-surface: var(--inet-shell-surface-default, #FFFFFF);
+  --df-text: var(--inet-text-color, #202020);
+  --df-muted: var(--inet-text-muted-color, #6A685F);
+  --df-border: var(--inet-input-border-color, #D9D5CC);
+  --df-hover-border: var(--inet-shell-border-control, #888379);
+  --df-hover-bg: var(--inet-viz-hover-bg, #EEF4F6);
+  --df-error: var(--inet-danger-color, #C84C4C);
+  --df-disabled-bg: var(--inet-input-disabled-bg-color, #F1EFEA);
+  --df-disabled-text: var(--inet-text-muted-color, #6A685F);
+  --df-disabled-border: var(--inet-input-border-color, #D9D5CC);
+  --df-pill-text: var(--inet-text-color, #202020);
+
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+:host(.viz-dark) {
+  --df-surface: var(--inet-viz-surface-dark, #252428);
+  --df-text: var(--inet-viz-text-emphasis-dark, #E6E0E9);
+  --df-muted: var(--inet-viz-text-dark, #CAC4D0);
+  --df-border: var(--inet-viz-hairline-dark, #3A383D);
+  --df-hover-border: var(--inet-viz-text-subtle-dark, #938F99);
+  --df-hover-bg: var(--inet-viz-hover-bg-dark, #26313A);
+  --df-disabled-bg: var(--inet-viz-hairline-dark, #3A383D);
+  --df-disabled-text: var(--inet-viz-text-subtle-dark, #938F99);
+  --df-disabled-border: var(--inet-viz-text-subtle-dark, #938F99);
+  --df-pill-text: var(--inet-viz-text-emphasis-dark, #E6E0E9);
+}
+
+.df-box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--inet-radius-xl, 6px);
+  background-color: var(--df-surface);
+  color: var(--df-text);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+
+  &:hover,
+  &.df-box--open {
+    border-color: var(--df-hover-border);
+  }
+
+  &:hover {
+    background-color: var(--df-hover-bg);
+  }
+
+  // invalid typed value in the panel: red on the box only while the panel is open
+  &.df-box--invalid,
+  &.df-box--invalid:hover {
+    border-color: var(--df-error);
+  }
+
+  &.df-box--disabled {
+    border-style: dashed;
+    border-color: var(--df-disabled-border);
+    background-color: var(--df-disabled-bg);
+    color: var(--df-disabled-text);
+    cursor: default;
+
+    .df-title,
+    .df-summary,
+    .df-summary--placeholder {
+      color: var(--df-disabled-text);
+    }
+  }
+}
+
+// the focus ring is drawn outside the box, so the host must not clip it
+:host {
+  overflow: visible;
+}
+
+.df-box:focus-visible {
+  outline: 2px solid var(--inet-primary-color, #D97A1A);
+  outline-offset: 1px;
+}
+
+.df-title {
+  flex: none;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--df-muted);
+}
+
+.df-summary {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--df-text);
+
+  &--placeholder {
+    color: var(--df-muted);
+  }
+}
+
+// the live pill: 18px high (14 line + 2 padding + 2 borders), 16 + the text wide
+.df-pill {
+  flex: none;
+  box-sizing: border-box;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--inet-viz-selected-border, #BFDDE5);
+  border-radius: var(--inet-radius-pill, 999px);
+  background-color: var(--inet-viz-selected-bg, #DDF1F5);
+  color: var(--df-pill-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+:host(.viz-dark) .df-pill {
+  border-color: var(--inet-viz-selected-border-dark, #2DD4BF);
+  background-color: var(--inet-viz-selected-bg-dark, #0E3B44);
+}
+
+.df-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--df-muted);
+}
+
+@media (forced-colors: active) {
+  .df-box:focus-visible {
+    outline: 2px solid CanvasText;
+  }
+}

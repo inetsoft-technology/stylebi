@@ -741,6 +741,11 @@ public class WizardViewsheetService {
       else if(assembly.getAssemblyType() == Viewsheet.CALENDAR_ASSET) {
          CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) assembly.getInfo();
 
+         // a Date field is the closed field, never the grid's size (Bug #85437)
+         if(info.isDateField() && info.getPixelSize() != null) {
+            return new Dimension(info.getPixelSize());
+         }
+
          if(info.getViewModeValue() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE) {
             return new Dimension(30 * GRID_CELL_WIDTH, 10 * GRID_CELL_HEIGHT);
          }

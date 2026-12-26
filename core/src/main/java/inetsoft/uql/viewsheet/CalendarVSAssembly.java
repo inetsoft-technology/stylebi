@@ -434,8 +434,43 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
     * @return the changed hint.
     */
    public int setDates(String[] dates) {
+      CalendarVSAssemblyInfo info = getCalendarInfo();
+
       if(!Tool.equals(getDates(), dates)) {
-         getCalendarInfo().setDates(dates);
+         info.setDates(dates);
+         return OUTPUT_DATA_CHANGED | VIEW_CHANGED;
+      }
+      // the same dates written literally are no longer the quick range's dates (Bug #85437)
+      else if(info.getQuickRangeToken() != null) {
+         info.setQuickRangeToken(null);
+         return OUTPUT_DATA_CHANGED | VIEW_CHANGED;
+      }
+
+      return NONE_CHANGED;
+   }
+
+   /**
+    * Resolve the quick range token on the server's today and write the dates. Called at the
+    * start of every reset of the viewsheet runtime (open, refresh, schedule run, export); the
+    * Min/Max clamp follows with the range refresh of the same reset.
+    *
+    * @return the changed hint.
+    */
+   public int resolveQuickRange() {
+      return resolveQuickRange(null);
+   }
+
+   /**
+    * Resolve the quick range token with the specified resolver.
+    *
+    * @param resolver the resolver, null for the server's.
+    * @return the changed hint.
+    */
+   public int resolveQuickRange(CalendarQuickRange resolver) {
+      CalendarVSAssemblyInfo info = getCalendarInfo();
+      String[] odates = info.getDates();
+
+      if(info.resolveQuickRange(resolver) && !Tool.equals(odates, info.getDates())) {
          return OUTPUT_DATA_CHANGED | VIEW_CHANGED;
       }
 
@@ -461,7 +496,9 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
          return OUTPUT_DATA_CHANGED;
       }
 
-      return NONE_CHANGED;
+      // the reset has just written the quick range of today again, so it has to be limited
+      // even when the data range is the same as before (Bug #85437)
+      return getCalendarInfo().clampLiveQuickRange() ? OUTPUT_DATA_CHANGED : NONE_CHANGED;
    }
 
    /**
@@ -515,18 +552,23 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
       if(getViewModeValue() != mode) {
          CalendarVSAssemblyInfo info = getCalendarInfo();
          getCalendarInfo().setViewModeValue(mode);
-         // change pixel size to make sure assembly has pixel size
-         // and no pixel size works same
-         Dimension size = getViewsheet().getPixelSize(info);
 
-         if(mode == CalendarVSAssemblyInfo.SINGLE_CALENDAR_MODE) {
-            size.width = size.width == 0 ? 0 : (int) Math.ceil(size.width / 2);
-         }
-         else {
-            size.width = size.width * 2;
+         // a Date field never doubles (or halves) its box on a mode change (Bug #85437)
+         if(!info.isDateField()) {
+            // change pixel size to make sure assembly has pixel size
+            // and no pixel size works same
+            Dimension size = getViewsheet().getPixelSize(info);
+
+            if(mode == CalendarVSAssemblyInfo.SINGLE_CALENDAR_MODE) {
+               size.width = size.width == 0 ? 0 : (int) Math.ceil(size.width / 2);
+            }
+            else {
+               size.width = size.width * 2;
+            }
+
+            info.setPixelSize(size);
          }
 
-         info.setPixelSize(size);
          // @by davyc, when in shared filter, we change the view mode,
          // should also refresh the pixel size of the embedded viewsheet
          // see bug1245229499684
@@ -535,6 +577,22 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
       }
 
       return NONE_CHANGED;
+   }
+
+   /**
+    * Check if this calendar is a Date field (day selection only, see
+    * {@link CalendarVSAssemblyInfo#rendersAsDateField()} for what is drawn).
+    */
+   public boolean isDateField() {
+      return getCalendarInfo().isDateField();
+   }
+
+   /**
+    * Check if this calendar is drawn as the Date field, see
+    * {@link CalendarVSAssemblyInfo#rendersAsDateField()}.
+    */
+   public boolean rendersAsDateField() {
+      return getCalendarInfo().rendersAsDateField();
    }
 
    /**
@@ -867,6 +925,13 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
 
       writer.println("</state_dates>");
 
+      // the quick range goes with the dates it resolved to: a bookmark re-resolves it when it
+      // is opened, a bookmark without it restores the dates literally
+      if(getCalendarInfo().getQuickRangeToken() != null) {
+         writer.println("<state_quickrange token=\"" +
+            Tool.encodeHTMLAttribute(getCalendarInfo().getQuickRangeToken()) + "\"/>");
+      }
+
       // at runtime, when switch calendar from single to double, size will be
       // doubled too. In this case, we should save size when writing state
       if(runtime) {
@@ -902,7 +967,14 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
          dates[i] = Tool.getAttribute(dnode, "value");
       }
 
+      // the info of a design time load carries the token as its own attribute; a runtime state
+      // (a bookmark) without one restores its dates literally
+      String infoToken = getCalendarInfo().getQuickRangeToken();
       getCalendarInfo().setDates(dates, true);
+
+      Element qnode = Tool.getChildNodeByTagName(elem, "state_quickrange");
+      String token = qnode != null ? Tool.getAttribute(qnode, "token") :
+         runtime ? null : infoToken;
 
       Element pnode = Tool.getChildNodeByTagName(elem, "state_period");
 
@@ -933,6 +1005,12 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
          setPixelSize(new Dimension(w, h));
       }
 
+      if(token != null && !token.isEmpty()) {
+         getCalendarInfo().setQuickRangeToken(token);
+         // a live quick range shows the dates of the day the state is opened
+         getCalendarInfo().resolveQuickRange(null);
+      }
+
       CalendarUtil.fixCurrentDates(getCalendarInfo());
    }
 
@@ -945,9 +1023,12 @@ public class CalendarVSAssembly extends AbstractSelectionVSAssembly implements T
    public int copyStateSelection(SelectionVSAssembly assembly) {
       CalendarVSAssembly sassembly = (CalendarVSAssembly) assembly;
       int hint = setPeriod(sassembly.isPeriod());
-      hint = hint | setDates(sassembly.getDates());
       hint = hint | setViewModeValue(sassembly.getViewModeValue());
       hint = hint | setYearViewValue(sassembly.getYearViewValue());
+      // each target resolves the token for itself and applies its own Min/Max (Bug #85437),
+      // after the mode, which decides whether the token applies
+      hint = hint | (getCalendarInfo().copyDateSelection(sassembly.getCalendarInfo()) ?
+         OUTPUT_DATA_CHANGED | VIEW_CHANGED : NONE_CHANGED);
       return hint;
    }
 

@@ -26,6 +26,15 @@
   overflow: visible;
 }
 
+// The Date field (Bug #85437): the closed box sits at the top of the object. The focus ring is
+// drawn outside the box, so only the bottom is clipped (a stored height smaller than the box
+// renders clipped at the bottom and is not changed).
+.vs-calendar--date-field {
+  display: block;
+  overflow: visible;
+  clip-path: inset(-4px -4px 0 -4px);
+}
+
 .calendar-title {
   display: flex;
   width: 100%;

@@ -2175,6 +2175,12 @@ public final class VSEventUtil {
 
       assert assembly != null;
       assembly.initDefaultFormat();
+
+      // a new calendar of a modern-marked dashboard is a Date field (Bug #85437)
+      if(assembly instanceof CalendarVSAssembly) {
+         ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).applyDateFieldCreationDefaults();
+      }
+
       vs.addAssembly(assembly);
 
       return assembly;

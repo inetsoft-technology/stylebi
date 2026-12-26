@@ -36,6 +36,12 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
             dataTipService, popService, miniToolbarService);
    }
 
+   // The Date field has no year toggle, no range or comparison toggle, no multi-select and no
+   // Apply button on the toolbar: its panel has its own (Bug #85437).
+   private get dateField(): boolean {
+      return !!this.model.dateField;
+   }
+
    protected createMenuActions(groups: AssemblyActionGroup[]): AssemblyActionGroup[] {
       groups.push(new AssemblyActionGroup([
          {
@@ -68,7 +74,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Switch To Year View)",
             icon: () => null,
             enabled: () => true,
-            visible: () => (!this.model.dropdownCalendar || this.model.calendarsShown)
+            visible: () => !this.dateField && (!this.model.dropdownCalendar || this.model.calendarsShown)
               && (this.isActionVisibleInViewer("Switch To Month View") &&
                   this.isActionVisibleInViewer("Switch To Year View"))
          },
@@ -79,7 +85,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Switch To Range)",
             icon: () => null,
             enabled: () => true,
-            visible: () => (!this.model.dropdownCalendar || this.model.calendarsShown)
+            visible: () => !this.dateField && (!this.model.dropdownCalendar || this.model.calendarsShown)
                && (this.isActionVisibleInViewer("Switch To Simple View") &&
                    this.isActionVisibleInViewer("Switch To Range") &&
                    this.isActionVisibleInViewer("Switch To Single Calendar") &&
@@ -98,7 +104,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Switch To Comparison Mode)",
             icon: () => null,
             enabled: () => (this.model.comparisonVisible || this.model.period),
-            visible: () => this.model.doubleCalendar
+            visible: () => !this.dateField && this.model.doubleCalendar
                            && (!this.model.dropdownCalendar || this.model.calendarsShown) &&
                (this.isActionVisibleInViewer("Switch To Date Range Mode") &&
                    this.isActionVisibleInViewer("Switch To Comparison Mode")) &&
@@ -110,7 +116,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Change to Multi-select)",
             icon: () => null,
             enabled: () => true,
-            visible: () => this.mobileDevice && !this.model.singleSelection &&
+            visible: () => !this.dateField && this.mobileDevice && !this.model.singleSelection &&
                this.isActionVisibleInViewer("Change to Single-select") &&
                this.isActionVisibleInViewer("Change to Multi-select")
          },
@@ -119,7 +125,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
             label: () => "_#(js:Apply)",
             icon: () => null,
             enabled: () => true,
-            visible: () => (this.model.doubleCalendar || !this.model.submitOnChange)
+            visible: () => !this.dateField && (this.model.doubleCalendar || !this.model.submitOnChange)
                            && this.isActionVisibleInViewer("Apply")
          }
       ]));
@@ -135,7 +141,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Switch To Year View)",
             icon: () => this.model.yearView ? "calendar-plus-icon" : "calendar-minus-icon",
             enabled: () => true,
-            visible: () => (!this.model.dropdownCalendar || this.model.calendarsShown)
+            visible: () => !this.dateField && (!this.model.dropdownCalendar || this.model.calendarsShown)
               && (this.isActionVisibleInViewer("Switch To Month View") &&
                   this.isActionVisibleInViewer("Switch To Year View"))
          },
@@ -146,7 +152,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Switch To Range)",
             icon: () => this.model.doubleCalendar ? "calendar-icon" : "calendar-double-icon",
             enabled: () => true,
-            visible: () => (!this.model.dropdownCalendar || this.model.calendarsShown)
+            visible: () => !this.dateField && (!this.model.dropdownCalendar || this.model.calendarsShown)
                && (this.isActionVisibleInViewer("Switch To Simple View") &&
                    this.isActionVisibleInViewer("Switch To Range") &&
                    this.isActionVisibleInViewer("Switch To Single Calendar") &&
@@ -166,7 +172,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
             // use different appropriate icon for switch to date range mode
             icon: () => this.model.period ? "date-range-icon" : "compare-icon",
             enabled: () => (this.model.comparisonVisible || this.model.period),
-            visible: () => this.model.doubleCalendar
+            visible: () => !this.dateField && this.model.doubleCalendar
                            && (!this.model.dropdownCalendar || this.model.calendarsShown) &&
                (this.isActionVisibleInViewer("Switch To Date Range Mode") &&
                    this.isActionVisibleInViewer("Switch To Comparison Mode")) &&
@@ -178,7 +184,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
                : "_#(js:Change to Multi-select)",
             icon: () => this.model.multiSelect ? "select-multi-icon" : "select-single-icon",
             enabled: () => true,
-            visible: () => this.mobileDevice && !this.model.singleSelection &&
+            visible: () => !this.dateField && this.mobileDevice && !this.model.singleSelection &&
                this.isActionVisibleInViewer("Change to Single-select") &&
                this.isActionVisibleInViewer("Change to Multi-select")
          },
@@ -187,7 +193,7 @@ export class CalendarActions extends AbstractVSActions<VSCalendarModel> {
             label: () => "_#(js:Apply)",
             icon: () => "submit-icon",
             enabled: () => true,
-            visible: () => (this.model.doubleCalendar || !this.model.submitOnChange)
+            visible: () => !this.dateField && (this.model.doubleCalendar || !this.model.submitOnChange)
                            && this.isActionVisibleInViewer("Apply")
          },
       ]));
