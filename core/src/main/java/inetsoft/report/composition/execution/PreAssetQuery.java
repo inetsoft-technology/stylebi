@@ -5998,6 +5998,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * Post condition list handler.
     */
    protected class PostConditionListHandler extends PreConditionListHandler {
+      // true while the node of a condition on an aggregate that may be an integer is created
+      private boolean integralResultPossible;
+
       /**
        * Constructor.
        */
@@ -6015,10 +6018,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                                            VariableTable vars) {
          DataRef ref = item.getAttribute();
 
-         if(!(ref instanceof AggregateRef)) {
-            return super.createItem(item, vars);
-         }
+         // the aggregate is on the item itself, or found by the column the item names
+         AggregateRef compared = ref instanceof AggregateRef aref ?
+            aref : findAggregate(ref);
+         integralResultPossible = compared != null && isIntegralResultPossible(compared);
 
+         try {
+            return ref instanceof AggregateRef ?
+               createAggregateItem(item, vars) : super.createItem(item, vars);
+         }
+         finally {
+            integralResultPossible = false;
+         }
+      }
+
+      private XFilterNodeItem createAggregateItem(ConditionItem item, VariableTable vars) {
          AggregateRef aggregate = (AggregateRef) item.getAttribute();
          Condition cond = (Condition) item.getXCondition();
          XExpression field;
@@ -6045,6 +6059,80 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          XFilterNode node = createItemNode(item, cond, field, vars);
 
          return new XFilterNodeItem(node, item.getLevel());
+      }
+
+      /**
+       * Bug #85575: the sql SUM or COUNT of an integer column is an integer, while StyleBI
+       * declares it double. The database types a "?" from the aggregate and narrows a
+       * fraction bound to it (Derby and HSQLDB turn 1626.5 into 1626), so write the fraction
+       * of such a comparison as a literal.
+       */
+      @Override
+      protected boolean isFractionalLiteralValue(Condition cond, Object value) {
+         if(super.isFractionalLiteralValue(cond, value)) {
+            return true;
+         }
+
+         String type = cond.getType();
+         int op = cond.getOperation();
+
+         return integralResultPossible &&
+            (XSchema.DOUBLE.equals(type) || XSchema.FLOAT.equals(type) ||
+             XSchema.DECIMAL.equals(type)) &&
+            op != XCondition.LIKE && op != XCondition.STARTING_WITH &&
+            op != XCondition.CONTAINS &&
+            // the check of a finite number with a fraction, of a number or its text
+            Condition.getFractionalIntegralValue(XSchema.INTEGER, value) != null;
+      }
+
+      private AggregateRef findAggregate(DataRef ref) {
+         AggregateInfo info = gmerged ? ginfo : getAggregateInfo();
+         ColumnRef column = findColumn(ref);
+         return column == null ? null : info.getAggregate(column);
+      }
+
+      /**
+       * Check if the database may type the result of an aggregate as an integer. A result
+       * that is a fraction (AVG etc.) or is built on a column known to be decimal or floating
+       * point is compared as before.
+       */
+      private boolean isIntegralResultPossible(AggregateRef aggregate) {
+         AggregateFormula formula = aggregate.getFormula();
+
+         if(AggregateFormula.COUNT_ALL.equals(formula) ||
+            AggregateFormula.COUNT_DISTINCT.equals(formula))
+         {
+            return true;
+         }
+
+         if(!AggregateFormula.SUM.equals(formula) && !AggregateFormula.SUMSQ.equals(formula) &&
+            !AggregateFormula.SUMWT.equals(formula) && !AggregateFormula.MIN.equals(formula) &&
+            !AggregateFormula.MAX.equals(formula) ||
+            // MAX/MIN of a character column is text
+            getCharacterAggregateSqlType(aggregate) != -1)
+         {
+            return false;
+         }
+
+         DataRef secondary = aggregate.getSecondaryColumn();
+         return isIntegralSourcePossible(aggregate.getDataRef()) &&
+            (secondary == null || isIntegralSourcePossible(secondary));
+      }
+
+      private boolean isIntegralSourcePossible(DataRef ref) {
+         DataRef column = ref instanceof ColumnRef ? findColumn(ref) : ref;
+         int sqlType = getIntegralSourceSqlType(column);
+
+         if(AggregateRef.isIntegralSqlType(sqlType) ||
+            sqlType == AggregateRef.UNKNOWN_SQL_TYPE)
+         {
+            return true;
+         }
+
+         // a character type on a summed column is the VARCHAR default that assets saved
+         // before Bug #71789 hold, not the type of the column
+         return column != null && getBaseAttribute(column) instanceof AttributeRef attr &&
+            attr.isSqlTypeSet() && attr.getSqlType() == java.sql.Types.VARCHAR;
       }
 
       private boolean isRealAggregate(AggregateRef aggregate) {

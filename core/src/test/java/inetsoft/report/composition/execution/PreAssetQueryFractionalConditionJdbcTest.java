@@ -164,6 +164,17 @@ class PreAssetQueryFractionalConditionJdbcTest {
          for(int i = 1; i <= 20; i++) {
             stmt.executeUpdate("insert into q values (" + i + ", " + i + ")");
          }
+
+         try {
+            stmt.executeUpdate("drop table s");
+         }
+         catch(Exception ignore) {
+            // first run
+         }
+
+         stmt.executeUpdate("create table s (id int, r real, name varchar(10), d decimal(10,2))");
+         stmt.executeUpdate("insert into s values (1, 0.1, '1.5', 4)");
+         stmt.executeUpdate("insert into s values (2, 2.5, 'abc', 5)");
       }
    }
 
@@ -262,6 +273,177 @@ class PreAssetQueryFractionalConditionJdbcTest {
                                 condition(XCondition.GREATER_THAN, true, false, 1.5)));
    }
 
+   /**
+    * Bug #85575: StyleBI declares the SUM and COUNT of an integer column double, while the
+    * database returns an integer and types a "?" from it. Each group holds one row, so the
+    * sum of a group is its qty.
+    */
+   @Test
+   void havingDoubleConditions() throws Exception {
+      // the composer puts the aggregate on the condition item, saved sheets may name the column
+      for(boolean aggregateRef : new boolean[] { true, false }) {
+         assertHaving(16, aggregateRef, XCondition.GREATER_THAN, true, false, 4.5);
+         assertHaving(16, aggregateRef, XCondition.GREATER_THAN, false, false, "4.5");
+         assertHaving(4, aggregateRef, XCondition.LESS_THAN, false, false, 4.5);
+         assertHaving(4, aggregateRef, XCondition.LESS_THAN, true, false, 4.5);
+         assertHaving(0, aggregateRef, XCondition.EQUAL_TO, false, false, 4.5);
+         assertHaving(20, aggregateRef, XCondition.EQUAL_TO, false, true, 4.5);
+         assertHaving(6, aggregateRef, XCondition.BETWEEN, false, false, 4.5, 10.5);
+         assertHaving(1, aggregateRef, XCondition.ONE_OF, false, false, 4.5, 5.0);
+         assertHaving(19, aggregateRef, XCondition.ONE_OF, false, true, 4.5, 5.0);
+
+         ExpressionValue value = new ExpressionValue();
+         value.setType(ExpressionValue.JAVASCRIPT);
+         value.setExpression("3 * 1.5");
+         assertHaving(16, aggregateRef, XCondition.GREATER_THAN, true, false, value);
+
+         VariableTable vars = new VariableTable();
+         vars.put("v", 4.5);
+         assertEquals(16, having(AggregateFormula.SUM, aggregateRef, vars, doubleCondition(
+            XCondition.GREATER_THAN, true, false, doubleVariable())).rows);
+
+         vars = new VariableTable();
+         vars.put("v", new Object[] { 4.5, 5.0 });
+         assertEquals(1, having(AggregateFormula.SUM, aggregateRef, vars, doubleCondition(
+            XCondition.ONE_OF, false, false, doubleVariable())).rows);
+
+         assertEquals(0, having(AggregateFormula.COUNT_ALL, aggregateRef, new VariableTable(),
+            doubleCondition(XCondition.GREATER_THAN, true, false, 1.5)).rows);
+      }
+   }
+
+   /** An asset saved before Bug #71789 holds the VARCHAR default sql type on its columns. */
+   @Test
+   void havingOnColumnWithDefaultVarcharSqlType() throws Exception {
+      Worksheet ws = new Worksheet();
+      Result result = grouped(ws, table(ws, Types.VARCHAR), AggregateFormula.SUM, true,
+                              new VariableTable(),
+                              doubleCondition(XCondition.GREATER_THAN, true, false, 4.5));
+      assertEquals(16, result.rows, result.sql);
+   }
+
+   /** A negative fraction, and a sum of a column whose integer sql type is known. */
+   @Test
+   void havingNegativeFractionAndKnownIntegerSource() throws Exception {
+      for(int sqlType : new int[] { -1, Types.INTEGER }) {
+         assertEquals(20, sumHaving(sqlType, XCondition.GREATER_THAN, false, -4.5).rows);
+         assertEquals(0, sumHaving(sqlType, XCondition.LESS_THAN, true, -4.5).rows);
+         assertEquals(16, sumHaving(sqlType, XCondition.GREATER_THAN, true, 4.5).rows);
+         assertEquals(0, sumHaving(sqlType, XCondition.EQUAL_TO, false, 4.5).rows);
+      }
+   }
+
+   private static Result sumHaving(int sqlType, int op, boolean equal, Object value)
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      return grouped(ws, table(ws, sqlType), AggregateFormula.SUM, true, new VariableTable(),
+                     doubleCondition(op, equal, false, value));
+   }
+
+   /** Text with a type suffix is read as its number before the literal is written. */
+   @Test
+   void havingNumberTextWithTypeSuffix() throws Exception {
+      for(String text : new String[] { "4.5d", "4.5f" }) {
+         VariableTable vars = new VariableTable();
+         vars.put("v", new Object[] { text, "5" });
+         assertEquals(16, sumHaving(-1, XCondition.GREATER_THAN, false, text).rows, text);
+         assertEquals(1, having(AggregateFormula.SUM, true, vars, doubleCondition(
+            XCondition.ONE_OF, false, false, doubleVariable())).rows, text);
+      }
+   }
+
+   /** A whole value is still bound as a parameter. */
+   @Test
+   void havingDoubleWholeValueIsBound() throws Exception {
+      Result result = having(AggregateFormula.SUM, true, new VariableTable(),
+                             doubleCondition(XCondition.GREATER_THAN, true, false, 4.0));
+      assertEquals(17, result.rows, result.sql);
+      assertTrue(result.sql.contains("$("), result.sql);
+   }
+
+   @Test
+   void savedAndReloadedHavingDoubleCondition() throws Exception {
+      for(Object value : new Object[] { 4.5, "4.5" }) {
+         Condition ge = reload(doubleCondition(XCondition.GREATER_THAN, true, false, value));
+         assertEquals(XSchema.DOUBLE, ge.getType());
+         assertEquals(16, having(AggregateFormula.SUM, true, new VariableTable(), ge).rows);
+      }
+   }
+
+   /**
+    * The markings of Bug #82976 stay: a REAL aggregate and the MAX of a character column
+    * are bound as before, and so is an aggregate of a column known to be decimal.
+    */
+   @Test
+   void havingDoubleConditionOnOtherColumns() throws Exception {
+      Result real = otherHaving("r", XSchema.FLOAT, Types.REAL, AggregateFormula.SUM,
+                                doubleCondition(XCondition.EQUAL_TO, false, false, 0.1));
+      assertEquals(1, real.rows, real.sql);
+      assertTrue(real.sql.contains("$("), real.sql);
+
+      Result text = otherHaving("name", XSchema.STRING, Types.VARCHAR, AggregateFormula.MAX,
+                                doubleCondition(XCondition.EQUAL_TO, false, false, 1.5));
+      assertEquals(1, text.rows, text.sql);
+      assertTrue(text.sql.contains("$("), text.sql);
+
+      Result decimal = otherHaving("d", XSchema.DOUBLE, Types.DECIMAL, AggregateFormula.SUM,
+                                   doubleCondition(XCondition.GREATER_THAN, true, false, 4.5));
+      assertEquals(1, decimal.rows, decimal.sql);
+      assertTrue(decimal.sql.contains("$("), decimal.sql);
+   }
+
+   private static void assertHaving(int rows, boolean aggregateRef, int op, boolean equal,
+                                    boolean negated, Object... values) throws Exception
+   {
+      Condition cond = doubleCondition(op, equal, negated, values);
+      String label = (aggregateRef ? "aggregate " : "column ") + cond;
+      Result result = having(AggregateFormula.SUM, aggregateRef, new VariableTable(), cond);
+      assertEquals(rows, result.rows, label + ": " + result.sql);
+   }
+
+   private static Result having(AggregateFormula formula, boolean aggregateRef,
+                                VariableTable vars, Condition cond) throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      return grouped(ws, table(ws, -1), formula, aggregateRef, vars, cond);
+   }
+
+   private static Result otherHaving(String column, String type, int sqlType,
+                                     AggregateFormula formula, Condition cond) throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly table = table(ws, "s", column, type, sqlType);
+      return grouped(ws, table, formula, true, new VariableTable(), cond);
+   }
+
+   // a mirror of the SQL table, grouped by id, with a condition on the aggregate
+   private static Result grouped(Worksheet ws, SQLBoundTableAssembly table,
+                                 AggregateFormula formula, boolean aggregateRef,
+                                 VariableTable vars, Condition cond) throws Exception
+   {
+      MirrorTableAssembly mirror = new MirrorTableAssembly(ws, "M1", null, false, table);
+      ws.addAssembly(mirror);
+      ColumnSelection columns = mirror.getColumnSelection(false);
+      ColumnRef id = (ColumnRef) columns.getAttribute(0);
+      ColumnRef value = (ColumnRef) columns.getAttribute(1);
+      AggregateInfo info = new AggregateInfo();
+      info.addGroup(new GroupRef(id));
+      AggregateRef aggregate = new AggregateRef(value, formula);
+      info.addAggregate(aggregate);
+      mirror.setAggregateInfo(info);
+      mirror.setAggregate(true);
+      // a cached result has no sql and may be of the other shape of the condition
+      mirror.setProperty("no_cache", "true");
+      ConditionList conds = new ConditionList();
+      conds.append(new ConditionItem(aggregateRef ? aggregate : value, cond, 0));
+      mirror.setPostConditionList(conds);
+
+      Result result = execute(ws, mirror, vars);
+      assertTrue(result.sql.contains(" having "), aggregateRef + " " + cond + ": " + result.sql);
+      return result;
+   }
+
    /** The fraction must survive saving and reopening the asset. */
    @Test
    void savedAndReloadedCondition() throws Exception {
@@ -315,6 +497,8 @@ class PreAssetQueryFractionalConditionJdbcTest {
       info.addAggregate(new AggregateRef(qty, formula));
       mirror.setAggregateInfo(info);
       mirror.setAggregate(true);
+      // a cached result has no sql and may be of the other shape of the condition
+      mirror.setProperty("no_cache", "true");
       mirror.setPostConditionList(list(qty, cond));
 
       Result result = execute(ws, mirror, new VariableTable());
@@ -351,6 +535,25 @@ class PreAssetQueryFractionalConditionJdbcTest {
       return cond;
    }
 
+   private static Condition doubleCondition(int op, boolean equal, boolean negated,
+                                           Object... values)
+   {
+      AssetCondition cond = (AssetCondition) condition(op, equal, negated);
+      cond.setType(XSchema.DOUBLE);
+
+      for(Object value : values) {
+         cond.addValue(value);
+      }
+
+      return cond;
+   }
+
+   private static UserVariable doubleVariable() {
+      UserVariable var = new UserVariable("v");
+      var.setTypeNode(new inetsoft.uql.schema.XTypeNode(XSchema.DOUBLE));
+      return var;
+   }
+
    private static UserVariable variable() {
       UserVariable var = new UserVariable("v");
       var.setTypeNode(new inetsoft.uql.schema.XTypeNode(XSchema.INTEGER));
@@ -378,7 +581,13 @@ class PreAssetQueryFractionalConditionJdbcTest {
    }
 
    private static SQLBoundTableAssembly table(Worksheet ws, int sqlType) throws Exception {
-      String text = "select q.id, q.qty from q";
+      return table(ws, "q", "qty", XSchema.INTEGER, sqlType);
+   }
+
+   private static SQLBoundTableAssembly table(Worksheet ws, String source, String column,
+                                              String type, int sqlType) throws Exception
+   {
+      String text = "select " + source + ".id, " + source + "." + column + " from " + source;
       UniformSQL usql = new UniformSQL();
       Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class,
                                                         long.class);
@@ -405,16 +614,17 @@ class PreAssetQueryFractionalConditionJdbcTest {
 
       ColumnSelection columns = new ColumnSelection();
 
-      for(String col : new String[] { "id", "qty" }) {
+      for(String col : new String[] { "id", column }) {
          AttributeRef attr = new AttributeRef(col);
-         attr.setDataType(XSchema.INTEGER);
+         String colType = "id".equals(col) ? XSchema.INTEGER : type;
+         attr.setDataType(colType);
 
          if(sqlType != -1) {
-            attr.setSqlType(sqlType);
+            attr.setSqlType("id".equals(col) && !"qty".equals(column) ? Types.INTEGER : sqlType);
          }
 
          ColumnRef ref = new ColumnRef(attr);
-         ref.setDataType(XSchema.INTEGER);
+         ref.setDataType(colType);
          columns.addAttribute(ref);
       }
 
