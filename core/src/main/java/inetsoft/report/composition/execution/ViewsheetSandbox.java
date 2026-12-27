@@ -1887,6 +1887,22 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       return true;
    }
 
+   /**
+    * Run the Date field scripts if one of the changed assemblies is a scripted Date field, so
+    * that the tables are filtered by the range its script sets, as they are on a reset. The
+    * change is processed even if a newer one cancels the queries here, as nothing else would
+    * process it.
+    */
+   private void executeDateFieldScripts(Collection<String> changed) {
+      boolean scripted = changed.stream()
+         .map(vs::getAssembly)
+         .anyMatch(a -> a instanceof CalendarVSAssembly calendar && hasDateFieldScript(calendar));
+
+      if(scripted) {
+         executeDateFieldScripts(vs.getAssemblies(), System.currentTimeMillis());
+      }
+   }
+
    private void executeOutputsForScript(Assembly[] arr) {
       for(Assembly assembly : arr) {
          try {
@@ -2999,6 +3015,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       resetScriptable(type);
       processOnInit();
       processOnLoad(clist, true);
+
+      // the script of a Date field may override the change made to it (Bug #85595)
+      executeDateFieldScripts(Collections.singletonList(name));
       processChange0(name, hint, clist);
    }
 
@@ -3040,6 +3059,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       resetScriptable(0);
       processOnInit();
       processOnLoad(clist, true);
+
+      executeDateFieldScripts(names);
 
       for(String name : names) {
          processChange0(name, hint, clist);
