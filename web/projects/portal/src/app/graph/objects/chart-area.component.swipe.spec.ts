@@ -60,6 +60,18 @@ describe("ChartArea one finger swipe on a phone", () => {
       expect(comp.swipePosition.x).toBeNull();
    });
 
+   it("leaves a legend and a selection box drag alone", () => {
+      const comp = setup(true);
+      const onLegend = touch(300, 300);
+      onLegend.target = {closest: () => ({})};
+      comp.touchStart(onLegend);
+      comp.touchMove(touch(180, 300));
+      expect(comp.scrollLeft).toBe(0);
+
+      comp.chartPlotArea = {selectionBoxWithTouch: true} as any;
+      expect(swipe(comp, -120, 0).preventDefault).not.toHaveBeenCalled();
+   });
+
    it("leaves the page to scroll where the chart has nothing to show, or is not selected", () => {
       const comp = setup(true);
 

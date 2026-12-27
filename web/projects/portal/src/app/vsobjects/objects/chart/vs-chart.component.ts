@@ -996,7 +996,11 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    openMaxMode(): void {
-      this.clearSelectionOnPhone();
+      // also run to re-measure an enlarged chart after a resize, which keeps the selection
+      if(!this.model.maxMode) {
+         this.clearSelectionOnPhone();
+      }
+
       this.markMaxToggleRequested();
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {

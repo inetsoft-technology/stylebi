@@ -1842,7 +1842,6 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
          (!this.model.facets || this.model.facets.length == 0);
    }
 
-   // pinch zoom
    /** Where a one finger swipe was last seen, while it may still scroll the chart. */
    private swipe: {x: number, y: number, axis: "x" | "y"} = null;
 
@@ -1878,8 +1877,14 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
     */
    private startSwipe(event: TouchEvent): void {
       this.swipe = null;
+      // a legend scrolls itself, and while the plot's touch selection box is on (multi-select, or
+      // just after a tap) the drag draws that box
+      const onLegend = !!(<Element> event.target)?.closest?.(".chart-legends-container");
+      const selecting = !!this.chartPlotArea?.selectionBoxWithTouch ||
+         !!this.vsChartModel?.multiSelect;
 
-      if(this.mobileDevice && event.touches.length == 1 && !this.panMode &&
+      if(this.mobileDevice && event.touches.length == 1 && !this.panMode && !onLegend &&
+         !selecting &&
          (this.selected || !!(<any> this.model)?.maxMode || !!this.vsChartModel?.maxMode))
       {
          this.swipe = {x: event.touches[0].pageX, y: event.touches[0].pageY, axis: null};
@@ -1923,6 +1928,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       this.changeDetectorRef.detectChanges();
    }
 
+   // pinch zoom
    touchStart(event: TouchEvent) {
       this.startSwipe(event);
 

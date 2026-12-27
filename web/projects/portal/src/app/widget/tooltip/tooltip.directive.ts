@@ -619,7 +619,8 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
             }
 
             xPosition = Math.max(xPosition, 0);
-            yPosition = Math.max(yPosition, restrictBounds.y, 0);
+            // only a phone's bounds start below the viewer toolbar
+            yPosition = Math.max(yPosition, GuiTool.isMobileDevice() ? restrictBounds.y : 0, 0);
             this.renderer.setStyle(tooltipElement, "top", yPosition + "px");
             this.renderer.setStyle(tooltipElement, "left", xPosition + "px");
             this.tooltipRef.instance.updateView();
