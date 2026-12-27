@@ -38,6 +38,7 @@ import { Tool } from "../../../../../shared/util/tool";
 import { AssetEntryHelper } from "../../common/data/asset-entry-helper";
 import { GuiTool } from "../../common/util/gui-tool";
 import { DragService } from "../services/drag.service";
+import { DropdownStackService } from "../fixed-dropdown/dropdown-stack.service";
 import { TreeNodeModel } from "./tree-node-model";
 import { TreeComponent } from "./tree.component";
 import { SearchComparator } from "./search-comparator";
@@ -101,7 +102,9 @@ export class TreeNodeComponent implements OnInit, OnDestroy, OnChanges {
    public inViewport = true;
    public hasMenu = false;
 
-   constructor(private dragService: DragService, private cdRef: ChangeDetectorRef) {
+   constructor(private dragService: DragService, private cdRef: ChangeDetectorRef,
+               private dropdownStackService: DropdownStackService)
+   {
    }
 
    ngOnInit() {
@@ -246,12 +249,17 @@ export class TreeNodeComponent implements OnInit, OnDestroy, OnChanges {
       if(isTouch) {
          event.stopPropagation();
 
-         // The tap is handled here, on touchend. Cancel the mouse events the browser would
-         // still send right after it: opening the node usually replaces the tree, and the
-         // late click would then land on whatever is under the finger (Pinboard, Schedule...).
-         // The actions icon keeps its own click, so it is left alone.
-         if(event.cancelable && !event.target?.closest?.(".menu-trigger")) {
+         // The tap is handled here, on touchend. A phone's repository tree is replaced by what a
+         // leaf opens, and the mouse events the browser still sends would land on whatever is
+         // then under the finger (Pinboard, Schedule...), so those are cancelled. Only there:
+         // elsewhere a double tap and closing an open menu need them. The actions icon keeps
+         // its own click.
+         if(this.isRepositoryTree && this.node.leaf && GuiTool.isMobileDevice() &&
+            event.cancelable && !event.target?.closest?.(".menu-trigger"))
+         {
             event.preventDefault();
+            // an open menu would have closed on the cancelled mouse events
+            this.dropdownStackService.closeAll();
          }
 
          this.tree.selectNode(this.node, event, true);

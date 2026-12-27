@@ -183,12 +183,35 @@ describe("Group 2 — touchstartListener / touchendListener", () => {
       }
    });
 
-   it("should cancel the follow-up mouse click after a quick tap", async () => {
-      const { comp } = await renderTreeNode({ componentProperties: { nodeSelectable: true } });
+   const quickTap = async (leaf: boolean, isRepositoryTree: boolean, mobile: boolean = true) => {
+      vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(mobile);
+      const { comp } = await renderTreeNode({
+         node: makeNode({ leaf }),
+         componentProperties: { nodeSelectable: true, isRepositoryTree }
+      });
+      const closeAll = vi.spyOn((comp as any).dropdownStackService, "closeAll");
       const evt = makeMockEvent({ cancelable: true });
       comp.touchstartListener(evt);
       comp.touchendListener(evt);
-      expect(evt.preventDefault).toHaveBeenCalled();
+
+      return { cancelled: evt.preventDefault.mock.calls.length > 0, closeAll };
+   };
+
+   it("should cancel the follow-up mouse click on a phone's repository leaf", async () => {
+      const { cancelled, closeAll } = await quickTap(true, true);
+      expect(cancelled).toBe(true);
+      expect(closeAll).toHaveBeenCalled();
+   });
+
+   // the browser's mouse events are what make a double tap and close an open menu
+   it.each([
+      ["a repository folder", false, true, true],
+      ["another tree's leaf", true, false, true],
+      ["a desktop touch screen", true, true, false]
+   ])("should keep the mouse events for %s", async (_name, leaf, repository, mobile) => {
+      const { cancelled, closeAll } = await quickTap(leaf, repository, mobile);
+      expect(cancelled).toBe(false);
+      expect(closeAll).not.toHaveBeenCalled();
    });
 
    it("should NOT cancel the click when the touch is on the toggle element", async () => {
