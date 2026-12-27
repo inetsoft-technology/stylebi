@@ -6112,7 +6112,7 @@ public abstract class GraphGenerator {
          for(int i = ymeasures.size() - 1; i >= 0; i--) {
             ChartAggregateRef agg = getAggregateRef(ymeasures.get(i));
 
-            if(agg == null || agg.isSecondaryY() && axis2) {
+            if(agg == null || agg.isSecondaryY() && axis2 || isDonutTotalMeasure(agg)) {
                continue;
             }
 
@@ -6191,6 +6191,13 @@ public abstract class GraphGenerator {
       tSpec.setLabelGap(titleDesc.getLabelGap());
 
       return tSpec;
+   }
+
+   /**
+    * Check if this is the internal measure a donut draws its center total from.
+    */
+   private boolean isDonutTotalMeasure(ChartAggregateRef agg) {
+      return info.isDonut() && agg.getName() != null && agg.getName().contains("Total@");
    }
 
    /**
