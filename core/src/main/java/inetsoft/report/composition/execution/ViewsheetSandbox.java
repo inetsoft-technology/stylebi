@@ -1889,15 +1889,18 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
    /**
     * Run the Date field scripts if one of the changed assemblies is a scripted Date field, so
-    * that the tables are filtered by the range its script sets, as they are on a reset.
-    *
-    * @return <tt>false</tt> if the viewsheet was cancelled.
+    * that the tables are filtered by the range its script sets, as they are on a reset. The
+    * change is processed even if a newer one cancels the queries here, as nothing else would
+    * process it.
     */
-   private boolean executeDateFieldScripts(Collection<String> changed) {
+   private void executeDateFieldScripts(Collection<String> changed) {
       boolean scripted = changed.stream()
          .map(vs::getAssembly)
          .anyMatch(a -> a instanceof CalendarVSAssembly calendar && hasDateFieldScript(calendar));
-      return !scripted || executeDateFieldScripts(vs.getAssemblies(), System.currentTimeMillis());
+
+      if(scripted) {
+         executeDateFieldScripts(vs.getAssemblies(), System.currentTimeMillis());
+      }
    }
 
    private void executeOutputsForScript(Assembly[] arr) {
@@ -3014,10 +3017,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       processOnLoad(clist, true);
 
       // the script of a Date field may override the change made to it (Bug #85595)
-      if(!executeDateFieldScripts(Collections.singletonList(name))) {
-         return;
-      }
-
+      executeDateFieldScripts(Collections.singletonList(name));
       processChange0(name, hint, clist);
    }
 
@@ -3060,9 +3060,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       processOnInit();
       processOnLoad(clist, true);
 
-      if(!executeDateFieldScripts(names)) {
-         return;
-      }
+      executeDateFieldScripts(names);
 
       for(String name : names) {
          processChange0(name, hint, clist);

@@ -242,6 +242,17 @@ class VSCalendarModelDateFieldTest {
       assertNotNull(model().getObjectFormat().getForeground());
    }
 
+   /** Bug #85594: black stays readable on a light background the author set. */
+   @Test
+   void darkMarkKeepsTheTextColorOnAnAuthoredBackground() {
+      dateField(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.getFormat().getDefaultFormat().setForegroundValue("0x000000");
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("0xffffff");
+      info.setVizMark(VizMark.MODERN_DARK);
+
+      assertNotNull(model().getObjectFormat().getForeground());
+   }
+
    @Test
    void b1ClosedFieldHeightFollowsTheDashboardDensity() {
       dateField(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
