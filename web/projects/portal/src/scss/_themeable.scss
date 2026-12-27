@@ -1670,6 +1670,8 @@ wizard-binding-tree .bg-node-selected {
 /* ---- CROSSTAB ICON CAPSULE (#83864 follow-up): the drill chip and the sort arrow share one capsule at the right of the header cell.
    Only the segments the cell has are drawn. With a pointer that can hover the capsule shows on cell hover only; touch keeps it visible.
    It overlays the tail of the label (the head stays readable). Centered with top:50% so it follows any row height. ---- */
+/* the capsule is centred on the label's 20px line, which the cell's vertical alignment places, not on the whole cell */
+.viz-modern vs-crosstab td.table-cell .table-cell-icon-container > div { position: relative; }
 .viz-modern vs-crosstab td.table-cell .table-cell__icons { display: none; }
 .viz-modern vs-crosstab td.table-cell .table-cell__icons:has(> *) {
   display: flex; align-items: stretch; position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
@@ -1695,13 +1697,20 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon + i.sort-button.vs-header-cell-button-sort {
   border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
 }
-/* the drill chip takes only the colour: its +/- is drawn as a background image, which the shorthand would erase. A tap leaves the hover on. */
-.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover {
-  background-color: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+/* only with a pointer that can hover: a tap would leave the fill on. The drill chip takes only the colour: its +/- is drawn as a background image, which the shorthand would erase. */
+@media (hover: hover) {
+  .viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover {
+    background-color: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+  }
+  .viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
+    background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+  }
 }
-.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
-  background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
-}
+/* each segment is rounded where the capsule is, so its focus ring follows the pill instead of being cut off by it */
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon { border-radius: var(--inet-radius-pill) 0 0 var(--inet-radius-pill); }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort { border-radius: 0 var(--inet-radius-pill) var(--inet-radius-pill) 0; }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:only-child,
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:only-child { border-radius: var(--inet-radius-pill); }
 /* ---- CAPSULE ROOM (#84548): a crosstab header with a drill chip keeps room for the capsule, so the label is cut with an
    ellipsis before it instead of running under it. The cell sets --capsule-room-rest (kept at rest: 28px for the chip, 50px for chip + sort arrow in
    a column of 100px or more; 2px below that, where the capsule shows only on hover) and --capsule-room-hover (the full room). Sort-only headers keep
@@ -1767,13 +1776,20 @@ wizard-binding-tree .bg-node-selected {
 
 /* ---- dark-marked scope: when the header has no background format (--sort-bg unset) the fills fall back to the viz dark surface,
    never to the light --inet-toolbar-bg-color ---- */
-.viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
 .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted {
   background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-viz-surface-dark)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
 }
+/* hover only where a pointer can hover, as the light rules above: a tap would leave it on */
+@media (hover: hover) {
+  .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:hover {
+    background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-viz-surface-dark)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
+  }
+}
 .viz-modern.viz-dark vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { background-image: none; color: var(--inet-viz-text-dark) !important; }
 .viz-modern.viz-dark .table-cell__drill-icon { background-color: var(--sort-bg, var(--inet-viz-surface-dark)); }
-.viz-modern.viz-dark td.table-cell .table-cell__drill-icon:hover { background-color: color-mix(in srgb, currentColor 14%, var(--sort-bg, var(--inet-viz-surface-dark))); }
+@media (hover: hover) {
+  .viz-modern.viz-dark td.table-cell .table-cell__drill-icon:hover { background-color: color-mix(in srgb, currentColor 14%, var(--sort-bg, var(--inet-viz-surface-dark))); }
+}
 @supports selector(:has(*)) {
   .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number) { background: var(--sort-bg, var(--inet-viz-surface-dark)); }
 }

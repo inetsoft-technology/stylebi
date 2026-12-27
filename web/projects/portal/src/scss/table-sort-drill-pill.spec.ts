@@ -63,6 +63,14 @@ describe("table and crosstab sort button / drill chip pill look", () => {
       }
    });
 
+   it("fills a dark button on hover only where a pointer can hover, as a tap leaves it on", () => {
+      const css = block.replace(/\/\*[\s\S]*?\*\//g, "");
+      const ungated = css.replace(/@media \(hover: hover\) \{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+
+      expect(css).toMatch(/\.viz-dark[^{},]*drill-icon:hover/);
+      expect(ungated).not.toMatch(/\.viz-dark[^{},]*(drill-icon|sort-button)[^{},]*:hover\s*[,{]/);
+   });
+
    it("guards the multi-sort capsule with @supports :has()", () => {
       expect(block).toContain("@supports selector(:has(*))");
       expect(block).toContain("@media (forced-colors: active)");

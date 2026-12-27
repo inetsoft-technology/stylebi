@@ -515,6 +515,16 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
     * @param {VSObjectModel} object
     * @returns {boolean}
     */
+   /**
+    * A phone outlines the selected component, whose toolbar has replaced the dashboard's; without
+    * it a tap on a header or border changes the toolbar with nothing to show why. An enlarged one
+    * fills the screen and needs none.
+    */
+   isSelectionOutlined(object: VSObjectModel, index: number): boolean {
+      return this.mobile && this.isSelected(index) && !(<any> object).maxMode &&
+         this.vsObjectActions[index]?.toolbarActions.length > 0;
+   }
+
    isFocused(object: VSObjectModel): boolean {
       return !!this.focusedObject && this.focusedObject.absoluteName == object.absoluteName;
    }

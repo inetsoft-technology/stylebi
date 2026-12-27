@@ -571,6 +571,7 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    }
 
    openMaxMode(): void {
+      this.clearSelectionOnPhone();
       this.resetScroll();
       let maxTableEvent = new MaxTableEvent(this.model, true, this.container);
       this.viewsheetClient.sendEvent(TABLE_MAX_MODE_URL, maxTableEvent);
@@ -580,7 +581,18 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       this.model.selectedAnnotations = [];
    }
 
+   /**
+    * A tap selects a cell easily and unnoticed on a phone, and a selection changes the toolbar, so
+    * it is not carried into or out of the enlarged view.
+    */
+   private clearSelectionOnPhone(): void {
+      if(this.mobileDevice) {
+         this.clearSelection();
+      }
+   }
+
    closeMaxMode(): void {
+      this.clearSelectionOnPhone();
       this.resetScroll();
       let dim = GuiTool.getMaxModeSize(this.container);
 
@@ -943,7 +955,9 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       }
       else if(this.model.maxMode) {
          this.updateLastDisplayColumnWidth(
-            contentWidth(this.model.maxModeOriginalWidth, this.getPadding()));
+            // the design width, or the enlarged one where a phone makes that narrower
+            contentWidth(Math.min(this.model.maxModeOriginalWidth, this.model.objectFormat.width),
+                         this.getPadding()));
       }
 
       const border = this.model.objectFormat.border.left;
