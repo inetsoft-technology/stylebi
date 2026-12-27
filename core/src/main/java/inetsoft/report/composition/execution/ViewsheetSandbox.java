@@ -1839,6 +1839,76 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Run the scripts of the Date field calendars before the selections are applied. executeView()
+    * runs them only afterwards, so a script that changes the fiscal year start or a quick range
+    * would change the dates the calendar shows but not the condition of the tables. The script
+    * may derive the dates from data, so the selections are applied to the tables and the outputs
+    * computed first, for it to read what it will read in executeView().
+    *
+    * @return <tt>false</tt> if the viewsheet was cancelled.
+    */
+   private boolean executeDateFieldScripts(Assembly[] arr, long ts) {
+      for(Assembly assembly : arr) {
+         if(assembly instanceof CalendarVSAssembly calendar && hasDateFieldScript(calendar)) {
+            try {
+               Set<String> tables = applySelectionsToTables0(Arrays.stream(arr)
+                  .filter(a -> a instanceof SelectionVSAssembly)
+                  .map(a -> (SelectionVSAssembly) a).collect(Collectors.toList()));
+
+               try {
+                  executeOutputsForScript(arr);
+                  executeScript(calendar);
+               }
+               finally {
+                  // the script may have changed the selection, don't keep what was read
+                  resetTableData(tables);
+               }
+            }
+            catch(LockRestoreException ex) {
+               // the sandbox lock the caller holds was lost, don't go on as if it were held (77153)
+               throw ex;
+            }
+            catch(Exception ex) {
+               if(isCancelled(ts)) {
+                  LOG.debug("Viewsheet cancelled: {}", calendar.getName(), ex);
+                  return false;
+               }
+
+               // the rest of the reset runs the queries and the script again and reports failures
+               LOG.debug("Failed to run the script of calendar: {}", calendar.getName(), ex);
+            }
+
+            if(isCancelled(ts)) {
+               return false;
+            }
+         }
+      }
+
+      return true;
+   }
+
+   private void executeOutputsForScript(Assembly[] arr) {
+      for(Assembly assembly : arr) {
+         try {
+            executeOutput(assembly.getAssemblyEntry());
+         }
+         catch(LockRestoreException ex) {
+            throw ex;
+         }
+         catch(Exception ex) {
+            // one failed output must not keep the script from running
+            LOG.debug("Failed to execute output query: {}", assembly.getName(), ex);
+         }
+      }
+   }
+
+   private boolean hasDateFieldScript(CalendarVSAssembly calendar) {
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      String script = info.getScript();
+      return info.isDateField() && info.isScriptEnabled() && script != null && !script.isEmpty();
+   }
+
+   /**
     * Re-initialize everything.
     */
    public void resetAll(ChangedAssemblyList clist) {
@@ -2109,6 +2179,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                exs.add(ex);
             }
          }
+      }
+
+      // the script of a Date field may change its selection (Bug #85489)
+      if(!executeDateFieldScripts(arr, ts)) {
+         return;
       }
 
       // a bookmark/state restore may have left a tab-bar reposition owed (Bug #76927).
@@ -2980,10 +3055,18 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private void applySelectionsToTables(Collection<SelectionVSAssembly> selections)
       throws Exception
    {
-      if(!hasOnLoadScript()) {
-         return;
+      if(hasOnLoadScript()) {
+         applySelectionsToTables0(selections);
       }
+   }
 
+   /**
+    * Apply the selections to the tables depending on them.
+    * @return the names of those tables.
+    */
+   private Set<String> applySelectionsToTables0(Collection<SelectionVSAssembly> selections)
+      throws Exception
+   {
       Set<String> tables = new HashSet<>();
 
       for(SelectionVSAssembly selection : selections) {
@@ -2991,12 +3074,20 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       applySelectionConditions(tables);
+      resetTableData(tables);
+      return tables;
+   }
 
+   /**
+    * Drop the cached data of the assemblies bound to the tables.
+    */
+   private void resetTableData(Set<String> tables) {
       for(Assembly vassembly : vs.getAssemblies()) {
          if(vassembly instanceof VSAssembly &&
             tables.contains(((VSAssembly) vassembly).getTableName()))
          {
             resetDataMap(vassembly.getName());
+            clearScriptableCache(vassembly.getName());
          }
       }
    }

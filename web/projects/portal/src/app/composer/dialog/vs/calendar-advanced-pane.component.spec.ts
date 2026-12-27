@@ -21,9 +21,10 @@
  * Quick ranges, Show as hidden for a Date field), G4 (save payload, a Mode change never changes
  * the size, the minimum size of the size fields).
  */
+import { NgTemplateOutlet } from "@angular/common";
 import { EventEmitter, NO_ERRORS_SCHEMA } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { FormsModule, UntypedFormControl, UntypedFormGroup } from "@angular/forms";
+import { FormsModule, UntypedFormControl, UntypedFormGroup, Validators } from "@angular/forms";
 import { CalendarAdvancedPane } from "./calendar-advanced-pane.component";
 import { CalendarPropertyDialog } from "./calendar-property-dialog.component";
 import { SizePositionPane } from "../../../vsobjects/dialog/size-position-pane.component";
@@ -196,6 +197,196 @@ describe("Calendar advanced pane for the Date field", () => {
    });
 });
 
+describe("Calendar advanced pane fiscal year and designer entries (Bug #85489)", () => {
+   let fixture: ComponentFixture<CalendarAdvancedPane>;
+   let pane: CalendarAdvancedPane;
+
+   async function create(over: Partial<CalendarAdvancedPaneModel> = {}) {
+      TestBed.configureTestingModule({imports: [CalendarAdvancedPane]});
+      TestBed.overrideComponent(CalendarAdvancedPane, {
+         set: {imports: [FormsModule, NgTemplateOutlet], schemas: [NO_ERRORS_SCHEMA]}
+      });
+      fixture = TestBed.createComponent(CalendarAdvancedPane);
+      pane = fixture.componentInstance;
+      pane.model = paneModel({today: "2024-09-17", firstDayOfWeek: 0, fiscalYearStartMonth: 1,
+                              fiscalYearStartDay: 1, quickRangeEntries: [], ...over});
+      pane.form = new UntypedFormGroup({});
+      await refresh();
+   }
+
+   const el = (): HTMLElement => fixture.nativeElement;
+   const options = (id: string) => el().querySelectorAll("#" + id + " option").length;
+
+   async function refresh() {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+   }
+
+   const entry = (label: string) => ({
+      label, from: {anchor: "today", offset: -90, unit: "day"},
+      to: {anchor: "today", offset: -1, unit: "day"}
+   });
+
+   it("J6a J6b twelve months, days of the month, February to 28, a large day is lowered", async () => {
+      await create({fiscalYearStartDay: 31});
+      expect(options("fiscal-month")).toBe(12);
+      expect(options("fiscal-day")).toBe(31);
+      pane.changeFiscalMonth(4);
+      await refresh();
+      expect(pane.model.fiscalYearStartDay).toBe(30);
+      expect(options("fiscal-day")).toBe(30);
+      pane.changeFiscalMonth(2);
+      await refresh();
+      expect(pane.model.fiscalYearStartDay).toBe(28);
+      expect(options("fiscal-day")).toBe(28);
+   });
+
+   it("D7 the fiscal rows and the entry editor show only for a Date range with Quick ranges on",
+      async () =>
+   {
+      await create({quickRangeEntries: [entry("A")]});
+      expect(el().querySelector("#fiscal-month")).not.toBeNull();
+      expect(el().querySelectorAll(".quick-range-entry").length).toBe(1);
+      pane.setQuickRangesOn(false);
+      await refresh();
+      expect(el().querySelector("#fiscal-month")).toBeNull();
+      expect(el().querySelector(".quick-range-entry")).toBeNull();
+      expect(pane.model.quickRangeEntries.length).toBe(1);
+   });
+
+   it("D8 D9 entries are added, reordered and removed", async () => {
+      await create({quickRangeEntries: [entry("A"), entry("B")]});
+      pane.moveEntry(0, 1);
+      expect(pane.model.quickRangeEntries.map(e => e.label)).toEqual(["B", "A"]);
+      pane.addEntry();
+      expect(pane.model.quickRangeEntries.length).toBe(3);
+      pane.removeEntry(0);
+      expect(pane.model.quickRangeEntries.map(e => e.label)).toEqual(["A", ""]);
+   });
+
+   it("K3a K4a a bad entry is invalid until it is fixed or the editor is hidden", async () => {
+      await create({quickRangeEntries: [entry("A")]});
+      const control = () => pane.form.get("quickRangeEntries");
+      expect(control().valid).toBe(true);
+      pane.changeLabel(pane.model.quickRangeEntries[0], "Today");
+      expect(control().valid).toBe(false);
+      pane.changeLabel(pane.model.quickRangeEntries[0], "A");
+      pane.changeOffset(pane.model.quickRangeEntries[0].to, -100);
+      expect(control().valid).toBe(false);
+      await refresh();
+      expect(el().querySelector(".quick-range-error").textContent)
+         .toContain("_#(js:From must not be after To.)");
+      pane.changeViewMode(1);
+      expect(control().valid).toBe(true);
+   });
+
+   it("K4b renaming or removing the Default entry sets the default to None and says so", async () => {
+      await create({quickRangeEntries: [entry("A"), entry("B")], defaultQuickRange: "A"});
+      pane.changeLabel(pane.model.quickRangeEntries[0], "C");
+      await refresh();
+      expect(pane.model.defaultQuickRange).toBeNull();
+      expect(el().textContent).toContain("_#(The default quick range was set to None.)");
+      pane.changeDefaultQuickRange("B");
+      pane.removeEntry(1);
+      expect(pane.model.defaultQuickRange).toBeNull();
+   });
+
+   // 17 Sep 2024 is a Tuesday: start of week + 3 days is after today
+   const reversed = (label: string) => ({
+      label, from: {anchor: "startOfWeek", offset: 3, unit: "day"},
+      to: {anchor: "today", offset: 0, unit: "day"}
+   });
+
+   it("K3c a stored entry that is only reversed today blocks nothing until it is edited",
+      async () =>
+   {
+      await create({quickRangeEntries: [reversed("Late week")], defaultQuickRange: "Late week"});
+      const control = () => pane.form.get("quickRangeEntries");
+      pane.validateEntries();
+      expect(control().valid).toBe(true);
+      expect(pane.model.defaultQuickRange).toBe("Late week");
+      expect(el().querySelector(".quick-range-error")).not.toBeNull();
+
+      // the pane is created again on every visit of the tab
+      pane.changeOffset(pane.model.quickRangeEntries[0].from, 4);
+      expect(control().errors.quickRangeEntries)
+         .toBe("Late week: _#(js:From must not be after To.)");
+      fixture.destroy();
+      const again = TestBed.createComponent(CalendarAdvancedPane);
+      again.componentInstance.model = pane.model;
+      again.componentInstance.form = new UntypedFormGroup({});
+      again.detectChanges();
+      expect(again.componentInstance.form.get("quickRangeEntries").valid).toBe(false);
+
+      again.componentInstance.changeOffset(pane.model.quickRangeEntries[0].from, 3);
+      expect(again.componentInstance.form.get("quickRangeEntries").valid).toBe(true);
+   });
+
+   it("K3a a new reversed entry is refused", async () => {
+      await create();
+      pane.addEntry();
+      const added = pane.model.quickRangeEntries[0];
+      pane.changeLabel(added, "New");
+      pane.changeAnchor(added.from, "startOfWeek");
+      pane.changeOffset(added.from, 3);
+      expect(pane.form.get("quickRangeEntries").valid).toBe(false);
+   });
+
+   it("K4b another entry typed through the default's label leaves the default", async () => {
+      await create({quickRangeEntries: [entry("Last 90 days"), entry("Last 9")],
+                    defaultQuickRange: "Last 90 days"});
+      const second = pane.model.quickRangeEntries[1];
+
+      for(const label of ["Last 90 days", "Last 90 days (fiscal)"]) {
+         pane.changeLabel(second, label);
+      }
+
+      expect(pane.model.defaultQuickRange).toBe("Last 90 days");
+      pane.removeEntry(1);
+      expect(pane.model.defaultQuickRange).toBe("Last 90 days");
+      pane.removeEntry(0);
+      expect(pane.model.defaultQuickRange).toBeNull();
+   });
+
+   it("K2 typing a new negative offset keeps the minus sign", async () => {
+      await create({quickRangeEntries: [entry("A")]});
+      const input = () => el().querySelector(".bound-offset") as HTMLInputElement;
+      const type = async (value: string) => {
+         input().value = value;
+         input().dispatchEvent(new Event("input"));
+         await refresh();
+      };
+
+      // a number input reports "" while only "-" is typed
+      await type("");
+      expect(input().value).toBe("");
+      expect(pane.model.quickRangeEntries[0].from.offset).toBe(-90);
+      await type("-30");
+      expect(pane.model.quickRangeEntries[0].from.offset).toBe(-30);
+      await type("");
+      input().dispatchEvent(new Event("blur"));
+      expect(input().value).toBe("-30");
+   });
+
+   it("K3 an offset the server would drop is refused in the dialog", async () => {
+      await create({quickRangeEntries: [entry("A")]});
+      pane.changeOffset(pane.model.quickRangeEntries[0].from, -100001);
+      expect(pane.form.get("quickRangeEntries").errors.quickRangeEntries)
+         .toBe("A: _#(js:The offset must be between -100000 and 100000.)");
+      pane.changeOffset(pane.model.quickRangeEntries[0].from, -100000);
+      expect(pane.form.get("quickRangeEntries").valid).toBe(true);
+   });
+
+   it("K2d choosing a week anchor resets a month unit to day", async () => {
+      await create({quickRangeEntries: [entry("A")]});
+      const from = pane.model.quickRangeEntries[0].from;
+      from.unit = "month";
+      pane.changeAnchor(from, "startOfWeek");
+      expect(from.unit).toBe("day");
+   });
+});
+
 describe("Calendar property dialog for the Date field", () => {
    function dialogWith(control: string, width = 300, height = 26): CalendarPropertyDialog {
       const dialog = Object.create(CalendarPropertyDialog.prototype) as CalendarPropertyDialog;
@@ -205,6 +396,29 @@ describe("Calendar property dialog for the Date field", () => {
       } as any;
       return dialog;
    }
+
+   it("K3a the footer says why OK and Apply are disabled", () => {
+      const dialog = dialogWith("field");
+      const advanced = new UntypedFormGroup({});
+      const general = new UntypedFormGroup({});
+      dialog.form = new UntypedFormGroup(
+         {calendarGeneralPaneForm: general, calendarAdvancedPaneForm: advanced});
+      expect(dialog.footerReason).toBe("");
+
+      general.addControl("name", new UntypedFormControl("", Validators.required));
+      expect(dialog.footerReason).toBe("_#(js:General tab: a value is not valid.)");
+
+      advanced.addControl("minGreaterThankMax",
+         new UntypedFormControl("", () => ({minGreaterThankMax: true})));
+      expect(dialog.footerReason).toBe("_#(js:viewer.viewsheet.dateRange.maxMinWarning)");
+
+      advanced.addControl("min", new UntypedFormControl("", () => ({isDate: true})));
+      expect(dialog.footerReason).toBe("_#(js:date.common.dateValid)");
+
+      advanced.addControl("quickRangeEntries",
+         new UntypedFormControl("", () => ({quickRangeEntries: "A: bad"})));
+      expect(dialog.footerReason).toBe("A: bad");
+   });
 
    it("G4 a Mode change never changes the width or the height of a Date field", () => {
       const dialog = dialogWith("field", 300, 26);

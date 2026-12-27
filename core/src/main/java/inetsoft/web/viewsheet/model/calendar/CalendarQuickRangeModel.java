@@ -18,7 +18,7 @@
 package inetsoft.web.viewsheet.model.calendar;
 
 /**
- * One built-in quick range of a Date field as the server resolves it today (Bug #85437).
+ * One quick range of a Date field as the server resolves it today (Bug #85437, Bug #85489).
  */
 public class CalendarQuickRangeModel {
    public CalendarQuickRangeModel() {
@@ -31,15 +31,28 @@ public class CalendarQuickRangeModel {
       this.to = to;
    }
 
+   public CalendarQuickRangeModel(String id, String label, String from, String to, boolean live) {
+      this(id, label, from, to);
+      this.live = live;
+   }
+
    /**
-    * The built-in id, for example "last7days".
+    * False for All time and a fixed-day designer entry, which do not move with today.
+    */
+   public boolean isLive() {
+      return live;
+   }
+
+   /**
+    * The built-in id, for example "last7days", or the label of a designer entry.
     */
    public String getId() {
       return id;
    }
 
    /**
-    * The English label, which is also the catalog key the client translates.
+    * The English label, which is also the catalog key the client translates; for a designer
+    * entry its own label.
     */
    public String getLabel() {
       return label;
@@ -63,4 +76,5 @@ public class CalendarQuickRangeModel {
    private String label;
    private String from;
    private String to;
+   private boolean live = true;
 }

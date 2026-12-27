@@ -22,12 +22,18 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
+import inetsoft.uql.viewsheet.internal.CalendarQuickRangeEntry;
 import inetsoft.uql.viewsheet.internal.CalendarUtil;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
+import inetsoft.util.Catalog;
 import inetsoft.util.CoreTool;
+import inetsoft.util.Tool;
+import inetsoft.util.script.JSObject;
+import org.graalvm.polyglot.proxy.ProxyObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
@@ -175,6 +181,12 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
          String.class, getClass(), this);
       addProperty("quickRange", "getQuickRange", "setQuickRange",
          String.class, getClass(), this);
+      addProperty("fiscalYearStartMonth", "getFiscalYearStartMonth",
+         "setFiscalYearStartMonth", Object.class, getClass(), this);
+      addProperty("fiscalYearStartDay", "getFiscalYearStartDay", "setFiscalYearStartDay",
+         Object.class, getClass(), this);
+      addProperty("quickRangeEntries", "getQuickRangeEntries", "setQuickRangeEntries",
+         Object[].class, getClass(), this);
       addProperty("min", "getMin", "setMin", Object.class, getClass(), this);
       addProperty("max", "getMax", "setMax", Object.class, getClass(), this);
       addProperty("weekFormat", "getWeekFormat", "setWeekFormat", String.class,
@@ -228,6 +240,169 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
       info.setQuickRangeBuiltIns(list);
    }
 
+   public Object getFiscalYearStartMonth() {
+      return getInfo().getFiscalYearStartMonth();
+   }
+
+   /**
+    * The month the fiscal year starts in, 1 to 12. Anything else is ignored with a warning;
+    * ignored unless the kind is Date field.
+    */
+   public void setFiscalYearStartMonth(Object value) {
+      if(!getInfo().isDateField()) {
+         return;
+      }
+
+      Integer month = wholeNumber(value);
+
+      if(month == null) {
+         LOG.warn("Fiscal year start month {} ignored.", value);
+         return;
+      }
+
+      getInfo().setFiscalYearStartMonth(month);
+      resolveStoredQuickRange();
+   }
+
+   public Object getFiscalYearStartDay() {
+      return getInfo().getFiscalYearStartDay();
+   }
+
+   /**
+    * The day of the start month the fiscal year starts on. Anything else is ignored with a
+    * warning; ignored unless the kind is Date field.
+    */
+   public void setFiscalYearStartDay(Object value) {
+      if(!getInfo().isDateField()) {
+         return;
+      }
+
+      Integer day = wholeNumber(value);
+
+      if(day == null) {
+         LOG.warn("Fiscal year start day {} ignored.", value);
+         return;
+      }
+
+      getInfo().setFiscalYearStartDay(day);
+      resolveStoredQuickRange();
+   }
+
+   // a reset resolves the stored quick range before the scripts run, so what a script changes
+   // here is applied to the dates of the same reset
+   private void resolveStoredQuickRange() {
+      if(getInfo().resolveQuickRange(null)) {
+         getInfo().clampLiveQuickRange();
+      }
+   }
+
+   private static Integer wholeNumber(Object value) {
+      if(!(value instanceof Number number) || number.doubleValue() != Math.rint(number.doubleValue())
+         || Math.abs(number.doubleValue()) > Integer.MAX_VALUE)
+      {
+         return null;
+      }
+
+      return number.intValue();
+   }
+
+   /**
+    * The designer quick ranges as an array of {label, from, to}.
+    */
+   public Object[] getQuickRangeEntries() {
+      return getInfo().getQuickRangeEntries().stream()
+         .map(entry -> new ScriptMap(entry.toMap())).toArray();
+   }
+
+   // a map that a script reads as a plain object (and Java as a map)
+   private static final class ScriptMap extends LinkedHashMap<String, Object>
+      implements ProxyObject
+   {
+      ScriptMap(Map<?, ?> map) {
+         map.forEach((key, value) -> put(
+            key.toString(), value instanceof Map<?, ?> child ? new ScriptMap(child) : value));
+      }
+
+      @Override
+      public Object getMember(String key) {
+         return get(key);
+      }
+
+      @Override
+      public Object getMemberKeys() {
+         return org.graalvm.polyglot.proxy.ProxyArray.fromArray(keySet().toArray());
+      }
+
+      @Override
+      public boolean hasMember(String key) {
+         return containsKey(key);
+      }
+
+      @Override
+      public void putMember(String key, org.graalvm.polyglot.Value value) {
+         put(key, JSObject.get(Map.of("value", value), "value"));
+      }
+   }
+
+   // the value of a script object, array items included, as maps and plain values
+   private static Object toPlain(Object value) {
+      if(JSObject.isObject(value)) {
+         Map<String, Object> map = new LinkedHashMap<>();
+
+         for(Object key : JSObject.getIds(value)) {
+            map.put(key.toString(), toPlain(JSObject.get(value, key.toString())));
+         }
+
+         return map;
+      }
+
+      return value;
+   }
+
+   /**
+    * Set the designer quick ranges: an array of {label, from, to}. An entry with a bad label,
+    * an unknown anchor or unit, or a From after its To today is ignored with a warning.
+    * Ignored unless the kind is Date field.
+    */
+   public void setQuickRangeEntries(Object[] values) {
+      CalendarVSAssemblyInfo info = getInfo();
+
+      if(!info.isDateField()) {
+         return;
+      }
+
+      List<CalendarQuickRangeEntry> entries = new ArrayList<>();
+
+      if(values != null) {
+         for(Object value : values) {
+            entries.add(CalendarQuickRangeEntry.fromMap(toPlain(value)));
+         }
+      }
+
+      List<CalendarQuickRangeEntry> usable = CalendarQuickRangeEntry.usable(
+         entries, label -> Catalog.getCatalog().getString(label));
+      info.setQuickRangeEntries(usable);
+      // an entry that is reversed today is ignored; the script sets it again at every run
+      List<CalendarQuickRangeEntry> valid = new ArrayList<>();
+
+      for(CalendarQuickRangeEntry entry : usable) {
+         CalendarQuickRange resolver = CalendarQuickRange.current();
+         CalendarQuickRange.DateRange range = entry.resolve(
+            resolver.today(), info.getFiscalYearStartMonth(), info.getFiscalYearStartDay(),
+            () -> DayOfWeek.SUNDAY.plus(Tool.getFirstDayOfWeek() - Calendar.SUNDAY));
+
+         if(range.from().isAfter(range.to())) {
+            LOG.warn("Quick range {} ignored: From is after To.", entry.label());
+         }
+         else {
+            valid.add(entry);
+         }
+      }
+
+      info.setQuickRangeEntries(valid);
+      resolveStoredQuickRange();
+   }
+
    /**
     * The stored quick range token, the default quick range of a calendar at design time.
     */
@@ -260,7 +435,8 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
    }
 
    /**
-    * Select a quick range by id or English label: stores the token and resolves the dates on
+    * Select a quick range by id, English label or the exact label of a designer entry: stores
+    * the token and resolves the dates on
     * the server's today. Anything else is ignored with a warning in the log. Ignored unless
     * the kind is Date field.
     */
@@ -314,7 +490,9 @@ public class CalendarVSAScriptable extends SelectionVSAScriptable {
     */
    @Override
    public String getSuffix(Object prop) {
-      if("selectedObjects".equals(prop) || "quickRanges".equals(prop)) {
+      if("selectedObjects".equals(prop) || "quickRanges".equals(prop) ||
+         "quickRangeEntries".equals(prop))
+      {
          return "[]";
       }
 

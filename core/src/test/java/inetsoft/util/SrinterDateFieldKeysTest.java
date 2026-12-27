@@ -52,7 +52,23 @@ class SrinterDateFieldKeysTest {
       "Quick ranges after {0} are outside the allowed dates.",
       "Quick ranges before {0} are outside the allowed dates.",
       "Control", "Date field", "Classic calendar", "Mode", "Single date", "Date range",
-      "Default quick range");
+      "Default quick range",
+      // Bug #85489, L2
+      "This quarter", "Last quarter", "This fiscal quarter", "Last fiscal quarter",
+      "This fiscal year", "Last fiscal year", "All time",
+      "Fiscal year start month", "Fiscal year start day",
+      "Used by the fiscal quarter and fiscal year quick ranges. January 1 gives the same dates as the calendar quarter and year.",
+      "January", "February", "March", "April", "May", "June", "July", "August", "September",
+      "October", "November", "December",
+      "From", "To", "Anchor", "Offset", "Unit", "Day", "Week", "Month", "Quarter", "Year",
+      "Start of week", "End of week", "Start of month", "End of month", "Start of quarter",
+      "End of quarter", "Start of fiscal quarter", "End of fiscal quarter",
+      "Start of fiscal year", "End of fiscal year", "Fixed date", "Relative", "Enter a label.",
+      "A quick range with this label already exists.",
+      "The label cannot be the name of a built-in quick range.", "From must not be after To.",
+      "The offset must be between -100000 and 100000.", "General tab: a value is not valid.",
+      "Quick range entries", "The default quick range was set to None.", "Enter a valid date.",
+      "Label", "Add", "Remove", "Move up", "Move down");
 
    @ParameterizedTest
    @ValueSource(strings = {

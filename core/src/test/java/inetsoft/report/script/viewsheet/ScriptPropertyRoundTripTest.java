@@ -106,6 +106,8 @@ class ScriptPropertyRoundTripTest {
       KNOWN.put("Calendar.quickRange", "an unknown quick range is ignored, and only a Date field takes one");
       KNOWN.put("Calendar.defaultQuickRange", "an unknown quick range is ignored, and only a Date field takes one");
       KNOWN.put("Calendar.quickRanges", "ignored by the classic calendar, and read back as a new array");
+      // Bug #85489, same reason; CalendarVSAScriptableDateFieldTest covers the valid values
+      KNOWN.put("Calendar.quickRangeEntries", "entries of {label, from, to}, ignored by the classic calendar");
       KNOWN.put("SelectionList.selectedObjects", "only values of the list can be selected");
       KNOWN.put("SelectionTree.selectedObjects", "only values of the tree can be selected");
    }

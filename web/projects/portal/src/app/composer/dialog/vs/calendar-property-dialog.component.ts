@@ -117,6 +117,30 @@ export class CalendarPropertyDialog extends PropertyDialog implements OnInit {
       this.uiContextService.setDefaultTab("calendar-property-dialog", tab);
    }
 
+   /** why OK and Apply are disabled, "" while they are not */
+   get footerReason(): string {
+      if(!this.form || this.form.valid) {
+         return "";
+      }
+
+      const advanced = this.form.get("calendarAdvancedPaneForm") as UntypedFormGroup;
+      const entries = advanced?.get("quickRangeEntries")?.errors?.quickRangeEntries;
+
+      if(entries) {
+         return entries;
+      }
+
+      if(advanced?.get("min")?.errors || advanced?.get("max")?.errors) {
+         return "_#(js:date.common.dateValid)";
+      }
+
+      if(advanced?.get("minGreaterThankMax")?.errors) {
+         return "_#(js:viewer.viewsheet.dateRange.maxMinWarning)";
+      }
+
+      return "_#(js:General tab: a value is not valid.)";
+   }
+
    get dateField(): boolean {
       return this.model?.calendarAdvancedPaneModel?.dateControl === "field";
    }

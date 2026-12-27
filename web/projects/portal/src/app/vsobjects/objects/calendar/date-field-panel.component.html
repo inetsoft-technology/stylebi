@@ -15,6 +15,21 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
+<ng-template #quickRow let-item>
+  <div class="dfp-qr-item" role="option" [attr.data-quick]="item.key"
+       [class.dfp-qr-item--selected]="item.selected"
+       [class.dfp-qr-item--custom]="item.custom"
+       [class.dfp-qr-item--disabled]="item.disabled"
+       [attr.aria-selected]="item.selected"
+       [attr.aria-disabled]="item.disabled ? true : null"
+       [attr.title]="item.title"
+       [attr.aria-description]="item.disabled ? '_#(Outside the allowed dates)' : null"
+       [attr.tabindex]="item.focus && !item.disabled ? 0 : -1"
+       (mousedown)="rowPressed = true"
+       (mouseup)="rowPressed = false"
+       (focus)="onRowFocus(item.key)"
+       (click)="pickQuickRange(item)">{{item.label}}</div>
+</ng-template>
 <div class="dfp" role="dialog" [attr.aria-label]="label" [id]="panelId"
      [class.dfp--narrow]="layout.chips" [class.dfp--single]="singleDate"
      [class.dfp--wrapped]="buttonsWrapped"
@@ -39,17 +54,20 @@
         <div class="dfp-qr-list" role="listbox" [attr.aria-label]="'_#(Quick ranges)'"
              [attr.aria-orientation]="layout.chips ? 'horizontal' : 'vertical'"
              (keydown)="onQuickKeydown($event)">
-          @for (item of quickItems; track item.id) {
-            <div class="dfp-qr-item" role="option" [attr.data-quick]="item.id"
-                 [class.dfp-qr-item--selected]="item.selected"
-                 [class.dfp-qr-item--custom]="item.id === 'custom'"
-                 [class.dfp-qr-item--disabled]="item.disabled"
-                 [attr.aria-selected]="item.selected"
-                 [attr.aria-disabled]="item.disabled ? true : null"
-                 [attr.title]="item.disabled ? '_#(Outside the allowed dates)' : null"
-                 [attr.aria-description]="item.disabled ? '_#(Outside the allowed dates)' : null"
-                 [attr.tabindex]="item.focus && !item.disabled ? 0 : -1"
-                 (click)="pickQuickRange(item)">{{item.label}}</div>
+          <div class="dfp-qr-view" role="presentation">
+            <div class="dfp-qr-scroll" role="presentation" (scroll)="updateScrollCue()">
+              @for (item of scrollItems; track item.key) {
+                <ng-container *ngTemplateOutlet="quickRow; context: {$implicit: item}"></ng-container>
+              }
+            </div>
+            @if (!layout.chips) {
+              <div class="dfp-qr-fade dfp-qr-fade--top" aria-hidden="true" hidden></div>
+              <div class="dfp-qr-fade dfp-qr-fade--bottom" aria-hidden="true" hidden></div>
+              <div class="dfp-qr-thumb" aria-hidden="true" hidden></div>
+            }
+          </div>
+          @for (item of customItems; track item.key) {
+            <ng-container *ngTemplateOutlet="quickRow; context: {$implicit: item}"></ng-container>
           }
         </div>
       </div>

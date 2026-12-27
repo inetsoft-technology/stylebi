@@ -58,11 +58,13 @@ export interface VSCalendarModel extends VSObjectModel {
    dateField?: boolean;
    /** Date range mode (false: Single date) */
    dateRange?: boolean;
-   /** the live quick range id in effect, or null */
+   /** the quick range in effect (a built-in id or a designer entry's label), or null */
    quickRangeToken?: string;
+   /** false when that quick range does not move with today (All time, a fixed-day entry) */
+   quickRangeLive?: boolean;
    quickRangeBuiltIns?: string[];
    quickRangesOn?: boolean;
-   /** the built-in quick ranges resolved on the server's today (Date range only) */
+   /** the built-in and designer quick ranges resolved on the server's today (Date range only) */
    quickRanges?: CalendarQuickRangeModel[];
    /** the server's today, ISO yyyy-MM-dd */
    today?: string;
@@ -78,4 +80,6 @@ export interface CalendarQuickRangeModel {
    label: string;
    from: string;
    to: string;
+   /** false for All time and a fixed-day designer entry */
+   live?: boolean;
 }
